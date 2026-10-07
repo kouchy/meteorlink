@@ -3,11 +3,11 @@ import csv
 import os
 import sys
 import time
-from gps import WATCH_ENABLE, WATCH_NEWSTYLE, gps
+import gpsd
 
-# --- Gestion des arguments en ligne de commande ---
+# --- Arguments en ligne de commande ---
 parser = argparse.ArgumentParser(
-    description="Enregistreur de données GPS via gpsd."
+    description="Enregistreur de données GPS via gpsd-py3."
 )
 parser.add_argument(
     "-i",
@@ -29,6 +29,15 @@ args = parser.parse_args()
 CSV_FILE = args.output
 INTERVAL_SECONDS = args.interval
 
+# --- Connection à GPSD ---
+try:
+    gpsd.connect()
+except Exception as e:
+    print(
+        f"Impossible de se connecter au démon gpsd : {e}\nVérifiez que le service gpsd fonctionne."
+    )
+    sys.exit(1)
+
 # --- Initialisation du fichier CSV/LOG ---
 file_exists = os.path.isfile(CSV_FILE)
 
@@ -36,7 +45,6 @@ try:
     csv_file = open(CSV_FILE, mode="a", newline="", encoding="utf-8")
     writer = csv.writer(csv_file)
 
-    # Écriture de l'en-tête si le fichier est nouvellement créé
     if not file_exists:
         writer.writerow(
             [
@@ -55,59 +63,45 @@ except Exception as e:
     print(f"Erreur d'ouverture du fichier '{CSV_FILE}' : {e}")
     sys.exit(1)
 
-# --- Connexion à GPSD ---
-try:
-    session = gps(mode=WATCH_ENABLE | WATCH_NEWSTYLE)
-except Exception as e:
-    print(f"Impossible de se connecter à gpsd : {e}")
-    sys.exit(1)
-
 print(
-    f"Enregistrement dans '{CSV_FILE}' toutes les {INTERVAL_SECONDS} secondes."
+    f"Enregistrement dans '{CSV_FILE}' toutes les {INTERVAL_SECONDS} secondes (CTRL+C pour arrêter)..."
 )
-print("Appuyez sur Ctrl+C pour arrêter.")
-
-last_logged = 0
 
 try:
     while True:
-        report = session.next()
+        packet = gpsd.get_current()
 
-        if report["class"] == "TPV":
-            current_time = time.time()
+        # On vérifie si un fix est présent (mode >= 2 pour 2D/3D)
+        if packet.mode >= 2:
+            utc_time = packet.time
+            lat = packet.lat
+            lon = packet.lon
+            alt = packet.alt if packet.mode == 3 else None
+            speed_kmh = packet.hspeed * 3.6  # Convertit m/s en km/h
+            track = packet.track
+            sats = packet.sats
 
-            if current_time - last_logged >= INTERVAL_SECONDS:
-                mode = getattr(report, "mode", 0)
+            writer.writerow(
+                [
+                    utc_time,
+                    lat,
+                    lon,
+                    alt,
+                    round(speed_kmh, 2),
+                    track,
+                    packet.mode,
+                    sats,
+                ]
+            )
+            csv_file.flush()
 
-                if mode >= 2:
-                    utc_time = getattr(report, "time", "")
-                    lat = getattr(report, "lat", None)
-                    lon = getattr(report, "lon", None)
-                    alt = getattr(report, "alt", None)
+            print(
+                f"[{utc_time}] Lat: {lat}, Lon: {lon}, Alt: {alt}m, Vitesse: {round(speed_kmh, 1)} km/h, Cap: {track}°"
+            )
+        else:
+            print("En attente d'un fix GPS valide...")
 
-                    speed_ms = getattr(report, "speed", 0.0)
-                    speed_kmh = speed_ms * 3.6 if speed_ms else 0.0
-                    track = getattr(report, "track", None)
-                    uSat = getattr(report, "uSat", None)
-
-                    writer.writerow(
-                        [
-                            utc_time,
-                            lat,
-                            lon,
-                            alt,
-                            round(speed_kmh, 2),
-                            track,
-                            mode,
-                            uSat,
-                        ]
-                    )
-                    csv_file.flush()
-
-                    print(
-                        f"[{utc_time}] Lat: {lat}, Lon: {lon}, Alt: {alt}m, Vitesse: {round(speed_kmh, 1)} km/h, Cap: {track}°"
-                    )
-                    last_logged = current_time
+        time.sleep(INTERVAL_SECONDS)
 
 except KeyboardInterrupt:
     print("\nArrêt de l'enregistrement.")
