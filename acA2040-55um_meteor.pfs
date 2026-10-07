@@ -1,7 +1,6 @@
 # {05D8C294-F295-4dfb-9D01-096BD04049F4}
 # GenApi persistence file (version 3.5.0)
-# Device = Basler::UsbCameraParams -- Basler USB3Vision camera interface -- Device version = 1.0.0 -- Product GUID = 5a809e15-f447-480f-a21f-0fb7256b8400 -- Product version GUID = 81D1DF1F-B365-42E1-B369-E4E95CF75F95
-ExposureTimeMode	Standard
+# Device = Basler::UsbCameraParams -- Basler USB3Vision camera interface -- Device version = 1.0.0 -- Product GUID = 5a809e15-f447-480f-a21f-0fb7256b8400 -- Product version GUID = 685CC8CB-5A68-4BD2-AF5E-B30B155580E1
 ExposureAuto	Off
 GainAuto	Off
 Width	2048
@@ -114,7 +113,6 @@ CounterSelector	Counter1
 CounterResetSource	{CounterSelector=Counter1}	Off
 CounterResetSource	{CounterSelector=Counter2}	Counter2End
 CounterSelector	Counter1
-BslLightControlTriggerMode	ExposureActive
 EventNotification	{EventSelector=ExposureEnd}	Off
 EventNotification	{EventSelector=FrameStart}	Off
 EventNotification	{EventSelector=FrameBurstStart}	Off
