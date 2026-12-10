@@ -4,3 +4,4 @@ basler_timed_config_acquisition
 basler_timed_config_cube
 *.deb
 INSTALL
+basler_meteor_night

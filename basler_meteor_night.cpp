@@ -1,0 +1,953 @@
+// basler_meteor_night: whole-night acquisition for meteor observation.
+//
+// One process, three threads:
+//   - grab thread (main):  Pylon grab loop, copies each frame into a pre-allocated RAM pool (never blocks on disk
+//                          or on FMDT). Reconnects automatically if the camera is lost.
+//   - disk thread:         writes the raw frames (camera pixel format, untouched) into time segments:
+//                          seg_<UTC>.bin + seg_<UTC>.csv (compatible with cube2fits.py / fps_analysis.py).
+//   - FMDT thread:         converts frames to 8-bit gray and writes them into a named pipe (FIFO) read by
+//                          `fmdt-detect-* --vid-in-dec RAW-STREAM --vid-in-path <fifo>`. If FMDT is too slow its
+//                          frames are dropped (the raw recording is never slowed down). If FMDT dies, the thread
+//                          waits for a new reader on the FIFO (FMDT can be restarted during the night).
+//
+// Raw stream format sent to FMDT: 16-byte header ("FMDTRAW1", width u32 LE, height u32 LE) then width*height bytes
+// per frame. The mapping between FMDT frame numbers and acquired frames is written in fmdt_index.csv.
+//
+// Timing: every frame gets the host UTC time (system clock, disciplined by GPS through gpsd + chrony) and the camera
+// hardware timestamp. clock_sync.csv periodically pairs the camera clock with the host clock (TimestampLatch), so a
+// precise UTC time can be recomputed for every frame in post-processing.
+
+#include <pylon/PylonIncludes.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cmath>
+#include <chrono>
+#include <condition_variable>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
+
+using namespace Pylon;
+using namespace std;
+using sys_clock = chrono::system_clock;
+using steady = chrono::steady_clock;
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Options
+// ---------------------------------------------------------------------------------------------------------------- //
+
+struct Options {
+    string config;             // camera .pfs file
+    string out_dir;            // output directory (on the external disk)
+    string serial;             // camera serial number (empty = first camera found)
+    double duration_s = 0;     // 0 = no limit
+    time_t until = 0;          // UTC stop time (0 = no limit)
+    int segment_s = 60;        // duration of one raw segment
+    string fifo;               // FIFO for FMDT (empty = no FMDT feed)
+    int fmdt_shift = -1;       // right shift to convert to 8 bits (-1 = auto from pixel format)
+    int fmdt_black = 0;        // black level subtracted before the shift
+    int fmdt_backlog = 50;     // max number of frames waiting for FMDT before dropping
+    size_t ram_mb = 4096;      // size of the RAM frame pool
+    double min_free_gb = 20;   // stop raw recording when the disk has less free space
+    bool no_raw = false;       // do not record raw frames (FMDT only, for tests)
+    int status_s = 10;         // status line period
+    // camera settings applied on top of the .pfs file (negative / empty = keep the .pfs or camera value)
+    double exposure_us = -1;   // fixed exposure time (auto exposure is disabled)
+    string gain;               // "max" or a value in dB (auto gain is disabled)
+    double gamma = -1;         // gamma (1.0 = linear response, mandatory for photometry)
+    double fps = -1;           // acquisition frame rate
+    string pixel_format;       // e.g. Mono8, Mono12, Mono12p
+    bool configure_only = false; // apply the settings, print them, save --save-pfs and exit
+    string save_pfs;           // save the resulting camera configuration into this .pfs file
+};
+
+static void usage(const char* prog) {
+    cerr << "Usage: " << prog << " [--config <cam.pfs>] --out-dir <dir> [options]\n"
+         << "       " << prog << " --configure-only [--config <cam.pfs>] [camera settings] [--save-pfs <out.pfs>]\n"
+         << "Camera settings (applied after the .pfs file, auto exposure/gain are always disabled):\n"
+         << "  --exposure-us <us>     Fixed exposure time in microseconds (e.g. 40000)\n"
+         << "  --gain <dB|max>        Gain in dB, or 'max' for the maximum gain of the camera\n"
+         << "  --gamma <g>            Gamma (1 = linear). Acquisition aborts if it cannot be applied\n"
+         << "  --fps <f>              Acquisition frame rate\n"
+         << "  --pixel-format <fmt>   Mono8, Mono12, Mono12p, ...\n"
+         << "  --save-pfs <path>      Save the resulting camera configuration (.pfs)\n"
+         << "Acquisition:\n"
+         << "  --duration-min <m>     Stop after m minutes (default: until Ctrl+C / SIGTERM)\n"
+         << "  --until <UTC>          Stop at this UTC time, format YYYY-mm-ddTHH:MM:SS\n"
+         << "  --segment-s <s>        Raw segment duration in seconds [60]\n"
+         << "  --fmdt-fifo <path>     Named pipe to feed FMDT (RAW-STREAM). Disabled if not set\n"
+         << "  --fmdt-shift <n>       Right shift to get 8 bits (default: 0 Mono8, 2 Mono10, 4 Mono12, 8 Mono16)\n"
+         << "  --fmdt-black <v>       Black level subtracted before the shift [0]\n"
+         << "  --fmdt-backlog <n>     Max frames queued for FMDT before dropping [50]\n"
+         << "  --ram-mb <MB>          RAM frame pool size [4096]\n"
+         << "  --min-free-gb <GB>     Stop raw recording below this free space [20]\n"
+         << "  --serial <sn>          Camera serial number (default: first camera)\n"
+         << "  --no-raw               Do not record raw frames (FMDT feed only)\n"
+         << "  --status-s <s>         Status line period [10]\n";
+}
+
+static time_t parse_utc(const string& s) {
+    tm t = {};
+    istringstream ss(s);
+    ss >> get_time(&t, "%Y-%m-%dT%H:%M:%S");
+    if (ss.fail()) return 0;
+    return timegm(&t);
+}
+
+static bool parse_args(int argc, char** argv, Options& o) {
+    for (int i = 1; i < argc; i++) {
+        string a = argv[i];
+        auto next = [&](void) -> string {
+            if (i + 1 >= argc) throw runtime_error("missing value for " + a);
+            return argv[++i];
+        };
+        if (a == "--config") o.config = next();
+        else if (a == "--out-dir") o.out_dir = next();
+        else if (a == "--serial") o.serial = next();
+        else if (a == "--duration-min") o.duration_s = stod(next()) * 60.0;
+        else if (a == "--until") {
+            string v = next();
+            o.until = parse_utc(v);
+            if (!o.until) throw runtime_error("invalid --until value: " + v);
+        }
+        else if (a == "--segment-s") o.segment_s = stoi(next());
+        else if (a == "--fmdt-fifo") o.fifo = next();
+        else if (a == "--fmdt-shift") o.fmdt_shift = stoi(next());
+        else if (a == "--fmdt-black") o.fmdt_black = stoi(next());
+        else if (a == "--fmdt-backlog") o.fmdt_backlog = stoi(next());
+        else if (a == "--ram-mb") o.ram_mb = stoul(next());
+        else if (a == "--min-free-gb") o.min_free_gb = stod(next());
+        else if (a == "--no-raw") o.no_raw = true;
+        else if (a == "--status-s") o.status_s = stoi(next());
+        else if (a == "--exposure-us") o.exposure_us = stod(next());
+        else if (a == "--gain") o.gain = next();
+        else if (a == "--gamma") o.gamma = stod(next());
+        else if (a == "--fps") o.fps = stod(next());
+        else if (a == "--pixel-format") o.pixel_format = next();
+        else if (a == "--configure-only") o.configure_only = true;
+        else if (a == "--save-pfs") o.save_pfs = next();
+        else if (a == "--help" || a == "-h") return false;
+        else throw runtime_error("unknown option " + a);
+    }
+    if (!o.configure_only && o.out_dir.empty()) return false;
+    if (!o.gain.empty() && o.gain != "max") stod(o.gain); // throws if not a number
+    if (o.segment_s < 1 || o.fmdt_backlog < 1 || o.status_s < 1) throw runtime_error("invalid option value");
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Helpers
+// ---------------------------------------------------------------------------------------------------------------- //
+
+static atomic<bool> g_stop(false);
+static void on_signal(int) { g_stop = true; }
+
+// "YYYYmmdd_HHMMSS.uuuuuu" (same format as the other basleracq tools)
+static string fmt_ut(sys_clock::time_point tp) {
+    auto us = chrono::duration_cast<chrono::microseconds>(tp.time_since_epoch()).count();
+    time_t s = (time_t)(us / 1000000);
+    tm bt;
+    gmtime_r(&s, &bt);
+    char buf[64];
+    strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &bt);
+    char out[80];
+    snprintf(out, sizeof(out), "%s.%06lld", buf, (long long)(us % 1000000));
+    return out;
+}
+
+static string fmt_iso_now() {
+    time_t s = time(nullptr);
+    tm bt;
+    gmtime_r(&s, &bt);
+    char buf[32];
+    strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &bt);
+    return buf;
+}
+
+static long long ns_since_epoch(sys_clock::time_point tp) {
+    return chrono::duration_cast<chrono::nanoseconds>(tp.time_since_epoch()).count();
+}
+
+static double free_gb(const string& path) {
+    struct statvfs st;
+    if (statvfs(path.c_str(), &st) != 0) return -1;
+    return (double)st.f_bavail * st.f_frsize / 1e9;
+}
+
+static bool write_all(int fd, const uint8_t* p, size_t n) {
+    while (n) {
+        ssize_t w = ::write(fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+static mutex g_log_mtx;
+static void logmsg(const string& m) {
+    lock_guard<mutex> lk(g_log_mtx);
+    cerr << "[" << fmt_iso_now() << "] " << m << endl;
+}
+
+// Try several GenICam node names (USB3 and GigE cameras do not use the same names)
+static string node_value(GenApi::INodeMap& nm, initializer_list<const char*> names) {
+    for (auto n : names) {
+        GenApi::CValuePtr v(nm.GetNode(n));
+        if (v.IsValid() && GenApi::IsReadable(v)) return string(v->ToString().c_str());
+    }
+    return "";
+}
+
+static string json_str(const string& s) {
+    string r = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '\\') r += '\\';
+        r += c;
+    }
+    return r + "\"";
+}
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Frame pool and queues
+// ---------------------------------------------------------------------------------------------------------------- //
+
+struct Slot {
+    vector<uint8_t> data;
+    size_t size = 0;
+    long long index = 0;          // global frame index for the night (all camera sessions)
+    long long block_id = 0;       // camera BlockID (frame counter, reset when the camera is reopened)
+    unsigned long long cam_ts = 0; // camera timestamp (ticks, 1 tick = 1 ns on ace USB3)
+    sys_clock::time_point ut;     // host UTC time when the frame was retrieved
+    steady::time_point mono;
+    EPixelType pixel_type = PixelType_Undefined;
+    uint32_t width = 0, height = 0, padding_x = 0;
+    atomic<int> refs{0};
+};
+
+class Pool {
+public:
+    void alloc(size_t n, size_t frame_bytes) {
+        slots_ = vector<Slot>(n);
+        for (size_t i = 0; i < n; i++) {
+            slots_[i].data.assign(frame_bytes, 0); // touch the memory now, not during the night
+            free_.push_back(i);
+        }
+    }
+    Slot& operator[](size_t i) { return slots_[i]; }
+    size_t size() const { return slots_.size(); }
+    bool acquire(size_t& i) {
+        lock_guard<mutex> lk(m_);
+        if (free_.empty()) return false;
+        i = free_.front();
+        free_.pop_front();
+        return true;
+    }
+    void release(size_t i) {
+        if (slots_[i].refs.fetch_sub(1) == 1) {
+            lock_guard<mutex> lk(m_);
+            free_.push_back(i);
+        }
+    }
+    size_t n_free() {
+        lock_guard<mutex> lk(m_);
+        return free_.size();
+    }
+
+private:
+    vector<Slot> slots_;
+    deque<size_t> free_;
+    mutex m_;
+};
+
+class Queue {
+public:
+    void push(size_t i) {
+        {
+            lock_guard<mutex> lk(m_);
+            q_.push_back(i);
+        }
+        cv_.notify_one();
+    }
+    // returns false when closed and empty
+    bool pop(size_t& i, int timeout_ms = 200) {
+        unique_lock<mutex> lk(m_);
+        cv_.wait_for(lk, chrono::milliseconds(timeout_ms), [&] { return !q_.empty() || closed_; });
+        if (q_.empty()) return !closed_ ? (i = SIZE_MAX, true) : false;
+        i = q_.front();
+        q_.pop_front();
+        return true;
+    }
+    // pop the oldest element if the queue is longer than `max` (used to drop frames for FMDT)
+    bool pop_if_longer(size_t max, size_t& i) {
+        lock_guard<mutex> lk(m_);
+        if (q_.size() <= max) return false;
+        i = q_.front();
+        q_.pop_front();
+        return true;
+    }
+    size_t size() {
+        lock_guard<mutex> lk(m_);
+        return q_.size();
+    }
+    void close() {
+        {
+            lock_guard<mutex> lk(m_);
+            closed_ = true;
+        }
+        cv_.notify_all();
+    }
+
+private:
+    deque<size_t> q_;
+    mutex m_;
+    condition_variable cv_;
+    bool closed_ = false;
+};
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Statistics
+// ---------------------------------------------------------------------------------------------------------------- //
+
+struct Stats {
+    atomic<long long> grabbed{0};         // frames successfully retrieved from the camera
+    atomic<long long> grab_errors{0};     // incomplete / failed grab results
+    atomic<long long> block_gaps{0};      // frames missing according to BlockID gaps
+    atomic<long long> pool_overflow{0};   // frames lost because the RAM pool was full (disk too slow)
+    atomic<long long> written{0};         // frames written to disk
+    atomic<long long> bytes_written{0};
+    atomic<long long> raw_skipped{0};     // frames not written (raw disabled: disk full or write error)
+    atomic<long long> fmdt_sent{0};
+    atomic<long long> fmdt_dropped{0};    // dropped because FMDT is too slow
+    atomic<long long> fmdt_offline{0};    // not sent because no FMDT process was reading the FIFO
+    atomic<int> reconnects{0};
+    atomic<bool> raw_enabled{true};
+    atomic<bool> fmdt_connected{false};
+};
+
+static Stats g_stats;
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Disk thread
+// ---------------------------------------------------------------------------------------------------------------- //
+
+static void disk_thread(const Options& o, Pool& pool, Queue& q) {
+    int fd = -1;
+    FILE* csv = nullptr;
+    steady::time_point seg_start;
+    string seg_name;
+
+    auto close_segment = [&]() {
+        if (fd >= 0) {
+#ifdef __linux__
+            fdatasync(fd);
+            posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED); // do not fill the page cache with the whole night
+#else
+            fsync(fd);
+#endif
+            ::close(fd);
+            fd = -1;
+        }
+        if (csv) {
+            fclose(csv);
+            csv = nullptr;
+        }
+    };
+
+    size_t i;
+    while (q.pop(i)) {
+        if (i == SIZE_MAX) continue; // timeout
+        Slot& s = pool[i];
+        if (g_stats.raw_enabled) {
+            if (fd < 0 || s.mono - seg_start >= chrono::seconds(o.segment_s)) {
+                close_segment();
+                double fg = free_gb(o.out_dir);
+                if (fg >= 0 && fg < o.min_free_gb) {
+                    g_stats.raw_enabled = false;
+                    logmsg("(EE) only " + to_string(fg) + " GB free on the output disk: RAW RECORDING STOPPED "
+                           "(FMDT feed continues)");
+                } else {
+                    seg_name = o.out_dir + "/seg_" + fmt_ut(s.ut);
+                    fd = ::open((seg_name + ".bin").c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
+                    csv = fopen((seg_name + ".csv").c_str(), "w");
+                    if (fd < 0 || !csv) {
+                        logmsg("(EE) cannot create segment " + seg_name + ": " + strerror(errno));
+                        close_segment();
+                        g_stats.raw_enabled = false;
+                    } else {
+                        fprintf(csv, "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n");
+                        seg_start = s.mono;
+                    }
+                }
+            }
+            if (fd >= 0) {
+                if (write_all(fd, s.data.data(), s.size)) {
+                    fprintf(csv, "%s,%lld,OK,%lld,%llu\n", fmt_ut(s.ut).c_str(), s.block_id, s.index, s.cam_ts);
+                    g_stats.written++;
+                    g_stats.bytes_written += (long long)s.size;
+                } else {
+                    logmsg("(EE) write error on " + seg_name + ".bin: " + strerror(errno) +
+                           " -> RAW RECORDING STOPPED (FMDT feed continues)");
+                    close_segment();
+                    g_stats.raw_enabled = false;
+                    g_stats.raw_skipped++;
+                }
+            } else {
+                g_stats.raw_skipped++;
+            }
+        } else {
+            g_stats.raw_skipped++;
+        }
+        pool.release(i);
+    }
+    close_segment();
+}
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// FMDT thread
+// ---------------------------------------------------------------------------------------------------------------- //
+
+static int auto_shift(EPixelType pt) {
+    switch (pt) {
+        case PixelType_Mono8: return 0;
+        case PixelType_Mono10: return 2;
+        case PixelType_Mono12:
+        case PixelType_Mono12p:
+        case PixelType_Mono12packed: return 4;
+        case PixelType_Mono16: return 8;
+        default: return -1;
+    }
+}
+
+// Convert one frame to 8-bit gray: out = clamp((v - black) >> shift, 0, 255)
+static bool to_gray8(const Slot& s, int shift, int black, vector<uint8_t>& out) {
+    const uint32_t w = s.width, h = s.height;
+    out.resize((size_t)w * h);
+    const uint8_t* in = s.data.data();
+    auto cv = [&](int v) -> uint8_t {
+        v = (v - black) >> shift;
+        return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
+    };
+    switch (s.pixel_type) {
+        case PixelType_Mono8: {
+            const size_t stride = w + s.padding_x;
+            for (uint32_t y = 0; y < h; y++)
+                for (uint32_t x = 0; x < w; x++) out[(size_t)y * w + x] = cv(in[y * stride + x]);
+            return true;
+        }
+        case PixelType_Mono10:
+        case PixelType_Mono12:
+        case PixelType_Mono16: {
+            const size_t stride = (size_t)w * 2 + s.padding_x;
+            for (uint32_t y = 0; y < h; y++) {
+                const uint8_t* r = in + y * stride;
+                for (uint32_t x = 0; x < w; x++) out[(size_t)y * w + x] = cv(r[2 * x] | (r[2 * x + 1] << 8));
+            }
+            return true;
+        }
+        case PixelType_Mono12p:      // PFNC: p0 = b0 | (b1 & 0x0F) << 8, p1 = b1 >> 4 | b2 << 4
+        case PixelType_Mono12packed: // GigE legacy: p0 = b0 << 4 | (b1 & 0x0F), p1 = b2 << 4 | b1 >> 4
+        {
+            const bool pfnc = s.pixel_type == PixelType_Mono12p;
+            const size_t n = (size_t)w * h;
+            if (s.padding_x) return false;
+            for (size_t k = 0; k + 1 < n; k += 2) {
+                const uint8_t* b = in + (k / 2) * 3;
+                int p0 = pfnc ? (b[0] | ((b[1] & 0x0F) << 8)) : ((b[0] << 4) | (b[1] & 0x0F));
+                int p1 = pfnc ? ((b[1] >> 4) | (b[2] << 4)) : ((b[2] << 4) | (b[1] >> 4));
+                out[k] = cv(p0);
+                out[k + 1] = cv(p1);
+            }
+            return (n % 2) == 0;
+        }
+        default: return false;
+    }
+}
+
+static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
+    int fd = -1;
+    int session = 0;
+    long long fmdt_frame = 0;
+    uint32_t hdr_w = 0, hdr_h = 0;
+    vector<uint8_t> gray;
+    bool warned_fmt = false;
+    auto last_try = steady::now() - chrono::seconds(10);
+
+    FILE* idx = fopen((o.out_dir + "/fmdt_index.csv").c_str(), "a");
+    if (idx) fprintf(idx, "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp\n");
+
+    size_t i;
+    while (q.pop(i)) {
+        if (i == SIZE_MAX) continue;
+        // drop the oldest frames if FMDT does not keep up
+        size_t d;
+        while (q.pop_if_longer((size_t)o.fmdt_backlog, d)) {
+            g_stats.fmdt_dropped++;
+            pool.release(d);
+        }
+        Slot& s = pool[i];
+
+        // (re)connect to the FIFO without blocking: open() fails with ENXIO while no reader is there
+        if (fd < 0 && steady::now() - last_try > chrono::milliseconds(500)) {
+            last_try = steady::now();
+            fd = ::open(o.fifo.c_str(), O_WRONLY | O_NONBLOCK);
+            if (fd >= 0) {
+                fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+#ifdef F_SETPIPE_SZ
+                fcntl(fd, F_SETPIPE_SZ, 1 << 20);
+#endif
+                hdr_w = s.width;
+                hdr_h = s.height;
+                uint8_t hdr[16] = {'F', 'M', 'D', 'T', 'R', 'A', 'W', '1'};
+                for (int b = 0; b < 4; b++) {
+                    hdr[8 + b] = (uint8_t)(hdr_w >> (8 * b));
+                    hdr[12 + b] = (uint8_t)(hdr_h >> (8 * b));
+                }
+                if (write_all(fd, hdr, sizeof(hdr))) {
+                    session++;
+                    fmdt_frame = 0;
+                    g_stats.fmdt_connected = true;
+                    logmsg("(II) FMDT connected on " + o.fifo + " (session " + to_string(session) + ")");
+                } else {
+                    ::close(fd);
+                    fd = -1;
+                }
+            }
+        }
+
+        if (fd >= 0) {
+            int shift = o.fmdt_shift >= 0 ? o.fmdt_shift : auto_shift(s.pixel_type);
+            if (shift < 0 || s.width != hdr_w || s.height != hdr_h || !to_gray8(s, shift, o.fmdt_black, gray)) {
+                if (!warned_fmt) logmsg("(EE) frame format not supported for FMDT conversion (pixel type or size)");
+                warned_fmt = true;
+                g_stats.fmdt_offline++;
+            } else if (write_all(fd, gray.data(), gray.size())) {
+                if (idx)
+                    fprintf(idx, "%d,%lld,%lld,%lld,%s,%llu\n", session, fmdt_frame, s.index, s.block_id,
+                            fmt_ut(s.ut).c_str(), s.cam_ts);
+                fmdt_frame++;
+                g_stats.fmdt_sent++;
+            } else {
+                logmsg(string("(WW) FMDT pipe closed (") + strerror(errno) + "), waiting for a new reader");
+                ::close(fd);
+                fd = -1;
+                g_stats.fmdt_connected = false;
+                g_stats.fmdt_offline++;
+                if (idx) fflush(idx);
+            }
+        } else {
+            g_stats.fmdt_offline++;
+        }
+        pool.release(i);
+    }
+    if (fd >= 0) ::close(fd); // FMDT sees EOF, finishes and writes its tracks
+    if (idx) fclose(idx);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Camera helpers
+// ---------------------------------------------------------------------------------------------------------------- //
+
+// Pair the camera clock with the host clock (UTC). Works on ace USB3 and GigE cameras.
+static void clock_sync(CInstantCamera& cam, FILE* f) {
+    if (!f) return;
+    GenApi::INodeMap& nm = cam.GetNodeMap();
+    GenApi::CCommandPtr latch(nm.GetNode("TimestampLatch"));
+    GenApi::CIntegerPtr value(nm.GetNode("TimestampLatchValue"));
+    if (!latch.IsValid() || !value.IsValid()) {
+        latch = nm.GetNode("GevTimestampControlLatch");
+        value = nm.GetNode("GevTimestampValue");
+    }
+    if (!latch.IsValid() || !value.IsValid() || !GenApi::IsWritable(latch)) return;
+    try {
+        auto t0 = sys_clock::now();
+        latch->Execute();
+        auto t1 = sys_clock::now();
+        long long v = (long long)value->GetValue();
+        fprintf(f, "%lld,%lld,%lld\n", ns_since_epoch(t0), ns_since_epoch(t1), v);
+        fflush(f);
+    } catch (const GenericException& e) {
+        logmsg(string("(WW) timestamp latch failed: ") + e.GetDescription());
+    }
+}
+
+// Write the first writable node among `names` (float or integer node). Returns the name used, or "".
+static string set_number(GenApi::INodeMap& nm, initializer_list<const char*> names, double v, bool use_max = false) {
+    for (auto n : names) {
+        GenApi::INode* node = nm.GetNode(n);
+        if (!node || !GenApi::IsWritable(node)) continue;
+        GenApi::CFloatPtr f(node);
+        if (f.IsValid()) {
+            double x = use_max ? f->GetMax() : min(max(v, f->GetMin()), f->GetMax());
+            if (!use_max && x != v) logmsg("(WW) " + string(n) + " clamped to " + to_string(x));
+            f->SetValue(x);
+            return n;
+        }
+        GenApi::CIntegerPtr i(node);
+        if (i.IsValid()) {
+            int64_t x = use_max ? i->GetMax() : min<int64_t>(max<int64_t>((int64_t)v, i->GetMin()), i->GetMax());
+            i->SetValue(x - (x - i->GetMin()) % max<int64_t>(1, i->GetInc()));
+            return n;
+        }
+    }
+    return "";
+}
+
+static bool set_enum(GenApi::INodeMap& nm, const char* name, const char* value) {
+    GenApi::CEnumerationPtr e(nm.GetNode(name));
+    if (!e.IsValid() || !GenApi::IsWritable(e)) return false;
+    GenApi::CEnumEntryPtr entry(e->GetEntryByName(value));
+    if (!entry.IsValid() || !GenApi::IsAvailable(entry)) return false;
+    e->FromString(value);
+    return true;
+}
+
+static bool set_bool(GenApi::INodeMap& nm, const char* name, bool value) {
+    GenApi::CBooleanPtr b(nm.GetNode(name));
+    if (!b.IsValid() || !GenApi::IsWritable(b)) return false;
+    b->SetValue(value);
+    return true;
+}
+
+// Apply the command line camera settings (works on ace USB3 and ace GigE node names). Throws on a fatal problem.
+static void apply_settings(CInstantCamera& cam, const Options& o) {
+    GenApi::INodeMap& nm = cam.GetNodeMap();
+    set_enum(nm, "ExposureAuto", "Off");
+    set_enum(nm, "GainAuto", "Off");
+    set_enum(nm, "ExposureMode", "Timed");
+    if (!o.pixel_format.empty() && !set_enum(nm, "PixelFormat", o.pixel_format.c_str()))
+        throw runtime_error("cannot set PixelFormat=" + o.pixel_format);
+    if (o.exposure_us > 0) {
+        set_enum(nm, "ExposureTimeMode", "Standard");
+        if (set_number(nm, {"ExposureTime", "ExposureTimeAbs"}, o.exposure_us).empty())
+            throw runtime_error("cannot set the exposure time");
+    }
+    if (!o.gain.empty()) {
+        set_enum(nm, "GainSelector", "All");
+        bool use_max = o.gain == "max";
+        string used = set_number(nm, {"Gain", "GainAbs", "GainRaw"}, use_max ? 0 : stod(o.gain), use_max);
+        if (used.empty()) throw runtime_error("cannot set the gain");
+        if (used == "GainRaw" && !use_max) logmsg("(WW) this camera only has GainRaw: --gain is in raw units");
+    }
+    if (o.gamma > 0) {
+        bool done = false;
+        if (set_bool(nm, "GammaEnable", true)) set_enum(nm, "GammaSelector", "User"); // ace GigE
+        GenApi::CFloatPtr g(nm.GetNode("Gamma"));
+        if (g.IsValid() && GenApi::IsWritable(g)) {
+            g->SetValue(o.gamma);
+            done = fabs(g->GetValue() - o.gamma) < 1e-3;
+        }
+        if (!done && o.gamma == 1.0) { // no writable Gamma node: linear if gamma correction is off
+            GenApi::CBooleanPtr ge(nm.GetNode("GammaEnable"));
+            done = !g.IsValid() && (!ge.IsValid() || (set_bool(nm, "GammaEnable", false) && !ge->GetValue()));
+        }
+        if (done && !g.IsValid()) logmsg("(WW) this camera has no Gamma node: its response is assumed to be linear");
+        if (!done) throw runtime_error("cannot set Gamma=" + to_string(o.gamma));
+    }
+    if (o.fps > 0) {
+        set_bool(nm, "AcquisitionFrameRateEnable", true);
+        if (set_number(nm, {"AcquisitionFrameRate", "AcquisitionFrameRateAbs"}, o.fps).empty())
+            throw runtime_error("cannot set the frame rate");
+    }
+}
+
+static void print_settings(CInstantCamera& cam) {
+    GenApi::INodeMap& nm = cam.GetNodeMap();
+    ostringstream ss;
+    ss << "(II) camera settings: " << cam.GetDeviceInfo().GetModelName() << " SN "
+       << cam.GetDeviceInfo().GetSerialNumber() << " | " << node_value(nm, {"Width"}) << "x"
+       << node_value(nm, {"Height"}) << " " << node_value(nm, {"PixelFormat"})
+       << " | exposure=" << node_value(nm, {"ExposureTime", "ExposureTimeAbs"}) << " us (auto "
+       << node_value(nm, {"ExposureAuto"}) << ") | gain=" << node_value(nm, {"Gain", "GainAbs", "GainRaw"})
+       << " (auto " << node_value(nm, {"GainAuto"}) << ") | gamma=" << node_value(nm, {"Gamma"})
+       << " (enable=" << node_value(nm, {"GammaEnable"}) << ") | fps=" << node_value(nm, {"AcquisitionFrameRate", "AcquisitionFrameRateAbs"})
+       << " (resulting " << node_value(nm, {"ResultingFrameRate", "ResultingFrameRateAbs"}) << ")";
+    logmsg(ss.str());
+}
+
+static void configure_camera(CInstantCamera& cam, const Options& o) {
+    if (!o.config.empty()) CFeaturePersistence::Load(o.config.c_str(), &cam.GetNodeMap(), true);
+    apply_settings(cam, o);
+    print_settings(cam);
+}
+
+static IPylonDevice* create_device(const Options& o) {
+    CTlFactory& tl = CTlFactory::GetInstance();
+    if (o.serial.empty()) return tl.CreateFirstDevice();
+    CDeviceInfo di;
+    di.SetSerialNumber(o.serial.c_str());
+    return tl.CreateFirstDevice(di);
+}
+
+static void write_session_json(const Options& o, CInstantCamera& cam, size_t frame_bytes, size_t pool_slots) {
+    GenApi::INodeMap& nm = cam.GetNodeMap();
+    ofstream j(o.out_dir + "/session_" + fmt_ut(sys_clock::now()) + ".json");
+    j << "{\n"
+      << "  \"start_utc\": " << json_str(fmt_iso_now()) << ",\n"
+      << "  \"camera_model\": " << json_str(cam.GetDeviceInfo().GetModelName().c_str()) << ",\n"
+      << "  \"camera_serial\": " << json_str(cam.GetDeviceInfo().GetSerialNumber().c_str()) << ",\n"
+      << "  \"config\": " << json_str(o.config) << ",\n"
+      << "  \"width\": " << json_str(node_value(nm, {"Width"})) << ",\n"
+      << "  \"height\": " << json_str(node_value(nm, {"Height"})) << ",\n"
+      << "  \"pixel_format\": " << json_str(node_value(nm, {"PixelFormat"})) << ",\n"
+      << "  \"frame_bytes\": " << frame_bytes << ",\n"
+      << "  \"exposure_us\": " << json_str(node_value(nm, {"ExposureTime", "ExposureTimeAbs"})) << ",\n"
+      << "  \"gain\": " << json_str(node_value(nm, {"Gain", "GainAbs", "GainRaw"})) << ",\n"
+      << "  \"gamma\": " << json_str(node_value(nm, {"Gamma"})) << ",\n"
+      << "  \"gamma_enable\": " << json_str(node_value(nm, {"GammaEnable"})) << ",\n"
+      << "  \"frame_rate\": " << json_str(node_value(nm, {"AcquisitionFrameRate", "AcquisitionFrameRateAbs"}))
+      << ",\n"
+      << "  \"resulting_frame_rate\": " << json_str(node_value(nm, {"ResultingFrameRate", "ResultingFrameRateAbs"}))
+      << ",\n"
+      << "  \"timestamp_tick_frequency\": "
+      << json_str(node_value(nm, {"GevTimestampTickFrequency"}).empty() ? "1000000000 (assumed, ns ticks)"
+                                                                        : node_value(nm, {"GevTimestampTickFrequency"}))
+      << ",\n"
+      << "  \"segment_s\": " << o.segment_s << ",\n"
+      << "  \"fmdt_fifo\": " << json_str(o.fifo) << ",\n"
+      << "  \"fmdt_shift\": " << o.fmdt_shift << ",\n"
+      << "  \"fmdt_black\": " << o.fmdt_black << ",\n"
+      << "  \"ram_pool_frames\": " << pool_slots << "\n"
+      << "}\n";
+}
+
+// ---------------------------------------------------------------------------------------------------------------- //
+// Main
+// ---------------------------------------------------------------------------------------------------------------- //
+
+int main(int argc, char** argv) {
+    Options o;
+    try {
+        if (!parse_args(argc, argv, o)) {
+            usage(argv[0]);
+            return 1;
+        }
+    } catch (const exception& e) {
+        cerr << "(EE) " << e.what() << endl;
+        usage(argv[0]);
+        return 1;
+    }
+
+    struct sigaction sa = {};
+    sa.sa_handler = on_signal;
+    sigaction(SIGINT, &sa, nullptr);
+    sigaction(SIGTERM, &sa, nullptr);
+    signal(SIGPIPE, SIG_IGN); // FMDT may die: write() returns EPIPE instead of killing us
+
+    if (o.configure_only) {
+        PylonInitialize();
+        int r = 0;
+        try {
+            CInstantCamera cam(create_device(o));
+            cam.Open();
+            configure_camera(cam, o);
+            if (!o.save_pfs.empty()) {
+                CFeaturePersistence::Save(o.save_pfs.c_str(), &cam.GetNodeMap());
+                logmsg("(II) configuration saved in " + o.save_pfs);
+            }
+            cam.Close();
+        } catch (const GenericException& e) {
+            logmsg(string("(EE) ") + e.GetDescription());
+            r = 1;
+        } catch (const exception& e) {
+            logmsg(string("(EE) ") + e.what());
+            r = 1;
+        }
+        PylonTerminate();
+        return r;
+    }
+
+    mkdir(o.out_dir.c_str(), 0755);
+    if (!o.config.empty()) {
+        ifstream src(o.config, ios::binary);
+        if (!src) {
+            cerr << "(EE) cannot read " << o.config << endl;
+            return 1;
+        }
+        ofstream dst(o.out_dir + "/camera_config.pfs", ios::binary);
+        dst << src.rdbuf();
+    }
+    if (o.no_raw) g_stats.raw_enabled = false;
+
+    FILE* fsync_csv = fopen((o.out_dir + "/clock_sync.csv").c_str(), "a");
+    if (fsync_csv) fprintf(fsync_csv, "Host_UTC_Before_ns,Host_UTC_After_ns,Camera_Timestamp\n");
+
+    const auto t_start = steady::now();
+    auto time_is_up = [&]() {
+        if (g_stop) return true;
+        if (o.duration_s > 0 && steady::now() - t_start >= chrono::duration<double>(o.duration_s)) return true;
+        if (o.until && time(nullptr) >= o.until) return true;
+        return false;
+    };
+
+    PylonInitialize();
+    Pool pool;
+    Queue q_disk, q_fmdt;
+    thread th_disk, th_fmdt;
+    size_t frame_bytes = 0;
+    long long index = 0;
+    int ret = 0;
+
+    while (!time_is_up()) {
+        try {
+            CInstantCamera cam(create_device(o));
+            cam.MaxNumBuffer = 64;
+            cam.Open();
+            logmsg("(II) camera " + string(cam.GetDeviceInfo().GetModelName().c_str()) + " SN " +
+                   string(cam.GetDeviceInfo().GetSerialNumber().c_str()) + " opened");
+            try {
+                configure_camera(cam, o);
+            } catch (const exception& e) { // a wrong configuration is fatal: do not record a whole night with it
+                logmsg(string("(EE) camera configuration failed: ") + e.what());
+                ret = 1;
+                break;
+            }
+            if (!o.save_pfs.empty()) CFeaturePersistence::Save(o.save_pfs.c_str(), &cam.GetNodeMap());
+            CFeaturePersistence::Save((o.out_dir + "/camera_config_applied.pfs").c_str(), &cam.GetNodeMap());
+
+            GenApi::CIntegerPtr payload(cam.GetNodeMap().GetNode("PayloadSize"));
+            size_t fb = (size_t)payload->GetValue();
+            if (!frame_bytes) {
+                frame_bytes = fb;
+                size_t n = max<size_t>(16, o.ram_mb * 1024 * 1024 / frame_bytes);
+                logmsg("(II) allocating RAM pool: " + to_string(n) + " frames of " + to_string(frame_bytes) +
+                       " bytes");
+                pool.alloc(n, frame_bytes);
+                write_session_json(o, cam, frame_bytes, n);
+                th_disk = thread(disk_thread, cref(o), ref(pool), ref(q_disk));
+                if (!o.fifo.empty()) th_fmdt = thread(fmdt_thread, cref(o), ref(pool), ref(q_fmdt));
+            } else if (fb != frame_bytes) {
+                logmsg("(EE) payload size changed after reconnection, abort");
+                ret = 1;
+                break;
+            }
+
+            clock_sync(cam, fsync_csv);
+            auto last_sync = steady::now();
+            auto last_status = steady::now();
+            long long last_written = 0, last_block = -1;
+
+            cam.StartGrabbing(GrabStrategy_OneByOne);
+            CGrabResultPtr r;
+            while (cam.IsGrabbing() && !time_is_up()) {
+                if (!cam.RetrieveResult(2000, r, TimeoutHandling_Return)) {
+                    if (cam.IsCameraDeviceRemoved()) throw RUNTIME_EXCEPTION("camera device removed");
+                    logmsg("(WW) no frame for 2 s");
+                    continue;
+                }
+                auto ut = sys_clock::now();
+                auto mono = steady::now();
+                if (!r->GrabSucceeded()) {
+                    g_stats.grab_errors++;
+                    continue;
+                }
+                long long bid = (long long)r->GetBlockID();
+                if (last_block >= 0 && bid > last_block + 1) g_stats.block_gaps += bid - last_block - 1;
+                last_block = bid;
+                g_stats.grabbed++;
+
+                size_t si;
+                if (!pool.acquire(si)) {
+                    g_stats.pool_overflow++;
+                    index++;
+                    continue;
+                }
+                Slot& s = pool[si];
+                s.size = min(frame_bytes, (size_t)r->GetPayloadSize());
+                memcpy(s.data.data(), r->GetBuffer(), s.size);
+                s.index = index++;
+                s.block_id = bid;
+                s.cam_ts = r->GetTimeStamp();
+                s.ut = ut;
+                s.mono = mono;
+                s.pixel_type = r->GetPixelType();
+                s.width = r->GetWidth();
+                s.height = r->GetHeight();
+                s.padding_x = r->GetPaddingX();
+                r.Release(); // give the buffer back to Pylon as soon as possible
+
+                const bool to_fmdt = th_fmdt.joinable();
+                s.refs = to_fmdt ? 2 : 1;
+                q_disk.push(si);
+                if (to_fmdt) q_fmdt.push(si);
+
+                if (mono - last_sync >= chrono::seconds(o.segment_s)) {
+                    clock_sync(cam, fsync_csv);
+                    last_sync = mono;
+                }
+                if (mono - last_status >= chrono::seconds(o.status_s)) {
+                    double dt = chrono::duration<double>(mono - last_status).count();
+                    long long w = g_stats.written;
+                    ostringstream ss;
+                    ss << fixed << setprecision(1) << "grabbed=" << g_stats.grabbed << " gaps=" << g_stats.block_gaps
+                       << " err=" << g_stats.grab_errors << " overflow=" << g_stats.pool_overflow
+                       << " | disk: written=" << w << " (" << (w - last_written) / dt << " fps) "
+                       << (g_stats.raw_enabled ? "" : "DISABLED ") << "free=" << free_gb(o.out_dir) << "GB"
+                       << " pool_free=" << pool.n_free() << "/" << pool.size();
+                    if (th_fmdt.joinable())
+                        ss << " | fmdt: " << (g_stats.fmdt_connected ? "on" : "OFF") << " sent=" << g_stats.fmdt_sent
+                           << " dropped=" << g_stats.fmdt_dropped << " queue=" << q_fmdt.size();
+                    logmsg(ss.str());
+                    last_written = w;
+                    last_status = mono;
+                }
+            }
+            cam.StopGrabbing();
+            cam.Close();
+        } catch (const GenericException& e) {
+            if (time_is_up()) break;
+            g_stats.reconnects++;
+            logmsg(string("(EE) camera error: ") + e.GetDescription() + " -> retry in 5 s");
+            for (int k = 0; k < 50 && !time_is_up(); k++) this_thread::sleep_for(chrono::milliseconds(100));
+        }
+    }
+
+    logmsg("(II) stopping, flushing queues...");
+    q_disk.close();
+    q_fmdt.close();
+    if (th_disk.joinable()) th_disk.join();
+    if (th_fmdt.joinable()) th_fmdt.join();
+    if (fsync_csv) fclose(fsync_csv);
+    PylonTerminate();
+
+    double el = chrono::duration<double>(steady::now() - t_start).count();
+    ostringstream ss;
+    ss << fixed << setprecision(2) << "\n========================================\n"
+       << "ACQUISITION SUMMARY\n"
+       << "----------------------------------------\n"
+       << "Duration:             " << el << " s\n"
+       << "Frames grabbed:       " << g_stats.grabbed << " (" << g_stats.grabbed / max(el, 1e-9) << " fps)\n"
+       << "Camera gaps (BlockID):" << g_stats.block_gaps << "\n"
+       << "Grab errors:          " << g_stats.grab_errors << "\n"
+       << "RAM pool overflows:   " << g_stats.pool_overflow << "\n"
+       << "Frames written:       " << g_stats.written << " (" << g_stats.bytes_written / 1e9 << " GB)\n"
+       << "Frames not written:   " << g_stats.raw_skipped << "\n"
+       << "Camera reconnections: " << g_stats.reconnects << "\n";
+    if (!o.fifo.empty())
+        ss << "FMDT frames sent:     " << g_stats.fmdt_sent << "\n"
+           << "FMDT frames dropped:  " << g_stats.fmdt_dropped << " (FMDT too slow)\n"
+           << "FMDT frames offline:  " << g_stats.fmdt_offline << " (no FMDT reader)\n";
+    ss << "========================================\n";
+    cout << ss.str();
+    ofstream(o.out_dir + "/summary_" + fmt_ut(sys_clock::now()) + ".txt") << ss.str();
+    return ret;
+}
