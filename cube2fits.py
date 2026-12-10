@@ -5,12 +5,30 @@ import argparse
 import glob
 from astropy.io import fits
 
+def unpack_mono12p(buf):
+    """Unpack GenICam PFNC Mono12p (2 pixels in 3 bytes) into uint16."""
+    b = np.frombuffer(buf, dtype=np.uint8).reshape(-1, 3).astype(np.uint16)
+    out = np.empty(b.shape[0] * 2, dtype=np.uint16)
+    out[0::2] = b[:, 0] | ((b[:, 1] & 0x0F) << 8)
+    out[1::2] = (b[:, 1] >> 4) | (b[:, 2] << 4)
+    return out
+
+
+def to_fits_bytes(data, bitdepth):
+    """Convert one raw frame into FITS data bytes (FITS 16-bit is big-endian signed, BZERO=32768)."""
+    if bitdepth == 8:
+        return data
+    pix = unpack_mono12p(data) if bitdepth == "12p" else np.frombuffer(data, dtype="<u2")
+    return (pix ^ 0x8000).astype(">u2").tobytes()
+
+
 def launch_cube2fits(indir, outdir, width=1920, height=1200, bitdepth=8):
     os.makedirs(outdir, exist_ok=True)
-    
-    bytes_per_pixel = 1 if bitdepth == 8 else 2
-    frame_bytes = width * height * bytes_per_pixel
-    dtype = np.uint8 if bitdepth == 8 else np.uint16
+
+    if bitdepth == "12p":
+        frame_bytes = width * height * 3 // 2
+    else:
+        frame_bytes = width * height * (1 if bitdepth == 8 else 2)
 
     bin_files = sorted(glob.glob(os.path.join(indir, "*.bin")))
     
@@ -57,6 +75,9 @@ def launch_cube2fits(indir, outdir, width=1920, height=1200, bitdepth=8):
         hdr['NAXIS1'] = width
         hdr['NAXIS2'] = height
         hdr['NAXIS3'] = n_frames
+        if bitdepth != 8:
+            hdr['BZERO'] = 32768
+            hdr['BSCALE'] = 1
         hdr['BUNIT'] = 'ADU'
         hdr['DATE-OBS'] = timestamps[0]
         hdr['DATE-END'] = timestamps[-1]
@@ -73,13 +94,13 @@ def launch_cube2fits(indir, outdir, width=1920, height=1200, bitdepth=8):
                     data = f_in.read(frame_bytes)
                     if not data:
                         break
-                    f_out.write(data)
+                    f_out.write(to_fits_bytes(data, bitdepth))
                     
                     if (idx + 1) % 500 == 0 or (idx + 1) == n_frames:
                         print(f"  Written {idx + 1}/{n_frames} frames...")
             
             # Alignement du bloc FITS à un multiple de 2880 octets (norme FITS)
-            data_bytes = f_out.tell() - len(hdr.tostring())
+            data_bytes = f_out.tell() - len(hdr.tostring())  # noqa: same header as written above
             pad_len = (2880 - (data_bytes % 2880)) % 2880
             if pad_len > 0:
                 f_out.write(b'\x00' * pad_len)
@@ -109,8 +130,10 @@ if __name__ == "__main__":
     
     parser.add_argument("-w", "--width", type=int, default=1920, help="Image width (default: 1920)")
     parser.add_argument("-l", "--height", type=int, default=1200, help="Image height (default: 1200)")
-    parser.add_argument("-b", "--bitdepth", type=int, choices=[8, 12, 16], default=8, help="Bit depth (default: 8)")
+    parser.add_argument("-b", "--bitdepth", choices=["8", "12", "16", "12p"], default="8",
+                        help="Pixel format: 8 (Mono8), 12 or 16 (Mono12/Mono16, 2 bytes/px), 12p (Mono12p packed) [8]")
 
     args = parser.parse_args()
 
-    launch_cube2fits(args.indir, args.outdir, bitdepth=args.bitdepth, height=args.height, width=args.width)
+    bitdepth = args.bitdepth if args.bitdepth == "12p" else int(args.bitdepth)
+    launch_cube2fits(args.indir, args.outdir, bitdepth=bitdepth, height=args.height, width=args.width)
