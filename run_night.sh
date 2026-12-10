@@ -32,6 +32,12 @@ FMDT_HYST_HI="${FMDT_HYST_HI:-50}"
 FMDT_KNN_D="${FMDT_KNN_D:-40}"
 FMDT_TRK_DDEV="${FMDT_TRK_DDEV:-7}"
 FMDT_EXT_MARGIN="${FMDT_EXT_MARGIN:-15}"                    # frames kept before and after each meteor in the clips
+# Optional overrides of the 5 settings above, re-read at each FMDT (re)start: they can be changed during the night.
+# Only lines NAME=number for these 5 names are taken into account. To apply new values without stopping the
+# acquisition: write the file, then send SIGUSR1 to the acquisition (pid in ACQ_PIDFILE): it closes the FIFO, FMDT
+# ends cleanly (tracks written) and this script restarts it 2 s later with the new values.
+FMDT_LIVE="${FMDT_LIVE:-$HOME/.local/state/meteor_dashboard/fmdt_live.env}"
+ACQ_PIDFILE="${ACQ_PIDFILE:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meteor_acq.pid}"
 # --mtn-no-reg: ground camera, no motion registration; --trk-all: keep stars and noise tracks too;
 # --vid-out-*: frame id, track ids and legend drawn in the meteor clips
 FMDT_OPTS="${FMDT_OPTS:---mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend}"
@@ -83,6 +89,7 @@ PFS_OPT=()
 "$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} $CAM_OPTS --out-dir "$OUT" --fmdt-fifo "$FIFO" --fmdt-shift "$FMDT_SHIFT" "$@" \
     >> "$OUT/acquisition.log" 2>&1 &
 ACQ_PID=$!
+echo "$ACQ_PID" > "$ACQ_PIDFILE"
 echo "(II) acquisition running (pid $ACQ_PID), follow it with: tail -f $OUT/acquisition.log"
 
 stop() {
@@ -92,13 +99,26 @@ stop() {
 trap stop INT TERM
 
 # --- FMDT (restarted if it stops while the acquisition is running) ---------------------------------------------------
+load_fmdt_live() {
+    [ -f "$FMDT_LIVE" ] || return 0
+    local line name value
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%%#*}"; line="${line//[[:space:]]/}"
+        [[ "$line" =~ ^(FMDT_HYST_LO|FMDT_HYST_HI|FMDT_KNN_D|FMDT_TRK_DDEV|FMDT_EXT_MARGIN)=([0-9]+([.][0-9]+)?)$ ]] || continue
+        name="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+        printf -v "$name" '%s' "$value"
+    done < "$FMDT_LIVE"
+}
 run=0
 while kill -0 "$ACQ_PID" 2>/dev/null; do
     run=$((run + 1))
     d="$OUT/fmdt/${LAUNCH}_run_$run"
     l="$LOGS/${LAUNCH}_run_$run"
     mkdir -p "$d" "$l"
-    echo "(II) starting FMDT run $run (per-frame logs in $l/log)"
+    load_fmdt_live
+    params="hyst=$FMDT_HYST_LO/$FMDT_HYST_HI knn=$FMDT_KNN_D ddev=$FMDT_TRK_DDEV margin=$FMDT_EXT_MARGIN"
+    echo "(II) starting FMDT run $run ($params, per-frame logs in $l/log)"
+    echo "$params" > "$d/fmdt_params.txt"
     echo "$l/log" > "$d/log_path.txt"
     # --log-trk-end: the full tracks table is written once (last frame log), not in every frame log
     # shellcheck disable=SC2086
@@ -124,6 +144,6 @@ while kill -0 "$ACQ_PID" 2>/dev/null; do wait "$ACQ_PID"; done
 tail -n 20 "$OUT/acquisition.log"
 
 [ -n "$GPS_PID" ] && kill "$GPS_PID" 2>/dev/null
-rm -f "$FIFO"
+rm -f "$FIFO" "$ACQ_PIDFILE"
 command -v chronyc >/dev/null && chronyc tracking > "$OUT/chrony_end_$LAUNCH.txt" 2>&1
 echo "(II) night finished: $OUT"

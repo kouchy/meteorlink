@@ -157,6 +157,10 @@ static bool parse_args(int argc, char** argv, Options& o) {
 
 static atomic<bool> g_stop(false);
 static void on_signal(int) { g_stop = true; }
+// SIGUSR1: close the FIFO so that FMDT gets EOF, ends cleanly (tracks written) and can be restarted with other
+// settings; the acquisition goes on and the FMDT thread waits for the next reader
+static atomic<bool> g_fmdt_restart(false);
+static void on_sigusr1(int) { g_fmdt_restart = true; }
 
 // "YYYYmmdd_HHMMSS.uuuuuu" (same format as the other basleracq tools)
 static string fmt_ut(sys_clock::time_point tp) {
@@ -506,6 +510,18 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
         }
         Slot& s = pool[i];
 
+        // FMDT restart requested (SIGUSR1): close our end so that FMDT sees EOF. Do not reconnect for a while: the
+        // old FMDT process still has the FIFO open until it exits, and reopening too early would make it read the
+        // new stream (header included) instead of EOF
+        if (g_fmdt_restart.exchange(false) && fd >= 0) {
+            ::close(fd);
+            fd = -1;
+            g_stats.fmdt_connected = false;
+            if (idx) fflush(idx);
+            logmsg("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader");
+            last_try = steady::now() + chrono::milliseconds(1500);
+        }
+
         // (re)connect to the FIFO without blocking: open() fails with ENXIO while no reader is there
         if (fd < 0 && steady::now() - last_try > chrono::milliseconds(500)) {
             last_try = steady::now();
@@ -751,6 +767,9 @@ int main(int argc, char** argv) {
     sa.sa_handler = on_signal;
     sigaction(SIGINT, &sa, nullptr);
     sigaction(SIGTERM, &sa, nullptr);
+    struct sigaction sa_usr1 = {};
+    sa_usr1.sa_handler = on_sigusr1;
+    sigaction(SIGUSR1, &sa_usr1, nullptr);
     signal(SIGPIPE, SIG_IGN); // FMDT may die: write() returns EPIPE instead of killing us
 
     if (o.configure_only) {
