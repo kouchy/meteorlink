@@ -21,14 +21,16 @@ ACQ_BIN="${ACQ_BIN:-$HERE/basler_meteor_night}"
 FMDT_BIN="${FMDT_BIN:-$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail}"
 CAM_PFS="${CAM_PFS:-$HERE/acA1920-40um_meteor.pfs}"                                      # optional .pfs loaded before the settings below
 CAM_OPTS="${CAM_OPTS:---exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format Mono12p}"
-FMDT_SHIFT="${FMDT_SHIFT:-4}"                               # 12 -> 8 bits (gray8 = raw >> FMDT_SHIFT)
-# FMDT detection parameters, tuned on the Geminids 2025 acA2040-55um samples (~/Videos/meteors/basler_acA2040-55um,
-# 4/4 fast meteors, 0 false positive, planes and satellites rejected). Working ranges found on those samples:
-#   ccl-hyst-lo 15..40, ccl-hyst-hi 35..50 (80 misses faint meteors), knn-d >= 30 (meteors move ~10-26 px/frame),
-#   trk-ddev 4..10 (<= 3: planes/satellites become meteors, >= 12: meteors are lost).
-# They are intensity thresholds on the gray8 frames: they assume the same scale as the samples (check at night).
-FMDT_HYST_LO="${FMDT_HYST_LO:-30}"
-FMDT_HYST_HI="${FMDT_HYST_HI:-50}"
+FMDT_SHIFT="${FMDT_SHIFT:-4}"                               # 12 -> 8 bits (gray8 = (raw - FMDT_BLACK) >> FMDT_SHIFT)
+FMDT_BLACK="${FMDT_BLACK:-0}"                               # black level subtracted before the shift (raw units)
+# FMDT detection parameters, tuned on the Geminids 2025 acA2040-55um samples (~/Videos/meteors/basler_acA2040-55um):
+# 8/8 meteors (4 of them faint: peak 25-60, mean ~8-16 above a ~0 background), 0 false positive, planes and
+# satellites rejected. Working ranges: ccl-hyst-lo 10..12, ccl-hyst-hi 20..25 (hi >= 35: the faint meteors are lost,
+# 30/50 finds only 4/8), knn-d 30..50 (meteors move ~10-26 px/frame), trk-ddev 5..10 (<= 3: planes/satellites
+# become meteors). They are intensity thresholds on the gray8 frames and assume, like the samples, a background close
+# to 0: at night, set --fmdt-black (black level, in raw units) so that the sky background maps to ~0 for FMDT.
+FMDT_HYST_LO="${FMDT_HYST_LO:-12}"
+FMDT_HYST_HI="${FMDT_HYST_HI:-22}"
 FMDT_KNN_D="${FMDT_KNN_D:-40}"
 FMDT_TRK_DDEV="${FMDT_TRK_DDEV:-7}"
 FMDT_EXT_MARGIN="${FMDT_EXT_MARGIN:-15}"                    # frames kept before and after each meteor in the clips
@@ -86,7 +88,8 @@ PFS_OPT=()
 [ -n "$CAM_PFS" ] && PFS_OPT=(--config "$CAM_PFS")
 # background jobs of a non-interactive script ignore SIGINT: Ctrl+C is handled by the trap below only
 # shellcheck disable=SC2086
-"$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} $CAM_OPTS --out-dir "$OUT" --fmdt-fifo "$FIFO" --fmdt-shift "$FMDT_SHIFT" "$@" \
+"$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} $CAM_OPTS --out-dir "$OUT" --fmdt-fifo "$FIFO" --fmdt-shift "$FMDT_SHIFT" \
+    --fmdt-black "$FMDT_BLACK" "$@" \
     >> "$OUT/acquisition.log" 2>&1 &
 ACQ_PID=$!
 echo "$ACQ_PID" > "$ACQ_PIDFILE"
