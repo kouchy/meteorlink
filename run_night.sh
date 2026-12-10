@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Whole-night meteor observation on `meteor`:
+#   camera --(USB3)--> basler_meteor_night --+--> raw segments on the external disk
+#                                            +--> FIFO --> FMDT (real-time detection, restarted if it crashes)
+#   + GPS log (gpsd) in parallel.
+#
+# Usage: ./run_night.sh [--until YYYY-mm-ddTHH:MM:SS (UTC) | --duration-min N] [extra basler_meteor_night options]
+# Stop at any time with Ctrl+C (or `kill -TERM <pid>`): FMDT receives EOF and writes its tracks.
+#
+# Settings can be overridden with environment variables (see below).
+
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DISK="${DISK:-/run/media/cassagnea/ExtremePro}"            # mount point of the external SSD
+BASE="${BASE:-$DISK/meteors/Geminids_2026/ground/basler_1920_12mm}"
+NIGHT="${NIGHT:-$(date -u +%d)}"                            # day of the evening (UTC): 12 = night 12->13
+OUT="${OUT:-$BASE/$NIGHT}"
+LAUNCH="$(date -u +%Y%m%d_%H%M%S)"                          # unique id: the script can be restarted in a night
+ACQ_BIN="${ACQ_BIN:-$HERE/basler_meteor_night}"
+FMDT_BIN="${FMDT_BIN:-$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail}"
+CAM_PFS="${CAM_PFS:-$HERE/acA1920-40um_meteor.pfs}"                                      # optional .pfs loaded before the settings below
+CAM_OPTS="${CAM_OPTS:---exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format Mono12p}"
+FMDT_SHIFT="${FMDT_SHIFT:-4}"                               # 12 -> 8 bits (gray8 = raw >> FMDT_SHIFT)
+# FMDT detection parameters, tuned on the Geminids 2025 acA2040-55um samples (~/Videos/meteors/basler_acA2040-55um,
+# 4/4 fast meteors, 0 false positive, planes and satellites rejected). Working ranges found on those samples:
+#   ccl-hyst-lo 15..40, ccl-hyst-hi 35..50 (80 misses faint meteors), knn-d >= 30 (meteors move ~10-26 px/frame),
+#   trk-ddev 4..10 (<= 3: planes/satellites become meteors, >= 12: meteors are lost).
+# They are intensity thresholds on the gray8 frames: they assume the same scale as the samples (check at night).
+FMDT_HYST_LO="${FMDT_HYST_LO:-30}"
+FMDT_HYST_HI="${FMDT_HYST_HI:-50}"
+FMDT_KNN_D="${FMDT_KNN_D:-40}"
+FMDT_TRK_DDEV="${FMDT_TRK_DDEV:-7}"
+FMDT_EXT_MARGIN="${FMDT_EXT_MARGIN:-15}"                    # frames kept before and after each meteor in the clips
+# --mtn-no-reg: ground camera, no motion registration; --trk-all: keep stars and noise tracks too;
+# --vid-out-*: frame id, track ids and legend drawn in the meteor clips
+FMDT_OPTS="${FMDT_OPTS:---mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend}"
+FMDT_EXTRA="${FMDT_EXTRA:-}"                                # anything else for FMDT
+# per-frame FMDT logs (--log-path, ~1 million small files per night): on the internal ext4 disk, because creating
+# files on the exFAT SSD slows down to ~200 files/s after 60k files (FMDT would fall behind)
+LOGS="${LOGS:-$HOME/workspace/mission/output/$NIGHT}"
+GPS_LOG="${GPS_LOG:-1}"
+FIFO="${FIFO:-/run/user/$(id -u)/fmdt_meteor.fifo}"
+
+die() { echo "(EE) $*" >&2; exit 1; }
+
+# --- checks --------------------------------------------------------------------------------------------------------
+[ -x "$ACQ_BIN" ] || die "$ACQ_BIN not found (run 'make basler_meteor_night' in $HERE)"
+[ -x "$FMDT_BIN" ] || die "$FMDT_BIN not found (build FMDT first)"
+mountpoint -q "$DISK" || die "$DISK is not mounted: the raw data would go to the internal disk!"
+mkdir -p "$OUT/fmdt" "$OUT/meteors" || die "cannot create $OUT"
+mkdir -p "$LOGS" || die "cannot create $LOGS"
+[ -n "$CAM_PFS" ] && [ ! -f "$CAM_PFS" ] && die "$CAM_PFS not found"
+if command -v chronyc >/dev/null; then
+    chronyc tracking > "$OUT/chrony_start_$LAUNCH.txt" 2>&1
+    if ! grep -q "Leap status *: Normal" "$OUT/chrony_start_$LAUNCH.txt"; then
+        # chrony would step the clock during the night (wrong timestamps): wait for the GPS fix first
+        [ "${FORCE:-0}" = 1 ] || die "clock not synchronized (no GPS fix?): check 'chronyc sources', or run with FORCE=1"
+        echo "(WW) clock not synchronized, FORCE=1: timestamps may jump if chrony steps the clock"
+    fi
+fi
+echo "(II) output: $OUT  ($(df -h --output=avail "$DISK" | tail -1 | tr -d ' ') free)"
+
+rm -f "$FIFO" && mkfifo "$FIFO" || die "cannot create $FIFO"
+
+# --- GPS log -------------------------------------------------------------------------------------------------------
+GPS_PID=""
+if [ "$GPS_LOG" = 1 ]; then
+    if command -v gpspipe >/dev/null; then
+        # all gpsd reports (JSON, ~1 per second): position, time, satellites
+        gpspipe -w >> "$OUT/gps_$LAUNCH.json" 2>> "$OUT/gps.log" &
+    else
+        python3 "$HERE/log_gps.py" -i 10 -o "$OUT/gps.csv" >> "$OUT/gps.log" 2>&1 &
+    fi
+    GPS_PID=$!
+fi
+
+# --- acquisition ---------------------------------------------------------------------------------------------------
+PFS_OPT=()
+[ -n "$CAM_PFS" ] && PFS_OPT=(--config "$CAM_PFS")
+# background jobs of a non-interactive script ignore SIGINT: Ctrl+C is handled by the trap below only
+# shellcheck disable=SC2086
+"$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} $CAM_OPTS --out-dir "$OUT" --fmdt-fifo "$FIFO" --fmdt-shift "$FMDT_SHIFT" "$@" \
+    >> "$OUT/acquisition.log" 2>&1 &
+ACQ_PID=$!
+echo "(II) acquisition running (pid $ACQ_PID), follow it with: tail -f $OUT/acquisition.log"
+
+stop() {
+    echo "(II) stopping acquisition (FMDT will finish the frames it has received)..."
+    kill -TERM "$ACQ_PID" 2>/dev/null
+}
+trap stop INT TERM
+
+# --- FMDT (restarted if it stops while the acquisition is running) ---------------------------------------------------
+run=0
+while kill -0 "$ACQ_PID" 2>/dev/null; do
+    run=$((run + 1))
+    d="$OUT/fmdt/${LAUNCH}_run_$run"
+    l="$LOGS/${LAUNCH}_run_$run"
+    mkdir -p "$d" "$l"
+    echo "(II) starting FMDT run $run (per-frame logs in $l/log)"
+    echo "$l/log" > "$d/log_path.txt"
+    # --log-trk-end: the full tracks table is written once (last frame log), not in every frame log
+    # shellcheck disable=SC2086
+    "$FMDT_BIN" --vid-in-dec RAW-STREAM --vid-in-path "$FIFO" \
+        --ccl-hyst-lo "$FMDT_HYST_LO" --ccl-hyst-hi "$FMDT_HYST_HI" --knn-d "$FMDT_KNN_D" --trk-ddev "$FMDT_TRK_DDEV" \
+        $FMDT_OPTS $FMDT_EXTRA \
+        --log-path "$l/log" --log-trk-end --trk-roi-path "$d/tracks_2_rois.txt" \
+        --vid-ext-path "$OUT/meteors/${LAUNCH}_run${run}_meteor_{mid}_track_{tid}.mp4" --vid-ext-margin "$FMDT_EXT_MARGIN" \
+        > "$d/tracks.txt" 2> "$d/stderr.log" &
+    FMDT_PID=$!
+    # if the acquisition dies before writing to the FIFO, FMDT would block forever in open(): unblock it
+    ( while kill -0 "$ACQ_PID" 2>/dev/null; do sleep 1; done; sleep 3
+      kill -0 "$FMDT_PID" 2>/dev/null && timeout 5 sh -c ": > '$FIFO'" ) 2>/dev/null &
+    WATCH_PID=$!
+    # `wait` returns early when the trap runs: wait again until FMDT really exits
+    wait "$FMDT_PID"; rc=$?
+    while kill -0 "$FMDT_PID" 2>/dev/null; do wait "$FMDT_PID"; rc=$?; done
+    kill "$WATCH_PID" 2>/dev/null
+    echo "(II) FMDT run $run ended (exit code $rc)"
+    kill -0 "$ACQ_PID" 2>/dev/null && sleep 2
+done
+while kill -0 "$ACQ_PID" 2>/dev/null; do wait "$ACQ_PID"; done
+tail -n 20 "$OUT/acquisition.log"
+
+[ -n "$GPS_PID" ] && kill "$GPS_PID" 2>/dev/null
+rm -f "$FIFO"
+command -v chronyc >/dev/null && chronyc tracking > "$OUT/chrony_end_$LAUNCH.txt" 2>&1
+echo "(II) night finished: $OUT"
