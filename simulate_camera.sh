@@ -39,7 +39,7 @@ cat <<EOF
 (II) $n_frames frames (${W}x${H}) ready in $DIR
 (II) run the simulation (the emulator SN is 0815-0000: the real camera stays untouched), e.g.:
 
-PYLON_CAMEMU=1 NIGHT=sim CAM_PFS="$DIR/camemu.pfs" CAM_OPTS="--fps 25" FMDT_SHIFT=0 GPS_LOG=0 FORCE=1 \\
+PYLON_CAMEMU=1 NIGHT=sim CAM_PFS="$DIR/camemu.pfs" CAM_OPTS="--fps 25" PIXEL_FORMAT=Mono8 GPS_LOG=0 FORCE=1 \\
   $HERE/run_night.sh --serial 0815-0000 --duration-min $dur
 
 Results: raw + clips in <BASE>/sim (see run_night.sh), per-frame logs in ~/workspace/mission/output/sim.

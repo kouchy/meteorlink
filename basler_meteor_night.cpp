@@ -534,25 +534,28 @@ static int raw_pixel(const Slot& s, uint32_t x, uint32_t y) {
 }
 
 // Sky background level: median of ~10000 pixels spread over the frame (stars, meteors and planes are too small to
-// move it) and background noise: robust standard deviation 1.4826 * MAD (median absolute deviation). Returns false
-// if the pixel format is not supported.
+// move it). Background noise: robust standard deviation 1.4826 * MAD (median absolute deviation) of the differences
+// between horizontally adjacent pixels, divided by sqrt(2): the large-scale variations of the sky (horizon glow,
+// Moon, vignetting) cancel out and do not inflate the noise estimate. Returns false if the format is not supported.
 static bool measure_background(const Slot& s, int& median, double& sigma) {
     const size_t n = (size_t)s.width * s.height;
     const uint32_t step = max<uint32_t>(1, (uint32_t)sqrt((double)n / 10000.0));
-    vector<int> v;
+    vector<int> v, d;
     v.reserve((s.width / step + 1) * (s.height / step + 1));
+    d.reserve(v.capacity());
     for (uint32_t y = step / 2; y < s.height; y += step)
-        for (uint32_t x = step / 2; x < s.width; x += step) {
-            int p = raw_pixel(s, x, y);
-            if (p < 0) return false;
+        for (uint32_t x = step / 2; x + 1 < s.width; x += step) {
+            int p = raw_pixel(s, x, y), q = raw_pixel(s, x + 1, y);
+            if (p < 0 || q < 0) return false;
             v.push_back(p);
+            d.push_back(abs(q - p));
         }
     if (v.empty()) return false;
     nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
     median = v[v.size() / 2];
-    for (auto& p : v) p = abs(p - median);
-    nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-    sigma = 1.4826 * v[v.size() / 2];
+    // the median of |q - p| is the MAD of the differences (their median is ~0)
+    nth_element(d.begin(), d.begin() + d.size() / 2, d.end());
+    sigma = 1.4826 * d[d.size() / 2] / sqrt(2.0);
     return true;
 }
 
@@ -1013,7 +1016,8 @@ int main(int argc, char** argv) {
                 q_disk.push(si);
                 if (to_fmdt) q_fmdt.push(si);
 
-                if (mono - last_sync >= chrono::seconds(o.segment_s)) {
+                // camera clock <-> UTC pairing at least every minute, whatever the segment duration
+                if (mono - last_sync >= chrono::seconds(min(o.segment_s, 60))) {
                     clock_sync(cam, fsync_csv);
                     last_sync = mono;
                 }
