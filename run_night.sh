@@ -22,13 +22,14 @@ FMDT_BIN="${FMDT_BIN:-$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail}"
 CAM_PFS="${CAM_PFS:-$HERE/acA1920-40um_meteor.pfs}"                                      # optional .pfs loaded before the settings below
 CAM_OPTS="${CAM_OPTS:---exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format Mono12p}"
 FMDT_SHIFT="${FMDT_SHIFT:-4}"                               # 12 -> 8 bits (gray8 = (raw - FMDT_BLACK) >> FMDT_SHIFT)
-FMDT_BLACK="${FMDT_BLACK:-0}"                               # black level subtracted before the shift (raw units)
+FMDT_BLACK="${FMDT_BLACK:-auto}"                            # black level subtracted before the shift: raw units, or
+                                                            # 'auto' = sky background (median of the frame, every 1 s)
 # FMDT detection parameters, tuned on the Geminids 2025 acA2040-55um samples (~/Videos/meteors/basler_acA2040-55um):
 # 8/8 meteors (4 of them faint: peak 25-60, mean ~8-16 above a ~0 background), 0 false positive, planes and
 # satellites rejected. Working ranges: ccl-hyst-lo 10..12, ccl-hyst-hi 20..25 (hi >= 35: the faint meteors are lost,
 # 30/50 finds only 4/8), knn-d 30..50 (meteors move ~10-26 px/frame), trk-ddev 5..10 (<= 3: planes/satellites
 # become meteors). They are intensity thresholds on the gray8 frames and assume, like the samples, a background close
-# to 0: at night, set --fmdt-black (black level, in raw units) so that the sky background maps to ~0 for FMDT.
+# to 0: FMDT_BLACK=auto (default) subtracts the measured sky background so that it maps to ~0 for FMDT.
 FMDT_HYST_LO="${FMDT_HYST_LO:-12}"
 FMDT_HYST_HI="${FMDT_HYST_HI:-22}"
 FMDT_KNN_D="${FMDT_KNN_D:-40}"

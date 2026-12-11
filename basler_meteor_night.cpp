@@ -19,6 +19,7 @@
 
 #include <pylon/PylonIncludes.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cmath>
@@ -62,6 +63,9 @@ struct Options {
     string fifo;               // FIFO for FMDT (empty = no FMDT feed)
     int fmdt_shift = -1;       // right shift to convert to 8 bits (-1 = auto from pixel format)
     int fmdt_black = 0;        // black level subtracted before the shift
+    bool fmdt_black_auto = false;    // measure the black level (median of the frame) instead of a fixed value
+    double fmdt_black_period = 1;    // auto black level: seconds between two measurements
+    int fmdt_black_offset = 0;       // auto black level: added to the measured median (raw units)
     int fmdt_backlog = 50;     // max number of frames waiting for FMDT before dropping
     size_t ram_mb = 4096;      // size of the RAM frame pool
     double min_free_gb = 20;   // stop raw recording when the disk has less free space
@@ -93,7 +97,10 @@ static void usage(const char* prog) {
          << "  --segment-s <s>        Raw segment duration in seconds [60]\n"
          << "  --fmdt-fifo <path>     Named pipe to feed FMDT (RAW-STREAM). Disabled if not set\n"
          << "  --fmdt-shift <n>       Right shift to get 8 bits (default: 0 Mono8, 2 Mono10, 4 Mono12, 8 Mono16)\n"
-         << "  --fmdt-black <v>       Black level subtracted before the shift [0]\n"
+         << "  --fmdt-black <v|auto>  Black level subtracted before the shift, in raw units, or 'auto': median of\n"
+         << "                         the frame (sky background), measured periodically and smoothed [0]\n"
+         << "  --fmdt-black-period <s> Auto black level: seconds between two measurements [1]\n"
+         << "  --fmdt-black-offset <v> Auto black level: raw units added to the measured median [0]\n"
          << "  --fmdt-backlog <n>     Max frames queued for FMDT before dropping [50]\n"
          << "  --ram-mb <MB>          RAM frame pool size [4096]\n"
          << "  --min-free-gb <GB>     Stop raw recording below this free space [20]\n"
@@ -129,7 +136,13 @@ static bool parse_args(int argc, char** argv, Options& o) {
         else if (a == "--segment-s") o.segment_s = stoi(next());
         else if (a == "--fmdt-fifo") o.fifo = next();
         else if (a == "--fmdt-shift") o.fmdt_shift = stoi(next());
-        else if (a == "--fmdt-black") o.fmdt_black = stoi(next());
+        else if (a == "--fmdt-black") {
+            string v = next();
+            if (v == "auto") o.fmdt_black_auto = true;
+            else o.fmdt_black = stoi(v);
+        }
+        else if (a == "--fmdt-black-period") o.fmdt_black_period = stod(next());
+        else if (a == "--fmdt-black-offset") o.fmdt_black_offset = stoi(next());
         else if (a == "--fmdt-backlog") o.fmdt_backlog = stoi(next());
         else if (a == "--ram-mb") o.ram_mb = stoul(next());
         else if (a == "--min-free-gb") o.min_free_gb = stod(next());
@@ -487,6 +500,50 @@ static bool to_gray8(const Slot& s, int shift, int black, vector<uint8_t>& out) 
     }
 }
 
+// Raw value of pixel (x, y) in the camera pixel format (-1 if the format is not supported)
+static int raw_pixel(const Slot& s, uint32_t x, uint32_t y) {
+    const uint8_t* in = s.data.data();
+    switch (s.pixel_type) {
+        case PixelType_Mono8: return in[(size_t)y * (s.width + s.padding_x) + x];
+        case PixelType_Mono10:
+        case PixelType_Mono12:
+        case PixelType_Mono16: {
+            const uint8_t* r = in + (size_t)y * ((size_t)s.width * 2 + s.padding_x) + 2 * (size_t)x;
+            return r[0] | (r[1] << 8);
+        }
+        case PixelType_Mono12p:
+        case PixelType_Mono12packed: {
+            if (s.padding_x) return -1;
+            const size_t k = (size_t)y * s.width + x;
+            const uint8_t* b = in + (k / 2) * 3;
+            const bool pfnc = s.pixel_type == PixelType_Mono12p;
+            if (k % 2 == 0) return pfnc ? (b[0] | ((b[1] & 0x0F) << 8)) : ((b[0] << 4) | (b[1] & 0x0F));
+            return pfnc ? ((b[1] >> 4) | (b[2] << 4)) : ((b[2] << 4) | (b[1] >> 4));
+        }
+        default: return -1;
+    }
+}
+
+// Sky background level: median of ~10000 pixels spread over the frame (stars, meteors and planes are too small to
+// move it). Returns -1 if the pixel format is not supported.
+static int measure_background(const Slot& s) {
+    const size_t n = (size_t)s.width * s.height;
+    const uint32_t step = max<uint32_t>(1, (uint32_t)sqrt((double)n / 10000.0));
+    vector<int> v;
+    v.reserve((s.width / step + 1) * (s.height / step + 1));
+    for (uint32_t y = step / 2; y < s.height; y += step)
+        for (uint32_t x = step / 2; x < s.width; x += step) {
+            int p = raw_pixel(s, x, y);
+            if (p < 0) return -1;
+            v.push_back(p);
+        }
+    if (v.empty()) return -1;
+    nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+    return v[v.size() / 2];
+}
+
+static atomic<int> g_fmdt_black(0); // black level currently used for FMDT (status line)
+
 static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     int fd = -1;
     int session = 0;
@@ -497,7 +554,14 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     auto last_try = steady::now() - chrono::seconds(10);
 
     FILE* idx = fopen((o.out_dir + "/fmdt_index.csv").c_str(), "a");
-    if (idx) fprintf(idx, "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp\n");
+    if (idx)
+        fprintf(idx, "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n");
+
+    // black level: fixed, or measured on the frames and smoothed (exponential moving average)
+    int black = o.fmdt_black;
+    double black_smooth = -1;
+    auto last_black = steady::now() - chrono::hours(1);
+    g_fmdt_black = black;
 
     size_t i;
     while (q.pop(i)) {
@@ -550,16 +614,30 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
             }
         }
 
+        if (o.fmdt_black_auto && steady::now() - last_black >= chrono::duration<double>(o.fmdt_black_period)) {
+            last_black = steady::now();
+            int m = measure_background(s);
+            if (m >= 0) {
+                const double target = (double)m + o.fmdt_black_offset;
+                const bool first = black_smooth < 0;
+                black_smooth = first ? target : 0.5 * black_smooth + 0.5 * target;
+                black = max(0, (int)lround(black_smooth));
+                g_fmdt_black = black;
+                if (first)
+                    logmsg("(II) FMDT auto black level: median=" + to_string(m) + " -> black=" + to_string(black));
+            }
+        }
+
         if (fd >= 0) {
             int shift = o.fmdt_shift >= 0 ? o.fmdt_shift : auto_shift(s.pixel_type);
-            if (shift < 0 || s.width != hdr_w || s.height != hdr_h || !to_gray8(s, shift, o.fmdt_black, gray)) {
+            if (shift < 0 || s.width != hdr_w || s.height != hdr_h || !to_gray8(s, shift, black, gray)) {
                 if (!warned_fmt) logmsg("(EE) frame format not supported for FMDT conversion (pixel type or size)");
                 warned_fmt = true;
                 g_stats.fmdt_offline++;
             } else if (write_all(fd, gray.data(), gray.size())) {
                 if (idx)
-                    fprintf(idx, "%d,%lld,%lld,%lld,%s,%llu\n", session, fmdt_frame, s.index, s.block_id,
-                            fmt_ut(s.ut).c_str(), s.cam_ts);
+                    fprintf(idx, "%d,%lld,%lld,%lld,%s,%llu,%d\n", session, fmdt_frame, s.index, s.block_id,
+                            fmt_ut(s.ut).c_str(), s.cam_ts, black);
                 fmdt_frame++;
                 g_stats.fmdt_sent++;
             } else {
@@ -741,7 +819,9 @@ static void write_session_json(const Options& o, CInstantCamera& cam, size_t fra
       << "  \"segment_s\": " << o.segment_s << ",\n"
       << "  \"fmdt_fifo\": " << json_str(o.fifo) << ",\n"
       << "  \"fmdt_shift\": " << o.fmdt_shift << ",\n"
-      << "  \"fmdt_black\": " << o.fmdt_black << ",\n"
+      << "  \"fmdt_black\": " << (o.fmdt_black_auto ? json_str("auto") : to_string(o.fmdt_black)) << ",\n"
+      << "  \"fmdt_black_offset\": " << o.fmdt_black_offset << ",\n"
+      << "  \"fmdt_black_period_s\": " << o.fmdt_black_period << ",\n"
       << "  \"ram_pool_frames\": " << pool_slots << "\n"
       << "}\n";
 }
@@ -924,7 +1004,8 @@ int main(int argc, char** argv) {
                        << " pool_free=" << pool.n_free() << "/" << pool.size();
                     if (th_fmdt.joinable())
                         ss << " | fmdt: " << (g_stats.fmdt_connected ? "on" : "OFF") << " sent=" << g_stats.fmdt_sent
-                           << " dropped=" << g_stats.fmdt_dropped << " queue=" << q_fmdt.size();
+                           << " dropped=" << g_stats.fmdt_dropped << " queue=" << q_fmdt.size()
+                           << " black=" << g_fmdt_black << (o.fmdt_black_auto ? "(auto)" : "");
                     logmsg(ss.str());
                     last_written = w;
                     last_status = mono;
