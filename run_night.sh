@@ -29,7 +29,9 @@ FMDT_BLACK="${FMDT_BLACK:-auto}"                            # black level subtra
 # satellites rejected. Working ranges: ccl-hyst-lo 10..12, ccl-hyst-hi 20..25 (hi >= 35: the faint meteors are lost,
 # 30/50 finds only 4/8), knn-d 30..50 (meteors move ~10-26 px/frame), trk-ddev 5..10 (<= 3: planes/satellites
 # become meteors). They are intensity thresholds on the gray8 frames and assume, like the samples, a background close
-# to 0: FMDT_BLACK=auto (default) subtracts the measured sky background so that it maps to ~0 for FMDT.
+# to 0: FMDT_BLACK=auto (default) subtracts the measured sky background so that it maps to ~0 for FMDT, plus an
+# adaptive noise margin (gray8 levels) max(0, 2 * noise - 8): none for a low noise (the faint meteors are kept), growing
+# with a high noise (tuned in simulation, noise 2..8 gray8 levels: 8/8 meteors and 0 false positive up to 6, 7/8 at 8).
 FMDT_HYST_LO="${FMDT_HYST_LO:-12}"
 FMDT_HYST_HI="${FMDT_HYST_HI:-22}"
 FMDT_KNN_D="${FMDT_KNN_D:-40}"

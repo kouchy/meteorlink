@@ -66,6 +66,9 @@ struct Options {
     bool fmdt_black_auto = false;    // measure the black level (median of the frame) instead of a fixed value
     double fmdt_black_period = 1;    // auto black level: seconds between two measurements
     int fmdt_black_offset = 0;       // auto black level: added to the measured median (raw units)
+    // auto black level, adaptive noise margin (in gray8 levels): margin = max(0, sigma_gain * noise - noise_free)
+    double fmdt_black_sigma = 2;     // noise multiplier
+    double fmdt_black_noise_free = 8; // gray8 levels of margin "free" of charge (no margin while 2*noise <= 8)
     int fmdt_backlog = 50;     // max number of frames waiting for FMDT before dropping
     size_t ram_mb = 4096;      // size of the RAM frame pool
     double min_free_gb = 20;   // stop raw recording when the disk has less free space
@@ -101,6 +104,10 @@ static void usage(const char* prog) {
          << "                         the frame (sky background), measured periodically and smoothed [0]\n"
          << "  --fmdt-black-period <s> Auto black level: seconds between two measurements [1]\n"
          << "  --fmdt-black-offset <v> Auto black level: raw units added to the measured median [0]\n"
+         << "  --fmdt-black-sigma <a> Auto black level, adaptive noise margin above the median, in gray8 levels:\n"
+         << "                         max(0, a * noise - b), noise = robust std of the background (1.4826 MAD).\n"
+         << "                         No margin for a low noise, a margin growing with a high noise [2]\n"
+         << "  --fmdt-black-noise-free <b> Auto black level: b of the adaptive margin formula, gray8 levels [8]\n"
          << "  --fmdt-backlog <n>     Max frames queued for FMDT before dropping [50]\n"
          << "  --ram-mb <MB>          RAM frame pool size [4096]\n"
          << "  --min-free-gb <GB>     Stop raw recording below this free space [20]\n"
@@ -143,6 +150,8 @@ static bool parse_args(int argc, char** argv, Options& o) {
         }
         else if (a == "--fmdt-black-period") o.fmdt_black_period = stod(next());
         else if (a == "--fmdt-black-offset") o.fmdt_black_offset = stoi(next());
+        else if (a == "--fmdt-black-sigma") o.fmdt_black_sigma = stod(next());
+        else if (a == "--fmdt-black-noise-free") o.fmdt_black_noise_free = stod(next());
         else if (a == "--fmdt-backlog") o.fmdt_backlog = stoi(next());
         else if (a == "--ram-mb") o.ram_mb = stoul(next());
         else if (a == "--min-free-gb") o.min_free_gb = stod(next());
@@ -525,8 +534,9 @@ static int raw_pixel(const Slot& s, uint32_t x, uint32_t y) {
 }
 
 // Sky background level: median of ~10000 pixels spread over the frame (stars, meteors and planes are too small to
-// move it). Returns -1 if the pixel format is not supported.
-static int measure_background(const Slot& s) {
+// move it) and background noise: robust standard deviation 1.4826 * MAD (median absolute deviation). Returns false
+// if the pixel format is not supported.
+static bool measure_background(const Slot& s, int& median, double& sigma) {
     const size_t n = (size_t)s.width * s.height;
     const uint32_t step = max<uint32_t>(1, (uint32_t)sqrt((double)n / 10000.0));
     vector<int> v;
@@ -534,15 +544,20 @@ static int measure_background(const Slot& s) {
     for (uint32_t y = step / 2; y < s.height; y += step)
         for (uint32_t x = step / 2; x < s.width; x += step) {
             int p = raw_pixel(s, x, y);
-            if (p < 0) return -1;
+            if (p < 0) return false;
             v.push_back(p);
         }
-    if (v.empty()) return -1;
+    if (v.empty()) return false;
     nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-    return v[v.size() / 2];
+    median = v[v.size() / 2];
+    for (auto& p : v) p = abs(p - median);
+    nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+    sigma = 1.4826 * v[v.size() / 2];
+    return true;
 }
 
-static atomic<int> g_fmdt_black(0); // black level currently used for FMDT (status line)
+static atomic<int> g_fmdt_black(0);         // black level currently used for FMDT (status line)
+static atomic<double> g_fmdt_bg_sigma(0.0); // measured background noise (status line)
 
 static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     int fd = -1;
@@ -616,15 +631,22 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
 
         if (o.fmdt_black_auto && steady::now() - last_black >= chrono::duration<double>(o.fmdt_black_period)) {
             last_black = steady::now();
-            int m = measure_background(s);
-            if (m >= 0) {
-                const double target = (double)m + o.fmdt_black_offset;
+            int m;
+            double sig;
+            if (measure_background(s, m, sig)) {
+                // adaptive margin computed in gray8 levels, converted back to raw units with the 12 -> 8 bits shift
+                const int sh = max(0, o.fmdt_shift >= 0 ? o.fmdt_shift : auto_shift(s.pixel_type));
+                const double unit = (double)(1 << sh);
+                const double margin = max(0.0, o.fmdt_black_sigma * sig / unit - o.fmdt_black_noise_free) * unit;
+                const double target = (double)m + o.fmdt_black_offset + margin;
+                g_fmdt_bg_sigma = sig;
                 const bool first = black_smooth < 0;
                 black_smooth = first ? target : 0.5 * black_smooth + 0.5 * target;
                 black = max(0, (int)lround(black_smooth));
                 g_fmdt_black = black;
                 if (first)
-                    logmsg("(II) FMDT auto black level: median=" + to_string(m) + " -> black=" + to_string(black));
+                    logmsg("(II) FMDT auto black level: median=" + to_string(m) + " noise=" + to_string(sig) +
+                           " -> black=" + to_string(black));
             }
         }
 
@@ -822,6 +844,8 @@ static void write_session_json(const Options& o, CInstantCamera& cam, size_t fra
       << "  \"fmdt_black\": " << (o.fmdt_black_auto ? json_str("auto") : to_string(o.fmdt_black)) << ",\n"
       << "  \"fmdt_black_offset\": " << o.fmdt_black_offset << ",\n"
       << "  \"fmdt_black_period_s\": " << o.fmdt_black_period << ",\n"
+      << "  \"fmdt_black_sigma\": " << o.fmdt_black_sigma << ",\n"
+      << "  \"fmdt_black_noise_free\": " << o.fmdt_black_noise_free << ",\n"
       << "  \"ram_pool_frames\": " << pool_slots << "\n"
       << "}\n";
 }
@@ -1006,6 +1030,7 @@ int main(int argc, char** argv) {
                         ss << " | fmdt: " << (g_stats.fmdt_connected ? "on" : "OFF") << " sent=" << g_stats.fmdt_sent
                            << " dropped=" << g_stats.fmdt_dropped << " queue=" << q_fmdt.size()
                            << " black=" << g_fmdt_black << (o.fmdt_black_auto ? "(auto)" : "");
+                    if (th_fmdt.joinable() && o.fmdt_black_auto) ss << " noise=" << g_fmdt_bg_sigma.load();
                     logmsg(ss.str());
                     last_written = w;
                     last_status = mono;
