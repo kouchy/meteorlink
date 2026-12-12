@@ -26,7 +26,8 @@ CAM_OPTS="${CAM_OPTS:---exposure-us 40000 --gain max --gamma 1 --fps 25}"
 PIXEL_FORMAT="${PIXEL_FORMAT:-Mono12p}"
 SEGMENT_S="${SEGMENT_S:-120}"                               # duration of one raw segment (seconds)
 FMDT_SHIFT="${FMDT_SHIFT:-auto}"                            # gray8 = (raw - FMDT_BLACK) >> FMDT_SHIFT; 'auto' = from the
-                                                            # pixel format (Mono8: 0, Mono12/12p: 4, Mono16: 8)
+                                                            # pixel format: Mono12/12p -> 2 (see below), else the
+                                                            # acquisition default (Mono8: 0, Mono10: 2, Mono16: 8)
 FMDT_BLACK="${FMDT_BLACK:-auto}"                            # black level subtracted before the shift: raw units, or
                                                             # 'auto' = sky background (median of the frame, every 1 s)
 # FMDT detection parameters, tuned on the Geminids 2025 acA2040-55um samples (~/Videos/meteors/basler_acA2040-55um):
@@ -96,8 +97,15 @@ PFS_OPT=()
 [ -n "$CAM_PFS" ] && PFS_OPT=(--config "$CAM_PFS")
 # background jobs of a non-interactive script ignore SIGINT: Ctrl+C is handled by the trap below only
 # shellcheck disable=SC2086
+# Mono12 under a dark sky (12/12/2026, 24 dB, 40 ms): background ~0-20 raw, noise ~3-4 raw, most stars peak at a few
+# tens of raw units. A >>4 shift leaves FMDT an almost black image (1-2 stars tracked); >>2 tracks ~30 stars with
+# no false meteor and a gray8 noise of ~1 level, far below the 12/22 thresholds; >>1 gives false meteors.
+if [ "$FMDT_SHIFT" = auto ]; then
+    case "$PIXEL_FORMAT" in Mono12*) FMDT_SHIFT=2 ;; esac
+fi
 SHIFT_OPT=()
 [ "$FMDT_SHIFT" != auto ] && SHIFT_OPT=(--fmdt-shift "$FMDT_SHIFT")
+echo "(II) FMDT input: gray8 = (raw - black[$FMDT_BLACK]) >> ${FMDT_SHIFT}"
 "$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} --pixel-format "$PIXEL_FORMAT" $CAM_OPTS --segment-s "$SEGMENT_S" \
     --out-dir "$OUT" --fmdt-fifo "$FIFO" ${SHIFT_OPT[@]+"${SHIFT_OPT[@]}"} \
     --fmdt-black "$FMDT_BLACK" "$@" \
