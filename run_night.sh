@@ -12,7 +12,7 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DISK="${DISK:-/run/media/cassagnea/ExtremePro}"            # mount point of the external SSD
+DISK="${DISK:-/run/media/cassagnea/ExtremePro}"            # mount point of the external disk (SSD or HDD)
 BASE="${BASE:-$DISK/meteors/Geminids_2026/ground/basler_1920_12mm}"
 NIGHT="${NIGHT:-$(date -u +%d)}"                            # day of the evening (UTC): 12 = night 12->13
 OUT="${OUT:-$BASE/$NIGHT}"
@@ -50,9 +50,15 @@ FMDT_EXT_MARGIN="${FMDT_EXT_MARGIN:-15}"                    # frames kept before
 FMDT_LIVE="${FMDT_LIVE:-$HOME/.local/state/meteor_dashboard/fmdt_live.env}"
 ACQ_PIDFILE="${ACQ_PIDFILE:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meteor_acq.pid}"
 # --mtn-no-reg: ground camera, no motion registration; --trk-all: keep stars and noise tracks too;
-# --vid-out-*: frame id, track ids and legend drawn in the meteor clips
-FMDT_OPTS="${FMDT_OPTS:---mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend}"
+# --vid-out-*: frame id, track ids and legend drawn in the meteor clips;
+# --trk-angle 10 (default 20): FMDT jumping between faint twinkling stars ~35 px apart made meteor tracks with angles
+# of ~19 deg (night 12); --mrp-s-min 6 (default 3): false meteors made of tiny 3-5 px star RoIs, while every real
+# meteor of night 12 has RoIs >= 7 px. Both validated by replay on night 12 (0 false positive, 37/37 meteors kept).
+FMDT_OPTS="${FMDT_OPTS:---mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend --trk-angle 10 --mrp-s-min 6}"
 FMDT_EXTRA="${FMDT_EXTRA:-}"                                # anything else for FMDT
+# any FMDT options, applied live (line FMDT_LIVE_OPTS=... of FMDT_LIVE, re-read at each FMDT start). Passed BEFORE
+# FMDT_OPTS and FMDT_EXTRA: FMDT keeps the first occurrence of an option, so they override them (e.g. --trk-angle 15).
+FMDT_LIVE_OPTS="${FMDT_LIVE_OPTS:-}"
 # per-frame FMDT logs (--log-path, ~1 million small files per night): on the internal ext4 disk, because creating
 # files on the exFAT SSD slows down to ~200 files/s after 60k files (FMDT would fall behind)
 LOGS="${LOGS:-$HOME/workspace/mission/output/$NIGHT}"
@@ -64,7 +70,14 @@ die() { echo "(EE) $*" >&2; exit 1; }
 # --- checks --------------------------------------------------------------------------------------------------------
 [ -x "$ACQ_BIN" ] || die "$ACQ_BIN not found (run 'make basler_meteor_night' in $HERE)"
 [ -x "$FMDT_BIN" ] || die "$FMDT_BIN not found (build FMDT first)"
-mountpoint -q "$DISK" || die "$DISK is not mounted: the raw data would go to the internal disk!"
+# the raw data (~300 GB/h) must go to an external disk: the output folder (or its nearest existing parent) must be on
+# a mounted file system other than the system ones (whatever the disk: SSD, HDD...)
+p="$OUT"; while [ ! -e "$p" ]; do p="$(dirname "$p")"; done
+OUT_MNT="$(findmnt -n -o TARGET -T "$p" 2>/dev/null)"
+case "$OUT_MNT" in
+    ""|/|/home|/run|/run/media|/run/media/*/|/run/user/*|/dev/shm|/tmp|/var|/boot*)
+        [ "${ALLOW_INTERNAL_OUT:-0}" = 1 ] || die "$OUT is not on an external disk (file system '${OUT_MNT:-?}'): is the disk mounted?";;
+esac
 mkdir -p "$OUT/fmdt" "$OUT/meteors" || die "cannot create $OUT"
 mkdir -p "$LOGS" || die "cannot create $LOGS"
 [ -n "$CAM_PFS" ] && [ ! -f "$CAM_PFS" ] && die "$CAM_PFS not found"
@@ -76,7 +89,7 @@ if command -v chronyc >/dev/null; then
         echo "(WW) clock not synchronized, FORCE=1: timestamps may jump if chrony steps the clock"
     fi
 fi
-echo "(II) output: $OUT  ($(df -h --output=avail "$DISK" | tail -1 | tr -d ' ') free)"
+echo "(II) output: $OUT  ($(df -h --output=avail "$OUT" | tail -1 | tr -d ' ') free on $OUT_MNT)"
 
 rm -f "$FIFO" && mkfifo "$FIFO" || die "cannot create $FIFO"
 
@@ -125,6 +138,10 @@ load_fmdt_live() {
     [ -f "$FMDT_LIVE" ] || return 0
     local line name value
     while IFS= read -r line || [ -n "$line" ]; do
+        if [[ "$line" =~ ^FMDT_LIVE_OPTS=([A-Za-z0-9_.=:/,+\ -]*)$ ]]; then   # free options: spaces kept, safe chars only
+            FMDT_LIVE_OPTS="${BASH_REMATCH[1]}"
+            continue
+        fi
         line="${line%%#*}"; line="${line//[[:space:]]/}"
         [[ "$line" =~ ^(FMDT_HYST_LO|FMDT_HYST_HI|FMDT_KNN_D|FMDT_TRK_DDEV|FMDT_EXT_MARGIN)=([0-9]+([.][0-9]+)?)$ ]] || continue
         name="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
@@ -139,6 +156,7 @@ while kill -0 "$ACQ_PID" 2>/dev/null; do
     mkdir -p "$d" "$l"
     load_fmdt_live
     params="hyst=$FMDT_HYST_LO/$FMDT_HYST_HI knn=$FMDT_KNN_D ddev=$FMDT_TRK_DDEV margin=$FMDT_EXT_MARGIN"
+    [ -n "$FMDT_LIVE_OPTS" ] && params="$params opts=$FMDT_LIVE_OPTS"
     echo "(II) starting FMDT run $run ($params, per-frame logs in $l/log)"
     echo "$params" > "$d/fmdt_params.txt"
     echo "$l/log" > "$d/log_path.txt"
@@ -146,7 +164,7 @@ while kill -0 "$ACQ_PID" 2>/dev/null; do
     # shellcheck disable=SC2086
     "$FMDT_BIN" --vid-in-dec RAW-STREAM --vid-in-path "$FIFO" \
         --ccl-hyst-lo "$FMDT_HYST_LO" --ccl-hyst-hi "$FMDT_HYST_HI" --knn-d "$FMDT_KNN_D" --trk-ddev "$FMDT_TRK_DDEV" \
-        $FMDT_OPTS $FMDT_EXTRA \
+        $FMDT_LIVE_OPTS $FMDT_OPTS $FMDT_EXTRA \
         --log-path "$l/log" --log-trk-end --trk-roi-path "$d/tracks_2_rois.txt" \
         --vid-ext-path "$OUT/meteors/${LAUNCH}_run${run}_meteor_{mid}_track_{tid}.mp4" --vid-ext-margin "$FMDT_EXT_MARGIN" \
         > "$d/tracks.txt" 2> "$d/stderr.log" &
