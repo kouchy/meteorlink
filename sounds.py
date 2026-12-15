@@ -29,7 +29,7 @@ STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 BANK_DIR = os.path.join(STATE_DIR, "sounds")
 SETTINGS_FILE = os.path.join(STATE_DIR, "sounds.json")
 HERE = os.path.dirname(os.path.abspath(__file__))
-BANK_VERSION = "1"   # bump to re-render the WAV files after a change of the synthesis
+BANK_VERSION = "2"   # bump to re-render the WAV files after a change of the synthesis
 
 ROWS = ["meteor", "error", "warning", "reminder"]
 DEFAULTS = {
@@ -71,7 +71,7 @@ def _lowpass(x, fc):
     return np.fft.irfft(X / np.sqrt(1 + (f / fc) ** 4), len(x))   # 2nd-order Butterworth magnitude
 
 
-def _cucaracha():   # the car horn: G G G C E, twice, two detuned brassy voices
+def _cucaracha_horn():   # the car horn: G G G C E, twice, two detuned brassy voices
     G4, C5, E5 = 392, 523.25, 659.25
     phrase = [(G4, .13), (G4, .13), (G4, .13), (C5, .32), (E5, .36)]
     notes = phrase + [(0, .18)] + phrase
@@ -85,6 +85,56 @@ def _cucaracha():   # the car horn: G G G C E, twice, two detuned brassy voices
                 _place(out, env * np.sign(np.sin(2 * np.pi * f * det * t)), at)
         at += d + .02
     return _lowpass(out, 2400)
+
+
+def _trumpet(f, d, amp=1.0):
+    """One trumpet-like note: harmonics of a brass tone, soft attack, a vibrato that comes in on the long notes."""
+    t = _t(d)
+    vib = 1 + 0.006 * np.clip((t - 0.14) / 0.15, 0, 1) * np.sin(2 * np.pi * 5.6 * t)
+    ph = 2 * np.pi * np.cumsum(f * vib) / SR
+    harm = (1, .85, .7, .5, .36, .25, .17, .11, .07, .04)
+    x = sum(a * np.sin((n + 1) * ph) for n, a in enumerate(harm) if f * (n + 1) < 9000)
+    env = np.clip(np.minimum(t / 0.022, (d - t) / 0.045), 0, 1) * (0.82 + 0.18 * np.exp(-t / 0.09))
+    return amp * env * x
+
+
+def _pluck(f, d=0.5):   # a soft plucked bass note (guitarron)
+    t = _t(d)
+    return np.exp(-t / 0.16) * np.clip(t / 0.004, 0, 1) * (np.sin(2 * np.pi * f * t) + 0.4 * np.sin(4 * np.pi * f * t))
+
+
+def _cucaracha():
+    """The whole chorus of La Cucaracha (traditional), about 7 s: two trumpets in harmony (the second one lower and
+    softer), a plucked bass on the beats, a little room. e: one eighth note."""
+    e = 0.125
+    N = {"E4": 329.63, "F4": 349.23, "G4": 392.0, "A4": 440.0, "B4": 493.88, "C5": 523.25, "D5": 587.33,
+         "E5": 659.25, "F5": 698.46, "G5": 783.99, "A5": 880.0}
+    p1 = [("G4", "E4", 1), ("G4", "E4", 1), ("G4", "E4", 1), ("C5", "G4", 3), ("E5", "C5", 2)]        # la cu-ca-ra-cha
+    p3 = [("C5", "A4", 1), ("C5", "A4", 1), ("B4", "G4", 1), ("B4", "G4", 1), ("A4", "F4", 1), ("A4", "F4", 1), ("G4", "E4", 4)]
+    p4 = [("G4", "D5", 1), ("G4", "D5", 1), ("G4", "D5", 1), ("B4", "G4", 3), ("D5", "B4", 2)]        # por-que no tie-ne
+    p5 = [("G5", "E5", 1), ("A5", "F5", 1), ("G5", "E5", 1), ("F5", "D5", 1), ("E5", "C5", 1), ("D5", "B4", 1), ("C5", "E4", 5)]
+    notes = p1 + p1 + p3 + p4 + p4 + p5
+    total = sum(n for _, _, n in notes)
+    out = np.zeros(int(SR * (total * e + 0.7)))
+    at = 0
+    for lead, second, n in notes:
+        d = n * e - (0.02 if n == 1 else 0.035)   # repeated notes are tongued: a short gap between them
+        _place(out, _trumpet(N[lead], d), at * e)
+        f2 = N[second] / (2 if N[second] > N[lead] else 1)   # the second trumpet always under the lead
+        _place(out, _trumpet(f2, d, 0.5), at * e)
+        at += n
+    # bass: root and fifth, alternately, every two beats; C major, then G for "porque no tiene...", back to C at the end
+    C3, G3, D3, G2 = 130.81, 196.0, 146.83, 98.0
+    for k, b in enumerate(range(3, total, 4)):   # the first beat is on the 4th eighth (three pickup notes)
+        chord_g = 29 <= b < 51
+        f = (G3, D3)[k % 2] if chord_g else (C3, G3)[k % 2]
+        _place(out, 2.2 * _pluck(f), b * e)
+    _place(out, 2.2 * _pluck(C3, 0.8), (total - 5) * e)
+    out = _lowpass(out, 5200)
+    wet = np.zeros(len(out))
+    for delay, g in ((0.043, 0.22), (0.079, 0.16), (0.127, 0.11), (0.211, 0.07)):   # a little room
+        _place(wet, g * out, delay)
+    return out + _lowpass(wet, 3000)
 
 
 def _duck():   # "single quack from a duck" by Mikes-MultiMedia (freesound 418509, CC0), played twice: "coin coin"
@@ -140,7 +190,8 @@ def _bell():   # reminder: one soft bell strike
 CATALOG = [  # id, label, player (rendered to WAV), peak (relative loudness before the mixer volumes)
     ("chime", "chime", _chime, 0.6),
     ("duck", "duck (coin coin)", _duck, 0.8),
-    ("cucaracha", "La Cucaracha horn", _cucaracha, 0.55),
+    ("cucaracha", "La Cucaracha (trumpets, 7 s)", _cucaracha, 0.6),
+    ("cucaracha_horn", "La Cucaracha car horn (short)", _cucaracha_horn, 0.55),
     ("alarm", "alarm (two tones, urgent)", _alarm, 0.9),
     ("beeps", "three low beeps", _beeps, 0.6),
     ("warning", "two soft falling notes", _warning, 0.5),
@@ -390,7 +441,7 @@ def fire(row, n=1, why=""):
     if not (m["on"] and r["on"]) or (m["night_only"] and not EV["running"]):
         return
     dur = len(BANK.get(r["sound"], [])) / SR
-    for i in range(min(n, 5)):
+    for i in range(min(n, 5) if dur <= 3 else 1):   # a long sound (a tune) is played once, whatever the number of events
         PLAYER.play(r["sound"], m["volume"] * r["volume"], delay=i * (dur + 0.15))
     _log("%s%s%s" % (row, " ×%d" % n if n > 1 else "", ": " + why if why else ""))
 
