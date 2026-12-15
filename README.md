@@ -1,0 +1,271 @@
+# Meteor night dashboard (Geminids 2026)
+
+Web dashboard to start, monitor, control and stop the whole-night acquisition on `meteor`
+(`../basleracq/run_night.sh`: Basler camera → raw segments on the SSD + real-time FMDT).
+Python standard library only (no numpy, no pip), one page, no external resources.
+
+## Run it
+
+On meteor the dashboard is a systemd **user** service started at boot (linger is enabled):
+
+```bash
+cd ~/workspace/dashboard
+./start_dashboard.sh install     # once: install + enable meteor-dashboard.service (done on 2026-12-10)
+./start_dashboard.sh             # restart it (e.g. after an update); never stops a running night
+./start_dashboard.sh stop        # stop the dashboard only
+./start_dashboard.sh status      # or: journalctl --user -u meteor-dashboard -f
+./start_dashboard.sh uninstall   # back to manual mode (then ./start_dashboard.sh runs it in tmux)
+```
+
+Open `http://10.42.0.1:8765/` from the Mac on the `meteor` hotspot, or `http://localhost:8765/` in the RDP session.
+Over SSH only: `ssh -L 8765:localhost:8765 meteor`, then `http://localhost:8765/`.
+There is no authentication: anyone on the hotspot can use it (`--bind 127.0.0.1` restricts it to meteor itself).
+
+Options of `server.py`: `--port`, `--bind`, `--disk` (SSD mount point), `--base` (folder of the night folders),
+`--acq-dir` (default `../basleracq`), `--fmdt-bin`, `--preview-root` (default `/dev/shm/meteor_preview`).
+
+### After a reboot
+
+- Back automatically: linger, gpsd, chrony, usbfs (1000 MB), the dashboard. Wait for the GPS fix / chrony sync.
+- **Not** back: a night that was running (restart it from the dashboard: same night folder, new launch id).
+- **The SSD**: it is automounted by GNOME only when a desktop session is opened (RDP). At startup the dashboard tries
+  `udisksctl mount` (also the "Mount SSD" button in Pre-flight), but polkit refuses it without a desktop session
+  unless this rule is installed once:
+  ```bash
+  sudo cp ~/workspace/dashboard/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
+  ```
+  (it allows `cassagnea` to mount the partition labelled `ExtremePro`, at the usual `/run/media/cassagnea/ExtremePro`).
+
+## Why the acquisition survives the dashboard
+
+- `run_night.sh` is started inside a dedicated tmux server (`tmux -L geminids`, session `night`), in its own
+  systemd scope (`geminids-night-<launch>.scope`), not as a child of the web server; the service also uses
+  `KillMode=process`. Closing the browser, stopping/restarting the dashboard, or losing the RDP/SSH link does not stop it.
+  Console: `tmux -L geminids attach -t night` (detach with Ctrl+b d). Its output is also logged in
+  `~/.local/state/meteor_dashboard/run_night_<UTC>.log`.
+- The dashboard keeps no state of its own: it finds the running night by scanning `/proc` (`run_night.sh`,
+  `basler_meteor_night`, `fmdt-detect*`), so it also monitors a night started by hand from a terminal.
+- Linger is enabled for `cassagnea` (`loginctl enable-linger cassagnea`, done on 2026-12-10): the user's processes
+  survive even if every RDP/SSH session is logged out. The Pre-flight tab warns if it is ever off again.
+
+## Tabs
+
+- **Monitor** (refreshed every 5 s): state, elapsed time and countdown to `--until`, camera fps, gaps / grab errors /
+  RAM pool overflows (total and last 5 min), disk write rate, free space and estimated hours left (from the real
+  data rate), RAM pool, FMDT on/off, sent/dropped/queue, FMDT restarts, meteor clips (count, latest, playable/
+  downloadable), clock (chrony) and GPS, charts of the night, acquisition messages, final summary, console,
+  and a **Files & folders** table: where the night writes (raw segments, clips, FMDT tracks, FMDT per-frame logs on
+  the internal disk, logs, summaries) and what it reads (.pfs, programs, FIFO); before a start, the planned paths.
+  The sky background level used as FMDT black (`black=N(auto)` of the status line) and, in auto mode, the background
+  noise (`noise=X.X`, robust std in raw units) are shown in the FMDT tile and charted. Machine load (sampled every 5 s): **CPU** of the whole machine (%, 22 cores, load, temperature) and of the
+  acquisition and FMDT (% of one core), **RAM** used/total and available, RSS of the acquisition (its 4 GB frame
+  pool) and FMDT, swap, with 6-hour charts. Alerts: RAM available < 2 GB (error < 1 GB), swapping activity
+  (> 200 pages/s; old pages sitting in swap are not an alert), CPU > 90 % for a minute, CPU > 90 °C.
+  Alerts in red/orange: gaps, overflow, raw recording disabled, FMDT off or dropping frames, FMDT restarted,
+  stale status line, disk almost full or full before the planned end, SSD not mounted, chrony not synchronized
+  or not locked on GPS, GPS without fix, camera missing on USB.
+- **Start**: night folder (12 / 13, or a custom output folder, with the resulting paths shown), `--until` UTC
+  (default: next day 05:45 UTC) or a duration, **raw format** 12-bit (Mono12p, ~311 GB/h, default) or 8-bit (Mono8,
+  ~207 GB/h) passed as `PIXEL_FORMAT` (with the SSD autonomy for the chosen format; demo and emulator nights are
+  always Mono8, the emulator has no Mono12p; a `--pixel-format` in the camera options wins), camera `.pfs` (`CAM_PFS`), `CAM_OPTS`, `FMDT_OPTS`, `FMDT_EXTRA`,
+  `FMDT_SHIFT` (`auto` = from the raw format, default), `FMDT_BLACK` (black level subtracted before the shift: `auto` = sky background measured every second,
+  the run_night.sh default (median + an adaptive noise margin; tuning options `--fmdt-black-period`, `--fmdt-black-offset`,
+  `--fmdt-black-sigma`, `--fmdt-black-noise-free` go in the extra arguments field), or a fixed level in raw units; acquisition setting, not changeable live; a demo night uses
+  the run_night.sh default), extra `basler_meteor_night` arguments, GPS log, `FORCE=1`, camera emulator. The fields are prefilled
+  with the defaults read from `run_night.sh` (the script stays the reference) and a variable is passed only when its
+  value is changed. The everyday fields are on top; `FMDT_OPTS`, `FMDT_SHIFT`, `FMDT_BLACK`, `FMDT_EXTRA`, the extra
+  arguments, `FORCE=1` and the camera emulator are in a closed **Advanced settings** box that names what was changed.
+  The pre-flight checks run when Start is clicked; the confirmation dialog lists the failed checks and the warnings.
+  The demo tools (Prepare, Delete demo night data) appear when "Demo night" is ticked.
+  A banner always says what the button will start: **REAL NIGHT** (orange, real camera), **DEMO NIGHT** or
+  **TEST NIGHT** (blue, camera not used), and the button is named accordingly. Coming from the demo videos or a demo night in Camera / Replay (or with a demo
+  preview open) ticks "Demo night" automatically; starting a real night right after using the demo asks a warning
+  question first.
+- **Pre-flight**: SSD mounted and autonomy, existing data in the night folders, chrony (`chronyc tracking` /
+  `sources`), GPS fix (`gpspipe -w`), camera on USB (`2676:ba02`), Pylon Viewer not running, camera not in use,
+  binaries, usbfs memory, tmux, linger.
+- **Camera / Replay**: one player for everything the camera sees (see "Replay" below for the sources, timeline and
+  markers, with a colour legend under the timeline). Source **Camera preview** (only when no night runs): a short
+  `basler_meteor_night` acquisition into RAM (`/dev/shm`, 2-s segments, only the 2 newest kept, `--min-free-gb` guard,
+  stops by itself after N minutes, folder deleted at the end), shown every "Live refresh" seconds, for focusing and
+  framing; a banner says whether it is the REAL CAMERA (orange) or the emulator (blue). Below the player, only with
+  this source, the **Camera settings** panel: settings used by the preview, and **Apply & read back** (`basler_meteor_night --configure-only`,
+  values read back from the camera, optional `.pfs` saved in `~/.local/state/meteor_dashboard/pfs/`). Old URLs
+  `#replay` and `#demo` lead to this tab (`#camera`).
+- **Logs**: `acquisition.log`, `run_night.sh` console, preview log, and for FMDT (run selectable, newest by default):
+  the console as in a terminal (stdout header, progress line from stderr, then the tracks table and statistics of
+  stdout, which FMDT writes when the run ends), stderr only, or stdout (`tracks.txt`) only. Carriage returns are
+  handled like a terminal: the text after a `\r` replaces the line (FMDT rewrites its progress line every frame).
+- **Meteor clips** (Monitor and Replay lists) open in a player inside the page: loop, slow motion (×0.1 to ×1),
+  previous/next clip (←/→), full screen (f, keeps the night filter), Esc to close, download of the original file.
+  FMDT writes H.264 4:4:4 (yuv444p), which browsers cannot decode: the dashboard re-encodes each clip once to
+  H.264 4:2:0 with ffmpeg (~0.2 s) into `~/.local/state/meteor_dashboard/clip_cache/` (400 newest kept); the original
+  is untouched. Video is served with HTTP Range support (needed by Safari).
+- Tabs are kept in the URL (`#monitor`, `#start`, `#preflight`, `#camera`, `#logs`).
+
+**Stop night** (header button) sends SIGTERM to `run_night.sh`, which stops the acquisition cleanly (FMDT gets EOF
+and writes its tracks); the summary then appears in Monitor. Pressing it again while stopping also sends SIGTERM
+directly to `basler_meteor_night`.
+
+**Feedback** (same rules in every tab):
+- a button whose action is not possible now is disabled and its tooltip says why (night already running, SSD not
+  mounted, demo night not prepared, stop time in the past, nothing to undo...); for Start the reason is also written
+  next to the button;
+- every action answers with a notification at the bottom right: info (blue), success (green), warning (orange),
+  error (red, stays 20 s); click to close;
+- confirmations are dialogs inside the page (dark, red filter kept), never system dialogs; `Esc` cancels;
+- if the page gets no answer from the dashboard, an **OFFLINE** badge appears in the header, the actions are
+  disabled and the last data stays on screen with its time; it recovers by itself. A running night is not affected.
+
+Night mode: very dark theme, red filter on by default and a brightness slider in the header (stored per browser).
+
+### Meteor sound (tab Monitor)
+
+The **Meteor sound** button (top right of Monitor, off by default, remembered by the browser) plays a short rising
+chime (660 Hz then 880 Hz, Web Audio, no file) in the browser that shows the dashboard, once for each new meteor clip
+of the running night (the clips counted by the Meteors tile, seen at the 5 s refresh; several new clips play several
+chimes 0.4 s apart). Clips that already exist when the page is opened, or when another night folder appears, make no
+sound. Turning it on plays one test chime. Browsers only allow audio after a click or a key on the page: if the
+sound was left on, click anywhere on the page once after opening it. Demo nights chime too.
+
+## FMDT detection presets
+
+Only 4 FMDT settings can be changed from the dashboard: `--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`
+(the rest stays in `run_night.sh`). There is one preset per camera, stored on meteor in
+`~/.local/state/meteor_dashboard/fmdt_presets.json` (not overwritten when the dashboard is redeployed):
+
+- **acA1920-40um · mission · 1920×1200**: follows the values of `run_night.sh` until values are saved from the
+  dashboard ("Reset preset" makes it follow `run_night.sh` again). Used by default for a real night.
+- **acA2040-55um · demo · 2048×1536**: the values calibrated on the demo videos (12 / 22 / 40 / 7: 8/8 meteors,
+  30 / 50 found only 4). Used by default for a demo night and for the offline analysis of the "Demo videos" source.
+
+The 4 fields are in Start (applied to the night: passed to `run_night.sh` as `FMDT_HYST_LO`, `FMDT_HYST_HI`,
+`FMDT_KNN_D`, `FMDT_TRK_DDEV` when they differ from its defaults) and in Demo (the markers are recomputed with them in
+~15 s; results are cached per set of values, so switching back is instant). Edited values are used as they are;
+"Save to preset" stores them. The values used by a night are shown in Monitor → Files & folders and written by FMDT
+at the top of each `tracks.txt` (and `fmdt/<launch>_run_N/fmdt_params.txt`).
+
+**Changing them during a night** (Monitor → "FMDT detection settings · live" → **Apply now**): the dashboard writes
+`~/.local/state/meteor_dashboard/fmdt_live.env` and sends SIGUSR1 to `basler_meteor_night` (pid read from
+`$XDG_RUNTIME_DIR/meteor_acq.pid` and checked). The acquisition closes the FIFO, FMDT ends cleanly (its tracks are
+written), and `run_night.sh` starts a new FMDT run with the new values ~3 s later. The acquisition and the raw
+recording are not interrupted; only those ~3 s are not analyzed by FMDT ("offline" frames). `fmdt_live.env` is
+deleted when a night starts and whenever no night is running, so it never leaks into a later night.
+
+## Replay (tab Camera / Replay)
+
+Move through what was recorded, frame by frame. Source (list at the top):
+
+- **Running night** (real or demo, selected automatically): the timeline grows live; **● Live** (key `l`) follows
+  the newest frame every "Live refresh" seconds (1 s by default, like Camera / Live), any move goes back in time
+  ("… behind live").
+- **Recorded nights**: every folder with raw segments under the night base folder and `<SSD>/dashboard_demo/`.
+- **Demo videos (offline)**: the 15 original AVI of `~/Videos/meteors/basler_acA2040-55um` (`--demo-videos`), with
+  the FMDT tuning box (4 settings + Analyze, ~15 s, results cached per set of values).
+
+Frames are read from the raw segments (`seg_*.bin`, any pixel format) or from the AVI files (`replay.py`, `demo.py`).
+Timeline: click/drag to move, mouse wheel to zoom, double-click to see everything; ←/→ (Shift = 25 frames),
+space = play/pause, n/p = next/previous meteor. Markers (also listed below the image, clickable, with their clip):
+
+- **orange**: meteors detected by FMDT during the night, placed through `fmdt_index.csv` (FMDT frame ->
+  `Frame_Index`) and the segment CSVs. During a run they come from the **per-frame FMDT logs** (`--log-path`, read in
+  a background thread, only complete files): a track is shown only once **finished** — a meteor when its clip exists
+  (FMDT writes it at the end of a track classified meteor, so the classification is final), a star/noise track when
+  not seen for 3 s — with its exact first/last frame (the start is found by walking back the RoI associations, as
+  FMDT gives an id to a track a few frames after it starts) and its trajectory. Measured on demo nights: exact
+  4-8 s after the meteor, identical to `tracks.txt`. Outlined (approximate, from the clip file time) for the few
+  seconds before the logs are read, or if there are no per-frame logs. When the run ends, `tracks.txt` is used.
+- The offline FMDT analysis of the demo videos is no longer drawn next to a demo night (it was the blue lane): the
+  ground truth is the reference, and the labels of the demo videos are shown at every pass of the emulator loop
+  (loop position found by fingerprinting the first frame of each launch). The offline analysis remains the orange
+  lane of the "Demo videos" source.
+
+Demo night administration is in **Start**, next to "Demo night": **Prepare demo night** extracts the videos to PNG
+(`~/.local/share/meteor_dashboard/demo_frames`, ~300 MB) and writes the emulator `.pfs`
+(`~/.local/state/meteor_dashboard/demo/demo_emulator.pfs`); a demo night replays them in a loop at 25 fps through the
+real chain into `<SSD>/dashboard_demo/<UTC>/` (~80 MB/s, 5 min by default, 30 min max, `--until` ignored), FMDT
+per-frame logs in `~/.local/state/meteor_dashboard/demo/demo_night_logs/`. **Delete demo night data** removes these
+two folders only. The demo videos come from the acA2040-55um (2048x1536 Mono8), not the mission camera.
+
+## Ground truth (tab Camera / Replay)
+
+The **Mission / source** list groups the running night ("Current mission"), the recorded nights, the recorded demo
+nights and the demo videos; any of them can be replayed and labelled. The bottom lane of the timeline is the
+**ground truth**: labels made by a person, each one a time window (first and last frame), two points (where the
+object is on the first and on the last frame) and a class: `meteor`, `false positive`, `plane`, `satellite`, `other`.
+Nothing written by FMDT is modified.
+
+- **Verdict on a detection**: click an orange marker, then a class button (keys `1`-`5`). The label takes
+  the window and the two points of the FMDT track; what FMDT said is kept in the entry (`fmdt`, `origin`).
+- **Object FMDT missed**: go to its first frame, **＋ Add object here** (`a`), click it in the image; go to its last
+  frame, click it again.
+- **Adjust**: drag the ends of the selected label in the bottom lane (zoom in first), `[` / `]` = starts / ends at
+  the current frame, drag the square (start) and round (end) handles in the image, **⌖ start point** (`s`) /
+  **⌖ end point** (`e`) = frame and point in one click. `Delete` removes, `Esc` unselects, **↶ Undo** reverses the
+  last change (any number of times).
+- **Statistics**: FMDT meteors that are true / false / not reviewed, meteors missed by FMDT, precision and recall. 
+  Detections and labels are paired one to one, closest pair first, so that objects seen at the same time (two
+  meteors, a meteor and a plane) stay apart: a label made from a detection of the night stays tied to it (launch,
+  run, track number); else both must overlap in time (5 frames of margin) and be less than 100 px apart at the same
+  frames (`GT_PX` in `index.html`); without their two points they can only be paired by time, after all the others.
+  Markers that overlap in time are stacked in their lane; clicking an object in the image selects it.
+- **⤓ fmdt-check file**: the labels as an `fmdt-check` / `fmdt-visu` `--gt-path` file
+  (`{otype} {fbeg} {xbeg} {ybeg} {fend} {xend} {yend}`; every class but `meteor` is written as `noise`; labels
+  without their two points are left out). A night: frames of the night timeline (0 = first stored frame). The demo
+  videos: the video under the playhead, frames of that video.
+
+Files (module `groundtruth.py`), written atomically at every change:
+
+| Source | File | Frames stored as |
+|---|---|---|
+| a night | `<night folder>/ground_truth.json` + `ground_truth.history.jsonl`, copy in `~/.local/state/meteor_dashboard/ground_truth/night_<name>.json` | raw segment + frame in segment + UTC |
+| demo videos and demo nights | `~/.local/state/meteor_dashboard/ground_truth/demo_videos.json` (+ `.history.jsonl`) | video file name + frame in video |
+
+The labels of the demo videos are shared: labelled once (in the demo videos or in any demo night), they are shown at
+every pass of the emulator loop and in every demo night. "Delete demo night data" does not touch them. The dashboard
+has no authentication: anyone on the network can edit the labels; the history file keeps every change.
+
+## Testing with the Pylon emulator
+
+Tick "Pylon camera emulator": the dashboard sets `PYLON_CAMEMU=1` **and** `--serial 0815-0000`. Without the serial,
+Pylon opens the real camera, which is listed first. The emulator does not accept the real camera's `.pfs`: create
+one in Camera → Configuration (emulator ticked, options `--fps 25 --pixel-format Mono12`, save as `emu_test`),
+then use it as the `.pfs` in Start, with a custom output folder (e.g. `/run/media/cassagnea/ExtremePro/dashboard_test`)
+and `FORCE=1` if needed. `POST /api/start` also accepts `"fifo": "/run/user/1000/other.fifo"` to run a test next to
+another acquisition.
+
+## API (JSON)
+
+`GET /api/status`, `/api/defaults`, `/api/preflight?pixfmt=Mono12p&hours=11`, `/api/clock`,
+`/api/log?which=acq|console|fmdt|preview&n=300`, `/api/frame.png?scale=2&gain=0&auto=1&stretch=linear`,
+`/api/clip?path=...`; `POST /api/start`, `/api/stop` (`{"escalate": true}`), `/api/configure`,
+`/api/preview/start`, `/api/preview/stop`.
+
+Ground truth: `GET /api/gt?folder=<night>` or `?src=demo`, `GET /api/gt/export?folder=<night>` or
+`?src=demo&video=<file>`; `POST /api/gt/save` (`{"folder"|"src", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend,
+yend, note}}`, frames of the timeline), `/api/gt/delete` (`{"id"}`), `/api/gt/undo`.
+
+## Options typed by hand (tab Start)
+
+The free-text fields (Camera options, FMDT options, FMDT_EXTRA, extra `basler_meteor_night` arguments) are checked
+while typing (`POST /api/start/check`) and again by `/api/start`:
+
+- **errors** (Start is disabled, the reason is shown): an option that does not exist (the names come from each
+  program's own `--help`; FMDT silently ignores unknown options, so a typo would go unnoticed), a missing or
+  unexpected value, the four preset settings (`--ccl-hyst-lo/hi`, `--knn-d`, `--trk-ddev`), what `run_night.sh` sets
+  itself (FMDT input, logs, clips; `--out-dir`, `--fmdt-fifo`, `--segment-s`) and what has its own field
+  (`--pixel-format`, `--config`, `--until`, `--duration-min`, `--fmdt-shift`, `--fmdt-black`);
+- **warnings** (listed above the Start button and in the confirmation dialog): a default FMDT option removed, an
+  option given twice, risky options (`--no-raw`, `--vid-out-path`, `--vid-in-skip`, ...).
+
+### Labels and FMDT tracks: same object
+
+Each label is shown with a short number that follows the time (`G1` is the first object of the timeline, `G2` the next one...; `G3.2` is `G3` at the second pass of a demo loop). The number is computed when the labels are listed, so it shifts when an earlier object is added or deleted; the fixed reference is the `id` of the label (shown when hovering the number). The `num` stored in the file is only the order of creation. A label
+and an FMDT track are "the same object" either automatically (one track per label: same origin, or overlap in time
+and less than 100 px apart) or **by hand**: select the label, `⚭ link FMDT tracks` (key `k`), click the markers on the
+timeline or the objects in the image, `Esc` to finish. Several tracks may belong to one label (a meteor FMDT cut in
+pieces, a plane seen as a string of stars); a track belongs to one label only. Hand links are stored in the label
+(`links`, `unlinks`: `n:<launch>:<run>:<tid>` for a track of a night, `v:<video>:<tid>` for a demo video track) and
+always win over the automatic pairing. Linking extends the time window of the label to cover the track.
+In the statistics the pieces of one meteor count as one true positive. `fmdt-check` does its own matching and ignores
+these links.

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Manage the meteor dashboard. Stopping or restarting it NEVER stops a running night acquisition.
+#   ./start_dashboard.sh install     install + enable the systemd user service (starts at boot, needs linger)
+#   ./start_dashboard.sh uninstall   disable and remove the service
+#   ./start_dashboard.sh             (re)start the dashboard (service if installed, else in tmux)
+#   ./start_dashboard.sh stop        stop the dashboard
+#   ./start_dashboard.sh status      show its state
+# Without the service, extra arguments are passed to server.py.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+UNIT=meteor-dashboard.service
+UNIT_DIR="$HOME/.config/systemd/user"
+T=(tmux -L geminids)
+URLS="open http://10.42.0.1:8765/ (hotspot) or http://localhost:8765/"
+
+has_service() { systemctl --user is-enabled -q "$UNIT" 2>/dev/null; }
+stop_tmux() { "${T[@]}" kill-session -t dashboard 2>/dev/null; }
+
+case "${1:-}" in
+install)
+    mkdir -p "$UNIT_DIR"
+    cp "$HERE/$UNIT" "$UNIT_DIR/$UNIT"
+    stop_tmux
+    systemctl --user daemon-reload && systemctl --user enable --now "$UNIT" || exit 1
+    loginctl show-user "$(id -u)" -p Linger | grep -q yes || echo "(WW) linger is off: the service will not start at boot (loginctl enable-linger $USER)"
+    systemctl --user --no-pager status "$UNIT" | head -5
+    echo "$URLS"
+    ;;
+uninstall)
+    systemctl --user disable --now "$UNIT" 2>/dev/null
+    rm -f "$UNIT_DIR/$UNIT" && systemctl --user daemon-reload
+    echo "service removed"
+    ;;
+stop)
+    if has_service; then systemctl --user stop "$UNIT" && echo "dashboard stopped (service)"
+    else stop_tmux && echo "dashboard stopped" || echo "dashboard not running"; fi
+    ;;
+status)
+    if has_service; then systemctl --user --no-pager status "$UNIT" | head -5
+    else "${T[@]}" capture-pane -p -t dashboard 2>/dev/null | grep -v '^$' | tail -3 || echo "dashboard not running"; fi
+    ;;
+*)
+    if has_service; then
+        stop_tmux
+        systemctl --user restart "$UNIT" && sleep 1 && systemctl --user --no-pager status "$UNIT" | head -3
+    else
+        stop_tmux
+        ARGS=""
+        [ $# -gt 0 ] && ARGS="$(printf '%q ' "$@")"
+        "${T[@]}" new-session -d -s dashboard -x 200 -y 50 \
+            "python3 '$HERE/server.py' $ARGS; echo 'dashboard exited'; sleep 3600"
+        sleep 1
+        "${T[@]}" capture-pane -p -t dashboard | grep -v '^$' | tail -3
+        echo "console: tmux -L geminids attach -t dashboard"
+    fi
+    echo "$URLS"
+    ;;
+esac

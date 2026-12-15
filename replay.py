@@ -1,0 +1,931 @@
+"""Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame,
+and place FMDT detections on the night timeline.
+
+A night folder (written by basler_meteor_night through run_night.sh) holds:
+  seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame (Local_UT, BlockID, Frame_Index...)
+  session_<UTC>.json        width, height, pixel format, frame_bytes (one per acquisition start)
+  fmdt/<launch>_run_<N>/    tracks.txt (written when the FMDT run ends), fmdt_params.txt
+  fmdt_index.csv            FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
+  meteors/<launch>_run<N>_meteor_<mid>_track_<tid>.mp4   clips, written during the night
+
+Global frame number g: the frames of all segments, end to end, in time order. Standard library only.
+"""
+
+import array
+import bisect
+import datetime as dt
+import glob
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+
+SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.bin$")
+SESSION_RE = re.compile(r"session_(\d{8})_(\d{6})\.(\d+)\.json$")
+LAUNCH_RE = re.compile(r"(\d{8})_(\d{6})_run_(\d+)$")
+CLIP_RE = re.compile(r"(\d{8}_\d{6})_run(\d+)_meteor_(\d+)_track_(\d+)\.mp4$")
+TRACK_RE = re.compile(r"^\s*(\d+)\s*\|\|\s*(\d+)\s*\|\s*([-\d.]+)\s*\|\s*([-\d.]+)\s*\|\|\s*(\d+)\s*\|\s*([-\d.]+)\s*\|"
+                      r"\s*([-\d.]+)\s*\|\|\s*(\w+)")
+
+
+def ts(day, hms, frac="0"):
+    t = dt.datetime.strptime(day + hms, "%Y%m%d%H%M%S").replace(tzinfo=dt.timezone.utc).timestamp()
+    return t + float("0." + frac)
+
+
+def ut_to_ts(s):
+    """'20261210_214659.431647' -> epoch seconds."""
+    d, rest = s.split("_", 1)
+    hms, _, frac = rest.partition(".")
+    return ts(d, hms, frac or "0")
+
+
+def read_json(p):
+    try:
+        with open(p) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+class Segment:
+    __slots__ = ("path", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t")
+
+    def __init__(self, path, utc0):
+        self.path, self.utc0 = path, utc0
+        self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
+        self.fis, self.uts, self.csv_size, self.csv_t = None, None, -1, 0.0
+
+
+class Night:
+    """Index of one night folder; refreshed cheaply (only the last segment grows)."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.lock = threading.Lock()
+        self.segs, self.starts, self.total, self.t = [], [], 0, 0.0
+        self.sessions = []  # (utc, info)
+        self.fidx = FmdtIndex(os.path.join(folder, "fmdt_index.csv"))
+
+    def _sessions(self):
+        out = []
+        for p in glob.glob(os.path.join(self.folder, "session_*.json")):
+            m = SESSION_RE.search(p)
+            if not m:
+                continue
+            j = read_json(p)
+            try:
+                info = {"w": int(j["width"]), "h": int(j["height"]), "fmt": j.get("pixel_format", "Mono8"),
+                        "fb": int(j["frame_bytes"]), "fps": float(str(j.get("resulting_frame_rate") or 25).split()[0])}
+            except (KeyError, ValueError):
+                continue
+            out.append((ts(*m.groups()), info))
+        return sorted(out, key=lambda x: x[0])
+
+    def refresh(self, max_age=1.0):
+        with self.lock:
+            if time.time() - self.t < max_age and self.segs:
+                return
+            self.sessions = self._sessions()
+            if not self.sessions:
+                self.segs, self.starts, self.total, self.t = [], [], 0, time.time()
+                return
+            known = {s.path: s for s in self.segs}
+            segs = []
+            for p in sorted(glob.glob(os.path.join(self.folder, "seg_*.bin"))):
+                m = SEG_RE.search(p)
+                if not m:
+                    continue
+                s = known.get(p) or Segment(p, ts(*m.groups()))
+                try:
+                    size = os.path.getsize(p)
+                except OSError:
+                    continue
+                if size != s.size:
+                    info = self.sessions[0][1]
+                    for t0, inf in self.sessions:  # the acquisition start that wrote this segment
+                        if t0 <= s.utc0 + 5:
+                            info = inf
+                    s.size, s.fb, s.w, s.h, s.fmt, s.fps = size, info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
+                    s.n = size // s.fb if s.fb else 0
+                if s.n:
+                    segs.append(s)
+            starts, g = [], 0
+            for s in segs:
+                starts.append(g)
+                g += s.n
+            self.segs, self.starts, self.total, self.t = segs, starts, g, time.time()
+
+    def locate(self, g):
+        self.refresh()
+        if not self.total:
+            raise ValueError("no raw frame in %s" % self.folder)
+        g = max(0, min(self.total - 1, int(g)))
+        i = bisect.bisect_right(self.starts, g) - 1
+        return i, self.segs[i], g - self.starts[i]
+
+    def frame(self, g):
+        i, s, k = self.locate(g)
+        with open(s.path, "rb") as f:
+            f.seek(k * s.fb)
+            data = f.read(s.fb)
+        utc = self.frame_utc(s, k)
+        return data, {"g": self.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
+                      "frame": k, "frames": s.n, "utc": utc}
+
+    # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
+    def _load_csv(self, s):
+        p = s.path[:-4] + ".csv"
+        if s.fis is not None and time.time() - s.csv_t < 1.0:
+            return  # checked less than 1 s ago: no stat per call (thousands of calls per detections() pass)
+        s.csv_t = time.time()
+        try:
+            size = os.path.getsize(p)
+        except OSError:
+            return
+        if size == s.csv_size and s.fis is not None:
+            return
+        fis, uts = array.array("q"), array.array("d")
+        with open(p, errors="replace") as f:
+            text = f.read()
+        # the CSV of the segment being written is flushed by blocks: its last line is often cut in the middle
+        # (a Frame_Index '7489' read as '74'): only complete lines are used
+        lines = text.split("\n")[1:-1]
+        for line in lines:
+            parts = line.split(",")
+            if len(parts) < 5 or not parts[4].strip():
+                continue
+            try:
+                u, fi = ut_to_ts(parts[0]), int(parts[3])
+            except (ValueError, IndexError):
+                continue
+            uts.append(u)
+            fis.append(fi)
+        s.fis, s.uts, s.csv_size = fis, uts, size
+        if fis:
+            s.first_fi = fis[0]
+
+    def frame_utc(self, s, k):
+        self._load_csv(s)
+        if s.uts is not None and k < len(s.uts):
+            return s.uts[k]
+        return s.utc0 + k / (s.fps or 25.0)
+
+    def first_fi(self, s):
+        if s.first_fi is None:
+            try:
+                with open(s.path[:-4] + ".csv", errors="replace") as f:
+                    next(f, None)
+                    line = next(f, "")
+                parts = line.split(",")
+                if not line.endswith("\n") or len(parts) < 5:
+                    return None  # first data line not completely written yet
+                s.first_fi = int(parts[3])
+            except (OSError, ValueError, IndexError):
+                return None
+        return s.first_fi
+
+    def _launch_index(self, launch_utc, next_launch_utc):
+        """[(first Frame_Index, segment number)] of the segments written by one launch (cached)."""
+        key = (launch_utc, next_launch_utc, len(self.segs), self.segs[-1].n if self.segs else 0)
+        c = getattr(self, "_li_cache", {})
+        if key not in c:
+            lst = []
+            for i, s in enumerate(self.segs):
+                if s.utc0 >= launch_utc - 1 and (next_launch_utc is None or s.utc0 < next_launch_utc - 1):
+                    f0 = self.first_fi(s)
+                    if f0 is not None:
+                        lst.append((f0, i))
+            c = {k: v for k, v in c.items() if k[:2] != key[:2]}
+            c[key] = lst
+            self._li_cache = c
+        return c[key]
+
+    def g_from_fi(self, launch_utc, next_launch_utc, fi):
+        """Global frame of the acquisition frame index fi of the launch started at launch_utc (None if not stored)."""
+        self.refresh()
+        lst = self._launch_index(launch_utc, next_launch_utc)
+        j = bisect.bisect_right(lst, (fi, 1 << 60)) - 1
+        if j < 0:
+            return None
+        i = lst[j][1]
+        s = self.segs[i]
+        self._load_csv(s)
+        if s.fis:
+            k = bisect.bisect_left(s.fis, fi)
+            if k < len(s.fis) and s.fis[k] == fi:
+                return self.starts[i] + k
+            return None
+        k = fi - (s.first_fi or 0)
+        return self.starts[i] + k if 0 <= k < s.n else None
+
+    def g_from_utc(self, utc):
+        self.refresh()
+        if not self.segs:
+            return None
+        i = max(0, bisect.bisect_right([s.utc0 for s in self.segs], utc) - 1)
+        s = self.segs[i]
+        k = int((utc - s.utc0) * (s.fps or 25.0))
+        return self.starts[i] + max(0, min(s.n - 1, k))
+
+    def bands(self):
+        """Segments as [start, frames, utc0] for the timeline."""
+        self.refresh()
+        return [[self.starts[i], s.n, round(s.utc0, 3)] for i, s in enumerate(self.segs)]
+
+    def launches(self):
+        """Launch ids of the night (from the FMDT run folders), sorted, with their UTC."""
+        out = {}
+        for d in glob.glob(os.path.join(self.folder, "fmdt", "*_run_*")):
+            m = LAUNCH_RE.search(os.path.basename(d))
+            if m:
+                out[m.group(1) + "_" + m.group(2)] = ts(m.group(1), m.group(2))
+        return sorted(out.items(), key=lambda x: x[1])
+
+    def fi_range(self, launch_utc, next_launch_utc):
+        self.refresh()
+        lst = self._launch_index(launch_utc, next_launch_utc)
+        if not lst:
+            return None
+        last_seg = self.segs[lst[-1][1]]
+        self._load_csv(last_seg)
+        last = last_seg.fis[-1] if last_seg.fis else None
+        return (lst[0][0], last) if last is not None else None
+
+
+class FmdtIndex:
+    """fmdt_index.csv, parsed incrementally: (block, session) -> Frame_Index of each FMDT frame."""
+
+    def __init__(self, path):
+        self.path = path
+        self.offset, self.block, self.partial = 0, -1, b""
+        self.data = {}
+        self.lock = threading.Lock()
+        self.checked = 0.0
+
+    def update(self, max_age=0.0):
+        if max_age and time.time() - self.checked < max_age:
+            return  # checked recently: no stat per call
+        with self.lock:
+            self.checked = time.time()
+            try:
+                size = os.path.getsize(self.path)
+            except OSError:
+                return
+            if size < self.offset:
+                self.offset, self.block, self.partial, self.data = 0, -1, b"", {}
+            if size == self.offset:
+                return
+            with open(self.path, "rb") as f:
+                f.seek(self.offset)
+                buf = self.partial + f.read()
+                self.offset = f.tell()
+            lines = buf.split(b"\n")
+            self.partial = lines.pop()
+            for line in lines:
+                if line.startswith(b"FMDT_Session"):
+                    self.block += 1
+                    continue
+                parts = line.split(b",", 3)
+                if len(parts) < 3:
+                    continue
+                try:
+                    sess, fr, fi = int(parts[0]), int(parts[1]), int(parts[2])
+                except ValueError:
+                    continue
+                a = self.data.setdefault((max(0, self.block), sess), array.array("q"))
+                if fr == len(a):
+                    a.append(fi)
+
+    def fi(self, block, session, frame):
+        self.update(max_age=1.0)
+        a = self.data.get((block, session))
+        return a[frame] if a is not None and 0 <= frame < len(a) else None
+
+
+def parse_tracks(path):
+    tracks = []
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                m = TRACK_RE.match(line)
+                if m:
+                    tracks.append({"tid": int(m.group(1)), "fbeg": int(m.group(2)), "xbeg": float(m.group(3)),
+                                   "ybeg": float(m.group(4)), "fend": int(m.group(5)), "xend": float(m.group(6)),
+                                   "yend": float(m.group(7)), "type": m.group(8)})
+    except OSError:
+        pass
+    return tracks
+
+
+CLIP_LAG_S = 5.5  # a clip file is last written ~5.5 s after the end of its meteor (measured on demo nights)
+FINISHED_AFTER = 75  # a star/noise track not seen for 75 frames (3 s) is considered finished
+PTS_FULL = 300      # first points of a track kept at every frame (a meteor lasts a few dozen frames)
+PTS_MAX = 1500      # beyond, long tracks (stars followed for hours) keep a thinned trajectory: one point every
+                    # `step` frames, the step doubling each time the list reaches PTS_MAX; the last point is always kept
+
+
+PTS_SENT = 40       # points of a star / noise trajectory sent to the page (first and last included)
+
+
+def add_point(t, frame, cx, cy):
+    t["last"] = (frame, cx, cy)
+    pts = t["pts"]
+    if len(pts) < PTS_FULL or frame - pts[-1][0] >= t.get("step", 25):
+        pts.append((frame, cx, cy))
+        if len(pts) >= PTS_MAX:
+            t["pts"] = pts[:PTS_FULL] + pts[PTS_FULL::2]
+            t["step"] = t.get("step", 25) * 2
+
+
+def track_points(t):
+    """The kept points of a track, ending with its last position."""
+    pts = list(t["pts"])
+    last = t.get("last")
+    if last and (not pts or pts[-1][0] != last[0]):
+        pts.append(last)
+    return pts
+
+
+class FrameLogReader:
+    """Reads the per-frame FMDT logs of a run (--log-path: one NNNNN.txt per FMDT frame, on the internal disk) while
+    the run goes on, in a background thread. Keeps, for every track, its frames, its type at each frame and its
+    centre: enough to place a track exactly on the night timeline as soon as it is finished, long before tracks.txt
+    (written only when the run ends)."""
+
+    def __init__(self, run_dir):
+        self.run_dir = run_dir
+        try:
+            with open(os.path.join(run_dir, "log_path.txt")) as f:
+                self.log_dir = f.read().strip()
+        except OSError:
+            self.log_dir = None
+        self.next = 0             # next frame file to read
+        self.tracks = {}          # tid -> {"f0", "f1", "type", "pts": [(frame, x, y)]}
+        self.window = {}          # last frames: frame -> (RoIs, associations), to find where a new track started
+        self.lock = threading.Lock()
+        self.last_seen = time.time()
+        self.thread = None
+        self.complete = False     # every frame file of an ENDED run has been read
+        self.low = False          # background reading of a finished run: low priority, small steps
+        self.stop = False         # set when the reader leaves READERS: its thread ends
+
+    def run_ended(self):
+        return run_ended(self.run_dir)
+
+    def _parse(self, path, frame):
+        """RoIs of frame t (track id, type, centre) and associations RoI(t-1) -> RoI(t)."""
+        try:
+            with open(path, errors="replace") as f:
+                lines = f.read().split("\n")
+        except OSError:
+            return False
+        section, rois, assoc = None, {}, {}
+        for line in lines:
+            if line.startswith("# Frame n"):
+                section = "t" if ("(t)" in line and "(t-1)" not in line) else None
+                continue
+            if line.startswith("# Associations"):
+                section = "assoc"
+                continue
+            if line.startswith("# Motion") or line.startswith("# Tracks"):
+                section = None
+                continue
+            if not section or line.startswith("#") or not line.strip():
+                continue
+            parts = line.split("||")
+            try:
+                if section == "t" and len(parts) >= 5:
+                    rid = int(parts[0])
+                    tid_s, typ = [x.strip() for x in parts[1].split("|")[:2]]
+                    cx, cy = [float(x) for x in parts[4].split("|")[:2]]
+                    rois[rid] = (int(tid_s) if tid_s.isdigit() else 0, typ, cx, cy)
+                elif section == "assoc" and len(parts) >= 2:
+                    prev, cur = [int(x) for x in parts[0].split("|")[:2]]
+                    assoc[cur] = prev
+            except (ValueError, IndexError):
+                continue
+        self.window[frame] = (rois, assoc)
+        self.window.pop(frame - 32, None)
+        for rid, (tid, typ, cx, cy) in rois.items():
+            if not tid:
+                continue  # RoI not (yet) in a track
+            t = self.tracks.get(tid)
+            if t is None:
+                # FMDT gives an id to a track only once confirmed, a few frames after its start: walk back the
+                # associations to its first RoI
+                pts, r, f = [], rid, frame
+                while f - 1 in self.window and len(pts) < 30:
+                    prev = self.window[f][1].get(r)
+                    if prev is None or prev not in self.window[f - 1][0]:
+                        break
+                    p = self.window[f - 1][0][prev]
+                    pts.insert(0, (f - 1, p[2], p[3]))
+                    r, f = prev, f - 1
+                t = self.tracks[tid] = {"f0": f, "f1": frame, "type": typ, "pts": pts}
+            t["f1"], t["type"] = frame, typ
+            add_point(t, frame, cx, cy)
+        return True
+
+    def step(self, budget=20000):
+        """Read the frame files that are complete (the next one exists, or the run has ended)."""
+        if not self.log_dir:
+            return 0
+        n = 0
+        ended = None
+        while n < budget:
+            p = os.path.join(self.log_dir, "%05d.txt" % self.next)
+            if not os.path.exists(p):
+                if ended is None:
+                    ended = self.run_ended()
+                if ended and os.path.isdir(self.log_dir):
+                    self.complete = True
+                break
+            if not os.path.exists(os.path.join(self.log_dir, "%05d.txt" % (self.next + 1))):
+                if ended is None:
+                    ended = self.run_ended()
+                if not ended:
+                    break  # file being written
+            with self.lock:
+                self._parse(p, self.next)
+                self.next += 1
+            n += 1
+        return n
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        if self.low:   # a finished run read again (after a dashboard restart): never compete with the night
+            try:
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+            except (AttributeError, OSError):
+                pass
+        idle = 0
+        while idle < 600 and not self.stop:  # stops after 10 min without new frame (run over, dashboard not looking)
+            n = self.step(500 if self.low else 20000)
+            if self.complete:
+                _save_trajectories(self.run_dir, self)   # kept on disk: a dashboard restart does not lose them
+                break
+            if n:
+                idle = 0
+                if self.low:
+                    time.sleep(0.02)   # let the dashboard threads run (GIL)
+            else:
+                idle += 1
+                time.sleep(1)
+            if time.time() - self.last_seen > 1800 and not self.low:
+                break  # nobody asked for 30 min
+
+    def finished(self, clip_tids, min_len=FINISHED_AFTER):
+        """Finished tracks: meteors that have their clip (final classification), other tracks not seen for a while.
+        Star / noise tracks still followed by FMDT are given too (ongoing=True, up to the last frame read) once they
+        last `min_len` frames: a bright star can be followed for the whole run."""
+        self.last_seen = time.time()
+        with self.lock:
+            last = self.next - 1
+            out = []
+            for tid, t in self.tracks.items():
+                if tid in clip_tids:
+                    if last > t["f1"]:
+                        out.append(dict(t, tid=tid, type="meteor", pts=track_points(t)))
+                elif t["type"] != "meteor" and last - t["f1"] >= FINISHED_AFTER:
+                    out.append(dict(t, tid=tid, pts=track_points(t)))
+                elif t["type"] != "meteor" and t["f1"] - t["f0"] >= min_len:
+                    out.append(dict(t, tid=tid, pts=track_points(t), ongoing=True))
+            return out, last
+
+
+def run_ended(run_dir):
+    """The FMDT run has ended: its tracks.txt ends with FMDT's closing lines. (Not "tracks.txt is not empty": FMDT
+    writes its header there as soon as it starts, line-buffered by the dashboard launcher.) Or the next run of the same
+    launch exists: run_night.sh starts run N+1 only once run N has exited (a crashed run never writes its closing lines)."""
+    m = re.match(r"(.*_run_)(\d+)$", run_dir.rstrip("/"))
+    if m and os.path.isdir(m.group(1) + str(int(m.group(2)) + 1)):
+        return True
+    try:
+        with open(os.path.join(run_dir, "tracks.txt"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read()
+    except OSError:
+        return False
+    return b"End of the program" in tail or b"Tracks statistics" in tail
+
+
+READERS = {}
+READERS_LOCK = threading.Lock()
+
+
+def frame_log_reader(run_dir, low=False):
+    with READERS_LOCK:
+        r = READERS.get(run_dir)
+        if r is not None and not isinstance(r, FrameLogReader) and not run_ended(run_dir):
+            r = None   # saved trajectories of a run that is still going on: never valid, read it again
+        if r is None:
+            if len(READERS) > 400:   # many runs (FMDT crashing in a loop): stop the old readers' threads too
+                for old in READERS.values():
+                    if isinstance(old, FrameLogReader):
+                        old.stop = True
+                READERS.clear()
+            r = READERS[run_dir] = FrameLogReader(run_dir)
+            r.low = low
+        if isinstance(r, FrameLogReader):
+            r.start()
+        return r
+
+
+TRAJ_FILE = "trajectories.json"   # in the run folder: trajectories of a finished run, read once from its frame logs
+
+
+class SavedTracks:
+    """Trajectories of a finished run, loaded from TRAJ_FILE (same .tracks / .next as a FrameLogReader)."""
+    complete = True
+
+    def __init__(self, tracks):
+        self.tracks, self.next = tracks, -2
+
+    def finished(self, clip_tids, min_len=None):
+        """Same as FrameLogReader.finished, for a run that has ended (e.g. FMDT crashed: no tracks in tracks.txt)."""
+        out = [dict(t, tid=tid, type="meteor" if tid in clip_tids else t["type"], pts=list(t["pts"]))
+               for tid, t in self.tracks.items()]
+        return out, max((t["f1"] for t in self.tracks.values()), default=-1)
+
+
+def _save_trajectories(run_dir, reader):
+    """Write the trajectories of a finished run (meteors: every kept point; stars / noise: PTS_SENT points, all
+    the page uses) and replace the reader by them in READERS (the reader holds far more points)."""
+    try:
+        with reader.lock:
+            data = {}
+            for tid, t in reader.tracks.items():
+                pts = track_points(t)
+                if t["type"] != "meteor":
+                    pts = _thin(pts, PTS_SENT)
+                data[str(tid)] = {"type": t["type"], "f0": t["f0"], "f1": t["f1"], "pts": [list(p) for p in pts]}
+        path = os.path.join(run_dir, TRAJ_FILE)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(data, f, separators=(",", ":"))
+        os.replace(tmp, path)
+        saved = _load_trajectories(run_dir)
+    except (OSError, ValueError):
+        return
+    with READERS_LOCK:
+        if saved is not None and READERS.get(run_dir) is reader:
+            READERS[run_dir] = saved
+
+
+def _load_trajectories(run_dir):
+    try:
+        with open(os.path.join(run_dir, TRAJ_FILE)) as f:
+            data = json.load(f)
+        return SavedTracks({int(k): {"type": v["type"], "f0": v["f0"], "f1": v["f1"],
+                                     "pts": [tuple(p) for p in v["pts"]]} for k, v in data.items()})
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def run_trajectories(run_dir):
+    """Trajectories of a finished run, or None while they are not all known: in memory, else from TRAJ_FILE, else
+    the frame logs are read again in the background (low priority) and saved to TRAJ_FILE."""
+    with READERS_LOCK:
+        r = READERS.get(run_dir)
+    if r is not None:
+        if r.complete:
+            return r
+        frame_log_reader(run_dir)   # (re)start its thread
+        return None
+    saved = _load_trajectories(run_dir) if run_ended(run_dir) else None
+    if saved is not None:
+        with READERS_LOCK:
+            READERS.setdefault(run_dir, saved)
+        return saved
+    if os.path.exists(os.path.join(run_dir, "log_path.txt")):
+        frame_log_reader(run_dir, low=True)
+    return None
+
+
+def _thin(pts, n):
+    """At most n points of a trajectory, evenly spread IN TIME (pts[i][0] = frame), first and last kept. The kept
+    points of a long track are dense at its start (every frame) then sparse: an even spread by index would put most
+    of them in its first seconds."""
+    if len(pts) <= n:
+        return pts
+    f0, f1 = pts[0][0], pts[-1][0]
+    frames = [p[0] for p in pts]
+    out, last = [], -1
+    for i in range(n):
+        j = bisect.bisect_left(frames, f0 + (f1 - f0) * i / (n - 1))
+        j = min(len(pts) - 1, max(j, last + 1)) if last + 1 < len(pts) else len(pts) - 1
+        if j != last:
+            out.append(pts[j])
+            last = j
+    if out[-1] is not pts[-1]:
+        out[-1] = pts[-1]
+    return out
+
+
+EXACT_CACHE = {}   # run folder -> (key, tracks): a finished FMDT run does not change any more
+EXACT_LOCK = threading.Lock()
+
+
+def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
+    """Tracks of a finished FMDT run (tracks.txt), placed on the timeline. Computed once, then cached: before, the
+    ~20 000 tracks of a long night were converted point by point every 5 s (about 3 min per pass)."""
+    tp = os.path.join(d, "tracks.txt")
+    try:
+        size = os.path.getsize(tp)
+    except OSError:
+        return None
+    if not size:
+        return None
+    rd = run_trajectories(d)  # trajectories from the per-frame logs once ALL are known (else: begin -> end only)
+    night.fidx.update()
+    fa = night.fidx.data.get((li, run))
+    key = (size, lutc, nxt, len(fa) if fa is not None else -1, rd.next if rd else -1, id(rd))
+    with EXACT_LOCK:
+        c = EXACT_CACHE.get(d)
+        if c and c[0] == key:
+            return c[1]   # same run state (new segments do not move the frames of a finished run)
+    tracks = parse_tracks(tp)
+    if not tracks:
+        return None
+    out = []
+    for t in tracks:
+        fb = night.fidx.fi(li, run, t["fbeg"])
+        fe = night.fidx.fi(li, run, t["fend"])
+        gb = night.g_from_fi(lutc, nxt, fb) if fb is not None else None
+        ge = night.g_from_fi(lutc, nxt, fe) if fe is not None else gb
+        if gb is None:
+            continue
+        t.update(gbeg=gb, gend=ge if ge is not None else gb, launch=launch, run=run, approx=False)
+        lt = rd.tracks.get(t["tid"]) if rd else None
+        if lt:   # meteors, and stars followed for a long time: their real trajectory
+            src = track_points(lt)
+            if t["type"] != "meteor":
+                src = _thin(src, PTS_SENT)   # only PTS_SENT points are sent: do not convert thousands
+            pts = []
+            for f, x, y in src:
+                fi = night.fidx.fi(li, run, f)
+                g = night.g_from_fi(lutc, nxt, fi) if fi is not None else None
+                if g is not None:
+                    pts.append([g, round(x, 1), round(y, 1)])
+            if t["type"] != "meteor":
+                pts = _thin(pts, PTS_SENT)
+            t["pts"] = pts
+        if t["type"] == "meteor":
+            c = clip_of.get((launch, run, t["tid"]))
+            if c:
+                t["clip"] = c
+        out.append(t)
+    with EXACT_LOCK:
+        if len(EXACT_CACHE) > 40:
+            EXACT_CACHE.clear()
+        EXACT_CACHE[d] = (key, out)
+    return out
+
+
+def detections(night, ext_margin=15):
+    """FMDT detections of a night, placed on its timeline.
+    Exact for the FMDT runs that ended (tracks.txt + fmdt_index.csv); approximate (from the clip file time) for the
+    meteors of a run still going on."""
+    night.refresh()
+    launches = night.launches()
+    out = []
+    clip_of = {}   # (launch, run, tid) -> clip file name: one glob instead of one per meteor
+    for p in glob.glob(os.path.join(night.folder, "meteors", "*.mp4")):
+        m = CLIP_RE.search(os.path.basename(p))
+        if m:
+            clip_of.setdefault((m.group(1), int(m.group(2)), int(m.group(4))), os.path.basename(p))
+    for li, (launch, lutc) in enumerate(launches):
+        nxt = launches[li + 1][1] if li + 1 < len(launches) else None
+        runs = sorted(glob.glob(os.path.join(night.folder, "fmdt", launch + "_run_*")),
+                      key=lambda d: int(d.rsplit("_", 1)[1]))
+        exact_runs = set()
+        for d in runs:
+            run = int(d.rsplit("_", 1)[1])
+            ex = _exact_run(night, li, launch, lutc, nxt, d, run, clip_of)
+            if ex is None:
+                continue
+            exact_runs.add(run)
+            out.extend(dict(t) for t in ex)   # copies: the cached list is never modified
+        # runs still going on: finished tracks from the per-frame logs (exact), else from the clips (approximate)
+        clips = {}
+        for p in glob.glob(os.path.join(night.folder, "meteors", launch + "_run*_meteor_*.mp4")):
+            m = CLIP_RE.search(os.path.basename(p))
+            if m:
+                clips.setdefault(int(m.group(2)), {})[int(m.group(4))] = (p, int(m.group(3)))
+        from_logs = set()
+        for d in runs:
+            run = int(d.rsplit("_", 1)[1])
+            if run in exact_runs:
+                continue
+            rd = frame_log_reader(d)
+            done, _ = rd.finished(set(clips.get(run, {})))
+            for t in done:
+                gb, ge = night.fidx.fi(li, run, t["f0"]), night.fidx.fi(li, run, t["f1"])
+                gb = night.g_from_fi(lutc, nxt, gb) if gb is not None else None
+                ge = night.g_from_fi(lutc, nxt, ge) if ge is not None else gb
+                if gb is None:
+                    continue
+                pts = []
+                for f, x, y in (t["pts"] if t["type"] == "meteor" else _thin(t["pts"], PTS_SENT * 2)):
+                    fi = night.fidx.fi(li, run, f)
+                    g = night.g_from_fi(lutc, nxt, fi) if fi is not None else None
+                    if g is not None:
+                        pts.append([g, round(x, 1), round(y, 1)])
+                if ge is None or (pts and pts[-1][0] > ge):   # last frames not yet in the FMDT index: last point
+                    ge = pts[-1][0] if pts else gb
+                tr = {"tid": t["tid"], "type": t["type"], "gbeg": gb, "gend": ge,
+                      "launch": launch, "run": run, "approx": False, "source": "frame logs", "pts": pts,
+                      "fbeg": t["f0"], "fend": t["f1"]}
+                if t.get("ongoing"):
+                    tr["ongoing"] = True
+                if pts:
+                    tr.update(xbeg=pts[0][1], ybeg=pts[0][2], xend=pts[-1][1], yend=pts[-1][2])
+                c = clips.get(run, {}).get(t["tid"])
+                if c:
+                    tr.update(clip=os.path.basename(c[0]), mid=c[1])
+                    from_logs.add((run, t["tid"]))
+                out.append(tr)
+        for p in glob.glob(os.path.join(night.folder, "meteors", launch + "_run*_meteor_*.mp4")):
+            m = CLIP_RE.search(os.path.basename(p))
+            if not m or int(m.group(2)) in exact_runs or (int(m.group(2)), int(m.group(4))) in from_logs:
+                continue
+            try:
+                mt = os.path.getmtime(p)
+            except OSError:
+                continue
+            ge = night.g_from_utc(mt - CLIP_LAG_S)
+            if ge is None:
+                continue
+            out.append({"tid": int(m.group(4)), "mid": int(m.group(3)), "type": "meteor", "gbeg": max(0, ge - 10),
+                        "gend": ge, "launch": launch, "run": int(m.group(2)), "approx": True,
+                        "clip": os.path.basename(p)})
+    for t in out:
+        if t["type"] == "meteor" and "clip" not in t:
+            c = clip_of.get((t["launch"], t["run"], t["tid"]))
+            if c:
+                t["clip"] = c
+    for t in out:   # stars and noise: a light trajectory is enough to draw them (the page reloads this list every 5 s)
+        if t["type"] != "meteor" and len(t.get("pts") or []) > PTS_SENT:
+            t["pts"] = _thin(t["pts"], PTS_SENT)
+    return sorted(out, key=lambda t: t["gbeg"])
+
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# Demo nights: where the emulator loop is, to place the expected meteors (offline analysis of the demo videos)
+# ---------------------------------------------------------------------------------------------------------------- #
+
+def fingerprint(data):
+    mid = len(data) // 2
+    return hashlib.md5(data[mid:mid + 65536]).hexdigest()
+
+
+class DemoFingerprints:
+    """Fingerprint of every demo video frame (64 KB in the middle), cached on disk."""
+
+    def __init__(self, library, cache_path):
+        self.lib, self.path = library, cache_path
+        self.map, self.key = None, None
+        self.lock = threading.Lock()
+
+    def get(self):
+        with self.lock:
+            vids = self.lib.summary()
+            key = [v["name"] for v in vids]
+            if self.map is not None and self.key == key:
+                return self.map
+            c = read_json(self.path)
+            if c.get("videos") == key:
+                self.map, self.key = c["map"], key
+                return self.map
+            fp = {}
+            for v in self.lib.videos:  # read only the 64 KB used by the fingerprint of each frame
+                mid = v["w"] * v["h"] // 2
+                with open(v["path"], "rb") as f:
+                    for k, off in enumerate(v["offsets"]):
+                        f.seek(off + mid)
+                        fp.setdefault(hashlib.md5(f.read(65536)).hexdigest(), v["start"] + k)
+            try:
+                with open(self.path, "w") as f:
+                    json.dump({"videos": key, "map": fp}, f)
+            except OSError:
+                pass
+            self.map, self.key = fp, key
+            return fp
+
+
+def expected_demo(night, fingerprints, demo_meteors, demo_total):
+    """Expected meteors of a demo night: the offline-analysis meteors of the demo videos, at every pass of the
+    emulator loop. The loop position is found by fingerprinting the first frame of each launch."""
+    night.refresh()
+    fp = fingerprints.get()
+    launches = night.launches()
+    out = []
+    for li, (launch, lutc) in enumerate(launches):
+        nxt = launches[li + 1][1] if li + 1 < len(launches) else None
+        rng = night.fi_range(lutc, nxt)
+        if not rng:
+            continue
+        g0 = night.g_from_fi(lutc, nxt, rng[0])
+        if g0 is None:
+            continue
+        data, _ = night.frame(g0)
+        d0 = fp.get(fingerprint(data))
+        if d0 is None:
+            continue  # not the demo videos
+        span = rng[1] - rng[0] + 1
+        for m in demo_meteors:
+            # demo frame gm is shown at acquisition frames rng[0] + (gm - d0) mod T + n*T
+            first = (m["gbeg"] - d0) % demo_total
+            dur = max(0, m["gend"] - m["gbeg"])
+            k = first
+            while k < span:
+                gb = night.g_from_fi(lutc, nxt, rng[0] + k)
+                if gb is not None:
+                    out.append({"gbeg": gb, "gend": gb + dur, "type": "meteor", "tid": m["tid"], "video": m["video"],
+                                "xbeg": m["xbeg"], "ybeg": m["ybeg"], "xend": m["xend"], "yend": m["yend"],
+                                "launch": launch})
+                k += demo_total
+    return sorted(out, key=lambda t: t["gbeg"])
+
+
+def demo_passes(night, fingerprints):
+    """Where the emulator loop is for every launch of a demo night: acquisition frame fi0 shows demo frame d0."""
+    night.refresh()
+    fp = fingerprints.get()
+    launches = night.launches()
+    out = []
+    for li, (launch, lutc) in enumerate(launches):
+        nxt = launches[li + 1][1] if li + 1 < len(launches) else None
+        rng = night.fi_range(lutc, nxt)
+        if not rng:
+            continue
+        g0 = night.g_from_fi(lutc, nxt, rng[0])
+        if g0 is None:
+            continue
+        data, _ = night.frame(g0)
+        d0 = fp.get(fingerprint(data))
+        if d0 is None:
+            continue  # not the demo videos
+        out.append({"launch": launch, "lutc": lutc, "nxt": nxt, "fi0": rng[0], "fi1": rng[1], "d0": d0})
+    return out
+
+
+def demo_frame_of(night, passes, g, demo_total):
+    """Demo (library) frame shown at the global frame g of a demo night, or None."""
+    _, s, k = night.locate(g)
+    night._load_csv(s)
+    if not s.fis or k >= len(s.fis):
+        return None
+    for p in passes:
+        if s.utc0 >= p["lutc"] - 1 and (p["nxt"] is None or s.utc0 < p["nxt"] - 1):
+            return (p["d0"] + s.fis[k] - p["fi0"]) % demo_total
+    return None
+
+
+def demo_frame_to_g(night, passes, d, demo_total):
+    """Global frames of a demo night that show the demo (library) frame d: one per pass of the emulator loop."""
+    out = []
+    for p in passes:
+        k = (d - p["d0"]) % demo_total
+        while p["fi0"] + k <= p["fi1"]:
+            g = night.g_from_fi(p["lutc"], p["nxt"], p["fi0"] + k)
+            if g is not None:
+                out.append(g)
+            k += demo_total
+    return out
+
+
+def night_summary(folder):
+    """Short description of a night folder for the source list."""
+    segs = sorted(glob.glob(os.path.join(folder, "seg_*.bin")))
+    if not segs:
+        return None
+    size = 0
+    for p in segs:
+        try:
+            size += os.path.getsize(p)
+        except OSError:
+            pass
+    m0, m1 = SEG_RE.search(segs[0]), SEG_RE.search(segs[-1])
+    out = {"folder": folder, "segments": len(segs), "gb": round(size / 1e9, 1),
+           "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
+           "clips": len(glob.glob(os.path.join(folder, "meteors", "*.mp4")))}
+    sess = sorted(glob.glob(os.path.join(folder, "session_*.json")))
+    j = read_json(sess[0]) if sess else None
+    try:   # image size, raw format, number of frames and recorded duration (frames / fps)
+        fb = int(j["frame_bytes"])
+        fps = float(str(j.get("resulting_frame_rate") or 25).split()[0]) or 25.0
+        out.update(w=int(j["width"]), h=int(j["height"]), fmt=j.get("pixel_format", "Mono8"), frames=size // fb,
+                   hours=round(size // fb / fps / 3600, 3))
+    except (TypeError, KeyError, ValueError, ZeroDivisionError):
+        pass
+    return out

@@ -1,0 +1,221 @@
+"""Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline.
+
+One JSON file per store, written atomically (temporary file + rename), with a copy on the internal disk and an
+append-only history (<name>.history.jsonl) that makes every change undoable:
+  - a night:          <night folder>/ground_truth.json            (frames located by raw segment + frame in segment + UTC)
+  - the demo videos:  <state dir>/ground_truth/demo_videos.json   (frames located by video name + frame in video)
+
+An entry is a time window (first and last frame) and two points (where the object is on the first and on the last
+frame), with a class. Nothing written by FMDT is ever modified. Standard library only.
+"""
+
+import json
+import os
+import shutil
+import threading
+import time
+import uuid
+
+CLASSES = ["meteor", "false positive", "plane", "satellite", "star", "other"]  # keys 1-6 in this order
+FORMAT = "meteor-dashboard-ground-truth"
+
+
+def now_utc():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+class Store:
+    def __init__(self, path, backup=None, header=None):
+        self.path, self.backup, self.header = path, backup, header or {}
+        self.lock = threading.RLock()
+        self.entries, self.sig = [], None
+        self.next_num = 1  # short number shown to the user (G1, G2, ...): never given twice, even after a delete
+
+    # --- files ---------------------------------------------------------------------------------------------------- #
+    @property
+    def history(self):
+        return os.path.splitext(self.path)[0] + ".history.jsonl"
+
+    def _sig(self):
+        try:
+            st = os.stat(self.path)
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def load(self):
+        """Read the file again when it changed on disk (another dashboard, a copy, an edit by hand)."""
+        with self.lock:
+            sig = self._sig()
+            if sig == self.sig:
+                return self.entries
+            entries = []
+            if sig is not None:
+                with open(self.path) as f:
+                    j = json.load(f)  # a damaged file raises: it is never silently replaced by an empty one
+                entries = [e for e in j.get("entries", []) if isinstance(e, dict) and e.get("id")]
+                self.next_num = max(self.next_num, int(j.get("next_num") or 1))
+            self.entries, self.sig = entries, sig
+            self._number()
+            return self.entries
+
+    def _number(self):
+        """Every entry has a number; files written before the numbers existed get them in creation order."""
+        nums = [e["num"] for e in self.entries if isinstance(e.get("num"), int)]
+        self.next_num = max([self.next_num] + [n + 1 for n in nums])
+        seen = set()
+        for e in self.entries:
+            if not isinstance(e.get("num"), int) or e["num"] in seen:
+                e["num"] = self.next_num
+                self.next_num += 1
+            seen.add(e["num"])
+
+    def _write(self):
+        self._number()
+        doc = {"format": FORMAT, "version": 1, "classes": CLASSES}
+        doc.update(self.header)
+        doc.update(modified_utc=now_utc(), next_num=self.next_num, entries=self.entries)
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(doc, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+        self.sig = self._sig()
+        if self.backup:
+            try:
+                os.makedirs(os.path.dirname(self.backup), exist_ok=True)
+                shutil.copyfile(self.path, self.backup + ".tmp")
+                os.replace(self.backup + ".tmp", self.backup)
+            except OSError:
+                pass
+
+    def _records(self):
+        out = []
+        try:
+            with open(self.history) as f:
+                for line in f:
+                    try:
+                        out.append(json.loads(line))
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+        return out
+
+    def _journal(self, rec):
+        rec = dict(rec, seq=(max([r.get("seq", 0) for r in self._records()] or [0]) + 1), time_utc=now_utc())
+        line = json.dumps(rec) + "\n"
+        targets = [self.history]
+        if self.backup:
+            targets.append(os.path.splitext(self.backup)[0] + ".history.jsonl")
+        for i, p in enumerate(targets):
+            try:
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "a") as f:
+                    f.write(line)
+            except OSError:
+                if i == 0:
+                    raise
+
+    def _commit(self, rec):
+        """Write the file, then the history line. If the file cannot be written, the change is forgotten."""
+        try:
+            self._write()
+        except Exception:
+            self.sig = ()  # never equal to a real signature: the next load reads the file again
+            raise
+        self._journal(rec)
+
+    # --- changes -------------------------------------------------------------------------------------------------- #
+    def get(self, eid):
+        for e in self.load():
+            if e["id"] == eid:
+                return e
+        return None
+
+    def put(self, entry):
+        """Add (no id) or replace (known id) an entry."""
+        with self.lock:
+            self.load()
+            entry = dict(entry, modified_utc=now_utc())
+            before = None
+            if entry.get("id"):
+                for i, e in enumerate(self.entries):
+                    if e["id"] == entry["id"]:
+                        before = e
+                        entry.setdefault("created_utc", e.get("created_utc"))
+                        entry["num"] = e.get("num")
+                        self.entries[i] = entry
+                        break
+                else:
+                    raise KeyError("no ground truth entry %s" % entry["id"])
+            else:
+                entry["id"] = uuid.uuid4().hex[:8]
+                entry["num"] = self.next_num
+                self.next_num += 1
+                entry["created_utc"] = entry["modified_utc"]
+                self.entries.append(entry)
+            self._commit({"action": "update" if before else "add", "before": before, "after": entry})
+            return entry
+
+    def delete(self, eid):
+        with self.lock:
+            e = self.get(eid)
+            if not e:
+                raise KeyError("no ground truth entry %s" % eid)
+            self.entries = [x for x in self.entries if x["id"] != eid]
+            self._commit({"action": "delete", "before": e, "after": None})
+            return e
+
+    def _undoable(self):
+        recs = self._records()
+        undone = {r.get("of") for r in recs if r.get("action") == "undo"}
+        for r in reversed(recs):
+            if r.get("action") != "undo" and r.get("seq") not in undone:
+                return r
+        return None
+
+    def can_undo(self):
+        return self._undoable() is not None
+
+    def undo(self):
+        """Reverse the most recent change that was not undone yet."""
+        with self.lock:
+            self.load()
+            r = self._undoable()
+            if not r:
+                raise KeyError("nothing to undo")
+            before, after = r.get("before"), r.get("after")
+            if after:
+                self.entries = [x for x in self.entries if x["id"] != after["id"]]
+            if before:
+                self.entries = [x for x in self.entries if x["id"] != before["id"]] + [before]
+            self._commit({"action": "undo", "of": r["seq"], "undone": r["action"]})
+            return r
+
+
+STORES = {}
+STORES_LOCK = threading.Lock()
+
+
+def store(path, backup=None, header=None):
+    with STORES_LOCK:
+        s = STORES.get(path)
+        if not s:
+            s = STORES[path] = Store(path, backup, header)
+        return s
+
+
+def fmdt_lines(objs):
+    """fmdt-check / fmdt-visu ground truth text: '{otype} {fbeg} {xbeg} {ybeg} {fend} {xend} {yend}' (integers).
+    FMDT only knows meteor, star and noise: meteor and star are kept, every other class is written as noise."""
+    out = []
+    for o in sorted(objs, key=lambda o: o["fbeg"]):
+        if any(o.get(k) is None for k in ("xbeg", "ybeg", "xend", "yend")):
+            continue  # no position yet
+        out.append("%s %d %d %d %d %d %d" % (o["class"] if o["class"] in ("meteor", "star") else "noise", o["fbeg"],
+                                             round(o["xbeg"]), round(o["ybeg"]), o["fend"], round(o["xend"]),
+                                             round(o["yend"])))
+    return "\n".join(out) + ("\n" if out else "")

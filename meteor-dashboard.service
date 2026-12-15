@@ -1,0 +1,15 @@
+# systemd user unit: starts the meteor dashboard at boot (needs `loginctl enable-linger cassagnea`).
+# Installed by `./start_dashboard.sh install`.
+[Unit]
+Description=Geminids 2026 meteor night dashboard (http://0.0.0.0:8765/)
+After=default.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/workspace/dashboard/server.py
+Restart=on-failure
+RestartSec=5
+# Only the web server is stopped on stop/restart: the night (tmux server "geminids", preview) must never be killed
+KillMode=process
+
+[Install]
+WantedBy=default.target
