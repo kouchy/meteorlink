@@ -3046,6 +3046,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, demo_info(q))
             if u.path == "/api/replay/sources":
                 return self.send_json(200, replay_sources(q))
+            if u.path == "/api/replay/progress":   # how far the opening of a night is (asked while info is awaited)
+                return self.send_json(200, replay.progress(q.get("folder", [""])[0]) or {"frac": None})
             if u.path == "/api/replay/info":
                 try:
                     return self.send_json(200, replay_info(q))

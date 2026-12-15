@@ -30,9 +30,21 @@ TRACK_RE = re.compile(r"^\s*(\d+)\s*\|\|\s*(\d+)\s*\|\s*([-\d.]+)\s*\|\s*([-\d.]
                       r"\s*([-\d.]+)\s*\|\|\s*(\w+)")
 
 
+DAY_TS = {}   # 'YYYYMMDD' -> epoch seconds of its midnight UTC
+
+
 def ts(day, hms, frac="0"):
-    t = dt.datetime.strptime(day + hms, "%Y%m%d%H%M%S").replace(tzinfo=dt.timezone.utc).timestamp()
-    return t + float("0." + frac)
+    """Called once per frame of a night (a million times): no strptime, which took most of the opening time."""
+    d = DAY_TS.get(day)
+    if d is None:
+        d = dt.datetime.strptime(day, "%Y%m%d").replace(tzinfo=dt.timezone.utc).timestamp()
+        if len(DAY_TS) > 1000:
+            DAY_TS.clear()
+        DAY_TS[day] = d
+    h, m, sec = int(hms[:2]), int(hms[2:4]), int(hms[4:6])
+    if len(hms) != 6 or h > 23 or m > 59 or sec > 60:
+        raise ValueError("bad time: %s" % hms)
+    return d + h * 3600 + m * 60 + sec + float("0." + frac)
 
 
 def ut_to_ts(s):
@@ -776,12 +788,41 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
     return out
 
 
+PROGRESS = {}   # night folder -> (fraction done 0..1, what is being read, time): opening a night for the first time
+
+
+def _progress(night, frac, what):
+    PROGRESS[night.folder] = (round(min(1.0, frac), 3), what, time.time())
+
+
+def progress(folder):
+    """What the opening of this night is doing right now (None: nothing going on)."""
+    p = PROGRESS.get(folder)
+    return {"frac": p[0], "what": p[1]} if p and time.time() - p[2] < 30 else None
+
+
 def detections(night, ext_margin=15):
+    try:
+        return _detections(night, ext_margin)
+    finally:
+        PROGRESS.pop(night.folder, None)
+
+
+def _detections(night, ext_margin=15):
     """FMDT detections of a night, placed on its timeline.
     Exact for the FMDT runs that ended (tracks.txt + fmdt_index.csv); approximate (from the clip file time) for the
     meteors of a run still going on."""
     night.refresh()
+    # the times of every frame (one CSV per segment): most of the time of a first opening, so read here, one segment
+    # after the other, to tell how far it is (they were read anyway, when the tracks are placed on the timeline)
+    todo = [s for s in night.segs if s.fis is None]
+    for i, s in enumerate(todo):
+        if i % 4 == 0:
+            _progress(night, 0.85 * i / len(todo), "frame times: segment %d / %d" % (i + 1, len(todo)))
+        night._load_csv(s)
     launches = night.launches()
+    nruns = max(1, len(glob.glob(os.path.join(night.folder, "fmdt", "*_run_*"))))
+    kruns = 0
     out = []
     clip_of = {}   # (launch, run, tid) -> clip file name: one glob instead of one per meteor
     for p in glob.glob(os.path.join(night.folder, "meteors", "*.mp4")):
@@ -795,6 +836,9 @@ def detections(night, ext_margin=15):
         exact_runs = set()
         for d in runs:
             run = int(d.rsplit("_", 1)[1])
+            if todo:   # first opening only: not during the 5 s refresh of a running night
+                _progress(night, 0.85 + 0.15 * kruns / nruns, "FMDT tracks: run %d / %d" % (kruns + 1, nruns))
+            kruns += 1
             ex = _exact_run(night, li, launch, lutc, nxt, d, run, clip_of)
             if ex is None:
                 continue
