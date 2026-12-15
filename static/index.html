@@ -469,9 +469,9 @@ input.warnf { border-color: var(--warn, #d9a441); }
     <button class="btn" type="button" id="r_helpBtn" title="How to use this tab">?</button>
   </div>
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
-    timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom, double-click to see everything. Click a marker (or an object in the
+    timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ when an object is selected), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
-    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline, n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
+    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (with an object selected: the row above / below in the list, Shift+↑ ↓ still zooms), n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
   <div id="r_view" style="position:relative; display:flex; gap:8px; align-items:flex-start">
   <div id="gt_dockL" class="gt-dock" style="display:none"></div>
   <div id="r_pvBox">
@@ -523,7 +523,7 @@ input.warnf { border-color: var(--warn, #d9a441); }
         </div>
       </span>
       <button class="btn" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
-      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom)">Wheel zoom: on</button>
+      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift when an object is selected)">Wheel zoom: on</button>
     </span>
   </div>
   <div class="row" id="r_prevRow" style="display:none">
@@ -2710,6 +2710,10 @@ function rMeteorStops() {
 }
 function rMeteorNext(dir) {
   const ms = rMeteorStops(), cur = R.g + 5;   // a jump lands 5 frames before the meteor
+  // the selected object, while the timeline is still on it: its neighbour, whatever the frame shown (a click in the
+  // list lands 5 frames before its LABEL, which can start before or after the FMDT track the stops are made of)
+  const i = ms.findIndex(m => m === GT.trk || m === GT.sel || (GT.sel && (gtSame(m, GT.sel) || gtSame(gtOf(m), GT.sel))));
+  if (i >= 0) { const m = ms[i], e = gtOf(m) || m; if (R.g >= Math.min(m.gbeg, e.gbeg) - 6 && R.g <= Math.max(m.gend, e.gend)) return ms[i + dir]; }
   return dir > 0 ? ms.find(m => m.gbeg > cur) : [...ms].reverse().find(m => m.gbeg < cur - 1);
 }
 function rMeteorNav() {
@@ -2793,11 +2797,20 @@ function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.textContent 
 $('#r_wheel').onclick = () => { store('r_wheel', rWheelOn() ? '0' : '1'); rWheelShow(); rDrawTimeline(); };
 rWheelShow();
 function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }   // the whole timeline (double-click, d)
+// ↑ / ↓ with an object selected: the row above / below in the list, as it is sorted and filtered (same as a click on it).
+// false when no row of the list is selected: the keys zoom the timeline then
+function rListMove(dir) {
+  const sel = document.querySelector('#r_list tr.selrow'); if (!sel) return false;
+  const next = document.querySelector(`#r_list tr[data-i="${+sel.dataset.i + dir}"]`);
+  if (next) { next.click(); if (!$('#ol_bar').classList.contains('side')) next.scrollIntoView({block: 'nearest'}); }
+  return true;   // first / last row: nothing moves, and no zoom by surprise
+}
 function rUnselect() { if (GT.arm) { GT.arm = null; gtBar(); } else { GT.trk = null; gtSelect(null); } }   // cancel the aim, else unselect
 document.addEventListener('keydown', e => {
   if (!$('#tab-replay').classList.contains('active') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   const k = {ArrowLeft: () => rStepTo(R.g - rStep(e.shiftKey)), ArrowRight: () => rStepTo(R.g + rStep(e.shiftKey)),
-    ArrowUp: () => rZoomKey(1 / 1.4), ArrowDown: () => rZoomKey(1.4),
+    // an object selected in the list: the row above / below; else (or with Shift) zoom of the timeline
+    ArrowUp: () => (!e.shiftKey && rListMove(-1)) || rZoomKey(1 / 1.4), ArrowDown: () => (!e.shiftKey && rListMove(1)) || rZoomKey(1.4),
     ' ': () => $('#r_play').click(), n: () => rJumpMeteor(1), p: () => rJumpMeteor(-1), l: () => R.info && (R.info.live ? $('#r_live').click() : rSeek(rTotal() - 1)),   // no running night: the last frame
    
     h: () => ovHide(!OV.hide), k: () => GT.sel && gtArm('link'), a: gtAdd, '[': () => gtSetFrame('beg'), ']': () => gtSetFrame('end'), s: () => GT.sel && gtArm('start'), e: () => GT.sel && gtArm('end'),
