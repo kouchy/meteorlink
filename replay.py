@@ -340,6 +340,18 @@ def add_point(t, frame, cx, cy):
             t["step"] = t.get("step", 25) * 2
 
 
+def add_measure(t, surf, mag):
+    """Smallest / largest surface (pixels) and largest magnitude of a track over its frames (mag: None when FMDT
+    does not compute it)."""
+    t["smin"] = surf if t["smin"] is None else min(t["smin"], surf)
+    t["smax"] = surf if t["smax"] is None else max(t["smax"], surf)
+    if mag is not None:
+        t["mag"] = mag if t["mag"] is None else max(t["mag"], mag)
+
+
+MEASURES = ("smin", "smax", "mag")
+
+
 def track_points(t):
     """The kept points of a track, ending with its last position."""
     pts = list(t["pts"])
@@ -401,7 +413,12 @@ class FrameLogReader:
                     rid = int(parts[0])
                     tid_s, typ = [x.strip() for x in parts[1].split("|")[:2]]
                     cx, cy = [float(x) for x in parts[4].split("|")[:2]]
-                    rois[rid] = (int(tid_s) if tid_s.isdigit() else 0, typ, cx, cy)
+                    surf = int(parts[3].split("|")[0])
+                    try:   # "-" when FMDT does not compute it
+                        mag = float(parts[5]) if len(parts) > 5 else None
+                    except ValueError:
+                        mag = None
+                    rois[rid] = (int(tid_s) if tid_s.isdigit() else 0, typ, cx, cy, surf, mag)
                 elif section == "assoc" and len(parts) >= 2:
                     prev, cur = [int(x) for x in parts[0].split("|")[:2]]
                     assoc[cur] = prev
@@ -409,7 +426,7 @@ class FrameLogReader:
                 continue
         self.window[frame] = (rois, assoc)
         self.window.pop(frame - 32, None)
-        for rid, (tid, typ, cx, cy) in rois.items():
+        for rid, (tid, typ, cx, cy, surf, mag) in rois.items():
             if not tid:
                 continue  # RoI not (yet) in a track
             t = self.tracks.get(tid)
@@ -417,15 +434,19 @@ class FrameLogReader:
                 # FMDT gives an id to a track only once confirmed, a few frames after its start: walk back the
                 # associations to its first RoI
                 pts, r, f = [], rid, frame
+                t = {"type": typ, "smin": None, "smax": None, "mag": None}
                 while f - 1 in self.window and len(pts) < 30:
                     prev = self.window[f][1].get(r)
                     if prev is None or prev not in self.window[f - 1][0]:
                         break
                     p = self.window[f - 1][0][prev]
                     pts.insert(0, (f - 1, p[2], p[3]))
+                    add_measure(t, p[4], p[5])
                     r, f = prev, f - 1
-                t = self.tracks[tid] = {"f0": f, "f1": frame, "type": typ, "pts": pts}
+                t.update(f0=f, f1=frame, pts=pts)
+                self.tracks[tid] = t
             t["f1"], t["type"] = frame, typ
+            add_measure(t, surf, mag)
             add_point(t, frame, cx, cy)
         return True
 
@@ -549,6 +570,8 @@ class SavedTracks:
 
     def __init__(self, tracks):
         self.tracks, self.next = tracks, -2
+        # False: file written before the surfaces were kept (read again once, in the background: see upgrade_measures)
+        self.measured = not tracks or any("smax" in t for t in tracks.values())
 
     def finished(self, clip_tids, min_len=None):
         """Same as FrameLogReader.finished, for a run that has ended (e.g. FMDT crashed: no tracks in tracks.txt)."""
@@ -567,7 +590,8 @@ def _save_trajectories(run_dir, reader):
                 pts = track_points(t)
                 if t["type"] != "meteor":
                     pts = _thin(pts, PTS_SENT)
-                data[str(tid)] = {"type": t["type"], "f0": t["f0"], "f1": t["f1"], "pts": [list(p) for p in pts]}
+                data[str(tid)] = {"type": t["type"], "f0": t["f0"], "f1": t["f1"], "pts": [list(p) for p in pts],
+                                  "smin": t["smin"], "smax": t["smax"], "mag": t["mag"]}
         path = os.path.join(run_dir, TRAJ_FILE)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
@@ -577,7 +601,8 @@ def _save_trajectories(run_dir, reader):
     except (OSError, ValueError):
         return
     with READERS_LOCK:
-        if saved is not None and READERS.get(run_dir) is reader:
+        cur = READERS.get(run_dir)   # replaces the reader, or older saved trajectories (without the surfaces)
+        if saved is not None and (cur is reader or (cur is not None and not isinstance(cur, FrameLogReader))):
             READERS[run_dir] = saved
 
 
@@ -585,8 +610,8 @@ def _load_trajectories(run_dir):
     try:
         with open(os.path.join(run_dir, TRAJ_FILE)) as f:
             data = json.load(f)
-        return SavedTracks({int(k): {"type": v["type"], "f0": v["f0"], "f1": v["f1"],
-                                     "pts": [tuple(p) for p in v["pts"]]} for k, v in data.items()})
+        return SavedTracks({int(k): dict({m: v[m] for m in MEASURES if m in v}, type=v["type"], f0=v["f0"],
+                                         f1=v["f1"], pts=[tuple(p) for p in v["pts"]]) for k, v in data.items()})
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -598,6 +623,8 @@ def run_trajectories(run_dir):
         r = READERS.get(run_dir)
     if r is not None:
         if r.complete:
+            if not getattr(r, "measured", True):
+                upgrade_measures(run_dir)
             return r
         frame_log_reader(run_dir)   # (re)start its thread
         return None
@@ -605,10 +632,67 @@ def run_trajectories(run_dir):
     if saved is not None:
         with READERS_LOCK:
             READERS.setdefault(run_dir, saved)
+        if not saved.measured:
+            upgrade_measures(run_dir)
         return saved
     if os.path.exists(os.path.join(run_dir, "log_path.txt")):
         frame_log_reader(run_dir, low=True)
     return None
+
+
+# Trajectories saved before the surfaces were kept: their frame logs are read once more, one run at a time, in ONE
+# low priority thread (a night has ~150 runs and ~1 million frame files), never while a night is running. The old
+# trajectories stay in use meanwhile; a run whose frame logs are gone keeps them (no surface for its tracks).
+UPGRADE = {"queue": [], "seen": set(), "thread": None, "done": 0, "lock": threading.Lock()}
+
+
+def night_running():
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if d.isdigit():
+            try:
+                with open("/proc/%s/comm" % d) as f:
+                    if f.read().strip() == "basler_meteor":
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def upgrade_measures(run_dir):
+    with UPGRADE["lock"]:
+        if run_dir in UPGRADE["seen"]:
+            return
+        UPGRADE["seen"].add(run_dir)
+        UPGRADE["queue"].append(run_dir)
+        if UPGRADE["thread"] is None or not UPGRADE["thread"].is_alive():
+            UPGRADE["thread"] = threading.Thread(target=_upgrade_loop, daemon=True)
+            UPGRADE["thread"].start()
+
+
+def _upgrade_loop():
+    try:
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+    except (AttributeError, OSError):
+        pass
+    while True:
+        with UPGRADE["lock"]:
+            if not UPGRADE["queue"]:
+                UPGRADE["thread"] = None
+                return
+            run_dir = UPGRADE["queue"].pop(0)
+        r = FrameLogReader(run_dir)
+        if not r.log_dir or not os.path.isdir(r.log_dir):
+            continue
+        while not r.complete:
+            if night_running():
+                time.sleep(30)
+                continue
+            if not r.step(500):
+                break   # nothing more to read and not complete: left as it is
+            time.sleep(0.02)   # let the dashboard threads run (GIL)
+        if r.complete:
+            _save_trajectories(run_dir, r)
+            UPGRADE["done"] += 1
 
 
 def _thin(pts, n):
@@ -679,6 +763,7 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
             if t["type"] != "meteor":
                 pts = _thin(pts, PTS_SENT)
             t["pts"] = pts
+            t.update({m: lt[m] for m in MEASURES if lt.get(m) is not None})
         if t["type"] == "meteor":
             c = clip_of.get((launch, run, t["tid"]))
             if c:
@@ -745,6 +830,7 @@ def detections(night, ext_margin=15):
                 tr = {"tid": t["tid"], "type": t["type"], "gbeg": gb, "gend": ge,
                       "launch": launch, "run": run, "approx": False, "source": "frame logs", "pts": pts,
                       "fbeg": t["f0"], "fend": t["f1"]}
+                tr.update({m: t[m] for m in MEASURES if t.get(m) is not None})
                 if t.get("ongoing"):
                     tr["ongoing"] = True
                 if pts:

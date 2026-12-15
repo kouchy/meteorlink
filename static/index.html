@@ -61,8 +61,28 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .filt label { flex-direction: row; align-items: center; gap: 4px; }
 #r_list .gotoviz { padding: 0 8px; visibility: hidden; }
 #r_list tr.selrow .gotoviz { visibility: visible; }
+#r_listBox { overflow-x: auto; }   /* wide screen: the table takes the whole width; small one: it scrolls sideways instead of widening the page */
+#r_list td { white-space: nowrap; }
+#r_list th[data-sort]:hover { text-decoration: underline; }
+#r_list .sortmark { margin-left: 4px; color: var(--text); }   /* every column can be sorted: the mark shows it */
+#r_list .sortmark.on { color: #d0d4da; }
 /* Ground truth panel: under the timeline, or docked at the left / right of the image (vertical layout) */
-.gt-dock { flex: 0 0 auto; min-width: 0; }
+.gt-dock { flex: 0 0 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }   /* up to two panels, stacked */
+#r_pvBox { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+#r_pvBox .pvtitle { margin-right: 4px; }
+#r_pvBox .srcbar { margin-bottom: 6px; }
+#ol_bar { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+#ol_bar .ol-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+#ol_bar .ol-head .btn { padding: 3px 9px; font-size: 13px; }
+#ol_bar .ol-head .gt-docks .btn { padding: 1px 6px; }
+#ol_bar #r_listNote { margin: 0 0 6px; }
+#ol_bar.side { margin-bottom: 0; box-sizing: border-box; resize: both; overflow: hidden; min-width: 220px; min-height: 160px; display: flex; flex-direction: column; }
+#ol_bar.side #r_listBox { flex: 1 1 auto; min-height: 0; overflow: auto; }   /* at a side: the list scrolls inside its panel */
+#ol_bar.side #r_list th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
+#ol_showPop .filt { flex-direction: column; gap: 4px; margin: 0; }
+#ol_colsPop { gap: 4px; }
+#ol_colsPop label { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
+#ol_statsPop .sumbox { border: 0; padding: 0; margin: 0; }
 #gt_bar.side { margin-bottom: 0; overflow: auto; box-sizing: border-box; resize: both; width: 340px; min-width: 220px; min-height: 160px; }
 #gt_bar.side .row { flex-direction: column; align-items: stretch; gap: 5px; }
 #gt_bar.side .row.gt-head { flex-direction: row; flex-wrap: wrap; align-items: center; }
@@ -440,10 +460,14 @@ input.warnf { border-color: var(--warn, #d9a441); }
     <button class="btn" type="button" id="r_helpBtn" title="How to use this tab">?</button>
   </div>
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
-    timeline, click or drag to move, mouse wheel or ↑ ↓ keys to zoom, double-click to see everything. Click a marker (or an object in the
+    timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom, double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
     Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline, n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), d whole timeline (or double-click it).</p>
+  <div id="r_view" style="position:relative; display:flex; gap:8px; align-items:flex-start">
+  <div id="gt_dockL" class="gt-dock" style="display:none"></div>
+  <div id="r_pvBox">
   <div class="tb">
+    <b class="pvtitle">Preview</b>
     <button class="btn rnav" id="r_prevm" title="previous meteor (p)">⏮</button>
     <button class="btn rnav" id="r_back" title="back one step (←): 1 frame at ×1, 2 at ×2, 10 at ×10 (Speed); 25 steps with Shift">◀</button>
     <button class="btn primary rnav" id="r_play" title="play / pause (space)">▶ Play</button>
@@ -488,6 +512,7 @@ input.warnf { border-color: var(--warn, #d9a441); }
         </div>
       </span>
       <button class="btn" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
+      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom)">Wheel zoom: on</button>
     </span>
   </div>
   <div class="row" id="r_prevRow" style="display:none">
@@ -497,14 +522,13 @@ input.warnf { border-color: var(--warn, #d9a441); }
     <span class="lvl warn" id="prevMsg" style="align-self:center"></span>
   </div>
   <div id="r_srcbar" class="srcbar">Source: —</div>
-  <div id="r_view" style="position:relative; display:flex; gap:8px; align-items:flex-start">
-  <div id="gt_dockL" class="gt-dock" style="display:none"></div>
   <div id="r_imgBox" title="Drag the bottom-right corner to resize the image" style="position:relative; resize:both; overflow:hidden; margin:0 auto; width:100%; height:max(320px, calc(100vh - 520px)); min-width:240px; min-height:160px; max-width:100%; display:flex; align-items:center; justify-content:center; background:#000; border:1px solid var(--line); border-radius:4px">
     <canvas id="r_img" style="display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#000"></canvas>
     <span style="position:absolute; right:18px; bottom:4px; display:flex; gap:4px; z-index:2">
       <button class="btn" type="button" id="r_zoomFit" title="Back to the size that fits the window" style="padding:1px 8px; opacity:.75; display:none">Fit</button>
       <button class="btn" type="button" id="r_imgFs" title="The image alone in full screen (Esc or this button to come back; the keys still work: space, ← →, n / p, h...)" style="padding:1px 8px; opacity:.75">⛶</button>
     </span>
+  </div>
   </div>
   <div id="gt_dockR" class="gt-dock" style="display:none"></div>
   <div id="gt_dropHint"></div>
@@ -543,11 +567,23 @@ input.warnf { border-color: var(--warn, #d9a441); }
   </div>
   <div>
     <div id="r_left">
-      <h2>Objects on this timeline</h2>
-      <div id="r_sum" class="sumbox"></div>
-      <div id="r_filt" class="filt"></div>
-      <p class="note" id="r_listNote"></p>
-      <table id="r_list"></table>
+      <div id="ol_dockB">
+      <div id="ol_bar">
+        <div class="ol-head">
+          <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline). Docked at a side, its bottom-right corner resizes it (double-click the corner: default size).">⠿</span>
+          <b>Objects on this timeline</b>
+          <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
+            <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
+          <span class="setw"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>
+            <div id="ol_colsPop" class="pop" hidden style="right:auto; left:0"></div></span>
+          <span class="setw"><button class="btn" type="button" id="ol_statsBtn" title="Precision, recall, tracking rate, number of objects of each kind">Stats ▾</button>
+            <div id="ol_statsPop" class="pop" hidden style="right:auto; left:0; white-space:normal; max-width:min(640px, 90vw)"><div id="r_sum" class="sumbox"></div></div></span>
+          <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the preview">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the preview">◨</button></span>
+        </div>
+        <p class="note" id="r_listNote"></p>
+        <div id="r_listBox"><table id="r_list"></table></div>
+      </div>
+      </div>
       <div id="r_demoPanel" style="display:none">
         <h2>FMDT tuning on the demo videos</h2>
         <div id="d_fmdt"></div>
@@ -1257,50 +1293,67 @@ function fillDisks() {   // the list follows the disks plugged in; the choice is
 }
 $('#f_disk').addEventListener('change', () => { store('f_disk', $('#f_disk').value); updDest(); updPix(); updMode(); });
 
-// ---------------- Ground truth panel: where it goes (drag its grip, or its three small buttons) ----------------
-function gtDock(where) {
+// ---------------- Ground truth and object list panels: where they go (drag the grip, or the three small buttons) ----------------
+// Each panel is under the timeline (its home), or left / right of the preview; two panels at the same side are stacked.
+const DOCK = {gt: {bar: '#gt_bar', home: '#gt_dockB', key: 'gt_dock', size: 'gt_size', w: 340},
+  ol: {bar: '#ol_bar', home: '#ol_dockB', key: 'ol_dock', size: 'ol_size', w: 460}};
+const dockSize = id => { try { const v = JSON.parse(store(DOCK[id].size) || 'null'); return Array.isArray(v) ? v : null; } catch (e) { return null; } };
+function dockSet(id, where, init) {
   where = ['left', 'right'].includes(where) ? where : 'below';
-  const bar = $('#gt_bar'), side = where !== 'below';
-  (where === 'left' ? $('#gt_dockL') : where === 'right' ? $('#gt_dockR') : $('#gt_dockB')).appendChild(bar);
-  $('#gt_dockL').style.display = where === 'left' ? '' : 'none';
-  $('#gt_dockR').style.display = where === 'right' ? '' : 'none';
-  bar.classList.toggle('side', side);
-  document.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.classList.toggle('primary', b.dataset.dock === where));
-  store('gt_dock', where); gtDockHeight(); rFitCanvas();
+  const P = DOCK[id], bar = $(P.bar);
+  (where === 'left' ? $('#gt_dockL') : where === 'right' ? $('#gt_dockR') : $(P.home)).appendChild(bar);
+  bar.classList.toggle('side', where !== 'below');
+  bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.classList.toggle('primary', b.dataset.dock === where));
+  store(P.key, where); dockLayout(); rFitCanvas();
+  if (id === 'ol' && !init) rList();   // the columns shown depend on the place of the list
 }
-function gtSize() { try { const v = JSON.parse(store('gt_size') || 'null'); return Array.isArray(v) ? v : null; } catch (e) { return null; } }
-let GT_RESIZING = false;   // while the corner of the panel is dragged, the image frame changes size: do not fight the drag
-function gtDockHeight() {   // docked at a side: the size set with its bottom-right corner, else 340 px x the image height
-  if (GT_RESIZING) return;
-  const bar = $('#gt_bar'), side = bar.classList.contains('side'), sz = gtSize();
-  bar.style.width = side ? (sz ? sz[0] : 340) + 'px' : '';
-  bar.style.height = side ? (sz ? sz[1] : $('#r_imgBox').offsetHeight) + 'px' : '';
+const gtDock = where => dockSet('gt', where);
+let DOCK_RESIZING = false;   // while the corner of a panel is dragged, the preview changes size: do not fight the drag
+function dockLayout() {   // a side dock is shown when it holds a visible panel; a docked panel has the size set with its
+  if (DOCK_RESIZING) return;   // bottom-right corner, else its default width x its share of the height of the preview
+  const H = $('#r_pvBox').offsetHeight, vis = el => [...el.children].filter(c => c.style.display !== 'none');
+  ['#gt_dockL', '#gt_dockR'].forEach(d => $(d).style.display = vis($(d)).length ? '' : 'none');
+  Object.keys(DOCK).forEach(id => { const bar = $(DOCK[id].bar), side = bar.classList.contains('side'), sz = dockSize(id);
+    const n = side ? vis(bar.parentElement).length || 1 : 1;
+    // stacked panels have the same width: the widest of the two
+    const w = !side ? 0 : Math.max(...Object.keys(DOCK).filter(k => $(DOCK[k].bar).parentElement === bar.parentElement && $(DOCK[k].bar).style.display !== 'none' || k === id)
+      .map(k => (dockSize(k) || [DOCK[k].w])[0]));
+    bar.style.width = side ? w + 'px' : '';
+    bar.style.height = side ? (sz ? sz[1] : Math.max(160, Math.floor((H - 8 * (n - 1)) / n))) + 'px' : ''; });
 }
-(() => {   // a drag of the corner of the docked panel is kept (this browser); "below" gives it its normal size back
-  const bar = $('#gt_bar'); let down = null;
-  bar.addEventListener('mousedown', e => { const r = bar.getBoundingClientRect();
-    down = bar.classList.contains('side') && e.clientX > r.right - 22 && e.clientY > r.bottom - 22 ? [r.width, r.height] : null; GT_RESIZING = !!down; });
-  window.addEventListener('mouseup', () => { if (!down) return; const r = bar.getBoundingClientRect(); down = null; GT_RESIZING = false;
-    store('gt_size', JSON.stringify([Math.round(r.width), Math.round(r.height)])); });
-  bar.addEventListener('dblclick', e => { const r = bar.getBoundingClientRect();   // double-click the corner: default size
-    if (bar.classList.contains('side') && e.clientX > r.right - 22 && e.clientY > r.bottom - 22) { store('gt_size', 'null'); gtDockHeight(); } });
-})();
-new ResizeObserver(gtDockHeight).observe($('#r_imgBox'));
-document.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.onclick = () => gtDock(b.dataset.dock));
-(() => {   // drag the grip: left third of the view = left, right third = right, middle = back under the timeline
+Object.keys(DOCK).forEach(id => {   // a drag of the corner of a docked panel is kept (this browser); "below": normal size
+  const bar = $(DOCK[id].bar); let down = null;
+  const corner = e => { const r = bar.getBoundingClientRect(); return bar.classList.contains('side') && e.clientX > r.right - 22 && e.clientY > r.bottom - 22 ? r : null; };
+  bar.addEventListener('mousedown', e => { const r = corner(e); down = r ? [r.width, r.height] : null; DOCK_RESIZING = !!down; });
+  window.addEventListener('mouseup', () => { if (!down) return; const r = bar.getBoundingClientRect(); down = null; DOCK_RESIZING = false;
+    store(DOCK[id].size, JSON.stringify([Math.round(r.width), Math.round(r.height)])); });
+  bar.addEventListener('dblclick', e => { if (corner(e)) { store(DOCK[id].size, 'null'); dockLayout(); } });   // default size
+  bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.onclick = () => dockSet(id, b.dataset.dock));
+  // drag the grip: left third of the view = left, right third = right, middle = back under the timeline
   let drag = null;
   const zone = e => { const r = $('#r_view').getBoundingClientRect();
     return e.clientX < r.left + r.width / 3 ? 'left' : e.clientX > r.right - r.width / 3 ? 'right' : 'below'; };
-  const hint = z => { const h = $('#gt_dropHint'), v = $('#r_view');
+  const hint = z => { const h = $('#gt_dropHint'), v = $('#r_view'), w = (dockSize(id) || [DOCK[id].w])[0];
     Object.assign(h.style, {display: '', top: '0', bottom: z === 'below' ? '-14px' : '0', height: '',
-      left: z === 'right' ? (v.clientWidth - ((gtSize() || [340])[0])) + 'px' : '0', width: z === 'below' ? '100%' : ((gtSize() || [340])[0]) + 'px'});
+      left: z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: z === 'below' ? '100%' : w + 'px'});
     if (z === 'below') Object.assign(h.style, {top: 'auto', height: '12px'}); };
-  $('#gt_grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
+  bar.querySelector('.gt-grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
   window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
   window.addEventListener('mouseup', () => { if (!drag) return; const z = drag; drag = null;
-    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = ''; gtDock(z); });
-})();
-gtDock(store('gt_dock'));
+    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = ''; dockSet(id, z); });
+  // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
+  let shown = bar.style.display;
+  new MutationObserver(() => { if (bar.style.display !== shown) { shown = bar.style.display; dockLayout(); } }).observe(bar, {attributes: true, attributeFilter: ['style']});
+});
+new ResizeObserver(dockLayout).observe($('#r_pvBox'));
+Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
+// the three menus of the object list (Show, Columns, Stats): one open at a time
+const OLP = [['#ol_showBtn', '#ol_showPop'], ['#ol_colsBtn', '#ol_colsPop'], ['#ol_statsBtn', '#ol_statsPop']];
+function olPop(i, open) { OLP.forEach(([b, p], j) => { const on = j === i && open; $(p).hidden = !on; $(b).classList.toggle('primary', on); if (on) placePop($(p), $(b)); }); }
+OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
+document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.target.closest('#ol_bar .pop') && !e.target.closest('#ol_bar .setw > .btn')) olPop(-1, false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && OLP.some(([b, p]) => !$(p).hidden)) olPop(-1, false); });
+['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => OLP.forEach(([b, p]) => placePop($(p), $(b))), {passive: true}));
 
 // ---------------- header: full screen on / off (the button follows Esc and the browser's own full screen) ----------------
 (() => {
@@ -1506,6 +1559,12 @@ const utcStr = t => t == null ? '—' : new Date(t * 1000).toISOString().replace
 const rIsDemo = () => !!(R.src && (R.src.kind === 'demo' || (R.info && R.info.demo)));
 function rTotal() { return R.info ? R.info.total : 0; }
 function rFps() { return (R.info && R.info.fps) || 25; }
+// UTC of a frame of the timeline, from the start time of its segment (null: unknown)
+function rUtcOf(g) {
+  const B = (R.info && R.info.bands) || []; let lo = 0, hi = B.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
+  const b = B[lo]; return b && b[2] != null && g >= b[0] && g < b[0] + b[1] ? b[2] + (g - b[0]) / rFps() : null;
+}
 function rDetected() {   // orange: what FMDT detected (during the night; for the "demo videos" source, its offline analysis)
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
   // memoized: with stars & noise a night has ~20 000 tracks, and the timeline is redrawn at every mouse move
@@ -1869,6 +1928,7 @@ async function rSelect(v) {
   $('#r_legend').style.display = pv ? 'none' : 'flex';
   $('#r_prevRow').style.display = pv ? '' : 'none';
   $('#r_left').style.display = pv ? 'none' : ''; $('#r_right').style.display = pv ? '' : 'none';
+  $('#ol_bar').style.display = pv ? 'none' : '';   // the list may be docked beside the preview
   rActions();
   if (pv) { rPreviewInfo(); return; }
   await rLoadInfo(true);
@@ -2020,9 +2080,9 @@ function rList() {
     `<b>Tracking rate</b> · mean <b>${pc(mean)}</b>${det.length ? ` over ${det.length} meteor${det.length === 1 ? '' : 's'} · lowest ${pc(minr)}` : ''}</div>` +
     `<div><b>Other objects</b> · labels: ${lab('plane')} plane${lab('plane') === 1 ? '' : 's'} · ${lab('satellite')} satellite${lab('satellite') === 1 ? '' : 's'} · ${lab('star')} star${lab('star') === 1 ? '' : 's'} · ${lab('other')} other` +
     (oth ? ` · FMDT: ${cnt.star || 0} star${cnt.star === 1 ? '' : 's'} · ${cnt.noise || 0} noise` : ' · <span class="muted">tick stars / noise below to count them</span>') + '</div>';
-  $('#r_filt').innerHTML = '<span class="note">Show:</span>' + RCATS.map(([k, l, col, tip]) =>
+  $('#r_filt').innerHTML = RCATS.map(([k, l, col, tip]) =>
     `<label class="cb" title="${esc(tip)}"><input type="checkbox" data-f="${k}" ${on(k) ? 'checked' : ''}><span style="color:${col}">■</span> ${l} (${!oth && ['star', 'noise'].includes(k) ? (on(k) ? '…' : '?') : cnt[k] || 0})</label>`).join('') +
-    '<a href="#" id="r_fAll" title="Every category">all</a> · <a href="#" id="r_fMet" title="Only the meteors (true, not reviewed, missed)">meteors only</a>';
+    '<span><a href="#" id="r_fAll" title="Every category">all</a> · <a href="#" id="r_fMet" title="Only the meteors (true, not reviewed, missed)">meteors only</a></span>';
   // stars / noise asked by the list but not loaded yet: load them (the image and the timeline still follow "other objects")
   const refresh = () => { if (rWantOthers() && R.info && !R.info.allLoaded && R.src.kind === 'night') rLoadInfo(false); else rList(); };
   $('#r_filt').querySelectorAll('[data-f]').forEach(cb => cb.onchange = () => { const f = rFilt(); f[cb.dataset.f] = cb.checked; store('r_filt', JSON.stringify(f)); refresh(); });
@@ -2033,21 +2093,75 @@ function rList() {
   const LIST_SN = 300, SN = shown.filter(r => r.k === 'star' || r.k === 'noise');
   const dist = t => R.g < t.gbeg ? t.gbeg - R.g : (R.g > t.gend ? R.g - t.gend : 0);
   const near = SN.length > LIST_SN ? new Set(SN.map(r => [dist(r.t), r]).sort((a, b) => a[0] - b[0]).slice(0, LIST_SN).map(x => x[1])) : null;
-  const rows = (near ? shown.filter(r => !(r.k === 'star' || r.k === 'noise') || near.has(r)) : shown).sort((a, b) => a.t.gbeg - b.t.gbeg);
+  const rows = (near ? shown.filter(r => !(r.k === 'star' || r.k === 'noise') || near.has(r)) : shown);
   const FC = FKC;
   const truth = (t, c) => { const e = c === 'gt' ? t : gtOf(t); return e ? `<span style="color:${GTC[e.class]}"><b class="mono">${gtName(e)}</b> ${esc(e.class)}${c === 'gt' ? (e.origin && e.origin.kind === 'manual' ? ' (added by hand)' : '') : ''}</span>` : '<span class="muted">not reviewed</span>'; };
   const track = (t, c) => { const e = c === 'gt' ? t : gtOf(t); if (!e || e.class !== 'meteor') return '';
     const r = TR.get(e) || gtTrackRate(e); return `<span title="frames of ${esc(gtName(e))} covered by FMDT (${r.n} track${r.n === 1 ? '' : 's'})">${r.approx ? '≈' : ''}${pc(r.rate)}</span>`; };
-  $('#r_listNote').textContent = `${rows.length} of ${all.length} object${all.length === 1 ? '' : 's'} listed` + (near ? ` (the ${LIST_SN} stars / noise nearest to this image)` : '') + (R.src.kind === 'demo' ? ' · FMDT: offline analysis' : '') + ' · click a row to select it, then “↑ view” to see it';
-  $('#r_list').innerHTML = rows.length ? '<tr><th></th><th>UTC</th><th>where</th><th>track</th><th>FMDT says</th><th>ground truth says</th><th title="tracking rate: frames of the label covered by FMDT">tracking</th><th>clip</th><th></th></tr>' + rows.map(({t, c}, i) => {
-    const utc = (R.src.kind === 'demo' || c === 'gt') ? t.utc : null;
-    return `<tr style="cursor:pointer" data-i="${i}"><td style="color:${c === 'det' ? FC[t.type] || FKC.noise : GTC[t.class]}">■</td>` +
-      `<td class="mono">${esc(utc ? utcStr(utc).slice(11, 23) : '')}</td><td class="mono">frame ${t.gbeg}${t.approx ? ' (≈)' : ''}</td>` +
-      `<td class="mono">${c === 'gt' ? '' : (t.launch ? esc(t.launch) + ' run ' + (t.run || '') + ' ' : '') + '#' + t.tid}</td><td>${c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || '#8a909a'}">${esc(t.type)}</span>`}</td><td>${truth(t, c)}</td>` +
-      `<td class="mono">${track(t, c)}</td>` +
-      `<td>${t.clip ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc(R.src.folder + '/meteors/' + t.clip)}">clip</a>` : ''}</td>` +
-      `<td><button class="btn gotoviz" type="button" data-go="${i}" title="Go to the visualization: the timeline is placed on this object and the page scrolls up to the image">↑ view</button></td></tr>`;
-  }).join('') : `<tr><td class="muted">${all.length ? 'nothing to show with these filters' : 'nothing on this timeline yet'}</td></tr>`;
+  const olSide = $('#ol_bar').classList.contains('side');   // at a side: a short note, the rest in its tooltip
+  $('#r_listNote').title = olSide ? 'click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it' : '';
+  $('#r_listNote').textContent = `${rows.length} of ${all.length} object${all.length === 1 ? '' : 's'} listed` + (near ? ` (the ${LIST_SN} stars / noise nearest to this image)` : '') + (R.src.kind === 'demo' ? ' · FMDT: offline analysis' : '') + (olSide ? '' : ' · click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it');
+  // columns: [key, header, tooltip, cell (HTML), sort value (number or string, null = empty: always last)]
+  const gtE = (t, c) => c === 'gt' ? t : gtOf(t), cat = Object.fromEntries(RCATS.map(([k, , col]) => [k, col]));
+  const dur = (t, c) => { const e = gtE(t, c) || t; return e.gend - e.gbeg + 1; };   // the label when there is one, else FMDT
+  const rate = (t, c) => { const e = gtE(t, c); return e && e.class === 'meteor' ? (TR.get(e) || gtTrackRate(e)).rate : null; };
+  const num = v => v == null ? '' : String(v);
+  // geometry: from the label when the object has one, else from the FMDT track (straight line first point -> last point)
+  const geo = (t, c) => { const o = gtE(t, c) || t; return o.xbeg == null || o.xend == null ? null : o; };
+  const len = (t, c) => { const o = geo(t, c); return o ? Math.hypot(o.xend - o.xbeg, o.yend - o.ybeg) : null; };
+  const spd = (t, c) => { const l = len(t, c), n = dur(t, c) - 1; return l == null || n < 1 ? null : l / n; };
+  // direction on the image: 0° = to the right, 90° = up, 180° = left, 270° = down (null: the object does not move)
+  const dir = (t, c) => { const o = geo(t, c); if (!o || Math.hypot(o.xend - o.xbeg, o.yend - o.ybeg) < 0.5) return null;
+    return (Math.atan2(o.ybeg - o.yend, o.xend - o.xbeg) * 180 / Math.PI + 360) % 360; };
+  const ntrk = (t, c) => { const e = gtE(t, c); return e ? (gtPairs().e2t.get(e) || []).length : 1; };
+  const xy = (x, y) => x == null || y == null ? '' : `${Math.round(x)}, ${Math.round(y)}`;
+  const fx = (v, d) => v == null ? '' : v.toFixed(d);
+  const COLS = [
+    ['utc', 'UTC', 'time of the first frame of the object', (t, c) => { const u = rUtcOf(t.gbeg) ?? t.utc; return esc(u == null ? '' : utcStr(u).slice(11, 23)); }, t => t.gbeg, 'mono'],
+    ['frame', 'where', 'first frame of the object on this timeline', t => `frame ${t.gbeg}${t.approx ? ' (≈)' : ''}`, t => t.gbeg, 'mono'],
+    ['dur', 'frames', 'duration in number of frames: from the ground truth label when the object has one, else from the FMDT track', (t, c) => `<span title="${gtE(t, c) ? 'from the ground truth label' : 'from the FMDT track'}">${dur(t, c)}</span>`, dur, 'mono'],
+    ['durs', 'duration', 'duration in seconds (number of frames / frames per second): from the ground truth label when the object has one, else from the FMDT track', (t, c) => (dur(t, c) / rFps()).toFixed(2) + ' s', dur, 'mono'],
+    ['track', 'track', '', (t, c) => c === 'gt' ? '' : (t.launch ? esc(t.launch) + ' run ' + (t.run || '') + ' ' : '') + '#' + t.tid, (t, c) => c === 'gt' ? null : `${t.launch || ''} ${String(t.run || 0).padStart(6, '0')} ${String(t.tid).padStart(8, '0')}`, 'mono'],
+    ['fmdt', 'FMDT says', '', (t, c) => c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || '#8a909a'}">${esc(t.type)}</span>`, (t, c) => c === 'gt' ? null : t.type, ''],
+    ['gt', 'ground truth says', '', truth, (t, c) => { const e = gtE(t, c); return e ? e.class + ' ' + gtName(e) : null; }, ''],
+    ['note', 'note', 'note of the ground truth label', (t, c) => { const e = gtE(t, c); return e && e.note ? `<span title="${esc(e.note)}">${esc(e.note.length > 40 ? e.note.slice(0, 39) + '…' : e.note)}</span>` : ''; }, (t, c) => { const e = gtE(t, c); return e && e.note ? e.note.toLowerCase() : null; }, ''],
+    ['rate', 'tracking', 'tracking rate: frames of the label covered by FMDT', track, rate, 'mono'],
+    ['ntrk', 'tracks', 'number of FMDT tracks of the object (a label can be covered by several tracks: a meteor cut in pieces; 0: not detected)', ntrk, ntrk, 'mono'],
+    ['len', 'length', 'distance from the first to the last position, in pixels (label when there is one, else FMDT track)', (t, c) => fx(len(t, c), 0), len, 'mono'],
+    ['speed', 'speed', 'length / (duration - 1), in pixels per frame', (t, c) => fx(spd(t, c), 1), spd, 'mono'],
+    ['dir', 'direction', 'direction on the image, in degrees: 0 = to the right, 90 = up, 180 = to the left, 270 = down', (t, c) => { const a = dir(t, c); return a == null ? '' : '→↗↑↖←↙↓↘'[Math.round(a / 45) % 8] + ' ' + Math.round(a) + '°'; }, dir, 'mono'],
+    ['start', 'start x, y', 'first position, in pixels (sorted by x)', (t, c) => { const o = geo(t, c) || gtE(t, c) || t; return xy(o.xbeg, o.ybeg); }, (t, c) => (geo(t, c) || gtE(t, c) || t).xbeg ?? null, 'mono'],
+    ['end', 'end x, y', 'last position, in pixels (sorted by x)', (t, c) => { const o = geo(t, c) || gtE(t, c) || t; return xy(o.xend, o.yend); }, (t, c) => (geo(t, c) || gtE(t, c) || t).xend ?? null, 'mono'],
+    ['smax', 'max S', 'largest surface of the FMDT track, in pixels (on the frame where the object is the biggest)', (t, c) => c === 'gt' ? '' : num(t.smax), (t, c) => c === 'gt' ? null : t.smax, 'mono'],
+    ['smin', 'min S', 'smallest surface of the FMDT track, in pixels', (t, c) => c === 'gt' ? '' : num(t.smin), (t, c) => c === 'gt' ? null : t.smin, 'mono'],
+    ...(all.some(r => r.c === 'det' && r.t.mag != null) ? [['mag', 'magnitude', 'largest magnitude computed by FMDT over the track', (t, c) => c === 'gt' ? '' : num(t.mag), (t, c) => c === 'gt' ? null : t.mag, 'mono']] : []),
+    ['clip', 'clip', '', t => t.clip ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc(R.src.folder + '/meteors/' + t.clip)}">clip</a>` : '', t => t.clip ? 1 : null, '']];
+  // columns shown: one choice for the panel under the timeline (default: all), another one at a side (default: a few)
+  const side = $('#ol_bar').classList.contains('side'), ck = side ? 'ol_cols_side' : 'ol_cols_below';
+  let sel = null; try { sel = JSON.parse(store(ck) || 'null'); } catch (e) {}
+  if (!Array.isArray(sel)) sel = side ? ['utc', 'dur', 'fmdt', 'gt'] : null;   // null: every column
+  const VIS = COLS.filter(C => !sel || sel.includes(C[0]));
+  $('#ol_colsPop').innerHTML = `<b>Columns shown</b><span class="note">${side ? 'panel at a side of the preview' : 'panel under the timeline'}</span>` +
+    COLS.map(C => `<label class="cb" title="${esc(C[2])}"><input type="checkbox" data-c="${C[0]}" ${!sel || sel.includes(C[0]) ? 'checked' : ''}> ${C[1]}</label>`).join('') +
+    '<span><a href="#" data-set="all" title="Every column">all</a> · <a href="#" data-set="def" title="The default choice for this place">default</a></span>';
+  $('#ol_colsPop').querySelectorAll('[data-c]').forEach(cb => cb.onchange = () => {
+    store(ck, JSON.stringify([...$('#ol_colsPop').querySelectorAll('[data-c]')].filter(x => x.checked).map(x => x.dataset.c))); rList(); });
+  $('#ol_colsPop').querySelectorAll('[data-set]').forEach(a => a.onclick = ev => { ev.preventDefault();
+    store(ck, a.dataset.set === 'all' ? JSON.stringify(COLS.map(C => C[0])) : 'null'); rList(); });
+  // sort: click a header (again: the other way round); empty cells always last; ties keep the time order
+  let so = null; try { so = JSON.parse(store('r_sort') || 'null'); } catch (e) {}
+  const sc = COLS.find(C => so && C[0] === so.k) || COLS[1], sd = so && so.d === -1 ? -1 : 1;
+  const empty = v => v == null || v === '' || (typeof v === 'number' && isNaN(v));
+  rows.forEach(r => r.v = sc[4](r.t, r.c));
+  rows.sort((x, y) => empty(x.v) || empty(y.v) ? (empty(x.v) ? 1 : 0) - (empty(y.v) ? 1 : 0) || x.t.gbeg - y.t.gbeg
+    : (typeof x.v === 'number' ? x.v - y.v : String(x.v).localeCompare(String(y.v))) * sd || x.t.gbeg - y.t.gbeg);
+  $('#r_list').innerHTML = rows.length ? '<tr><th></th>' + VIS.map(C => `<th data-sort="${C[0]}" style="cursor:pointer;white-space:nowrap" title="${esc((C[2] ? C[2] + ' · ' : '') + 'click to sort')}">${C[1]}${C === sc ? `<span class="sortmark on">${sd > 0 ? '▲' : '▼'}</span>` : '<span class="sortmark">⇅</span>'}</th>`).join('') + '<th></th></tr>' + rows.map(({t, c, k}, i) =>
+    `<tr style="cursor:pointer" data-i="${i}"><td style="color:${cat[k] || FKC.noise}">■</td>` +
+      VIS.map(C => `<td${C[5] ? ` class="${C[5]}"` : ''}>${C[3](t, c)}</td>`).join('') +
+      `<td><button class="btn gotoviz" type="button" data-go="${i}" title="Go to the visualization: the timeline is placed on this object and the page scrolls up to the image">↑ view</button></td></tr>`
+  ).join('') : `<tr><td class="muted">${all.length ? 'nothing to show with these filters' : 'nothing on this timeline yet'}</td></tr>`;
+  document.querySelectorAll('#r_list th[data-sort]').forEach(th => th.onclick = () => {
+    store('r_sort', JSON.stringify({k: th.dataset.sort, d: sc[0] === th.dataset.sort ? -sd : 1})); rList(); });
   R.rows = rows; rListSel();
   const pick = ({t, c}) => { if (c === 'gt') gtSelect(t); else gtSelectTrack(t); rSeek(t.gbeg - (c === 'gt' ? 0 : 5)); };
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => r.onclick = ev => {
@@ -2064,6 +2178,14 @@ function rListSel() {   // the selected object is highlighted in the list (a lab
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => { const o = rows[+r.dataset.i]; if (!o) return;
     const on = o.c === 'gt' ? gtSame(o.t, GT.sel) : (o.t === GT.trk || (GT.sel && gtSame(gtOf(o.t), GT.sel)));
     r.classList.toggle('selrow', !!on); });
+  // list at a side (it scrolls inside its panel): the selected object is brought into view, without moving the page
+  const box = $('#r_listBox'), sel = document.querySelector('#r_list tr.selrow');
+  const so = sel && rows[+sel.dataset.i], key = so ? [so.c, so.t.gbeg, so.t.tid ?? '', so.t.launch ?? '', so.t.run ?? ''].join(':') : '';
+  const moved = key !== R.selKey; R.selKey = key;   // only when the selection changes: the list is redrawn every few seconds
+  if (sel && moved && $('#ol_bar').classList.contains('side') && box.clientHeight) {
+    const b = box.getBoundingClientRect(), r = sel.getBoundingClientRect(), head = 28;
+    if (r.top < b.top + head) box.scrollTop -= b.top + head - r.top; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  }
 }
 const SN_H = 34;   // height of the "stars & noise" lane, shown only when they are asked for
 function rOthers() {   // what FMDT called star or noise (memoized with rDetected)
@@ -2546,13 +2668,19 @@ $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may
     if (drag) { drag = false; rFetch(R.g); }
   });
   c.addEventListener('wheel', e => {
-    if (!R.info) return; e.preventDefault();
+    if (!R.info || !rWheelOn()) return;   // wheel zoom off: the page scrolls as usual
+    e.preventDefault();
     rZoom(at(e), e.deltaY > 0 ? 1.4 : 1 / 1.4);
   }, {passive: false});
   c.ondblclick = rZoomAll;
   c.onmousemove = e => { if (R.info) c.title = `frame ${Math.round(at(e))}`; };
   window.addEventListener('resize', rDrawTimeline);
 })();
+// wheel zoom of the timeline: can be switched off (a trackpad or a touchy wheel zooms it while scrolling the page)
+const rWheelOn = () => store('r_wheel') !== '0';
+function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.textContent = 'Wheel zoom: ' + (on ? 'on' : 'off'); b.classList.toggle('danger', !on); }
+$('#r_wheel').onclick = () => { store('r_wheel', rWheelOn() ? '0' : '1'); rWheelShow(); rDrawTimeline(); };
+rWheelShow();
 function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }   // the whole timeline (double-click, d)
 function rUnselect() { if (GT.arm) { GT.arm = null; gtBar(); } else { GT.trk = null; gtSelect(null); } }   // cancel the aim, else unselect
 document.addEventListener('keydown', e => {
