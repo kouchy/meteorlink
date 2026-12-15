@@ -2,7 +2,7 @@
 """Web dashboard for the Geminids 2026 whole-night meteor acquisition on `meteor`.
 
 Standard library only (Python >= 3.8). Serves a single page (static/index.html) and a small JSON API:
-  - pre-flight checks (SSD, clock/chrony, GPS, camera, Pylon Viewer, binaries, usbfs)
+  - pre-flight checks (disks, clock/chrony, GPS, camera, Pylon Viewer, binaries, usbfs)
   - start a night: run_night.sh is launched inside a dedicated tmux server (`tmux -L geminids`), so closing the
     dashboard, the browser, the RDP or SSH link never stops the acquisition; the dashboard is stateless and
     re-attaches to a running night by scanning /proc
@@ -35,6 +35,8 @@ from urllib.parse import parse_qs, urlparse
 
 import demo
 import groundtruth
+import machine
+import sounds
 import replay
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -182,6 +184,34 @@ def disk_of(path):
 def night_bases():
     """Folders holding the night folders: one per mounted disk (the default one first)."""
     return [d["base"] for d in mounted_disks() if d["mounted"] or d["default"]]
+
+
+DEMO_DIRNAME = "dashboard_demo"   # demo nights: <disk>/dashboard_demo/<UTC start>, on whichever disk was chosen
+
+
+def demo_root(disk=None):
+    return os.path.join(disk or CFG["disk"], DEMO_DIRNAME)
+
+
+def demo_roots():
+    """Folders holding the demo nights: one per mounted disk (the default one first), like night_bases()."""
+    return [demo_root(d["mount"]) for d in mounted_disks() if d["mounted"] or d["default"]]
+
+
+def is_demo_folder(folder):
+    rp = os.path.realpath(folder)
+    return any(rp.startswith(os.path.realpath(r) + os.sep) for r in demo_roots())
+
+
+def mission_nights():
+    """Night numbers offered by Start: the night folders already on any mounted disk, and the night of today."""
+    found = set()
+    for b in night_bases():
+        for d in glob.glob(os.path.join(b, "*")):
+            if os.path.isdir(d) and re.fullmatch(r"\d{1,2}", os.path.basename(d)):
+                found.add(os.path.basename(d).zfill(2))
+    found.add(default_night())
+    return sorted(found)
 
 
 class Cached:
@@ -801,7 +831,7 @@ def paths_info(night, procs, fmdt):
     w, r = [], []
     if out:
         n, size = dir_summary(os.path.join(out, "seg_*.bin"))
-        w.append(("Night folder (SSD)", out, ""))
+        w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
         w.append(("Raw video segments", os.path.join(out, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
         n, size = dir_summary(os.path.join(out, "meteors", "*.mp4"))
         w.append(("Meteor clips (mp4)", os.path.join(out, "meteors"), "%d clips, %.1f MB" % (n, size / 1e6)))
@@ -864,7 +894,9 @@ class SysMonitor:
     def __init__(self):
         self.lock = threading.Lock()
         self.last, self.history = {}, []
-        self._cpu0, self._proc0, self._sw0 = None, {}, None
+        self._cpu0, self._proc0, self._sw0, self._swin0, self._swin_since = None, {}, None, None, None
+        self._temps = []   # (t, °C) every second over the last 30 s: the CPU package jumps to ~90 °C for < 0.5 s
+                           # on turbo bursts, so a single reading every 5 s raised false "temperature high" alerts
 
     @staticmethod
     def _cpu_times():
@@ -922,7 +954,7 @@ class SysMonitor:
                 if v:
                     cur[(g, p["pid"])] = v
         snap = {"t": now, "cores": os.cpu_count(), "load": os.getloadavg()[0] if hasattr(os, "getloadavg") else None,
-                "temp_c": self._temp(), "ram_total_gb": mem.get("MemTotal", 0) / 1e9,
+                "temp_c": self._temp(), **self._temp_stats(), "ram_total_gb": mem.get("MemTotal", 0) / 1e9,
                 "ram_avail_gb": mem.get("MemAvailable", 0) / 1e9,
                 "swap_used_gb": (mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)) / 1e9,
                 "shm_gb": mem.get("Shmem", 0) / 1e9}
@@ -931,8 +963,14 @@ class SysMonitor:
             with open("/proc/vmstat") as f:
                 vm = dict(l.split() for l in f if l.startswith(("pswpin ", "pswpout ")))
             sw = int(vm.get("pswpin", 0)) + int(vm.get("pswpout", 0))
+            swin = int(vm.get("pswpin", 0))
         except (OSError, ValueError):
-            sw = None
+            sw = swin = None
+        try:  # kernel memory pressure (PSI): % of the last 10 s some task waited for memory
+            with open("/proc/pressure/memory") as f:
+                snap["mem_psi_some10"] = float(f.readline().split()[1].split("=")[1])
+        except (OSError, ValueError, IndexError):
+            pass
         if self._cpu0:
             dt_tot = tot - self._cpu0[0]
             if dt_tot > 0:
@@ -951,7 +989,17 @@ class SysMonitor:
                 snap[g] = {"cpu_pct_core": cpu if n else None, "rss_gb": rss / 1e9 if n else None}
             if sw is not None and self._sw0 is not None:
                 snap["swap_pages_s"] = (sw - self._sw0) / dt
-        self._cpu0, self._proc0, self._sw0 = (tot, idle, iow, now), cur, sw
+                snap["swap_in_s"] = (swin - self._swin0) / dt
+        # Real memory pressure, not the kernel's routine swap-out of idle pages (swappiness 60 swaps cold pages out
+        # in bursts to keep the page cache even with GBs available): sustained swap-IN (active programs waiting for
+        # their pages back) for >= 30 s, or a kernel memory pressure (PSI some avg10) above 10 %.
+        if (snap.get("swap_in_s") or 0) > 100:
+            self._swin_since = self._swin_since or now
+        else:
+            self._swin_since = None
+        snap["swap_in_sustained_s"] = now - self._swin_since if self._swin_since else 0
+        snap["mem_pressure"] = snap["swap_in_sustained_s"] >= 30 or (snap.get("mem_psi_some10") or 0) > 10
+        self._cpu0, self._proc0, self._sw0, self._swin0 = (tot, idle, iow, now), cur, sw, swin
         with self.lock:
             self.last = snap
             if "cpu_pct" in snap:
@@ -960,13 +1008,29 @@ class SysMonitor:
                                      "iowait": round(snap.get("iowait_pct", 0), 1)})
                 del self.history[:-4320]  # 6 h
 
+    def _temp_tick(self):
+        tc, now = self._temp(), time.time()
+        with self.lock:
+            if tc is not None:
+                self._temps.append((now, tc))
+            self._temps = [x for x in self._temps if x[0] > now - 30]
+
+    def _temp_stats(self):
+        with self.lock:
+            v = [c for _, c in self._temps]
+        return {"temp_avg30_c": sum(v) / len(v), "temp_max30_c": max(v)} if v else {}
+
     def loop(self):
+        n = 0
         while True:
             try:
-                self.sample()
+                self._temp_tick()
+                if n % int(self.PERIOD) == 0:
+                    self.sample()
             except Exception as e:  # keep sampling whatever happens
                 print("sysmon:", e, flush=True)
-            time.sleep(self.PERIOD)
+            n += 1
+            time.sleep(1.0)
 
     def status(self, max_points=360):
         with self.lock:
@@ -1105,19 +1169,24 @@ def build_status():
             alert("error", "RAM almost exhausted: %.1f GB available" % sysm["ram_avail_gb"], key="ram|1")
         elif sysm["ram_avail_gb"] < 2.0:
             alert("warn", "RAM low: %.1f GB available" % sysm["ram_avail_gb"], key="ram|2")
-    if (sysm.get("swap_pages_s") or 0) > 200:
-        alert("warn", "the machine is swapping (%.0f pages/s): memory pressure" % sysm["swap_pages_s"], key="swap")
+    if sysm.get("mem_pressure"):
+        alert("warn", "memory pressure: swapping in %.0f pages/s for %.0f s, kernel memory stall %.0f %%"
+              % (sysm.get("swap_in_s") or 0, sysm.get("swap_in_sustained_s") or 0, sysm.get("mem_psi_some10") or 0),
+              key="swap")
     hist = sysm.get("history") or []
     recent = [x["cpu"] for x in hist if x["t"] > now - 60]
     if recent and min(recent) > 90:
         alert("warn", "CPU above 90 %% for a minute (%.0f %%)" % recent[-1], key="cpu")
-    tc = sysm.get("temp_c")   # hysteresis: on above 90 °C, off below 85 °C (no on/off flapping around 90)
+    # 30 s average (sampled every second), not one reading: turbo bursts give < 0.5 s peaks at ~90 °C.
+    # Hysteresis: on above 90 °C, off below 85 °C; error at an average >= 100 °C or any peak >= 105 °C (Tjmax 110).
+    tc, pk = sysm.get("temp_avg30_c"), sysm.get("temp_max30_c")
     if tc:
-        TEMP_HOT["on"] = tc > 90 or (TEMP_HOT["on"] and tc >= 85)
+        TEMP_HOT["on"] = tc > 90 or (TEMP_HOT["on"] and tc >= 85) or pk >= 105
         if TEMP_HOT["on"]:
-            TEMP_HOT["max"] = max(TEMP_HOT.get("max") or 0, tc)
-            alert("error" if tc >= 100 else "warn", "CPU temperature high: %.0f °C (max %.0f °C; warning above 90 °C, until below 85 °C)"
-                  % (tc, TEMP_HOT["max"]), key="temp|%s" % ("100" if tc >= 100 else "90"))
+            TEMP_HOT["max"] = max(TEMP_HOT.get("max") or 0, pk)
+            err = tc >= 100 or pk >= 105
+            alert("error" if err else "warn", "CPU temperature high: %.0f °C over 30 s (peak %.0f °C; warning above 90 °C, "
+                  "until below 85 °C)" % (tc, TEMP_HOT["max"]), key="temp|%s" % ("100" if err else "90"))
         else:
             TEMP_HOT["max"] = None
     gps = GPS.get()
@@ -1252,7 +1321,7 @@ def build_status():
 # Pre-flight
 # ------------------------------------------------------------------------------------------------------------------ #
 
-def preflight(pixfmt="Mono12p", hours=None, disk=None):
+def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
     checks = []
 
     def add(name, level, detail):
@@ -1274,10 +1343,11 @@ def preflight(pixfmt="Mono12p", hours=None, disk=None):
                 % (dk["mount"], dk["fs"], dk["free_gb"], dk["total_gb"], h, pixfmt, rate,
                    "" if hours is None or not chosen else " (needed: %.1f h)" % hours))
         else:
-            add(name, "error", "%s is NOT mounted (Pre-flight -> Mount disks)" % dk["mount"])
+            add(name, "error", "%s is NOT mounted (Machine -> Mount disks)" % dk["mount"])
     if disk not in [d["mount"] for d in disks]:
         add("Disk", "error", "%s is not a mounted external disk" % disk)
-    for n in ("12", "13"):
+    # the night folder the launch would write to (Start form; by default the night of today)
+    for n in [night if night and re.match(r"^[\w-]{1,32}$", night) else default_night()]:
         d = night_dir(n, disk)
         segs = len(glob.glob(os.path.join(d, "seg_*.bin")))
         if segs:
@@ -1597,7 +1667,11 @@ def _start_night(p):
             dur = min(DEMO_MAX_MIN, float(p.get("duration_min") or 5))
         except ValueError:
             return 400, {"error": "duration must be a number of minutes"}
-        p = dict(p, out=(p.get("out") or "").strip() or os.path.join(DEMO["out_root"], utc_now().strftime("%Y%m%d_%H%M%S")),
+        ddisk = (p.get("disk") or "").strip() or CFG["disk"]
+        dk = next((d for d in mounted_disks() if d["mount"] == ddisk), None)
+        if not dk or not dk["mounted"]:
+            return 400, {"error": "disk %s is not mounted" % ddisk}
+        p = dict(p, out=(p.get("out") or "").strip() or os.path.join(demo_root(ddisk), utc_now().strftime("%Y%m%d_%H%M%S")),
                  until="", duration_min="%g" % dur, cam_pfs=DEMO["prep"].pfs, cam_opts="--fps 25", fmdt_shift="", fmdt_black="",
                  pixel_format="Mono8",
                  emulator=True, force=True)
@@ -2057,7 +2131,7 @@ def night_source_label(night):
         return "demo night: recorded videos (camera emulator), read from the raw files"
     if night.get("emulator"):
         return "night: camera emulator, read from the raw files"
-    return "night: real camera, latest frame written on the SSD (camera not disturbed)"
+    return "night: real camera, latest frame written on the disk (camera not disturbed)"
 
 
 def preview_state(procs):
@@ -2094,7 +2168,7 @@ def start_preview(p):
         return 409, {"error": "a night is running: the live view reads its raw segments, no preview needed"}
     if procs["preview"] or procs["configure"]:
         return 409, {"error": "camera busy (preview or configuration running)"}
-    if p.get("demo"):  # the demo videos through the camera emulator (RAM only, nothing on the SSD)
+    if p.get("demo"):  # the demo videos through the camera emulator (RAM only, nothing on the disk)
         if not DEMO["prep"].ready():
             return 409, {"error": "the demo night is not prepared: Start tab -> tick Demo night -> Prepare demo night"}
         p = dict(p, cam_pfs=DEMO["prep"].pfs, cam_opts="--fps 25", emulator=True)
@@ -2317,9 +2391,9 @@ def demo_info(q=None):
     params = params_from_query(q or {}) or preset_values(DEMO_PRESET)
     cmd = demo_fmdt_cmd(params)
     done, total = an.analyzed(cmd)
-    out_root = DEMO["out_root"]
     n, size = 0, 0
-    for root, _, files in os.walk(out_root):
+    roots = [r for r in demo_roots() if os.path.isdir(r)]
+    for root, _, files in (w for r in roots for w in os.walk(r)):
         for f in files:
             try:
                 size += os.path.getsize(os.path.join(root, f))
@@ -2329,7 +2403,8 @@ def demo_info(q=None):
     return {"folder": lib.folder, "error": lib.error, "fps": demo.FPS, "videos": lib.summary(), "total": lib.total,
             "tracks": an.tracks(cmd), "analysis": an.state, "analyzed": done, "analyzable": total,
             "fmdt_cmd": " ".join(shlex.quote(c) for c in cmd), "frames_ready": prep.ready(), "prep": prep.state,
-            "frames_dir": prep.dir, "night_out": out_root, "night_data_gb": size / 1e9, "night_files": n,
+            "frames_dir": prep.dir, "night_out": ", ".join(roots) or demo_root(), "night_outs": roots,
+            "night_data_gb": size / 1e9, "night_files": n,
             "max_min": DEMO_MAX_MIN, "params": params}
 
 
@@ -2362,8 +2437,8 @@ def demo_cleanup(p):
     if night["running"] and night.get("demo"):
         return 409, {"error": "a demo night is running: stop it first"}
     removed = []
-    for root in (DEMO["out_root"], DEMO["logs_root"]):
-        if os.path.isdir(root) and os.path.basename(root) in ("dashboard_demo", "demo_night_logs"):
+    for root in demo_roots() + [DEMO["logs_root"]]:
+        if os.path.isdir(root) and os.path.basename(root) in (DEMO_DIRNAME, "demo_night_logs"):
             shutil.rmtree(root, ignore_errors=True)
             removed.append(root)
     return 200, {"ok": True, "removed": removed}
@@ -2381,7 +2456,7 @@ DET_LOCK = threading.Lock()  # one detections() pass at a time: concurrent reque
 
 def night_allowed(folder):
     rp = os.path.realpath(folder)
-    roots = [os.path.realpath(b) for b in night_bases()] + [os.path.realpath(DEMO["out_root"])]
+    roots = [os.path.realpath(b) for b in night_bases() + demo_roots()]
     if any(rp.startswith(r + os.sep) for r in roots):
         return os.path.isdir(rp)
     cur = current_night()[0].get("out")  # a night started with a custom output folder: viewable too
@@ -2402,7 +2477,7 @@ def get_night(folder):
 def replay_sources(q):
     night, _, _ = current_night()
     rec = []
-    for root, kind in [(b, "night") for b in night_bases()] + [(DEMO["out_root"], "demo night")]:
+    for root, kind in [(b, "night") for b in night_bases()] + [(r, "demo night") for r in demo_roots()]:
         for d in sorted(glob.glob(os.path.join(root, "*"))):
             if os.path.isdir(d):
                 sm = replay.night_summary(d)
@@ -2437,7 +2512,7 @@ def replay_info(q):
                 DET_CACHE[folder] = c
     det = c[1] if q.get("all", ["0"])[0] == "1" else [t for t in c[1] if t["type"] == "meteor"]
     exp, exp_note = [], None
-    if os.path.realpath(folder).startswith(os.path.realpath(DEMO["out_root"]) + os.sep):
+    if is_demo_folder(folder):
         cmd = demo_fmdt_cmd(preset_values(DEMO_PRESET))
         dm = [t for t in DEMO["analyzer"].tracks(cmd) if t["type"] == "meteor"]
         if not dm:
@@ -2451,8 +2526,7 @@ def replay_info(q):
     return {"kind": "night", "folder": folder, "name": os.path.basename(folder), "total": n.total,
             "fps": seg0.fps if seg0 else 25.0, "w": seg0.w if seg0 else 0, "h": seg0.h if seg0 else 0,
             "fmt": seg0.fmt if seg0 else None, "bands": n.bands(), "live": live, "detected": det, "expected": exp,
-            "expected_note": exp_note, "demo": bool(exp) or os.path.realpath(folder).startswith(
-                os.path.realpath(DEMO["out_root"]) + os.sep)}
+            "expected_note": exp_note, "demo": bool(exp) or is_demo_folder(folder)}
 
 
 def display_png(hi, lo, meta, q):
@@ -2496,10 +2570,6 @@ def demo_frame(q):
 GT_DIR = os.path.join(STATE_DIR, "ground_truth")
 GT_DEMO_FILE = os.path.join(GT_DIR, "demo_videos.json")
 GT_PASSES = {}  # demo night folder -> (signature, emulator loop positions)
-
-
-def is_demo_folder(folder):
-    return os.path.realpath(folder).startswith(os.path.realpath(DEMO["out_root"]) + os.sep)
 
 
 def gt_count(path):
@@ -2783,12 +2853,12 @@ def defaults():
     nightn = day.strftime("%d")
     end = (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00")
     rnd = run_night_defaults()
-    return {"night": nightn, "nights": ["12", "13"], "base": CFG["base"], "until": end,
+    return {"night": nightn, "nights": mission_nights(), "base": CFG["base"], "until": end,
             "cam_opts": rnd.get("CAM_OPTS", DEFAULT_CAM_OPTS), "fmdt_opts": rnd.get("FMDT_OPTS", DEFAULT_FMDT_OPTS),
             "fmdt_extra": rnd.get("FMDT_EXTRA", ""), "fmdt_shift": rnd.get("FMDT_SHIFT", "auto"),
             "pixel_format": rnd.get("PIXEL_FORMAT", "Mono12p"), "raw_formats": RAW_FORMATS,
             "fmdt_black": rnd.get("FMDT_BLACK", "auto"),
-            "demo_out": DEMO["out_root"] if DEMO else None,
+            "demo_dirname": DEMO_DIRNAME,
             "demo_format": ("%dx%d Mono8" % (DEMO["lib"].videos[0]["w"], DEMO["lib"].videos[0]["h"])
                             if DEMO and DEMO["lib"].summary() else None),
             "cam_pfs": expand_rn(rnd.get("CAM_PFS", "$HERE/acA1920-40um_meteor.pfs")), "pfs_files": list_pfs(),
@@ -2836,7 +2906,7 @@ def web_clip(path):
 
 def clip_allowed(path):
     rp = os.path.realpath(path)
-    roots = [os.path.realpath(b) for b in night_bases()] + [os.path.realpath(DEMO["out_root"])]
+    roots = [os.path.realpath(b) for b in night_bases() + demo_roots()]
     night, _, _ = current_night()
     if night.get("out"):
         roots.append(os.path.realpath(night["out"]))
@@ -2932,7 +3002,20 @@ class Handler(BaseHTTPRequestHandler):
                     hours = None
                 return self.send_json(200, {"checks": preflight(q.get("pixfmt", ["Mono12p"])[0],
                                                                 float(hours) if hours else None,
-                                                                q.get("disk", [None])[0] or None)})
+                                                                q.get("disk", [None])[0] or None,
+                                                                q.get("night", [None])[0] or None)})
+            if u.path == "/api/machine":
+                return self.send_json(200, machine.status())
+            if u.path == "/api/sounds":
+                return self.send_json(200, sounds.api_get())
+            m = re.match(r"^/api/sounds/([a-z_]+)\.wav$", u.path)
+            if m:
+                b = sounds.wav_bytes(m.group(1))
+                if b is None:
+                    return self.send_json(404, {"error": "no such sound"})
+                return self.send_bytes(b, "audio/wav")
+            if u.path == "/api/machine/checks":
+                return self.send_json(200, {"checks": machine.checks()})
             if u.path == "/api/clock":
                 return self.send_json(200, check_clock())
             if u.path == "/api/log":
@@ -3010,7 +3093,11 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera,
                   "/api/preview/start": start_preview, "/api/mount": mount_ssd,
                   "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end, "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
-                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/preview/stop": lambda p: stop_preview()}
+                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/preview/stop": lambda p: stop_preview(),
+                  "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
+                  "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
+                  "/api/machine/audio": machine.audio_set,
+                  "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": sounds.acknowledge}
         fn = routes.get(u.path)
         if not fn:
             return self.send_json(404, {"error": "not found"})
@@ -3045,11 +3132,16 @@ def main():
                 prep=demo.FramePrep(lib, os.path.expanduser("~/.local/share/meteor_dashboard/demo_frames"),
                                     os.path.join(STATE_DIR, "demo", "demo_emulator.pfs")),
                 fp=replay.DemoFingerprints(lib, os.path.join(STATE_DIR, "demo", "fingerprints.json")),
-                out_root=os.path.join(CFG["disk"], "dashboard_demo"),
                 logs_root=os.path.join(STATE_DIR, "demo", "demo_night_logs"))
     os.makedirs(os.path.join(STATE_DIR, "demo"), exist_ok=True)
     threading.Thread(target=SYSMON.loop, daemon=True).start()
     threading.Thread(target=end_watch, daemon=True).start()
+    machine.night_running = lambda: bool(scan_procs()["acq"])
+    machine.start()
+    sounds.status_fn = build_status
+    sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
+    machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
+    sounds.start()
     if not all(d["mounted"] for d in mounted_disks()) or len(mounted_disks()) < len(DISK_LABELS):
         code, r = mount_ssd()  # at boot no desktop session has automounted the disks yet
         print("disk mount attempt: %s" % (r.get("output") or r.get("error")), flush=True)
