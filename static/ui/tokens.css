@@ -1,0 +1,96 @@
+/* Design tokens of the dashboard: every colour, size and effect used by the components comes from here.
+   - a theme is a set of values under :root[data-theme="..."]: "mission" (the observing site: nearly black, nothing bright)
+     and "indoor" (post-processing in a lit room: more contrast, vivid colours, frosted glass)
+   - every length is in rem; 1rem = 14px x --ui-scale ("Interface size" in the settings), so the whole interface
+     (text, controls, spacing, icons) grows and shrinks together
+   Components never use a raw colour or a px size: only var(--...) and rem. */
+
+:root {
+  --ui-scale: 1;
+
+  /* spacing: steps of 4px (at scale 1) */
+  --sp-1: .286rem; --sp-2: .571rem; --sp-3: .857rem; --sp-4: 1.143rem; --sp-5: 1.714rem; --sp-6: 2.286rem;
+  /* text */
+  --fs-xs: .786rem; --fs-sm: .857rem; --fs-md: 1rem; --fs-lg: 1.143rem; --fs-xl: 1.571rem; --fs-2xl: 2rem;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --lh: 1.45;
+  /* controls: one height for buttons, fields and tabs, so that rows line up; large enough for a finger at night */
+  --ctl-h: 2.286rem; --ctl-h-sm: 1.857rem; --ctl-pad: .857rem; --icon: 1.214rem;
+  --r-sm: .357rem; --r-md: .571rem; --r-lg: .857rem; --r-pill: 99rem;
+  --t-fast: .12s; --t-med: .2s;
+}
+html { font-size: calc(14px * var(--ui-scale)); }
+
+/* ------------------------------------------------------------------------------------------------------------------
+   mission: the observing site. Nearly black, low luminance, no glass (blur costs GPU, highlights hurt night vision).
+   Hierarchy comes from four text levels and three surface levels, not from brightness. */
+:root, :root[data-theme="mission"] {
+  color-scheme: dark;
+  --page: #000;                 /* behind everything */
+  --surface-1: #06070a;         /* panels */
+  --surface-2: #0c0e12;         /* cards, fields, toolbars inside a panel */
+  --surface-3: #13161c;         /* hovered / raised: menus, bubbles */
+  --surface-pop: #0f1217;
+  --border: #1c1f26; --border-strong: #2a2e38;
+  --text-strong: #c4c9d2;       /* titles, values */
+  --text: #979da8;              /* body */
+  --text-muted: #666c77;        /* labels, help */
+  --text-faint: #454a53;        /* placeholders, disabled */
+  --accent: #5b86bd; --accent-strong: #7ea6da; --accent-bg: #101c2c; --accent-border: #24405f; --on-accent: #04080e;
+  --ok: #4f9a5c; --ok-bg: #08160c; --ok-border: #1c4425;
+  --warn: #b08a2e; --warn-bg: #161003; --warn-border: #4d3b10;
+  --err: #c2554c; --err-bg: #1a0706; --err-border: #5c211c;
+  --info: #5b86bd; --info-bg: #060c16; --info-border: #223a58;
+  --focus: #7ea6da;
+  --shadow-pop: 0 .4rem 1.4rem #000c;
+  --glass-blur: none; --glass-bg: var(--surface-pop); --glass-border: var(--border-strong); --glass-hi: none;
+  --page-bg: var(--page);
+  --sel-bg: #18202d; --sel-border: #34506f;
+  /* objects: one colour per class, used by the image, the timeline, the list and the legends */
+  --c-fmdt-meteor: #c8782a; --c-meteor: #3fa35a; --c-false: #b04848; --c-plane: #8a6fc0; --c-satellite: #35a8b8;
+  --c-star: #c9b458; --c-other: #c66aa8; --c-noise: #8a909a;
+  --c-missed: #7fd08f; --c-expected: #5a96e0; --c-expected-dim: #4a6f9a; --c-select: #ffffff; --c-aim: #7dff9a;
+  /* canvases (timeline, charts): read by the scripts, a canvas cannot use var() */
+  --tl-band-a: #111419; --tl-band-b: #0b0d11; --tl-sep: #1a1e25; --tl-text: #5b6068; --tl-name: #9aa0aa;
+  --tl-playhead: #d0d4da; --tl-live: #3f8a4a; --tl-on-mark: #000000;
+  --ch-1: #3f8a4a; --ch-2: #4a6f9a; --ch-3: #9a7420; --ch-4: #6e5a8a; --ch-5: #5b6068; --ch-6: #b8443c; --ch-7: #7a7a4a;
+  --ch-8: #6a5a7a; --ch-9: #8a6a4a; --ch-10: #4a7a7a; --ch-axis: #5b6068;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+   indoor: a lit room. Still dark (the sky images stay readable) but high contrast, saturated colours and frosted glass. */
+:root[data-theme="indoor"] {
+  color-scheme: dark;
+  --page: #0a0f1c;
+  --surface-1: #ffffff0d; --surface-2: #ffffff12; --surface-3: #ffffff1f;
+  --surface-pop: #141c30e0;
+  --border: #ffffff1f; --border-strong: #ffffff38;
+  --text-strong: #f4f7fd; --text: #d3dae8; --text-muted: #94a1ba; --text-faint: #66728b;
+  --accent: #4da3ff; --accent-strong: #8cc4ff; --accent-bg: #4da3ff2e; --accent-border: #4da3ff80; --on-accent: #03101f;
+  --ok: #3ddc84; --ok-bg: #3ddc8424; --ok-border: #3ddc8470;
+  --warn: #ffc24d; --warn-bg: #ffc24d24; --warn-border: #ffc24d70;
+  --err: #ff6b63; --err-bg: #ff6b6326; --err-border: #ff6b6378;
+  --info: #4da3ff; --info-bg: #4da3ff24; --info-border: #4da3ff70;
+  --focus: #8cc4ff;
+  --shadow-pop: 0 .8rem 2.4rem #00081a99, 0 .1rem .3rem #0006;
+  --glass-blur: blur(1.4rem) saturate(1.7); --glass-bg: #1a243bb8; --glass-border: #ffffff33;
+  --glass-hi: inset 0 1px 0 #ffffff2e;   /* the light edge at the top of a sheet of glass */
+  --page-bg: radial-gradient(90rem 50rem at 12% -10%, #24407a66, transparent 60%),
+             radial-gradient(70rem 45rem at 95% 8%, #5a2f8a4d, transparent 60%),
+             radial-gradient(80rem 50rem at 50% 110%, #0f5a6a40, transparent 60%), #0a0f1c;
+  --sel-bg: #4da3ff33; --sel-border: #4da3ffaa;
+  --c-fmdt-meteor: #ff9a3d; --c-meteor: #3ddc84; --c-false: #ff6b63; --c-plane: #b08cff; --c-satellite: #3fd5e8;
+  --c-star: #ffe066; --c-other: #ff7fc6; --c-noise: #aab3c4;
+  --c-missed: #9dffb5; --c-expected: #6fb1ff; --c-expected-dim: #5b8fd6; --c-select: #ffffff; --c-aim: #7dff9a;
+  --tl-band-a: #1a2340; --tl-band-b: #121a31; --tl-sep: #2c3a62; --tl-text: #8fa0c4; --tl-name: #c9d4ee;
+  --tl-playhead: #ffffff; --tl-live: #3ddc84; --tl-on-mark: #000000;
+  --ch-1: #3ddc84; --ch-2: #5aa9ff; --ch-3: #ffb347; --ch-4: #b08cff; --ch-5: #aab3c4; --ch-6: #ff6b63; --ch-7: #e6e06a;
+  --ch-8: #d28cff; --ch-9: #ff9a3d; --ch-10: #3fd5e8; --ch-axis: #8fa0c4;
+}
+
+/* names used by the rules written before the tokens existed (ui/dashboard.css): same themes, no second palette */
+:root {
+  --bg: var(--page); --panel: var(--surface-1); --panel2: var(--surface-2); --line: var(--border);
+  --muted: var(--text-muted);
+}

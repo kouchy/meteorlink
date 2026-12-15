@@ -1,0 +1,25 @@
+/* Start page: the form that launches a night. Tokens only (ui/tokens.css).
+   Read from top to bottom in numbered steps; the launch (what will run + the button) is one block that stays in view. */
+#startForm { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 90rem; }
+.fsec { padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: var(--glass-hi); }
+.fsec > :last-child { margin-bottom: 0; }
+.fsk { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); color: var(--text-strong); font-weight: 600; }
+.fsk .n { display: inline-flex; align-items: center; justify-content: center; width: 1.571rem; height: 1.571rem; border-radius: 50%;
+  background: var(--accent-bg); border: 1px solid var(--accent-border); color: var(--accent-strong); font: 700 var(--fs-sm) var(--mono); }
+.fsk .sub { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; }
+.fsk .sub::before { content: "· "; }
+.fsec .note.mono, .fsec p.note { margin: 0 0 var(--sp-3); }
+.fsec .row > .note { align-self: center; }
+.fsec .fmdtbox { background: none; border: none; box-shadow: none; padding: 0; margin: 0; }
+.fsec details.adv { margin: var(--sp-3) 0 0; background: var(--surface-1); }
+
+.launch { position: sticky; bottom: var(--sp-2); z-index: 3; display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4); background: var(--surface-pop); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop), var(--glass-hi); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
+.launch .srcbar, .launch p { margin: 0; }
+.launch #modeNote:empty, .launch #optIssues:empty { display: none; }
+.launchrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.launch #startBtn { height: 2.857rem; padding: 0 var(--sp-5); font-size: var(--fs-lg); font-weight: 600; background: var(--accent);
+  border-color: var(--accent); color: var(--on-accent); }
+.launch #startBtn:hover:not(:disabled) { filter: brightness(1.12); }

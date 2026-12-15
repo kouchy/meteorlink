@@ -2999,6 +2999,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                    ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png"}
+
+    def send_static(self, path):
+        """A file of static/ui (nothing else: no '..', no other folder, known types only)."""
+        root = os.path.realpath(os.path.join(HERE, "static", "ui"))
+        p = os.path.realpath(os.path.join(HERE, "static", path.lstrip("/")))
+        ctype = self.STATIC_TYPES.get(os.path.splitext(p)[1])
+        if not ctype or not p.startswith(root + os.sep) or not os.path.isfile(p):
+            return self.send_json(404, {"error": "not found"})
+        with open(p, "rb") as f:
+            return self.send_bytes(f.read(), ctype)
+
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
@@ -3006,6 +3019,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
                     return self.send_bytes(f.read(), "text/html; charset=utf-8")
+            if u.path.startswith("/ui/"):   # the components of the page: style sheets and JavaScript modules
+                return self.send_static(u.path)
             if u.path == "/api/status":
                 return self.send_json(200, build_status())
             if u.path == "/api/defaults":

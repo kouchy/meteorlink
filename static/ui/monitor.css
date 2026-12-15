@@ -1,0 +1,22 @@
+/* Monitor page: the state of the night at a glance. Tokens only (ui/tokens.css).
+   Three groups of tiles at fixed places (what is recorded, what is detected, the machine), then the history. */
+#tiles { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--sp-3) var(--sp-4); align-items: start; }
+.tgroup { grid-column: span 12; min-width: 0; }
+@media (min-width: 1100px) { .tgroup:nth-child(1) { grid-column: span 8; } .tgroup:nth-child(2) { grid-column: span 4; } }
+.tgk { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); color: var(--text-muted); font-size: var(--fs-xs);
+  font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.tgk::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.tgroup .grid { grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); }
+.tile .k { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.tile .k ui-icon { color: var(--text-faint); }
+.tile.ok .k ui-icon { color: var(--ok); } .tile.warn .k ui-icon { color: var(--warn); } .tile.error .k ui-icon { color: var(--err); }
+.tile .s { line-height: 1.35; overflow-wrap: anywhere; }
+.tile .s:empty { display: none; }
+.grid .tile.wide { grid-column: span 2; }
+.dktab th { color: var(--text-faint); font-size: var(--fs-xs); }
+.dktab tr.lvl td { font-weight: 700; }
+
+.chart .k > span:last-child, .chart .k b { color: var(--text-strong); font: 600 var(--fs-sm) var(--mono); }
+#clips td { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); }
+#msgs, #console, #summary { max-height: 22rem; }
+#m_endBox .row, #m_box > .row { margin-bottom: var(--sp-2); }
