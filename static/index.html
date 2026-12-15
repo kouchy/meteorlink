@@ -2247,12 +2247,12 @@ function rList() {
   ).join('') : `<tr><td class="muted">${all.length ? 'nothing to show with these filters' : 'nothing on this timeline yet'}</td></tr>`;
   document.querySelectorAll('#r_list th[data-sort]').forEach(th => th.onclick = () => {
     store('r_sort', JSON.stringify({k: th.dataset.sort, d: sc[0] === th.dataset.sort ? -sd : 1})); rList(); });
-  R.rows = rows; rListSel();
+  R.rows = rows; R.listAt = null; rListSel();   // listAt: the row last clicked, until the list is built again
   // a click on a row: 5 frames before the object starts, by its ground truth label when it has one, else by FMDT
   const pick = ({t, c}) => { if (c === 'gt') gtSelect(t); else gtSelectTrack(t); rSeek(Math.max(0, (gtE(t, c) || t).gbeg - 5)); };
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => r.onclick = ev => {
     if (ev.target.closest('a')) return;
-    const o = rows[+r.dataset.i]; pick(o);
+    const o = rows[+r.dataset.i]; R.listAt = +r.dataset.i; pick(o);
     if (ev.target.closest('.gotoviz')) {   // up to the image, under the sticky header
       const y = $('#r_view').getBoundingClientRect().top + window.scrollY - ($('header').offsetHeight || 0) - 6;
       window.scrollTo({top: Math.max(0, y), behavior: 'smooth'});
@@ -2712,8 +2712,13 @@ function rMeteorNext(dir) {
   const ms = rMeteorStops(), cur = R.g + 5;   // a jump lands 5 frames before the meteor
   // the selected object, while the timeline is still on it: its neighbour, whatever the frame shown (a click in the
   // list lands 5 frames before its LABEL, which can start before or after the FMDT track the stops are made of)
-  const i = ms.findIndex(m => m === GT.trk || m === GT.sel || (GT.sel && (gtSame(m, GT.sel) || gtSame(gtOf(m), GT.sel))));
-  if (i >= 0) { const m = ms[i], e = gtOf(m) || m; if (R.g >= Math.min(m.gbeg, e.gbeg) - 6 && R.g <= Math.max(m.gend, e.gend)) return ms[i + dir]; }
+  // (one label can hold several FMDT tracks, all selected with it: the neighbour of the whole group)
+  const on = m => m === GT.trk || m === GT.sel || (GT.sel && (gtSame(m, GT.sel) || gtSame(gtOf(m), GT.sel)));
+  const G = ms.map((m, i) => on(m) ? i : -1).filter(i => i >= 0);
+  if (G.length) {
+    const all = G.flatMap(i => [ms[i], gtOf(ms[i]) || ms[i]]);
+    if (R.g >= Math.min(...all.map(m => m.gbeg)) - 6 && R.g <= Math.max(...all.map(m => m.gend))) return ms[dir > 0 ? G[G.length - 1] + 1 : G[0] - 1];
+  }
   return dir > 0 ? ms.find(m => m.gbeg > cur) : [...ms].reverse().find(m => m.gbeg < cur - 1);
 }
 function rMeteorNav() {
@@ -2800,8 +2805,13 @@ function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }
 // ↑ / ↓ with an object selected: the row above / below in the list, as it is sorted and filtered (same as a click on it).
 // false when no row of the list is selected: the keys zoom the timeline then
 function rListMove(dir) {
-  const sel = document.querySelector('#r_list tr.selrow'); if (!sel) return false;
-  const next = document.querySelector(`#r_list tr[data-i="${+sel.dataset.i + dir}"]`);
+  // several rows are selected together when one label holds several FMDT tracks: the row after the last / before the first
+  const S = [...document.querySelectorAll('#r_list tr.selrow')].map(r => +r.dataset.i).sort((a, b) => a - b); if (!S.length) return false;
+  // from the row last clicked / reached (the rows of a group are apart when the list is sorted by another column),
+  // to the first row beyond it that is not of the same group
+  let i = (S.includes(R.listAt) ? R.listAt : dir > 0 ? S[0] : S[S.length - 1]) + dir;
+  while (S.includes(i)) i += dir;
+  const next = document.querySelector(`#r_list tr[data-i="${i}"]`);
   if (next) { next.click(); if (!$('#ol_bar').classList.contains('side')) next.scrollIntoView({block: 'nearest'}); }
   return true;   // first / last row: nothing moves, and no zoom by surprise
 }
