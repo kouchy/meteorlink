@@ -1,0 +1,55 @@
+# devdemo — local demo server of the dashboard
+
+`mock_server.py` serves `../static/` exactly like `server.py` (`/` → `static/index.html`, the other static files
+next to it) and answers every `/api/*` endpoint of the page with **simulated data of the same JSON shape** as the
+real server. It is meant for UI / ergonomics work when the acquisition machine is not reachable.
+
+- Python 3 standard library only, runs on macOS / Linux, no network access.
+- Nothing touches the real system: no subprocess, no camera, no disk. The only files written are the ground truth
+  files of the demo, in a temporary folder removed when the server stops.
+- Deterministic (seeded): the demo looks the same at each start.
+
+## Run
+
+    ./devdemo/run.sh                      # http://127.0.0.1:8765/
+    ./devdemo/run.sh --port 8791 --scenario running
+    python3 devdemo/mock_server.py -v     # print every request
+
+Options: `--port` (8765), `--bind` (127.0.0.1), `--scenario` (finished), `-v`.
+
+## Scenarios
+
+| name       | what the page shows                                                                             |
+|------------|-------------------------------------------------------------------------------------------------|
+| `finished` | default: night 13 is over (summary, 405 meteors), everything green, one warning                  |
+| `idle`     | nothing ran since the dashboard started (the recorded nights are still listed in Replay)        |
+| `running`  | a night started 2 h 10 ago: counters, charts and the live replay grow with the clock (~25 frames/s), a new meteor every 20-40 s |
+| `problems` | the same running night with an error, warnings, dropped frames, disk nearly full, GPS lost, chrony not on GPS |
+
+Switch while it runs (then reload the page, or wait for its next refresh):
+
+    curl 'http://127.0.0.1:8765/api/_demo/scenario?name=problems'     # GET or POST
+    curl  http://127.0.0.1:8765/api/_demo/scenarios                   # list
+
+A scenario switch resets the simulated night, the preview and the demo-video analysis; the labels, the sound
+settings, the presets and the Machine tab settings are kept until the server stops.
+
+## What is simulated
+
+- **Nights**: `13` (1 120 914 frames, 379 segments, 405 FMDT meteors, 1500 stars, 2300 noise tracks), `12`
+  (older, on the second disk, almost not reviewed), one small demo night, and the offline demo videos (8 videos).
+- **Frames** (`/api/replay/frame.png`, `/api/demo/frame.png`, `/api/frame.png`): a dark sky with a fixed star
+  field; every meteor / star / noise track active at the frame is drawn where its `pts` say, so the overlays of
+  the page line up with the image. Satellites, planes and faint meteors that FMDT "missed" are drawn too (they
+  carry hand-made labels). `scale`, `gain`, `auto`, `black`, `white`, `stretch`, `g` and `g=-1` are honoured.
+- **Ground truth**: the real `groundtruth.Store` (imported from the parent folder), so save / delete / undo /
+  redo behave as in production. Night 13 is seeded with ~370 labels (meteors, false positives, satellites,
+  planes, 3 meteors cut in two FMDT tracks and linked by hand, ~50 detections left to review).
+- **Actions**: Start / Stop / change the end, preview, configure, presets, Apply now, Stop FMDT, sounds, Machine
+  tab (outputs, Bluetooth, indexer), demo prepare / analyze / cleanup all answer in the real shape and change
+  the in-memory state (Start → `running`, Stop → `stopping` for 4 s then `finished`...).
+- **Not simulated**: meteor clips (`/api/clip` answers 404 `no video clip in the local demo`, shown by the clip
+  player), sounds are simple sine tunes, option checks of the Start form use a fixed list of known options.
+
+An unknown `/api/...` path answers 404 `{"error": ...}` and prints a line `UNKNOWN API ...` on stdout: this is how
+an endpoint added to the page but missing here is spotted.
