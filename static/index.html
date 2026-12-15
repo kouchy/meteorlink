@@ -27,7 +27,7 @@ nav button { background: none; border: 1px solid var(--line); border-bottom: non
   padding: 6px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 14px; }
 nav button.active { background: var(--panel); color: var(--text); }
 main { padding: 0 16px 8px; }   /* no empty band under the page */
-#r_info { margin-bottom: 0; } #gt_dockB > :first-child { margin-top: 12px; }   /* the gap only when a panel follows */
+#r_info { margin-bottom: 0; } #gt_dockB > :first-child, #gt_dockB:not(:has(> *)) ~ * #ol_dockB > #ol_bar { margin-top: 12px; }   /* the gap only when a panel follows */
 section.tab { display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 0 6px 6px 6px;
   padding: 14px; }
 section.tab.active { display: block; }
