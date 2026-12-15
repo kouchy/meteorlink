@@ -2554,9 +2554,11 @@ function ovRows() {
   $('#r_ovRows').innerHTML = OVT.map(([k, lbl, col]) => { const sel = k === 'selected', v = OVTV[k] != null ? OVTV[k] : (sel ? OV_SEL_DEF : ovGlobal());
     return (sel ? '<span style="grid-column:1/-1; border-top:1px solid var(--line); margin:2px 0"></span>' : '') +
       `<span style="color:${col()}">${sel ? '◎' : '■'}</span><span title="${sel ? 'the object selected for labelling, whatever its type: never hidden (10 % at least); not changed by the global slider' : ''}">${esc(lbl)}</span>` +
-      `<input type="range" min="${sel ? 10 : 0}" max="100" step="5" value="${v}" data-ovt="${esc(k)}" style="width:100%"><span class="mono" data-ovv="${esc(k)}">${v} %</span>`; }).join('');
+      `<input type="range" min="0" max="100" step="5" value="${v}" data-ovt="${esc(k)}" style="width:100%"><span class="mono" data-ovv="${esc(k)}">${v} %</span>`; }).join('');
   $('#r_ovRows').querySelectorAll('[data-ovt]').forEach(r => r.addEventListener('input', () => {
-    const k = r.dataset.ovt; OVTV[k] = +r.value; store('ov_types', JSON.stringify(OVTV));
+    const k = r.dataset.ovt;
+    if (k === 'selected' && +r.value < 10) r.value = 10;   // same scale as the other sliders, but never under 10 %
+    OVTV[k] = +r.value; store('ov_types', JSON.stringify(OVTV));
     $('#r_ovRows').querySelector(`[data-ovv="${CSS.escape(k)}"]`).textContent = r.value + ' %'; ovAlphaLbl(); rDrawImage(); }));
 }
 function ovAllGlobal() {   // every type to the global value; the selected object keeps its own level
