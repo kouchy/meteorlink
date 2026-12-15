@@ -2687,6 +2687,7 @@ def gt_list(a):
     w, h = c.size()
     return {"kind": c.kind, "entries": c.markers(), "file": c.store.path, "backup": c.store.backup,
             "history": c.store.history, "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(),
+            "can_redo": c.store.can_redo(),
             "shared": c.kind != "night", "w": w, "h": h}
 
 
@@ -2739,7 +2740,7 @@ def gt_save(p):
         if f:  # what FMDT said, kept as it was when the label was made
             rec["fmdt"] = {k: f.get(k) for k in ("type", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend")}
     saved = c.store.put(rec)
-    return 200, {"ok": True, "id": saved["id"], "gt": gt_list(p)}
+    return 200, {"ok": True, "id": saved["id"], "seq": c.store.last_seq, "gt": gt_list(p)}
 
 
 def gt_delete(p):
@@ -2748,16 +2749,30 @@ def gt_delete(p):
         c.store.delete(str(p.get("id") or ""))
     except KeyError as ex:
         return 404, {"error": str(ex.args[0])}
-    return 200, {"ok": True, "gt": gt_list(p)}
+    return 200, {"ok": True, "seq": c.store.last_seq, "gt": gt_list(p)}
+
+
+def _gt_step(p, redo):
+    """Undo / redo one change. seq (optional): the change the page means, refused if it is not the next one."""
+    c = GtContext(p)
+    seq = p.get("seq")
+    try:
+        r = (c.store.redo if redo else c.store.undo)(int(seq) if seq is not None else None)
+    except (TypeError, ValueError):
+        return 400, {"error": "bad seq"}
+    except KeyError as ex:
+        return 400, {"error": str(ex.args[0])}
+    e = (r.get("after") if redo else r.get("before")) or {}   # the entry as it is now (none: it is gone)
+    return 200, {"ok": True, "redone" if redo else "undone": r.get("action"), "seq": r.get("seq"), "id": e.get("id"),
+                 "gt": gt_list(p)}
 
 
 def gt_undo(p):
-    c = GtContext(p)
-    try:
-        r = c.store.undo()
-    except KeyError as ex:
-        return 400, {"error": str(ex.args[0])}
-    return 200, {"ok": True, "undone": r.get("action"), "gt": gt_list(p)}
+    return _gt_step(p, False)
+
+
+def gt_redo(p):
+    return _gt_step(p, True)
 
 
 def gt_export(q):
@@ -3094,7 +3109,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera,
                   "/api/preview/start": start_preview, "/api/mount": mount_ssd,
                   "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end, "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
-                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/preview/stop": lambda p: stop_preview(),
+                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/preview/stop": lambda p: stop_preview(),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set,

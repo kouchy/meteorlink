@@ -118,6 +118,7 @@ class Store:
             except OSError:
                 if i == 0:
                     raise
+        self.last_seq = rec["seq"]
 
     def _commit(self, rec):
         """Write the file, then the history line. If the file cannot be written, the change is forgotten."""
@@ -169,30 +170,74 @@ class Store:
             self._commit({"action": "delete", "before": e, "after": None})
             return e
 
+    def _stacks(self):
+        """The history replayed: the changes that can be undone (last = next one) and those that can be redone.
+        A new change empties the redo stack; an undo moves a change to it; a redo brings it back."""
+        done, redo = [], []
+        for r in self._records():
+            a = r.get("action")
+            if a == "undo":
+                for i in range(len(done) - 1, -1, -1):
+                    if done[i].get("seq") == r.get("of"):
+                        redo.append(done.pop(i))
+                        break
+            elif a == "redo":
+                for i in range(len(redo) - 1, -1, -1):
+                    if redo[i].get("seq") == r.get("of"):
+                        done.append(redo.pop(i))
+                        break
+            else:
+                done.append(r)
+                redo = []
+        return done, redo
+
     def _undoable(self):
-        recs = self._records()
-        undone = {r.get("of") for r in recs if r.get("action") == "undo"}
-        for r in reversed(recs):
-            if r.get("action") != "undo" and r.get("seq") not in undone:
-                return r
-        return None
+        done, _ = self._stacks()
+        return done[-1] if done else None
+
+    def _redoable(self):
+        _, redo = self._stacks()
+        return redo[-1] if redo else None
 
     def can_undo(self):
         return self._undoable() is not None
 
-    def undo(self):
+    def can_redo(self):
+        return self._redoable() is not None
+
+    @staticmethod
+    def _expected(r, seq, what):
+        """seq: the change the caller means (None: whatever is next). Refused when the history moved meanwhile
+        (another page changed the ground truth): never undo / redo something else than what was meant."""
+        if not r:
+            raise KeyError("nothing to %s" % what)
+        if seq is not None and r.get("seq") != seq:
+            raise KeyError("the ground truth was changed elsewhere meanwhile: nothing was %s" % ("undone" if what == "undo" else "redone"))
+
+    def _put_back(self, gone, back):
+        if gone:
+            self.entries = [x for x in self.entries if x["id"] != gone["id"]]
+        if back:
+            self.entries = [x for x in self.entries if x["id"] != back["id"]] + [back]
+
+    def undo(self, seq=None):
         """Reverse the most recent change that was not undone yet."""
         with self.lock:
             self.load()
             r = self._undoable()
-            if not r:
-                raise KeyError("nothing to undo")
-            before, after = r.get("before"), r.get("after")
-            if after:
-                self.entries = [x for x in self.entries if x["id"] != after["id"]]
-            if before:
-                self.entries = [x for x in self.entries if x["id"] != before["id"]] + [before]
+            self._expected(r, seq, "undo")
+            self._put_back(r.get("after"), r.get("before"))
             self._commit({"action": "undo", "of": r["seq"], "undone": r["action"]})
+            return r
+
+    def redo(self, seq=None):
+        """Apply again the most recent change that was undone (none left once a new change is made)."""
+        with self.lock:
+            self.load()
+            r = self._redoable()
+            self._expected(r, seq, "redo")
+            self._put_back(r.get("before"), r.get("after"))
+            self._commit({"action": "redo", "of": r["seq"], "redone": r["action"]})
             return r
 
 
