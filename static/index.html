@@ -841,6 +841,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
   if (b.dataset.tab === 'pre') { preflight(); mcLoad(); mcChecks(); mixLoad(); }
+  if (b.dataset.tab === 'mon') drawCharts(ST);
   if (b.dataset.tab === 'logs') loadLog();
   if (b.dataset.tab === 'replay') rOnEnter();
   if (b.dataset.tab === 'start') demoAdminRefresh();
@@ -926,6 +927,7 @@ function tile(k, v, s, lvl) {
 }
 function spark(canvas, pts, key, color, opts = {}) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (w < 8 || h < 8) return false;   // not laid out (hidden tab): nothing to draw on
   canvas.width = w * dpr; canvas.height = h * dpr;
   const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, w, h);
   const vals = pts.map(p => p[key]).filter(v => v != null);
@@ -956,8 +958,28 @@ const CHARTS = [
   ['cpu', 'CPU used % (all cores)', '--ch-9', {min: 0, max: 100, d: 0}, 'sys'],
   ['ram', 'RAM used GB', '--ch-10', {min: 0, minSpan: 1, d: 1}, 'sys'],
 ];
-$('#charts').innerHTML = CHARTS.map(c => `<div class="chart"><div class="k"><span>${c[1]}</span><span id="cv_${c[0]}"></span></div><canvas id="cc_${c[0]}"></canvas></div>`).join('');
+$('#charts').innerHTML = CHARTS.map(c => `<div class="chart loading"><div class="k"><span>${c[1]}</span><span id="cv_${c[0]}"></span></div><canvas id="cc_${c[0]}"></canvas></div>`).join('');
 
+// The charts of the Monitor tab, from a status. Drawn only while the tab is shown: a canvas of a hidden tab has no
+// size, and what is drawn on it is stretched over the whole chart once the tab comes back; so they are drawn again
+// when the tab is entered, and until their first drawing a chart shows a discreet loading line.
+function drawCharts(s) {
+  if (!s || !$('#tab-mon').classList.contains('active')) return;
+  const n = s.night || {}, a = s.acq || {};
+  const H = a.history || [];
+  const SH = (s.sys && s.sys.history) || [];
+  CHARTS.forEach(c => {
+    const data = c[4] === 'sys' ? SH : H;
+    const o = c[4] === 'sys' && c[0] === 'ram' && s.sys ? Object.assign({}, c[3], {max: s.sys.ram_total_gb}) : c[3];
+    const box = $('#cc_' + c[0]).closest('.chart'), has = data.filter(p => p[c[0]] != null).length > 1;
+    box.style.display = has || n.running ? '' : 'none';   // idle: only the charts that have something to show
+    if (box.style.display === 'none') return;
+    if (spark($('#cc_' + c[0]), data, c[0], tok(c[2]), o) !== false) box.classList.remove('loading'); const last = data[data.length - 1];
+    $('#cv_' + c[0]).textContent = last ? num(last[c[0]], c[3].d ?? 1) : '';
+  });
+
+  $('#chartsH').style.display = [...document.querySelectorAll('#charts .chart')].some(c => c.style.display !== 'none') ? '' : 'none';
+}
 function render(s) {
   ST = s;
   const n = s.night || {}, a = s.acq || {}, L = a.last, d = s.disk || {}, ck = s.clock || {}, g = s.gps || {};
@@ -1025,19 +1047,7 @@ function render(s) {
   const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
   $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);
 
-  const H = a.history || [];
-  const SH = (s.sys && s.sys.history) || [];
-  CHARTS.forEach(c => {
-    const data = c[4] === 'sys' ? SH : H;
-    const o = c[4] === 'sys' && c[0] === 'ram' && s.sys ? Object.assign({}, c[3], {max: s.sys.ram_total_gb}) : c[3];
-    const box = $('#cc_' + c[0]).closest('.chart'), has = data.filter(p => p[c[0]] != null).length > 1;
-    box.style.display = has || n.running ? '' : 'none';   // idle: only the charts that have something to show
-    if (box.style.display === 'none') return;
-    spark($('#cc_' + c[0]), data, c[0], tok(c[2]), o); const last = data[data.length - 1];
-    $('#cv_' + c[0]).textContent = last ? num(last[c[0]], c[3].d ?? 1) : '';
-  });
-
-  $('#chartsH').style.display = [...document.querySelectorAll('#charts .chart')].some(c => c.style.display !== 'none') ? '' : 'none';
+  drawCharts(s);
   $('#clipcount').textContent = m.total != null ? `(${m.this_launch} this launch, ${m.total} total)` : '';
   $('#clips').innerHTML = (m.latest || []).length ? '<tr><th>UTC</th><th>clip</th><th>size</th></tr>' + m.latest.map(c =>
     `<tr><td class="mono">${esc((c.mtime || '').slice(11, 19))}</td><td><a href="#" class="cliplink" data-list="monitor" data-i="${m.latest.indexOf(c)}">${esc(c.name)}</a></td><td class="mono">${num(c.size / 1024)} kB</td></tr>`).join('')
