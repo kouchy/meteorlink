@@ -434,6 +434,10 @@ def row_of(a):
     return {"error": "error", "warn": "warning"}.get(a.get("level"))
 
 
+FIRE_UNTIL = {}   # row -> monotonic time when its sounds already sent to the player end
+FIRE_LOCK = threading.Lock()
+
+
 def fire(row, n=1, why=""):
     """Play the sound of a mixer row on meteor, if its settings say so."""
     s = load_settings()
@@ -441,8 +445,27 @@ def fire(row, n=1, why=""):
     if not (m["on"] and r["on"]) or (m["night_only"] and not EV["running"]):
         return
     dur = len(BANK.get(r["sound"], [])) / SR
-    for i in range(min(n, 5) if dur <= 3 else 1):   # a long sound (a tune) is played once, whatever the number of events
-        PLAYER.play(r["sound"], m["volume"] * r["volume"], delay=i * (dur + 0.15))
+    # The meteor sounds never overlap one another (the other rows are played at once: an alarm is heard over a tune and
+    # is never late). A long sound (a tune) is played once, whatever the number of events, and nothing is added while it
+    # plays; short sounds follow one another, 5 per call, after the end of the previous call.
+    now = time.monotonic()
+    with FIRE_LOCK:
+        wait = max(0.0, FIRE_UNTIL.get(row, 0) - now)
+        if row != "meteor":   # errors, warnings, reminders: at once, as before (never late, never dropped)
+            k, skip, wait = (min(n, 5) if dur <= 3 else 1), False, 0.0
+        elif dur > 3:
+            k, skip = 1, wait > 0
+        else:
+            k, skip = min(n, 5), wait > 5 * (dur + 0.15)
+        if not skip:
+            if dur > 3:
+                wait = 0.0
+            FIRE_UNTIL[row] = now + wait + k * (dur + 0.15)
+    if skip:
+        _log("%s%s: not played, the previous one is still playing" % (row, " ×%d" % n if n > 1 else ""))
+        return
+    for i in range(k):
+        PLAYER.play(r["sound"], m["volume"] * r["volume"], delay=wait + i * (dur + 0.15))
     _log("%s%s%s" % (row, " ×%d" % n if n > 1 else "", ": " + why if why else ""))
 
 
