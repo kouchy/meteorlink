@@ -1407,7 +1407,16 @@ function render(s) {
   $('#clips').innerHTML = (m.latest || []).length ? '<tr><th>UTC</th><th>clip</th><th>size</th></tr>' + m.latest.map(c =>
     `<tr><td class="mono">${esc((c.mtime || '').slice(11, 19))}</td><td><a href="#" class="cliplink" data-list="monitor" data-i="${m.latest.indexOf(c)}">${esc(c.name)}</a></td><td class="mono">${num(c.size / 1024)} kB</td></tr>`).join('')
     : '<tr><td class="muted">no clip yet</td></tr>';
-  $('#msgs').textContent = (a.messages || []).map(x => (x.t ? x.t.slice(11, 19) + ' ' : '') + x.msg).join('\n') || '—';
+  let msgs = a.messages || [];
+  if (s.summary) {   // the summary block printed at the end is shown below, in Final summary: not twice
+    const k = msgs.findIndex(x => /ACQUISITION SUMMARY/.test(x.msg));
+    if (k >= 0) {
+      const from = k > 0 && /^=+$/.test(msgs[k - 1].msg.trim()) ? k - 1 : k;
+      let to = k + 2; while (to < msgs.length && !msgs[to].t && !/^=+$/.test(msgs[to].msg.trim())) to++;
+      msgs = msgs.slice(0, from).concat(msgs.slice(to + 1));
+    }
+  }
+  $('#msgs').textContent = msgs.map(x => (x.t ? x.t.slice(11, 19) + ' ' : '') + x.msg).join('\n') || '—';
   if (s.summary) { $('#summaryBox').style.display = ''; $('#summary').textContent = s.summary.text; } else $('#summaryBox').style.display = 'none';
   const P = s.paths || {};
   $('#pathsNote').textContent = P.planned ? `(nothing started yet: planned for night ${P.night})` : '';
