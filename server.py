@@ -2232,18 +2232,18 @@ def compress_estimate():
         return 409, {"error": "no complete frame yet in %s" % folder}
     raw = len(frames) * fb
     out = {}
-    for codec in ("zstd", "lz4"):
-        can, _, lib = segz.codec_available(codec)
+    for codec, cid in (("zstd", segz.CODEC_ZSTD), ("lz4", segz.CODEC_LZ4)):
+        can, _, lib = segz.codec_available(cid)
         if not can:
             out[codec] = {"available": False, "why": "not installed on this machine" + (" (python3-lz4)" if codec == "lz4" else "")}
             continue
-        tr = segz.default_transform(codec, fmt, fb)
+        tr = segz.default_transform(cid, fmt, fb)
         try:
             t = time.perf_counter()
-            packed = [segz.compress(codec, segz.forward(tr, d)) for d in frames]
+            packed = [segz.compress(cid, segz.forward(tr, d)) for d in frames]
             tc = time.perf_counter() - t
             t = time.perf_counter()
-            back = [segz.inverse(tr, segz.decompress(codec, z, fb)) for z in packed]
+            back = [segz.inverse(tr, segz.decompress(cid, z, fb)) for z in packed]
             td = time.perf_counter() - t
         except segz.SegzError as e:
             out[codec] = {"available": False, "why": str(e)}
@@ -2252,7 +2252,7 @@ def compress_estimate():
         out[codec] = {"available": True, "library": lib, "ratio": round(raw / size, 2), "exact": back == frames,
                       "comp_mbps": round(raw / 1e6 / tc), "dec_mbps": round(raw / 1e6 / td)}
     z = zero_pct(*frame_to_hi_lo(frames[-1], int(sess["width"]), int(sess["height"]), fmt))
-    return 200, {"source": source, "source_label": label, "real": source in ("preview-camera", "night") and not night.get("emulator"),
+    return 200, {"source": source, "source_label": label, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
                  "pixel_format": fmt, "frame_bytes": fb, "fps": fps, "frames": len(frames), "need_mbps": round(fb * fps / 1e6, 1),
                  "zero_pct": round(z, 2), "codecs": out}
 
