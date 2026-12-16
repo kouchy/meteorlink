@@ -722,6 +722,15 @@ async function cmpMeasure() {
 }
 // Black level calibration: a preview with a high level shows where the darkest pixels sit (the noise is not cut),
 // the level that brings them just above 0 is then checked by a second preview. Driven by the page, step by step.
+// Why the black level of this form is not a calibrated one ('' when it is): the last calibration is remembered with
+// the .pfs and the camera options it was made with (gain and exposure change the noise, so the level).
+function blackUncalibrated(fd) {
+  let c = null; try { c = JSON.parse(localStorage.getItem('black_cal') || 'null'); } catch (e) {}
+  if (!c) return 'the black level was not calibrated from this browser';
+  if (c.pfs !== fd.cam_pfs || c.opts !== (fd.cam_opts || '').trim()) return 'the .pfs or the camera options changed since the calibration of the black level';
+  if (String(fd.black_level) !== String(c.level)) return `the black level is not the calibrated one (${c.level})`;
+  return '';
+}
 async function blackCalibrate() {
   const fd = formData($('#startForm')), btn = $('#blkCal'), info = $('#blackInfo');
   if (fd.demo || fd.emulator) return notify('warn', 'Black level: nothing to calibrate on the camera emulator.');
@@ -769,6 +778,7 @@ async function blackCalibrate() {
       if (v.zero_pct <= 0.001 || i >= 2) break;
       level = up(level + Math.max(4, spread / 2));
     }
+    localStorage.setItem('black_cal', JSON.stringify({level, pfs: fd.cam_pfs, opts: fd.cam_opts.trim(), t: Date.now()}));
     const f = $('#f_blk'); f.value = String(level); f.dispatchEvent(new Event('input', {bubbles: true}));
     notify(v.zero_pct <= 0.001 ? 'ok' : 'warn', `Black level calibrated: ${level} (pixels at 0: ${num(v.zero_pct, 3)} %, darkest pixels around ${v.low}, median ${v.median}). It is in the form: used by the next start and preview.`, 20000);
   } catch (e) { updBlack(); notify('error', 'Black level calibration: ' + (e.message || e), 20000); }
@@ -1847,6 +1857,7 @@ $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
     (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED:</p><table>${pfRows(bad)}</table>` : '') +
     (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
     (!bad.length && !warn.length ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
+    (real && blackUncalibrated(fd) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(fd))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate</b> (Camera, about 30 s, in the dark).</p>` : '') +
     (opti.length ? `<p class="lvl warn">${opti.length} warning${opti.length > 1 ? 's' : ''} on the options typed by hand:</p>${optRows(opti)}` : '') +
     '<table>' + row('Folder', fd.demo ? (fd.out || demoFolder() + '  (named after the UTC start time)') : (fd.out || nightBase() + '/' + fd.night)) +
     row('Stops', fd.demo ? (fd.duration_min || 5) + ' min after the start (demo)' : fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
