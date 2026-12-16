@@ -242,5 +242,5 @@ header > #elapsed { flex-shrink: 1; color: var(--text); }
 .tb .pop label.cb { color: var(--text); font-size: var(--fs-md); gap: var(--sp-2); }
 
 /* introductions of the tabs, hidden with the ? button of the header (introSet) */
-.no-intro section.tab > .intro:not(#r_help) { display: none; }
+.no-intro section.tab > .intro { display: none; }
 #introBtn { font-size: var(--fs-md); font-weight: 700; }

@@ -29,7 +29,7 @@
   <span class="clock" id="elapsed"></span>
   <span class="spacer"></span>
   <button class="btn danger" id="stopBtn" style="display:none"><ui-icon name="circle-stop"></ui-icon>Stop night</button>
-  <button class="btn hicon" id="introBtn" type="button" title="Show / hide the introduction of the tabs (in Camera / Replay: the help of the tab)">?</button>
+  <button class="btn hicon" id="introBtn" type="button" title="Show / hide the introduction at the top of every tab">?</button>
   <span class="setw" id="ntfW">
     <button class="btn hicon" id="ntfBtn" type="button" title="Notifications: the last messages and the alerts that appeared / were resolved" aria-haspopup="true"><ui-icon name="bell"></ui-icon><span id="ntfN" hidden></span></button>
     <div id="ntfPop" class="pop" hidden>
@@ -304,7 +304,7 @@
 
 <!-- ============================== REPLAY ============================== -->
 <section class="tab" id="tab-replay">
-  <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
+  <p class="intro" id="r_help">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
     timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
     Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, b back to the first frame, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
@@ -845,7 +845,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'logs') loadLog();
   if (b.dataset.tab === 'replay') rOnEnter();
   if (b.dataset.tab === 'start') demoAdminRefresh();
-  const prev = CUR_TAB; CUR_TAB = b.dataset.tab; introLit();
+  const prev = CUR_TAB; CUR_TAB = b.dataset.tab;
   if (b.dataset.tab === 'start') onEnterStart(prev);
   // remember the tab in the URL (#monitor, #start, ...) so that a refresh comes back to it
   const name = TAB_NAMES[b.dataset.tab] || b.dataset.tab;
@@ -896,19 +896,14 @@ document.addEventListener('ui-settings', () => {   // theme or size changed: wha
 // Night theme: red mode ON and 55 % brightness by default, stored per browser
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 // ---------------- introductions of the tabs ----------------
-// The few lines at the top of a tab that say what it is for: shown by default, hidden with the ? button of the
-// header, next to the notifications (one choice for Monitor, Start, Machine and Logs, kept in localStorage ui_intro).
-// In Camera / Replay the same button opens the help of that tab: longer, closed by default, not kept.
-function introReplay() { return $('#tab-replay').classList.contains('active'); }
-function introLit() {   // the button is lit while the introduction of the tab shown is visible
-  const on = introReplay() ? $('#r_help').style.display !== 'none' : !document.documentElement.classList.contains('no-intro');
+// The few lines at the top of a tab that say what it is for (in Camera / Replay: how to use it). Shown by default,
+// hidden with the ? button of the header, next to the notifications: one state for the whole application, kept in
+// localStorage ui_intro. The button is lit while they are shown.
+function introSet(on) {
+  document.documentElement.classList.toggle('no-intro', !on); store('ui_intro', on ? '1' : '0');
   $('#introBtn').classList.toggle('primary', on); $('#introBtn').setAttribute('aria-pressed', on);
 }
-function introSet(on) { document.documentElement.classList.toggle('no-intro', !on); store('ui_intro', on ? '1' : '0'); introLit(); }
-$('#introBtn').onclick = () => {
-  if (!introReplay()) return introSet(document.documentElement.classList.contains('no-intro'));
-  const h = $('#r_help'); h.style.display = h.style.display === 'none' ? '' : 'none'; introLit();
-};
+$('#introBtn').onclick = () => introSet(document.documentElement.classList.contains('no-intro'));
 introSet(store('ui_intro') !== '0');
 
 let RED = store('red') !== '0', DIM = parseInt(store('dim') || '55', 10);
