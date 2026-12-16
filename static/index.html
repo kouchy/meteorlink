@@ -3104,10 +3104,13 @@ function rMeteorNav() {
   setDis('#r_nextm', none || (rMeteorNext(1) ? '' : 'no meteor after this frame (yet)'));
   setDis('#r_prevm', none || (rMeteorNext(-1) ? '' : 'no meteor before this frame'));
 }
+// Where a jump to an object lands: 5 frames before it starts. The label of the ground truth says when it really
+// starts (often earlier than the FMDT track): it wins over the detection when there is one.
+function rLead(t) { const e = t.class === undefined ? gtOf(t) || t : t; return Math.max(0, e.gbeg - 5); }
 function rJumpMeteor(dir) {   // goes to the next / previous meteor and selects it (its label if it has one)
   const t = rMeteorNext(dir); if (!t) return;
   if (t.class === undefined) gtSelectTrack(t); else gtSelect(t);
-  rSeek(t.gbeg - 5);
+  rSeek(rLead(t));
 }
 $('#r_nextm').onclick = () => rJumpMeteor(1);
 $('#r_prevm').onclick = () => rJumpMeteor(-1);
@@ -3148,7 +3151,7 @@ $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may
       const t = lane === 'sn' ? hit(rOthers()) : hit(rDM());
       if (t && GT.arm === 'link' && GT.sel) { gtToggleLink(t); return; }
       if (t) { gtSelectTrack(t); if (lane === 'sn') { drag = true; rSeek(Math.max(t.gbeg, Math.min(t.gend, Math.round(g)))); return; }
-        drag = true; rSeek(t.gbeg - 5); return; }   // the marker clicked: a few frames before ITS start
+        drag = true; rSeek(rLead(t)); return; }   // the marker clicked: a few frames before the start of the object
     }
     drag = true; rSeek(snap(g));
   };
