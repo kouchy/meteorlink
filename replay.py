@@ -3,6 +3,7 @@ and place FMDT detections on the night timeline.
 
 A night folder (written by basler_meteor_night through run_night.sh) holds:
   seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame (Local_UT, BlockID, Frame_Index...)
+  seg_<UTC>.binz            the same frames compressed without loss (segz.py, docs/segment-format.md), read the same way
   session_<UTC>.json        width, height, pixel format, frame_bytes (one per acquisition start)
   fmdt/<launch>_run_<N>/    tracks.txt (written when the FMDT run ends), fmdt_params.txt
   fmdt_index.csv            FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
@@ -22,7 +23,9 @@ import re
 import threading
 import time
 
-SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.bin$")
+import segz
+
+SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
 SESSION_RE = re.compile(r"session_(\d{8})_(\d{6})\.(\d+)\.json$")
 LAUNCH_RE = re.compile(r"(\d{8})_(\d{6})_run_(\d+)$")
 CLIP_RE = re.compile(r"(\d{8}_\d{6})_run(\d+)_meteor_(\d+)_track_(\d+)\.mp4$")
@@ -106,7 +109,7 @@ class Night:
                 return
             known = {s.path: s for s in self.segs}
             segs = []
-            for p in sorted(glob.glob(os.path.join(self.folder, "seg_*.bin"))):
+            for p in segz.list_segments(self.folder):   # .bin or .binz, the raw one when both exist
                 m = SEG_RE.search(p)
                 if not m:
                     continue
@@ -121,7 +124,7 @@ class Night:
                         if t0 <= s.utc0 + 5:
                             info = inf
                     s.size, s.fb, s.w, s.h, s.fmt, s.fps = size, info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
-                    s.n = size // s.fb if s.fb else 0
+                    s.n = segz.frame_count(p) if segz.is_compressed(p) else (size // s.fb if s.fb else 0)
                 if s.n:
                     segs.append(s)
             starts, g = [], 0
@@ -140,16 +143,19 @@ class Night:
 
     def frame(self, g):
         i, s, k = self.locate(g)
-        with open(s.path, "rb") as f:
-            f.seek(k * s.fb)
-            data = f.read(s.fb)
+        if segz.is_compressed(s.path):
+            data = segz.read_frame(s.path, k)
+        else:
+            with open(s.path, "rb") as f:
+                f.seek(k * s.fb)
+                data = f.read(s.fb)
         utc = self.frame_utc(s, k)
         return data, {"g": self.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
                       "frame": k, "frames": s.n, "utc": utc}
 
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
     def _load_csv(self, s):
-        p = s.path[:-4] + ".csv"
+        p = segz.csv_path(s.path)
         if s.fis is not None and time.time() - s.csv_t < 1.0:
             return  # checked less than 1 s ago: no stat per call (thousands of calls per detections() pass)
         s.csv_t = time.time()
@@ -188,7 +194,7 @@ class Night:
     def first_fi(self, s):
         if s.first_fi is None:
             try:
-                with open(s.path[:-4] + ".csv", errors="replace") as f:
+                with open(segz.csv_path(s.path), errors="replace") as f:
                     next(f, None)
                     line = next(f, "")
                 parts = line.split(",")
@@ -1036,26 +1042,39 @@ def demo_frame_to_g(night, passes, d, demo_total):
 
 def night_summary(folder):
     """Short description of a night folder for the source list."""
-    segs = sorted(glob.glob(os.path.join(folder, "seg_*.bin")))
+    segs = segz.list_segments(folder)
     if not segs:
         return None
-    size = 0
-    for p in segs:
+    size, raw, zraw, zdisk, nz = 0, 0, 0, 0, 0   # on disk (every file); of the frames once decoded; compressed ones only
+    for p in segz.list_segments(folder, both=True):
         try:
             size += os.path.getsize(p)
+        except OSError:
+            pass
+    for p in segs:
+        try:
+            if segz.is_compressed(p):
+                nz += 1
+                zraw += segz.raw_size(p)
+                zdisk += os.path.getsize(p)
+            else:
+                raw += os.path.getsize(p)
         except OSError:
             pass
     m0, m1 = SEG_RE.search(segs[0]), SEG_RE.search(segs[-1])
     out = {"folder": folder, "segments": len(segs), "gb": round(size / 1e9, 1),
            "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
-           "clips": len(glob.glob(os.path.join(folder, "meteors", "*.mp4")))}
+           "clips": len(glob.glob(os.path.join(folder, "meteors", "*.mp4"))), "compressed": nz}
+    if nz and zdisk:   # what the compressed segments would take raw, for the ratio shown next to the size on disk
+        out.update(ratio=round(zraw / zdisk, 2))
     sess = sorted(glob.glob(os.path.join(folder, "session_*.json")))
     j = read_json(sess[0]) if sess else None
     try:   # image size, raw format, number of frames and recorded duration (frames / fps)
         fb = int(j["frame_bytes"])
         fps = float(str(j.get("resulting_frame_rate") or 25).split()[0]) or 25.0
-        out.update(w=int(j["width"]), h=int(j["height"]), fmt=j.get("pixel_format", "Mono8"), frames=size // fb,
-                   hours=round(size // fb / fps / 3600, 3))
+        frames = (raw + zraw) // fb
+        out.update(w=int(j["width"]), h=int(j["height"]), fmt=j.get("pixel_format", "Mono8"), frames=frames,
+                   hours=round(frames / fps / 3600, 3))
     except (TypeError, KeyError, ValueError, ZeroDivisionError):
         pass
     return out

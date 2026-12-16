@@ -2272,7 +2272,7 @@ function rNightTxt(n, total) {
   const fr = total != null ? total : n.frames;
   return `${n.name}` + (n.disk ? ` · on ${n.disk}` : '') + ` · ${utcStr(n.start).slice(0, 16)} → ${utcStr(n.end).slice(11, 16)}` +
     (total != null ? ` (${fmtDur(total / rFps())})` : n.hours != null ? ` (${fmtDur(n.hours * 3600)})` : '') + (n.w ? ` · ${n.w}x${n.h} ${n.fmt}` : '') + (fr != null ? ` · ${fr} frames` : '') +
-    ` · ${n.gb} GB · ${n.clips} clips` + (n.labels ? ` · ${n.labels} label${n.labels === 1 ? '' : 's'}` : '');
+    ` · ${n.gb} GB` + (n.ratio ? ` (compressed ÷${n.ratio})` : '') + ` · ${n.clips} clips` + (n.labels ? ` · ${n.labels} label${n.labels === 1 ? '' : 's'}` : '');
 }
 function rSrcValue() { return R.src ? (R.src.kind === 'night' ? 'night:' + R.src.folder : R.src.kind) : ''; }
 async function rSelect(v) {

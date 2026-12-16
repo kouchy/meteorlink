@@ -39,6 +39,7 @@ import machine
 import sounds
 import replay
 import roles
+import segz
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
@@ -833,8 +834,11 @@ def paths_info(night, procs, fmdt):
     w, r = [], []
     if out:
         n, size = dir_summary(os.path.join(out, "seg_*.bin"))
+        nz, zsize = dir_summary(os.path.join(out, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
         w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
         w.append(("Raw video segments", os.path.join(out, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
+        if nz:
+            w.append(("Compressed video segments", os.path.join(out, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
         n, size = dir_summary(os.path.join(out, "meteors", "*.mp4"))
         w.append(("Meteor clips (mp4)", os.path.join(out, "meteors"), "%d clips, %.1f MB" % (n, size / 1e6)))
         if fmdt and fmdt.get("current_dir"):
@@ -1055,12 +1059,12 @@ def fmt_left(h):
 
 
 def newest_segment(out):
-    """(path, mtime) of the newest seg_*.bin in the night folder, else (None, None). Names sort by time."""
+    """(path, mtime) of the newest seg_*.bin / .binz in the night folder, else (None, None). Names sort by time."""
     best = None
     try:
         with os.scandir(out) as it:
             for e in it:
-                if e.name.startswith("seg_") and e.name.endswith(".bin") and (best is None or e.name > best.name):
+                if e.name.startswith("seg_") and e.name.endswith((".bin", segz.EXT)) and (best is None or e.name > best.name):
                     best = e
         return (best.path, best.stat().st_mtime) if best else (None, None)
     except OSError:
@@ -1355,7 +1359,7 @@ def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
     # the night folder the launch would write to (Start form; by default the night of today)
     for n in [night if night and re.match(r"^[\w-]{1,32}$", night) else default_night()]:
         d = night_dir(n, disk)
-        segs = len(glob.glob(os.path.join(d, "seg_*.bin")))
+        segs = len(segz.list_segments(d))
         if segs:
             add("Night folder %s" % n, "warn", "%s already contains %d raw segments (a new launch appends)" % (d, segs))
     c = check_clock()
@@ -2115,15 +2119,22 @@ def downscale(img, w, h, f):
 
 
 def latest_frame(folder):
-    """Read the latest complete frame of the newest seg_*.bin in folder. Returns (data, meta) or raises."""
+    """Read the latest complete frame of the newest seg_*.bin / .binz in folder. Returns (data, meta) or raises."""
     sess = session_info(folder)
     if not sess:
         raise ValueError("no session_*.json in %s yet" % folder)
     w, h = int(sess["width"]), int(sess["height"])
     fb = int(sess["frame_bytes"])
     fmt = sess.get("pixel_format", "Mono8")
-    segs = sorted(glob.glob(os.path.join(folder, "seg_*.bin")))
+    segs = segz.list_segments(folder)
     for seg in reversed(segs[-3:]):
+        if segz.is_compressed(seg):   # the newest record that is entirely written and whose CRC is right
+            try:
+                k, data = segz.latest_frame(seg)
+            except (OSError, ValueError):
+                continue
+            return data, {"w": w, "h": h, "fmt": fmt, "segment": os.path.basename(seg), "frame_in_segment": k,
+                          "mtime": iso(os.path.getmtime(seg))}
         try:
             size = os.path.getsize(seg)
         except OSError:
@@ -2251,9 +2262,9 @@ def preview_state(procs):
 def _prune_preview(proc, folder):
     """Keep only the 2 newest segments while the preview runs, delete the preview folder at the end."""
     while proc.poll() is None:
-        segs = sorted(glob.glob(os.path.join(folder, "seg_*.bin")))
+        segs = segz.list_segments(folder)   # compressed or not
         for s in segs[:-2]:
-            for p in (s, s[:-4] + ".csv"):
+            for p in (os.path.splitext(s)[0] + ".bin", os.path.splitext(s)[0] + segz.EXT, segz.csv_path(s)):
                 try:
                     os.remove(p)
                 except OSError:
@@ -2731,7 +2742,7 @@ class GtContext:
     # --- stored entry -> markers of the timeline ------------------------------------------------------------------ #
     def _night_g(self, seg, k, utc):
         for i, s in enumerate(self.night.segs):
-            if os.path.basename(s.path) == seg and 0 <= k < s.n:
+            if segz.stem(s.path) == segz.stem(seg or "") and 0 <= k < s.n:   # the label survives .bin -> .binz
                 return self.night.starts[i] + k
         return self.night.g_from_utc(utc) if utc else None  # segment gone or renamed: from the time
 

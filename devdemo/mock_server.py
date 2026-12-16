@@ -193,6 +193,7 @@ class SimNight:
         self.name, self.folder, self.start, self.kind, self.fps = name, folder, start, kind, fps
         self.w, self.h, self.fmt, self.disk, self.seed, self.sky = w, h, fmt, disk, seed, sky
         self.fixed, self.L, self.end = total, seg_frames, None
+        self.ratio = None          # a night whose segments were compressed (seg_*.binz): raw bytes / bytes on disk
         self.launch = ut(start - 2, "%Y%m%d_%H%M%S")
         self.tracks_all = []       # recorded night: every FMDT track, sorted by first frame
         self.extra = []            # objects of the sky FMDT did not see (drawn in the frames; labelled by hand or not)
@@ -585,6 +586,7 @@ class World:
         n13.generate(402, 1500, 2300, split=3)
         n12 = SimNight("12", DISK2 + "/" + SUBDIR + "/12", epoch(2026, 12, 12, 18, 15, 42.218904), total=731406, seed=SEED + 1, disk=DISK2)
         n12.generate(188, 500, 700)
+        n12.ratio = 3.9            # compressed afterwards with segz.py: the size shown is the one on disk
         nd = SimNight("20261211_203000", DISK + "/" + DEMO_DIRNAME + "/20261211_203000", epoch(2026, 12, 11, 20, 30, 2.004417),
                       kind="demo night", total=30000, seg_frames=3000, fps=DEMO_FPS, w=DW, h=DH, fmt="Mono8", seed=SEED + 2, sky=2)
         self.demo_loop(nd)
@@ -1725,7 +1727,8 @@ def replay_sources(w, now):
             continue
         nseg = n.nseg(tot)
         live = bool(w.run) and n is w.live
-        rec.append({"folder": n.folder, "segments": nseg, "gb": round(tot * n.frame_bytes() / 1e9, 1), "start": n.start,
+        rec.append({"folder": n.folder, "segments": nseg, "gb": round(tot * n.frame_bytes() / (n.ratio or 1) / 1e9, 1), "start": n.start,
+                    "compressed": nseg if n.ratio else 0, **({"ratio": n.ratio} if n.ratio else {}),
                     "end": n.start + (nseg - 1) * n.L / n.fps + 60, "clips": len(n.meteors(now)), "w": n.w, "h": n.h, "fmt": n.fmt,
                     "frames": tot, "hours": round(tot / n.fps / 3600, 3), "labels": gt_count_folder(n.folder) if n.kind == "night" else 0,
                     "disk": os.path.basename(n.disk), "kind": n.kind, "name": n.name, "running": live})
