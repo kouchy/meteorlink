@@ -388,6 +388,23 @@ static Stats g_stats;
 // Disk thread
 // ---------------------------------------------------------------------------------------------------------------- //
 
+// PFNC name of the pixel type, as the camera and session_*.json spell it. Written in the header of a compressed
+// segment, where it also picks the transform (the split of Mono12p): never left to a library that may answer "".
+static string pixel_name(EPixelType pt) {
+    switch (pt) {
+        case PixelType_Mono8: return "Mono8";
+        case PixelType_Mono10: return "Mono10";
+        case PixelType_Mono10p: return "Mono10p";
+        case PixelType_Mono12: return "Mono12";
+        case PixelType_Mono12p: return "Mono12p";
+        case PixelType_Mono12packed: return "Mono12Packed";
+        case PixelType_Mono16: return "Mono16";
+        default: break;
+    }
+    const string n = string(CPixelTypeMapper::GetNameByPixelType(pt));
+    return n.empty() ? "Unknown" : n;
+}
+
 static void disk_thread(const Options& o, Pool& pool, Queue& q) {
     int fd = -1;
     FILE* csv = nullptr;
@@ -451,7 +468,7 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
                     bool created;
                     if (packed) {
                         // the whole slot (always frame_bytes): every record of a file has the same size once decoded
-                        created = zw.open(seg_name + ext, s.width, s.height, string(CPixelTypeMapper::GetNameByPixelType(s.pixel_type)),
+                        created = zw.open(seg_name + ext, s.width, s.height, pixel_name(s.pixel_type),
                                           s.data.size(), codec, o.compress_level);
                     } else {
                         fd = ::open((seg_name + ".bin").c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
