@@ -36,7 +36,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
 | `basleracq-src` | req | - | no | `git clone` of the acquisition program next to the dashboard (`../basleracq`, where `server.py` looks for it). |
 | `basleracq-build` | req | - | no | `make basler_meteor_night` (needs Pylon). |
-| `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `geminids-2026`. |
+| `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `develop`. |
 | `fmdt-build` | req | opt | no | `cmake` with the options of the FMDT README, then `make`: `build/bin/fmdt-detect-opt-no-fail`. |
 | `usbfs` | req | - | yes | `usbfs-memory.service`: 1000 MB of usbfs memory at every boot (the 16 MB default cannot stream the USB3 camera). |
 | `gps` | req | - | yes | `gpsd gpsd-clients`, `/etc/default/gpsd` with the device of the receiver, gpsd enabled. |
@@ -73,7 +73,7 @@ RDP client on the other computer.
 - **Dangerous steps** (`chrony-gps`, `wifi-ap`, `firewall`) print a warning and want the word `yes`.
 - **Cloned folders** are never cloned again or reset. When the folder exists: keep / pull (fast-forward only) / skip.
   The addresses are parameters: `--fmdt-repo`, `--basleracq-repo` (or `FMDT_REPO`, `BASLERACQ_REPO`), branches
-  `FMDT_REF` (default `geminids-2026`, the branch that builds `fmdt-detect-opt-no-fail`) and `BASLERACQ_REF`. A `git@`
+  `FMDT_REF` (default `develop`, the branch that builds `fmdt-detect-opt-no-fail`) and `BASLERACQ_REF`. A `git@`
   address needs an SSH key of the machine registered on that server.
 - **Secrets** (Wi-Fi passphrase, RDP password) are typed without echo, twice, and are never printed, logged or stored.
   The Wi-Fi passphrase is given to `nmcli` without sudo (the arguments of a sudo command go to the system journal);

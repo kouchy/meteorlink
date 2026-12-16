@@ -14,7 +14,7 @@
 #   --dry-run                   print every command that would be run, run none of them
 #   --sudo                      with --check: allow sudo, for READING the few files a user cannot read
 #   --fmdt-repo URL, --basleracq-repo URL   where to clone from (also FMDT_REPO, BASLERACQ_REPO; branch: FMDT_REF,
-#                               BASLERACQ_REF). Defaults: git@gitlab.lip6.fr:sog/fmdt.git (branch geminids-2026),
+#                               BASLERACQ_REF). Defaults: https://github.com/alsoc/fmdt.git (branch develop),
 #                               https://gitlab.com/kouchy/basleracq.git
 # Environment: METEORLINK_WORKSPACE (folder that receives basleracq/ and fmdt/, default: the parent of this folder),
 #   PYLON_ROOT (default /opt/pylon), METEORLINK_<KEY> to answer a question in advance (docs/install.md lists them),

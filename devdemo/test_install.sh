@@ -229,7 +229,7 @@ go "" -- install.sh --dry-run --yes --optional --profile mission
 is "--dry-run mission: byte-identical afterwards" "$(snap)" "$before"
 is "--dry-run mission: nothing run" "$(mutations)" 0
 has "--dry-run mission: commands are printed" '^  # sudo apt-get install -y python3'
-has "--dry-run mission: the clone is printed with its address" 'git clone --recurse-submodules --branch geminids-2026 git@gitlab.lip6.fr:sog/fmdt.git'
+has "--dry-run mission: the clone is printed with its address" 'git clone --recurse-submodules --branch develop https://github.com/alsoc/fmdt.git'
 go "" -- uninstall.sh
 is "uninstall with no manifest: exit code 0, nothing to remove" "$RC" 0
 is "uninstall with no manifest: byte-identical" "$(snap)" "$before"
