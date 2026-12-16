@@ -120,6 +120,8 @@ static void usage(const char* prog) {
          << "  --compress <codec>     Raw segments: none = seg_*.bin as always, zstd or lz4 = seg_*.binz, lossless,\n"
          << "                         one record per frame (format: docs/segment-format.md of the dashboard) [none]\n"
          << "  --compress-level <n>   zstd level (1 = fastest) or lz4 acceleration [1]\n"
+         << "                         Codecs built in: none" << (segz::codec_available(segz::CODEC_ZSTD) ? " zstd" : "")
+         << (segz::codec_available(segz::CODEC_LZ4) ? " lz4" : "") << "\n"
          << "  --status-s <s>         Status line period [10]\n";
 }
 
