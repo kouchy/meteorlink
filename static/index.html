@@ -385,6 +385,7 @@
   <div id="r_transport">
   <div class="transport">
     <span class="tside">
+      <span class="gt-grip" id="r_tpGrip" title="Drag the playback bar above the image (at the right of the toolbar, compact) or back under it">⠿</span>
       <button class="btn" id="r_live" title="follow the newest frame of the running night (l)" style="display:none">● Live</button>
       <label id="r_periodL" style="display:none" title="How often the newest frame is shown while following the running night (or the camera preview). Faster = more CPU on meteor (one PNG per image) and more Wi-Fi traffic. The camera makes 25 images per second: 1/25 s shows them all, nothing faster exists. The real rate is limited by the loading time of an image, shown in ms under the timeline (about 30 ms at scale 1/2, 60 to 130 ms at 1/1).">refresh<select id="r_period"><option value="0.04" title="every frame of the camera (25 per second): use Image ▾ Resolution 1/2 or 1/4, at 1/1 an image takes longer than that to load">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
     </span>
@@ -1280,6 +1281,26 @@ Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), other
     (s, dx, dy) => { LAY[S.f] = Math.max(PAN_MIN, Math.min(1 - PAN_MIN, (s.top + dy) / (s.all || 1))); }, () => { LAY[S.f] = 0.5; });
 });
 splitDrag($('#r_splitH'), () => $('#r_view').offsetHeight, (s, dx, dy) => { LAY.h = Math.round(Math.max(280, s + dy)); }, () => { LAY.h = null; });
+// The playback bar: under the image, or compact at the right of the toolbar above it (more height for the image).
+// Moved by its grip: dropped over the upper half of the image = above, lower half = under. Kept in localStorage r_tp.
+function tpSet(pos, init) {
+  const t = $('#r_transport'), top = pos === 'top', box = $('#r_pvBox');
+  if (top) box.querySelector('.pvhead').insertBefore(t, $('#r_srcbar')); else box.appendChild(t);
+  t.classList.toggle('top', top);
+  if (!init) { store('r_tp', top ? 'top' : 'bottom'); dockLayout(); rFitCanvas(); }
+}
+(() => {
+  let drag = null;
+  const zone = e => { const r = $('#r_imgBox').getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? 'top' : 'bottom'; };
+  const hint = z => { const h = $('#gt_dropHint'), v = $('#r_view').getBoundingClientRect(), b = $('#r_pvBox').getBoundingClientRect(),
+      hd = $('#r_pvBox .pvhead').getBoundingClientRect(), H = US(36), W = Math.min(b.width, US(280));
+    Object.assign(h.style, {display: 'block', bottom: 'auto', height: H + 'px', width: (z === 'top' ? W : b.width) + 'px',
+      left: (z === 'top' ? b.right - W : b.left) - v.left + 'px', top: (z === 'top' ? hd.top + (hd.height - H) / 2 : b.bottom - H) - v.top + 'px'}); };
+  $('#r_tpGrip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
+  window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
+  window.addEventListener('mouseup', () => { if (!drag) return; const z = drag; drag = null;
+    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = ''; tpSet(z); });
+})();
 window.addEventListener('resize', dockLayout);
 new ResizeObserver(dockLayout).observe($('#r_view'));   // its width changes without a resize of the window too (tab shown, scroll bar)
 Object.keys(DOCK).forEach(id => {
@@ -1307,6 +1328,7 @@ Object.keys(DOCK).forEach(id => {
   new MutationObserver(() => { if (bar.style.display !== shown) { shown = bar.style.display; dockLayout(); } }).observe(bar, {attributes: true, attributeFilter: ['style']});
 });
 Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
+if (store('r_tp') === 'top') tpSet('top', true);
 // the three menus of the object list (Show, Columns, Stats): one open at a time
 const OLP = [['#ol_showBtn', '#ol_showPop'], ['#ol_colsBtn', '#ol_colsPop'], ['#ol_statsBtn', '#ol_statsPop']];
 function olPop(i, open) { OLP.forEach(([b, p], j) => { const on = j === i && open; $(p).hidden = !on; $(b).classList.toggle('primary', on); if (on) placePop($(p), $(b)); }); }
