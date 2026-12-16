@@ -255,6 +255,6 @@
 #r_transport.top .tside { flex-wrap: nowrap; }
 #r_transport.top .tgrp { padding: 1px; }
 #r_transport.top .tgrp .btn { height: calc(var(--ctl-h-sm) - 2px); min-width: var(--ctl-h-sm); padding: 0 var(--sp-1); }
-#r_transport.top .tgrp #r_play { min-width: 2.6rem; padding: 0 var(--sp-2); margin: 0 1px; font-size: 0; }   /* the icon alone: its title says play / pause */
+#r_transport.top .tgrp #r_play { min-width: 2.6rem; padding: 0 var(--sp-2); margin: 0 1px; font-size: 0; gap: 0; justify-content: center; }   /* the icon alone (its title says play / pause); no gap kept for the hidden word */
 #r_transport.top label { font-size: 0; gap: 0; }   /* "Speed", "Refresh": the list alone, its title says what it is */
 #r_transport.top label select { font-size: var(--fs-sm); }
