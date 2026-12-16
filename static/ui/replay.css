@@ -243,5 +243,6 @@
 .keys td.dev ui-icon { vertical-align: -.2em; } .keys td.dev ui-icon + ui-icon { margin-left: .2rem; }
 .keys td:nth-child(2) { width: 10.5rem; white-space: nowrap; padding-right: var(--sp-3); }
 .keys .sep { color: var(--text-muted); font: var(--fs-sm)/1.6 var(--mono); }   /* + together, / one or the other */
-.keys kbd, kbd.key { display: inline-block; min-width: 1.5em; padding: 0 .4em; text-align: center; font: var(--fs-sm)/1.6 var(--mono); color: var(--text-strong);
+.keysnote { margin: 0; padding-top: var(--sp-3); border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--fs-sm); }
+.keys kbd, .keysnote kbd, kbd.key { display: inline-block; min-width: 1.5em; padding: 0 .4em; text-align: center; font: var(--fs-sm)/1.6 var(--mono); color: var(--text-strong);
   background: var(--surface-2); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: .3rem; }

@@ -2499,7 +2499,8 @@ function keysHelp() {
   const DEV = {k: ['keyboard', 'Keyboard'], m: ['mouse', 'Mouse']};
   const dv = d => [...(d || 'k')].map(c => `<ui-icon name="${DEV[c][0]}" size="sm" title="${DEV[c][1]}"></ui-icon>`).join('');
   return ask({title: 'Shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + KEYS.map(([g, L]) =>
-    `<section><h3>${g}</h3><table>${L.map(([k, t, d]) => `<tr><td class="dev">${dv(d)}</td><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>'});
+    `<section><h3>${g}</h3><table>${L.map(([k, t, d]) => `<tr><td class="dev">${dv(d)}</td><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>' +
+    '<p class="keysnote">On a Mac, <kbd>Ctrl</kbd> is the <kbd>⌘</kbd> Command key (Ctrl works too).</p>'});
 }
 $('#r_keysBtn').onclick = keysHelp;
 $('#r_helpBtn').onclick = () => { const h = $('#r_help'); h.style.display = h.style.display === 'none' ? '' : 'none'; };
