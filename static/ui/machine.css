@@ -17,10 +17,24 @@
 .msec table td { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); vertical-align: middle; }
 .msec table .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .msec pre { max-height: 16rem; }
-#pf td:nth-child(2), #mcChk td:nth-child(2) { width: 2.5rem; text-align: center; }
+#pf td:nth-child(2) { width: 2.5rem; text-align: center; }
+/* machine configuration: pictogram, name on one line, what was found, and the command as a block that a click selects */
+#mcChk { table-layout: auto; }
+#mcChk td { padding: var(--sp-2); vertical-align: top; }
+#mcChk .ic { width: 2rem; padding-right: 0; }
+#mcChk tr.ok .ic { color: var(--ok); } #mcChk tr.warn .ic { color: var(--warn); } #mcChk tr.unk .ic { color: var(--text-faint); }
+#mcChk .nm { white-space: nowrap; color: var(--text-strong); font-weight: 500; padding-right: var(--sp-4); }
+#mcChk tr.ok .nm { color: var(--text); font-weight: 400; }
+#mcChk .dt { color: var(--text-muted); overflow-wrap: anywhere; min-width: 16rem; }
+#mcChk .fx { width: 45%; }
+#mcChk tr.warn td { background: var(--warn-bg); }
+.cmd { display: block; padding: var(--sp-1) var(--sp-2); background: var(--page); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  color: var(--text); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; cursor: text; }
+:root[data-theme="indoor"] .cmd { background: #00000059; }
 #mixT td, #mixT th { padding: var(--sp-1) var(--sp-3); }
 #mixT select { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
 
 /* Logs: the controls are one toolbar, the log takes the rest of the window */
 #tab-logs > .row { align-items: flex-end; margin-bottom: var(--sp-2); }
 #logOut { max-height: none; height: calc(100vh - 22.5rem); min-height: 16rem; }
+.msec > h2 ui-icon { color: var(--accent-strong); --icon: 1.286rem; }

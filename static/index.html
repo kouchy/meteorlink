@@ -126,8 +126,6 @@
   <h2>Files &amp; folders <span class="muted" id="pathsNote"></span></h2>
   <table id="pathsTbl"></table>
   <p class="note" id="paths"></p>
-  <details class="adv" style="margin-top:14px"><summary>run_night.sh console (last lines; the whole file is in Logs)</summary>
-    <pre id="console">—</pre></details>
 </section>
 
 <!-- ============================== START ============================== -->
@@ -171,13 +169,6 @@
     </div>
     <div class="fsec"><div class="fsk"><span class="n">4</span>Detection<span class="sub">FMDT, in real time during the night</span></div>
     <div id="s_fmdt"></div>
-    </div>
-    <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">logging, demo night, advanced settings</span></div>
-    <div class="row">
-      <label class="cb"><input type="checkbox" name="gps_log" checked> GPS log</label>
-      <label class="cb" title="Replays the demo videos through the camera emulator and the whole chain (raw segments, FMDT, clips). The real camera is not used"><input type="checkbox" name="demo" id="f_demo"> Demo night (recorded videos, 5 min by default, max 30)</label>
-    </div>
-    <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>
     <div class="row">
       <label>FMDT options (FMDT_OPTS)
         <input name="fmdt_opts" id="f_fmdtopts" class="wide"></label>
@@ -190,6 +181,13 @@
       <label>FMDT_EXTRA (more FMDT options)
         <input name="fmdt_extra" id="f_fmdtextra" class="wide"></label>
     </div>
+    </div>
+    <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">logging, demo night, advanced settings</span></div>
+    <div class="row">
+      <label class="cb"><input type="checkbox" name="gps_log" checked> GPS log</label>
+      <label class="cb" title="Replays the demo videos through the camera emulator and the whole chain (raw segments, FMDT, clips). The real camera is not used"><input type="checkbox" name="demo" id="f_demo"> Demo night (recorded videos, 5 min by default, max 30)</label>
+    </div>
+    <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>
     <div class="row">
       <label>Extra basler_meteor_night arguments
         <input name="extra_args" class="wide" placeholder="e.g. --min-free-gb 30"></label>
@@ -226,17 +224,17 @@
   <p class="intro">The machine meteor: <b>pre-flight checks</b> to pass before a night (chosen disk mounted with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), <b>Mount disks</b> after a reboot if no desktop session did it, then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b> and the <b>configuration</b> of the machine.</p>
   <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Clock</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
-  <h2>Pre-flight checks</h2>
+  <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
   <div class="row"><button class="btn" id="pfBtn">Refresh</button><button class="btn" id="mountBtn">Mount disks</button>
     <span class="muted" id="pfTime"></span></div>
   <table id="pf"></table>
   </div>
   <div class="msec" id="mc-clock">
-  <h2>chronyc tracking / sources</h2>
+  <h2><ui-icon name="clock"></ui-icon>chronyc tracking / sources</h2>
   <pre id="chrony">—</pre>
   </div>
   <div class="msec" id="mc-audio">
-  <h2>Audio output of meteor</h2>
+  <h2><ui-icon name="speaker"></ui-icon>Audio output of meteor</h2>
   <p class="note">Sounds played by meteor itself (speaker next to the instrument). With <b>automatic</b>, the first available kind of the order becomes the output; the preferred Bluetooth speaker is reconnected every 30 s when it is off the link (a closed remote desktop session restarts PipeWire and drops it).</p>
   <div class="row" style="align-items:center">
     <label class="cb"><input type="checkbox" id="mcAuto"> automatic output, order:</label>
@@ -248,7 +246,7 @@
   <table id="mcSinks" style="table-layout:fixed"></table>
   </div>
   <div class="msec" id="mc-bt">
-  <h2>Bluetooth</h2>
+  <h2><ui-icon name="bluetooth"></ui-icon>Bluetooth</h2>
   <div class="row">
     <button class="btn" id="mcScan" title="Look for Bluetooth devices for 15 s: put the speaker in pairing mode first">🔍 Search speakers (15 s)</button>
     <label class="cb"><input type="checkbox" id="mcAll"> show non-audio devices</label>
@@ -258,7 +256,7 @@
   <p class="note" id="mcEvents"></p>
   </div>
   <div class="msec" id="mc-mixer">
-  <h2>Sounds (mixer)</h2>
+  <h2><ui-icon name="volume-2"></ui-icon>Sounds (mixer)</h2>
   <p class="note">For each event, one sound (the same on meteor and in every browser), and where it is played: by <b>meteor</b> (its audio output above: the setting is on meteor, shared by every browser) and/or by <b>this browser</b> (stored in this browser only). Meteor opens its audio stream only to play (450 ms of silence first to wake the speaker up) and closes it 25 s later: the speaker battery lasts. A meteor is heard a few tenths of a second after FMDT classifies it; an error opened in the notification center 🔔 is acknowledged (no more repeats).</p>
   <table id="mixT" style="table-layout:fixed; width:auto"></table>
   <div class="row" style="margin-top:6px; align-items:center">
@@ -270,14 +268,14 @@
   <p class="note" id="mixLog"></p>
   </div>
   <div class="msec" id="mc-indexer">
-  <h2>File indexer (GNOME localsearch)</h2>
+  <h2><ui-icon name="search"></ui-icon>File indexer (GNOME localsearch)</h2>
   <p class="note">Indexes the files of the home folder for the GNOME search. Useless on meteor and costly: up to a full core and a cache of tens of GB on the internal disk (61 GB found on 15 Dec). Keep it off during the mission.</p>
   <div class="row"><span id="mcIdx">—</span>
     <button class="btn" id="mcIdxBtn">—</button>
     <button class="btn danger" id="mcIdxFlush">🗑 Empty the cache</button></div>
   </div>
   <div class="msec" id="mc-config">
-  <h2>Machine configuration</h2>
+  <h2><ui-icon name="settings"></ui-icon>Machine configuration</h2>
   <p class="note">The settings of config_machine_meteor.md, checked read-only. What needs sudo is given as a command to run yourself in a terminal on meteor; the dashboard never runs it.</p>
   <div class="row"><button class="btn" id="mcChkBtn">Refresh</button></div>
   <table id="mcChk"></table>
@@ -305,17 +303,18 @@
 
 <!-- ============================== REPLAY ============================== -->
 <section class="tab" id="tab-replay">
-  <div class="row" style="margin-bottom:6px; align-items:center">
+  <div class="row" id="r_srcRow" style="align-items:center">
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Mission<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
     <button class="btn" id="r_refresh" title="Reload the list of missions">↻</button>
     <button class="btn" type="button" id="r_helpBtn" title="How to use this tab">?</button>
   </div>
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
-    timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ when an object is selected), double-click to see everything. Click a marker (or an object in the
+    timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
-    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (with an object selected: the row above / below in the list, Shift+↑ ↓ still zooms), n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
-  <div id="r_view" style="position:relative; display:flex; gap:8px; align-items:flex-start">
-  <div id="gt_dockL" class="gt-dock" style="display:none"></div>
+    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
+  <div id="r_view">
+  <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
+  <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
   <div id="r_pvBox">
   <div class="tb pvhead">
     <b class="pvtitle">Preview</b>
@@ -365,7 +364,7 @@
         </div>
       </span>
       <button class="btn" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
-      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift when an object is selected)">Wheel zoom: on</button>
+      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
     </span>
     <div id="r_srcbar" class="srcbar">Source: —</div>
   </div>
@@ -376,17 +375,17 @@
     <span class="lvl warn" id="prevMsg" style="align-self:center"></span>
   </div>
   <div id="r_load" class="loadbar" style="display:none"><div class="track"><i></i></div><span></span></div>
-  <div id="r_imgBox" title="Drag the bottom-right corner to resize the image" style="position:relative; resize:both; overflow:hidden; margin:0 auto; width:100%; height:max(320px, calc(100vh - 520px)); min-width:240px; min-height:160px; max-width:100%; display:flex; align-items:center; justify-content:center; background:#000; border:1px solid var(--line); border-radius:4px">
+  <div id="r_imgBox" style="position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#000; border:1px solid var(--line); border-radius:4px">
     <canvas id="r_img" style="display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#000"></canvas>
-    <span style="position:absolute; right:18px; bottom:4px; display:flex; gap:4px; z-index:2">
-      <button class="btn" type="button" id="r_zoomFit" title="Back to the size that fits the window" style="padding:1px 8px; opacity:.75; display:none">Fit</button>
+    <span style="position:absolute; right:.4rem; bottom:.4rem; display:flex; gap:4px; z-index:2">
       <button class="btn" type="button" id="r_imgFs" title="The image alone in full screen (Esc or this button to come back; the keys still work: space, ← →, n / p, h...)" style="padding:1px 8px; opacity:.75">⛶</button>
     </span>
   </div>
-  <div class="transport" id="r_transport">
+  <div id="r_transport">
+  <div class="transport">
     <span class="tside">
       <button class="btn" id="r_live" title="follow the newest frame of the running night (l)" style="display:none">● Live</button>
-      <label id="r_periodL" style="display:none" title="How often the newest frame is shown while following the running night (or the camera preview). Faster = more CPU on meteor (one PNG per image) and more Wi-Fi traffic. The camera makes 25 images per second: 1/25 s shows them all, nothing faster exists. The real rate is limited by the loading time of an image, shown in ms under the timeline (about 30 ms at scale 1/2, 60 to 130 ms at 1/1).">refresh<select id="r_period"><option value="0.04" title="every frame of the camera (25 per second): use Image ▾ Scale 1/2 or 1/4, at 1/1 an image takes longer than that to load">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+      <label id="r_periodL" style="display:none" title="How often the newest frame is shown while following the running night (or the camera preview). Faster = more CPU on meteor (one PNG per image) and more Wi-Fi traffic. The camera makes 25 images per second: 1/25 s shows them all, nothing faster exists. The real rate is limited by the loading time of an image, shown in ms under the timeline (about 30 ms at scale 1/2, 60 to 130 ms at 1/1).">refresh<select id="r_period"><option value="0.04" title="every frame of the camera (25 per second): use Image ▾ Resolution 1/2 or 1/4, at 1/1 an image takes longer than that to load">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
     </span>
     <span class="tgrp rnav" role="group" aria-label="Playback">
       <button class="btn rnav" id="r_prevm" title="previous meteor (p)">⏮</button>
@@ -400,9 +399,12 @@
     </span>
   </div>
   </div>
-  <div id="gt_dockR" class="gt-dock" style="display:none"></div>
+  </div>
+  <div class="vsplit" id="r_splitR" style="display:none" title="Drag: width of the panels at the right (double-click: default width)"></div>
+  <div id="gt_dockR" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
   <div id="gt_dropHint"></div>
   </div>
+  <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
   <div class="note" id="r_legend" style="display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px">
     <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected by FMDT during the night</span>
@@ -422,18 +424,19 @@
   <div id="gt_dockB">
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
     <div class="row gt-head" style="align-items:center; margin-bottom:6px">
-      <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or back under the timeline). Docked at a side, its bottom-right corner resizes it (double-click the corner: default size).">⠿</span>
+      <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
       <b>Ground truth</b>
       <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
       <button class="btn" id="gt_add" title="Add an object FMDT did not detect, starting at the current frame (a)">＋ Add object here</button>
-      <button class="btn" id="gt_undo" title="Undo the last change of the ground truth (Ctrl+Z: the last 10 changes made in this page)">↶ Undo</button>
-      <button class="btn" id="gt_redo" title="Redo the change just undone (Ctrl+Shift+Z)">↷ Redo</button>
+      <button class="btn" id="gt_undo" title="Undo the last change of the ground truth (Ctrl+Z: the last 10 changes made in this page)" aria-label="Undo"><ui-icon name="undo-2"></ui-icon></button>
+      <button class="btn" id="gt_redo" title="Redo the change just undone (Ctrl+Shift+Z)" aria-label="Redo"><ui-icon name="redo-2"></ui-icon></button>
       <button class="btn" id="gt_export" title="Download the ground truth as an fmdt-check / fmdt-visu --gt-path file">⤓ fmdt-check file</button>
-      <span class="note" id="gt_stats"></span>
     </div>
-    <div class="row" id="gt_edit" style="align-items:center; margin-bottom:4px"></div>
+    <div class="gt-body">
+    <div id="gt_edit"></div>
     <div class="note" id="gt_hint"></div>
-    <div class="note mono" id="gt_file"></div>
+    <details class="gtmore"><summary>Files</summary><div class="note mono" id="gt_file"></div></details>
+    </div>
   </div>
   </div>
   <div>
@@ -441,7 +444,7 @@
       <div id="ol_dockB">
       <div id="ol_bar">
         <div class="ol-head">
-          <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline). Docked at a side, its bottom-right corner resizes it (double-click the corner: default size).">⠿</span>
+          <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
           <b>Objects on this timeline</b>
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
             <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
@@ -755,9 +758,11 @@ $('#mcIdxFlush').onclick = () => busy($('#mcIdxFlush'), async () => {
 });
 async function mcChecks() {
   const r = await api('/api/machine/checks');
-  $('#mcChk').innerHTML = r.error ? `<tr><td class="lvl error">${esc(r.error)}</td></tr>` : '<tr><th></th><th>setting</th><th>state</th><th>to fix</th></tr>' + r.checks.map(c => `<tr>
-    <td class="lvl ${c.ok ? 'ok' : c.ok === false ? 'warn' : ''}">${c.ok ? '✔' : c.ok === false ? '✘' : '?'}</td><td>${esc(c.name)}</td>
-    <td class="note">${esc(c.detail)}</td><td>${c.ok || !c.fix ? '' : `<span class="mono note">${esc(c.fix)}</span>`}</td></tr>`).join('');
+  // one line per setting: its state as a pictogram, its name, what was found, and the command to run when it is not right
+  const st = c => c.ok ? ['ok', 'check', 'ok'] : c.ok === false ? ['warn', 'triangle-alert', 'to fix'] : ['unk', 'info', 'cannot be checked'];
+  $('#mcChk').innerHTML = r.error ? `<tr><td class="lvl error">${esc(r.error)}</td></tr>` : '<tr><th></th><th>setting</th><th>state</th><th>to fix (run it yourself on meteor)</th></tr>' + r.checks.map(c => `<tr class="${st(c)[0]}">
+    <td class="ic" title="${st(c)[2]}"><ui-icon name="${st(c)[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
+    <td class="dt">${esc(c.detail)}</td><td class="fx">${c.ok || !c.fix ? '' : `<code class="cmd" title="Click to select the whole command">${esc(c.fix)}</code>`}</td></tr>`).join('');
 }
 $('#mcChkBtn').onclick = () => busy($('#mcChkBtn'), mcChecks);
 
@@ -881,7 +886,7 @@ let palTheme = document.documentElement.dataset.theme, palScale = US(1);
 document.addEventListener('ui-settings', () => {   // theme or size changed: what is already drawn is drawn again
   if (document.documentElement.dataset.theme === palTheme && US(1) === palScale) return;
   palTheme = document.documentElement.dataset.theme; palScale = US(1); palLoad();
-  try { if (R.info) { rList(); rDrawTimeline(); rDrawImage(); ovRows(); } gtBar(); if (ST) render(ST); } catch (e) { console.error(e); }
+  try { dockLayout(); rFitCanvas(); if (R.info) { rList(); rDrawTimeline(); rDrawImage(); ovRows(); } gtBar(); if (ST) render(ST); } catch (e) { console.error(e); }
 });
 // Night theme: red mode ON and 55 % brightness by default, stored per browser
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -1035,7 +1040,6 @@ function render(s) {
     : '<tr><td class="muted">no clip yet</td></tr>';
   $('#msgs').textContent = (a.messages || []).map(x => (x.t ? x.t.slice(11, 19) + ' ' : '') + x.msg).join('\n') || '—';
   if (s.summary) { $('#summaryBox').style.display = ''; $('#summary').textContent = s.summary.text; } else $('#summaryBox').style.display = 'none';
-  $('#console').textContent = (s.console_tail || []).join('\n') || '—';
   const P = s.paths || {};
   $('#pathsNote').textContent = P.planned ? `(nothing started yet: planned for night ${P.night})` : '';
   const prow = x => `<tr><td>${esc(x.what)}</td><td class="mono">${esc(x.path)}</td><td class="mono muted">${esc(x.info)}</td></tr>`;
@@ -1116,6 +1120,16 @@ function mixSaveB() { store('mix_browser', JSON.stringify(MIXB)); SND.on = MIXB.
 const mixSound = row => (MIX.srv && MIX.srv.settings.rows[row].sound) || MIXB.rows[row].sound;
 function mixPlayB(row, delay = 0) { const r = MIXB.rows[row]; if (MIXB.on && r.on) playSound(mixSound(row), MIXB.volume * r.volume, delay); }
 function meteorSound(delay = 0, test = false) { if (MIXB.on || test) playSound(mixSound('meteor'), MIXB.volume * MIXB.rows.meteor.volume, delay); }
+// n new meteors: the meteor sounds of this browser never overlap. A tune (longer than 3 s) is played once and nothing
+// is added while it plays; short sounds follow one another, 5 per burst, and wait for the end of the previous burst
+function meteorBurst(n) {
+  const ctx = sndCtx(); if (!ctx) return;
+  const dur = sbDur(mixSound('meteor')), now = ctx.currentTime, wait = Math.max(0, (SND.until || 0) - now);
+  if (dur > 3) { if (wait > 0) return; meteorSound(0); SND.until = now + dur; return; }
+  if (wait > 5 * (dur + 0.15)) return;   // already a full burst waiting: more would only be noise
+  const k = Math.min(n, 5); for (let i = 0; i < k; i++) meteorSound(wait + i * (dur + 0.15));
+  SND.until = now + wait + k * (dur + 0.15);
+}
 setInterval(() => api('/api/sounds').then(r => { if (!r.error) { MIX.srv = r; SB.cat = r.catalog; sndShow(); } }), 60000);   // a sound chosen in another browser
 SND.on = MIXB.rows.meteor.on;
 function sndShow() {   // the ⚙ boxes show what is really played: the row AND the master switch (All sounds) of each side
@@ -1144,7 +1158,7 @@ function sndCheck(s) {
   if (key !== SND.key) { SND.key = key; SND.total = m.total; SND.seen = new Set(names); return; }   // baseline: no sound
   const n = Math.max(m.total - SND.total, names.filter(x => !SND.seen.has(x)).length);
   SND.total = m.total; names.forEach(x => SND.seen.add(x));
-  if (n > 0 && SND.on && s.night.running) for (let i = 0; i < Math.min(n, 5); i++) meteorSound(i * (sbDur(mixSound('meteor')) + 0.15));
+  if (n > 0 && SND.on && s.night.running) meteorBurst(n);
 }
 sndShow();
 setInterval(poll, 5000); poll();
@@ -1208,55 +1222,87 @@ $('#f_disk').addEventListener('change', () => { store('f_disk', $('#f_disk').val
 // Each panel is under the timeline (its home), or left / right of the preview; two panels at the same side are stacked.
 const DOCK = {gt: {bar: '#gt_bar', home: '#gt_dockB', key: 'gt_dock', size: 'gt_size', w: 340},
   ol: {bar: '#ol_bar', home: '#ol_dockB', key: 'ol_dock', size: 'ol_size', w: 460}};
-const dockSize = id => { try { const v = JSON.parse(store(DOCK[id].size) || 'null'); return Array.isArray(v) ? v : null; } catch (e) { return null; } };
+// Layout of the view (this browser): one row, [panels at the left] | preview | [panels at the right], resized by bars
+// to drag, never by a corner: a vertical bar between the preview and a column of panels (width of the column: its
+// panels always have the same width), a horizontal bar between two stacked panels (share of the height), and a
+// horizontal bar under the row (its height: the preview and the panels follow). Double-click on a bar: default.
+const LAY = (() => { let v = null; try { v = JSON.parse(store('r_layout') || 'null'); } catch (e) {}
+  return Object.assign({h: null, wl: null, wr: null, fl: 0.5, fr: 0.5, top: 'gt'}, v && typeof v === 'object' ? v : {}); })();
+const laySave = () => store('r_layout', JSON.stringify(LAY));
+['gt_size', 'ol_size', 'r_box'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });   // sizes of the former corner handles
+const SIDES = {left: {dock: '#gt_dockL', split: '#r_splitL', w: 'wl', f: 'fl'}, right: {dock: '#gt_dockR', split: '#r_splitR', w: 'wr', f: 'fr'}};
+const PV_MIN = 320, COL_MIN = 220, PAN_MIN = 0.15;   // px left to the preview, px of a column, least share of a stacked panel
+const dockIds = side => Object.keys(DOCK).filter(k => { const b = $(DOCK[k].bar); return b.parentElement === $(SIDES[side].dock) && b.style.display !== 'none'; });
+const dockTop = ids => ids.length < 2 || ids[0] === LAY.top ? ids[0] : ids[1];   // the panel shown above the other
+const colWidth = (side, ids) => LAY[SIDES[side].w] || Math.max(...ids.map(k => US(DOCK[k].w)));
 function dockSet(id, where, init) {
   where = ['left', 'right'].includes(where) ? where : 'below';
   const P = DOCK[id], bar = $(P.bar);
-  (where === 'left' ? $('#gt_dockL') : where === 'right' ? $('#gt_dockR') : $(P.home)).appendChild(bar);
-  bar.classList.toggle('side', where !== 'below');
+  const to = where === 'below' ? $(P.home) : $(SIDES[where].dock), moved = bar.parentElement !== to;
+  if (moved) to.appendChild(bar);   // not moved when it only changes of rank in its column: the list keeps its scroll
+  bar.classList.toggle('side', where !== 'below'); bar.dataset.dock = where;
   bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.classList.toggle('primary', b.dataset.dock === where));
   store(P.key, where); dockLayout(); rFitCanvas();
-  if (id === 'ol' && !init) rList();   // the columns shown depend on the place of the list
+  if (id === 'ol' && !init && moved) rList();   // the columns shown depend on the place of the list
 }
 const gtDock = where => dockSet('gt', where);
-let DOCK_RESIZING = false;   // while the corner of a panel is dragged, the preview changes size: do not fight the drag
-function dockLayout() {   // a side dock is shown when it holds a visible panel; a docked panel has the size set with its
-  if (DOCK_RESIZING) return;   // bottom-right corner, else its default width x its share of the height of the preview
-  const H = $('#r_pvBox').offsetHeight, vis = el => [...el.children].filter(c => c.style.display !== 'none');
-  ['#gt_dockL', '#gt_dockR'].forEach(d => $(d).style.display = vis($(d)).length ? '' : 'none');
-  Object.keys(DOCK).forEach(id => { const bar = $(DOCK[id].bar), side = bar.classList.contains('side'), sz = dockSize(id);
-    const n = side ? vis(bar.parentElement).length || 1 : 1;
-    // stacked panels have the same width: the widest of the two
-    const w = !side ? 0 : Math.max(...Object.keys(DOCK).filter(k => $(DOCK[k].bar).parentElement === bar.parentElement && $(DOCK[k].bar).style.display !== 'none' || k === id)
-      .map(k => (dockSize(k) || [DOCK[k].w])[0]));
-    bar.style.width = side ? w + 'px' : '';
-    bar.style.height = side ? (sz ? sz[1] : Math.max(160, Math.floor((H - 8 * (n - 1)) / n))) + 'px' : ''; });
+function dockLayout() {
+  const view = $('#r_view'); view.style.height = LAY.h ? LAY.h + 'px' : '';
+  const W = {}, shown = [];
+  Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), ids = dockIds(side), top = dockTop(ids);
+    d.style.display = $(S.split).style.display = ids.length ? '' : 'none';
+    d.querySelector('.hsplit').style.display = ids.length === 2 ? '' : 'none';
+    // the order is a matter of style, the panels are never moved in the document for it (the list would lose its scroll)
+    ids.forEach(k => { const b = $(DOCK[k].bar), f = k === top ? LAY[S.f] : 1 - LAY[S.f];
+      Object.assign(b.style, {order: k === top ? '0' : '2', flex: ids.length < 2 ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); });
+    if (ids.length) { W[side] = colWidth(side, ids); shown.push(side); } });
+  Object.keys(DOCK).forEach(k => { const b = $(DOCK[k].bar); if (!b.classList.contains('side')) Object.assign(b.style, {order: '', flex: '', width: '', height: ''}); });
+  // the columns never take the room of the preview: both narrowed, in proportion, down to their least width
+  const room = view.clientWidth - PV_MIN - shown.length * 12, sum = shown.reduce((a, k) => a + W[k], 0);
+  shown.forEach(side => { $(SIDES[side].dock).style.width = Math.round(view.clientWidth && sum > room ? Math.max(COL_MIN, W[side] * room / sum) : W[side]) + 'px'; });
 }
-Object.keys(DOCK).forEach(id => {   // a drag of the corner of a docked panel is kept (this browser); "below": normal size
-  const bar = $(DOCK[id].bar); let down = null;
-  const corner = e => { const r = bar.getBoundingClientRect(); return bar.classList.contains('side') && e.clientX > r.right - 22 && e.clientY > r.bottom - 22 ? r : null; };
-  bar.addEventListener('mousedown', e => { const r = corner(e); down = r ? [r.width, r.height] : null; DOCK_RESIZING = !!down; });
-  window.addEventListener('mouseup', () => { if (!down) return; const r = bar.getBoundingClientRect(); down = null; DOCK_RESIZING = false;
-    store(DOCK[id].size, JSON.stringify([Math.round(r.width), Math.round(r.height)])); });
-  bar.addEventListener('dblclick', e => { if (corner(e)) { store(DOCK[id].size, 'null'); dockLayout(); } });   // default size
+function splitDrag(el, start, move, reset) {   // a bar to drag: start() -> state at the press, move(state, dx, dy), reset() on a double-click
+  let d0 = null;
+  el.addEventListener('pointerdown', e => { d0 = {x: e.clientX, y: e.clientY, s: start()}; el.setPointerCapture(e.pointerId); el.classList.add('on'); e.preventDefault(); });
+  el.addEventListener('pointermove', e => { if (!d0) return; move(d0.s, e.clientX - d0.x, e.clientY - d0.y); dockLayout(); rFitCanvas(); });
+  const end = () => { if (!d0) return; d0 = null; el.classList.remove('on'); laySave(); rFitCanvas(); rDrawTimeline(); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', () => { reset(); laySave(); dockLayout(); rFitCanvas(); });
+}
+Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), other = SIDES[side === 'left' ? 'right' : 'left'], sx = side === 'left' ? 1 : -1;
+  splitDrag($(S.split), () => ({w: d.offsetWidth, max: $('#r_view').clientWidth - PV_MIN - 24 - ($(other.dock).style.display === 'none' ? 0 : $(other.dock).offsetWidth)}),
+    (s, dx) => { LAY[S.w] = Math.round(Math.max(COL_MIN, Math.min(s.max, s.w + sx * dx))); }, () => { LAY[S.w] = null; });
+  const hs = d.querySelector('.hsplit');
+  splitDrag(hs, () => ({top: $(DOCK[dockTop(dockIds(side))].bar).offsetHeight, all: d.clientHeight - hs.offsetHeight}),
+    (s, dx, dy) => { LAY[S.f] = Math.max(PAN_MIN, Math.min(1 - PAN_MIN, (s.top + dy) / (s.all || 1))); }, () => { LAY[S.f] = 0.5; });
+});
+splitDrag($('#r_splitH'), () => $('#r_view').offsetHeight, (s, dx, dy) => { LAY.h = Math.round(Math.max(280, s + dy)); }, () => { LAY.h = null; });
+window.addEventListener('resize', dockLayout);
+new ResizeObserver(dockLayout).observe($('#r_view'));   // its width changes without a resize of the window too (tab shown, scroll bar)
+Object.keys(DOCK).forEach(id => {
+  const bar = $(DOCK[id].bar), other = Object.keys(DOCK).find(k => k !== id);
   bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.onclick = () => dockSet(id, b.dataset.dock));
-  // drag the grip: left third of the view = left, right third = right, middle = back under the timeline
+  // drag the grip of the title: left third of the view = left, right third = right, middle = back under the timeline;
+  // at a side that already holds the other panel, the upper / lower half says which one is above
   let drag = null;
   const zone = e => { const r = $('#r_view').getBoundingClientRect();
-    return e.clientX < r.left + r.width / 3 ? 'left' : e.clientX > r.right - r.width / 3 ? 'right' : 'below'; };
-  const hint = z => { const h = $('#gt_dropHint'), v = $('#r_view'), w = (dockSize(id) || [DOCK[id].w])[0];
-    Object.assign(h.style, {display: '', top: '0', bottom: z === 'below' ? '-14px' : '0', height: '',
-      left: z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: z === 'below' ? '100%' : w + 'px'});
-    if (z === 'below') Object.assign(h.style, {top: 'auto', height: '12px'}); };
+    const z = e.clientX < r.left + r.width / 3 ? 'left' : e.clientX > r.right - r.width / 3 ? 'right' : 'below';
+    return {z, two: z !== 'below' && dockIds(z).includes(other), up: e.clientY < r.top + r.height / 2}; };
+  const hint = t => { const h = $('#gt_dropHint'), v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
+    const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
+    Object.assign(h.style, {display: 'block', top: t.two && !t.up ? '50%' : '0', bottom: t.z === 'below' ? '-14px' : t.two && t.up ? '50%' : '0', height: '',
+      left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: t.z === 'below' ? '100%' : w + 'px'});
+    if (t.z === 'below') Object.assign(h.style, {top: 'auto', height: '12px'}); };
   bar.querySelector('.gt-grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
   window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
-  window.addEventListener('mouseup', () => { if (!drag) return; const z = drag; drag = null;
-    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = ''; dockSet(id, z); });
+  window.addEventListener('mouseup', () => { if (!drag) return; const t = drag; drag = null;
+    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = '';
+    if (t.two) { LAY.top = t.up ? id : other; laySave(); }
+    dockSet(id, t.z); });
   // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
   let shown = bar.style.display;
   new MutationObserver(() => { if (bar.style.display !== shown) { shown = bar.style.display; dockLayout(); } }).observe(bar, {attributes: true, attributeFilter: ['style']});
 });
-new ResizeObserver(dockLayout).observe($('#r_pvBox'));
 Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
 // the three menus of the object list (Show, Columns, Stats): one open at a time
 const OLP = [['#ol_showBtn', '#ol_showPop'], ['#ol_colsBtn', '#ol_colsPop'], ['#ol_statsBtn', '#ol_statsPop']];
@@ -1413,7 +1459,7 @@ $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
     row('Camera', fd.demo ? `demo videos (${DEF.demo_format || '?'}) played by the camera emulator at 25 fps` : fd.cam_opts + (fd.emulator ? '  (EMULATOR)' : '')) +
     row('FMDT', `${FP_KEYS.map(k => $('#s_' + k).value).join(' / ')} (${$('#s_preset').selectedOptions[0].textContent}) · shift ${fd.fmdt_shift || 'auto'} · black ${fd.fmdt_black || 'auto'}`) + '</table>';
   if (!await ask({title: bad.length ? 'Start anyway?' : 'Start the night?', html, danger: bad.length > 0,
-                  yes: bad.length ? 'Start despite the failed checks' : $('#startBtn').textContent, no: 'Cancel'})) return;
+                  yes: bad.length ? 'Start despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
   if (!fd.until) delete fd.until;
   fd.fmdt_preset = $('#s_preset').value; fd.fmdt_params = fpValues('s');
   $('#startMsg').textContent = 'starting…';
@@ -1696,26 +1742,31 @@ function gtBar() {
   const bar = $('#gt_bar'), D = GT.data;
   bar.style.display = (D && R.src && R.src.kind !== 'preview') ? '' : 'none';
   if (!D || !R.info) return;
-  const S = gtStats();
-  $('#gt_stats').textContent = `${S.labels} label${S.labels === 1 ? '' : 's'} (${S.meteors} meteor${S.meteors === 1 ? '' : 's'}) · FMDT meteors: ${S.tp} true · ${S.fp} false · ${S.un} not reviewed · ${S.missed} missed by FMDT${S.pieces ? ` · ${S.pieces} extra piece${S.pieces > 1 ? 's' : ''} of a meteor already counted` : ''} · precision ${S.precision} · recall ${S.recall}`;
-  $('#gt_file').textContent = 'file: ' + D.file + (D.backup ? ' · copy: ' + D.backup : '') + (D.shared ? ' · these labels belong to the demo videos: the same ones are shown at every pass of the loop and in every demo night' : '');
+  $('#gt_file').textContent = D.file + (D.backup ? '\ncopy: ' + D.backup : '') + (D.shared ? '\nthese labels belong to the demo videos: the same ones are shown at every pass of the loop and in every demo night' : '');
   const ed = $('#gt_edit'), e = GT.sel, t = GT.trk;
-  const clsBtn = (c, i, cur, attr) => `<button class="btn gtcls" ${attr}="${esc(c)}" title="${esc(c)} (key ${i + 1})" style="border-color:${GTC[c]};${c === cur ? 'background:' + GTC[c] + ';color:#000' : ''}">${esc(c)}</button>`;
-  // grouped: meteor / false positive, then the other classes (one line each when the panel is docked at a side)
-  const cls = (cur, attr) => [D.classes.slice(0, 2), D.classes.slice(2)].filter(g => g.length).map(g =>
-    `<span class="gtg">${g.map(c => clsBtn(c, D.classes.indexOf(c), cur, attr)).join('')}</span>`).join('');
+  // the classes: one chip each, in its colour, with its key
+  const cls = (cur, attr) => `<div class="gtclasses">${D.classes.map((c, i) => `<button class="gtcls${c === cur ? ' on' : ''}" type="button" ${attr}="${esc(c)}" title="${esc(c)} (key ${i + 1})" style="--c:${GTC[c]}"><span class="dot"></span>${esc(c)}<kbd>${i + 1}</kbd></button>`).join('')}</div>`;
+  const X = '<ui-icon name="x" size="sm"></ui-icon>', I = n => `<ui-icon name="${n}" size="sm"></ui-icon>`;
   if (e) {
     const n = e.gend - e.gbeg + 1, pos = v => v == null ? '?' : Math.round(v);
-    ed.innerHTML = `<span>Selected label <b class="mono" style="color:var(--text-strong)" title="Numbers follow the time: they shift when an earlier object is added or deleted. Fixed id of this label, for a durable reference: ${esc(e.id)}">${gtName(e)}</b>:</span>${cls(e.class, 'data-set')}` +
-      `<span class="mono">frames ${e.gbeg} → ${e.gend} (${n}, ${(n / rFps()).toFixed(2)} s) · (${pos(e.xbeg)}, ${pos(e.ybeg)}) → (${pos(e.xend)}, ${pos(e.yend)})</span>` +
-      `<span class="gtg"><button class="btn" id="gt_go0" title="Show the first frame of this label">⇤ go to start</button><button class="btn" id="gt_go1" title="Show the last frame of this label">go to end ⇥</button></span>` +
-      `<span class="gtg"><button class="btn" id="gt_f0" title="The object starts at the current frame ( [ )">[ starts here</button><button class="btn" id="gt_f1" title="The object ends at the current frame ( ] )">ends here ]</button></span>` +
-      `<span class="gtg"><button class="btn ${GT.arm === 'start' ? 'primary' : ''}" id="gt_p0" title="Then click the object in the image: first frame = current frame, start point = the click (s)">⌖ start point</button>` +
-      `<button class="btn ${GT.arm === 'end' ? 'primary' : ''}" id="gt_p1" title="Then click the object in the image: last frame = current frame, end point = the click (e)">end point ⌖</button></span>` +
-      `<span class="gtg gtsep"><button class="btn ${GT.arm === 'link' ? 'primary' : ''}" id="gt_link" title="Then click the FMDT markers (timeline or image) that are this same object: a meteor cut in pieces, a plane seen as several stars... Click one again to take it away. q (or Esc) to finish (k)">⚭ link FMDT tracks</button></span>` +
-      `<input id="gt_note" placeholder="note" value="${esc(e.note || '')}" size="18" maxlength="500">` +
-      `<span class="gtg"><button class="btn danger" id="gt_del" title="Delete this label (Delete)">Delete</button><button class="btn" id="gt_close" title="Unselect (q, or Esc out of full screen)">✕</button></span>` +
-      `<div class="note" style="flex-basis:100%">Same object for FMDT: ${(() => { const T = gtTracksOf(e), H = gtPairs().hand; return T.length ? T.map((t, i) => `<span class="mono" style="border:1px solid var(--line);border-radius:3px;padding:1px 5px;margin-right:4px">${esc(t.type)} #${t.tid} · ${H.has(t) ? 'linked by hand' : 'automatic'} <a href="#" data-unl="${i}" title="This track is not this object">✕</a></span>`).join('') : '<span class="lvl warn">nothing — FMDT did not see it, or its track is not linked yet</span>'; })()}</div>`;
+    const T = gtTracksOf(e), H = gtPairs().hand;
+    // one line per end of the object: where it is, and the three ways to set it (go there, this frame, click the image)
+    const endRow = (k, lbl, g, x, y, go, here, key, pt, arm, pkey) => `<span class="k">${lbl}</span><span class="mono f">${g}</span><span class="mono xy">${pos(x)}, ${pos(y)}</span><span class="acts">` +
+      `<button class="btn" id="${go}" title="Show the ${k} frame of this label">${I(k === 'first' ? 'arrow-left' : 'arrow-right')}Go</button>` +
+      `<button class="btn" id="${here}" title="The object ${k === 'first' ? 'starts' : 'ends'} at the current frame ( ${key} )">Set here<kbd>${key}</kbd></button>` +
+      `<button class="btn ${GT.arm === arm ? 'primary' : ''}" id="${pt}" title="Then click the object in the image: ${k} frame = current frame, ${arm} point = the click (${pkey})">${I('crosshair')}Point<kbd>${pkey}</kbd></button></span>`;
+    ed.innerHTML = `<div class="gtcard">` +
+      `<div class="gthd" style="--c:${GTC[e.class] || GTC.plane}"><span class="dot"></span><b class="mono" title="Numbers follow the time: they shift when an earlier object is added or deleted. Fixed id of this label, for a durable reference: ${esc(e.id)}">${gtName(e)}</b><span class="what">${esc(e.class)}</span>` +
+        `<span class="len mono">${n} frame${n > 1 ? 's' : ''} · ${(n / rFps()).toFixed(2)} s</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
+      `<div class="gtsec"><div class="gtk">Class</div>${cls(e.class, 'data-set')}</div>` +
+      `<div class="gtsec"><div class="gtk">Start and end</div><div class="gtends">` +
+        endRow('first', 'Start', e.gbeg, e.xbeg, e.ybeg, 'gt_go0', 'gt_f0', '[', 'gt_p0', 'start', 's') + endRow('last', 'End', e.gend, e.xend, e.yend, 'gt_go1', 'gt_f1', ']', 'gt_p1', 'end', 'e') + `</div></div>` +
+      `<div class="gtsec"><div class="gtk">Same object for FMDT</div><div class="gttracks">` +
+        (T.length ? T.map((t, i) => `<span class="trk" style="--c:${FKC[t.type] || FKC.noise}" title="${H.has(t) ? 'linked by hand' : 'paired automatically'}"><span class="dot"></span><span class="mono">${esc(t.type)} #${t.tid}</span>${H.has(t) ? I('link') : ''}<a href="#" data-unl="${i}" title="This track is not this object">${X}</a></span>`).join('')
+          : '<span class="lvl warn none">no track: FMDT did not see it, or its track is not linked yet</span>') +
+        `<button class="btn ${GT.arm === 'link' ? 'primary' : ''}" id="gt_link" title="Then click the FMDT markers (timeline or image) that are this same object: a meteor cut in pieces, a plane seen as several stars... Click one again to take it away. q (or Esc) to finish (k)">${I('link')}Link tracks<kbd>k</kbd></button></div></div>` +
+      `<div class="gtsec"><div class="gtk">Note</div><input id="gt_note" placeholder="free text" value="${esc(e.note || '')}" maxlength="500"></div>` +
+      `<div class="gtfoot"><button class="btn danger" id="gt_del" title="Delete this label (Delete)">${I('trash-2')}Delete label</button></div></div>`;
     ed.querySelectorAll('[data-unl]').forEach(a => a.onclick = ev => { ev.preventDefault(); gtToggleLink(gtTracksOf(e)[+a.dataset.unl]); });
     $('#gt_link').onclick = () => gtArm('link');
     ed.querySelectorAll('[data-set]').forEach(b => b.onclick = () => gtSave({...e, class: b.dataset.set}));
@@ -1725,15 +1776,18 @@ function gtBar() {
     $('#gt_note').onchange = ev => gtSave({...e, note: ev.target.value});
     $('#gt_del').onclick = gtDelete; $('#gt_close').onclick = () => gtSelect(null);
   } else if (t) {
-    ed.innerHTML = `<span>FMDT ${esc(t.type)} #${t.tid} (frames ${t.gbeg} → ${t.gend}) really is:</span>${cls(null, 'data-lab')}<button class="btn" id="gt_close" title="Unselect (q, or Esc out of full screen)">✕</button>` +
-      '<div class="note" style="flex-basis:100%">It is a piece of an object that already has a label? Select that label, then “⚭ link FMDT tracks”, and click this marker.</div>';
+    const tn = t.gend - t.gbeg + 1;
+    ed.innerHTML = `<div class="gtcard"><div class="gthd" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><b class="mono">${esc(t.type)} #${t.tid}</b><span class="what">FMDT track, no label yet</span>` +
+      `<span class="len mono">frames ${t.gbeg} → ${t.gend} · ${tn}</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
+      `<div class="gtsec"><div class="gtk">What is it really?</div>${cls(null, 'data-lab')}</div>` +
+      `<div class="gtsec note">A piece of an object that already has a label? Select that label, then <b>Link tracks</b>, and click this marker.</div></div>`;
     ed.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => gtLabelTrack(b.dataset.lab));
     $('#gt_close').onclick = () => { GT.trk = null; gtBar(); };
-  } else ed.innerHTML = '<span class="note">Click a marker of the timeline, or an object in the image, to label it; or go to the first frame of an object FMDT missed and click “＋ Add object here”.</span>';
+  } else ed.innerHTML = '<div class="gtempty"><ui-icon name="crosshair"></ui-icon><span>Click a marker of the timeline, or an object in the image, to label it. For an object FMDT missed: go to its first frame, then <b>Add object here</b>.</span></div>';
   $('#gt_hint').innerHTML = GT.arm === 'start' ? '<span class="lvl warn">Go to the FIRST frame where the object is visible (← →), then click it in the image.</span>'
-    : GT.arm === 'link' ? `<span class="lvl warn">Click every FMDT marker that is ${e ? gtName(e) : 'this object'} (timeline or image; tick “other objects” to see them all). Click one again to take it away. q (or Esc) when done.</span>`
+    : GT.arm === 'link' ? `<span class="lvl warn">Click every FMDT marker that is ${e ? gtName(e) : 'this object'} (timeline or image; tick “Stars & noise” in Draw to see them all). Click one again to take it away. q (or Esc) when done.</span>`
     : GT.arm === 'end' ? '<span class="lvl warn">Go to the LAST frame where the object is visible (← →), then click it in the image.</span>'
-    : e ? 'Time window: drag the ends of the label on the timeline (zoom in first). Start / end: on the frame where the object appears (disappears), drag the square (the round) in the image: it slides along the line of the object and takes this frame. Shift + drag: free move, position only.' : '';
+    : e ? '<details class="gtmore"><summary>Adjusting with the mouse</summary><ul><li><b>Time window</b>: drag the ends of the label on the timeline (zoom in first).</li><li><b>Start / end</b>: on the frame where the object appears (disappears), drag the square (the round) in the image: it slides along the line of the object and takes this frame.</li><li><b>Shift + drag</b>: free move, position only.</li></ul></details>' : '';
   // aiming at an object: a ring with a tiny dot in its centre (FPS style), the object stays visible inside the ring
   const aimCol = (GT.sel && GTC[GT.sel.class]) || (GT.trk && (FKC[GT.trk.type] || FKC.noise)) || PAL.aim;
   $('#r_img').style.cursor = GT.arm ? `url("${aimCursor(aimCol)}") 16 16, crosshair` : '';
@@ -2069,7 +2123,7 @@ function rList() {
   const near = SN.length > LIST_SN ? new Set(SN.map(r => [dist(r.t), r]).sort((a, b) => a[0] - b[0]).slice(0, LIST_SN).map(x => x[1])) : null;
   const rows = (near ? shown.filter(r => !(r.k === 'star' || r.k === 'noise') || near.has(r)) : shown);
   const FC = FKC;
-  const truth = (t, c) => { const e = c === 'gt' ? t : gtOf(t); return e ? `<span style="color:${GTC[e.class]}"><b class="mono">${gtName(e)}</b> ${esc(e.class)}${c === 'gt' ? (e.origin && e.origin.kind === 'manual' ? ' (added by hand)' : '') : ''}</span>` : '<span class="muted">not reviewed</span>'; };
+  const truth = (t, c) => { const e = c === 'gt' ? t : gtOf(t); return e ? `<span style="color:${GTC[e.class]}"><b class="mono">${gtName(e)}</b> ${esc(e.class)}${c === 'gt' ? (e.origin && e.origin.kind === 'manual' ? ' <span class="byhand" title="Added by hand"><ui-icon name="hand"></ui-icon></span>' : '') : ''}</span>` : '<span class="muted">not reviewed</span>'; };
   const track = (t, c) => { const e = c === 'gt' ? t : gtOf(t); if (!e || e.class !== 'meteor') return '';
     const r = TR.get(e) || gtTrackRate(e); return `<span title="frames of ${esc(gtName(e))} covered by FMDT (${r.n} track${r.n === 1 ? '' : 's'})">${r.approx ? '≈' : ''}${pc(r.rate)}</span>`; };
   const olSide = $('#ol_bar').classList.contains('side');   // at a side: a short note, the rest in its tooltip
@@ -2096,8 +2150,8 @@ function rList() {
     ['dur', 'frames', 'duration in number of frames: from the ground truth label when the object has one, else from the FMDT track', (t, c) => `<span title="${gtE(t, c) ? 'from the ground truth label' : 'from the FMDT track'}">${dur(t, c)}</span>`, dur, 'mono'],
     ['durs', 'duration', 'duration in seconds (number of frames / frames per second): from the ground truth label when the object has one, else from the FMDT track', (t, c) => (dur(t, c) / rFps()).toFixed(2) + ' s', dur, 'mono'],
     ['track', 'track', '', (t, c) => c === 'gt' ? '' : (t.launch ? esc(t.launch) + ' run ' + (t.run || '') + ' ' : '') + '#' + t.tid, (t, c) => c === 'gt' ? null : `${t.launch || ''} ${String(t.run || 0).padStart(6, '0')} ${String(t.tid).padStart(8, '0')}`, 'mono'],
-    ['fmdt', 'FMDT says', '', (t, c) => c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || FKC.noise}">${esc(t.type)}</span>`, (t, c) => c === 'gt' ? null : t.type, ''],
-    ['gt', 'ground truth says', '', truth, (t, c) => { const e = gtE(t, c); return e ? e.class + ' ' + gtName(e) : null; }, ''],
+    ['fmdt', 'FMDT', 'What FMDT says the object is', (t, c) => c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || FKC.noise}">${esc(t.type)}</span>`, (t, c) => c === 'gt' ? null : t.type, ''],
+    ['gt', 'GT', 'Ground truth: what the object really is', truth, (t, c) => { const e = gtE(t, c); return e ? e.class + ' ' + gtName(e) : null; }, ''],
     ['note', 'note', 'note of the ground truth label', (t, c) => { const e = gtE(t, c); return e && e.note ? `<span title="${esc(e.note)}">${esc(e.note.length > 40 ? e.note.slice(0, 39) + '…' : e.note)}</span>` : ''; }, (t, c) => { const e = gtE(t, c); return e && e.note ? e.note.toLowerCase() : null; }, ''],
     ['rate', 'tracking', 'tracking rate: frames of the label covered by FMDT', track, rate, 'mono'],
     ['ntrk', 'tracks', 'number of FMDT tracks of the object (a label can be covered by several tracks: a meteor cut in pieces; 0: not detected)', ntrk, ntrk, 'mono'],
@@ -2386,19 +2440,7 @@ function rFitCanvas() {   // the image fills its frame, whatever the size of the
 }
 new ResizeObserver(rFitCanvas).observe($('#r_imgBox'));
 new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again whenever its size changes, whatever the reason
-// size of the image on the screen: the frame is resized by its bottom-right corner, "Fit" gives the default size back
-(() => {
-  const b = $('#r_imgBox'), fit = $('#r_zoomFit');
-  const apply = sz => { b.style.width = sz ? sz[0] + 'px' : '100%'; b.style.height = sz ? sz[1] + 'px' : 'max(320px, calc(100vh - 520px))'; b.style.maxWidth = '100%';   /* never wider than the Preview box: a panel docked beside it can be widened */
-    fit.style.display = sz ? '' : 'none'; };
-  let saved = null; try { saved = JSON.parse(store('r_box') || 'null'); } catch (e) {}
-  apply(Array.isArray(saved) ? saved : null);
-  fit.onclick = () => { store('r_box', 'null'); apply(null); };
-  let down = false;   // only a drag of the corner counts: the frame also changes size with the window
-  b.addEventListener('mousedown', e => { const r = b.getBoundingClientRect(); down = e.clientX > r.right - 22 && e.clientY > r.bottom - 22; });
-  window.addEventListener('mouseup', () => { if (!down) return; down = false;
-    if (b.style.width.endsWith('px') && b.style.height.endsWith('px')) { const sz = [parseInt(b.style.width), parseInt(b.style.height)]; store('r_box', JSON.stringify(sz)); apply(sz); } });
-})();
+// the frame of the image takes the room left by the panels beside it and by the height of the row (see dockLayout)
 (() => {   // the image alone in full screen, and back
   const d = document, box = $('#r_imgBox'), b = $('#r_imgFs');
   const fsEl = () => d.fullscreenElement || d.webkitFullscreenElement;
@@ -2689,13 +2731,18 @@ $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may
 })();
 // wheel zoom of the timeline: can be switched off (a trackpad or a touchy wheel zooms it while scrolling the page)
 const rWheelOn = () => store('r_wheel') !== '0';
-function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.textContent = 'Wheel zoom: ' + (on ? 'on' : 'off'); b.classList.toggle('danger', !on); }
+function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.textContent = 'Wheel zoom: ' + (on ? 'on' : 'off'); b.classList.toggle('primary', on); }   // a switch, not an alarm: lit when on, quiet when off
 $('#r_wheel').onclick = () => { store('r_wheel', rWheelOn() ? '0' : '1'); rWheelShow(); rDrawTimeline(); };
 rWheelShow();
 function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }   // the whole timeline (double-click, d)
-// ↑ / ↓ with an object selected: the row above / below in the list, as it is sorted and filtered (same as a click on it).
-// false when no row of the list is selected: the keys zoom the timeline then
+// ↑ / ↓ with an object selected in the list: the row above / below in the list, as it is sorted and filtered (same as a click on it).
+// false when the object was not picked in the list: the keys zoom the timeline then
+// The keys walk the list only when the object was picked IN the list (the last click was on one of its rows): an object
+// picked on the timeline or in the image leaves them to the zoom.
+let LIST_NAV = false;
+document.addEventListener('pointerdown', e => { LIST_NAV = !!e.target.closest('#r_list tr[data-i]'); }, true);
 function rListMove(dir) {
+  if (!LIST_NAV) return false;
   // several rows are selected together when one label holds several FMDT tracks: the row after the last / before the first
   const S = [...document.querySelectorAll('#r_list tr.selrow')].map(r => +r.dataset.i).sort((a, b) => a - b); if (!S.length) return false;
   // from the row last clicked / reached (the rows of a group are apart when the list is sorted by another column),
@@ -2986,7 +3033,7 @@ async function checkOpts() {
     el.classList.toggle('bad', l.some(i => i.level === 'error')); el.classList.toggle('warnf', l.length > 0 && !l.some(i => i.level === 'error'));
     el.title = l.map(i => i.msg).join('\n'); });
   $('#optIssues').innerHTML = optRows(OPTI);
-  if (OPTI.some(i => i.level === 'error' && i.field !== 'cam_opts')) $('#adv').open = true;
+  if (OPTI.some(i => i.level === 'error' && i.field === 'extra_args')) $('#adv').open = true;   // the only checked field still in the closed box
   updActions();
   return OPTI;
 }
@@ -2994,10 +3041,6 @@ function checkOptsSoon() { clearTimeout(OPT_T); OPT_T = setTimeout(checkOpts, 35
 function updAdv() {   // the advanced settings that differ from the defaults are named on the closed box
   if (!DEF) return;
   const fd = formData($('#startForm')), ch = [];
-  if ((fd.fmdt_opts || '') !== (DEF.fmdt_opts || '')) ch.push('FMDT options');
-  if ((fd.fmdt_shift || 'auto') !== String(DEF.fmdt_shift || 'auto')) ch.push('FMDT_SHIFT');
-  if ((fd.fmdt_black || '') !== String(DEF.fmdt_black || '')) ch.push('FMDT_BLACK');
-  if ((fd.fmdt_extra || '') !== (DEF.fmdt_extra || '')) ch.push('FMDT_EXTRA');
   if (fd.extra_args) ch.push('extra arguments');
   if (fd.force) ch.push('FORCE=1');
   if (fd.emulator) ch.push('camera emulator');

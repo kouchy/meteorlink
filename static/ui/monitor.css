@@ -18,5 +18,5 @@
 
 .chart .k > span:last-child, .chart .k b { color: var(--text-strong); font: 600 var(--fs-sm) var(--mono); }
 #clips td { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); }
-#msgs, #console, #summary { max-height: 22rem; }
+#msgs, #summary { max-height: 22rem; }
 #m_endBox .row, #m_box > .row { margin-bottom: var(--sp-2); }

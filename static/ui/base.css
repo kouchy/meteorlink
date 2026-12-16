@@ -70,7 +70,8 @@ main { padding: 0 var(--sp-4) var(--sp-2); }
 section.tab { display: none; padding: var(--sp-4); background: var(--surface-1); border: 1px solid var(--border);
   border-radius: 0 var(--r-lg) var(--r-lg) var(--r-lg); box-shadow: var(--glass-hi); }
 section.tab.active { display: block; }
-:root[data-theme="indoor"] section.tab { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
+/* no backdrop-filter on the page itself: it would become the reference of the bubbles placed with position: fixed
+   (they would open shifted by the offset of the page), and there is nothing behind it to blur */
 
 /* ---- headings and help ------------------------------------------------------------------------------------------- */
 h2 { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-sm);

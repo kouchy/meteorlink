@@ -1,6 +1,6 @@
 /* Start page: the form that launches a night. Tokens only (ui/tokens.css).
    Read from top to bottom in numbered steps; the launch (what will run + the button) is one block that stays in view. */
-#startForm { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 90rem; }
+#startForm { display: flex; flex-direction: column; gap: var(--sp-3); }
 .fsec { padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg);
   box-shadow: var(--glass-hi); }
 .fsec > :last-child { margin-bottom: 0; }
@@ -23,3 +23,4 @@
 .launch #startBtn { height: 2.857rem; padding: 0 var(--sp-5); font-size: var(--fs-lg); font-weight: 600; background: var(--accent);
   border-color: var(--accent); color: var(--on-accent); }
 .launch #startBtn:hover:not(:disabled) { filter: brightness(1.12); }
+.fsec #s_fmdt + .row { margin-top: var(--sp-3); }

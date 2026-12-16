@@ -11,7 +11,11 @@
 #r_pvBox .srcbar { margin: 0 0 0 auto; padding: 0 var(--sp-3); min-height: var(--ctl-h-sm); display: inline-flex; align-items: center;
   border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: 500; max-width: 100%; }
 #r_imgBox { border-color: var(--border) !important; border-radius: var(--r-md) !important; }
-#r_imgBox .btn { background: var(--surface-pop); }
+/* buttons laid over the image: opaque, readable on any sky; the lit one (full screen on) keeps the colours of a lit button
+   in every state (a dark background forced here made its hover text dark on dark) */
+#r_imgBox .btn:not(.primary) { background: var(--surface-pop); }
+#r_imgBox .btn.primary, #r_imgBox .btn.primary:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#r_imgBox .btn:hover { opacity: 1 !important; }
 
 /* playback: one centred group, the same place whatever the width; Play keeps its width when it becomes Pause */
 .transport { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
@@ -44,17 +48,12 @@
 #gt_bar .gt-head .btn, #ol_bar .ol-head .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent;
   border-color: transparent; }
 #gt_bar .gt-head .btn:hover:not(:disabled), #ol_bar .ol-head .btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
-#gt_bar .gt-head #gt_add { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-strong); }
 .gt-docks { order: 50; padding: 2px; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
 .gt-docks .btn { min-width: var(--ctl-h-sm); padding: 0 !important; }
 .gt-docks .btn.primary { background: var(--accent-bg) !important; border-color: var(--accent-border) !important; color: var(--accent-strong); }
 .gt-grip { color: var(--text-faint); } .gt-grip:hover { color: var(--text); }
-#gt_stats { flex-basis: 100%; order: 100; }
 /* editing a label: the classes are chips of their own colour, the actions quiet buttons */
-#gt_edit { gap: var(--sp-2) var(--sp-3) !important; margin-bottom: var(--sp-2) !important; }
 #gt_edit .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); }
-#gt_edit .btn.gtcls { border-radius: var(--r-pill); border-width: 1.5px; font-weight: 600; }
-#gt_file { color: var(--text-faint); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 
 #r_list th { position: sticky; top: 0; z-index: 1; background: var(--surface-pop); white-space: nowrap; }
 #r_list td { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
@@ -76,3 +75,153 @@
 #r_ovRows .rule { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
 .dot { display: inline-block; width: .714rem; height: .714rem; border-radius: 50%; background: var(--c); }
 .dot.ring { background: none; box-shadow: inset 0 0 0 2px var(--c); }
+
+/* ---- corrections seen in the indoor theme -------------------------------------------------------------------------- */
+/* sticky header of the list: the colour of its panel, frosted where the theme has glass (a flat dark band looked foreign) */
+#r_list th, #ol_bar.side #r_list th { background: var(--th-bg, var(--surface-pop)); border-bottom: 1px solid var(--border-strong); }   /* .side: an older rule painted it with the page colour */
+:root[data-theme="indoor"] #r_list th { --th-bg: #323a5acc; backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
+#r_list th:first-child { border-top-left-radius: var(--r-sm); } #r_list th:last-child { border-top-right-radius: var(--r-sm); }
+/* where the panel goes (left / under / right): always at the top-right corner of the panel, whatever its width and
+   however its tools wrap; the header keeps that corner free */
+#gt_bar .gt-head, #ol_bar .ol-head { position: relative; padding-right: 7rem; min-height: calc(var(--ctl-h-sm) + 6px); align-items: center; }
+#gt_bar .gt-docks, #ol_bar .gt-docks { position: absolute; top: 0; right: 0; margin: 0; }
+
+#r_pvBox { position: relative; }
+#gt_bar .gt-head, #ol_bar .ol-head { flex: none; }   /* never squeezed by the list under it */
+/* narrow panel at a side: the first line is the title and the corner, the tools take the whole second line */
+#ol_bar.side .ol-head { padding-right: 0; }
+#ol_bar.side .ol-head > b { flex: 1 0 calc(100% - 10rem); margin-right: 7rem; }
+
+/* ---- ground truth panel: figures, then one card for the selected object ------------------------------------------- */
+#gt_stats { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }
+.figs { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
+.figk { color: var(--text-faint); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.fig b { color: var(--text-strong); font: 600 var(--fs-md) var(--mono); }
+.fig.ok b { color: var(--c-meteor); } .fig.err b { color: var(--c-false); } .fig.warn b { color: var(--c-fmdt-meteor); }
+
+.gtcard { margin-top: var(--sp-2); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.gthd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  background: color-mix(in srgb, var(--c) 14%, transparent); border-bottom: 1px solid var(--border); box-shadow: inset 3px 0 0 var(--c); }
+.gthd b { color: var(--text-strong); font-size: var(--fs-lg); }
+.gthd .what { color: var(--text); }
+.gthd .len { margin-left: auto; color: var(--text-muted); font-size: var(--fs-sm); }
+.gthd .x { width: var(--ctl-h-sm); padding: 0 !important; background: transparent; border-color: transparent; }
+.gtsec { padding: var(--sp-2) var(--sp-3); }
+.gtsec + .gtsec { border-top: 1px solid var(--border); }
+.gtk { margin-bottom: var(--sp-2); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+#gt_edit .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); gap: var(--sp-1); font-size: var(--fs-sm); }
+#gt_edit kbd { margin-left: var(--sp-1); padding: 0 .3em; min-width: 1.3em; text-align: center; border: 1px solid var(--border-strong); border-radius: .25rem;
+  color: var(--text-faint); font: var(--fs-xs)/1.4 var(--mono); }
+
+/* classes: chips of their colour, the current one filled */
+.gtclasses { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--sp-1); }
+.gtcls { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--ctl-h-sm); padding: 0 var(--sp-2); cursor: pointer;
+  background: transparent; border: 1px solid var(--border-strong); border-radius: var(--r-md); color: var(--text); font: 500 var(--fs-sm) var(--font);
+  transition: background var(--t-fast), border-color var(--t-fast); }
+.gtcls:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.gtcls.on { background: color-mix(in srgb, var(--c) 26%, transparent); border-color: var(--c); color: var(--text-strong); font-weight: 600; }
+.gtcls kbd { margin-left: auto !important; }
+
+/* start and end: one aligned line each */
+.gtends { display: grid; grid-template-columns: auto auto auto 1fr; gap: var(--sp-1) var(--sp-3); align-items: center; }
+.gtends .k { color: var(--text-muted); font-size: var(--fs-sm); }
+.gtends .f { color: var(--text-strong); font-size: var(--fs-sm); }
+.gtends .xy { color: var(--text-faint); font-size: var(--fs-xs); }
+.gtends .acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
+.gttracks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.gttracks .trk { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h-sm); padding: 0 var(--sp-1) 0 var(--sp-2);
+  border: 1px solid var(--border-strong); border-radius: var(--r-pill); font-size: var(--fs-sm); color: var(--text); }
+.gttracks .trk a { display: inline-flex; color: var(--text-faint); } .gttracks .trk a:hover { color: var(--err); }
+.gttracks .none { font-weight: 400; font-size: var(--fs-sm); }
+.gttracks #gt_link { margin-left: auto; }
+#gt_note { width: 100%; height: var(--ctl-h-sm); font: var(--fs-sm) var(--font); }
+.gtfoot { display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border); background: var(--surface-2); }
+.gtfoot .btn.danger { background: transparent; border-color: transparent; }
+.gtfoot .btn.danger:hover { background: var(--err-bg); border-color: var(--err-border); color: var(--err); }
+.gtempty { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); padding: var(--sp-3); border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); }
+.gtempty ui-icon { color: var(--text-faint); --icon: 1.5rem; }
+#gt_hint { margin-top: var(--sp-2); } #gt_hint:empty { display: none; }
+.gtmore { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
+.gtmore > summary { cursor: pointer; color: var(--text-faint); width: fit-content; } .gtmore > summary:hover { color: var(--text); }
+.gtmore ul { margin: var(--sp-1) 0 0; padding-left: 1.2rem; } .gtmore li { margin-bottom: .2em; }
+#gt_file { margin-top: var(--sp-1); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-faint); font-size: var(--fs-xs); }
+/* under the timeline the panel is wide: the sections of the card sit side by side */
+#gt_bar:not(.side) .gtcard { display: grid; grid-template-columns: minmax(18rem, 1fr) minmax(24rem, 1.3fr) minmax(18rem, 1fr); }
+#gt_bar:not(.side) .gtcard > .gthd, #gt_bar:not(.side) .gtcard > .gtfoot { grid-column: 1 / -1; }
+#gt_bar:not(.side) .gtcard > .gtsec { border-top: none; }
+#gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: 1px solid var(--border); }
+#gt_bar:not(.side) .gtcard > .gtsec:nth-of-type(5) { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--border); display: flex; align-items: center; gap: var(--sp-3); }
+#gt_bar:not(.side) .gtcard > .gtsec:nth-of-type(5) .gtk { margin: 0; }
+#gt_bar:not(.side) .gtcard > .gtsec.note { grid-column: 2 / -1; }
+/* narrow panel (at a side): where each end is on one line, its three actions as equal buttons on the next */
+#gt_bar.side .gtends { grid-template-columns: auto 1fr auto; }
+#gt_bar.side .gtends .xy { text-align: right; }
+#gt_bar.side .gtends .acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: var(--sp-2); }
+#gt_bar.side .gtends .acts:last-child { margin-bottom: 0; }
+#gt_bar.side .gtends .acts .btn { padding: 0 var(--sp-1); }
+#gt_bar.side .gttracks #gt_link { margin-left: 0; }
+.gtcls { white-space: nowrap; }
+.gtclasses { grid-template-columns: repeat(auto-fill, minmax(9.8rem, 1fr)); }
+
+/* header of the ground truth panel: title, then undo / redo as icons next to the corner; under it the one action of the
+   panel, Add object here, filled and full size */
+#gt_bar .gt-head > b { flex: 1 1 auto; }
+#gt_bar .gt-head #gt_undo, #gt_bar .gt-head #gt_redo { order: 1; width: var(--ctl-h-sm); padding: 0; }
+#gt_bar .gt-head::after { content: ""; order: 2; flex-basis: 100%; height: 0; margin-right: -7rem; }
+#gt_bar .gt-head #gt_add { order: 3; height: var(--ctl-h); padding: 0 var(--sp-4); font-size: var(--fs-md); font-weight: 600;
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#gt_bar .gt-head #gt_add:hover { filter: brightness(1.12); background: var(--accent); border-color: var(--accent); }
+#gt_bar .gt-head #gt_export { order: 4; height: var(--ctl-h); margin-right: -7rem; }
+#gt_bar.side .gt-head #gt_add { flex: 1 1 auto; }
+
+/* The view is one row of the height set by the bar under it: [panels] | preview | [panels]. Nothing is resized by a
+   corner: bars to drag between the columns, between two stacked panels and under the row (dockLayout, splitDrag). */
+#r_view { position: relative; display: flex; align-items: stretch; gap: 0; height: max(27rem, calc(100vh - 27rem)); min-height: 20rem; }
+#r_pvBox { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+#r_pvBox > .pvhead, #r_transport { flex: none; }
+#r_imgBox { flex: 1 1 0; min-height: 0; width: 100%; }
+.gt-dock { gap: 0; min-height: 0; }
+#gt_bar, #ol_bar { position: relative; }
+#gt_bar.side, #ol_bar.side { resize: none; overflow: hidden; width: auto; min-width: 0; min-height: 0; margin: 0 !important; border-radius: var(--r-lg); }
+#gt_bar.side { display: flex; flex-direction: column; }
+#gt_bar.side .gt-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.vsplit, .hsplit { position: relative; flex: 0 0 var(--sp-3); touch-action: none; user-select: none; }
+.vsplit { cursor: col-resize; width: var(--sp-3); } .hsplit { cursor: row-resize; order: 1; height: var(--sp-3); }
+.vsplit::after, .hsplit::after { content: ""; position: absolute; border-radius: 2px; background: var(--border-strong); transition: background .12s, inset .12s; }
+.vsplit::after { left: calc(50% - 1.5px); width: 3px; top: calc(50% - 1.25rem); bottom: calc(50% - 1.25rem); }
+.hsplit::after { top: calc(50% - 1.5px); height: 3px; left: calc(50% - 1.25rem); right: calc(50% - 1.25rem); }
+.vsplit:hover::after, .vsplit.on::after { background: var(--accent); top: var(--sp-2); bottom: var(--sp-2); }
+.hsplit:hover::after, .hsplit.on::after { background: var(--accent); left: var(--sp-2); right: var(--sp-2); }
+#r_tl { margin-top: 0 !important; }   /* the bar under the row is the gap */
+.pop.movable::-webkit-resizer {
+  background: linear-gradient(135deg, transparent 0 50%, var(--text-faint) 50% 56%, transparent 56% 68%, var(--text-faint) 68% 74%, transparent 74% 86%, var(--text-faint) 86% 92%, transparent 92%); }
+
+/* Stats bubble of the list: the bubble is the box, no second frame inside; one block per subject, with air between */
+#ol_statsPop { padding: var(--sp-3) var(--sp-4); }
+#ol_statsPop .sumbox { background: none; border: none; box-shadow: none; border-radius: 0; padding: 0; margin: 0; font-size: var(--fs-md); line-height: 1.7; }
+#ol_statsPop .sumbox > div + div { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+#r_srcRow { margin-bottom: var(--sp-3); }   /* the same gap as between the panels under it */
+
+/* narrow viewer (a panel on each side): the playback group keeps the first line, Live and Speed share the second */
+#r_transport { container-type: inline-size; }
+@container (max-width: 36rem) {
+  .transport { grid-template-columns: 1fr 1fr; row-gap: var(--sp-2); }
+  .transport .tgrp { grid-column: 1 / -1; grid-row: 1; justify-self: center; }
+  .transport .tside { grid-row: 2; }
+}
+
+/* ground truth card: more air, between the sections and between the items of each one */
+.gtcard { margin-top: var(--sp-3); }
+.gthd { padding: var(--sp-3) var(--sp-4); gap: var(--sp-2) var(--sp-3); }
+.gtsec { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+.gtsec .gtk { margin-bottom: var(--sp-3); }
+.gtclasses { gap: var(--sp-2); }
+.gtcls { height: var(--ctl-h); padding: 0 var(--sp-3); }
+.gtfoot { padding: var(--sp-3) var(--sp-4); }
+.gtmore { margin-top: var(--sp-3); }
+#gt_bar .gt-head { row-gap: var(--sp-3); }
+.gtclasses { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }   /* two columns in the default side panel */
+.gtcls > :first-child { flex: none; }   /* the colour dot is never squeezed by a long name */
+.byhand { display: inline-flex; vertical-align: -.15em; opacity: .85; cursor: help; }
+#gt_dropHint { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: var(--r-lg); pointer-events: none; z-index: 5; }
