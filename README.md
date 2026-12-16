@@ -4,6 +4,17 @@ Web dashboard to start, monitor, control and stop the whole-night acquisition on
 (`../basleracq/run_night.sh`: Basler camera → raw segments on the SSD + real-time FMDT).
 Python standard library only (no numpy, no pip), one page, no external resources.
 
+## Update the machine
+
+From the development copy, one command copies the files, restarts the dashboard and checks that it answers:
+
+```bash
+./deploy.sh -n      # dry run: lists what would be copied, changes nothing
+./deploy.sh         # refuses while an acquisition is running (--force to go on: a restart never stops a night)
+```
+
+`HOST`, `DEST` and `URL` can be given in the environment (`./deploy.sh --help`).
+
 ## Run it
 
 On meteor the dashboard is a systemd **user** service started at boot (linger is enabled):
