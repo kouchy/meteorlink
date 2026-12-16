@@ -181,6 +181,14 @@ chimes 0.4 s apart). Clips that already exist when the page is opened, or when a
 sound. Turning it on plays one test chime. Browsers only allow audio after a click or a key on the page: if the
 sound was left on, click anywhere on the page once after opening it. Demo nights chime too.
 
+## Compression estimate (Start)
+
+*Measure the compression* (Start, Camera) asks the server what the lossless codecs of `segz.py` do on the frames
+being acquired by a camera preview or a night (`GET /api/compress/estimate`): ratio, GB/h, hours the chosen disk would
+hold, and the speed of this machine against the camera rate. Nothing is written. The speeds are those of Python on one
+core, a native writer is faster. The acquisition program does not write compressed segments yet: a night is converted
+afterwards (`python3 segz.py compress`, see Compressed segments).
+
 ## Black level of the camera
 
 A sensor whose black level is 0 cuts the dark half of the sky noise: the background can no longer be measured and the

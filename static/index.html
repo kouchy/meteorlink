@@ -172,6 +172,10 @@
       <span class="note" id="pixInfo"></span>
     </div>
     <div class="row">
+      <button class="btn" type="button" id="cmpBtn" title="Measures, on the frames of the running camera preview (or night), what the lossless compression of segz.py gains and how fast this machine does it. Nothing is written"><ui-icon name="gauge"></ui-icon>Measure the compression</button>
+      <span class="note" id="cmpInfo">lossless compression of the raw segments: not written by the acquisition yet, a night is converted afterwards with <span class="mono">segz.py compress</span></span>
+    </div>
+    <div class="row">
       <label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
         <input name="black_level" id="f_black" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
       <span class="note" id="blackInfo"></span>
@@ -696,6 +700,24 @@ function blackText(pfs, v) {
   const inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[pfs] : null, eff = v !== '' && v != null ? Number(v) : inPfs;
   return (v !== '' && v != null ? `${Number(v)} (set here)` : inPfs != null ? `${inPfs} (from the .pfs)` : 'as the camera has it') +
     (eff === 0 ? ' · at 0 the dark half of the sky noise is cut' : '');
+}
+// Compression estimate: measured by the server on the frames being acquired; says what a disk would hold with it.
+async function cmpMeasure() {
+  const info = $('#cmpInfo'), btn = $('#cmpBtn');
+  btn.disabled = true; info.textContent = 'measuring…'; info.classList.remove('warnc');
+  try {
+    const r = await (await fetch('/api/compress/estimate')).json();
+    if (r.error) { info.textContent = r.error; info.classList.add('warnc'); return; }
+    const d = selDisk(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
+    const one = (name, c) => !c.available ? `${name}: ${c.why}` :
+      `${name} ÷${num(c.ratio, 2)} → ${num(rate / c.ratio)} GB/h` + (d && d.free_gb != null ? `, ${d.name} holds ≈ ${num(Math.max(0, d.free_gb - 20) / (rate / c.ratio), 1)} h` : '') +
+      ` (${c.comp_mbps} MB/s here for ${num(r.need_mbps)} needed${c.comp_mbps < r.need_mbps ? ': TOO SLOW' : ''})`;
+    info.textContent = `on ${r.frames} frame${r.frames > 1 ? 's' : ''} of the ${r.source.replace('preview-', 'preview of the ').replace('-', ' ')} (${r.pixel_format}, ${num(rate)} GB/h raw): ` +
+      one('lossless zstd', r.codecs.zstd) + ' · ' + one('fast lz4', r.codecs.lz4) +
+      (r.zero_pct >= 1 ? ` · ${num(r.zero_pct)} % of the pixels at 0: a clipped sky compresses better than a correct one` : '') +
+      (r.real ? '' : ' · not the real camera');
+  } catch (e) { info.textContent = 'error: ' + e; info.classList.add('warnc'); }
+  finally { btn.disabled = false; }
 }
 function updBlack() {
   for (const [inp, pfs, note] of [['#f_black', '#f_pfs', '#blackInfo'], ['#c_black', '#c_pfs', '#cBlackInfo']]) {
@@ -3456,6 +3478,7 @@ function onEnterStart(prev) {
   const v = e.target.value; localStorage.setItem('black_level', v); ['#f_black', '#c_black'].forEach(o => { if ($(o) !== e.target) $(o).value = v; }); updBlack();
 }));
 ['#f_pfs', '#c_pfs'].forEach(k => $(k).addEventListener('change', updBlack));
+$('#cmpBtn').onclick = cmpMeasure;
 ['#f_demo', '#f_emu', '#f_night', '#f_pix'].forEach(k => $(k).addEventListener('change', () => { $('#modeNote').textContent = ''; updMode(); updPix(); if ($('#f_demo').checked) demoAdminRefresh(); }));
 $('#startForm').addEventListener('input', e => { if (OPT_FIELDS.includes(e.target.name)) checkOptsSoon(); });
 $('#f_demo').addEventListener('change', checkOptsSoon); $('#f_emu').addEventListener('change', checkOptsSoon);

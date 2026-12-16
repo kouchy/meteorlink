@@ -2197,6 +2197,66 @@ def black_clip(night, procs):
         return v
 
 
+def compress_estimate():
+    """What the lossless codecs of segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
+    on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
+    than a native writer's: they bound from below what the machine can do."""
+    night, procs, _ = current_night()
+    src = live_source(night, procs)
+    if not src:
+        return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"}
+    folder, source, label = src
+    sess = session_info(folder)
+    try:
+        fb, fmt = int(sess["frame_bytes"]), sess.get("pixel_format", "Mono8")
+        fps = float(str(sess.get("resulting_frame_rate") or sess.get("frame_rate") or 25).split()[0])
+    except (KeyError, ValueError):
+        return 409, {"error": "no session file yet in %s" % folder}
+    frames = []
+    for seg in reversed(segz.list_segments(folder)[-3:]):
+        try:
+            if segz.is_compressed(seg):
+                k = segz.frame_count(seg)
+                frames = [segz.read_frame(seg, i) for i in range(max(0, k - 4), k)]
+            else:
+                k = os.path.getsize(seg) // fb
+                with open(seg, "rb") as f:
+                    f.seek(max(0, k - 4) * fb)
+                    frames = [f.read(fb) for _ in range(min(4, k))]
+        except (OSError, ValueError):
+            frames = []
+        frames = [d for d in frames if len(d) == fb]
+        if frames:
+            break
+    if not frames:
+        return 409, {"error": "no complete frame yet in %s" % folder}
+    raw = len(frames) * fb
+    out = {}
+    for codec in ("zstd", "lz4"):
+        can, _, lib = segz.codec_available(codec)
+        if not can:
+            out[codec] = {"available": False, "why": "not installed on this machine" + (" (python3-lz4)" if codec == "lz4" else "")}
+            continue
+        tr = segz.default_transform(codec, fmt, fb)
+        try:
+            t = time.perf_counter()
+            packed = [segz.compress(codec, segz.forward(tr, d)) for d in frames]
+            tc = time.perf_counter() - t
+            t = time.perf_counter()
+            back = [segz.inverse(tr, segz.decompress(codec, z, fb)) for z in packed]
+            td = time.perf_counter() - t
+        except segz.SegzError as e:
+            out[codec] = {"available": False, "why": str(e)}
+            continue
+        size = sum(map(len, packed))
+        out[codec] = {"available": True, "library": lib, "ratio": round(raw / size, 2), "exact": back == frames,
+                      "comp_mbps": round(raw / 1e6 / tc), "dec_mbps": round(raw / 1e6 / td)}
+    z = zero_pct(*frame_to_hi_lo(frames[-1], int(sess["width"]), int(sess["height"]), fmt))
+    return 200, {"source": source, "source_label": label, "real": source in ("preview-camera", "night") and not night.get("emulator"),
+                 "pixel_format": fmt, "frame_bytes": fb, "fps": fps, "frames": len(frames), "need_mbps": round(fb * fps / 1e6, 1),
+                 "zero_pct": round(z, 2), "codecs": out}
+
+
 def live_frame(q):
     night, procs, _ = current_night()
     src = live_source(night, procs)
@@ -3176,6 +3236,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(b, "audio/wav")
             if u.path == "/api/machine/checks":
                 return self.send_json(200, {"checks": machine.checks()})
+            if u.path == "/api/compress/estimate":   # ratio and speed of the lossless codecs on the frames being acquired
+                return self.send_json(*compress_estimate())
             if u.path == "/api/machine/net":   # Wi-Fi access point and RDP server, read-only
                 return self.send_json(200, machine.net_status(self.client_address[0], self.headers.get("Host")))
             if u.path == "/api/clock":

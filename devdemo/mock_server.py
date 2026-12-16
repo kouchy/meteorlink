@@ -1536,6 +1536,21 @@ def demo_zero_pct(w, now):
     return round((53.1 if w.problems else 0.02) + 0.3 * hrand(int(now / 20), 9), 2)
 
 
+def compress_estimate(w, now):
+    """As the real server: measured values of the Geminids 2026 camera, a clipped sky compresses much better."""
+    if not (w.preview or w.run):
+        return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"}
+    z = demo_zero_pct(w, now)
+    clipped = z >= 1.0
+    source = "preview-" + w.preview["kind"] if w.preview else "demo-night" if w.run["demo"] else "night"
+    return 200, {"source": source, "source_label": "", "real": source == "preview-camera" or (source == "night" and not w.run["emulator"]),
+                 "pixel_format": "Mono12p", "frame_bytes": 3456000, "fps": 24.78, "frames": 4, "need_mbps": 85.6, "zero_pct": z,
+                 "codecs": {"zstd": {"available": True, "library": "compression.zstd", "ratio": 3.86 if clipped else 2.05, "exact": True,
+                                     "comp_mbps": 377, "dec_mbps": 359},
+                            "lz4": {"available": True, "library": "lz4", "ratio": 2.72 if clipped else 1.78, "exact": True,
+                                    "comp_mbps": 166, "dec_mbps": 151}}}
+
+
 def demo_black(w, now):
     if not (w.preview or w.run):
         return None
@@ -2555,6 +2570,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, machine_status(w, now))
                 if path == "/api/machine/checks":
                     return self.send_json(200, {"checks": machine_checks(w)})
+                if path == "/api/compress/estimate":
+                    return self.send_json(*compress_estimate(w, now))
                 if path == "/api/machine/net":
                     return self.send_json(200, machine_net(w, now))
                 if path == "/api/sounds":
