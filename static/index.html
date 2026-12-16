@@ -1281,6 +1281,15 @@ Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), other
     (s, dx, dy) => { LAY[S.f] = Math.max(PAN_MIN, Math.min(1 - PAN_MIN, (s.top + dy) / (s.all || 1))); }, () => { LAY[S.f] = 0.5; });
 });
 splitDrag($('#r_splitH'), () => $('#r_view').offsetHeight, (s, dx, dy) => { LAY.h = Math.round(Math.max(280, s + dy)); }, () => { LAY.h = null; });
+// While something is dragged by its grip: every place it can be dropped, faint, and the one it would go to now,
+// brighter. zones: rectangles of #r_view (CSS left / top / width / height...), on: index of the bright one.
+function dropShow(zones, on) {
+  const h = $('#gt_dropHint'), key = JSON.stringify([zones, on]); if (h.dataset.key === key) return;
+  h.dataset.key = key; h.style.cssText = 'display:block';
+  h.innerHTML = zones.map((z, i) => `<div class="dropzone${i === on ? ' on' : ''}"></div>`).join('');
+  zones.forEach((z, i) => Object.assign(h.children[i].style, z));
+}
+function dropHide() { const h = $('#gt_dropHint'); h.style.cssText = ''; h.innerHTML = ''; delete h.dataset.key; }
 // The playback bar: under the image, or compact at the right of the toolbar above it (more height for the image).
 // Moved by its grip: dropped over the upper half of the image = above, lower half = under. Kept in localStorage r_tp.
 function tpSet(pos, init) {
@@ -1292,14 +1301,17 @@ function tpSet(pos, init) {
 (() => {
   let drag = null;
   const zone = e => { const r = $('#r_imgBox').getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? 'top' : 'bottom'; };
-  const hint = z => { const h = $('#gt_dropHint'), v = $('#r_view').getBoundingClientRect(), b = $('#r_pvBox').getBoundingClientRect(),
-      hd = $('#r_pvBox .pvhead').getBoundingClientRect(), H = US(36), W = Math.min(b.width, US(280));
-    Object.assign(h.style, {display: 'block', bottom: 'auto', height: H + 'px', width: (z === 'top' ? W : b.width) + 'px',
-      left: (z === 'top' ? b.right - W : b.left) - v.left + 'px', top: (z === 'top' ? hd.top + (hd.height - H) / 2 : b.bottom - H) - v.top + 'px'}); };
+  // the two places of the bar, as rectangles of #r_view: where it is now (its own frame), and the other one
+  const zones = () => { const v = $('#r_view').getBoundingClientRect(), b = $('#r_pvBox').getBoundingClientRect(), c = $('#r_transport').getBoundingClientRect(),
+      hd = $('#r_pvBox .pvhead').getBoundingClientRect(), top = $('#r_transport').classList.contains('top'), H = US(40), W = Math.min(b.width * .6, US($('#r_live').style.display === 'none' ? 290 : 430));   // compact width, with / without Live
+    const px = (l, t, w, h) => ({left: l - v.left + 'px', top: t - v.top + 'px', width: w + 'px', height: h + 'px'});
+    return {top: top ? px(c.left, c.top, c.width, c.height) : px(b.right - W, hd.top + (hd.height - H) / 2, W, H),
+      bottom: top ? px(b.left, b.bottom - H, b.width, H) : px(c.left, c.top, c.width, c.height)}; };
+  const hint = z => { const Z = zones(); dropShow([Z.top, Z.bottom], z === 'top' ? 0 : 1); };
   $('#r_tpGrip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
   window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
   window.addEventListener('mouseup', () => { if (!drag) return; const z = drag; drag = null;
-    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = ''; tpSet(z); });
+    dropHide(); document.body.style.cursor = ''; tpSet(z); });
 })();
 window.addEventListener('resize', dockLayout);
 new ResizeObserver(dockLayout).observe($('#r_view'));   // its width changes without a resize of the window too (tab shown, scroll bar)
@@ -1312,15 +1324,17 @@ Object.keys(DOCK).forEach(id => {
   const zone = e => { const r = $('#r_view').getBoundingClientRect();
     const z = e.clientX < r.left + r.width / 3 ? 'left' : e.clientX > r.right - r.width / 3 ? 'right' : 'below';
     return {z, two: z !== 'below' && dockIds(z).includes(other), up: e.clientY < r.top + r.height / 2}; };
-  const hint = t => { const h = $('#gt_dropHint'), v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
+  const rect = t => { const v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
     const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
-    Object.assign(h.style, {display: 'block', top: t.two && !t.up ? '50%' : '0', bottom: t.z === 'below' ? '-14px' : t.two && t.up ? '50%' : '0', height: '',
-      left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: t.z === 'below' ? '100%' : w + 'px'});
-    if (t.z === 'below') Object.assign(h.style, {top: 'auto', height: '12px'}); };
+    return t.z === 'below' ? {top: 'auto', bottom: '-14px', height: '12px', left: '0', width: '100%'}
+      : {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
+  // every place the panel can go to (faint), the one under the pointer brighter
+  const hint = t => { const all = ['left', 'right'].flatMap(z => dockIds(z).includes(other) ? [{z, two: true, up: true}, {z, two: true, up: false}] : [{z, two: false}]).concat({z: 'below'});
+    dropShow(all.map(rect), all.findIndex(a => a.z === t.z && (!a.two || a.up === t.up))); };
   bar.querySelector('.gt-grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
   window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
   window.addEventListener('mouseup', () => { if (!drag) return; const t = drag; drag = null;
-    $('#gt_dropHint').style.display = 'none'; document.body.style.cursor = '';
+    dropHide(); document.body.style.cursor = '';
     if (t.two) { LAY.top = t.up ? id : other; laySave(); }
     dockSet(id, t.z); });
   // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
