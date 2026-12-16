@@ -20,6 +20,7 @@ export const ICONS = {
   "arrow-left": '<path d="m12 19-7-7 7-7"/> <path d="M19 12H5"/>',
   "arrow-right": '<path d="M5 12h14"/> <path d="m12 5 7 7-7 7"/>',
   "arrow-up": '<path d="m5 12 7-7 7 7"/> <path d="M12 19V5"/>',
+  "arrow-left-right": '<path d="M8 3 4 7l4 4"/> <path d="M4 7h16"/> <path d="m16 21 4-4-4-4"/> <path d="M20 17H4"/>',
   "arrow-up-down": '<path d="m21 16-4 4-4-4"/> <path d="M17 20V4"/> <path d="m3 8 4-4 4 4"/> <path d="M7 4v16"/>',
   "arrow-up-left": '<path d="M7 17V7h10"/> <path d="M17 17 7 7"/>',
   "arrow-up-right": '<path d="M7 7h10v10"/> <path d="M7 17 17 7"/>',

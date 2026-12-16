@@ -10,7 +10,7 @@ const MAP = {
   '↶': 'undo-2', '↷': 'redo-2', '＋': 'plus', '🗑': 'trash-2', '⤓': 'download', '⬇': 'download', '◧': 'panel-left',
   '⬓': 'panel-bottom', '◨': 'panel-right', '⛶': 'maximize', '⠿': 'grip-vertical', '✕': 'x', '✖': 'x', '✘': 'x', '🔍': 'search',
   '🔕': 'bell-off', '🔔': 'bell', '⌖': 'crosshair', '⚭': 'link', '★': 'star', '⇤': 'arrow-left', '⇥': 'arrow-right',
-  '⇆': 'arrow-up-down', '🔊': 'speaker', '💻': 'laptop', '⛔': 'octagon-alert', '☄': 'sparkles', '⏰': 'clock',
+  '⇆': 'arrow-left-right', '🔊': 'speaker', '💻': 'laptop', '⛔': 'octagon-alert', '☄': 'sparkles', '⏰': 'clock',
   '⚠': 'triangle-alert', '✔': 'check', 'ℹ': 'info', '⏳': 'hourglass', '☀': 'sun', '⚙': 'settings',
 };
 const IN_BUTTON = {'■': 'square'};   // a plain square elsewhere is the colour chip of a class of objects
