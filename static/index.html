@@ -2480,15 +2480,15 @@ new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again 
   $('#r_period').addEventListener('change', () => store('r_period', $('#r_period').value)); })();
 // The shortcuts of the tab on one sheet (button next to the mission, or the ? key). One list, KEYS, for the sheet:
 // a shortcut added to the keydown handler below gets its line here. A line: [keys, what it does, device], device
-// 'm' = a gesture of the mouse, 'km' = a key or the mouse, none = keyboard; each gets its icon(s) in front.
+// 'm' = a gesture of the mouse, 'km' = a key or the mouse, none = keyboard; each gets its icon(s) in front. Keys are split on spaces (\u00a0 inside a name).
 const KEYS = [
   ['Playback', [['Space', 'play / pause'], ['← →', 'one step back / forward (1 frame at ×1, 2 at ×2…)'], ['Shift ← →', '25 steps'],
     ['n p', 'next / previous meteor'], ['l', 'back to live (recorded night: last frame)']]],
   ['Timeline', [['↑ ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift ↑ ↓', 'zoom, always'],
     ['d double-click', 'the whole timeline', 'km'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off', 'm'],
-    ['click', 'go to this frame; on a marker: select the object', 'm'], ['drag', 'move along the night', 'm']]],
+    ['left\u00a0click', 'go to this frame; on a marker: select the object', 'm'], ['left\u00a0click drag', 'hold the button and move: travel along the night', 'm']]],
   ['Objects and ground truth', [['u', 'next FMDT meteor to review (without a verdict)'], ['Shift u', 'previous one to review'], ['1 … 6', 'class of the selected object (meteor, false positive, plane, satellite, star, other)'], ['a', 'add an object at this frame'],
-    ['click', 'on an object of the image: select it; while aiming (s, e, k): place the point or pick the track', 'm'],
+    ['left\u00a0click', 'on an object of the image: select it; while aiming (s, e, k): place the point or pick the track', 'm'],
     ['[ ]', 'first / last frame of the selected label = this frame'], ['s e', 'place the start / end point in the image'],
     ['k', 'link FMDT tracks to the selected label'], ['Del', 'delete the selected label'], ['q Esc', 'unselect, or leave the aim (Esc leaves the full screen first)'],
     ['Ctrl Z', 'undo'], ['Ctrl Shift Z', 'redo']]],
