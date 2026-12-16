@@ -380,7 +380,7 @@
               <label class="cb" title="Your ground truth labels"><input type="checkbox" id="r_ovgt" checked> Ground truth</label>
               <label class="cb" title="Names next to the objects"><input type="checkbox" id="r_ovtxt" checked> Names</label>
               <label class="cb" title="Also the other tracks of FMDT: stars, noise (planes, satellites... are among them until labelled) — timeline lane and image"><input type="checkbox" id="r_stars"> Stars &amp; noise</label>
-              <label class="cb" style="grid-column: 1 / -1" title="Timeline only: the detections and labels of class “false positive” are not drawn, to see the real objects better. The one selected stays visible; the image and the list of objects still show them all"><input type="checkbox" id="r_hidefp"> Hide false positives <span class="muted">(timeline)</span></label>
+              <label class="cb" style="grid-column: 1 / -1" title="Timeline only: the detections and labels of class “false positive” are not drawn, to see the real objects better, and ⏮ ⏭ (p, n) skip them. The one selected stays visible; the image and the list of objects still show them all"><input type="checkbox" id="r_hidefp"> Hide false positives <span class="muted">(timeline)</span></label>
             </div>
           </div>
           <div class="setgrp">
@@ -3136,7 +3136,9 @@ $('#r_fwd').onclick = e => rStepTo(R.g + rStep(e.shiftKey));
 // ⏮ ⏭: the meteors only (FMDT meteors + labelled meteors FMDT missed), no wrap-around: a button is greyed when there
 // is no meteor before / after the current frame, and comes back by itself when a new one appears (running night)
 function rMeteorStops() {
-  const T = [...rDetected(), ...rExpected()].filter(t => t.type === 'meteor');
+  // false positives hidden on the timeline (Draw): they are not stops either, ⏮ ⏭ / p n go from real object to real object
+  const skip = $('#r_hidefp').checked ? t => (gtOf(t) || {}).class === 'false positive' : () => false;
+  const T = [...rDetected(), ...rExpected()].filter(t => t.type === 'meteor' && !skip(t));
   return [...T, ...gtEntries().filter(e => e.class === 'meteor' && !gtHas(e, T))].sort((a, b) => a.gbeg - b.gbeg);
 }
 function rMeteorNext(dir) {
@@ -3171,7 +3173,7 @@ $('#r_src').onchange = () => rSelect($('#r_src').value);
 $('#r_refresh').onclick = () => rLoadSources(rSrcValue());
 ['#r_scale', '#r_gain', '#r_stretch', '#r_auto'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? rFetchPreview() : rFetch(R.g));
 (() => { const el = $('#r_hidefp'); el.checked = store('ov_r_hidefp') === '1';
-  el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); }; })();
+  el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); rMeteorNav(); }; })();
 $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may already be loaded), then again once loaded
   rActions(); rDrawImage(); rDrawTimeline(); rLoadInfo(false);
 };
