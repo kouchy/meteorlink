@@ -31,6 +31,7 @@ NAME_HOLD_S = 120          # a name stays taken that long after its operator was
 #                            is slowed down by the browser); after that, somebody else can take it (the old session ends)
 FAIL_MAX, FAIL_WINDOW_S, FAIL_DELAY_S = 5, 60, 0.5   # wrong passwords: a delay each, then a pause, per client address
 PW_MIN, PW_MAX, NAME_MAX = 4, 128, 24
+FIRST_PASSWORD_CMD = "python3 server.py --set-operator-password"
 MAX_CLIENTS = 5000         # never more tokens in memory than this, whatever is sent
 
 DENIED = {"error": "operator only", "need": "operator"}
@@ -316,6 +317,11 @@ class Roles:
         with self.lock:
             was = self.enabled()
             sid = None
+            if not was and password != "":
+                # Open mode: the FIRST password is never set from the page. Anybody on the Wi-Fi could define one and
+                # lock the others out in the middle of a night; only somebody with a shell on the machine can.
+                return 403, {"error": "the first operator password is set on the machine, not from the page: " + FIRST_PASSWORD_CMD,
+                             "need": "machine"}, None
             if password == "":
                 self._store(None)
                 self._drop_operators()

@@ -53,7 +53,7 @@ ACQ_DIR="$WORKSPACE/basleracq"
 FMDT_DIR="$WORKSPACE/fmdt"
 FMDT_REPO="${FMDT_REPO:-git@gitlab.lip6.fr:sog/fmdt.git}"
 FMDT_REF="${FMDT_REF-geminids-2026}"                   # the branch that builds fmdt-detect-opt-no-fail; empty = default branch
-BASLERACQ_REPO="${BASLERACQ_REPO:-git@gitlab.com:kouchy/basleracq.git}"
+BASLERACQ_REPO="${BASLERACQ_REPO:-https://gitlab.com/kouchy/basleracq.git}"
 BASLERACQ_REF="${BASLERACQ_REF-}"
 PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of basleracq
 UNIT=meteor-dashboard.service

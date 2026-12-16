@@ -63,8 +63,8 @@ truth labels. The header also shows the number of people connected (page open du
 lists the operators by name and counts the observers.
 
 - **No password defined = open mode**: everybody can do everything, as before the roles existed; the role button
-  says `open`. Define the password from that button ("Set operator password…": you become the first operator), or
-  without the page:
+  says `open`. The first password is defined on the machine, never from the page (anybody on the Wi-Fi could
+  otherwise set one and lock the others out during a night):
   ```bash
   python3 server.py --set-operator-password      # asked twice on the terminal; or one line on the standard input
   ```
@@ -380,8 +380,8 @@ ok|warn|error|info, value, detail, cmd}`). Read-only, cached 5 s.
 Roles: `GET /api/status` carries `presence`: `{"mode": "open"|"roles", "count", "operators": [{"name", "since"}],
 "observers", "me": {"role": "operator"|"observer", "name"}}` (it is also the heartbeat of the page: a client is
 counted once it sends back the cookie it was given). `POST /api/auth/login` (`{"password", "name"}`: 403 wrong
-password, 409 name already used, 429 too many attempts), `/api/auth/logout`, `/api/auth/password` (operators, or
-anybody in open mode: `{"password", "name"?}`, `"password": ""` removes it). Every other `POST` answers 403
+password, 409 name already used, 429 too many attempts), `/api/auth/logout`, `/api/auth/password` (operators only:
+`{"password"}`, `"password": ""` removes it; 403 in open mode, the first password is set on the machine). Every other `POST` answers 403
 `{"need": "operator"}` to an observer.
 
 Ground truth: `GET /api/gt?folder=<night>` or `?src=demo`, `GET /api/gt/export?folder=<night>` or
