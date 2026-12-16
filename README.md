@@ -75,7 +75,7 @@ lists the operators by name and counts the observers.
   the "mission" mode, do not reuse a password of yours.
 - A browser is known by a random token in an `HttpOnly`, `SameSite=Strict` cookie; the sessions live in the memory
   of the dashboard: after a restart the operators are observers again and log in again (the page says so). An
-  operator not seen for 24 h logs in again. Five wrong passwords from one address: 60 s of pause.
+  operator not seen for 24 h logs in again. Five wrong passwords from one address, sent one after the other or all at once: 60 s of pause.
 - The server enforces it, not the page: **every `POST` is for operators** and answers `403 {"error": "operator
   only", "need": "operator"}` to an observer, except the short list `roles.OPEN_POST` (`/api/auth/login`,
   `/api/auth/logout`, `/api/start/check` which only checks options). A route added later is protected by default.

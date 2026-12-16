@@ -73,7 +73,7 @@ def check_password(rec, password):
             got = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, int(rec["iterations"]), dklen=len(want))
         else:
             return False
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, ValueError, AttributeError):   # ValueError: also a password that cannot be encoded
         return False
     return hmac.compare_digest(got, want)
 
@@ -81,6 +81,10 @@ def check_password(rec, password):
 def password_error(password):
     if not isinstance(password, str) or not PW_MIN <= len(password) <= PW_MAX:
         return "the operator password must have %d to %d characters" % (PW_MIN, PW_MAX)
+    try:
+        password.encode()
+    except UnicodeEncodeError:
+        return "the operator password holds a character that cannot be stored"
     return None
 
 
@@ -100,6 +104,8 @@ def write_password_file(path, password):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(dict(hash_password(password), set_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())), f)
+        f.flush()
+        os.fsync(f.fileno())   # a power cut right after the rename must not leave an empty file: it would lock everybody out
     os.chmod(tmp, 0o600)   # also when the temporary file was already there with another mode
     os.replace(tmp, path)
 
@@ -110,6 +116,7 @@ class Roles:
     def __init__(self, path=None, password=None):
         self.path = path
         self.lock = threading.RLock()
+        self.check_lock = threading.Lock()
         self.rec, self.sig = None, ()
         self.clients = {}   # token -> {"seen": t, "name": operator name or None, "since": t of the login}
         self.fails = {}     # client address -> times of its wrong passwords
@@ -259,14 +266,27 @@ class Roles:
             if len(fails) >= FAIL_MAX:
                 wait = int(FAIL_WINDOW_S - (now - fails[0])) + 1
                 return 429, {"error": "too many wrong passwords: try again in %d s" % wait, "retry_after": wait}, None
+            # Counted BEFORE the check, taken back when the password is right: requests sent in parallel cannot get
+            # more tries than FAIL_MAX. An address that cannot be tracked (table full) is refused.
+            if len(self.fails) >= MAX_CLIENTS and addr not in self.fails:
+                return 429, {"error": "too many wrong passwords from this network: try again in a minute", "retry_after": 60}, None
+            self.fails[addr] = fails + [now]
+            unreadable = (self.rec or {}).get("algo") == "unreadable"
+        if unreadable:
+            return 503, {"error": "the operator password file cannot be read (%s): set it again on the machine with "
+                                  "python3 server.py --set-operator-password" % self.path}, None
         password = p.get("password")
-        ok = isinstance(password, str) and len(password) <= PW_MAX and check_password(self.rec, password)
+        with self.check_lock:   # one hash at a time (16 MB and ~50 ms each): a burst of tries cannot load the machine
+            ok = isinstance(password, str) and len(password) <= PW_MAX and check_password(self.rec, password)
         if not ok:
-            with self.lock:
-                if len(self.fails) < MAX_CLIENTS or addr in self.fails:
-                    self.fails[addr] = fails + [now]
-            time.sleep(FAIL_DELAY_S)   # outside the lock: the other requests are not slowed down
+            time.sleep(FAIL_DELAY_S)   # outside the locks: the other requests are not slowed down
             return 403, {"error": "wrong password", "field": "password"}, None
+        with self.lock:
+            left = [t for t in self.fails.get(addr, []) if t != now]
+            if left:
+                self.fails[addr] = left
+            else:
+                self.fails.pop(addr, None)
         name = clean_name(p.get("name"))
         if not name:
             return 400, {"error": "a name is required: it signs your annotations", "field": "name"}, None
@@ -340,6 +360,10 @@ def set_password_cli(path):
             return 1
     else:
         password = sys.stdin.readline().rstrip("\r\n")
+        if not password:   # a failed command on the left of the pipe, or < /dev/null: never opens the dashboard
+            print("(EE) no password on the standard input: nothing changed (to remove it, run this command in a terminal "
+                  "and give an empty password)")
+            return 1
     try:
         write_password_file(path, password)
     except (ValueError, OSError) as e:
