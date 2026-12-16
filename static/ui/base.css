@@ -106,7 +106,7 @@ button.busy { opacity: .6; pointer-events: none; }
 .hicon.htext.op { color: var(--ok); }
 /* roles: what an observer cannot do is dimmed (the click explains why and offers to log in; the server refuses anyway) */
 html.observer [data-op] { opacity: .45; cursor: not-allowed; }
-.rolepop { white-space: normal; width: 22rem; gap: var(--sp-2); }
+.pop.rolepop { white-space: normal; width: 22rem; gap: var(--sp-2); align-items: stretch; }   /* .pop (below) is nowrap */
 .rolepop .row { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin: 0; }
 .rolepop ul { margin: 0; padding-left: var(--sp-4); }
 .rolepop input, .roleform input { width: 100%; }
