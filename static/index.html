@@ -2095,8 +2095,9 @@ async function rLoadInfo(reset) {
     : `${I.live ? 'RUNNING ' : ''}${I.demo ? 'demo night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(I.total / rFps())})`;
   $('#r_srcbar').textContent = 'Source: ' + kind;
   $('#r_srcbar').className = 'srcbar ' + (R.src.kind === 'demo' || I.demo ? 'demo' : 'night');
-  // a real night: everything is in the Mission list (kept up to date for the running night); the bar stays for the demo
-  $('#r_srcbar').style.display = R.src.kind === 'night' && !I.demo ? 'none' : '';
+  // a night, real or demo: everything is in the Mission list (kept up to date for the running night); the bar stays
+  // for the demo videos (and the camera preview), which no list describes
+  $('#r_srcbar').style.display = R.src.kind === 'night' ? 'none' : '';
   if (R.src.kind === 'night' && R.sources) {
     const n = R.sources.nights.find(x => x.folder === R.src.folder), o = $('#r_src').selectedOptions[0];
     if (n && o) o.textContent = (n.running ? `● ${I.live ? 'RUNNING ' : ''}${I.demo ? 'DEMO night' : 'Night'} ` : (I.demo ? 'Demo night ' : 'Night ')) + rNightTxt(n, I.total);
