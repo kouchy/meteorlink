@@ -100,6 +100,17 @@ button.busy { opacity: .6; pointer-events: none; }
 /* icon buttons (header, panel corners): a square of the height of the other controls */
 .hicon { width: var(--ctl-h); min-width: var(--ctl-h); padding: 0; font-size: var(--fs-lg); line-height: 1; }
 .hicon ui-icon, .hicon svg { width: var(--icon); height: var(--icon); }
+/* a header button with a short text next to its icon (role and name, number of people connected) */
+.hicon.htext { width: auto; padding: 0 var(--sp-2); gap: var(--sp-1); font-size: var(--fs-sm); max-width: 14rem; }
+.hicon.htext > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hicon.htext.op { color: var(--ok); }
+/* roles: what an observer cannot do is dimmed (the click explains why and offers to log in; the server refuses anyway) */
+html.observer [data-op] { opacity: .45; cursor: not-allowed; }
+.rolepop { white-space: normal; width: 22rem; gap: var(--sp-2); }
+.rolepop .row { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin: 0; }
+.rolepop ul { margin: 0; padding-left: var(--sp-4); }
+.rolepop input, .roleform input { width: 100%; }
+.roleform { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-3); align-items: center; margin: var(--sp-3) 0; }
 /* toolbars: compact and quiet, the active tool is the only filled one */
 .tb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); }
 .tb .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent;
