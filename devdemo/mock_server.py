@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, ROOT)
+import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
 import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
 import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 sys.path.insert(0, HERE)
@@ -1834,7 +1835,7 @@ class GtContext:
         out, when = [], {}
         for e in self.store.load():
             base = {k: e.get(k) for k in ("id", "num", "class", "note", "origin", "fmdt", "links", "unlinks", "xbeg", "ybeg", "xend", "yend",
-                                           "modified_utc")}
+                                           "modified_utc", "author", "created_by")}
             if self.kind == "night":
                 gb, ge = e.get("frame_beg"), e.get("frame_end")
                 if gb is None:
@@ -1930,14 +1931,14 @@ def gt_save(w, now, p):
         f = e.get("fmdt") if isinstance(e.get("fmdt"), dict) else None
         if f:
             rec["fmdt"] = {k: f.get(k) for k in ("type", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend")}
-    saved = c.store.put(rec)
+    saved = c.store.put(rec, p.get("author"))
     return 200, {"ok": True, "id": saved["id"], "seq": c.store.last_seq, "gt": gt_list(w, p, now)}
 
 
 def gt_delete(w, now, p):
     c = GtContext(w, p, now)
     try:
-        c.store.delete(str(p.get("id") or ""))
+        c.store.delete(str(p.get("id") or ""), p.get("author"))
     except KeyError as ex:
         return 404, {"error": str(ex.args[0])}
     return 200, {"ok": True, "seq": c.store.last_seq, "gt": gt_list(w, p, now)}
@@ -1947,7 +1948,7 @@ def gt_step(w, now, p, redo):
     c = GtContext(w, p, now)
     seq = p.get("seq")
     try:
-        r = (c.store.redo if redo else c.store.undo)(int(seq) if seq is not None else None)
+        r = (c.store.redo if redo else c.store.undo)(int(seq) if seq is not None else None, p.get("author"))
     except (TypeError, ValueError):
         return 400, {"error": "bad seq"}
     except KeyError as ex:
@@ -2049,6 +2050,8 @@ def seed_ground_truth(w):
         entries.sort(key=lambda e: e["modified_utc"])
         for i, e in enumerate(entries):
             e["num"] = i + 1
+            if n_manual and i >= len(entries) // 3:   # who made it: the first third dates from before the names (no author)
+                e["author"] = e["created_by"] = "Alice" if i < 2 * len(entries) // 3 else "Bob"
         write_store(gt_path_folder(n.folder), {"scope": "night", "night": n.name, "folder": n.folder}, entries)
 
     lib, entries, when = w.lib, [], epoch(2026, 12, 10, 16, 0)
@@ -2431,9 +2434,27 @@ POST_ROUTES = {
 }
 
 
+ROLES = roles.Roles()   # the password is kept in memory (--operator-password; none: open mode)
+# the other people of the demo, per scenario (shown by the people counter of the header; "Alice" and "Bob" are names
+# already taken at the login)
+FAKE_PEOPLE = {"running": (["Alice", "Bob"], 2), "problems": (["Alice", "Bob"], 2), "finished": (["Alice"], 1), "idle": ([], 0)}
+
+
+def fake_people(scenario, now):
+    ops, obs = FAKE_PEOPLE.get(scenario, ([], 0))
+    ROLES.fake = {"operators": [{"name": n, "since": int(now) - 3600 * (i + 1) - 420} for i, n in enumerate(ops)], "observers": obs}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MeteorDashboardDemo/1.0"
     verbose = False
+    auth_cookie = None
+
+    def identify(self):
+        who = ROLES.identify(self.headers.get("Cookie"))
+        if who["new"]:
+            self.auth_cookie = ROLES.cookie(who["sid"])
+        return who
 
     def log_message(self, fmt, *args):
         if self.verbose:
@@ -2452,6 +2473,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
+        if self.auth_cookie:
+            self.send_header("Set-Cookie", self.auth_cookie)
         self.end_headers()
         self.wfile.write(body)
 
@@ -2473,10 +2496,13 @@ class Handler(BaseHTTPRequestHandler):
         name = q.get("name", [""])[0] or (body or {}).get("name") or ""
         w = WORLD
         if name:
+            if not self.identify()["operator"]:   # the only GET that changes something: for operators, as the POST routes
+                return self.send_json(403, roles.DENIED)
             try:
                 w.set_scenario(name)
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
+            fake_people(name, time.time())
             print("scenario -> %s" % name, flush=True)
         return self.send_json(200, {"ok": True, "scenario": w.scenario, "scenarios": list(SCENARIOS)})
 
@@ -2517,7 +2543,7 @@ class Handler(BaseHTTPRequestHandler):
             with w.lock:
                 w.tick(now)
                 if path == "/api/status":
-                    return self.send_json(200, build_status(w, now))
+                    return self.send_json(200, dict(build_status(w, now), presence=ROLES.presence(self.identify())))
                 if path == "/api/defaults":
                     return self.send_json(200, defaults(w, now))
                 if path == "/api/preflight":
@@ -2571,16 +2597,28 @@ class Handler(BaseHTTPRequestHandler):
             p = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self.send_json(400, {"error": "bad JSON"})
+        if not isinstance(p, dict):
+            return self.send_json(400, {"error": "bad JSON: an object is expected"})
+        who = self.identify()   # as server.py: every POST is for operators unless it is in roles.OPEN_POST
+        if not ROLES.may(who, "POST", u.path):
+            return self.send_json(403, roles.DENIED)
+        auth = ROLES.post(u.path, who, self.client_address[0], p)
+        if auth:
+            if auth[2]:
+                self.auth_cookie = ROLES.cookie(auth[2])
+            return self.send_json(auth[0], auth[1])
         if u.path == "/api/_demo/scenario":
-            return self.scenario(parse_qs(u.query), p if isinstance(p, dict) else None)
+            return self.scenario(parse_qs(u.query), p)
         fn = POST_ROUTES.get(u.path)
         if not fn:
             return self.unknown("POST", u.path)
+        if u.path.startswith("/api/gt/"):
+            p["author"] = ROLES.author(who, p.get("author"))
         w, now = WORLD, time.time()
         try:
             with w.lock:
                 w.tick(now)
-                code, obj = fn(w, now, p if isinstance(p, dict) else {})
+                code, obj = fn(w, now, p)
         except Exception as e:
             if not isinstance(e, ValueError):   # a ValueError is an answer of the real server too (e.g. folder not allowed)
                 import traceback
@@ -2596,13 +2634,20 @@ def main():
     ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--scenario", default="finished", choices=list(SCENARIOS))
     ap.add_argument("-v", "--verbose", action="store_true", help="print every request")
+    ap.add_argument("--operator-password", default=None,
+                    help="operator password of the demo, kept in memory (default: none = open mode, everybody can do everything)")
     a = ap.parse_args()
+    if a.operator_password:
+        if roles.password_error(a.operator_password):
+            ap.error(roles.password_error(a.operator_password))
+        ROLES.rec = roles.hash_password(a.operator_password)
     Handler.verbose = a.verbose
     TMP = tempfile.mkdtemp(prefix="meteor_demo_")
     t0 = time.time()
     WORLD = World()
     seed_ground_truth(WORLD)
     WORLD.set_scenario(a.scenario)
+    fake_people(a.scenario, time.time())
     for f in (1, 2, 4):   # the skies of the default scales, so that the first frame is as fast as the others
         for v in range(VARIANTS):
             sky(1, W, H, f, v)

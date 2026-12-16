@@ -7,6 +7,10 @@ append-only history (<name>.history.jsonl) that makes every change undoable:
 
 An entry is a time window (first and last frame) and two points (where the object is on the first and on the last
 frame), with a class. Nothing written by FMDT is ever modified. Standard library only.
+
+Who did it: when the name of the person is known (the operator logged in on the dashboard), a label carries `author`
+(who saved it last) and `created_by` (who made it), and every line of the history carries `author` (who made that
+change, an undo included). Labels and history lines written before the names existed have none: they stay valid.
 """
 
 import json
@@ -120,8 +124,10 @@ class Store:
                     raise
         self.last_seq = rec["seq"]
 
-    def _commit(self, rec):
+    def _commit(self, rec, author=None):
         """Write the file, then the history line. If the file cannot be written, the change is forgotten."""
+        if author:
+            rec = dict(rec, author=author)
         try:
             self._write()
         except Exception:
@@ -136,17 +142,23 @@ class Store:
                 return e
         return None
 
-    def put(self, entry):
-        """Add (no id) or replace (known id) an entry."""
+    def put(self, entry, author=None):
+        """Add (no id) or replace (known id) an entry. author: who does it (None: not known, the entry has no author)."""
         with self.lock:
             self.load()
             entry = dict(entry, modified_utc=now_utc())
+            for k in ("author", "created_by"):   # only what this store knows: never a name that came with the entry
+                entry.pop(k, None)
+            if author:
+                entry["author"] = author
             before = None
             if entry.get("id"):
                 for i, e in enumerate(self.entries):
                     if e["id"] == entry["id"]:
                         before = e
                         entry.setdefault("created_utc", e.get("created_utc"))
+                        if e.get("created_by"):
+                            entry["created_by"] = e["created_by"]
                         entry["num"] = e.get("num")
                         self.entries[i] = entry
                         break
@@ -157,17 +169,19 @@ class Store:
                 entry["num"] = self.next_num
                 self.next_num += 1
                 entry["created_utc"] = entry["modified_utc"]
+                if author:
+                    entry["created_by"] = author
                 self.entries.append(entry)
-            self._commit({"action": "update" if before else "add", "before": before, "after": entry})
+            self._commit({"action": "update" if before else "add", "before": before, "after": entry}, author)
             return entry
 
-    def delete(self, eid):
+    def delete(self, eid, author=None):
         with self.lock:
             e = self.get(eid)
             if not e:
                 raise KeyError("no ground truth entry %s" % eid)
             self.entries = [x for x in self.entries if x["id"] != eid]
-            self._commit({"action": "delete", "before": e, "after": None})
+            self._commit({"action": "delete", "before": e, "after": None}, author)
             return e
 
     def _stacks(self):
@@ -220,24 +234,25 @@ class Store:
         if back:
             self.entries = [x for x in self.entries if x["id"] != back["id"]] + [back]
 
-    def undo(self, seq=None):
-        """Reverse the most recent change that was not undone yet."""
+    def undo(self, seq=None, author=None):
+        """Reverse the most recent change that was not undone yet (the label comes back as it was, with the author it
+        had; the history line of the undo carries the one who undid)."""
         with self.lock:
             self.load()
             r = self._undoable()
             self._expected(r, seq, "undo")
             self._put_back(r.get("after"), r.get("before"))
-            self._commit({"action": "undo", "of": r["seq"], "undone": r["action"]})
+            self._commit({"action": "undo", "of": r["seq"], "undone": r["action"]}, author)
             return r
 
-    def redo(self, seq=None):
+    def redo(self, seq=None, author=None):
         """Apply again the most recent change that was undone (none left once a new change is made)."""
         with self.lock:
             self.load()
             r = self._redoable()
             self._expected(r, seq, "redo")
             self._put_back(r.get("before"), r.get("after"))
-            self._commit({"action": "redo", "of": r["seq"], "redone": r["action"]})
+            self._commit({"action": "redo", "of": r["seq"], "redone": r["action"]}, author)
             return r
 
 

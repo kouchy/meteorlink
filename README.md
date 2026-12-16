@@ -30,10 +30,40 @@ cd ~/workspace/dashboard
 
 Open `http://10.42.0.1:8765/` from the Mac on the `meteor` hotspot, or `http://localhost:8765/` in the RDP session.
 Over SSH only: `ssh -L 8765:localhost:8765 meteor`, then `http://localhost:8765/`.
-There is no authentication: anyone on the hotspot can use it (`--bind 127.0.0.1` restricts it to meteor itself).
+Who can do what is set by the roles below (`--bind 127.0.0.1` restricts the dashboard to meteor itself).
 
 Options of `server.py`: `--port`, `--bind`, `--disk` (SSD mount point), `--base` (folder of the night folders),
-`--acq-dir` (default `../basleracq`), `--fmdt-bin`, `--preview-root` (default `/dev/shm/meteor_preview`).
+`--acq-dir` (default `../basleracq`), `--fmdt-bin`, `--preview-root` (default `/dev/shm/meteor_preview`),
+`--set-operator-password` (define the operator password and exit, see below).
+
+### Several people at once: operators and observers
+
+Module `roles.py`. Two roles: **operator** (everything) and **observer** (read only: Monitor, Camera / Replay, logs,
+frames, clips, downloads). Everybody who opens the page is an observer; one becomes operator with the **operator
+password** and a **name** (role button of the header, next to the notifications). Several operators at the same time
+are allowed; two connected operators cannot have the same name (case and spaces ignored). The name signs the ground
+truth labels. The header also shows the number of people connected (page open during the last 15 s); its bubble
+lists the operators by name and counts the observers.
+
+- **No password defined = open mode**: everybody can do everything, as before the roles existed; the role button
+  says `open`. Define the password from that button ("Set operator password…": you become the first operator), or
+  without the page:
+  ```bash
+  python3 server.py --set-operator-password      # asked twice on the terminal; or one line on the standard input
+  ```
+  An empty password removes it (back to open mode). A running dashboard takes the change at once and its operators
+  log in again. From the page, changing or removing the password is for operators.
+- The password is stored as a salted hash (scrypt) in `~/.local/state/meteor_dashboard/operator_password.json`,
+  mode 0600; it is never logged nor returned. **It travels unencrypted** (plain HTTP on the WPA2 hotspot): this is
+  the "mission" mode, do not reuse a password of yours.
+- A browser is known by a random token in an `HttpOnly`, `SameSite=Strict` cookie; the sessions live in the memory
+  of the dashboard: after a restart the operators are observers again and log in again (the page says so). An
+  operator not seen for 24 h logs in again. Five wrong passwords from one address: 60 s of pause.
+- The server enforces it, not the page: **every `POST` is for operators** and answers `403 {"error": "operator
+  only", "need": "operator"}` to an observer, except the short list `roles.OPEN_POST` (`/api/auth/login`,
+  `/api/auth/logout`, `/api/start/check` which only checks options). A route added later is protected by default.
+  The `GET` routes only read and stay open. The page shows one dialog with "Log in as operator" when an action is
+  refused, and dims the main action buttons (`data-op`) for an observer.
 
 ### After a reboot
 
@@ -259,8 +289,13 @@ Files (module `groundtruth.py`), written atomically at every change:
 | demo videos and demo nights | `~/.local/state/meteor_dashboard/ground_truth/demo_videos.json` (+ `.history.jsonl`) | video file name + frame in video |
 
 The labels of the demo videos are shared: labelled once (in the demo videos or in any demo night), they are shown at
-every pass of the emulator loop and in every demo night. "Delete demo night data" does not touch them. The dashboard
-has no authentication: anyone on the network can edit the labels; the history file keeps every change.
+every pass of the emulator loop and in every demo night. "Delete demo night data" does not touch them.
+
+Who made a label: with an operator password defined, only operators edit the labels, and every change is signed with
+the operator's name: `author` (who saved the label last) and `created_by` in the label, `author` in every line of the
+history (undo and redo included). The list has a "by" column, the label card shows "by <name>". In open mode a change
+is signed only if a name was typed in the role button of the header (kept in the browser), else it has no author.
+Labels made before the names existed have none and stay valid.
 
 ## Testing with the Pylon emulator
 
@@ -284,6 +319,13 @@ you}], you: {address, local, via_wifi, mac}, tools, rows}, "rdp": {installed, ve
 auth, credentials_set, user_unit, headless_unit, system_unit, system_enabled, listening, listeners, connect,
 tls_fingerprint, summary: {level, text}, tools, rows}}`; `rows` are the lines of the page (`{key, name, level:
 ok|warn|error|info, value, detail, cmd}`). Read-only, cached 5 s.
+
+Roles: `GET /api/status` carries `presence`: `{"mode": "open"|"roles", "count", "operators": [{"name", "since"}],
+"observers", "me": {"role": "operator"|"observer", "name"}}` (it is also the heartbeat of the page: a client is
+counted once it sends back the cookie it was given). `POST /api/auth/login` (`{"password", "name"}`: 403 wrong
+password, 409 name already used, 429 too many attempts), `/api/auth/logout`, `/api/auth/password` (operators, or
+anybody in open mode: `{"password", "name"?}`, `"password": ""` removes it). Every other `POST` answers 403
+`{"need": "operator"}` to an observer.
 
 Ground truth: `GET /api/gt?folder=<night>` or `?src=demo`, `GET /api/gt/export?folder=<night>` or
 `?src=demo&video=<file>`; `POST /api/gt/save` (`{"folder"|"src", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend,

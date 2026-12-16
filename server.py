@@ -38,11 +38,13 @@ import groundtruth
 import machine
 import sounds
 import replay
+import roles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 STATE_FILE = os.path.join(STATE_DIR, "current.json")
 PFS_DIR = os.path.join(STATE_DIR, "pfs")
+ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
 TMUX = ["tmux", "-L", "geminids"]
 TMUX_SESSION = "night"
 
@@ -2741,7 +2743,7 @@ class GtContext:
         out, when = [], {}
         for e in self.store.load():
             base = {k: e.get(k) for k in ("id", "num", "class", "note", "origin", "fmdt", "links", "unlinks", "xbeg", "ybeg", "xend", "yend",
-                                           "modified_utc")}
+                                           "modified_utc", "author", "created_by")}
             if self.kind == "night":
                 gb = self._night_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
                 ge = self._night_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
@@ -2843,14 +2845,14 @@ def gt_save(p):
         f = e.get("fmdt") if isinstance(e.get("fmdt"), dict) else None
         if f:  # what FMDT said, kept as it was when the label was made
             rec["fmdt"] = {k: f.get(k) for k in ("type", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend")}
-    saved = c.store.put(rec)
+    saved = c.store.put(rec, p.get("author"))   # author: set by the HTTP handler (the operator's name), never taken as sent
     return 200, {"ok": True, "id": saved["id"], "seq": c.store.last_seq, "gt": gt_list(p)}
 
 
 def gt_delete(p):
     c = GtContext(p)
     try:
-        c.store.delete(str(p.get("id") or ""))
+        c.store.delete(str(p.get("id") or ""), p.get("author"))
     except KeyError as ex:
         return 404, {"error": str(ex.args[0])}
     return 200, {"ok": True, "seq": c.store.last_seq, "gt": gt_list(p)}
@@ -2861,7 +2863,7 @@ def _gt_step(p, redo):
     c = GtContext(p)
     seq = p.get("seq")
     try:
-        r = (c.store.redo if redo else c.store.undo)(int(seq) if seq is not None else None)
+        r = (c.store.redo if redo else c.store.undo)(int(seq) if seq is not None else None, p.get("author"))
     except (TypeError, ValueError):
         return 400, {"error": "bad seq"}
     except KeyError as ex:
@@ -3036,6 +3038,7 @@ def clip_allowed(path):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "MeteorDashboard/1.0"
+    auth_cookie = None
 
     def log_message(self, fmt, *args):
         if CFG.get("verbose"):
@@ -3054,8 +3057,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
+        if self.auth_cookie:   # the token of this browser: first visit, login, logout (roles.py)
+            self.send_header("Set-Cookie", self.auth_cookie)
         self.end_headers()
         self.wfile.write(body)
+
+    def identify(self):
+        """Who sends this request (roles.py): operator or observer, its name. A browser seen for the first time gets
+        its cookie with the answer."""
+        who = ROLES.identify(self.headers.get("Cookie"))
+        if who["new"]:
+            self.auth_cookie = ROLES.cookie(who["sid"])
+        return who
 
     def send_file(self, path, ctype, extra=None):
         """Static file with HTTP Range support (Safari needs it to play a video)."""
@@ -3126,8 +3139,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_bytes(f.read(), "text/html; charset=utf-8")
             if u.path.startswith("/ui/"):   # the components of the page: style sheets and JavaScript modules
                 return self.send_static(u.path)
-            if u.path == "/api/status":
-                return self.send_json(200, build_status())
+            if u.path == "/api/status":   # also the heartbeat of the page: who is connected is counted from it
+                return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
             if u.path == "/api/defaults":
                 return self.send_json(200, defaults())
             if u.path == "/api/preflight":
@@ -3230,6 +3243,21 @@ class Handler(BaseHTTPRequestHandler):
             p = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self.send_json(400, {"error": "bad JSON"})
+        if not isinstance(p, dict):
+            return self.send_json(400, {"error": "bad JSON: an object is expected"})
+        # Roles. Default-deny: every POST is for operators, unless its path is in roles.OPEN_POST (login, logout, a
+        # check that changes nothing): a route added to the table below is protected without anything to remember.
+        # The GET routes only read (frames, clips, logs, downloads): they stay open to the observers.
+        who = self.identify()
+        if not ROLES.may(who, "POST", u.path):
+            return self.send_json(403, roles.DENIED)
+        auth = ROLES.post(u.path, who, self.client_address[0], p)
+        if auth:
+            if auth[2]:
+                self.auth_cookie = ROLES.cookie(auth[2])
+            return self.send_json(auth[0], auth[1])
+        if u.path.startswith("/api/gt/"):
+            p["author"] = ROLES.author(who, p.get("author"))   # who signs a ground truth change: never the name as sent
         routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera,
                   "/api/preview/start": start_preview, "/api/mount": mount_ssd,
                   "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end, "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
@@ -3261,7 +3289,12 @@ def main():
     ap.add_argument("--demo-videos", default=os.path.expanduser("~/Videos/meteors/basler_acA2040-55um"),
                     help="folder of the demo videos (uncompressed gray8 AVI)")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--set-operator-password", action="store_true",
+                    help="define the operator password (asked on the terminal, or read from the standard input; empty: remove it) "
+                         "and exit. Without a password everybody who opens the page can do everything")
     a = ap.parse_args()
+    if a.set_operator_password:
+        raise SystemExit(roles.set_password_cli(ROLES.path))
     CFG.update(disk=a.disk, base=a.base or os.path.join(a.disk, "meteors/Geminids_2026/ground/basler_1920_12mm"),
                acq_dir=os.path.abspath(a.acq_dir), preview_root=a.preview_root, verbose=a.verbose,
                fmdt_bin=a.fmdt_bin or os.path.normpath(os.path.join(os.path.abspath(a.acq_dir), "..", "fmdt", "build", "bin",
@@ -3289,6 +3322,8 @@ def main():
     srv.daemon_threads = True
     print("Meteor dashboard on http://%s:%d/  (acq dir %s, nights in %s)" % (a.bind, a.port, CFG["acq_dir"],
                                                                          CFG["base"]), flush=True)
+    print("roles: %s" % ("operator password defined, the others only read" if ROLES.enabled() else
+                         "OPEN MODE, no operator password: everybody can do everything (page: header, or --set-operator-password)"), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

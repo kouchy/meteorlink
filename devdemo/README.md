@@ -15,7 +15,14 @@ real server. It is meant for UI / ergonomics work when the acquisition machine i
     ./devdemo/run.sh --port 8791 --scenario running
     python3 devdemo/mock_server.py -v     # print every request
 
-Options: `--port` (8765), `--bind` (127.0.0.1), `--scenario` (finished), `-v`.
+Options: `--port` (8765), `--bind` (127.0.0.1), `--scenario` (finished), `--operator-password` (none), `-v`.
+
+Roles (`../roles.py`, the real module): without `--operator-password` the demo is in open mode (everybody can do
+everything, as the real server with no password); with it, the page starts as observer and the login is the real
+one. The password lives in memory only. Other people are faked per scenario so that the people counter of the
+header has something to show: `running` / `problems`: operators Alice and Bob + 2 observers, `finished`: Alice +
+1 observer, `idle`: nobody else ("Alice" and "Bob" are then names already taken at the login). With a password,
+switching the scenario is for operators too (the only `GET` that changes something).
 
 ## Scenarios
 
@@ -44,7 +51,8 @@ settings, the presets and the Machine tab settings are kept until the server sto
   carry hand-made labels). `scale`, `gain`, `auto`, `black`, `white`, `stretch`, `g` and `g=-1` are honoured.
 - **Ground truth**: the real `groundtruth.Store` (imported from the parent folder), so save / delete / undo /
   redo behave as in production. Night 13 is seeded with ~370 labels (meteors, false positives, satellites,
-  planes, 3 meteors cut in two FMDT tracks and linked by hand, ~50 detections left to review).
+  planes, 3 meteors cut in two FMDT tracks and linked by hand, ~50 detections left to review); the first third has
+  no author (labels from before the names), the rest is signed Alice or Bob.
 - **Actions**: Start / Stop / change the end, preview, configure, presets, Apply now, Stop FMDT, sounds, Machine
   tab (outputs, Bluetooth, indexer), demo prepare / analyze / cleanup all answer in the real shape and change
   the in-memory state (Start → `running`, Stop → `stopping` for 4 s then `finished`...).
