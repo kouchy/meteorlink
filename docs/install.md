@@ -1,0 +1,131 @@
+# Installing MeteorLink and the observing chain
+
+`install.sh` puts in place, on **Ubuntu 26.04**, what was configured by hand on the first machine: MeteorLink itself,
+and for the machine at the telescope the acquisition program, FMDT, the GPS clock, the Wi-Fi access point, the remote
+desktop and the settings that keep a night alive. `uninstall.sh` removes what `install.sh` put in place, and only that.
+
+```bash
+./install.sh --check                  # changes NOTHING: the table of the steps and their state
+./install.sh --profile mission        # interactive: for each step its state, then install / reinstall / skip
+./install.sh --profile catalog --yes  # no question: every answer is the default, which is the safe one
+./install.sh --dry-run --profile mission    # prints every command that would run, runs none
+./uninstall.sh --list                 # what install.sh recorded; ./uninstall.sh asks before each removal
+```
+
+Both scripts are run as the normal user of the machine, **never as root** (they refuse). The steps that need root call
+`sudo` on precise commands, each printed before it runs (`#` = with sudo, `$` = as the user); the steps that will use
+sudo are listed at the start of a run.
+
+## Profiles
+
+- **`mission`**: the machine at the telescope. Camera (Pylon SDK, `basleracq`), FMDT in real time, GPS and chrony,
+  Wi-Fi access point, remote desktop, data disks, no sleep, MeteorLink as a service.
+- **`catalog`**: a server that only browses recorded nights. MeteorLink alone: no Pylon, no camera, no GPS, no access
+  point. FMDT is optional there (it is only needed to analyse again from the page).
+
+The profile decides which steps are proposed and which ones are required. It is remembered for the next run.
+
+## The steps
+
+`req` = required, `opt` = optional, `-` = not proposed for this profile. "root" = uses sudo.
+
+| id | mission | catalog | root | what it does, and why |
+|---|---|---|---|---|
+| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils` for mission). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
+| `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build basleracq and FMDT (OpenCV draws the text in the clips). |
+| `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
+| `basleracq-src` | req | - | no | `git clone` of the acquisition program next to the dashboard (`../basleracq`, where `server.py` looks for it). |
+| `basleracq-build` | req | - | no | `make basler_meteor_night` (needs Pylon). |
+| `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `geminids-2026`. |
+| `fmdt-build` | req | opt | no | `cmake` with the options of the FMDT README, then `make`: `build/bin/fmdt-detect-opt-no-fail`. |
+| `usbfs` | req | - | yes | `usbfs-memory.service`: 1000 MB of usbfs memory at every boot (the 16 MB default cannot stream the USB3 camera). |
+| `gps` | req | - | yes | `gpsd gpsd-clients`, `/etc/default/gpsd` with the device of the receiver, gpsd enabled. |
+| `chrony-gps` | req | - | yes | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. |
+| `linger` | req | req | no | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
+| `dashboard-service` | req | req | no | `~/.config/systemd/user/meteor-dashboard.service`, enabled and started. The unit of the repository, with `ExecStart` following where this copy is. |
+| `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount the disks with the given labels without a desktop session (at boot, from SSH). |
+| `sleep-off` | req | opt | yes | Masks `sleep`, `suspend`, `hibernate`, `hybrid-sleep`: nothing inhibits sleep during a night. |
+| `ssh` | req | opt | yes | `openssh-server`, enabled (`deploy.sh` goes through it). |
+| `rdp` | opt | - | yes | GNOME Remote Desktop in system mode (RDP; GNOME is Wayland only, so no VNC / xrdp). Asks for the RDP user name and password. |
+| `wifi-ap` | req | - | no | **Dangerous.** A NetworkManager connection in access point mode, started at boot: the machine is reached in the field through its own Wi-Fi network. Asks for the interface, the SSID, the address and the passphrase. |
+| `firewall` | opt | opt | yes | **Dangerous.** Only when `ufw` is active: opens the ports of the dashboard, SSH and RDP. Nothing to do on a default Ubuntu (ufw inactive). |
+| `rfkill-udev` | opt | - | yes | `/etc/udev/rules.d/71-rfkill-plugdev.rules`: `/dev/rfkill` to group `plugdev`, so that the Bluetooth panel works in a remote session. |
+| `bt-audio-user` | opt | - | no | `~/.config/wireplumber/.../51-bluez-no-seat.conf`: Bluetooth audio for a session without a local seat. |
+| `audio-greeter` | opt | - | yes | WirePlumber of the login screen: no Bluetooth, no sound card, so that the user's remote session gets them. |
+| `audio-group` | opt | - | yes | Adds the user to group `audio` (jack / HDMI outputs in a remote session). Needs a reboot. |
+| `indexer-off` | opt | opt | no | Masks the GNOME file indexer (`localsearch-3`), as the switch of the Machine tab does. |
+
+Not handled, on purpose: the keyboard layout of the remote session (it depends on the client), the optional nftables
+rules that stop the clients of the access point from using the cable of the machine (not persistent by nature), the
+RDP client on the other computer.
+
+## How a run behaves
+
+- **Each step is checked first** (`installed`, `missing`, `differs`, or `unknown` when a file cannot be read without
+  root), then: *missing* → "Install it?" (default yes for a required step, no for an optional one); *installed* →
+  "Install it again?" (default no); *differs* → the difference is shown, "Reconfigure it?" (default no).
+- **Nothing that exists is replaced without a confirmation.** A file that differs from what the script writes is shown
+  as a diff, the default answer keeps it, and when it is replaced a backup is made next to it first
+  (`<file>.meteorlink-bak-<date>-<time>`). This includes the files that a package brings: on a fresh system
+  `/etc/default/gpsd` exists with no device, so `gps` cannot be completed by `--yes`; run it interactively.
+- **`--yes`** answers every question with its default: installs what is required and missing, keeps whatever exists,
+  skips the optional steps (`--optional` installs them too). It never runs a dangerous step and never gives a secret.
+- **Dangerous steps** (`chrony-gps`, `wifi-ap`, `firewall`) print a warning and want the word `yes`.
+- **Cloned folders** are never cloned again or reset. When the folder exists: keep / pull (fast-forward only) / skip.
+  The addresses are parameters: `--fmdt-repo`, `--basleracq-repo` (or `FMDT_REPO`, `BASLERACQ_REPO`), branches
+  `FMDT_REF` (default `geminids-2026`, the branch that builds `fmdt-detect-opt-no-fail`) and `BASLERACQ_REF`. A `git@`
+  address needs an SSH key of the machine registered on that server.
+- **Secrets** (Wi-Fi passphrase, RDP password) are typed without echo, twice, and are never printed, logged or stored.
+  The Wi-Fi passphrase is given to `nmcli` without sudo (the arguments of a sudo command go to the system journal);
+  the RDP password is given to `grdctl` on its standard input.
+- **Answers that are not secret** (device of the GPS, disk labels, interface, SSID...) are saved in
+  `~/.local/state/meteor_dashboard/install-answers` and proposed again. They can be given in advance:
+  `METEORLINK_GPS_DEVICE`, `METEORLINK_GPS_OPTIONS`, `METEORLINK_GPS_OFFSET`, `METEORLINK_DISK_LABELS`,
+  `METEORLINK_SERVER_ARGS`, `METEORLINK_AP_IFACE`, `METEORLINK_AP_SSID`, `METEORLINK_AP_NAME`, `METEORLINK_AP_ADDRESS`,
+  `METEORLINK_RDP_USER`, `METEORLINK_GREETER_CONFIG`. No machine, user, disk, network or interface name is built in.
+- **What was put in place is recorded** in `~/.local/state/meteor_dashboard/install-manifest` (one line per file,
+  enabled unit, package, clone...). Something that was already there is not recorded.
+- The end of a run lists what was done, skipped, failed, left to do by hand, and what to do next (reboot, log out...).
+  Exit code: 0 done, 1 a step failed, 3 a required step is still not installed, 2 refused.
+
+## Checking only
+
+`./install.sh --check [--profile mission|catalog]` prints one line per step (step, required?, state, detail) and exits
+with 1 when a required step is missing or differs. It is read-only by construction: every command that changes
+something goes through one function, which refuses to run in this mode; it writes no file, not even a temporary one,
+and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `is-active` (system and `--user`),
+`nmcli ... connection show` and `device` (no secret is asked for), `chronyc -n tracking`, `ss -tln`,
+`git rev-parse` / `git remote get-url` in the two clones, `pylon-config --version`, `python3 -B -c 'import numpy'`
+(only when the package `python3-numpy` is not installed), `id`, `ls -l /dev/rfkill`, and it reads configuration files.
+
+Two folders cannot be read by a user (`/etc/polkit-1/rules.d`, the configuration of the login screen): their steps
+are `unknown`. `./install.sh --check --sudo` reads them with `sudo cat` / `sudo test` (printed; still read-only).
+
+The Machine tab of the dashboard checks some of the same settings with the same criteria (sleep targets masked, linger
+file, service enabled, group of `/dev/rfkill`, group `audio`, indexer masked, user WirePlumber file). Two differ on
+purpose: for the clock the tab looks at what chrony follows *now*, this script at the configuration (the current
+reference is in the detail); for the login screen the tab looks for the conflict in the journal, this script at the file.
+
+## Uninstalling
+
+`./uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
+no `--yes`). A file created by `install.sh` is deleted; a file it replaced is put back from its backup; units it
+enabled are disabled; packages it installed can be removed (their configuration stays); linger, the masked targets,
+the access point, the group membership are undone. Deleting a clone, the access point, a firewall rule or the time
+sources wants the word `yes`.
+
+Never removed: anything that is not in the manifest (installed by hand, or already there), the Pylon SDK, the backups,
+`~/workspace/mission`, and the **data**: the nights and their `ground_truth.json` on the disks are never touched by
+either script. MeteorLink's own state (`~/.local/state/meteor_dashboard`: copies of the ground truth, presets, logs)
+is kept too, unless `--purge-data` is given: then each item is offered separately and wants the word `yes`.
+
+## What was tested
+
+`devdemo/test_install.sh` runs the two scripts in a temporary fake root (`METEORLINK_ROOT`), with a fake home and stub
+commands (`apt-get`, `systemctl`, `nmcli`, `git`, `sudo`...): `--check` and `--dry-run` on an empty system leave it
+byte-identical; `--yes` for each profile; a second run changes nothing; a file edited by hand is kept; the secrets
+appear nowhere; `uninstall.sh` removes the manifest entries and keeps the data and what was there before.
+This tests the logic of the scripts, **not** the real commands: until it has run on an Ubuntu 26.04 machine, the
+exact behaviour of `apt-get`, `systemctl`, `nmcli`, `grdctl`, `udevadm`... with these arguments comes from the notes
+taken when the first machine was configured by hand. Start with `./install.sh --check`, then `--dry-run`.
+The scripts need bash only (they also run with the bash 3.2 of macOS, which is how the tests run).

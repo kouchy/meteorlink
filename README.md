@@ -4,6 +4,23 @@ Web dashboard to start, monitor, control and stop the whole-night acquisition on
 (`../basleracq/run_night.sh`: Basler camera → raw segments on the SSD + real-time FMDT).
 Python standard library only (no numpy, no pip), one page, no external resources.
 
+## Install on a new machine
+
+`install.sh` sets up MeteorLink and the chain around it on Ubuntu 26.04, step by step, and `uninstall.sh` removes what
+it put in place. Details, the list of the steps and what is required for each profile: [docs/install.md](docs/install.md).
+
+```bash
+./install.sh --check                  # changes nothing: state of every step (read-only, no sudo)
+./install.sh --profile mission        # the machine at the telescope: asks before each step
+./install.sh --profile catalog        # a server that only browses recorded nights: MeteorLink alone
+./install.sh --dry-run --profile mission    # prints the commands, runs none
+./uninstall.sh --list                 # what was installed; ./uninstall.sh asks before each removal, keeps the data
+```
+
+Run as the normal user (sudo is called on precise, printed commands). Nothing that exists is replaced without a
+confirmation; the Pylon SDK is only checked (Basler licence); FMDT and basleracq are cloned from addresses given by
+`--fmdt-repo` / `--basleracq-repo`. Tests without root or Ubuntu: `devdemo/test_install.sh`.
+
 ## Update the machine
 
 From the development copy, one command copies the files, restarts the dashboard and checks that it answers:
