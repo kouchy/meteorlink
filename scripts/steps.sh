@@ -1,0 +1,1142 @@
+# shellcheck shell=bash
+# Step definitions shared by install.sh and uninstall.sh (sourced, never run). One table, STEPS, and for each step id
+# three functions (dashes become underscores): check_<id> (read-only: sets ST and DETAIL), apply_<id>, remove_<id>.
+# Kept compatible with bash 3.2 (no associative array, no mapfile) so that the tests also run on macOS.
+#
+# Rules every function below follows:
+#   - a command that CHANGES something goes through run (printed first; only printed with --dry-run; refused in
+#     --check mode: this is what guarantees that --check is read-only);
+#   - a command that only READS goes through probe (or read_file for a file that may need root);
+#   - a file is written through write_file: unchanged when identical, diff + confirmation (default: keep) when it
+#     differs, backup next to it before it is replaced, entry in the manifest;
+#   - whatever is put in place is recorded with mf_add: uninstall.sh removes only what the manifest lists.
+# The caller sets: HERE (folder of the dashboard), MODE (check | install | uninstall), DRY, YES, SUDO_READ, PROFILE.
+
+# id | title | mission | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
+STEPS='
+packages|Base packages (python3, numpy, ffmpeg, git, tmux)|req|req|root|
+build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
+pylon|Basler Pylon SDK (checked only, never downloaded)|req|-||
+basleracq-src|Acquisition program basleracq: sources (git clone)|req|-||
+basleracq-build|Acquisition program basleracq: build|req|-||
+fmdt-src|Detection software FMDT: sources (git clone)|req|opt||
+fmdt-build|Detection software FMDT: build (cmake)|req|opt||
+usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|req|-|root|
+gps|GPS receiver served by gpsd|req|-|root|
+chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
+linger|Linger: user services start at boot and survive log out|req|req||
+dashboard-service|MeteorLink service (systemd user unit)|req|req||
+polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
+sleep-off|Sleep and hibernation disabled|req|opt|root|
+ssh|SSH server|req|opt|root|
+rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode)|opt|-|root|
+wifi-ap|Wi-Fi access point (NetworkManager)|req|-||danger
+firewall|Firewall (ufw): open the ports of the services above|opt|opt|root|danger
+rfkill-udev|Bluetooth panel usable in a remote session (/dev/rfkill)|opt|-|root|
+bt-audio-user|Bluetooth audio without a local seat (user WirePlumber)|opt|-||
+audio-greeter|Audio left to the user by the login screen (greeter WirePlumber)|opt|-|root|
+audio-group|Jack / HDMI outputs in a remote session (group audio)|opt|-|root|
+indexer-off|GNOME file indexer disabled|opt|opt||
+'
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# Paths. METEORLINK_ROOT prefixes every system path (tests: a fake root in a temp folder); the home is $HOME.
+# ---------------------------------------------------------------------------------------------------------------- #
+R="${METEORLINK_ROOT:-}"; R="${R%/}"
+ETC="$R/etc"
+ME="$(id -un)"
+STATE_DIR="$HOME/.local/state/meteor_dashboard"        # the state directory of server.py
+MANIFEST="$STATE_DIR/install-manifest"
+ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (device names, labels...), reused as defaults
+WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # server.py looks for ../basleracq and ../fmdt by default
+ACQ_DIR="$WORKSPACE/basleracq"
+FMDT_DIR="$WORKSPACE/fmdt"
+FMDT_REPO="${FMDT_REPO:-git@gitlab.lip6.fr:sog/fmdt.git}"
+FMDT_REF="${FMDT_REF-geminids-2026}"                   # the branch that builds fmdt-detect-opt-no-fail; empty = default branch
+BASLERACQ_REPO="${BASLERACQ_REPO:-git@gitlab.com:kouchy/basleracq.git}"
+BASLERACQ_REF="${BASLERACQ_REF-}"
+PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of basleracq
+UNIT=meteor-dashboard.service
+UNIT_FILE="$HOME/.config/systemd/user/$UNIT"
+POLKIT_FILE="$ETC/polkit-1/rules.d/50-meteor-disks.rules"
+USBFS_UNIT="$ETC/systemd/system/usbfs-memory.service"
+USBFS_PARAM="$R/sys/module/usbcore/parameters/usbfs_memory_mb"
+GPSD_FILE="$ETC/default/gpsd"
+CHRONY_GPS="$ETC/chrony/conf.d/gps.conf"
+CHRONY_POOLS="$ETC/chrony/sources.d/ubuntu-ntp-pools.sources"
+RFKILL_RULE="$ETC/udev/rules.d/71-rfkill-plugdev.rules"
+WP_USER_CONF="$HOME/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
+IDX_UNITS="localsearch-3.service localsearch-control-3.service localsearch-writeback-3.service"
+IDX_AUTOSTART="$HOME/.config/autostart/localsearch-3.desktop"
+SLEEP_TARGETS="sleep.target suspend.target hibernate.target hybrid-sleep.target"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+TMPD=""
+APT_UPDATED=0
+NEXT=""                                                 # what the operator has to do after the run, one per line
+PKGS_BASE="python3 python3-numpy ffmpeg git tmux"
+PKGS_MISSION="udisks2 usbutils"
+PKGS_BUILD="build-essential cmake libopencv-dev"
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# Output, questions
+# ---------------------------------------------------------------------------------------------------------------- #
+say()  { printf '%s\n' "$*"; }
+info() { printf '    %s\n' "$*"; }
+warn() { printf '(WW) %s\n' "$*" >&2; }
+die()  { printf '(EE) %s\n' "$*" >&2; exit 2; }
+next() { case "$NEXT" in *"$1"*) ;; *) NEXT="$NEXT$1
+";; esac; }
+cleanup() { [ -z "$TMPD" ] || rm -rf "$TMPD"; }
+trap cleanup EXIT
+# scratch files (new content of a file before it is installed): made by the drivers, never in --check mode
+init_tmp() { TMPD="$(mktemp -d "${TMPDIR:-/tmp}/meteorlink.XXXXXX")"; }
+tmpf() { [ -n "$TMPD" ] || die "BUG: no scratch folder"; printf '%s/%s' "$TMPD" "$1"; }
+
+# confirm "question" y|n : 0 = yes. With --yes, or when the input is closed, the default is the answer.
+confirm() {
+    local ans=""
+    if [ "$YES" = 1 ]; then say "$1 -> $([ "$2" = y ] && echo yes || echo no) (--yes)"; [ "$2" = y ]; return; fi
+    printf '%s %s ' "$1" "$([ "$2" = y ] && echo '[Y/n]' || echo '[y/N]')"
+    IFS= read -r ans || echo
+    case "$ans" in y|Y|yes|YES) return 0 ;; n|N|no|NO) return 1 ;; *) [ "$2" = y ] ;; esac
+}
+# Dangerous actions: never with --yes, and the whole word has to be typed.
+confirm_danger() {
+    local ans=""
+    if [ "$YES" = 1 ]; then say "$1 -> no (a dangerous step is never run with --yes)"; return 1; fi
+    printf '%s Type yes to go on: ' "$1"
+    IFS= read -r ans || echo
+    [ "$ans" = yes ]
+}
+# Non-secret answers: environment METEORLINK_<KEY>, else the value saved by a previous run, else the detected default.
+answer_saved() { [ ! -f "$ANSWERS" ] || sed -n "s/^$1=//p" "$ANSWERS" | tail -1; }
+answer_get() {
+    local v=""
+    eval "v=\${METEORLINK_$1-}"
+    [ -n "$v" ] || v="$(answer_saved "$1")"
+    [ -n "$v" ] && printf '%s' "$v"
+}
+answer_set() {
+    [ "$DRY" = 0 ] && [ "$MODE" = install ] || return 0
+    [ "$(answer_saved "$1")" != "$2" ] || return 0      # unchanged: the file is not rewritten
+    mkdir -p "$STATE_DIR"
+    { [ ! -f "$ANSWERS" ] || grep -v "^$1=" "$ANSWERS" || true; printf '%s=%s\n' "$1" "$2"; } > "$ANSWERS.tmp"
+    mv "$ANSWERS.tmp" "$ANSWERS"
+}
+# ask_value KEY "question" default : the answer is in VALUE (and saved)
+ask_value() {
+    local def ans=""
+    def="$(answer_get "$1")" || def="$3"
+    if [ "$YES" = 1 ]; then VALUE="$def"; info "$2: ${def:-(empty)} (--yes)"
+    else
+        printf '    %s [%s]: ' "$2" "$def"
+        IFS= read -r ans || echo
+        VALUE="${ans:-$def}"
+    fi
+    answer_set "$1" "$VALUE"
+}
+# ask_secret "what" min max : typed twice, never echoed; the value is in SECRET (never printed, never stored)
+ask_secret() {
+    local a="" b=""
+    SECRET=""
+    [ "$YES" = 0 ] || { info "$1: a secret is never taken from --yes"; return 1; }
+    printf '    %s (%s to %s characters, not shown): ' "$1" "$2" "$3"; IFS= read -r -s a || a=""; echo
+    printf '    again: '; IFS= read -r -s b || b=""; echo
+    [ "$a" = "$b" ] || { info "the two entries differ"; return 1; }
+    [ "${#a}" -ge "$2" ] && [ "${#a}" -le "$3" ] || { info "it must have $2 to $3 characters"; return 1; }
+    SECRET="$a"
+}
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# The only two ways to call an external command
+# ---------------------------------------------------------------------------------------------------------------- #
+probe() { "$@"; }                                       # reads only; also runs in --check and --dry-run
+RUN_REDACT=""                                           # an argument equal to this value is printed as ********
+run() {                                                 # run [--root] [--stdin] command...
+    local root=0 stdin=0 line="" a
+    while :; do case "${1:-}" in --root) root=1; shift ;; --stdin) stdin=1; shift ;; *) break ;; esac; done
+    [ "$MODE" != check ] || die "BUG: --check reached a command that changes the system: $*"
+    for a in "$@"; do
+        if [ -n "$RUN_REDACT" ] && [ "$a" = "$RUN_REDACT" ]; then line="$line ********"; else line="$line $(printf '%q' "$a")"; fi
+    done
+    if [ "$root" = 1 ]; then say "  # sudo$line"; else say "  \$$line"; fi
+    if [ "$DRY" = 1 ]; then [ "$stdin" = 0 ] || cat > /dev/null; return 0; fi
+    if [ "$root" = 1 ]; then sudo "$@"; else "$@"; fi
+}
+sudo_probe() { printf '  # sudo %s   (read only)\n' "$*" >&2; sudo "$@"; }
+have() { command -v "$1" > /dev/null 2>&1; }
+
+# path_state FILE : yes | no | unknown (a folder on the way cannot be entered without root)
+path_state() {
+    local d
+    if [ -e "$1" ]; then echo yes; return; fi
+    d="$(dirname "$1")"
+    while [ ! -e "$d" ]; do d="$(dirname "$d")"; done
+    if [ -x "$d" ]; then echo no; else echo unknown; fi
+}
+# read_file FILE : content on stdout. 0 = read, 1 = no such file, 2 = cannot tell without root (sudo is used, for
+# reading only, when SUDO_READ=1: install.sh when it is not a dry run, --check --sudo).
+read_file() {
+    case "$(path_state "$1")" in
+        yes) if [ -r "$1" ]; then cat "$1"; elif [ "$SUDO_READ" = 1 ]; then sudo_probe cat "$1"; else return 2; fi ;;
+        no) return 1 ;;
+        *) [ "$SUDO_READ" = 1 ] || return 2
+           if sudo_probe test -e "$1"; then sudo_probe cat "$1"; else return 1; fi ;;
+    esac
+}
+# file_cmp FILE "expected content" : 0 = same, 1 = differs, 2 = no such file, 3 = cannot tell without root
+file_cmp() {
+    local cur rc=0
+    cur="$(read_file "$1")" || rc=$?
+    case "$rc" in 1) return 2 ;; 2) return 3 ;; esac
+    [ "$cur" = "$2" ]
+}
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# Manifest: one line per thing put in place, step|kind|arguments... Only the first entry for a given thing is kept:
+# it describes the state before the installation (e.g. the backup of the original file).
+# ---------------------------------------------------------------------------------------------------------------- #
+mf_add() {
+    local line l
+    line="$(IFS='|'; printf '%s' "$*")"
+    if [ "$DRY" = 1 ]; then info "(would be recorded in the manifest: $line)"; return 0; fi
+    mkdir -p "$STATE_DIR"
+    [ -f "$MANIFEST" ] || : > "$MANIFEST"
+    while IFS= read -r l; do case "$l|" in "$1|$2|$3|"*) return 0 ;; esac; done < "$MANIFEST"
+    printf '%s\n' "$line" >> "$MANIFEST"
+}
+mf_lines() {                                            # mf_lines step [kind] : the matching lines
+    local l
+    [ -f "$MANIFEST" ] || return 0
+    while IFS= read -r l; do case "$l" in "$1|${2:-}"*) printf '%s\n' "$l" ;; esac; done < "$MANIFEST"
+}
+mf_del() {                                              # mf_del "exact line"
+    [ "$DRY" = 0 ] || return 0
+    { grep -vxF -- "$1" "$MANIFEST" || true; } > "$MANIFEST.tmp"
+    mv "$MANIFEST.tmp" "$MANIFEST"
+}
+
+# show_diff FILE "new content" : what would change in an existing file (used before the question of a step that
+# "differs", so that the difference is seen even when the answer is to keep the file, and with --yes)
+DIFF_SHOWN=""
+show_diff() {
+    local cur rc=0
+    cur="$(read_file "$1")" || rc=$?
+    [ "$rc" = 0 ] && [ "$cur" != "$2" ] || return 0
+    info "$1 differs from what this script writes (- existing, + new):"
+    diff -u <(printf '%s\n' "$cur") <(printf '%s\n' "$2") | sed -e '1,2d' -e 's/^/      /' || true
+    DIFF_SHOWN="$DIFF_SHOWN|$1|"
+}
+
+# write_file [--root] [--owner user:group] STEP SOURCE DEST MODE
+# 0 = written or already identical (WF=written|same), 10 = the existing file was kept (WF=kept), 1 = failure.
+WF=""
+write_file() {
+    local rootopt="" root=0 owner="" step src dest mode cur rc=0 bak="-"
+    while :; do case "$1" in --root) rootopt=--root; root=1; shift ;; --owner) owner="$2"; shift 2 ;; *) break ;; esac; done
+    step="$1"; src="$2"; dest="$3"; mode="$4"; WF=""
+    cur="$(tmpf current)"
+    read_file "$dest" > "$cur" || rc=$?
+    if [ "$rc" = 2 ]; then info "$dest cannot be read without root: a real run compares it first, and asks before replacing it"; fi
+    if [ "$rc" = 0 ]; then
+        if cmp -s "$cur" "$src"; then WF=same; info "$dest is already as expected: not rewritten"; return 0; fi
+        case "$DIFF_SHOWN" in
+            *"|$dest|"*) ;;
+            *) info "$dest exists and differs from what this script writes (- existing, + new):"
+               diff -u "$cur" "$src" | sed -e '1,2d' -e 's/^/      /' || true ;;
+        esac
+        if ! confirm "    Replace it (a backup is made next to it first)?" n; then WF=kept; info "kept: $dest"; return 10; fi
+        bak="$dest.meteorlink-bak-$STAMP"
+        run $rootopt cp -p "$dest" "$bak" || return 1
+    fi
+    if [ ! -d "$(dirname "$dest")" ]; then run $rootopt install -d "$(dirname "$dest")" || return 1; fi
+    if [ -n "$owner" ]; then run $rootopt install -m "$mode" -o "${owner%:*}" -g "${owner#*:}" "$src" "$dest" || return 1
+    else run $rootopt install -m "$mode" "$src" "$dest" || return 1; fi
+    mf_add "$step" file "$dest" "$bak" "$root"
+    WF=written
+}
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# Small probes shared by the steps
+# ---------------------------------------------------------------------------------------------------------------- #
+st() { ST="$1"; DETAIL="$2"; }
+pkg_installed() {
+    [ "$(probe dpkg-query -W -f='${Status}' "$1" 2> /dev/null || true)" = "install ok installed" ] && return 0
+    # numpy may also come from somewhere else than the Ubuntu package: what matters is that server.py can import it
+    [ "$1" = python3-numpy ] && probe python3 -B -c 'import numpy' > /dev/null 2>&1
+}
+pkgs_missing() { local p; for p in "$@"; do pkg_installed "$p" || printf '%s ' "$p"; done; }
+pkgs_state() {
+    local miss; miss="$(pkgs_missing "$@")"
+    if [ -z "$miss" ]; then st installed "packages $*"; else st missing "packages to install: ${miss% }"; fi
+}
+apt_install() {                                         # apt_install STEP package...
+    local step="$1" miss p; shift
+    miss="$(pkgs_missing "$@")"
+    [ -n "$miss" ] || { info "packages already installed: $*"; return 0; }
+    if [ "$APT_UPDATED" = 0 ]; then run --root apt-get update || return 1; APT_UPDATED=1; fi
+    # shellcheck disable=SC2086
+    run --root apt-get install -y $miss || return 1
+    for p in $miss; do mf_add "$step" pkg "$p"; done
+}
+unit_state() { probe systemctl "$@" 2> /dev/null | head -1 || true; }   # unit_state [--user] is-enabled UNIT
+# enable_units STEP user|system [--now] unit... : only the units that were not enabled before go to the manifest
+enable_units() {
+    local step="$1" scope="$2" now="" opt="" u new=""
+    shift 2
+    if [ "$1" = --now ]; then now=--now; shift; fi
+    [ "$scope" != user ] || opt=--user
+    for u in "$@"; do [ "$(unit_state $opt is-enabled "$u")" = enabled ] || new="$new $u"; done
+    if [ "$scope" = user ]; then run systemctl --user enable $now "$@" || return 1
+    else run --root systemctl enable $now "$@" || return 1; fi
+    [ -z "$new" ] || mf_add "$step" unit-enable "$scope" "${new# }"
+}
+git_desc() {                                            # one line about a clone: branch @ commit, origin
+    local d="$1" b c o
+    b="$(probe git -C "$d" rev-parse --abbrev-ref HEAD 2> /dev/null || true)"
+    c="$(probe git -C "$d" rev-parse --short HEAD 2> /dev/null || true)"
+    o="$(probe git -C "$d" remote get-url origin 2> /dev/null || true)"
+    printf '%s @ %s, origin %s' "${b:-?}" "${c:-?}" "${o:-?}"
+}
+
+# ================================================================================================================ #
+# packages, build-tools
+# ================================================================================================================ #
+pkgs_of_profile() { if [ "$PROFILE" = mission ]; then echo "$PKGS_BASE $PKGS_MISSION"; else echo "$PKGS_BASE"; fi; }
+check_packages() { pkgs_state $(pkgs_of_profile); }
+apply_packages() { apt_install packages $(pkgs_of_profile); }
+remove_packages() { rm_pkgs packages; }
+
+check_build_tools() { pkgs_state $PKGS_BUILD; }
+apply_build_tools() { apt_install build-tools $PKGS_BUILD; }
+remove_build_tools() { rm_pkgs build-tools; }
+
+# ================================================================================================================ #
+# pylon: the SDK is under a Basler licence, it is only looked for
+# ================================================================================================================ #
+pylon_config() {                                        # path of pylon-config, or nothing
+    if [ -x "$PYLON_DIR/bin/pylon-config" ]; then printf '%s' "$PYLON_DIR/bin/pylon-config"
+    elif have pylon-config; then command -v pylon-config; fi
+}
+check_pylon() {
+    local pc; pc="$(pylon_config)"
+    if [ -n "$pc" ]; then st installed "$pc, version $(probe "$pc" --version 2> /dev/null | head -1 || echo '?')"
+    elif [ -d "$PYLON_DIR" ]; then st differs "$PYLON_DIR exists but has no bin/pylon-config (incomplete installation?)"
+    else st missing "no $PYLON_DIR and no pylon-config in the PATH"; fi
+}
+apply_pylon() {
+    info "The Pylon SDK is distributed by Basler under its own licence: this script does not download it."
+    info "  1. download the 'pylon Software Suite' for Linux x86 64 bit (Debian package) from the Basler web site;"
+    info "  2. install it as its INSTALL file says (it goes to /opt/pylon); log out and in again, or replug the"
+    info "     camera, so that the udev rule that gives the camera to the user applies;"
+    info "  3. run this script again: /opt/pylon/bin/pylon-config must exist (or pylon-config be in the PATH;"
+    info "     another place: PYLON_ROOT=/path ./install.sh)."
+    return 11
+}
+remove_pylon() { :; }
+
+# ================================================================================================================ #
+# basleracq and FMDT: cloned, never re-cloned or reset; an existing folder is kept, pulled (fast-forward) or skipped
+# ================================================================================================================ #
+clone_state() {                                         # clone_state DIR FILE_THAT_MUST_EXIST URL
+    if [ ! -e "$1" ]; then st missing "no $1 (would be cloned from $3)"
+    elif [ ! -e "$1/$2" ]; then st differs "$1 exists but has no $2"
+    elif [ -e "$1/.git" ]; then st installed "$1: $(git_desc "$1")"
+    else st installed "$1 (not a git clone: copied by hand, left as it is)"; fi
+}
+clone_apply() {                                         # clone_apply STEP DIR URL REF [git clone options]
+    local step="$1" dir="$2" url="$3" ref="$4"; shift 4
+    if [ -e "$dir" ]; then info "$dir already exists: it is never cloned over or reset (move it away yourself to clone again)"; return 10; fi
+    if [ ! -d "$(dirname "$dir")" ]; then run mkdir -p "$(dirname "$dir")" || return 1; fi
+    if ! run git clone "$@" ${ref:+--branch "$ref"} "$url" "$dir"; then
+        info "the clone failed. A git@ address needs an SSH key of this machine registered on that server;"
+        info "another address: --fmdt-repo / --basleracq-repo (or FMDT_REPO / BASLERACQ_REPO), branch: FMDT_REF / BASLERACQ_REF"
+        return 1
+    fi
+    mf_add "$step" clone "$dir"
+}
+clone_installed() {                                     # the folder is there: keep / pull / skip
+    local dir="$1" ans=""
+    if [ ! -e "$dir/.git" ]; then info "not a git clone: kept as it is"; return 10; fi
+    if [ "$YES" = 1 ]; then info "kept as it is (--yes)"; return 10; fi
+    printf '    [k]eep as it is / [p]ull (fast-forward only) / [s]kip (default: keep): '
+    IFS= read -r ans || echo
+    case "$ans" in
+        p|P|pull) run git -C "$dir" pull --ff-only || return 1
+                  if [ -f "$dir/.gitmodules" ]; then run git -C "$dir" submodule update --init --recursive || return 1; fi
+                  info "pulled: run the build step again if the sources changed" ;;
+        *) info "kept as it is"; return 10 ;;
+    esac
+}
+clone_remove() {                                        # clone_remove STEP : a clone may hold work that exists nowhere else
+    local l dir n
+    while IFS= read -r l <&3; do
+        dir="${l#*|clone|}"
+        [ -n "$l" ] && [ -d "$dir" ] || { [ -z "$l" ] || mf_del "$l"; continue; }
+        n="$(probe git -C "$dir" status --porcelain 2> /dev/null | wc -l | tr -d ' ')"
+        info "$dir was cloned by install.sh; $n file(s) changed or untracked in it; commits that were not pushed would be lost too"
+        if confirm_danger "    Delete the whole folder $dir?"; then run rm -rf "$dir" && mf_del "$l" && did "removed $dir"
+        else kept "$dir"; fi
+    done 3<< EOF
+$(mf_lines "$1" clone)
+EOF
+}
+
+check_basleracq_src() { clone_state "$ACQ_DIR" run_night.sh "$BASLERACQ_REPO"; }
+apply_basleracq_src() { clone_apply basleracq-src "$ACQ_DIR" "$BASLERACQ_REPO" "$BASLERACQ_REF"; }
+installed_basleracq_src() { clone_installed "$ACQ_DIR"; }
+remove_basleracq_src() { clone_remove basleracq-src; }
+
+check_basleracq_build() {
+    local b="$ACQ_DIR/basler_meteor_night"
+    if [ ! -x "$b" ]; then st missing "no $b"
+    elif [ "$b" -ot "$ACQ_DIR/basler_meteor_night.cpp" ]; then st differs "$b is older than basler_meteor_night.cpp: rebuild"
+    else st installed "$b"; fi
+}
+apply_basleracq_build() {
+    local pc had=0; pc="$(pylon_config)"
+    if [ "$DRY" = 0 ]; then
+        [ -f "$ACQ_DIR/Makefile" ] || { info "no $ACQ_DIR/Makefile: the step basleracq-src comes first"; return 1; }
+        [ -n "$pc" ] || { info "the Pylon SDK is missing (step pylon): basleracq cannot be built without it"; return 11; }
+    fi
+    pc="${pc:-$PYLON_DIR/bin/pylon-config}"
+    [ ! -e "$ACQ_DIR/basler_meteor_night" ] || had=1     # a binary that was there before is not ours to remove later
+    run make -C "$ACQ_DIR" PYLON_ROOT="$(dirname "$(dirname "$pc")")" basler_meteor_night || return 1
+    [ "$had" = 1 ] || mf_add basleracq-build build "$ACQ_DIR/basler_meteor_night"
+}
+remove_basleracq_build() { rm_builds basleracq-build; }
+
+check_fmdt_src() {
+    clone_state "$FMDT_DIR" CMakeLists.txt "$FMDT_REPO${FMDT_REF:+, branch $FMDT_REF}"
+    if [ "$ST" = installed ] && [ ! -e "$FMDT_DIR/lib/streampu/CMakeLists.txt" ]; then
+        st differs "$FMDT_DIR: the git submodules (lib/streampu...) are not fetched"
+    fi
+}
+apply_fmdt_src() {
+    if [ -e "$FMDT_DIR/.git" ]; then run git -C "$FMDT_DIR" submodule update --init --recursive; return; fi
+    clone_apply fmdt-src "$FMDT_DIR" "$FMDT_REPO" "$FMDT_REF" --recurse-submodules
+}
+installed_fmdt_src() { clone_installed "$FMDT_DIR"; }
+remove_fmdt_src() { clone_remove fmdt-src; }
+
+FMDT_BIN_REL=build/bin/fmdt-detect-opt-no-fail          # what server.py and run_night.sh start by default
+check_fmdt_build() {
+    if [ -x "$FMDT_DIR/$FMDT_BIN_REL" ]; then st installed "$FMDT_DIR/$FMDT_BIN_REL"
+    elif [ -d "$FMDT_DIR/build" ]; then st differs "$FMDT_DIR/build exists but has no bin/fmdt-detect-opt-no-fail (other branch, or build not finished)"
+    else st missing "no $FMDT_DIR/$FMDT_BIN_REL"; fi
+}
+apply_fmdt_build() {
+    local jobs had=0 opt="-O3 -g" warn_flags="-Wall -funroll-loops -fstrict-aliasing -march=native"
+    [ ! -e "$FMDT_DIR/build" ] || had=1
+    if [ "$DRY" = 0 ] && [ ! -f "$FMDT_DIR/CMakeLists.txt" ]; then info "no $FMDT_DIR/CMakeLists.txt: the step fmdt-src comes first"; return 1; fi
+    jobs="$(probe getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)"
+    # the options of the README of FMDT (OpenCV for the text drawn in the clips, StreamPU runtime)
+    run cmake -S "$FMDT_DIR" -B "$FMDT_DIR/build" -DFMDT_OPENCV_LINK=ON -DFMDT_SPU_RUNTIME=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=$opt" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=$opt" \
+        "-DCMAKE_CXX_FLAGS=$warn_flags" "-DCMAKE_C_FLAGS=$warn_flags" || return 1
+    run make -C "$FMDT_DIR/build" -j "$jobs" || return 1
+    [ "$had" = 1 ] || mf_add fmdt-build build "$FMDT_DIR/build"
+}
+remove_fmdt_build() { rm_builds fmdt-build; }
+
+# ================================================================================================================ #
+# usbfs memory (setup_meteor_root.sh of basleracq): Pylon needs more than the 16 MB default to stream in USB3
+# ================================================================================================================ #
+gen_usbfs_unit() {
+    cat << 'EOF'
+[Unit]
+Description=Increase usbfs memory for Basler USB3 cameras
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo 1000 > /sys/module/usbcore/parameters/usbfs_memory_mb'
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+check_usbfs() {
+    local rc=0 mb en
+    mb="$(cat "$USBFS_PARAM" 2> /dev/null || echo '?')"
+    en="$(unit_state is-enabled usbfs-memory.service)"
+    file_cmp "$USBFS_UNIT" "$(gen_usbfs_unit)" || rc=$?
+    case "$rc" in
+        0) if [ "$en" = enabled ]; then st installed "usbfs-memory.service enabled; now $mb MB"
+           else st differs "$USBFS_UNIT is there but the service is '${en:-not enabled}'; now $mb MB"; fi ;;
+        1) st differs "$USBFS_UNIT differs from what this script writes; now $mb MB" ;;
+        2) st missing "no $USBFS_UNIT; now $mb MB (the Pre-flight tab wants 1000 or more)" ;;
+        *) st unknown "$USBFS_UNIT cannot be read without root" ;;
+    esac
+}
+apply_usbfs() {
+    local src; src="$(tmpf usbfs)"; gen_usbfs_unit > "$src"
+    write_file --root usbfs "$src" "$USBFS_UNIT" 644 || return $?
+    run --root systemctl daemon-reload || return 1
+    enable_units usbfs system --now usbfs-memory.service   # --now: the value is also set right away
+}
+remove_usbfs() {
+    local before; before="$(mf_lines usbfs file)"
+    rm_units usbfs; rm_files usbfs
+    if [ "$before" != "$(mf_lines usbfs file)" ]; then run --root systemctl daemon-reload || true; fi
+}
+preview_usbfs() { show_diff "$USBFS_UNIT" "$(gen_usbfs_unit)"; }
+
+# ================================================================================================================ #
+# gps: gpsd on one fixed device (setup_meteor_root.sh)
+# ================================================================================================================ #
+gps_conf_value() { read_file "$GPSD_FILE" 2> /dev/null | sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" | tail -1; }
+gen_gpsd() { printf 'START_DAEMON="true"\nUSBAUTO="false"\nDEVICES="%s"\nGPSD_OPTIONS="%s"\n' "$1" "$2"; }
+check_gps() {
+    local miss dev en want_dev want_opt
+    miss="$(pkgs_missing gpsd gpsd-clients)"
+    [ -z "$miss" ] || { st missing "packages missing: ${miss% }"; return; }
+    dev="$(gps_conf_value DEVICES || true)"
+    en="$(unit_state is-enabled gpsd.service)"
+    if [ -z "$dev" ]; then st missing "$GPSD_FILE names no device (DEVICES is empty)"; return; fi
+    want_dev="$(answer_get GPS_DEVICE || true)"; want_opt="$(answer_get GPS_OPTIONS || true)"
+    if [ -n "$want_dev" ] && [ -n "$want_opt" ] && ! file_cmp "$GPSD_FILE" "$(gen_gpsd "$want_dev" "$want_opt")"; then
+        st differs "$GPSD_FILE differs from the saved answers (device $want_dev, options $want_opt)"
+    elif [ "$en" != enabled ]; then st differs "gpsd.service is '${en:-not enabled}'; device $dev"
+    elif [ ! -e "$R$dev" ]; then st installed "device $dev (NOT plugged in now), gpsd enabled"
+    else st installed "device $dev, options $(gps_conf_value GPSD_OPTIONS || true), gpsd enabled"; fi
+}
+apply_gps() {
+    local def n src dev opts
+    apt_install gps gpsd gpsd-clients || return 1
+    def="$(gps_conf_value DEVICES || true)"
+    if [ -z "$def" ]; then
+        n="$(ls "$R/dev/serial/by-id/" 2> /dev/null | wc -l | tr -d ' ')"
+        if [ "$n" = 1 ]; then def="/dev/serial/by-id/$(ls "$R/dev/serial/by-id/")"
+        elif [ "$n" != 0 ]; then info "serial devices seen:"; ls "$R/dev/serial/by-id/" | sed 's|^|      /dev/serial/by-id/|'; fi
+    fi
+    ask_value GPS_DEVICE "Device of the GPS receiver (a /dev/serial/by-id/ name stays the same from one boot to the next)" "$def"
+    dev="$VALUE"
+    [ -n "$dev" ] || { info "no device given: plug the GPS in and run the step again (or METEORLINK_GPS_DEVICE=...)"; return 1; }
+    def="$(gps_conf_value GPSD_OPTIONS || true)"
+    # -n: gpsd reads the receiver without waiting for a client (chrony needs it); -s 4800: the speed of the NMEA
+    # receiver (PL2303) of the first machine, to be removed for a receiver whose speed gpsd finds by itself
+    ask_value GPS_OPTIONS "Options of gpsd (-n is needed by chrony; -s 4800 = fixed speed of a 4800 baud NMEA receiver)" "${def:--n -s 4800}"
+    opts="$VALUE"
+    src="$(tmpf gpsd)"; gen_gpsd "$dev" "$opts" > "$src"
+    write_file --root gps "$src" "$GPSD_FILE" 644 || return $?
+    enable_units gps system gpsd.socket gpsd.service || return 1
+    run --root systemctl restart gpsd || return 1
+    next "GPS: check the fix with 'cgps -s' (or gpsmon) under an open sky."
+}
+preview_gps() {
+    local d o; d="$(answer_get GPS_DEVICE || true)"; o="$(answer_get GPS_OPTIONS || true)"
+    [ -z "$d" ] || [ -z "$o" ] || show_diff "$GPSD_FILE" "$(gen_gpsd "$d" "$o")"
+}
+remove_gps() { rm_units gps; rm_files gps; rm_pkgs gps; }
+
+# ================================================================================================================ #
+# chrony-gps (dangerous: the time sources): GPS as the only selected source, the NTP pools only watched
+# ================================================================================================================ #
+gen_chrony_gps() { printf 'refclock SHM 0 refid GPS precision 1e-1 offset %s delay 0.2\nmakestep 1 -1\n' "$1"; }
+pools_noselect() { awk '/^(pool|server) / && !/noselect/ { sub(/ prefer$/, ""); $0 = $0 " noselect" } { print }'; }
+danger_chrony_gps() {
+    info "DANGER: the system clock then follows the GPS only. The NTP servers stay polled as a check but are never"
+    info "selected: without a GPS fix the clock is no longer corrected. chrony is restarted (not during a night)."
+}
+check_chrony_gps() {
+    local cur rc=0 off want ref pools sel=""
+    pkg_installed chrony || { st missing "package chrony missing"; return; }
+    cur="$(read_file "$CHRONY_GPS")" || rc=$?
+    case "$rc" in 1) st missing "no $CHRONY_GPS"; return ;; 2) st unknown "$CHRONY_GPS cannot be read without root"; return ;; esac
+    off="$(printf '%s\n' "$cur" | sed -n 's/^refclock SHM 0 .*offset \([^ ]*\).*/\1/p' | head -1)"
+    [ -n "$off" ] || { st differs "$CHRONY_GPS has no 'refclock SHM 0 ... offset' line"; return; }
+    if pools="$(read_file "$CHRONY_POOLS")"; then sel="$(printf '%s\n' "$pools" | grep -E '^(pool|server) ' | grep -vc noselect || true)"; fi
+    ref="$(probe chronyc -n tracking 2> /dev/null | sed -n 's/^Reference ID *: *//p' || true)"   # what the Machine tab shows
+    want="$(answer_get GPS_OFFSET || true)"
+    if [ "${sel:-0}" != 0 ]; then st differs "$sel NTP source(s) of $CHRONY_POOLS can still be selected instead of the GPS"
+    elif [ -n "$want" ] && [ "$want" != "$off" ]; then st differs "GPS offset $off, the saved answer is $want"
+    else st installed "GPS offset $off, NTP sources noselect; chrony reference now: ${ref:-unknown}"; fi
+}
+apply_chrony_gps() {
+    local def src rc=0 changed=0
+    apt_install chrony-gps chrony || return 1
+    def="$(read_file "$CHRONY_GPS" 2> /dev/null | sed -n 's/^refclock SHM 0 .*offset \([^ ]*\).*/\1/p' | head -1 || true)"
+    # -0.25 s was calibrated against NTP for the SiRF NMEA receiver of the first machine (gpsd already removes a
+    # fixed 0.570 s for it): another receiver needs its own value (compare with 'chronyc sources' while on Internet)
+    ask_value GPS_OFFSET "Offset of the GPS time, in seconds (-0.25: calibrated for the SiRF receiver of the first machine)" "${def:--0.25}"
+    src="$(tmpf chrony_gps)"; gen_chrony_gps "$VALUE" > "$src"
+    write_file --root chrony-gps "$src" "$CHRONY_GPS" 644 || rc=$?
+    case "$rc" in 0) [ "$WF" != written ] || changed=1 ;; 10) ;; *) return 1 ;; esac
+    if [ "$(path_state "$CHRONY_POOLS")" = no ]; then
+        info "no $CHRONY_POOLS on this system: add 'noselect' by hand to the pool / server lines of the chrony configuration"
+    else
+        src="$(tmpf chrony_pools)"
+        read_file "$CHRONY_POOLS" | pools_noselect > "$src" || { [ "$DRY" = 1 ] || return 1; }
+        if [ -s "$src" ]; then
+            rc=0; write_file --root chrony-gps "$src" "$CHRONY_POOLS" 644 || rc=$?
+            case "$rc" in 0) [ "$WF" != written ] || changed=1 ;; 10) ;; *) return 1 ;; esac
+        fi
+    fi
+    if [ "$changed" = 1 ]; then run --root systemctl restart chrony || return 1; else info "nothing changed: chrony is not restarted"; return "$rc"; fi
+    next "Clock: 'chronyc sources' must show '#* GPS' once the GPS has a fix (a few minutes). A later update of the chrony\
+ package may offer to replace ubuntu-ntp-pools.sources: keep the local version."
+}
+preview_chrony_gps() {
+    local o pools; o="$(answer_get GPS_OFFSET || true)"
+    [ -z "$o" ] || show_diff "$CHRONY_GPS" "$(gen_chrony_gps "$o")"
+    if pools="$(read_file "$CHRONY_POOLS")"; then show_diff "$CHRONY_POOLS" "$(printf '%s\n' "$pools" | pools_noselect)"; fi
+}
+remove_chrony_gps() {
+    local before; before="$(mf_lines chrony-gps file)"
+    [ -z "$before" ] || info "DANGER: the time sources change again and chrony is restarted (not during a night)."
+    rm_files chrony-gps danger
+    if [ -n "$before" ] && [ "$before" != "$(mf_lines chrony-gps file)" ]; then run --root systemctl restart chrony || true; fi
+    rm_pkgs chrony-gps
+}
+
+# ================================================================================================================ #
+# linger, dashboard service
+# ================================================================================================================ #
+check_linger() {                                        # same criterion as the Machine tab
+    if [ -e "$R/var/lib/systemd/linger/$ME" ]; then st installed "$R/var/lib/systemd/linger/$ME"
+    else st missing "linger is off for $ME: the service would not start at boot, and logging out of every session could kill a night"; fi
+}
+apply_linger() {
+    if [ -e "$R/var/lib/systemd/linger/$ME" ]; then info "linger is already on"; return 0; fi
+    run loginctl enable-linger "$ME" || return 1
+    mf_add linger linger "$ME"
+}
+remove_linger() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        info "without linger the dashboard no longer starts at boot, and logging out of every session can kill a running night"
+        if confirm "    Disable linger for ${l##*|}?" n; then run loginctl disable-linger "${l##*|}" && mf_del "$l" && did "linger disabled"
+        else kept "linger"; fi
+    done 3<< EOF
+$(mf_lines linger linger)
+EOF
+}
+
+# The unit is the one of the repository; only its ExecStart line follows where this copy really is (and the
+# arguments asked for), so that a machine installed by hand from ~/workspace/dashboard is seen as already installed.
+gen_dashboard_unit() {
+    local p="$HERE/server.py" args
+    args="$(answer_get SERVER_ARGS || true)"
+    case "$p" in "$HOME"/*) p="%h/${p#"$HOME"/}" ;; esac
+    if [ "$PROFILE" = mission ] && [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
+    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p${args:+ $args}|" "$HERE/$UNIT"
+}
+check_dashboard_service() {
+    local rc=0 en
+    en="$(unit_state --user is-enabled "$UNIT")"
+    file_cmp "$UNIT_FILE" "$(gen_dashboard_unit)" || rc=$?
+    case "$rc" in
+        0) if [ "$en" = enabled ]; then st installed "$UNIT enabled, $(probe systemctl --user is-active "$UNIT" 2> /dev/null || true)"
+           else st differs "$UNIT_FILE is there but the service is '${en:-not enabled}'"; fi ;;
+        1) st differs "$UNIT_FILE differs from what this script writes (service: ${en:-not enabled})" ;;
+        *) st missing "no $UNIT_FILE" ;;
+    esac
+}
+preview_dashboard_service() { show_diff "$UNIT_FILE" "$(gen_dashboard_unit)"; }
+apply_dashboard_service() {
+    local src rc=0 was
+    was="$(unit_state --user is-active "$UNIT")"
+    case "$HERE" in *[[:space:]]*) info "the path of the dashboard contains a space: the unit cannot be written for it"; return 1 ;; esac
+    ask_value SERVER_ARGS "Extra arguments of server.py (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
+    src="$(tmpf unit)"; gen_dashboard_unit > "$src"
+    write_file dashboard-service "$src" "$UNIT_FILE" 644 || rc=$?
+    [ "$rc" = 0 ] || return "$rc"
+    # a dashboard started by hand in tmux (start_dashboard.sh without the service) holds the port: stop that one only
+    if probe tmux -L geminids has-session -t dashboard 2> /dev/null; then run tmux -L geminids kill-session -t dashboard || true; fi
+    run systemctl --user daemon-reload || return 1
+    enable_units dashboard-service user --now "$UNIT" || return 1
+    # KillMode=process: restarting the web server never stops a running night
+    if [ "$WF" = written ] && [ "$was" = active ]; then run systemctl --user restart "$UNIT" || return 1; fi
+}
+remove_dashboard_service() {
+    rm_units dashboard-service; rm_files dashboard-service
+    if [ "$RELOAD_USER" = 1 ]; then run systemctl --user daemon-reload || true; fi
+}
+
+# ================================================================================================================ #
+# polkit-disks: udisks mounts a disk for the user only in a desktop session, unless this rule says otherwise
+# ================================================================================================================ #
+gen_polkit_rule() {                                     # gen_polkit_rule "label 1,label 2"
+    local js="" l old="$IFS"
+    IFS=,
+    for l in $1; do
+        l="$(printf '%s' "$l" | sed 's/^ *//; s/ *$//')"
+        [ -z "$l" ] || js="$js${js:+, }\"$l\""
+    done
+    IFS="$old"
+    cat << EOF
+// Allow user $ME to mount the disks listed below through udisks without a desktop session (so that MeteorLink can
+// mount them at boot or from SSH). Written by the install.sh of MeteorLink; polkit reloads its rules by itself.
+polkit.addRule(function(action, subject) {
+    var labels = [$js];   // file system labels (lsblk -o NAME,LABEL)
+    if (subject.user == "$ME" &&
+        action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 &&
+        labels.indexOf(action.lookup("id.label")) >= 0) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+}
+no_comments() { grep -v '^//' || true; }
+check_polkit_disks() {
+    local cur rc=0 labels others
+    local d="$ETC/polkit-1/rules.d"
+    others="$({ if [ -d "$d" ] && [ ! -r "$d" ] && [ "$SUDO_READ" = 1 ]; then sudo_probe ls "$d/"; else ls "$d/"; fi; } 2> /dev/null \
+        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
+    cur="$(read_file "$POLKIT_FILE")" || rc=$?
+    labels="$(answer_get DISK_LABELS || true)"
+    case "$rc" in
+        2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
+        1) if [ -n "$others" ]; then st differs "only an older rule is there: ${others% } (one disk; this step writes 50-meteor-disks.rules)"
+           else st missing "no $POLKIT_FILE"; fi ;;
+        *) if ! printf '%s\n' "$cur" | grep -qF "subject.user == \"$ME\""; then st differs "$POLKIT_FILE is not for user $ME"
+           elif [ -n "$labels" ] && [ "$(printf '%s\n' "$cur" | no_comments)" != "$(gen_polkit_rule "$labels" | no_comments)" ]; then
+               st differs "$POLKIT_FILE differs from the saved answers (labels: $labels)"
+           else st installed "$(printf '%s\n' "$cur" | sed -n 's/^ *var labels = \(\[.*\]\);.*/labels \1/p' | head -1)${others:+; also there: ${others% }}"; fi ;;
+    esac
+}
+apply_polkit_disks() {
+    local def src
+    # default: the labels of the file systems mounted under /run/media now (udisks decodes \x20 as a space)
+    def="$(probe lsblk -rno LABEL,MOUNTPOINT 2> /dev/null | awk '$2 ~ "^/run/media/" { print $1 }' | while IFS= read -r l; do printf '%b,' "$l"; done || true)"
+    ask_value DISK_LABELS "Labels of the data disks the dashboard may mount, separated by commas (lsblk -o NAME,LABEL)" "${def%,}"
+    case "$VALUE" in "") info "no label given: plug the disks in and run the step again (or METEORLINK_DISK_LABELS='A,B')"; return 1 ;;
+                     *[\"\\]*) info "a label cannot contain a quote or a backslash"; return 1 ;; esac
+    src="$(tmpf polkit)"; gen_polkit_rule "$VALUE" > "$src"
+    write_file --root polkit-disks "$src" "$POLKIT_FILE" 644 || return $?
+    if [ -e "$ETC/polkit-1/rules.d/50-meteor-ssd.rules" ] || [ "$(path_state "$ETC/polkit-1/rules.d/50-meteor-ssd.rules")" = unknown ]; then
+        info "an older one-disk rule 50-meteor-ssd.rules, if it is still there, is left alone: the new rule replaces it (sudo rm it yourself)"
+    fi
+    info "polkit reloads its rules by itself; test: udisksctl mount -b /dev/<partition> from SSH, with no desktop session open"
+}
+preview_polkit_disks() {
+    local l; l="$(answer_get DISK_LABELS || true)"
+    [ -z "$l" ] || show_diff "$POLKIT_FILE" "$(gen_polkit_rule "$l")"
+}
+remove_polkit_disks() { rm_files polkit-disks; }
+
+# ================================================================================================================ #
+# sleep-off: nothing inhibits sleep during a night, GNOME or the login screen would suspend the machine
+# ================================================================================================================ #
+check_sleep_off() {                                     # same criterion as the Machine tab: masked four times
+    local s
+    # shellcheck disable=SC2086
+    s="$(probe systemctl is-enabled $SLEEP_TARGETS 2> /dev/null | tr '\n' ' ' || true)"
+    if [ "${s% }" = "masked masked masked masked" ]; then st installed "sleep, suspend, hibernate and hybrid-sleep targets are masked"
+    else st missing "targets: ${s:-no answer from systemctl}"; fi
+}
+apply_sleep_off() {
+    local t todo=""
+    for t in $SLEEP_TARGETS; do [ "$(unit_state is-enabled "$t")" = masked ] || todo="$todo $t"; done
+    [ -n "$todo" ] || { info "already masked"; return 0; }
+    # shellcheck disable=SC2086
+    run --root systemctl mask $todo || return 1
+    mf_add sleep-off mask "${todo# }"
+}
+remove_sleep_off() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        # shellcheck disable=SC2086
+        if confirm "    Allow sleep again (unmask ${l##*|})?" n; then run --root systemctl unmask ${l##*|} && mf_del "$l" && did "sleep targets unmasked"
+        else kept "sleep targets masked"; fi
+    done 3<< EOF
+$(mf_lines sleep-off mask)
+EOF
+}
+
+# ================================================================================================================ #
+# ssh, rdp
+# ================================================================================================================ #
+check_ssh() {
+    pkg_installed openssh-server || { st missing "package openssh-server missing"; return; }
+    if [ "$(unit_state is-enabled ssh.service)" = enabled ] || [ "$(unit_state is-enabled ssh.socket)" = enabled ]; then st installed "openssh-server installed, ssh enabled"
+    else st differs "openssh-server installed but neither ssh.service nor ssh.socket is enabled"; fi
+}
+apply_ssh() {
+    apt_install ssh openssh-server || return 1
+    if [ "$(unit_state is-enabled ssh.service)" = enabled ] || [ "$(unit_state is-enabled ssh.socket)" = enabled ]; then return 0; fi
+    enable_units ssh system --now ssh
+}
+remove_ssh() {
+    [ -z "$(mf_lines ssh)" ] || info "if you are connected through SSH, disabling it cuts this very session"
+    rm_units ssh; rm_pkgs ssh
+}
+
+# GNOME on Ubuntu 26.04 is Wayland only: no x11vnc, no xrdp. GNOME Remote Desktop in system mode ("remote login")
+# shows the login screen, then opens a new session.
+check_rdp() {
+    local en port
+    pkg_installed gnome-remote-desktop || { st missing "package gnome-remote-desktop missing"; return; }
+    en="$(unit_state is-enabled gnome-remote-desktop.service)"
+    port="$(probe ss -tln 2> /dev/null | grep -c ':3389 ' || true)"
+    if [ "${port:-0}" != 0 ]; then port=listening; else port="NOT listening"; fi
+    if [ "$en" = enabled ]; then st installed "gnome-remote-desktop.service enabled; port 3389 $port; credentials and certificate: sudo grdctl --system status"
+    else st missing "gnome-remote-desktop.service is '${en:-not enabled}'"; fi
+}
+apply_rdp() {
+    local user
+    apt_install rdp gnome-remote-desktop || return 1
+    run --root grdctl --system rdp enable || return 1
+    info "RDP has its own user name and password, asked by the client before the Ubuntu login screen."
+    ask_value RDP_USER "RDP user name" "$ME"; user="$VALUE"
+    if [ "$DRY" = 1 ]; then info "(the RDP password would be asked here, not shown, and given to grdctl on its standard input)"; SECRET=""
+    elif ! ask_secret "RDP password" 1 255; then
+        info "credentials not set: do it by hand with 'sudo grdctl --system rdp set-credentials' (it asks for them)"; SECRET=""
+    fi
+    if [ "$DRY" = 1 ] || [ -n "$SECRET" ]; then
+        # on the standard input, not as arguments: the arguments of a sudo command are written in the system journal
+        if ! printf '%s\n%s\n' "$user" "$SECRET" | run --root --stdin grdctl --system rdp set-credentials; then
+            info "grdctl refused the credentials given on its input: run 'sudo grdctl --system rdp set-credentials' by hand"
+            next "RDP: set the credentials by hand: sudo grdctl --system rdp set-credentials"
+        fi
+        SECRET=""
+    fi
+    enable_units rdp system --now gnome-remote-desktop.service || return 1
+    next "RDP: the TLS certificate is created by switching the option on once in Settings > System > Remote Desktop > Remote Login;\
+ check with 'sudo grdctl --system status'. Client known to work: sdl-freerdp /v:<address> /u:<rdp user> /cert:ignore /dynamic-resolution."
+}
+remove_rdp() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        info "if you are connected through RDP, this closes this very session"
+        if confirm "    Disable the remote desktop (service and RDP)?" n; then
+            run --root systemctl disable --now gnome-remote-desktop.service && { run --root grdctl --system rdp disable || true; } && mf_del "$l" && did "remote desktop disabled"
+        else kept "remote desktop"; fi
+    done 3<< EOF
+$(mf_lines rdp unit-enable)
+EOF
+    rm_pkgs rdp
+}
+
+# ================================================================================================================ #
+# wifi-ap (dangerous: the Wi-Fi interface leaves the network it is on)
+# ================================================================================================================ #
+ap_find() {                                             # name of a NetworkManager connection in access point mode
+    local n
+    probe nmcli -t -f NAME,TYPE connection show 2> /dev/null | sed -n 's/:802-11-wireless$//p' | while IFS= read -r n; do
+        if [ "$(probe nmcli -g 802-11-wireless.mode connection show "$n" 2> /dev/null || true)" = ap ]; then printf '%s\n' "$n"; break; fi
+    done
+}
+danger_wifi_ap() {
+    info "DANGER: the Wi-Fi interface becomes an access point. If this machine is on a Wi-Fi network now, it leaves it:"
+    info "a session opened through that network (SSH, RDP) is cut. Do it from the console or through the cable."
+}
+check_wifi_ap() {
+    local n v
+    have nmcli || { st missing "nmcli not found (NetworkManager is needed)"; return; }
+    n="$(ap_find || true)"
+    [ -n "$n" ] || { st missing "no NetworkManager connection in access point mode"; return; }
+    v="$(probe nmcli -g connection.autoconnect,802-11-wireless.ssid,connection.interface-name,ipv4.addresses connection show "$n" 2> /dev/null | tr '\n' ' ' || true)"
+    # shellcheck disable=SC2086
+    set -- $v
+    if [ "${1:-}" = yes ]; then st installed "connection '$n': SSID ${2:-?}, interface ${3:-?}, address ${4:-?}, started at boot"
+    else st differs "connection '$n' exists but is not started at boot (autoconnect: ${1:-?})"; fi
+}
+apply_wifi_ap() {
+    local ifc ssid name addr cur
+    have nmcli || { info "nmcli not found: NetworkManager is needed"; return 1; }
+    cur="$(ap_find || true)"
+    if [ -n "$cur" ]; then
+        info "the access point connection '$cur' already exists: it is not modified, and no second one is created"
+        info "(to change it: nmcli connection modify '$cur' ..., or delete it yourself and run this step again)"
+        return 10
+    fi
+    ask_value AP_IFACE "Wi-Fi interface of the access point" "$(probe nmcli -t -f DEVICE,TYPE device 2> /dev/null | sed -n 's/:wifi$//p' | head -1 || true)"; ifc="$VALUE"
+    [ -n "$ifc" ] || { info "no Wi-Fi interface"; return 1; }
+    ask_value AP_SSID "Name of the Wi-Fi network (SSID)" "$(probe hostname 2> /dev/null || echo meteorlink)"; ssid="$VALUE"
+    ask_value AP_NAME "Name of the NetworkManager connection" "meteorlink-ap"; name="$VALUE"
+    ask_value AP_ADDRESS "Address of this machine on that network (its clients get the others from NetworkManager)" "10.42.0.1/24"; addr="$VALUE"
+    if [ "$DRY" = 1 ]; then info "(the WPA2 passphrase would be asked here, not shown)"; SECRET="passphrase-not-asked-in-a-dry-run"
+    else ask_secret "WPA2 passphrase of the network" 8 63 || return 1; fi
+    cur="$(probe nmcli -t -f DEVICE,STATE,CONNECTION device 2> /dev/null | sed -n "s/^$ifc:connected://p" | head -1 || true)"
+    [ -z "$cur" ] || info "NOTE: $ifc is connected to '$cur' now. NetworkManager may switch it to the access point at once."
+    # no sudo on purpose: the arguments of a sudo command go to the system journal, and the passphrase is one of
+    # them. NetworkManager asks for the rights itself when the session is not allowed to add a system connection.
+    RUN_REDACT="$SECRET"
+    if ! run nmcli connection add type wifi ifname "$ifc" con-name "$name" autoconnect yes ssid "$ssid" \
+            802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv4.addresses "$addr" \
+            wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$SECRET"; then RUN_REDACT=""; SECRET=""; return 1; fi
+    RUN_REDACT=""; SECRET=""
+    mf_add wifi-ap nmcon "$name"
+    if confirm_danger "    Start the access point now (else: at the next boot, or 'nmcli connection up $name')?"; then
+        run nmcli connection up "$name" || return 1
+    fi
+    next "Access point: the dashboard is at http://${addr%/*}:8765/ for a computer on the Wi-Fi network '$ssid'. Its clients also\
+ reach the Internet through the cable of this machine (NetworkManager 'shared' mode)."
+}
+remove_wifi_ap() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        info "DANGER: a session opened through the access point '${l##*|}' (SSH, RDP, the dashboard page) is cut at once."
+        if confirm_danger "    Delete the access point connection '${l##*|}'?"; then run nmcli connection delete "${l##*|}" && mf_del "$l" && did "access point '${l##*|}' deleted"
+        else kept "access point '${l##*|}'"; fi
+    done 3<< EOF
+$(mf_lines wifi-ap nmcon)
+EOF
+}
+
+# ================================================================================================================ #
+# firewall (dangerous). Nothing to do while ufw is inactive, which is the Ubuntu default.
+# ================================================================================================================ #
+fw_ports() {                                            # the ports of the services that are enabled now
+    local args port=8765
+    args="$(answer_get SERVER_ARGS || true)"
+    case "$args" in *--port\ *) port="${args##*--port }"; port="${port%% *}" ;; esac
+    printf '%s/tcp ' "$port"
+    if [ "$(unit_state is-enabled ssh.service)" = enabled ] || [ "$(unit_state is-enabled ssh.socket)" = enabled ]; then printf '22/tcp '; fi
+    if [ "$(unit_state is-enabled gnome-remote-desktop.service)" = enabled ]; then printf '3389/tcp '; fi
+}
+danger_firewall() { info "DANGER: firewall rules are added (ports opened to every network this machine is on)."; }
+check_firewall() {
+    local p miss=""
+    if ! grep -q '^ENABLED=yes' "$ETC/ufw/ufw.conf" 2> /dev/null; then st installed "ufw is not active: no port to open"; return; fi
+    for p in $(fw_ports); do [ -n "$(mf_lines firewall "ufw|$p")" ] || miss="$miss $p"; done
+    if [ -z "$miss" ]; then st installed "ufw active; opened by this script: $(fw_ports)"
+    else st unknown "ufw is active; its rules cannot be read without root (sudo ufw status). Needed:$miss"; fi
+}
+apply_firewall() {
+    local p
+    if ! grep -q '^ENABLED=yes' "$ETC/ufw/ufw.conf" 2> /dev/null; then info "ufw is not active: nothing to do"; return 0; fi
+    for p in $(fw_ports); do
+        if confirm "    Open $p in ufw?" n; then run --root ufw allow "$p" || return 1; mf_add firewall ufw "$p"; fi
+    done
+}
+remove_firewall() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        info "DANGER: a session that comes in through this port is cut."
+        if confirm_danger "    Close ${l##*|} in ufw again?"; then run --root ufw delete allow "${l##*|}" && mf_del "$l" && did "ufw: ${l##*|} closed"
+        else kept "ufw rule ${l##*|}"; fi
+    done 3<< EOF
+$(mf_lines firewall ufw)
+EOF
+}
+
+# ================================================================================================================ #
+# Bluetooth and audio in a remote (RDP) session, which has no local seat
+# ================================================================================================================ #
+gen_rfkill_rule() { printf '%s\n' 'KERNEL=="rfkill", SUBSYSTEM=="misc", GROUP="plugdev", MODE="0664"'; }
+check_rfkill_udev() {                                   # the Machine tab looks at the group of /dev/rfkill
+    local rc=0 grp
+    grp="$(probe ls -l "$R/dev/rfkill" 2> /dev/null | awk '{ print $4 }' || true)"
+    file_cmp "$RFKILL_RULE" "$(gen_rfkill_rule)" || rc=$?
+    case "$rc" in
+        0) if [ -z "$grp" ] || [ "$grp" = plugdev ]; then st installed "$RFKILL_RULE; /dev/rfkill group: ${grp:-no such device}"
+           else st differs "the rule is there but /dev/rfkill still belongs to group $grp (not applied yet)"; fi ;;
+        1) st differs "$RFKILL_RULE differs from what this script writes" ;;
+        2) st missing "no $RFKILL_RULE; /dev/rfkill group: ${grp:-no such device}" ;;
+        *) st unknown "$RFKILL_RULE cannot be read without root" ;;
+    esac
+}
+apply_rfkill_udev() {
+    local src; src="$(tmpf rfkill)"; gen_rfkill_rule > "$src"
+    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" plugdev "*) ;; *) info "NOTE: $ME is not in group plugdev: the rule will not help until it is (sudo usermod -aG plugdev $ME)" ;; esac
+    info "NOTE: every member of plugdev can then switch Wi-Fi and Bluetooth off; never switch Wi-Fi off from the Settings panel when it carries the access point."
+    write_file --root rfkill-udev "$src" "$RFKILL_RULE" 644 || return $?
+    run --root udevadm control --reload || return 1
+    run --root udevadm trigger --action=change /sys/class/misc/rfkill || return 1
+    next "Bluetooth panel: close and reopen the remote session (or: systemctl --user kill -s KILL org.gnome.SettingsDaemon.Rfkill.service)."
+}
+preview_rfkill_udev() { show_diff "$RFKILL_RULE" "$(gen_rfkill_rule)"; }
+remove_rfkill_udev() {
+    local before; before="$(mf_lines rfkill-udev file)"
+    rm_files rfkill-udev
+    if [ -n "$before" ] && [ -z "$(mf_lines rfkill-udev file)" ]; then
+        run --root udevadm control --reload || true
+        run --root udevadm trigger --action=change /sys/class/misc/rfkill || true
+    fi
+}
+
+gen_wp_user() { printf 'wireplumber.profiles = {\n  main = {\n    monitor.bluez.seat-monitoring = disabled\n  }\n}\n'; }
+check_bt_audio_user() {                                 # the Machine tab only looks whether the file exists
+    if [ ! -e "$WP_USER_CONF" ]; then st missing "no $WP_USER_CONF"
+    elif grep -Eq 'monitor\.bluez\.seat-monitoring *= *disabled' "$WP_USER_CONF"; then st installed "$WP_USER_CONF"
+    else st differs "$WP_USER_CONF does not disable monitor.bluez.seat-monitoring"; fi
+}
+apply_bt_audio_user() {
+    local src; src="$(tmpf wp_user)"; gen_wp_user > "$src"
+    if [ -e "$WP_USER_CONF" ] && grep -Eq 'monitor\.bluez\.seat-monitoring *= *disabled' "$WP_USER_CONF"; then info "$WP_USER_CONF already has the setting: not rewritten"; return 0; fi
+    write_file bt-audio-user "$src" "$WP_USER_CONF" 644 || return $?
+    run systemctl --user restart wireplumber || info "wireplumber was not restarted (no user session bus?): it reads the file at its next start"
+}
+remove_bt_audio_user() { rm_files bt-audio-user; }
+
+# The login screen runs its own PipeWire / WirePlumber and takes the Bluetooth audio (and the sound card) before the
+# user's remote session can. Its configuration folder belongs to the greeter user and cannot be read without root.
+greeter_user() { if probe getent passwd gdm-greeter > /dev/null 2>&1; then echo gdm-greeter; else echo gdm; fi; }
+greeter_conf() { printf '%s/wireplumber/wireplumber.conf.d/51-no-bluez.conf' "$R$(answer_get GREETER_CONFIG || echo /var/lib/gdm3/seat0/config)"; }
+gen_wp_greeter() { printf 'wireplumber.profiles = {\n  main = {\n    monitor.bluez = disabled\n    monitor.bluez-midi = disabled\n    monitor.alsa = disabled\n  }\n}\n'; }
+check_audio_greeter() {
+    local cur rc=0 f; f="$(greeter_conf)"
+    cur="$(read_file "$f")" || rc=$?
+    case "$rc" in
+        2) st unknown "$f cannot be read without root (--check --sudo reads it)" ;;
+        1) st missing "no $f" ;;
+        *) if ! printf '%s\n' "$cur" | grep -Eq 'monitor\.bluez *= *disabled'; then st differs "$f does not disable monitor.bluez"
+           elif ! printf '%s\n' "$cur" | grep -Eq 'monitor\.alsa *= *disabled'; then
+               st differs "$f leaves the sound card to the login screen (no monitor.alsa = disabled): jack / HDMI stay unusable in a remote session"
+           else st installed "$f"; fi ;;
+    esac
+}
+apply_audio_greeter() {
+    local src f g d
+    g="$(greeter_user)"
+    ask_value GREETER_CONFIG "Configuration folder of the login screen (its XDG_CONFIG_HOME)" "/var/lib/gdm3/seat0/config"
+    f="$(greeter_conf)"; d="$(dirname "$f")"
+    case "$(path_state "$R$VALUE")" in
+        no) info "no folder $R$VALUE: is GDM the login manager of this machine?"; return 1 ;;
+        unknown) if [ "$SUDO_READ" = 1 ] && ! sudo_probe test -d "$R$VALUE"; then info "no folder $R$VALUE: is GDM the login manager of this machine?"; return 1; fi ;;
+    esac
+    src="$(tmpf wp_greeter)"; gen_wp_greeter > "$src"
+    if [ "$(path_state "$d")" = no ] || { [ "$(path_state "$d")" = unknown ] && ! { [ "$SUDO_READ" = 1 ] && sudo_probe test -d "$d"; }; }; then
+        run --root install -d -o "$g" -g nogroup -m 700 "$(dirname "$d")" "$d" || return 1
+    fi
+    write_file --root --owner "$g:nogroup" audio-greeter "$src" "$f" 600 || return $?
+    run --root systemctl --user -M "$g@" restart wireplumber || info "the greeter's wireplumber was not restarted: the file is read at the next boot"
+    next "Audio: restart the user's WirePlumber (systemctl --user restart wireplumber) and reconnect the Bluetooth speaker; the login screen itself has no sound any more."
+}
+remove_audio_greeter() { rm_files audio-greeter; }
+
+check_audio_group() {                                   # same criterion as the Machine tab
+    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" audio "*) st installed "$ME is in group audio" ;; *) st missing "$ME is not in group audio" ;; esac
+}
+apply_audio_group() {
+    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" audio "*) info "$ME is already in group audio"; return 0 ;; esac
+    run --root usermod -aG audio "$ME" || return 1
+    mf_add audio-group group "$ME" audio
+    next "Group audio: reboot the machine (not during a night) for the new group to apply to the remote session."
+}
+remove_audio_group() {
+    local l u
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        u="${l#*|group|}"; u="${u%%|*}"
+        if confirm "    Remove $u from group audio?" n; then run --root gpasswd -d "$u" audio && mf_del "$l" && did "$u removed from group audio"
+        else kept "$u in group audio"; fi
+    done 3<< EOF
+$(mf_lines audio-group group)
+EOF
+}
+
+# ================================================================================================================ #
+# indexer-off: what the Machine tab does with its "indexer" switch (it can use a full core and writes a lot)
+# ================================================================================================================ #
+check_indexer_off() {
+    local s; s="$(unit_state --user is-enabled localsearch-3.service)"
+    case "$s" in masked) st installed "localsearch-3: masked" ;;
+                 ""|not-found) st installed "no localsearch-3 unit on this system: nothing to disable" ;;
+                 *) st missing "localsearch-3: $s" ;; esac
+}
+apply_indexer_off() {
+    local src was
+    was="$(unit_state --user is-enabled localsearch-3.service)"
+    # shellcheck disable=SC2086
+    run systemctl --user stop $IDX_UNITS || true
+    # shellcheck disable=SC2086
+    run systemctl --user mask $IDX_UNITS || return 1
+    [ "$was" = masked ] || mf_add indexer-off mask-user "$IDX_UNITS"
+    src="$(tmpf autostart)"; printf '[Desktop Entry]\nHidden=true\n' > "$src"
+    write_file indexer-off "$src" "$IDX_AUTOSTART" 644 || return $?
+}
+remove_indexer_off() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        # shellcheck disable=SC2086
+        if confirm "    Enable the file indexer again (unmask ${l##*|})?" n; then run systemctl --user unmask ${l##*|} && mf_del "$l" && did "file indexer unmasked"
+        else kept "file indexer masked"; fi
+    done 3<< EOF
+$(mf_lines indexer-off mask-user)
+EOF
+    rm_files indexer-off
+}
+
+# ================================================================================================================ #
+# Generic removals, used by uninstall.sh through the remove_<id> functions. Each one asks first (default: keep).
+# ================================================================================================================ #
+did()  { DONE_LIST="$DONE_LIST$1
+"; }
+kept() { info "kept: $1"; KEPT_LIST="$KEPT_LIST$1
+"; }
+rm_files() {                                            # rm_files STEP [danger]
+    local l s k dest bak root rootopt ok
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        IFS='|' read -r s k dest bak root << EOF
+$l
+EOF
+        rootopt=""; [ "$root" != 1 ] || rootopt=--root
+        if [ "$bak" = "-" ]; then
+            ok=0
+            if [ "${2:-}" = danger ]; then confirm_danger "    Remove $dest (created by install.sh)?" && ok=1
+            else confirm "    Remove $dest (created by install.sh)?" n && ok=1; fi
+            if [ "$ok" = 1 ]; then run $rootopt rm -f "$dest" && mf_del "$l" && did "removed $dest"; else kept "$dest"; fi
+        else
+            ok=0
+            if [ "${2:-}" = danger ]; then confirm_danger "    Put $dest back as it was before the installation (from $bak, which is kept)?" && ok=1
+            else confirm "    Put $dest back as it was before the installation (from $bak, which is kept)?" n && ok=1; fi
+            if [ "$ok" = 1 ]; then run $rootopt cp -p "$bak" "$dest" && mf_del "$l" && did "restored $dest"; else kept "$dest"; fi
+        fi
+    done 3<< EOF
+$(mf_lines "$1" file)
+EOF
+}
+rm_units() {                                            # rm_units STEP : units enabled by install.sh
+    local l s k scope units reload=0
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        IFS='|' read -r s k scope units << EOF
+$l
+EOF
+        if confirm "    Disable and stop $units ($scope service enabled by install.sh)?" n; then
+            # shellcheck disable=SC2086
+            if [ "$scope" = user ]; then run systemctl --user disable --now $units && mf_del "$l" && did "disabled $units" && reload=1
+            else run --root systemctl disable --now $units && mf_del "$l" && did "disabled $units"; fi
+        else kept "$units enabled"; fi
+    done 3<< EOF
+$(mf_lines "$1" unit-enable)
+EOF
+    RELOAD_USER="$reload"
+}
+rm_pkgs() {                                             # rm_pkgs STEP : packages that were missing before install.sh
+    local l list=""
+    while IFS= read -r l; do [ -z "$l" ] || list="$list ${l##*|}"; done << EOF
+$(mf_lines "$1" pkg)
+EOF
+    [ -n "$list" ] || return 0
+    info "packages installed by install.sh for this step:$list (other software may have come to rely on them since)"
+    # shellcheck disable=SC2086
+    if confirm "    Remove these packages (apt-get remove; their configuration files stay)?" n; then
+        run --root apt-get remove -y $list || return 1
+        for l in $list; do mf_del "$1|pkg|$l"; done
+        did "removed packages:$list"
+    else kept "packages:$list"; fi
+}
+rm_builds() {                                           # rm_builds STEP : a binary or a build folder made by install.sh
+    local l p
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        p="${l##*|}"
+        case "$p" in */build|*/basler_meteor_night) ;; *) warn "unexpected build path in the manifest, left alone: $p"; continue ;; esac
+        if [ ! -e "$p" ]; then mf_del "$l"; continue; fi
+        if confirm "    Delete the build $p (the sources stay)?" n; then run rm -rf "$p" && mf_del "$l" && did "removed $p"; else kept "$p"; fi
+    done 3<< EOF
+$(mf_lines "$1" build)
+EOF
+}
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# The table, for the two drivers
+# ---------------------------------------------------------------------------------------------------------------- #
+step_ids() { printf '%s\n' "$STEPS" | sed -n 's/^\([a-z][a-z0-9-]*\)|.*/\1/p'; }
+step_field() {                                          # step_field ID N (2 title, 3 mission, 4 catalog, 5 root, 6 danger)
+    printf '%s\n' "$STEPS" | awk -F'|' -v id="$1" -v n="$2" '$1 == id { print $n }'
+}
+step_req() { if [ "$PROFILE" = mission ]; then step_field "$1" 3; else step_field "$1" 4; fi; }   # req | opt | -
+step_fn() { printf '%s_%s' "$1" "$2" | tr - _; }        # step_fn check fmdt-src -> check_fmdt_src
+refuse_root() {
+    [ "$(id -u)" != 0 ] || die "run this script as the normal user of the machine, not as root and not with sudo: it calls sudo itself, on precise commands that it prints first"
+}

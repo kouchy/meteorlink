@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Remove what install.sh put in place, and nothing else. See docs/install.md.
+#   ./uninstall.sh --list        change nothing: show what install.sh recorded (the manifest)
+#   ./uninstall.sh               for each recorded thing, ask before removing it (default answer: keep)
+#   ./uninstall.sh --only id1,id2    these steps only
+#   ./uninstall.sh --dry-run     print the commands, run none
+#   ./uninstall.sh --purge-data  afterwards, also offer to delete MeteorLink's own data, one item at a time
+#                                (the word yes is wanted for each). Without this option no data is ever touched.
+# Only the manifest (~/.local/state/meteor_dashboard/install-manifest) is followed: something that was already there
+# before install.sh ran (installed by hand, or skipped as "already installed") is not in it and is left alone.
+# A file that install.sh replaced is put back from the backup made at that time; a file it created is deleted.
+# The recorded nights on the data disks are never touched, with or without --purge-data.
+# Run it as the normal user, never as root: it calls sudo itself on precise commands, each printed before it runs.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MODE=uninstall; DRY=0; YES=0; SUDO_READ=0; PROFILE=mission; ONLY=""; LIST=0; PURGE=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --list) LIST=1 ;;
+        --dry-run|-n) DRY=1 ;;
+        --purge-data) PURGE=1 ;;
+        --only) ONLY="${2:-}"; shift ;;
+        --only=*) ONLY="${1#*=}" ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $1 (see --help; there is no --yes: every removal is asked)" >&2; exit 2 ;;
+    esac
+    shift
+done
+# shellcheck source=scripts/steps.sh
+. "$HERE/scripts/steps.sh"
+refuse_root
+DONE_LIST=""; KEPT_LIST=""; RELOAD_USER=0
+
+if [ ! -s "$MANIFEST" ]; then
+    say "nothing recorded in $MANIFEST: install.sh put nothing in place here, nothing to remove"
+    [ "$PURGE" = 1 ] || exit 0
+else
+    say "Recorded by install.sh ($MANIFEST):"
+    sed 's/^/    /' "$MANIFEST"
+fi
+if [ "$LIST" = 1 ]; then exit 0; fi
+[ "$DRY" = 0 ] || say "DRY RUN: the commands are printed (\$ as the user, # with sudo), none of them is run"
+say ""
+
+# last installed, first removed
+REV=""
+for id in $(step_ids); do REV="$id $REV"; done
+for id in $REV; do
+    if [ -n "$ONLY" ]; then case ",$ONLY," in *",$id,"*) ;; *) continue ;; esac; fi
+    [ -n "$(mf_lines "$id")" ] || continue
+    say "[$id] $(step_field "$id" 2)"
+    "$(step_fn remove "$id")" || warn "$id: a removal failed, its entry stays in the manifest"
+    say ""
+done
+
+if [ "$PURGE" = 1 ]; then
+    say "MeteorLink's own data (--purge-data). The nights on the data disks are not in this list and are never touched."
+    purge() {                                           # purge PATH "what it is"
+        [ -e "$1" ] || return 0
+        info "$1: $2 ($(du -sh "$1" 2> /dev/null | awk '{ print $1 }'))"
+        if confirm_danger "    Delete $1 for good?"; then run rm -rf "$1" && did "deleted $1"; else kept "$1"; fi
+    }
+    purge "$STATE_DIR/clip_cache" "clips converted for the browser, rebuilt on demand"
+    purge "$HOME/.local/share/meteor_dashboard" "frames prepared for the demo nights, rebuilt on demand"
+    purge "$STATE_DIR/demo" "analysis of the demo videos, rebuilt on demand"
+    if [ -s "$MANIFEST" ]; then
+        info "$STATE_DIR is kept: the manifest still lists things that were not removed"
+    else
+        purge "$STATE_DIR" "everything else MeteorLink keeps: the copies of the GROUND TRUTH of every night, FMDT presets, console logs of the nights, saved camera settings, this manifest"
+    fi
+    say ""
+fi
+
+say "Summary"
+[ -z "$DONE_LIST" ] || { say "  removed:"; printf '%s' "$DONE_LIST" | sed 's/^/    /'; }
+[ -z "$KEPT_LIST" ] || { say "  kept:"; printf '%s' "$KEPT_LIST" | sed 's/^/    /'; }
+[ -n "$DONE_LIST$KEPT_LIST" ] || say "  nothing to do"
+if [ -s "$MANIFEST" ]; then say "Still recorded as installed: see ./uninstall.sh --list"; fi
+say "Never touched by this script: the nights and their ground_truth.json on the data disks, $WORKSPACE/mission, the Pylon SDK, the backups *.meteorlink-bak-*."
