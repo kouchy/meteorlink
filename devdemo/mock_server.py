@@ -42,6 +42,9 @@ ROOT = os.path.dirname(HERE)
 STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, ROOT)
 import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
+import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
+sys.path.insert(0, HERE)
+import net_samples  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------------------------ #
 # The simulated machine (generic names and paths only)
@@ -2238,6 +2241,23 @@ def machine_checks(w):
     return c
 
 
+def machine_net(w, now):
+    """Wi-Fi access point and RDP server: the recorded outputs of the tools go through the real machine.net_gather /
+    net_view, so the shape is the real one. finished / running: the machine as it is (3 devices, the browser being the
+    second one); problems: the access point does not start at boot, the RDP service is active but nothing listens;
+    idle: GNOME Remote Desktop is not installed."""
+    S, over = net_samples, {}
+    no_rdp = "".join(l + "\n" for l in S.SS.splitlines() if ":3389 " not in l)
+    if w.scenario == "problems":
+        over = {"nm_conn": S.NM_CONN.replace("autoconnect:yes", "autoconnect:no"), "ss": no_rdp}
+    elif w.scenario == "idle":
+        over = {"grdctl_bin": S.MISSING, "ss": no_rdp, "system_unit": (3, "inactive\n"), "system_enabled": (1, "not-found\n")}
+    age = int(now - w.t0)   # the devices stay connected while the demo runs
+    over["stations"] = S.station("a4:83:e7:12:9c:05", -48, "144.4", 5234 + age) + S.station("f0:18:98:3b:77:d2", -52 - int(now / 7) % 3, "144.4", 1234 + age) + \
+        S.station("3c:22:fb:a0:41:6e", -67, "72.2", 311 + age, 4120)
+    return machine.net_view(machine.net_gather(S.runner(**over)), S.YOU, "10.42.0.1:8080")
+
+
 def machine_job(w, now, label, secs, ok=True, msg=""):
     m = w.machine
     if m["job"]["busy"]:
@@ -2506,6 +2526,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, machine_status(w, now))
                 if path == "/api/machine/checks":
                     return self.send_json(200, {"checks": machine_checks(w)})
+                if path == "/api/machine/net":
+                    return self.send_json(200, machine_net(w, now))
                 if path == "/api/sounds":
                     return self.send_json(200, sounds_get(w, now))
                 if path == "/api/clock":

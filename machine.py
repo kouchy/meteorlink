@@ -6,15 +6,19 @@
   automatic reconnection (a closed RDP session restarts PipeWire and drops the speaker).
 - Configuration checklist: the settings of config_machine_meteor.md, checked read-only; what needs sudo is shown as
   a command for the operator, never run.
+- Network: the Wi-Fi access point (NetworkManager + iw) and the RDP server (GNOME Remote Desktop), read-only. No
+  password or credential is ever read: nmcli is asked for named fields only, grdctl never gets --show-credentials.
 
 Every function here returns quickly and never raises into the HTTP handler; slow Bluetooth actions run in one
 background job at a time. Nothing here touches the acquisition or FMDT.
 """
 import glob
+import ipaddress
 import json
 import math
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -41,10 +45,10 @@ JOB = {"busy": None, "started": None, "last": None}   # one Bluetooth action at 
 RECON = {"last_try": 0, "fails": 0, "last_msg": None, "events": []}
 
 
-def run(cmd, timeout=10):
+def run(cmd, timeout=10, env=None):
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, text=True,
-                           errors="replace")
+                           errors="replace", env=env)
         return p.returncode, ANSI.sub("", p.stdout)
     except FileNotFoundError:
         return 127, "%s: not found" % cmd[0]
@@ -509,6 +513,498 @@ def checks():
     idx = indexer_status()
     add("File indexer disabled", not idx["enabled"], "localsearch-3: " + idx["unit_state"], "Indexer section above")
     return c
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# Network: Wi-Fi access point and RDP server (read-only)
+#
+# Three layers, so that the parsers are tested on recorded outputs and the demo server reuses them:
+#   parse_*()      text of one tool -> values, tolerant (unknown lines are skipped, a missing value is None);
+#   net_gather(rn) runs the tools through rn(cmd) -> (rc, output) and returns the facts (cached a few seconds);
+#   net_view()     facts + the address of the browser -> what the page shows (lines with a level, like checks()).
+# A later step will change these settings (with an automatic rollback): the facts keep the identifiers it will need
+# (interface, connection uuid), nothing here writes anything.
+# ------------------------------------------------------------------------------------------------------------------ #
+
+NET_TTL = 5.0
+NET_CACHE = {"t": 0.0, "facts": None}
+NET_LOCK = threading.Lock()   # one gathering at a time: several browsers polling do not multiply the subprocesses
+NET_PATH = os.pathsep.join([os.environ.get("PATH", ""), "/usr/sbin", "/sbin", "/usr/bin", "/bin"])   # iw, ss live in sbin
+RDP_PKG = "gnome-remote-desktop"
+RDP_DEFAULT_PORT = 3389
+SECRET_LINE = re.compile(r"user\s*name|password|credential|psk|secret", re.I)
+
+
+def net_run(cmd, timeout=4):
+    """A tool of the network section: found in PATH or sbin, C locale (the parsers read English), short timeout."""
+    exe = shutil.which(cmd[0], path=NET_PATH)
+    if not exe:
+        return 127, "%s: not found" % cmd[0]
+    return run([exe] + cmd[1:], timeout=timeout, env=dict(os.environ, LC_ALL="C", LANG="C"))
+
+
+def first_line(out):
+    """First line of a tool's message, for display; never a line that could carry a credential."""
+    for l in (out or "").splitlines():
+        if l.strip() and not SECRET_LINE.search(l):
+            return l.strip()[:160]
+    return ""
+
+
+def tool_state(rc, out):
+    return {"ok": rc == 0, "missing": rc == 127, "msg": None if rc == 0 else first_line(out) or "exit status %d" % rc}
+
+
+def nm_split(line):
+    """Fields of one line of `nmcli -t`: separated by ':', with ':' and '\\' inside a value escaped by a backslash."""
+    out, cur, i = [], "", 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and i + 1 < len(line):
+            cur += line[i + 1]
+            i += 2
+            continue
+        if ch == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    out.append(cur)
+    return out
+
+
+def parse_nm_table(out, cols):
+    """`nmcli -t -f A,B,C …` -> list of dicts; lines with fewer fields than asked are skipped."""
+    res = []
+    for l in (out or "").splitlines():
+        f = nm_split(l.rstrip("\r"))
+        if len(f) >= len(cols) and f[0].strip():
+            res.append({c: f[i].strip() for i, c in enumerate(cols)})
+    return res
+
+
+def parse_nm_props(out):
+    """`nmcli -t -f a.b,c.d connection show X` -> {"a.b": value}; '' and '--' (the non-terse empty) become None."""
+    d = {}
+    for l in (out or "").splitlines():
+        f = nm_split(l.rstrip("\r"))
+        if len(f) < 2 or not re.match(r"^[A-Za-z0-9_.\-\[\]]+$", f[0].strip()):
+            continue
+        v = ":".join(f[1:]).strip()
+        d[f[0].strip().lower()] = None if v in ("", "--") else v
+    return d
+
+
+def wifi_band(freq, nm_band=None):
+    if freq:
+        return "2.4 GHz" if freq < 3000 else "5 GHz" if freq < 5925 else "6 GHz" if freq < 7200 else "%.0f GHz" % (freq / 1000)
+    return {"bg": "2.4 GHz", "a": "5 GHz", "6ghz": "6 GHz"}.get((nm_band or "").lower())
+
+
+def parse_iw_info(out):
+    """`iw dev X info` (or one block of `iw dev`). The channel line is absent while the interface is down."""
+    g = lambda rx: re.search(rx, out or "", re.M)
+    num = lambda m, i=1: float(m.group(i)) if m else None
+    ch = g(r"^\s*channel\s+(\d+)\s+\((\d+)\s*MHz\)(?:.*?width:\s*(\d+)\s*MHz)?")
+    m_if, m_ad, m_ss, m_ty = g(r"^\s*Interface\s+(\S+)"), g(r"^\s*addr\s+([0-9A-Fa-f:]{17})"), g(r"^\s*ssid\s+(.+?)\s*$"), g(r"^\s*type\s+(.+?)\s*$")
+    return {"iface": m_if.group(1) if m_if else None, "mac": m_ad.group(1).lower() if m_ad else None,
+            "ssid": m_ss.group(1) if m_ss else None, "type": m_ty.group(1) if m_ty else None,
+            "channel": int(ch.group(1)) if ch else None, "freq_mhz": int(ch.group(2)) if ch else None,
+            "width_mhz": int(ch.group(3)) if ch and ch.group(3) else None,
+            "txpower_dbm": num(g(r"^\s*txpower\s+(-?[\d.]+)\s*dBm"))}
+
+
+def parse_iw_dev(out):
+    """`iw dev` -> the network interfaces (the P2P device has no name: 'Unnamed/non-netdev interface')."""
+    blocks = re.split(r"(?m)^(?=\s*Interface\s+\S)", out or "")
+    return [d for d in (parse_iw_info(b) for b in blocks if re.match(r"\s*Interface\s", b)) if d["iface"]]
+
+
+def parse_stations(out):
+    """`iw dev X station dump` -> one dict per associated device. Signal is 'signal: -52 dBm' or '-52 [-52, -60] dBm'."""
+    res = []
+    for b in re.split(r"(?m)^(?=Station\s)", out or ""):
+        m = re.match(r"Station\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", b)
+        if not m:
+            continue
+        def g(key, rx=r"(-?[\d.]+)"):
+            x = re.search(r"^\s*%s:\s*%s" % (key, rx), b, re.M)
+            return float(x.group(1)) if x else None
+        ints = lambda v: None if v is None else int(v)
+        res.append({"mac": m.group(1).lower(), "signal_dbm": ints(g("signal")), "signal_avg_dbm": ints(g("signal avg")),
+                    "tx_mbps": g("tx bitrate"), "rx_mbps": g("rx bitrate"), "connected_s": ints(g("connected time")),
+                    "inactive_ms": ints(g("inactive time"))})
+    return res
+
+
+def parse_neigh(out):
+    """`ip neigh show dev X` -> {ip: mac}; entries without a link address (FAILED, INCOMPLETE) are skipped."""
+    d = {}
+    for l in (out or "").splitlines():
+        m = re.match(r"\s*(\S+)\s.*?\blladdr\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\b", l)
+        if m and "FAILED" not in l:
+            d[m.group(1).lower()] = m.group(2).lower()
+    return d
+
+
+def parse_ip_addr(out):
+    """`ip -o -4 addr show dev X` -> (address, prefix length) of the first IPv4 address, or (None, None)."""
+    m = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)(?:/(\d+))?", out or "")
+    return (m.group(1), int(m.group(2)) if m.group(2) else None) if m else (None, None)
+
+
+def wifi_security(key_mgmt, proto=None):
+    """NetworkManager key-mgmt -> (label, level). None = no security setting on the connection = open network."""
+    km, pr = (key_mgmt or "").lower(), (proto or "").lower().replace(" ", "")
+    if not km:
+        return "open (no password)", "warn"
+    if km == "wpa-psk":   # WPA2 unless the connection restricts the protocol to the first WPA
+        return ("WPA (TKIP era, obsolete)", "warn") if pr == "wpa" else ("WPA2-Personal", "ok")
+    known = {"sae": ("WPA3-Personal", "ok"), "wpa-eap": ("WPA2-Enterprise", "ok"), "wpa-eap-suite-b-192": ("WPA3-Enterprise", "ok"),
+             "owe": ("Enhanced Open (OWE): encrypted, no password", "warn"), "none": ("WEP (obsolete)", "warn"),
+             "ieee8021x": ("dynamic WEP (obsolete)", "warn")}
+    return known.get(km, (km, "info"))
+
+
+def wifi_gather(rn):
+    w = {"tools": {}, "iface": None, "state": None, "connection": None, "uuid": None, "mode": None, "nm_mode": None,
+         "ssid": None, "key_mgmt": None, "proto": None, "security": None, "security_level": None, "nm_band": None,
+         "nm_channel": None, "band": None, "channel": None, "freq_mhz": None, "width_mhz": None, "txpower_dbm": None,
+         "mac": None, "address": None, "prefix": None, "ipv4_method": None, "autoconnect": None, "stations": None, "neigh": {}}
+    rc, o = rn(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+    w["tools"]["nmcli"] = tool_state(rc, o)
+    dev = None
+    if rc == 0:   # the Wi-Fi interface is found by its type; a connected one wins when the machine has several
+        devs = [d for d in parse_nm_table(o, ["device", "type", "state", "connection"]) if d["type"] == "wifi"]
+        devs.sort(key=lambda d: not d["state"].startswith("connected"))
+        dev = devs[0] if devs else None
+    if dev:
+        w.update(iface=dev["device"], state=dev["state"], connection=dev["connection"] or None)
+    else:   # without NetworkManager, iw still tells the interface, the network and the devices
+        rc2, o2 = rn(["iw", "dev"])
+        w["tools"]["iw"] = tool_state(rc2, o2)
+        cand = parse_iw_dev(o2) if rc2 == 0 else []
+        cand.sort(key=lambda d: d["type"] != "AP")
+        if cand:
+            w["iface"] = cand[0]["iface"]
+    if not w["iface"]:
+        return w
+    if w["connection"]:
+        rc, o = rn(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show", "--active"])
+        act = [c for c in parse_nm_table(o, ["name", "uuid", "type", "device"]) if c["device"] == w["iface"]] if rc == 0 else []
+        w["uuid"] = act[0]["uuid"] if act else None
+        ref = w["uuid"] or w["connection"]
+        # named fields only: the key (802-11-wireless-security.psk) is never asked for
+        rc, o = rn(["nmcli", "-t", "-f", "connection.id,connection.autoconnect,802-11-wireless.mode,802-11-wireless.ssid,"
+                    "802-11-wireless.band,802-11-wireless.channel,ipv4.method,ipv4.addresses", "connection", "show", ref])
+        p = parse_nm_props(o) if rc == 0 else {}
+        if rc != 0:
+            w["tools"]["nmcli"] = tool_state(rc, o)
+        w["nm_mode"] = p.get("802-11-wireless.mode")
+        w["ssid"], w["nm_band"], w["ipv4_method"] = p.get("802-11-wireless.ssid"), p.get("802-11-wireless.band"), p.get("ipv4.method")
+        try:
+            w["nm_channel"] = int(p.get("802-11-wireless.channel") or 0)
+        except ValueError:
+            pass
+        ac = (p.get("connection.autoconnect") or "").lower()
+        w["autoconnect"] = True if ac in ("yes", "true") else False if ac in ("no", "false") else None
+        w["address"], w["prefix"] = parse_ip_addr("inet " + (p.get("ipv4.addresses") or "").split(",")[0].strip())
+        # asked apart: an open network has no security setting, and nmcli may then refuse the whole request
+        rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless-security.key-mgmt,802-11-wireless-security.proto", "connection", "show", ref])
+        if rc == 0:
+            s = parse_nm_props(o)
+            w["key_mgmt"], w["proto"] = s.get("802-11-wireless-security.key-mgmt"), s.get("802-11-wireless-security.proto")
+            w["security"], w["security_level"] = wifi_security(w["key_mgmt"], w["proto"])
+    rc, o = rn(["iw", "dev", w["iface"], "info"])
+    w["tools"]["iw"] = tool_state(rc, o)
+    iw = parse_iw_info(o) if rc == 0 else {}
+    for k in ("channel", "freq_mhz", "width_mhz", "txpower_dbm", "mac"):
+        w[k] = iw.get(k)
+    w["ssid"] = w["ssid"] or iw.get("ssid")
+    w["band"] = wifi_band(w["freq_mhz"], w["nm_band"])
+    ity = (iw.get("type") or "").lower()
+    nm_mode = {"ap": "ap", "infrastructure": "client", "adhoc": "adhoc", "mesh": "mesh"}.get((w["nm_mode"] or "").lower())
+    iw_mode = {"ap": "ap", "managed": "client", "ibss": "adhoc", "mesh point": "mesh"}.get(ity) if iw.get("ssid") or ity == "ap" else None
+    connected = (w["state"] or "").startswith("connected") if w["state"] is not None else bool(iw_mode)
+    w["mode"] = (nm_mode or iw_mode) if connected else "off"
+    rc, o = rn(["ip", "-o", "-4", "addr", "show", "dev", w["iface"]])
+    w["tools"]["ip"] = tool_state(rc, o)
+    if rc == 0 and parse_ip_addr(o)[0]:   # the address really on the interface wins over the one of the profile
+        w["address"], w["prefix"] = parse_ip_addr(o)
+    if w["mode"] == "ap":   # in client mode the only "station" is the access point itself
+        rc, o = rn(["iw", "dev", w["iface"], "station", "dump"])
+        w["stations"] = parse_stations(o) if rc == 0 else None
+        if rc != 0 and w["tools"]["iw"]["ok"]:
+            w["tools"]["iw"] = tool_state(rc, o)
+        rc, o = rn(["ip", "neigh", "show", "dev", w["iface"]])
+        w["neigh"] = parse_neigh(o) if rc == 0 else {}
+    return w
+
+
+def parse_grdctl(out):
+    """`grdctl status` -> {section: {key: value}}, keys in lower case. The values of the Username and Password lines
+    are dropped here: only 'empty or not' is kept (grdctl prints '(empty)' or '(hidden)' without --show-credentials)."""
+    secs, cur = {}, None
+    for l in (out or "").splitlines():
+        if not l.strip():
+            continue
+        m = re.match(r"^(\S[^:]*):\s*$", l)
+        if m:
+            cur = secs.setdefault(m.group(1).strip().lower(), {})
+            continue
+        m = re.match(r"^\s+([^:]+):\s*(.*)$", l)
+        if m and cur is not None:
+            k, v = m.group(1).strip().lower(), m.group(2).strip()
+            cur[k] = ("set" if v and v.lower() != "(empty)" else "empty") if SECRET_LINE.search(k) else v
+    return secs
+
+
+def parse_ss(out):
+    """`ss -H -ltnp` -> [{"addr", "port", "process"}]. The process is only given for the sockets of the same user."""
+    res = []
+    for l in (out or "").splitlines():
+        if "LISTEN" not in l:
+            continue
+        loc = next((m for m in (re.match(r"^(.*):(\d+)$", t) for t in l.split()[1:]) if m), None)
+        if not loc:
+            continue
+        pr = re.search(r'users:\(\("([^"]+)"', l)
+        res.append({"addr": loc.group(1), "port": int(loc.group(2)), "process": pr.group(1) if pr else None})
+    return res
+
+
+def rdp_gather(rn):
+    r = {"installed": False, "version": None, "tools": {}, "status_ok": None, "enabled": None, "port": None, "auth": None,
+         "view_only": None, "negotiate_port": None, "tls_cert": None, "tls_fingerprint": None, "credentials_set": None,
+         "user_unit": None, "headless_unit": None, "system_unit": None, "system_enabled": None, "listeners": None}
+    rc, o = rn(["grdctl", "status"])   # never --show-credentials
+    r["tools"]["grdctl"] = tool_state(rc, o)
+    yes = lambda v: None if v is None else v.strip().lower() in ("yes", "true", "enabled")
+    if rc != 127:
+        r["installed"] = True
+        sec = parse_grdctl(o) if rc == 0 else {}
+        rdp = sec.get("rdp")
+        r["status_ok"] = rdp is not None
+        if rdp is not None:
+            r["enabled"], r["view_only"], r["negotiate_port"] = yes(rdp.get("status")), yes(rdp.get("view-only")), yes(rdp.get("negotiate port"))
+            try:
+                r["port"] = int(rdp.get("port") or 0) or None
+            except ValueError:
+                pass
+            r["auth"], r["tls_cert"], r["tls_fingerprint"] = rdp.get("authentication methods") or None, rdp.get("tls certificate") or None, rdp.get("tls fingerprint") or None
+            if "username" in rdp or "password" in rdp:
+                r["credentials_set"] = rdp.get("username") == "set" and rdp.get("password") == "set"
+        rc, o = rn(["dpkg-query", "-W", "-f=${Version}", RDP_PKG])
+        r["version"] = first_line(o) if rc == 0 and re.match(r"^[\w.:~+\-]+$", o.strip()) else None
+    unit = lambda *a: (lambda rc, o: None if rc in (124, 127) else (o.strip().splitlines() or ["unknown"])[0].strip())(*rn(["systemctl"] + list(a)))
+    r["user_unit"] = unit("--user", "is-active", "gnome-remote-desktop.service")
+    r["headless_unit"] = unit("--user", "is-active", "gnome-remote-desktop-headless.service")
+    r["system_unit"] = unit("is-active", "gnome-remote-desktop.service")
+    r["system_enabled"] = unit("is-enabled", "gnome-remote-desktop.service")
+    rc, o = rn(["ss", "-H", "-ltnp"])
+    r["tools"]["ss"] = tool_state(rc, o)
+    r["listeners"] = parse_ss(o) if rc == 0 else None
+    return r
+
+
+def net_gather(rn=net_run):
+    return {"t": time.time(), "wifi": wifi_gather(rn), "rdp": rdp_gather(rn)}
+
+
+def norm_ip(a):
+    a = (a or "").strip().lower().split("%")[0]
+    return a[7:] if a.startswith("::ffff:") else a
+
+
+def net_view(facts, client=None, host=None):
+    """What the page shows. client = address of the browser (to tell 'you are on this Wi-Fi' and mark its line),
+    host = the name the browser used to reach the dashboard (address to give to an RDP client when Wi-Fi has none)."""
+    w, r = dict(facts["wifi"]), dict(facts["rdp"])
+    neigh = w.pop("neigh", {}) or {}
+    cip = norm_ip(client)
+    you = {"address": cip or None, "local": False, "via_wifi": False, "mac": None}
+    try:
+        ca = ipaddress.ip_address(cip) if cip else None
+    except ValueError:
+        ca = None
+    if ca is not None:
+        you["local"] = ca.is_loopback or cip == w["address"]
+        try:
+            net = ipaddress.ip_network("%s/%s" % (w["address"], w["prefix"] or 24), strict=False) if w["address"] else None
+        except ValueError:
+            net = None
+        you["mac"] = None if you["local"] else neigh.get(cip)
+        you["via_wifi"] = not you["local"] and bool((net and ca.version == 4 and ca in net) or you["mac"])
+    ip_of = {}
+    for ip, mac in neigh.items():   # an IPv4 address is more useful to read than a link-local IPv6 one
+        if mac not in ip_of or (":" in ip_of[mac] and ":" not in ip):
+            ip_of[mac] = ip
+    sts = None if w["stations"] is None else [dict(s, ip=ip_of.get(s["mac"]), you=bool(you["mac"]) and s["mac"] == you["mac"])
+                                              for s in w["stations"]]
+    w["stations"] = sts
+
+    def rows_of():
+        c = []
+        def add(key, name, level, value, detail=None, cmd=None):
+            c.append({"key": key, "name": name, "level": level, "value": value, "detail": detail, "cmd": cmd})
+        return c, add
+
+    # ---- Wi-Fi ----
+    c, add = rows_of()
+    t = w["tools"]
+    nm = t.get("nmcli") or {}
+    if nm.get("missing"):
+        add("nmcli", "NetworkManager", "warn", "nmcli is not installed", "the access point cannot be described without it",
+            "sudo apt install network-manager")
+    elif nm and not nm.get("ok"):
+        add("nmcli", "NetworkManager", "warn", "nmcli does not answer", nm.get("msg"), "systemctl status NetworkManager")
+    iwt = t.get("iw") or {}
+    if iwt.get("missing"):
+        add("iw", "iw", "warn", "iw is not installed", "the actual channel and the connected devices cannot be read", "sudo apt install iw")
+    elif iwt and not iwt.get("ok"):
+        add("iw", "iw", "warn", "iw does not answer", iwt.get("msg"))
+    if (t.get("ip") or {}).get("missing"):
+        add("ip", "ip", "warn", "ip is not installed", "the address of the machine on this network cannot be read", "sudo apt install iproute2")
+    mode_lbl = {"ap": "access point", "client": "client of another network", "off": "off", "adhoc": "ad hoc", "mesh": "mesh"}
+    if not w["iface"]:
+        if nm.get("ok") or iwt.get("ok"):
+            add("iface", "Interface", "warn", "no Wi-Fi interface", "no device of type wifi is known to the system")
+    else:
+        add("iface", "Interface", "ok" if w["mode"] not in (None, "off") else "info", w["iface"],
+            ", ".join(x for x in [w["state"], w["connection"] and "connection “%s”" % w["connection"], w["mac"]] if x) or None)
+        add("mode", "Mode", "ok" if w["mode"] == "ap" else "warn" if w["mode"] in ("client", "off") else "info",
+            mode_lbl.get(w["mode"], "unknown"),
+            "the machine is the network: the devices connect to it" if w["mode"] == "ap" else
+            "the machine is connected to an existing network and is reached through it" if w["mode"] == "client" else
+            "no Wi-Fi connection is active: nothing can reach the dashboard by Wi-Fi" if w["mode"] == "off" else None)
+        if w["mode"] != "off" and (w["connection"] or w["ssid"]):
+            add("ssid", "Network name (SSID)", "ok" if w["ssid"] else "info", w["ssid"] or "unknown")
+            if w["security"]:
+                add("security", "Security", w["security_level"], w["security"],
+                    "key-mgmt %s; the password is neither read nor shown" % w["key_mgmt"] if w["key_mgmt"] else "anyone in range can connect")
+            elif nm.get("ok"):
+                add("security", "Security", "info", "unknown", "NetworkManager did not give the security setting of this connection")
+            if w["channel"]:
+                add("channel", "Band and channel", "ok", "%s, channel %d (%d MHz)" % (w["band"] or "?", w["channel"], w["freq_mhz"]),
+                    ", ".join(x for x in [w["width_mhz"] and "%d MHz wide" % w["width_mhz"],
+                                          w["txpower_dbm"] is not None and "%.0f dBm" % w["txpower_dbm"],
+                                          "chosen automatically (no channel set in NetworkManager)" if w["nm_channel"] == 0 and w["uuid"] else
+                                          w["nm_channel"] and "set in NetworkManager"] if x) or None)
+            else:
+                add("channel", "Band and channel", "info", w["band"] or "unknown",
+                    "channel %d set in NetworkManager" % w["nm_channel"] if w["nm_channel"] else "the actual channel is given by iw")
+            add("address", "Address of the machine", "ok" if w["address"] else "warn",
+                ("%s/%s" % (w["address"], w["prefix"]) if w["prefix"] else w["address"]) if w["address"] else "none",
+                {"shared": "the machine gives the addresses to the devices (method shared)", "auto": "given by the network (DHCP)",
+                 "manual": "fixed address"}.get(w["ipv4_method"] or "", w["ipv4_method"] and "method " + w["ipv4_method"]))
+            if w["autoconnect"] is not None:
+                add("autoconnect", "Started at boot", "ok" if w["autoconnect"] else "warn", "yes" if w["autoconnect"] else "no",
+                    "autoconnect of the connection “%s”" % w["connection"] if w["autoconnect"] else
+                    "after a reboot this network does not come back: nobody could reach the dashboard",
+                    None if w["autoconnect"] else "sudo nmcli connection modify %s connection.autoconnect yes" % shlex.quote(w["uuid"] or w["connection"] or "<connection>"))
+        if w["mode"] == "ap":
+            add("stations", "Devices connected", "info" if sts is None else "ok", "unknown" if sts is None else str(len(sts)),
+                "iw did not give the list" if sts is None else None)
+    if you["via_wifi"]:
+        add("you", "This page", "info", "reached through this Wi-Fi", "your address: %s%s" % (cip, "" if you["mac"] else " (not matched to a device of the list)"))
+    elif you["local"]:
+        add("you", "This page", "info", "opened on the machine itself", None)
+    elif cip and w["iface"]:
+        add("you", "This page", "info", "not reached through this Wi-Fi", "your address: %s" % cip)
+    w["rows"], w["you"] = c, you
+
+    # ---- RDP ----
+    c, add = rows_of()
+    port = r["port"] or RDP_DEFAULT_PORT
+    ls = r["listeners"]
+    hit = None if ls is None else [l for l in ls if l["port"] == port]
+    listening = None if hit is None else bool(hit)
+    sys_up, user_up, head_up = r["system_unit"] == "active", r["user_unit"] == "active", r["headless_unit"] == "active"
+    host = (host or "").strip()
+    hname = re.sub(r":\d+$", "", host).strip("[]")
+    addr = w["address"] or (hname if hname and hname not in ("localhost", "127.0.0.1", "::1") else None)
+    connect = "%s:%d" % ("[%s]" % addr if ":" in addr else addr, port) if addr else None
+    set_cred = "grdctl rdp set-credentials <username> <password>"
+    if not r["installed"]:
+        summary = {"level": "info", "text": "GNOME Remote Desktop is not installed: no RDP server on this machine."}
+        add("installed", "GNOME Remote Desktop", "info", "GNOME Remote Desktop is not installed", "package " + RDP_PKG, "sudo apt install " + RDP_PKG)
+        if listening:
+            add("port", "Port %d" % port, "info", "listening", "another RDP server answers on this port")
+    else:
+        add("installed", "GNOME Remote Desktop", "ok", "installed" + (", version " + r["version"] if r["version"] else ""), None)
+        add("system", "Remote login (system service)", "ok" if sys_up else "info",
+            (r["system_unit"] or "unknown") + (", %s at boot" % r["system_enabled"] if r["system_enabled"] in ("enabled", "disabled") else ""),
+            "the login screen over RDP, with no session open on the machine; its settings and credentials are not readable from here",
+            "grdctl --system status")
+        if not r["status_ok"]:
+            add("user", "Session sharing (user level)", "info", "status not readable", (r["tools"].get("grdctl") or {}).get("msg") or
+                "grdctl status gave no RDP section", "grdctl status")
+        else:
+            st = "enabled" if r["enabled"] else "disabled" if r["enabled"] is False else "unknown"
+            add("user", "Session sharing (user level)", "ok" if user_up and r["enabled"] else "info",
+                "%s, service %s" % (st, r["user_unit"] or "unknown"),
+                ", ".join(x for x in ["shares the session already open on the machine", "port %d" % port,
+                                      r["negotiate_port"] and "next free port if taken",
+                                      "view only" if r["view_only"] else "control allowed" if r["view_only"] is False else None,
+                                      r["auth"] and "authentication: " + r["auth"]] if x))
+            if head_up:
+                add("headless", "Headless session (user level)", "ok", "service active", "a session without screen, opened by the RDP connection",
+                    "grdctl --headless status")
+            cs = r["credentials_set"]
+            add("credentials", "Credentials (user level)", "info" if cs is None else "ok" if cs else "warn" if user_up else "info",
+                "unknown" if cs is None else "set" if cs else "not set",
+                "as reported by grdctl; never read nor shown here" if cs else
+                "nobody can open the shared session over RDP" + ("" if user_up else " (not in use: its service is not running)") if cs is False else None,
+                None if cs else set_cred)
+        expect = sys_up or user_up or head_up
+        add("port", "Port %d" % port, "info" if listening is None else "ok" if listening else "warn" if expect else "info",
+            "unknown" if listening is None else "listening" if listening else "not listening",
+            ((r["tools"].get("ss") or {}).get("msg") or "ss gave no answer") if listening is None else
+            ", ".join(sorted(set("%s:%d" % (l["addr"], l["port"]) + (" (%s)" % l["process"] if l["process"] else "") for l in hit))) if listening else
+            "a service is active but nothing answers on its port" if expect else "no RDP service is running",
+            None if listening is not False else "ss -ltn | grep %d" % port)
+        if connect:
+            add("connect", "To connect", "ok" if listening else "info", connect,
+                "address to give to the RDP client (Remmina, Microsoft Remote Desktop, xfreerdp)" + ("" if listening else "; nothing answers there now"))
+        if r["tls_fingerprint"]:
+            add("fingerprint", "TLS fingerprint (user level)", "info", r["tls_fingerprint"],
+                "to compare with the certificate warning of the RDP client" +
+                ("; the remote login service has its own certificate, given by the command" if sys_up else ""), "grdctl --system status" if sys_up else None)
+        add("set", "Change the credentials", "info", "by hand, in a terminal on the machine", "user level, then system level (remote login); never done by the dashboard",
+            set_cred + "\ngrdctl --system rdp set-credentials <username> <password>")
+        if sys_up and listening:
+            summary = {"level": "ok", "text": "Remote login is up: the system service answers on port %d (login screen, no session needs to be open on the machine)."
+                       " Its credentials are those of the system level." % port +
+                       (" Session sharing of the user is configured but not running." if r["enabled"] and not user_up else "")}
+        elif (user_up or head_up) and listening:
+            summary = {"level": "ok" if r["credentials_set"] is not False else "warn",
+                       "text": ("Session sharing" if user_up else "The headless session") + " is up on port %d" % port +
+                       (": the open session can be reached." if r["credentials_set"] is not False else
+                        ", but no credentials are set: nobody can log in.")}
+        elif expect and listening is False:
+            summary = {"level": "warn", "text": "A GNOME Remote Desktop service is active but nothing listens on port %d: RDP clients cannot connect." % port}
+        elif expect:
+            summary = {"level": "info", "text": "A GNOME Remote Desktop service is active; whether port %d answers could not be checked." % port}
+        elif listening:
+            summary = {"level": "info", "text": "Something listens on port %d, but no GNOME Remote Desktop service is active." % port}
+        else:
+            summary = {"level": "warn", "text": "No RDP server is running: the machine cannot be reached by remote desktop."}
+    r.update(rows=c, summary=summary, listening=listening, connect=connect, effective_port=port,
+             listeners=None if ls is None else [l for l in ls if l["port"] == port or (l["process"] or "").startswith("gnome-remote")])
+    return {"t": facts["t"], "wifi": w, "rdp": r}
+
+
+def net_status(client=None, host=None):
+    """GET /api/machine/net. The tools run at most once every NET_TTL seconds, whatever the number of browsers."""
+    try:
+        with NET_LOCK:
+            if NET_CACHE["facts"] is None or time.time() - NET_CACHE["t"] > NET_TTL:
+                NET_CACHE.update(facts=net_gather(), t=time.time())
+            facts = NET_CACHE["facts"]
+        return net_view(facts, client, host)
+    except Exception as e:   # a parser surprised by a tool must not take the page down
+        return {"error": "%s: %s" % (type(e).__name__, e)}
 
 
 def status():

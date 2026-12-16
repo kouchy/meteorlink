@@ -95,6 +95,18 @@ Options of `server.py`: `--port`, `--bind`, `--disk` (SSD mount point), `--base`
 - **Pre-flight**: SSD mounted and autonomy, existing data in the night folders, chrony (`chronyc tracking` /
   `sources`), GPS fix (`gpspipe -w`), camera on USB (`2676:ba02`), Pylon Viewer not running, camera not in use,
   binaries, usbfs memory, tmux, linger.
+  In the same tab (named **Machine**), two read-only blocks describe how the machine is reached. **Wi-Fi**: interface,
+  mode (access point / client / off), SSID, security, band and actual channel (`iw`: NetworkManager only says
+  "automatic"), address, whether the connection comes back at boot (warning if not: nobody could reach the dashboard
+  after a reboot), and the devices connected (signal, bitrate, time), the one that displays the page being marked
+  (address of the request → MAC through `ip neigh`). **Remote desktop (RDP)**: GNOME Remote Desktop installed or
+  not, the system service (remote login) and the user-level session sharing told apart, whether the port really
+  listens (`ss`), the address to give to an RDP client, the TLS fingerprint. Nothing is changed from there and no
+  secret is read: `nmcli` is asked for named fields only (never the key), `grdctl status` is never given
+  `--show-credentials` and only "set / not set" is kept. What needs rights (`grdctl --system status`,
+  `grdctl … rdp set-credentials`, `nmcli connection modify`) is shown as a command to run by hand. The Wi-Fi
+  interface and its connection are found by type, never by name; a missing tool (`nmcli`, `iw`, `ip`, `grdctl`,
+  `ss`) is one line of the block. Parsers tested on recorded outputs: `python3 devdemo/test_machine_net.py`.
 - **Camera / Replay**: one player for everything the camera sees (see "Replay" below for the sources, timeline and
   markers, with a colour legend under the timeline). Source **Camera preview** (only when no night runs): a short
   `basler_meteor_night` acquisition into RAM (`/dev/shm`, 2-s segments, only the 2 newest kept, `--min-free-gb` guard,
@@ -265,6 +277,13 @@ another acquisition.
 `/api/log?which=acq|console|fmdt|preview&n=300`, `/api/frame.png?scale=2&gain=0&auto=1&stretch=linear`,
 `/api/clip?path=...`; `POST /api/start`, `/api/stop` (`{"escalate": true}`), `/api/configure`,
 `/api/preview/start`, `/api/preview/stop`.
+
+Machine: `GET /api/machine/net` → `{"t", "wifi": {iface, mode, ssid, security, band, channel, freq_mhz, address,
+prefix, autoconnect, connection, uuid, stations: [{mac, ip, signal_dbm, tx_mbps, rx_mbps, connected_s, inactive_ms,
+you}], you: {address, local, via_wifi, mac}, tools, rows}, "rdp": {installed, version, enabled, port, view_only,
+auth, credentials_set, user_unit, headless_unit, system_unit, system_enabled, listening, listeners, connect,
+tls_fingerprint, summary: {level, text}, tools, rows}}`; `rows` are the lines of the page (`{key, name, level:
+ok|warn|error|info, value, detail, cmd}`). Read-only, cached 5 s.
 
 Ground truth: `GET /api/gt?folder=<night>` or `?src=demo`, `GET /api/gt/export?folder=<night>` or
 `?src=demo&video=<file>`; `POST /api/gt/save` (`{"folder"|"src", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend,

@@ -3152,6 +3152,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(b, "audio/wav")
             if u.path == "/api/machine/checks":
                 return self.send_json(200, {"checks": machine.checks()})
+            if u.path == "/api/machine/net":   # Wi-Fi access point and RDP server, read-only
+                return self.send_json(200, machine.net_status(self.client_address[0], self.headers.get("Host")))
             if u.path == "/api/clock":
                 return self.send_json(200, check_clock())
             if u.path == "/api/log":

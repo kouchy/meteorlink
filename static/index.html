@@ -227,8 +227,8 @@
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
-  <p class="intro">The machine meteor: <b>pre-flight checks</b> to pass before a night (chosen disk mounted with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), <b>Mount disks</b> after a reboot if no desktop session did it, then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b> and the <b>configuration</b> of the machine.</p>
-  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Clock</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
+  <p class="intro">The machine meteor: <b>pre-flight checks</b> to pass before a night (chosen disk mounted with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), <b>Mount disks</b> after a reboot if no desktop session did it, then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>Wi-Fi</b> access point and the <b>remote desktop</b> (both read-only), and the <b>configuration</b> of the machine.</p>
+  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Clock</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
   <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
   <div class="row"><button class="btn" id="pfBtn">Refresh</button><button class="btn" id="mountBtn">Mount disks</button>
@@ -280,11 +280,24 @@
     <button class="btn" id="mcIdxBtn">—</button>
     <button class="btn danger" id="mcIdxFlush">🗑 Empty the cache</button></div>
   </div>
+  <div class="msec" id="mc-wifi">
+  <h2><ui-icon name="wifi"></ui-icon>Wi-Fi of meteor</h2>
+  <p class="note">The network that carries the dashboard, read from NetworkManager and <span class="mono">iw</span>. Read-only: nothing is changed from here, the password is neither read nor shown. What needs rights is given as a command to run yourself in a terminal on meteor.</p>
+  <div class="row"><button class="btn" id="netBtn">Refresh</button><span class="note" id="netVia"></span></div>
+  <table id="netWifi" class="chk"></table>
+  <table id="netSta" style="margin-top:var(--sp-3)"></table>
+  </div>
+  <div class="msec" id="mc-rdp">
+  <h2><ui-icon name="monitor"></ui-icon>Remote desktop (RDP)</h2>
+  <p class="note">GNOME Remote Desktop serves RDP in two ways: the <b>remote login</b> of the system service (the login screen, no session needs to be open on meteor) and the <b>session sharing</b> of the user (the session already open). Read-only; the credentials are never read: only whether they are set, as <span class="mono">grdctl status</span> reports it.</p>
+  <p class="note" id="netRdpSum"></p>
+  <table id="netRdp" class="chk"></table>
+  </div>
   <div class="msec" id="mc-config">
   <h2><ui-icon name="settings"></ui-icon>Machine configuration</h2>
   <p class="note">The settings of config_machine_meteor.md, checked read-only. What needs sudo is given as a command to run yourself in a terminal on meteor; the dashboard never runs it.</p>
   <div class="row"><button class="btn" id="mcChkBtn">Refresh</button></div>
-  <table id="mcChk"></table>
+  <table id="mcChk" class="chk"></table>
   </div>
 </section>
 
@@ -795,6 +808,45 @@ async function mcChecks() {
 }
 $('#mcChkBtn').onclick = () => busy($('#mcChkBtn'), mcChecks);
 
+// ---------------- Machine tab: Wi-Fi access point and RDP server (read-only) ----------------
+// Same table as the configuration: pictogram, name, what was found, and a command to run by hand when there is one.
+const NETW = {t: null, kw: null, kr: null};
+const NET_LVL = {ok: ['ok', 'check', 'ok'], warn: ['warn', 'triangle-alert', 'to look at'], error: ['warn', 'x', 'error'], info: ['unk', 'info', 'for information']};
+const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command (run it yourself on meteor)</th></tr>' + rows.map(c => { const l = NET_LVL[c.level] || NET_LVL.info; return `<tr class="${l[0]}">
+    <td class="ic" title="${l[2]}"><ui-icon name="${l[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
+    <td class="dt"><span class="vl">${esc(c.value)}</span>${c.detail ? '<br>' + esc(c.detail) : ''}</td>
+    <td class="fx">${c.cmd ? `<code class="cmd" title="Click to select the whole command">${esc(c.cmd)}</code>` : ''}</td></tr>`; }).join('');
+const netSel = id => { const n = getSelection().anchorNode; return !!n && !getSelection().isCollapsed && $(id).contains(n); };   // a command being selected is not redrawn
+async function netLoad() {
+  clearTimeout(NETW.t);
+  const r = await api('/api/machine/net');
+  if (r.error) { NETW.kw = NETW.kr = null; $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
+  else {
+    const w = r.wifi, d = r.rdp, kw = JSON.stringify(w), kr = JSON.stringify(d);
+    if (kw !== NETW.kw && !netSel('#mc-wifi')) {
+      NETW.kw = kw;
+      $('#netVia').innerHTML = w.you.via_wifi ? '<ui-icon name="link" size="sm"></ui-icon> <b>You reach the dashboard through this network</b>: if it stops, this page is cut off.'
+        : w.you.local ? 'This page is opened on meteor itself, not through the Wi-Fi.' : '';
+      $('#netWifi').innerHTML = netRows(w.rows);
+      const st = w.stations;
+      $('#netSta').innerHTML = st == null ? '' : '<tr><th>device</th><th>address</th><th>signal</th><th>bitrate to it / from it</th><th>connected for</th><th>last heard</th></tr>' + (st.length ? st.map(x => `<tr${x.you ? ' class="you"' : ''}>
+        <td><span class="mono" title="${esc(x.mac)}">…${esc(x.mac.slice(-8))}</span>${x.you ? ' <span class="lvl ok">this device (you)</span>' : ''}</td>
+        <td class="mono">${esc(x.ip || '—')}</td><td>${x.signal_dbm == null ? '—' : x.signal_dbm + ' dBm'}</td>
+        <td>${num(x.tx_mbps, 1)} / ${num(x.rx_mbps, 1)} Mbit/s</td><td>${x.connected_s == null ? '—' : fmtDur(x.connected_s)}</td>
+        <td class="note">${x.inactive_ms == null ? '—' : x.inactive_ms < 1000 ? 'now' : num(x.inactive_ms / 1000) + ' s ago'}</td></tr>`).join('')
+        : '<tr><td colspan="6" class="muted">no device connected to the access point</td></tr>');
+    }
+    if (kr !== NETW.kr && !netSel('#mc-rdp')) {
+      NETW.kr = kr;
+      const sl = d.summary.level;
+      $('#netRdpSum').innerHTML = `<span class="lvl ${sl === 'info' ? '' : sl}">${esc(d.summary.text)}</span>`;
+      $('#netRdp').innerHTML = netRows(d.rows);
+    }
+  }
+  if (CUR_TAB === 'pre') NETW.t = setTimeout(netLoad, 10000);   // the list of devices and their signal move
+}
+$('#netBtn').onclick = () => busy($('#netBtn'), netLoad);
+
 // ---------------- Machine tab: sound mixer ----------------
 const MIX_LBL = {meteor: ['☄ Meteor', 'each new meteor clip of the running night'], error: ['⛔ Error', 'a new error, then its repeats on meteor'],
   warning: ['⚠ Warning', 'a new warning'], reminder: ['⏰ Reminder', 'before the end of the night: 60, 30, 10, 5 and 1 min']};
@@ -865,7 +917,7 @@ function mixRender() {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
-  if (b.dataset.tab === 'pre') { preflight(); mcLoad(); mcChecks(); mixLoad(); }
+  if (b.dataset.tab === 'pre') { preflight(); mcLoad(); mcChecks(); mixLoad(); netLoad(); }
   if (b.dataset.tab === 'mon') drawCharts(ST);
   if (b.dataset.tab === 'logs') loadLog();
   if (b.dataset.tab === 'replay') rOnEnter();

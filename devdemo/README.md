@@ -48,6 +48,11 @@ settings, the presets and the Machine tab settings are kept until the server sto
 - **Actions**: Start / Stop / change the end, preview, configure, presets, Apply now, Stop FMDT, sounds, Machine
   tab (outputs, Bluetooth, indexer), demo prepare / analyze / cleanup all answer in the real shape and change
   the in-memory state (Start → `running`, Stop → `stopping` for 4 s then `finished`...).
+- **Wi-Fi and remote desktop** (Machine tab, `/api/machine/net`): the outputs of `nmcli`, `iw`, `ip`, `grdctl`,
+  `systemctl` and `ss` recorded in `net_samples.py` go through the real parsers of `machine.py`. `finished` /
+  `running`: the access point with 3 devices (the second one is "you"), remote login up; `problems`: the access
+  point does not come back at boot and nothing listens on the RDP port; `idle`: GNOME Remote Desktop not installed.
+  `python3 devdemo/test_machine_net.py` runs the tests of these parsers.
 - **Not simulated**: meteor clips (`/api/clip` answers 404 `no video clip in the local demo`, shown by the clip
   player), sounds are simple sine tunes, option checks of the Start form use a fixed list of known options.
 

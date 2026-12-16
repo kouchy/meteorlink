@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Tests of the network section of the Machine tab (machine.py: Wi-Fi access point, RDP server) on recorded outputs.
+Plain python3, no dependency:   python3 devdemo/test_machine_net.py"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import machine as M        # noqa: E402
+import net_samples as S    # noqa: E402
+
+N = [0, 0]
+
+
+def eq(got, want, what):
+    N[0] += 1
+    if got != want:
+        N[1] += 1
+        print("FAIL %s: got %r, want %r" % (what, got, want))
+
+
+def view(client=S.YOU, host="10.42.0.1:8080", **over):
+    rn = S.runner(**over)
+    v = M.net_view(M.net_gather(rn), client, host)
+    json.dumps(v)   # everything the API returns must be JSON
+    blob = json.dumps(v)
+    eq("(empty)" in blob or "(hidden)" in blob or "Password" in blob or "Username" in blob, False, "no credential line in the output %r" % (over,))
+    eq(any("--show-credentials" in c or "--show-secrets" in c or "psk" in " ".join(c) for c in rn.calls), False, "no secret asked %r" % (over,))
+    return v
+
+
+def row(v, block, key):
+    return next((r for r in v[block]["rows"] if r["key"] == key), None)
+
+
+# ---- parsers ----
+eq(M.nm_split(r"a\:b:c\\d::e"), ["a:b", "c\\d", "", "e"], "nm_split escapes")
+d = M.parse_nm_table(S.NM_DEVICE + "garbage\n\n", ["device", "type", "state", "connection"])
+eq(len(d), 5, "nm devices")
+eq(d[0], {"device": "wlp88s0f0", "type": "wifi", "state": "connected", "connection": "ap-ssh"}, "nm device 0")
+eq(d[1]["state"], "connected (externally)", "nm state with spaces")
+p = M.parse_nm_props(S.NM_CONN + "Warning: something unexpected\nssid with\\: colon:x\n")
+eq(p["802-11-wireless.mode"], "ap", "nm mode")
+eq(p["ipv4.addresses"], "10.42.0.1/24", "nm address")
+eq(M.parse_nm_props("802-11-wireless.ssid:my\\:net\n802-11-wireless.band:--\n"), {"802-11-wireless.ssid": "my:net", "802-11-wireless.band": None}, "nm escaped ssid, empty value")
+i = M.parse_iw_info(S.IW_INFO)
+eq((i["iface"], i["mac"], i["ssid"], i["type"], i["channel"], i["freq_mhz"], i["width_mhz"], i["txpower_dbm"]),
+   ("wlp88s0f0", "6c:f6:da:66:10:3e", "meteor", "AP", 13, 2472, 20, 22.0), "iw info")
+i = M.parse_iw_info("Interface wlan0\n\tifindex 3\n\ttype managed\n\tsomething new 12\n")
+eq((i["iface"], i["type"], i["channel"], i["ssid"]), ("wlan0", "managed", None, None), "iw info, interface down")
+eq(M.parse_iw_info("")["iface"], None, "iw info empty")
+i = M.parse_iw_info("Interface wlan0\n\tssid my net 5G\n\ttype AP\n\tchannel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz\n")
+eq((i["ssid"], i["channel"], i["width_mhz"], M.wifi_band(i["freq_mhz"])), ("my net 5G", 36, 80, "5 GHz"), "iw info 5 GHz, ssid with spaces")
+eq(M.parse_iw_info("Interface wlan0\n\tchannel 1 (2412 MHz)\n")["width_mhz"], None, "iw channel without width")
+eq([x["iface"] for x in M.parse_iw_dev(S.IW_DEV)], ["wlp88s0f0"], "iw dev skips the P2P device")
+eq((M.wifi_band(5955), M.wifi_band(None, "a"), M.wifi_band(None, None)), ("6 GHz", "5 GHz", None), "bands")
+st = M.parse_stations(S.STATIONS)
+eq(len(st), 3, "stations")
+eq(st[1], {"mac": "f0:18:98:3b:77:d2", "signal_dbm": -52, "signal_avg_dbm": -53, "tx_mbps": 144.4, "rx_mbps": 130.0, "connected_s": 1234, "inactive_ms": 20}, "station 1")
+eq(M.parse_stations(""), [], "empty station dump")
+st = M.parse_stations("Station AA:BB:CC:DD:EE:FF (on wlan0)\n\tsignal:  \t-61 [-61, -70] dBm\n\tweird line\n\ttx bitrate:\t6.0 MBit/s\nStation broken\n")
+eq((len(st), st[0]["mac"], st[0]["signal_dbm"], st[0]["tx_mbps"], st[0]["connected_s"]), (1, "aa:bb:cc:dd:ee:ff", -61, 6.0, None), "station with chains, missing fields")
+ng = M.parse_neigh(S.NEIGH)
+eq(ng.get("10.42.0.57"), "f0:18:98:3b:77:d2", "neigh")
+eq("10.42.0.99" in ng, False, "neigh FAILED skipped")
+eq(M.parse_neigh("10.0.0.5 dev wlan0 lladdr AA:BB:CC:DD:EE:FF REACHABLE\n"), {"10.0.0.5": "aa:bb:cc:dd:ee:ff"}, "neigh with dev")
+eq(M.parse_ip_addr(S.IP_ADDR), ("10.42.0.1", 24), "ip addr")
+eq(M.parse_ip_addr("Device \"wlan9\" does not exist.\n"), (None, None), "ip addr error")
+eq([M.wifi_security(k)[0] for k in ("wpa-psk", "sae", None, "none")], ["WPA2-Personal", "WPA3-Personal", "open (no password)", "WEP (obsolete)"], "security labels")
+eq(M.wifi_security("wpa-psk", "wpa")[1], "warn", "first WPA is a warning")
+eq(M.wifi_security("something-new"), ("something-new", "info"), "unknown key-mgmt kept")
+g = M.parse_grdctl(S.GRDCTL)
+eq((g["rdp"]["status"], g["rdp"]["port"], g["rdp"]["view-only"], g["overall"]["unit status"]), ("enabled", "3389", "no", "inactive"), "grdctl")
+eq((g["rdp"]["username"], g["rdp"]["password"]), ("empty", "empty"), "grdctl credentials empty")
+g = M.parse_grdctl("RDP:\n\tStatus: disabled\n\tUsername: alice\n\tPassword: s3cret-value\nVNC:\n\tStatus: disabled\n\tPassword: (hidden)\nstray line\n")
+eq((g["rdp"]["username"], g["rdp"]["password"], g["vnc"]["password"]), ("set", "set", "set"), "grdctl credentials never kept")
+eq("s3cret" in json.dumps(g) or "alice" in json.dumps(g), False, "grdctl credential values dropped")
+ss = M.parse_ss(S.SS + "State Recv-Q Send-Q Local Address:Port Peer Address:Port\nnonsense\n")
+eq([x["port"] for x in ss], [53, 22, 8080, 3389, 22], "ss ports")
+eq((ss[3]["addr"], ss[3]["process"], ss[2]["process"], ss[4]["addr"]), ("*", None, "python3", "[::]"), "ss address and process")
+eq(M.first_line("\nPassword: x\nreal message\n"), "real message", "first_line skips secrets")
+eq((M.norm_ip("::ffff:10.42.0.57"), M.norm_ip("fe80::1%wlan0"), M.norm_ip(None)), ("10.42.0.57", "fe80::1", ""), "norm_ip")
+
+# ---- the machine as it is ----
+v = view()
+w, r = v["wifi"], v["rdp"]
+eq((w["iface"], w["mode"], w["ssid"], w["security"], w["band"], w["channel"], w["freq_mhz"], w["address"], w["prefix"], w["autoconnect"]),
+   ("wlp88s0f0", "ap", "meteor", "WPA2-Personal", "2.4 GHz", 13, 2472, "10.42.0.1", 24, True), "wifi nominal")
+eq(w["uuid"], "01996a2f-5650-47af-8f2e-6d0909737650", "uuid of the active connection")
+eq([s["you"] for s in w["stations"]], [False, True, False], "your device is marked")
+eq([s["ip"] for s in w["stations"]], ["10.42.0.23", "10.42.0.57", "10.42.0.142"], "addresses of the devices (IPv4 preferred)")
+eq((w["you"]["via_wifi"], w["you"]["mac"]), (True, "f0:18:98:3b:77:d2"), "you are on the Wi-Fi")
+eq("neigh" in w, False, "the neighbour table is not sent")
+eq([x["level"] for x in w["rows"] if x["level"] in ("warn", "error")], [], "wifi nominal: no warning")
+eq(row(v, "wifi", "stations")["value"], "3", "3 devices")
+eq((r["installed"], r["enabled"], r["port"], r["view_only"], r["credentials_set"], r["user_unit"], r["system_unit"], r["listening"], r["connect"]),
+   (True, True, 3389, False, False, "inactive", "active", True, "10.42.0.1:3389"), "rdp nominal")
+eq(r["summary"]["level"], "ok", "rdp nominal: remote login up")
+eq(row(v, "rdp", "credentials")["level"], "info", "credentials unset but user level unused: not a warning")
+eq(row(v, "rdp", "system")["cmd"], "grdctl --system status", "system status as a command")
+eq("set-credentials <username> <password>" in row(v, "rdp", "set")["cmd"], True, "set-credentials with placeholders")
+eq(r["version"], "50.0-0ubuntu1", "version")
+v = view(client="127.0.0.1")
+eq((v["wifi"]["you"]["local"], v["wifi"]["you"]["via_wifi"], any(s["you"] for s in v["wifi"]["stations"])), (True, False, False), "browser on the machine")
+v = view(client="10.42.0.200")
+eq((v["wifi"]["you"]["via_wifi"], v["wifi"]["you"]["mac"]), (True, None), "in the subnet but not in the neighbour table")
+v = view(client="192.168.1.20")
+eq(v["wifi"]["you"]["via_wifi"], False, "another network")
+v = view(client="::ffff:10.42.0.57")
+eq(v["wifi"]["you"]["mac"], "f0:18:98:3b:77:d2", "IPv4-mapped client address")
+v = view(client=None, host=None)
+eq(v["wifi"]["you"]["address"], None, "no client address")
+
+# ---- degraded ----
+v = view(nm_conn=S.NM_CONN.replace("autoconnect:yes", "autoconnect:no"))
+a = row(v, "wifi", "autoconnect")
+eq((a["level"], a["cmd"]), ("warn", "sudo nmcli connection modify 01996a2f-5650-47af-8f2e-6d0909737650 connection.autoconnect yes"), "autoconnect off")
+v = view(stations="")
+eq((v["wifi"]["stations"], row(v, "wifi", "stations")["value"]), ([], "0"), "empty station dump")
+v = view(nmcli=S.MISSING)
+eq((row(v, "wifi", "nmcli")["level"], row(v, "wifi", "nmcli")["cmd"]), ("warn", "sudo apt install network-manager"), "nmcli missing")
+eq((v["wifi"]["iface"], v["wifi"]["mode"], v["wifi"]["ssid"], v["wifi"]["channel"], len(v["wifi"]["stations"])), ("wlp88s0f0", "ap", "meteor", 13, 3), "without nmcli, iw still describes the access point")
+v = view(nm_device=(8, "Error: NetworkManager is not running.\n"))
+eq(row(v, "wifi", "nmcli")["detail"], "Error: NetworkManager is not running.", "NetworkManager stopped")
+v = view(iw=S.MISSING)
+eq((row(v, "wifi", "iw")["cmd"], v["wifi"]["channel"], v["wifi"]["stations"], v["wifi"]["band"], v["wifi"]["mode"]), ("sudo apt install iw", None, None, "2.4 GHz", "ap"), "iw missing")
+v = view(nmcli=S.MISSING, iw=S.MISSING, ip=S.MISSING)
+eq((v["wifi"]["iface"], sorted(x["key"] for x in v["wifi"]["rows"])), (None, ["iw", "nmcli"]), "nothing installed: one line per missing tool")
+v = view(ip=S.MISSING)
+eq((v["wifi"]["address"], row(v, "wifi", "ip")["level"], any(s["you"] for s in v["wifi"]["stations"])), ("10.42.0.1", "warn", False), "ip missing: address of the profile, nobody marked")
+v = view(nm_device="lo:loopback:connected (externally):lo\nenp86s0:ethernet:connected:Wired\n", iw_dev="")
+eq((v["wifi"]["iface"], row(v, "wifi", "iface")["value"], v["wifi"]["you"]["via_wifi"]), (None, "no Wi-Fi interface", False), "no Wi-Fi device")
+eq(v["rdp"]["connect"], "10.42.0.1:3389", "without Wi-Fi address, the host used by the browser")
+v = view(nm_device="wlp88s0f0:wifi:disconnected:\n", iw_info="Interface wlp88s0f0\n\tifindex 4\n\taddr 6c:f6:da:66:10:3e\n\ttype managed\n", ip_addr="", host="localhost:8080")
+eq((v["wifi"]["mode"], row(v, "wifi", "mode")["level"], v["wifi"]["stations"], v["rdp"]["connect"]), ("off", "warn", None, None), "Wi-Fi off")
+v = view(nm_device="wlan0:wifi:connected:Home\\: box\n", nm_active="Home\\: box:11111111-2222-3333-4444-555555555555:802-11-wireless:wlan0\n",
+         nm_conn="connection.id:Home\\: box\nconnection.autoconnect:yes\n802-11-wireless.mode:infrastructure\n802-11-wireless.ssid:Home\\: box\n"
+                 "802-11-wireless.band:\n802-11-wireless.channel:0\nipv4.method:auto\nipv4.addresses:\n",
+         nm_sec="802-11-wireless-security.key-mgmt:sae\n", ip_addr="3: wlan0    inet 192.168.1.42/24 brd 192.168.1.255 scope global dynamic wlan0\n",
+         iw_info="Interface wlan0\n\taddr 00:11:22:33:44:55\n\tssid Home: box\n\ttype managed\n\tchannel 44 (5220 MHz), width: 80 MHz, center1: 5210 MHz\n",
+         client="192.168.1.20")
+w = v["wifi"]
+eq((w["iface"], w["connection"], w["mode"], w["ssid"], w["security"], w["band"], w["address"], w["stations"], w["you"]["via_wifi"]),
+   ("wlan0", "Home: box", "client", "Home: box", "WPA3-Personal", "5 GHz", "192.168.1.42", None, True), "client mode")
+eq(row(v, "wifi", "stations"), None, "client mode: no list of devices")
+v = view(nm_sec=(10, "Error: invalid field\n"))
+eq((v["wifi"]["security"], row(v, "wifi", "security")["value"]), (None, "unknown"), "security not given")
+v = view(nm_sec="")
+eq(row(v, "wifi", "security")["level"], "warn", "open network")
+
+v = view(grdctl_bin=S.MISSING)
+r = v["rdp"]
+eq((r["installed"], row(v, "rdp", "installed")["value"], row(v, "rdp", "installed")["cmd"]), (False, "GNOME Remote Desktop is not installed", "sudo apt install gnome-remote-desktop"), "grdctl not installed")
+v = view(grdctl=S.GRDCTL.replace("Status: enabled", "Status: disabled"), system_unit=(3, "inactive\n"), system_enabled=(1, "disabled\n"),
+         ss=S.SS.replace("LISTEN 0      5                  *:3389             *:*", ""))
+r = v["rdp"]
+eq((r["enabled"], r["listening"], r["summary"]["level"], row(v, "rdp", "port")["level"]), (False, False, "warn", "info"), "RDP disabled everywhere")
+v = view(ss=S.SS.replace("LISTEN 0      5                  *:3389             *:*", ""))
+eq((v["rdp"]["listening"], v["rdp"]["summary"]["level"], row(v, "rdp", "port")["level"]), (False, "warn", "warn"), "service active, port not listening")
+v = view(user_unit="active\n", system_unit=(3, "inactive\n"), ss=S.SS.replace("*:3389             *:*", "*:3389             *:*    users:((\"gnome-remote-de\",pid=4242,fd=12))"))
+eq((v["rdp"]["summary"]["level"], row(v, "rdp", "credentials")["level"], v["rdp"]["listeners"][0]["process"]), ("warn", "warn", "gnome-remote-de"), "session sharing up without credentials")
+v = view(user_unit="active\n", system_unit=(3, "inactive\n"), grdctl=S.GRDCTL.replace("Username: (empty)", "Username: (hidden)").replace("Password: (empty)", "Password: (hidden)"))
+eq((v["rdp"]["credentials_set"], v["rdp"]["summary"]["level"], row(v, "rdp", "credentials")["cmd"]), (True, "ok", None), "session sharing up with credentials")
+v = view(grdctl=(1, "Failed to connect to the session bus\nPassword: leak\n"))
+eq((v["rdp"]["installed"], v["rdp"]["status_ok"], row(v, "rdp", "user")["detail"]), (True, False, "Failed to connect to the session bus"), "grdctl fails")
+v = view(grdctl="Something entirely new\n\tfoo\nRDP:\n\tStatus: enabled\n\tPort: abc\n\tBrand new key: 1\n")
+eq((v["rdp"]["enabled"], v["rdp"]["port"], v["rdp"]["effective_port"], v["rdp"]["credentials_set"]), (True, None, 3389, None), "grdctl unexpected lines")
+v = view(ss_bin=S.MISSING)
+eq((v["rdp"]["listening"], row(v, "rdp", "port")["value"]), (None, "unknown"), "ss missing")
+v = view(grdctl=S.GRDCTL.replace("Port: 3389", "Port: 3390"))
+eq((v["rdp"]["connect"], v["rdp"]["listening"]), ("10.42.0.1:3390", False), "another port")
+v = view(version=(1, "dpkg-query: no packages found matching gnome-remote-desktop\n"))
+eq((v["rdp"]["version"], row(v, "rdp", "installed")["value"]), (None, "installed"), "version unknown")
+
+# ---- the real runner on a machine that has none of the tools must not raise ----
+out = M.net_status("127.0.0.1", "localhost:8080")
+eq("error" in out, False, "net_status on this machine: %r" % (out.get("error"),))
+t0 = M.NET_CACHE["t"]
+M.net_status()
+eq(M.NET_CACHE["t"], t0, "second call within the TTL uses the cache")
+
+print("%d checks, %d failed" % (N[0], N[1]))
+sys.exit(1 if N[1] else 0)
