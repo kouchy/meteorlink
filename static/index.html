@@ -895,6 +895,22 @@ document.addEventListener('ui-settings', () => {   // theme or size changed: wha
 });
 // Night theme: red mode ON and 55 % brightness by default, stored per browser
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+// ---------------- introductions of the tabs ----------------
+// The few lines at the top of a tab that say what it is for: shown by default, hidden with the ? button at the top
+// right of the tab (one choice for every tab, kept in localStorage ui_intro). Camera / Replay has its own ? button
+// and its own, longer, help, closed by default.
+function introSet(on) {
+  document.documentElement.classList.toggle('no-intro', !on); store('ui_intro', on ? '1' : '0');
+  document.querySelectorAll('.introBtn').forEach(b => { b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on); });
+}
+document.querySelectorAll('section.tab > .intro:not(#r_help)').forEach(p => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn introBtn'; b.textContent = '?'; b.title = 'Show / hide the introduction of the tabs';
+  b.onclick = () => introSet(document.documentElement.classList.contains('no-intro'));
+  p.parentElement.insertBefore(b, p);
+});
+introSet(store('ui_intro') !== '0');
+
 let RED = store('red') !== '0', DIM = parseInt(store('dim') || '55', 10);
 function applyTheme() {
   // red light and dimming are for the observing site: the indoor theme shows the real colours at full brightness
