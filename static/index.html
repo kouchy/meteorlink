@@ -2841,11 +2841,24 @@ document.addEventListener('keydown', e => {
       return cl && (GT.sel ? () => gtSave({...GT.sel, class: cl}) : GT.trk ? () => gtLabelTrack(cl) : null);
     })();
   if ((e.metaKey || e.ctrlKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {   // Ctrl / Cmd + Z: undo; + Shift (or Ctrl+Y): redo
-    e.preventDefault(); if (!e.repeat) gtStep(e.shiftKey || e.key.toLowerCase() === 'y'); return;
+    e.preventDefault(); if (!e.repeat) { const redo = e.shiftKey || e.key.toLowerCase() === 'y'; const b = redo ? '#gt_redo' : '#gt_undo'; if (keyFlash(b, true)) keyFlash(b); gtStep(redo); } return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (k) { e.preventDefault(); k(); }
+  if (k) { e.preventDefault(); const sel = KEY_BTN[e.key] || (/^[1-9]$/.test(e.key) ? `#gt_edit .gtclasses .gtcls:nth-child(${e.key})` : ''), was = keyFlash(sel, true);
+    k(); if (was) keyFlash(sel); }
 });
+// A key pressed lights the button that does the same thing, the way the pointer over it does: the key was taken, and
+// one learns which key goes with which button. Only a button that is shown and enabled when the key is pressed (a key
+// that can do nothing lights nothing); keys without a button (b, d, the zoom) light nothing.
+const KEY_BTN = {' ': '#r_play', ArrowLeft: '#r_back', ArrowRight: '#r_fwd', n: '#r_nextm', p: '#r_prevm', l: '#r_live', h: '#r_ovhide',
+  a: '#gt_add', u: '#gt_next', k: '#gt_link', '[': '#gt_f0', ']': '#gt_f1', s: '#gt_p0', e: '#gt_p1', Delete: '#gt_del', Backspace: '#gt_del',
+  Escape: '#gt_close', q: '#gt_close', '?': '#r_keysBtn'};
+function keyFlash(sel, probe) {   // probe: only says whether the button can be lit now; else lights it (after the action: it may have been redrawn)
+  const b = sel && $(sel); if (!b || b.disabled || !b.offsetParent) return false;
+  if (probe) return true;
+  b.classList.add('kflash'); clearTimeout(b._kf); b._kf = setTimeout(() => b.classList.remove('kflash'), 260);
+  return true;
+}
 setInterval(() => {   // running night: the timeline grows, new detections appear
   if ($('#tab-replay').classList.contains('active') && R.info && R.info.live) {
     // one request at a time: a slow answer must not pile up requests and take all the browser connections

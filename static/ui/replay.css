@@ -258,3 +258,11 @@
 #r_transport.top .tgrp #r_play { min-width: 2.6rem; padding: 0 var(--sp-2); margin: 0 1px; font-size: 0; gap: 0; justify-content: center; }   /* the icon alone (its title says play / pause); no gap kept for the hidden word */
 #r_transport.top label { font-size: 0; gap: 0; }   /* "Speed", "Refresh": the list alone, its title says what it is */
 #r_transport.top label select { font-size: var(--fs-sm); }
+
+/* a key pressed lights its button (keyFlash): the look of the pointer over it, for a moment */
+.kflash { transition: none !important; }   /* lit at once, fades out with the usual transition */
+button.btn.kflash, .tb .btn.kflash, .transport .tgrp .btn.kflash, #gt_bar .gt-head .btn.kflash { background: var(--surface-3); border-color: var(--accent-border); color: var(--text-strong); }
+button.btn.primary.kflash { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.transport .tgrp #r_play.kflash, #gt_bar .gt-head #gt_add.kflash { filter: brightness(1.15); }
+.gtcls.kflash { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.gtfoot .btn.danger.kflash { background: var(--err-bg); border-color: var(--err-border); color: var(--err); }
