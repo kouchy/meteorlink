@@ -306,6 +306,7 @@
   <div class="row" id="r_srcRow" style="align-items:center">
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Mission<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
     <button class="btn" id="r_refresh" title="Reload the list of missions">↻</button>
+    <button class="btn" type="button" id="r_keysBtn" title="Keyboard shortcuts of this tab (key: ?)" aria-label="Keyboard shortcuts"><ui-icon name="keyboard"></ui-icon></button>
     <button class="btn" type="button" id="r_helpBtn" title="How to use this tab">?</button>
   </div>
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
@@ -602,7 +603,8 @@ function ask({title, html, yes = 'OK', no = 'Cancel', danger = false}) {   // ->
   return new Promise(res => {
     $('#askTitle').textContent = title; $('#askBody').innerHTML = html || '';
     const y = $('#askYes'), n = $('#askNo');
-    y.textContent = yes; n.textContent = no; y.className = 'btn ' + (danger ? 'danger' : 'primary');
+    y.textContent = yes; n.textContent = no || ''; n.hidden = !no;   // no: '' -> a box to read, one button
+    y.className = 'btn ' + (danger ? 'danger' : 'primary');
     const done = v => { $('#askModal').hidden = true; ASK = null; res(v); };
     ASK = done; y.onclick = () => done(true); n.onclick = () => done(false);
     $('#askModal').hidden = false; (danger ? n : y).focus();
@@ -2476,6 +2478,24 @@ new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again 
 })();
 (() => { const v = store('r_period'); if (v && [...$('#r_period').options].some(o => o.value === v)) $('#r_period').value = v;
   $('#r_period').addEventListener('change', () => store('r_period', $('#r_period').value)); })();
+// The shortcuts of the tab on one sheet (button next to the mission, or the ? key). One list, KEYS, for the sheet:
+// a shortcut added to the keydown handler below gets its line here.
+const KEYS = [
+  ['Playback', [['Space', 'play / pause'], ['← →', 'one step back / forward (1 frame at ×1, 2 at ×2…)'], ['Shift ← →', '25 steps'],
+    ['n p', 'next / previous meteor'], ['l', 'back to live (recorded night: last frame)']]],
+  ['Timeline', [['↑ ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift ↑ ↓', 'zoom, always'],
+    ['d', 'the whole timeline (or double-click it)'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off'], ['drag', 'move along the night']]],
+  ['Objects and ground truth', [['u', 'next FMDT meteor to review (without a verdict)'], ['Shift u', 'previous one to review'], ['1 … 6', 'class of the selected object (meteor, false positive, plane, satellite, star, other)'], ['a', 'add an object at this frame'],
+    ['[ ]', 'first / last frame of the selected label = this frame'], ['s e', 'place the start / end point in the image'],
+    ['k', 'link FMDT tracks to the selected label'], ['Del', 'delete the selected label'], ['q Esc', 'unselect, or leave the aim (Esc leaves the full screen first)'],
+    ['Ctrl Z', 'undo'], ['Ctrl Shift Z', 'redo']]],
+  ['Display', [['h', 'hide / show what is drawn over the image'], ['?', 'this sheet']]]];
+function keysHelp() {
+  const kb = k => k.split(' ').map(x => `<kbd>${esc(x)}</kbd>`).join(' ');
+  return ask({title: 'Keyboard shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + KEYS.map(([g, L]) =>
+    `<section><h3>${g}</h3><table>${L.map(([k, t]) => `<tr><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>'});
+}
+$('#r_keysBtn').onclick = keysHelp;
 $('#r_helpBtn').onclick = () => { const h = $('#r_help'); h.style.display = h.style.display === 'none' ? '' : 'none'; };
 // opacity of the drawings: a global slider + one per type of object (the colours of the image / timeline / list)
 const OVT = [['fmdt_meteor', 'FMDT meteor, not reviewed', () => FKC.meteor], ['meteor', 'meteor (label)', () => GTC.meteor],
@@ -2784,7 +2804,7 @@ document.addEventListener('keydown', e => {
    
     h: () => ovHide(!OV.hide), k: () => GT.sel && gtArm('link'), a: gtAdd, '[': () => gtSetFrame('beg'), ']': () => gtSetFrame('end'), s: () => GT.sel && gtArm('start'), e: () => GT.sel && gtArm('end'),
     // q = Esc: in full screen the browser keeps Esc to leave the full screen, q works everywhere
-    Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), u: () => gtReviewNext(1), U: () => gtReviewNext(-1),
+    Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), u: () => gtReviewNext(1), U: () => gtReviewNext(-1), '?': () => keysHelp(),
     Delete: gtDelete, Backspace: gtDelete}[e.key] || (() => {
       const cl = GT.data && GT.data.classes[+e.key - 1];   // 1-5: class of the selected label, or verdict on the selected detection
       return cl && (GT.sel ? () => gtSave({...GT.sel, class: cl}) : GT.trk ? () => gtLabelTrack(cl) : null);
