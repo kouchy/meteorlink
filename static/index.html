@@ -312,7 +312,7 @@
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
     timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
-    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
+    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, b back to the first frame, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
   <div id="r_view">
   <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
   <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
@@ -2484,7 +2484,7 @@ new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again 
 // between them, + = pressed together, / = one or the other, … = a range.
 const KEYS = [
   ['Playback', [['Space', 'play / pause'], ['← / →', 'one step back / forward (1 frame at ×1, 2 at ×2…)'], ['Shift + ← / →', '25 steps'],
-    ['n / p', 'next / previous meteor'], ['l', 'back to live (recorded night: last frame)']]],
+    ['n / p', 'next / previous meteor'], ['b', 'begin: back to the first frame'], ['l', 'back to live (recorded night: last frame)']]],
   ['Timeline', [['↑ / ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift + ↑ / ↓', 'zoom, always'],
     ['d / double-click', 'the whole timeline', 'km'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off', 'm'],
     ['left\u00a0click', 'go to this frame; on a marker: select the object', 'm'], ['left\u00a0click + drag', 'hold the button and move: travel along the night', 'm']]],
@@ -2810,7 +2810,8 @@ document.addEventListener('keydown', e => {
    
     h: () => ovHide(!OV.hide), k: () => GT.sel && gtArm('link'), a: gtAdd, '[': () => gtSetFrame('beg'), ']': () => gtSetFrame('end'), s: () => GT.sel && gtArm('start'), e: () => GT.sel && gtArm('end'),
     // q = Esc: in full screen the browser keeps Esc to leave the full screen, q works everywhere
-    Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), u: () => gtReviewNext(1), U: () => gtReviewNext(-1), '?': () => keysHelp(),
+    Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), b: () => R.info && rTotal() && rSeek(0),   // b = begin: the first frame
+    u: () => gtReviewNext(1), U: () => gtReviewNext(-1), '?': () => keysHelp(),
     Delete: gtDelete, Backspace: gtDelete}[e.key] || (() => {
       const cl = GT.data && GT.data.classes[+e.key - 1];   // 1-5: class of the selected label, or verdict on the selected detection
       return cl && (GT.sel ? () => gtSave({...GT.sel, class: cl}) : GT.trk ? () => gtLabelTrack(cl) : null);
