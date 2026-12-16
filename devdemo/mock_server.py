@@ -1272,6 +1272,7 @@ def defaults(w, now):
             "demo_format": "%dx%d Mono8" % (DW, DH), "cam_pfs": ACQ_DIR + "/acA1920-40um_meteor.pfs",
             "pfs_files": [ACQ_DIR + "/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA1920-40um_roi.pfs", ACQ_DIR + "/acA2040-55um_meteor.pfs",
                           STATE_DIR + "/pfs/saved_20261212.pfs"],
+            "compress_codecs": ["none", "zstd", "lz4"],
             "pfs_black": {ACQ_DIR + "/acA1920-40um_meteor.pfs": 0.0, ACQ_DIR + "/acA1920-40um_roi.pfs": 0.0, ACQ_DIR + "/acA2040-55um_meteor.pfs": 0.0},
             "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%d") if k == "NIGHT" else (x if x is not None else v)}
                                for k, v, x in RN_VARS],

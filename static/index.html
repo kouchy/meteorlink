@@ -169,11 +169,13 @@
     <div class="row">
       <label title="Raw format written on the chosen disk. 12-bit keeps the full dynamic range; 8-bit takes a third less space (e.g. for a second night when the SSD is fuller). Demo and emulator nights are always 8-bit">Raw format (PIXEL_FORMAT)
         <select name="pixel_format" id="f_pix"><option value="Mono12p">12-bit (Mono12p)</option><option value="Mono8">8-bit (Mono8)</option></select></label>
+      <label title="Lossless compression of the raw segments, done by the acquisition program while it records (seg_*.binz instead of seg_*.bin; every frame is given back bit for bit). zstd: the smallest files. lz4: lighter on the processor (small machines). The gain depends on the sky: Measure the compression says it for the camera as it is set. Replay, clips and the live view read both kinds">Compression
+        <select name="compress" id="f_cmp"><option value="none">none (.bin)</option><option value="zstd">lossless zstd (.binz)</option><option value="lz4">lossless lz4, fast (.binz)</option></select></label>
       <span class="note" id="pixInfo"></span>
     </div>
     <div class="row">
       <button class="btn" type="button" id="cmpBtn" title="Measures, on the frames of the running camera preview (or night), what the lossless compression of segz.py gains and how fast this machine does it. Nothing is written"><ui-icon name="gauge"></ui-icon>Measure the compression</button>
-      <span class="note" id="cmpInfo">lossless compression of the raw segments: not written by the acquisition yet, a night is converted afterwards with <span class="mono">segz.py compress</span></span>
+      <span class="note" id="cmpInfo">what the compression would gain on this camera, measured on a running preview</span>
     </div>
     <div class="row">
       <label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
@@ -703,6 +705,7 @@ function blackText(pfs, v) {
     (eff === 0 ? ' · at 0 the dark half of the sky noise is cut' : '');
 }
 // Compression estimate: measured by the server on the frames being acquired; says what a disk would hold with it.
+const CMP = {};   // codec -> ratio measured last on the camera (Measure the compression)
 async function cmpMeasure() {
   const info = $('#cmpInfo'), btn = $('#cmpBtn');
   btn.disabled = true; info.textContent = 'measuring…'; info.classList.remove('warnc');
@@ -710,6 +713,7 @@ async function cmpMeasure() {
     const r = await (await fetch('/api/compress/estimate')).json();
     if (r.error) { info.textContent = r.error; info.classList.add('warnc'); return; }
     const d = selDisk(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
+    for (const k of ['zstd', 'lz4']) if (r.codecs[k] && r.codecs[k].available) CMP[k] = r.codecs[k].ratio;
     const one = (name, c) => !c.available ? `${name}: ${c.why}` :
       `${name} ÷${num(c.ratio, 2)} → ${num(rate / c.ratio)} GB/h` + (d && d.free_gb != null ? `, ${d.name} holds ≈ ${num(Math.max(0, d.free_gb - 20) / (rate / c.ratio), 1)} h` : '') +
       ` (${c.comp_mbps} MB/s here for ${num(r.need_mbps)} needed${c.comp_mbps < r.need_mbps ? ': TOO SLOW' : ''})`;
@@ -717,6 +721,7 @@ async function cmpMeasure() {
       one('lossless zstd', r.codecs.zstd) + ' · ' + one('fast lz4', r.codecs.lz4) +
       (r.zero_pct >= 1 ? ` · ${num(r.zero_pct)} % of the pixels at 0: a clipped sky compresses better than a correct one` : '') +
       (r.real ? '' : ' · not the real camera');
+    updPix();
   } catch (e) { info.textContent = 'error: ' + e; info.classList.add('warnc'); }
   finally { btn.disabled = false; }
 }
@@ -1770,6 +1775,12 @@ async function loadDefaults() {
   if (!$('#f_fmdtopts').value) $('#f_fmdtopts').value = DEF.fmdt_opts;
   if (!$('#f_shift').value) $('#f_shift').value = DEF.fmdt_shift;
   if (!$('#f_pix').dataset.init) { $('#f_pix').value = DEF.pixel_format || 'Mono12p'; $('#f_pix').dataset.init = '1'; }
+  if (!$('#f_cmp').dataset.init) {   // the codecs this acquisition program was built with; the last choice is kept
+    const have = DEF.compress_codecs || ['none'], c = $('#f_cmp');
+    for (const o of c.options) { o.disabled = !have.includes(o.value); if (o.disabled) o.textContent += ' — not built in the acquisition program'; }
+    const last = localStorage.getItem('compress'); c.value = last && have.includes(last) ? last : 'none'; c.dataset.init = '1';
+    c.addEventListener('change', () => { localStorage.setItem('compress', c.value); updPix(); });
+  }
   updPix();
   if (!$('#f_black').value) $('#f_black').value = DEF.fmdt_black;
   if (!$('#f_fmdtextra').value) $('#f_fmdtextra').value = DEF.fmdt_extra || '';
@@ -1861,6 +1872,7 @@ $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
     (opti.length ? `<p class="lvl warn">${opti.length} warning${opti.length > 1 ? 's' : ''} on the options typed by hand:</p>${optRows(opti)}` : '') +
     '<table>' + row('Folder', fd.demo ? (fd.out || demoFolder() + '  (named after the UTC start time)') : (fd.out || nightBase() + '/' + fd.night)) +
     row('Stops', fd.demo ? (fd.duration_min || 5) + ' min after the start (demo)' : fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
+    row('Compression', fd.compress && fd.compress !== 'none' ? `${fd.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
     row('Raw format', `${pix === 'Mono8' ? '8-bit (Mono8)' : pix === 'Mono12p' ? '12-bit (Mono12p)' : pix} · about ${GB_PER_H[pix] || '?'} GB/h`) +
     (fd.demo || fd.emulator ? '' : row('Black level', blackText(fd.cam_pfs, fd.black_level))) +
     row('Camera', fd.demo ? `demo videos (${DEF.demo_format || '?'}) played by the camera emulator at 25 fps` : fd.cam_opts + (fd.emulator ? '  (EMULATOR)' : '')) +
@@ -3482,6 +3494,9 @@ function updPix() {
   if (d && d.free_gb != null) txt += ` · ${d.name} (${num(d.free_gb)} GB free) holds ≈ ${num(Math.max(0, d.free_gb - 20) / rate, 1)} h`;
   const t = Date.parse((fd.until || '') + 'Z');
   if (!fd.demo && !isNaN(t)) { const need = (t - Date.now()) / 3.6e6; txt += ` · needed until the stop time: ${num(need, 1)} h (${num(need * rate)} GB)`; }
+  const cr = fd.compress && fd.compress !== 'none' ? CMP[fd.compress] : null;
+  if (fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - 20) / (rate / cr), 1)} h`
+    : ` · with ${fd.compress}: fewer GB/h, Measure the compression says how many`;
   if (fd.demo || fd.emulator) txt += ' · demo/emulator: always 8-bit';
   else if (/--pixel-format/.test(fd.cam_opts)) txt += ' · set by --pixel-format in the camera options';
   $('#pixInfo').textContent = txt;

@@ -1498,6 +1498,25 @@ ACQ_WARN_OPTS = {
 _HELP_CACHE = {}
 
 
+_CODECS_CACHE = {}
+
+
+def acq_codecs():
+    """Codecs the acquisition program can write raw segments with (--compress), read from its --help: ['none'] for a
+    program that does not know the option (older build), ['none', 'zstd', 'lz4'] when everything is built in."""
+    binary = os.path.join(CFG["acq_dir"], "basler_meteor_night")
+    try:
+        key = (binary, os.path.getmtime(binary))
+    except OSError:
+        return ["none"]
+    if key not in _CODECS_CACHE:
+        rc, out = run([binary, "--help"], timeout=10)
+        m = re.search(r"Codecs built in:\s*(.*)", out or "")
+        _CODECS_CACHE.clear()
+        _CODECS_CACHE[key] = [c for c in (m.group(1).split() if m else []) if c in ("none", "zstd", "lz4")] or ["none"]
+    return _CODECS_CACHE[key]
+
+
 def help_options(binary, kind):
     """{option: takes a value?} read from the program's own --help, None when it cannot be read."""
     try:
@@ -1745,6 +1764,14 @@ def _start_night(p):
     if p.get("emulator") or p.get("demo"):
         pix = "Mono8"  # the Pylon camera emulator has no Mono12p
     p = dict(p, fmdt_shift=sh, pixel_format=pix)
+    comp = str(p.get("compress") or "none").strip()
+    if comp not in ("none", "zstd", "lz4"):
+        return 400, {"error": "compression must be none, zstd or lz4"}
+    if comp != "none":
+        if comp not in acq_codecs():
+            return 400, {"error": "the acquisition program of this machine cannot write %s segments (it knows: %s): rebuild it "
+                                  "(make basler_meteor_night)" % (comp, ", ".join(acq_codecs()))}
+        args += ["--compress", comp]   # run_night.sh hands its extra arguments to basler_meteor_night
     bad = [i for i in check_options(p) if i["level"] == "error"]
     if bad:
         return 400, {"error": "; ".join("%s: %s" % (i["label"], i["msg"]) for i in bad[:4])}
@@ -3091,6 +3118,7 @@ def defaults():
                             if DEMO and DEMO["lib"].summary() else None),
             "cam_pfs": expand_rn(rnd.get("CAM_PFS", "$HERE/acA1920-40um_meteor.pfs")), "pfs_files": list_pfs(),
             "pfs_black": {f: pfs_black(f) for f in list_pfs()},
+            "compress_codecs": acq_codecs(),
             "run_night_vars": [{"name": k, "default": v, "value": expand_rn(v)} for k, v in rnd.items()],
             "logs_base": expand_rn(rnd.get("LOGS", "$HOME/workspace/mission/output/$NIGHT")),
             "state_dir": STATE_DIR, "acq_dir": CFG["acq_dir"],
