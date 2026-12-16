@@ -312,7 +312,6 @@
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Mission<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
     <button class="btn" id="r_refresh" title="Reload the list of missions">↻</button>
     <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
-    <button class="btn" type="button" id="r_helpBtn" title="How to use this tab">?</button>
   </div>
   <div id="r_view">
   <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
@@ -899,14 +898,17 @@ const store = (k, v) => { try { if (v === undefined) return localStorage.getItem
 // ---------------- introductions of the tabs ----------------
 // The few lines at the top of a tab that say what it is for: shown by default, hidden with the ? button of the
 // header, next to the notifications (one choice for Monitor, Start, Machine and Logs, kept in localStorage ui_intro).
-// In Camera / Replay the same button opens the help of that tab, as its own ? does: longer, closed by default.
+// In Camera / Replay the same button opens the help of that tab: longer, closed by default, not kept.
 function introReplay() { return $('#tab-replay').classList.contains('active'); }
 function introLit() {   // the button is lit while the introduction of the tab shown is visible
   const on = introReplay() ? $('#r_help').style.display !== 'none' : !document.documentElement.classList.contains('no-intro');
   $('#introBtn').classList.toggle('primary', on); $('#introBtn').setAttribute('aria-pressed', on);
 }
 function introSet(on) { document.documentElement.classList.toggle('no-intro', !on); store('ui_intro', on ? '1' : '0'); introLit(); }
-$('#introBtn').onclick = () => introReplay() ? $('#r_helpBtn').click() : introSet(document.documentElement.classList.contains('no-intro'));
+$('#introBtn').onclick = () => {
+  if (!introReplay()) return introSet(document.documentElement.classList.contains('no-intro'));
+  const h = $('#r_help'); h.style.display = h.style.display === 'none' ? '' : 'none'; introLit();
+};
 introSet(store('ui_intro') !== '0');
 
 let RED = store('red') !== '0', DIM = parseInt(store('dim') || '55', 10);
@@ -2571,7 +2573,6 @@ function keysHelp() {
     '<p class="keysnote">On a Mac, <kbd>Ctrl</kbd> is the <kbd>⌘</kbd> Command key (Ctrl works too).</p>'});
 }
 $('#r_keysBtn').onclick = keysHelp;
-$('#r_helpBtn').onclick = () => { const h = $('#r_help'); h.style.display = h.style.display === 'none' ? '' : 'none'; introLit(); };
 // opacity of the drawings: a global slider + one per type of object (the colours of the image / timeline / list)
 const OVT = [['fmdt_meteor', 'FMDT meteor, not reviewed', () => FKC.meteor], ['meteor', 'meteor (label)', () => GTC.meteor],
   ['false positive', 'false positive', () => GTC['false positive']], ['plane', 'plane', () => GTC.plane],
