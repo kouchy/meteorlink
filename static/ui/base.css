@@ -241,12 +241,6 @@ header > #elapsed { flex-shrink: 1; color: var(--text); }
 /* a bubble opened from a toolbar keeps the text of a bubble, not of the toolbar */
 .tb .pop label.cb { color: var(--text); font-size: var(--fs-md); gap: var(--sp-2); }
 
-/* ? button of a tab: shows / hides its introduction (introSet). The same button as the ? of Camera / Replay, at the
-   top right corner of the tab, inside it. The introduction leaves it its place; with the introduction hidden, the
-   tabs whose first line runs to the right edge (Monitor, Start) start under the button. */
-section.tab { position: relative; }
-.introBtn { position: absolute; top: var(--sp-4); right: var(--sp-4); z-index: 1; }
-section.tab > .introBtn + .intro { margin-right: calc(var(--ctl-h) + var(--sp-4)); min-height: var(--ctl-h); box-sizing: border-box; }
-.no-intro section.tab > .introBtn + .intro { display: none; }
-.no-intro #tab-mon, .no-intro #tab-start { padding-top: calc(var(--sp-4) + var(--ctl-h) + var(--sp-2)); }
-.no-intro section.tab > .introBtn + .intro + .row { margin-right: calc(var(--ctl-h) + var(--sp-4)); }   /* Logs: its first row of controls stops before the button */
+/* introductions of the tabs, hidden with the ? button of the header (introSet) */
+.no-intro section.tab > .intro:not(#r_help) { display: none; }
+#introBtn { font-size: var(--fs-md); font-weight: 700; }
