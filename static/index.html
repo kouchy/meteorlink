@@ -380,6 +380,7 @@
               <label class="cb" title="Your ground truth labels"><input type="checkbox" id="r_ovgt" checked> Ground truth</label>
               <label class="cb" title="Names next to the objects"><input type="checkbox" id="r_ovtxt" checked> Names</label>
               <label class="cb" title="Also the other tracks of FMDT: stars, noise (planes, satellites... are among them until labelled) — timeline lane and image"><input type="checkbox" id="r_stars"> Stars &amp; noise</label>
+              <label class="cb" style="grid-column: 1 / -1" title="Timeline only: the detections and labels of class “false positive” are not drawn, to see the real objects better. The one selected stays visible; the image and the list of objects still show them all"><input type="checkbox" id="r_hidefp"> Hide false positives <span class="muted">(timeline)</span></label>
             </div>
           </div>
           <div class="setgrp">
@@ -1966,6 +1967,21 @@ function rDM() {   // the FMDT meteors of rDetected() (memoized with it)
   return m.dm || (m.dm = D.filter(t => t.type === 'meteor'));
 }
 const ROWS = new WeakMap();   // list -> rRows(list), for the lists that never change once built (rDM, rOthers)
+// What the timeline shows of the FMDT meteors ('dm') and of the labels ('gt'): everything, or without the false
+// positives when Draw says to hide them. The one selected is kept, so that a selection made in the list or in the
+// image is never invisible. The same array is given back as long as nothing changed (the lanes memoize on it).
+const TLF = {};
+function tlList(kind) {
+  const src = kind === 'gt' ? gtEntries() : rDM();
+  if (!$('#r_hidefp').checked) return src;
+  const c = TLF[kind], sel = GT.sel ? GT.sel.id + ':' + GT.sel.gbeg : '';
+  if (c && c.src === src && c.data === GT.data && c.sel === sel && c.trk === GT.trk) return c.out;
+  const fp = e => !!e && e.class === 'false positive';
+  const out = kind === 'gt' ? src.filter(e => !fp(e) || gtSame(e, GT.sel))
+    : src.filter(t => { const e = gtOf(t); return !fp(e) || t === GT.trk || gtSame(e, GT.sel); });
+  TLF[kind] = {src, data: GT.data, sel, trk: GT.trk, out};
+  return out;
+}
 function rRowsM(list) { let f = ROWS.get(list); if (!f) { f = rRows(list); ROWS.set(list, f); } return f; }
 const rExpected = () => [];   // the offline analysis is no longer shown next to a demo night: the ground truth is the reference
 function rMeteors() {   // stops of the "meteor" buttons: FMDT meteors + the labels that match none of them
@@ -2718,8 +2734,8 @@ function rDrawTimelineNow() {
     if (outline) { x.strokeStyle = color; x.lineWidth = 1.5; x.strokeRect(x0, y, ww, hh); } else { x.fillStyle = color; x.fillRect(x0, y, ww, hh); }
   };
   const {L, sn, snY, snH} = tlGeo(c);   // two lanes: FMDT (orange), ground truth (+ stars & noise)
-  const EM = rExpected().filter(t => t.type === 'meteor'), DM = rDM();
-  const rowE = rRows(EM), rowD = rRowsM(DM), rowG = rRows(gtEntries());
+  const EM = rExpected().filter(t => t.type === 'meteor'), DM = tlList('dm'), TG = tlList('gt');
+  const rowE = rRows(EM), rowD = rRowsM(DM), rowG = rRows(TG);
   // names of the markers: placed once every marker is known, after the marker if the place is free, else before it,
   // else inside it (wide markers), else left out: a name never covers a marker or another name
   // boxes of each lane apart: a name is only tested against the markers of its own lane (the stars & noise lane
@@ -2767,7 +2783,7 @@ function rDrawTimelineNow() {
   }
   if (GT.trk && DM.includes(GT.trk)) mark(GT.trk, PAL.select, 4, L - 2, true, rowD(GT.trk));   // detection being labelled
   x.fillStyle = PAL.sep; x.fillRect(0, 3 + L, w, 1);
-  gtEntries().forEach(e => {
+  TG.forEach(e => {
     x.globalAlpha = e.xend == null ? 0.5 : 1;   // paler: its two points are not set yet
     mark(e, GTC[e.class] || GTC.plane, 5 + L, L - 3, false, rowG(e)); x.globalAlpha = 1;
     const sel = gtSame(e, GT.sel), x0 = X(e.gbeg), ww = Math.max(4, X(e.gend + 1) - x0), [r, n] = rowG(e);
@@ -3154,6 +3170,8 @@ $('#r_prevm').onclick = () => rJumpMeteor(-1);
 $('#r_src').onchange = () => rSelect($('#r_src').value);
 $('#r_refresh').onclick = () => rLoadSources(rSrcValue());
 ['#r_scale', '#r_gain', '#r_stretch', '#r_auto'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? rFetchPreview() : rFetch(R.g));
+(() => { const el = $('#r_hidefp'); el.checked = store('ov_r_hidefp') === '1';
+  el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); }; })();
 $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may already be loaded), then again once loaded
   rActions(); rDrawImage(); rDrawTimeline(); rLoadInfo(false);
 };
@@ -3173,19 +3191,19 @@ $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may
     const lane = y < 4 + L ? 'det' : y < 4 + 2 * L ? 'gt' : sn && y >= snY - 2 && y < snY + snH ? 'sn' : '';
     const ly = lane === 'sn' ? Math.max(0, Math.min(0.999, (y - snY) / snH)) : (y - 4 - (lane === 'det' ? 0 : L)) / L;   // 0..1 inside the lane
     const hit = lst => {   // markers stacked in the lane: the one of the row under the mouse first
-      const row = lst === gtEntries() ? rRows(lst) : rRowsM(lst), c = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
+      const row = lst === tlList('gt') ? rRows(lst) : rRowsM(lst), c = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
       return c.find(t => { const [r, n] = row(t); return Math.floor(ly * n) === r; }) || c[0];
     };
-    const onSel = s => { const [r, n] = rRows(gtEntries())(s); return n === 1 || Math.floor(ly * n) === r; };
+    const onSel = s => { const [r, n] = rRows(tlList('gt'))(s); return n === 1 || Math.floor(ly * n) === r; };
     if (lane === 'gt') {
       const s = GT.sel;
       if (s && g >= s.gbeg - 6 * fpp && g <= s.gend + 1 + 6 * fpp && onSel(s)) {   // an end of the selected label: resize it
         edge = g < (s.gbeg + s.gend + 1) / 2 ? 'beg' : 'end'; rPause(); R.follow = false; e.preventDefault(); return;
       }
-      const en = hit(gtEntries());
+      const en = hit(tlList('gt'));
       if (en) { const arm = GT.arm === 'link' && gtSame(en, GT.sel); gtSelect(en, true); if (arm) { GT.arm = 'link'; gtBar(); } return; }
     } else if (lane) {
-      const t = lane === 'sn' ? hit(rOthers()) : hit(rDM());
+      const t = lane === 'sn' ? hit(rOthers()) : hit(tlList('dm'));
       if (t && GT.arm === 'link' && GT.sel) { gtToggleLink(t); return; }
       if (t) { gtSelectTrack(t); if (lane === 'sn') { drag = true; rSeek(Math.max(t.gbeg, Math.min(t.gend, Math.round(g)))); return; }
         drag = true; rSeek(rLead(t)); return; }   // the marker clicked: a few frames before the start of the object
