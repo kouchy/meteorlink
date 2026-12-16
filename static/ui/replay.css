@@ -228,6 +228,9 @@
 #gt_dropHint { position: absolute; inset: 0; border: 0; background: none; border-radius: 0; pointer-events: none; z-index: 5; }
 .dropzone { position: absolute; box-sizing: border-box; border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
   background: color-mix(in srgb, var(--accent) 5%, transparent); border-radius: var(--r-lg); transition: background .1s, border-color .1s; }
+.dropzone { display: flex; align-items: center; justify-content: center; }
+.dropzone > span { color: var(--accent); font-size: var(--fs-sm); font-weight: 600; letter-spacing: .04em; opacity: .7; }
+.dropzone.on > span { opacity: 1; }
 .dropzone.on { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 /* review of the detections: progress bar, next one to review, auto-advance */

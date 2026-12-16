@@ -1286,8 +1286,8 @@ splitDrag($('#r_splitH'), () => $('#r_view').offsetHeight, (s, dx, dy) => { LAY.
 function dropShow(zones, on) {
   const h = $('#gt_dropHint'), key = JSON.stringify([zones, on]); if (h.dataset.key === key) return;
   h.dataset.key = key; h.style.cssText = 'display:block';
-  h.innerHTML = zones.map((z, i) => `<div class="dropzone${i === on ? ' on' : ''}"></div>`).join('');
-  zones.forEach((z, i) => Object.assign(h.children[i].style, z));
+  h.innerHTML = zones.map((z, i) => `<div class="dropzone${i === on ? ' on' : ''}">${z.label ? `<span>${esc(z.label)}</span>` : ''}</div>`).join('');
+  zones.forEach(({label, ...st}, i) => Object.assign(h.children[i].style, st));
 }
 function dropHide() { const h = $('#gt_dropHint'); h.style.cssText = ''; h.innerHTML = ''; delete h.dataset.key; }
 // The playback bar: under the image, or compact at the right of the toolbar above it (more height for the image).
@@ -1318,16 +1318,20 @@ new ResizeObserver(dockLayout).observe($('#r_view'));   // its width changes wit
 Object.keys(DOCK).forEach(id => {
   const bar = $(DOCK[id].bar), other = Object.keys(DOCK).find(k => k !== id);
   bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.onclick = () => dockSet(id, b.dataset.dock));
-  // drag the grip of the title: left third of the view = left, right third = right, middle = back under the timeline;
+  // drag the grip of the title: left half of the view = left, right half = right, lower than the view (over the
+  // timeline and under it) = back under the timeline;
   // at a side that already holds the other panel, the upper / lower half says which one is above
   let drag = null;
   const zone = e => { const r = $('#r_view').getBoundingClientRect();
-    const z = e.clientX < r.left + r.width / 3 ? 'left' : e.clientX > r.right - r.width / 3 ? 'right' : 'below';
+    const z = e.clientY > r.bottom ? 'below' : e.clientX < r.left + r.width / 2 ? 'left' : 'right';
     return {z, two: z !== 'below' && dockIds(z).includes(other), up: e.clientY < r.top + r.height / 2}; };
   const rect = t => { const v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
     const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
-    return t.z === 'below' ? {top: 'auto', bottom: '-14px', height: '12px', left: '0', width: '100%'}
-      : {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
+    if (t.z === 'below') {   // where the panel lands, under the timeline and its legend; kept in the window when that is lower than its bottom edge
+      const vr = v.getBoundingClientRect(), hr = (bar.dataset.dock === 'below' ? bar : $(DOCK[id].home)).getBoundingClientRect(), H = Math.max(US(72), Math.min(hr.height, US(160)));
+      return {top: Math.max(vr.height + US(8), Math.min(hr.top, innerHeight - H - US(8)) - vr.top) + 'px', height: H + 'px', left: '0', width: '100%', label: 'under the timeline'};
+    }
+    return {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
   // every place the panel can go to (faint), the one under the pointer brighter
   const hint = t => { const all = ['left', 'right'].flatMap(z => dockIds(z).includes(other) ? [{z, two: true, up: true}, {z, two: true, up: false}] : [{z, two: false}]).concat({z: 'below'});
     dropShow(all.map(rect), all.findIndex(a => a.z === t.z && (!a.two || a.up === t.up))); };
