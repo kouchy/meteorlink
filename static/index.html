@@ -724,6 +724,8 @@ function updBlack() {
     const i = $(inp), inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[$(pfs).value] : null;
     if (!i.dataset.init) { i.value = localStorage.getItem('black_level') || ''; i.dataset.init = '1'; }
     i.placeholder = inPfs != null ? String(inPfs) : '';
+    i.readOnly = !$(pfs).value; i.dataset.nopfs = i.readOnly ? '1' : '';   // written in a copy of the .pfs: without a file there is nowhere to write it
+    if (i.readOnly) { $(note).textContent = 'needs a .pfs file: the level is written in a copy of it'; $(note).classList.remove('warnc'); continue; }
     const eff = i.value !== '' ? Number(i.value) : inPfs;
     $(note).textContent = i.value !== '' ? `instead of ${inPfs != null ? inPfs : '?'} in the .pfs` : inPfs != null ? `in the .pfs: ${inPfs}` : '';
     $(note).classList.toggle('warnc', eff === 0); if (eff === 0) $(note).textContent += ' · clips the sky: see Pixels at 0 in Monitor';
@@ -733,7 +735,7 @@ function formData(f) {
   const o = {};
   for (const el of f.elements) {
     if (!el.name) continue;
-    o[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.nopfs ? '' : el.value;   // nopfs: a black level kept for the other form, not sent with this one
   }
   return o;
 }

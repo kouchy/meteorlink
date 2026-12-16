@@ -2622,7 +2622,10 @@ class Handler(BaseHTTPRequestHandler):
         who = self.identify()   # as server.py: every POST is for operators unless it is in roles.OPEN_POST
         if not ROLES.may(who, "POST", u.path):
             return self.send_json(403, roles.DENIED)
-        auth = ROLES.post(u.path, who, self.client_address[0], p)
+        try:
+            auth = ROLES.post(u.path, who, self.client_address[0], p)
+        except (OSError, ValueError) as e:   # the password file cannot be written (disk full, rights)
+            return self.send_json(500, {"error": "the operator password was not changed: %s" % e})
         if auth:
             if auth[2]:
                 self.auth_cookie = ROLES.cookie(auth[2])

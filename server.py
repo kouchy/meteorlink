@@ -1997,11 +1997,14 @@ def with_black_level(p):
     pfs = (p.get("cam_pfs") or "").strip()
     if not pfs or not os.path.isfile(pfs):
         return p, "a black level needs a camera .pfs file: it is written in a copy of it"
-    if pfs_black(pfs) == b:
-        return p, None
     try:
         with open(pfs, errors="replace") as f:
             txt = f.read()
+        try:
+            if [float(m.group(2)) for m in BLACK_LINE_RE.finditer(txt)].count(b) == len(BLACK_LINE_RE.findall(txt)) > 0:
+                return p, None   # every BlackLevel line of the file already has this value: the file is used as it is
+        except ValueError:
+            pass
         new, n = BLACK_LINE_RE.subn(lambda m: m.group(1) + "%.5f" % b, txt)
         if not n:
             return p, "no BlackLevel line in %s: set it in the camera options or in another .pfs" % os.path.basename(pfs)
@@ -2161,6 +2164,16 @@ def live_source(night, procs):
     return None
 
 
+def frame_zero_pct(data, w, h, fmt):
+    """zero_pct of a raw frame. Mono16 is counted on its 16 bits: (hi, lo) keep the top 12 only, where a pixel of 1 to
+    15 would read as 0."""
+    if fmt == "Mono16":
+        n = w * h
+        lo8, hi8 = int.from_bytes(data[0:2 * n:2], "big"), int.from_bytes(data[1:2 * n:2], "big")
+        return 100.0 * (lo8 | hi8).to_bytes(n, "big").count(0) / n
+    return zero_pct(*frame_to_hi_lo(data, w, h, fmt))
+
+
 def zero_pct(hi, lo):
     """Share (%) of the pixels that are exactly 0. A sensor whose black level sits above zero has none: a sky at 0
     means the camera clips the dark half of the noise (BlackLevel too low), which loses the sky background."""
@@ -2187,7 +2200,7 @@ def black_clip(night, procs):
             return BLACK["v"]
         try:
             data, meta = latest_frame(folder)
-            z = zero_pct(*frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"]))
+            z = frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"])
             v = {"zero_pct": round(z, 2), "clipped": z >= BLACK_CLIP_PCT, "limit_pct": BLACK_CLIP_PCT, "source": source,
                  "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
                  "segment": meta["segment"], "frame_in_segment": meta["frame_in_segment"], "time": meta["mtime"]}
@@ -2251,7 +2264,7 @@ def compress_estimate():
         size = sum(map(len, packed))
         out[codec] = {"available": True, "library": lib, "ratio": round(raw / size, 2), "exact": back == frames,
                       "comp_mbps": round(raw / 1e6 / tc), "dec_mbps": round(raw / 1e6 / td)}
-    z = zero_pct(*frame_to_hi_lo(frames[-1], int(sess["width"]), int(sess["height"]), fmt))
+    z = frame_zero_pct(frames[-1], int(sess["width"]), int(sess["height"]), fmt)
     return 200, {"source": source, "source_label": label, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
                  "pixel_format": fmt, "frame_bytes": fb, "fps": fps, "frames": len(frames), "need_mbps": round(fb * fps / 1e6, 1),
                  "zero_pct": round(z, 2), "codecs": out}
@@ -2265,7 +2278,7 @@ def live_frame(q):
     folder, source, label = src
     data, meta = latest_frame(folder)
     hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
-    meta["zero_pct"] = round(zero_pct(hi, lo), 2)
+    meta["zero_pct"] = round(frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"]) if meta["fmt"] == "Mono16" else zero_pct(hi, lo), 2)
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
     auto = q.get("auto", ["1"])[0] == "1"
     img, stats = to_display(hi, lo, gain, float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]), auto,
@@ -3324,7 +3337,10 @@ class Handler(BaseHTTPRequestHandler):
         who = self.identify()
         if not ROLES.may(who, "POST", u.path):
             return self.send_json(403, roles.DENIED)
-        auth = ROLES.post(u.path, who, self.client_address[0], p)
+        try:
+            auth = ROLES.post(u.path, who, self.client_address[0], p)
+        except (OSError, ValueError) as e:   # the password file cannot be written (disk full, rights)
+            return self.send_json(500, {"error": "the operator password was not changed: %s" % e})
         if auth:
             if auth[2]:
                 self.auth_cookie = ROLES.cookie(auth[2])
