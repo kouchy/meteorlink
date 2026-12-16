@@ -1,4 +1,4 @@
-# Meteor night dashboard (Geminids 2026)
+# MeteorLink · night control and review
 
 Web dashboard to start, monitor, control and stop the whole-night acquisition on `meteor`
 (`../basleracq/run_night.sh`: Basler camera → raw segments on the SSD + real-time FMDT).

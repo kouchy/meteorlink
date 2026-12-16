@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local demo server of the Meteor Night Control dashboard (UI / ergonomics work without the acquisition machine).
+"""Local demo server of MeteorLink, the night control and review dashboard (UI / ergonomics work without the acquisition machine).
 
 Serves ../static/ like the real server.py ("/" -> static/index.html, other static files next to it) and answers
 every /api/* endpoint of the page with simulated data of the same JSON shape as the real server. Nothing touches

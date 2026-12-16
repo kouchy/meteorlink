@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Web dashboard for the Geminids 2026 whole-night meteor acquisition on `meteor`.
+"""MeteorLink · night control and review: web dashboard of the whole-night meteor acquisition on `meteor`.
 
 Standard library only (Python >= 3.8). Serves a single page (static/index.html) and a small JSON API:
   - pre-flight checks (disks, clock/chrony, GPS, camera, Pylon Viewer, binaries, usbfs)
