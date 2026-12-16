@@ -225,3 +225,12 @@
 .gtcls > :first-child { flex: none; }   /* the colour dot is never squeezed by a long name */
 .byhand { display: inline-flex; vertical-align: -.15em; opacity: .85; cursor: help; }
 #gt_dropHint { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: var(--r-lg); pointer-events: none; z-index: 5; }
+
+/* review of the detections: progress bar, next one to review, auto-advance */
+#gt_review:not(:empty) { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.rvline { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.rvbar { flex: 1 1 8rem; height: .5rem; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.rvbar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .25s; }
+.rvbar.done > i { background: var(--ok); }
+.rvtxt { color: var(--text-muted); font-size: var(--fs-sm); white-space: nowrap; } .rvtxt b { color: var(--text-strong); }
+#gt_next kbd { margin-left: var(--sp-2); padding: 0 .35em; border: 1px solid var(--border-strong); border-radius: .25rem; font: var(--fs-xs)/1.5 var(--mono); }

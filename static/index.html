@@ -311,7 +311,7 @@
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
     timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
-    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
+    Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
   <div id="r_view">
   <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
   <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
@@ -433,6 +433,7 @@
       <button class="btn" id="gt_export" title="Download the ground truth as an fmdt-check / fmdt-visu --gt-path file">⤓ fmdt-check file</button>
     </div>
     <div class="gt-body">
+    <div id="gt_review"></div>
     <div id="gt_edit"></div>
     <div class="note" id="gt_hint"></div>
     <details class="gtmore"><summary>Files</summary><div class="note mono" id="gt_file"></div></details>
@@ -1676,8 +1677,21 @@ async function gtSave(e, near) {
     return r.id;
   } finally { GT.busy = false; }
 }
+// Review of what FMDT detected: the detections without a verdict, in the order of the night
+const gtToReview = () => gtTracks().filter(t => !gtOf(t)).sort((a, b) => a.gbeg - b.gbeg);
+function gtReviewNext(dir = 1, from = null) {   // the next (dir < 0: previous) one after the frame shown, or after the detection `from`; wraps around
+  const L = gtToReview(); if (!L.length) { notify('ok', 'Every FMDT meteor of this timeline has a verdict.'); return; }
+  const g = from ? from.gbeg : R.g + 5;   // a jump lands 5 frames before the detection
+  const t = dir > 0 ? L.find(x => x.gbeg > g) || L[0] : [...L].reverse().find(x => x.gbeg < g) || L[L.length - 1];
+  rPause(); R.follow = false; gtSelectTrack(t); rSeek(t.gbeg - 5);
+}
+const gtAuto = () => store('gt_auto') === '1';   // after a verdict, straight to the next detection to review
 async function gtLabelTrack(cls) {   // verdict on a detection: the label takes its time window and its two points
   const t = GT.trk; if (!t) return;
+  if (gtAuto()) { await gtLabelTrackSave(t, cls); if (gtToReview().length) gtReviewNext(1, t); else gtBar(); return; }
+  await gtLabelTrackSave(t, cls);
+}
+async function gtLabelTrackSave(t, cls) {
   await gtSave({class: cls, gbeg: t.gbeg, gend: t.gend, xbeg: t.xbeg, ybeg: t.ybeg, xend: t.xend, yend: t.yend,
     origin: {kind: 'fmdt', launch: t.launch, run: t.run, tid: t.tid, night: R.info.name},
     fmdt: {type: t.type, gbeg: t.gbeg, gend: t.gend, xbeg: t.xbeg, ybeg: t.ybeg, xend: t.xend, yend: t.yend}});
@@ -1744,6 +1758,13 @@ function gtBar() {
   if (!D || !R.info) return;
   $('#gt_file').textContent = D.file + (D.backup ? '\ncopy: ' + D.backup : '') + (D.shared ? '\nthese labels belong to the demo videos: the same ones are shown at every pass of the loop and in every demo night' : '');
   const ed = $('#gt_edit'), e = GT.sel, t = GT.trk;
+  // progress of the review: detections of FMDT with a verdict / all of them, and the way to the next one
+  const RS = gtStats(), rvAll = RS.tp + RS.fp + RS.pieces + RS.un, rvDone = rvAll - RS.un;
+  $('#gt_review').innerHTML = !rvAll ? '' : `<div class="rvline"><div class="rvbar${RS.un ? '' : ' done'}" title="${rvDone} of the ${rvAll} meteors detected by FMDT have a verdict"><i style="width:${(100 * rvDone / rvAll).toFixed(1)}%"></i></div>
+    <span class="rvtxt"><b>${rvDone}</b> / ${rvAll} reviewed${RS.un ? '' : ' · all done'}</span></div>` + (RS.un ? `<div class="rvline">
+    <button class="btn" type="button" id="gt_next" title="Go to the next FMDT meteor without a verdict (key u; Shift+u: the previous one)">Next to review<kbd>u</kbd></button>
+    <label class="cb" title="After a verdict on a detection (keys 1-6 or a class button), go straight to the next one to review"><input type="checkbox" id="gt_auto"${gtAuto() ? ' checked' : ''}> auto-advance</label></div>` : '');
+  if (RS.un) { $('#gt_next').onclick = () => gtReviewNext(1); $('#gt_auto').onchange = ev => store('gt_auto', ev.target.checked ? '1' : '0'); }
   // the classes: one chip each, in its colour, with its key
   const cls = (cur, attr) => `<div class="gtclasses">${D.classes.map((c, i) => `<button class="gtcls${c === cur ? ' on' : ''}" type="button" ${attr}="${esc(c)}" title="${esc(c)} (key ${i + 1})" style="--c:${GTC[c]}"><span class="dot"></span>${esc(c)}<kbd>${i + 1}</kbd></button>`).join('')}</div>`;
   const X = '<ui-icon name="x" size="sm"></ui-icon>', I = n => `<ui-icon name="${n}" size="sm"></ui-icon>`;
@@ -2763,7 +2784,7 @@ document.addEventListener('keydown', e => {
    
     h: () => ovHide(!OV.hide), k: () => GT.sel && gtArm('link'), a: gtAdd, '[': () => gtSetFrame('beg'), ']': () => gtSetFrame('end'), s: () => GT.sel && gtArm('start'), e: () => GT.sel && gtArm('end'),
     // q = Esc: in full screen the browser keeps Esc to leave the full screen, q works everywhere
-    Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(),
+    Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), u: () => gtReviewNext(1), U: () => gtReviewNext(-1),
     Delete: gtDelete, Backspace: gtDelete}[e.key] || (() => {
       const cl = GT.data && GT.data.classes[+e.key - 1];   // 1-5: class of the selected label, or verdict on the selected detection
       return cl && (GT.sel ? () => gtSave({...GT.sel, class: cl}) : GT.trk ? () => gtLabelTrack(cl) : null);
