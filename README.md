@@ -220,6 +220,11 @@ photometry of faint objects is biased (this happened to the Geminids 2026 nights
 - To set it: start a camera preview, raise the value until the tile reads 0 %. Aim for about 5 to 8 times the noise
   (measured on the acA1920-40um at gain 24 dB: noise 7.3 levels; 32 leaves 0.01 % of the pixels at 0, 64 none).
 
+**Calibrate** (next to the field) finds the level by itself, in the dark only (night sky or cap on), with the `.pfs` and
+the camera options of the form: a preview of a few seconds with a level of 128 shows where the darkest pixels sit
+(`GET /api/black/measure`: 0.05 % quantile, median, pixels at 0, in 12-bit levels), the level that brings them just
+above 0 is set in the form, and a second preview checks it. About 30 s; refused when the scene is not dark.
+
 ## FMDT detection presets
 
 Only 4 FMDT settings can be changed from the dashboard: `--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`
