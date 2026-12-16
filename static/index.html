@@ -306,7 +306,7 @@
   <div class="row" id="r_srcRow" style="align-items:center">
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Mission<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
     <button class="btn" id="r_refresh" title="Reload the list of missions">↻</button>
-    <button class="btn" type="button" id="r_keysBtn" title="Keyboard shortcuts of this tab (key: ?)" aria-label="Keyboard shortcuts"><ui-icon name="keyboard"></ui-icon></button>
+    <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
     <button class="btn" type="button" id="r_helpBtn" title="How to use this tab">?</button>
   </div>
   <p class="intro" id="r_help" style="display:none">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>mission</b>; on the
@@ -2479,21 +2479,26 @@ new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again 
 (() => { const v = store('r_period'); if (v && [...$('#r_period').options].some(o => o.value === v)) $('#r_period').value = v;
   $('#r_period').addEventListener('change', () => store('r_period', $('#r_period').value)); })();
 // The shortcuts of the tab on one sheet (button next to the mission, or the ? key). One list, KEYS, for the sheet:
-// a shortcut added to the keydown handler below gets its line here.
+// a shortcut added to the keydown handler below gets its line here. A line: [keys, what it does, device], device
+// 'm' = a gesture of the mouse, 'km' = a key or the mouse, none = keyboard; each gets its icon(s) in front.
 const KEYS = [
   ['Playback', [['Space', 'play / pause'], ['← →', 'one step back / forward (1 frame at ×1, 2 at ×2…)'], ['Shift ← →', '25 steps'],
     ['n p', 'next / previous meteor'], ['l', 'back to live (recorded night: last frame)']]],
   ['Timeline', [['↑ ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift ↑ ↓', 'zoom, always'],
-    ['d', 'the whole timeline (or double-click it)'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off'], ['drag', 'move along the night']]],
+    ['d double-click', 'the whole timeline', 'km'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off', 'm'],
+    ['click', 'go to this frame; on a marker: select the object', 'm'], ['drag', 'move along the night', 'm']]],
   ['Objects and ground truth', [['u', 'next FMDT meteor to review (without a verdict)'], ['Shift u', 'previous one to review'], ['1 … 6', 'class of the selected object (meteor, false positive, plane, satellite, star, other)'], ['a', 'add an object at this frame'],
+    ['click', 'on an object of the image: select it; while aiming (s, e, k): place the point or pick the track', 'm'],
     ['[ ]', 'first / last frame of the selected label = this frame'], ['s e', 'place the start / end point in the image'],
     ['k', 'link FMDT tracks to the selected label'], ['Del', 'delete the selected label'], ['q Esc', 'unselect, or leave the aim (Esc leaves the full screen first)'],
     ['Ctrl Z', 'undo'], ['Ctrl Shift Z', 'redo']]],
   ['Display', [['h', 'hide / show what is drawn over the image'], ['?', 'this sheet']]]];
 function keysHelp() {
   const kb = k => k.split(' ').map(x => `<kbd>${esc(x)}</kbd>`).join(' ');
-  return ask({title: 'Keyboard shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + KEYS.map(([g, L]) =>
-    `<section><h3>${g}</h3><table>${L.map(([k, t]) => `<tr><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>'});
+  const DEV = {k: ['keyboard', 'Keyboard'], m: ['mouse', 'Mouse']};
+  const dv = d => [...(d || 'k')].map(c => `<ui-icon name="${DEV[c][0]}" size="sm" title="${DEV[c][1]}"></ui-icon>`).join('');
+  return ask({title: 'Shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + KEYS.map(([g, L]) =>
+    `<section><h3>${g}</h3><table>${L.map(([k, t, d]) => `<tr><td class="dev">${dv(d)}</td><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>'});
 }
 $('#r_keysBtn').onclick = keysHelp;
 $('#r_helpBtn').onclick = () => { const h = $('#r_help'); h.style.display = h.style.display === 'none' ? '' : 'none'; };

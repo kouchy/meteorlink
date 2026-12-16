@@ -239,6 +239,8 @@
 .keys h3 { margin: 0 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .keys table { width: 100%; border-collapse: collapse; }
 .keys td { padding: var(--sp-1) 0; border: 0; vertical-align: baseline; color: var(--text); }
-.keys td:first-child { width: 8.5rem; white-space: nowrap; }
+.keys td.dev { width: 2.9rem; white-space: nowrap; color: var(--text-muted); }   /* keyboard and / or mouse icon */
+.keys td.dev ui-icon { vertical-align: -.2em; } .keys td.dev ui-icon + ui-icon { margin-left: .2rem; }
+.keys td:nth-child(2) { width: 9rem; white-space: nowrap; }
 .keys kbd, kbd.key { display: inline-block; min-width: 1.5em; padding: 0 .4em; text-align: center; font: var(--fs-sm)/1.6 var(--mono); color: var(--text-strong);
   background: var(--surface-2); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: .3rem; }
