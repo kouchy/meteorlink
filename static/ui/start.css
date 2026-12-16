@@ -24,3 +24,7 @@
   border-color: var(--accent); color: var(--on-accent); }
 .launch #startBtn:hover:not(:disabled) { filter: brightness(1.12); }
 .fsec #s_fmdt + .row { margin-top: var(--sp-3); }
+
+/* black level of the camera: a short number field; its note turns to the warning colour when the level clips */
+input.blk { width: 6rem; }
+.note.warnc { color: var(--warn); }

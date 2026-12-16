@@ -164,6 +164,11 @@
       <span class="note" id="pixInfo"></span>
     </div>
     <div class="row">
+      <label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
+        <input name="black_level" id="f_black" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
+      <span class="note" id="blackInfo"></span>
+    </div>
+    <div class="row">
       <label>Camera options (CAM_OPTS)
         <input name="cam_opts" id="f_camopts" class="wide"></label>
     </div>
@@ -476,6 +481,9 @@
       <form id="camForm" onsubmit="return false">
         <div class="row"><label>.pfs loaded first<select name="cam_pfs" id="c_pfs" class="wide"></select></label></div>
         <div class="row"><label>Camera options<input name="cam_opts" id="c_opts" class="wide"></label></div>
+        <div class="row"><label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
+          <input name="black_level" id="c_black" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
+          <span class="note" id="cBlackInfo"></span></div>
         <div class="row"><label>Save resulting .pfs as (optional)<input name="save_name" placeholder="geminids_night12.pfs" size="28"></label></div>
         <div class="row">
           <label class="cb"><input type="checkbox" name="emulator" id="c_emu"> Pylon camera emulator</label>
@@ -655,6 +663,23 @@ function fmtDur(s) {
   return (neg ? '-' : '') + (h ? h + 'h' + String(m).padStart(2, '0') : m + 'm' + String(x).padStart(2, '0') + 's');
 }
 const num = (v, d = 0) => v == null || isNaN(v) ? '—' : Number(v).toFixed(d);
+// Black level of the camera: one value for the Start form and the camera settings of Camera / Replay, kept in
+// localStorage black_level (empty = the value of the .pfs). The note says what the camera will get.
+function blackText(pfs, v) {
+  const inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[pfs] : null, eff = v !== '' && v != null ? Number(v) : inPfs;
+  return (v !== '' && v != null ? `${Number(v)} (set here)` : inPfs != null ? `${inPfs} (from the .pfs)` : 'as the camera has it') +
+    (eff === 0 ? ' · at 0 the dark half of the sky noise is cut' : '');
+}
+function updBlack() {
+  for (const [inp, pfs, note] of [['#f_black', '#f_pfs', '#blackInfo'], ['#c_black', '#c_pfs', '#cBlackInfo']]) {
+    const i = $(inp), inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[$(pfs).value] : null;
+    if (!i.dataset.init) { i.value = localStorage.getItem('black_level') || ''; i.dataset.init = '1'; }
+    i.placeholder = inPfs != null ? String(inPfs) : '';
+    const eff = i.value !== '' ? Number(i.value) : inPfs;
+    $(note).textContent = i.value !== '' ? `instead of ${inPfs != null ? inPfs : '?'} in the .pfs` : inPfs != null ? `in the .pfs: ${inPfs}` : '';
+    $(note).classList.toggle('warnc', eff === 0); if (eff === 0) $(note).textContent += ' · clips the sky: see Pixels at 0 in Monitor';
+  }
+}
 function formData(f) {
   const o = {};
   for (const el of f.elements) {
@@ -1447,6 +1472,7 @@ async function loadDefaults() {
   if (!$('#c_opts').value) $('#c_opts').value = DEF.cam_opts;
   fillPfs($('#f_pfs'), DEF.pfs_files, $('#f_pfs').value || DEF.cam_pfs);
   fillPfs($('#c_pfs'), ['', ...DEF.pfs_files], $('#c_pfs').value || DEF.cam_pfs);
+  updBlack();
   $('#c_pfs').options[0].textContent = '(none)';
   updMode();
   $('#pfsDir').textContent = DEF.pfs_dir; $('#tmuxCmd').textContent = DEF.tmux;
@@ -1528,6 +1554,7 @@ $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
     '<table>' + row('Folder', fd.demo ? (fd.out || demoFolder() + '  (named after the UTC start time)') : (fd.out || nightBase() + '/' + fd.night)) +
     row('Stops', fd.demo ? (fd.duration_min || 5) + ' min after the start (demo)' : fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
     row('Raw format', `${pix === 'Mono8' ? '8-bit (Mono8)' : pix === 'Mono12p' ? '12-bit (Mono12p)' : pix} · about ${GB_PER_H[pix] || '?'} GB/h`) +
+    (fd.demo || fd.emulator ? '' : row('Black level', blackText(fd.cam_pfs, fd.black_level))) +
     row('Camera', fd.demo ? `demo videos (${DEF.demo_format || '?'}) played by the camera emulator at 25 fps` : fd.cam_opts + (fd.emulator ? '  (EMULATOR)' : '')) +
     row('FMDT', `${FP_KEYS.map(k => $('#s_' + k).value).join(' / ')} (${$('#s_preset').selectedOptions[0].textContent}) · shift ${fd.fmdt_shift || 'auto'} · black ${fd.fmdt_black || 'auto'}`) + '</table>';
   if (!await ask({title: bad.length ? 'Start anyway?' : 'Start the night?', html, danger: bad.length > 0,
@@ -2078,7 +2105,7 @@ async function rFetchPreview() {
 $('#prevStart').onclick = () => busy($('#prevStart'), async () => {
   const fd = formData($('#camForm'));
   const t = notify('info', 'Opening the camera…', 60000);
-  const r = await api('/api/preview/start', {cam_opts: fd.cam_opts, cam_pfs: fd.cam_pfs, emulator: fd.emulator, minutes: parseFloat($('#p_min').value), pixel_format: $('#f_pix').value}); t.remove();
+  const r = await api('/api/preview/start', {cam_opts: fd.cam_opts, cam_pfs: fd.cam_pfs, black_level: fd.black_level, emulator: fd.emulator, minutes: parseFloat($('#p_min').value), pixel_format: $('#f_pix').value}); t.remove();
   if (r.error) notify('error', 'Preview not started: ' + r.error); else notify('ok', `Preview running: it stops by itself after ${$('#p_min').value} min`);
   await poll(); rPreviewInfo();
 });
@@ -3181,6 +3208,7 @@ function updMode() {
   const demo = $('#f_demo').checked, emu = $('#f_emu').checked, b = $('#startBtn'), bar = $('#modeBar');
   $('#demoAdmin').style.display = demo ? '' : 'none'; $('#d_paths').style.display = demo ? '' : 'none';
   ['#f_night', '#f_out', '#f_until', '#f_pfs', '#f_camopts', '#f_pix'].forEach(k => setDis(k, demo ? 'not used by a demo night' : (k === '#f_pix' && emu ? 'the camera emulator is always 8-bit' : '')));
+  setDis('#f_black', demo ? 'not used by a demo night' : emu ? 'the camera emulator has no black level' : '');
   updAdv(); updUntil();
   const folder = $('#f_out').value.trim() || (DEF ? `${nightBase()}/${$('#f_night').value}` : '');
   if (demo) {
@@ -3202,6 +3230,10 @@ function onEnterStart(prev) {
   }
   updMode();
 }
+['#f_black', '#c_black'].forEach(k => $(k).addEventListener('input', e => {
+  const v = e.target.value; localStorage.setItem('black_level', v); ['#f_black', '#c_black'].forEach(o => { if ($(o) !== e.target) $(o).value = v; }); updBlack();
+}));
+['#f_pfs', '#c_pfs'].forEach(k => $(k).addEventListener('change', updBlack));
 ['#f_demo', '#f_emu', '#f_night', '#f_pix'].forEach(k => $(k).addEventListener('change', () => { $('#modeNote').textContent = ''; updMode(); updPix(); if ($('#f_demo').checked) demoAdminRefresh(); }));
 $('#startForm').addEventListener('input', e => { if (OPT_FIELDS.includes(e.target.name)) checkOptsSoon(); });
 $('#f_demo').addEventListener('change', checkOptsSoon); $('#f_emu').addEventListener('change', checkOptsSoon);

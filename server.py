@@ -1760,6 +1760,9 @@ def _start_night(p):
     for k, var, _, _, _ in FMDT_PARAMS:
         if fp[k] != rnp.get(k):
             env[var] = fp[k]
+    p, err = with_black_level(p)
+    if err:
+        return 400, {"error": err}
     pfs = (p.get("cam_pfs") or "").strip()
     if pfs:
         if not os.path.isfile(pfs):
@@ -1885,6 +1888,9 @@ def stop_night(p):
 
 def configure_camera(p):
     p = emulator_params(p)
+    p, err = with_black_level(p)
+    if err:
+        return 400, {"error": err}
     _, procs, _ = current_night()
     if procs["acq"] or procs["run_night"] or procs["configure"]:
         return 409, {"error": "camera busy: an acquisition is running"}
@@ -1954,6 +1960,54 @@ def mount_ssd(p=None):
     if ok_all:
         return 200, {"ok": True, "output": "\n".join(lines)}
     return 500, {"error": "\n".join(lines)}
+
+
+BLACK_LINE_RE = re.compile(r"^(BlackLevel\t(?:\{[^}\n]*\}\t)?)(\S+)[ \t]*$", re.M)   # "BlackLevel<TAB>{BlackLevelSelector=All}<TAB>0.00000"
+
+
+def pfs_black(path):
+    """Black level written in a camera .pfs file (grey levels of the sensor), None when it has none or cannot be read."""
+    try:
+        with open(path, errors="replace") as f:
+            m = BLACK_LINE_RE.search(f.read())
+        return float(m.group(2)) if m else None
+    except (OSError, ValueError):
+        return None
+
+
+def with_black_level(p):
+    """A black level given in the form (black_level, empty = the value of the .pfs). The acquisition program has no
+    option for it: the .pfs is copied in the state directory with its BlackLevel lines replaced, and that copy is loaded
+    instead. Returns (p, error). Not for the emulator nor the demo videos, which load their own .pfs."""
+    v = str(p.get("black_level") if p.get("black_level") is not None else "").strip()
+    if not v or p.get("demo") or p.get("emulator"):
+        return p, None
+    try:
+        b = float(v)
+    except ValueError:
+        return p, "black level: not a number (%s)" % v[:20]
+    if not (0 <= b <= 65535) or b != b:
+        return p, "black level out of range: %s" % v[:20]
+    pfs = (p.get("cam_pfs") or "").strip()
+    if not pfs or not os.path.isfile(pfs):
+        return p, "a black level needs a camera .pfs file: it is written in a copy of it"
+    if pfs_black(pfs) == b:
+        return p, None
+    try:
+        with open(pfs, errors="replace") as f:
+            txt = f.read()
+        new, n = BLACK_LINE_RE.subn(lambda m: m.group(1) + "%.5f" % b, txt)
+        if not n:
+            return p, "no BlackLevel line in %s: set it in the camera options or in another .pfs" % os.path.basename(pfs)
+        folder = os.path.join(STATE_DIR, "pfs_black")
+        os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, "%s.black%g.pfs" % (os.path.splitext(os.path.basename(pfs))[0], b))
+        with open(out + ".tmp", "w") as f:
+            f.write(new)
+        os.replace(out + ".tmp", out)
+    except OSError as e:
+        return p, "black level: cannot write the copy of the .pfs (%s)" % e
+    return dict(p, cam_pfs=out), None
 
 
 def list_pfs():
@@ -2126,7 +2180,7 @@ def black_clip(night, procs):
                  "segment": meta["segment"], "frame_in_segment": meta["frame_in_segment"], "time": meta["mtime"]}
         except (OSError, ValueError, KeyError):
             v = None
-        BLACK.update(t=time.time(), folder=folder, v=v)
+        BLACK.update(t=time.time() if v else 0.0, folder=folder, v=v)   # no frame yet: asked again at the next status
         return v
 
 
@@ -2210,6 +2264,9 @@ def _prune_preview(proc, folder):
 
 def start_preview(p):
     p = emulator_params(p)
+    p, err = with_black_level(p)
+    if err:
+        return 400, {"error": err}
     night, procs, _ = current_night()
     if night["running"]:
         return 409, {"error": "a night is running: the live view reads its raw segments, no preview needed"}
@@ -2925,6 +2982,7 @@ def defaults():
             "demo_format": ("%dx%d Mono8" % (DEMO["lib"].videos[0]["w"], DEMO["lib"].videos[0]["h"])
                             if DEMO and DEMO["lib"].summary() else None),
             "cam_pfs": expand_rn(rnd.get("CAM_PFS", "$HERE/acA1920-40um_meteor.pfs")), "pfs_files": list_pfs(),
+            "pfs_black": {f: pfs_black(f) for f in list_pfs()},
             "run_night_vars": [{"name": k, "default": v, "value": expand_rn(v)} for k, v in rnd.items()],
             "logs_base": expand_rn(rnd.get("LOGS", "$HOME/workspace/mission/output/$NIGHT")),
             "state_dir": STATE_DIR, "acq_dir": CFG["acq_dir"],

@@ -139,6 +139,20 @@ chimes 0.4 s apart). Clips that already exist when the page is opened, or when a
 sound. Turning it on plays one test chime. Browsers only allow audio after a click or a key on the page: if the
 sound was left on, click anywhere on the page once after opening it. Demo nights chime too.
 
+## Black level of the camera
+
+A sensor whose black level is 0 cuts the dark half of the sky noise: the background can no longer be measured and the
+photometry of faint objects is biased (this happened to the Geminids 2026 nights: 53 % of the pixels at exactly 0).
+
+- **Monitor**, tile *Pixels at 0*: share of the pixels at exactly 0 in the latest frame, measured while a night or a
+  camera preview runs; a warning is raised above 1 % for a real camera.
+- **Start** (and the camera settings of Camera / Replay), field *Black level*: grey levels of the sensor (12-bit: 0 to
+  4095), empty = the value of the `.pfs`. The acquisition program has no option for it, so the dashboard loads a copy of
+  the chosen `.pfs` with its `BlackLevel` lines replaced (`~/.local/state/meteor_dashboard/pfs_black/`); the original
+  file is never modified. The value is kept in the browser.
+- To set it: start a camera preview, raise the value until the tile reads 0 %. Aim for about 5 to 8 times the noise
+  (measured on the acA1920-40um at gain 24 dB: noise 7.3 levels; 32 leaves 0.01 % of the pixels at 0, 64 none).
+
 ## FMDT detection presets
 
 Only 4 FMDT settings can be changed from the dashboard: `--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`

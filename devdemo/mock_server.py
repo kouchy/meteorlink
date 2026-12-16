@@ -1266,6 +1266,7 @@ def defaults(w, now):
             "demo_format": "%dx%d Mono8" % (DW, DH), "cam_pfs": ACQ_DIR + "/acA1920-40um_meteor.pfs",
             "pfs_files": [ACQ_DIR + "/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA1920-40um_roi.pfs", ACQ_DIR + "/acA2040-55um_meteor.pfs",
                           STATE_DIR + "/pfs/saved_20261212.pfs"],
+            "pfs_black": {ACQ_DIR + "/acA1920-40um_meteor.pfs": 0.0, ACQ_DIR + "/acA1920-40um_roi.pfs": 0.0, ACQ_DIR + "/acA2040-55um_meteor.pfs": 0.0},
             "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%d") if k == "NIGHT" else (x if x is not None else v)}
                                for k, v, x in RN_VARS],
             "logs_base": HOME + "/workspace/mission/output/<night>", "state_dir": STATE_DIR, "acq_dir": ACQ_DIR,
@@ -1483,7 +1484,11 @@ def start_preview(w, now, p):
     except (TypeError, ValueError):
         minutes = 5.0
     emu = bool(p.get("emulator"))
-    w.preview = {"start": now, "end": now + minutes * 60, "minutes": minutes, "pid": 52100 + int(now) % 300,
+    try:
+        black = float(p.get("black_level") or 0)
+    except (TypeError, ValueError):
+        return 400, {"error": "black level: not a number (%s)" % str(p.get("black_level"))[:20]}
+    w.preview = {"black": black, "start": now, "end": now + minutes * 60, "minutes": minutes, "pid": 52100 + int(now) % 300,
                  "kind": "emulator" if emu else "camera",
                  "label": "preview: camera emulator test pattern (camera not used)" if emu else "preview: REAL CAMERA"}
     return 200, {"ok": True, "pid": w.preview["pid"], "folder": "/dev/shm/meteor_preview/live",
@@ -1520,6 +1525,8 @@ def live_frame(w, now, q):
 
 def demo_zero_pct(w, now):
     """Pixels at 0 of the demo camera: a clipped black (as the Geminids 2026 nights) in the scenario 'problems'."""
+    if w.preview:   # the camera as it is: a noise of 7.3 levels around the black level asked in the form (0 in the .pfs)
+        return round(50.0 * math.erfc(w.preview.get("black", 0.0) / (7.3 * math.sqrt(2))) * (1 + 0.04 * hrand(int(now / 20), 9)), 2)
     return round((53.1 if w.problems else 0.02) + 0.3 * hrand(int(now / 20), 9), 2)
 
 
