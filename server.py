@@ -2451,6 +2451,13 @@ def start_preview(p):
     cmd += emulator_args(shlex.split(opts), p.get("emulator")) + ["--out-dir", folder, "--segment-s", "2", "--duration-min", str(minutes),
                                 "--ram-mb", "512", "--status-s", "5",
                                 "--min-free-gb", "%.1f" % max(0.5, (free or 2) - 1.5)]
+    comp = str(p.get("compress") or "none").strip()   # the preview can write compressed segments too: a way to try it
+    if comp in ("zstd", "lz4"):
+        if comp not in acq_codecs():
+            return 400, {"error": "the acquisition program of this machine cannot write %s segments" % comp}
+        cmd += ["--compress", comp]
+    elif comp != "none":
+        return 400, {"error": "compression must be none, zstd or lz4"}
     env = dict(os.environ)
     if p.get("emulator"):
         env["PYLON_CAMEMU"] = "1"
