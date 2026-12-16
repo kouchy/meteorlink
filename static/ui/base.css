@@ -241,9 +241,9 @@ header > #elapsed { flex-shrink: 1; color: var(--text); }
 /* a bubble opened from a toolbar keeps the text of a bubble, not of the toolbar */
 .tb .pop label.cb { color: var(--text); font-size: var(--fs-md); gap: var(--sp-2); }
 
-/* ? button of a tab: shows / hides its introduction (introSet) */
+/* ? button of a tab: shows / hides its introduction (introSet). It sits at the right end of the row of tabs, just
+   above the top right corner of the tab: over nothing, whether the introduction is shown or not. The same button
+   as the ? of Camera / Replay. */
 section.tab { position: relative; }
-.introBtn { position: absolute; top: var(--sp-3); right: var(--sp-3); z-index: 1; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0;
-  justify-content: center; border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: 700; }
-section.tab > .introBtn + .intro { margin-right: calc(var(--ctl-h-sm) + var(--sp-3)); }
+.introBtn { position: absolute; right: var(--sp-4); top: calc(-1 * var(--ctl-h) - var(--sp-1)); z-index: 1; }   /* right: the padding of the tab, as the ? of Camera / Replay */
 .no-intro section.tab > .introBtn + .intro { display: none; }
