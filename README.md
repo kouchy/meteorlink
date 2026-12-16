@@ -63,7 +63,7 @@ Options of `server.py`: `--port`, `--bind`, `--disk` (SSD mount point), `--base`
 
 - **Monitor** (refreshed every 5 s): state, elapsed time and countdown to `--until`, camera fps, gaps / grab errors /
   RAM pool overflows (total and last 5 min), disk write rate, free space and estimated hours left (from the real
-  data rate), RAM pool, FMDT on/off, sent/dropped/queue, FMDT restarts, meteor clips (count, latest, playable/
+  data rate), RAM pool, pixels at 0 (a black level that clips the sky: warning above 1 %), FMDT on/off, sent/dropped/queue, FMDT restarts, meteor clips (count, latest, playable/
   downloadable), clock (chrony) and GPS, charts of the night, acquisition messages, final summary, console,
   and a **Files & folders** table: where the night writes (raw segments, clips, FMDT tracks, FMDT per-frame logs on
   the internal disk, logs, summaries) and what it reads (.pfs, programs, FIFO); before a start, the planned paths.

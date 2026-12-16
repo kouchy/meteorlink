@@ -80,7 +80,7 @@
 <main>
 <!-- ============================== MONITOR ============================== -->
 <section class="tab active" id="tab-mon">
-  <p class="intro">Live state of the night, refreshed every 5 s: camera and disk rates, losses, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop night</b> (header) to end the acquisition cleanly.</p>
+  <p class="intro">Live state of the night, refreshed every 5 s: camera and disk rates, losses, black level, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop night</b> (header) to end the acquisition cleanly.</p>
   <div id="tiles"></div>
   <h2 id="chartsH">Last hours</h2>
   <div class="charts" id="charts"></div>
@@ -1032,6 +1032,11 @@ function render(s) {
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab"><colgroup><col><col style="width:3.4em"><col style="width:3em"></colgroup><tr><th>disk</th><th>GB</th><th title="hours of recording left at the current rate">h</th></tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');
   tA.push(tile('RAM pool free', L && !off ? `${L.pool_free}/${L.pool}` : '—', off && L ? 'released' : '', L && !off ? (L.pool_free < L.pool / 2 ? 'warn' : 'ok') : ''));
+  // pixels at exactly 0 in the latest frame: a black level that clips the sky (measured while a night or a preview runs)
+  const bk = s.black;
+  tA.push(tile('Pixels at 0', bk ? num(bk.zero_pct, bk.zero_pct < 10 ? 1 : 0) + ' %' : '—',
+    !bk ? 'measured while the camera runs' : !bk.real ? 'emulator or demo images, not a camera' : bk.clipped ? 'black level clipped: sky noise cut' : 'black level above zero',
+    bk && bk.real ? (bk.clipped ? 'warn' : 'ok') : ''));
   tD.push(tile('FMDT', f.running && off ? 'running' : L && L.fmdt ? (off ? 'stopped' : L.fmdt) : (f.running ? 'running' : '—'),
     L && L.fmdt ? `${was}sent ${L.sent} · dropped ${L.dropped} · queue ${L.queue}` + (L.black != null ? ` · black ${L.black}${L.black_auto ? ' (auto)' : ''}` : '') + (L.noise != null ? ` · noise ${num(L.noise, 1)}` : '') + (f.runs ? ` · run ${f.runs}` : '') : (f.runs ? `runs ${f.runs}` : ''),
     L && L.fmdt && !off ? (L.fmdt === 'OFF' ? 'error' : (a.dropped_5min ? 'warn' : 'ok')) : ''));
@@ -2067,7 +2072,7 @@ async function rFetchPreview() {
     $('#r_srcbar').textContent = 'Source: ' + (meta.source_label || meta.source); $('#r_srcbar').style.display = '';
     $('#r_srcbar').className = 'srcbar ' + (meta.source === 'preview-camera' ? 'camera' : meta.source === 'night' ? 'night' : 'demo');
     $('#r_info').textContent = `${meta.segment} #${meta.frame_in_segment} · ${meta.w}x${meta.h} ${meta.fmt} · 1/${meta.scale} · levels ${meta.black}-${meta.white}` +
-      ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · saturated ${meta.saturated_pct}% · ${Math.round(performance.now() - t0)} ms`;
+      ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${Math.round(performance.now() - t0)} ms`;
   } catch (e) { $('#r_info').textContent = 'error: ' + e; }
 }
 $('#prevStart').onclick = () => busy($('#prevStart'), async () => {

@@ -1060,6 +1060,10 @@ def build_status(w, now):
         ls = (w.psince or now) - 180
         alert("warn", "GPS LOST since %s UTC (%s): %s; chrony keeps the clock on its last fix (it drifts slowly)"
               % (ut(ls, "%H:%M"), fmt_left((now - ls) / 3600), gps["fix"]), key="gps-lost")
+    r["black"] = black = demo_black(w, now)
+    if black and black["real"] and black["clipped"]:
+        alert("warn", "black level clipped: %.0f %% of the pixels are at 0 (the camera cuts the dark half of the sky noise: "
+              "raise BlackLevel in its configuration)" % black["zero_pct"], key="blackclip")
     if disk["int_free_gb"] < 20:
         alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % disk["int_free_gb"], key="int-20")
     r["alerts"] = alerts
@@ -1510,8 +1514,23 @@ def live_frame(w, now, q):
         raise ValueError("no acquisition running: start a night or a preview")
     meta = {"w": wd, "h": hg, "fmt": fmt, "segment": seg, "frame_in_segment": k, "mtime": iso(now)}
     png, meta = render(seed, wd, hg, objs, g, q, meta)
-    meta.update(source=source, source_label=label)
+    meta.update(source=source, source_label=label, zero_pct=demo_zero_pct(w, now))
     return png, meta
+
+
+def demo_zero_pct(w, now):
+    """Pixels at 0 of the demo camera: a clipped black (as the Geminids 2026 nights) in the scenario 'problems'."""
+    return round((53.1 if w.problems else 0.02) + 0.3 * hrand(int(now / 20), 9), 2)
+
+
+def demo_black(w, now):
+    if not (w.preview or w.run):
+        return None
+    z = demo_zero_pct(w, now)
+    source = "preview-" + w.preview["kind"] if w.preview else "demo-night" if w.run["demo"] else "night"
+    return {"zero_pct": z, "clipped": z >= 1.0, "limit_pct": 1.0, "source": source,
+            "real": source == "preview-camera" or (source == "night" and not w.run["emulator"]),
+            "segment": seg_name(math.floor(now / 2) * 2), "frame_in_segment": 0, "time": iso(now)}
 
 
 # ------------------------------------------------------------------------------------------------------------------ #

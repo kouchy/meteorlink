@@ -1306,6 +1306,10 @@ def build_status():
     if running and procs["run_night"] and not procs["gps"] and (night.get("elapsed_s") or 0) > 60 \
             and os.path.exists(os.path.join(out or "", "gps.log")):
         alert("warn", "GPS log stopped: gpspipe no longer runs (positions not recorded in gps_*.json)", key="gps-log")
+    r["black"] = black = black_clip(night, procs)
+    if black and black["real"] and black["clipped"]:
+        alert("warn", "black level clipped: %.0f %% of the pixels are at 0 (the camera cuts the dark half of the sky noise: "
+              "raise BlackLevel in its configuration)" % black["zero_pct"], key="blackclip")
     if ifree is not None:
         if ifree < 5:
             alert("error", "internal disk almost full: %.1f GB free (FMDT logs, dashboard state)" % ifree, key="int-5")
@@ -2080,18 +2084,61 @@ def latest_frame(folder):
     raise ValueError("no complete frame yet in %s" % folder)
 
 
+def live_source(night, procs):
+    """(folder, source, label) of the frames being acquired (preview first, then the night), None when nothing runs."""
+    if procs["preview"]:
+        source, label = preview_kind(procs["preview"][0])
+        return preview_folder(procs), "preview-" + source, label
+    if night["running"] and night.get("out"):
+        return night["out"], "demo-night" if night.get("demo") else "night", night_source_label(night)
+    return None
+
+
+def zero_pct(hi, lo):
+    """Share (%) of the pixels that are exactly 0. A sensor whose black level sits above zero has none: a sky at 0
+    means the camera clips the dark half of the noise (BlackLevel too low), which loses the sky background."""
+    n = len(hi)
+    if lo is not None:
+        hi = (int.from_bytes(hi, "big") | int.from_bytes(lo, "big")).to_bytes(n, "big")
+    return 100.0 * hi.count(0) / n
+
+
+BLACK_CLIP_PCT = 1.0   # above this share of pixels at 0 the black level is reported as clipped
+BLACK_PERIOD_S = 20    # one frame is measured at most this often
+BLACK = {"lock": threading.Lock(), "t": 0.0, "folder": None, "v": None}
+
+
+def black_clip(night, procs):
+    """Pixels at 0 in the latest frame of the running acquisition (night or preview), None when nothing runs or no
+    frame is written yet. 'real' is False for the emulator and the demo videos: their black says nothing of a camera."""
+    src = live_source(night, procs)
+    if not src:
+        return None
+    folder, source, _ = src
+    with BLACK["lock"]:
+        if folder == BLACK["folder"] and time.time() - BLACK["t"] < BLACK_PERIOD_S:
+            return BLACK["v"]
+        try:
+            data, meta = latest_frame(folder)
+            z = zero_pct(*frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"]))
+            v = {"zero_pct": round(z, 2), "clipped": z >= BLACK_CLIP_PCT, "limit_pct": BLACK_CLIP_PCT, "source": source,
+                 "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+                 "segment": meta["segment"], "frame_in_segment": meta["frame_in_segment"], "time": meta["mtime"]}
+        except (OSError, ValueError, KeyError):
+            v = None
+        BLACK.update(t=time.time(), folder=folder, v=v)
+        return v
+
+
 def live_frame(q):
     night, procs, _ = current_night()
-    if procs["preview"]:
-        folder = preview_folder(procs)
-        source, label = preview_kind(procs["preview"][0])
-        source = "preview-" + source
-    elif night["running"] and night.get("out"):
-        folder, source, label = night["out"], "demo-night" if night.get("demo") else "night", night_source_label(night)
-    else:
+    src = live_source(night, procs)
+    if not src:
         raise ValueError("no acquisition running: start a night or a preview")
+    folder, source, label = src
     data, meta = latest_frame(folder)
     hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
+    meta["zero_pct"] = round(zero_pct(hi, lo), 2)
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
     auto = q.get("auto", ["1"])[0] == "1"
     img, stats = to_display(hi, lo, gain, float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]), auto,
