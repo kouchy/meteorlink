@@ -2210,6 +2210,28 @@ def black_clip(night, procs):
         return v
 
 
+def black_measure():
+    """Where the dark pixels of the frames being acquired sit, in 12-bit grey levels of the sensor: what the page needs
+    to calibrate the black level of the camera (Start). Read-only, one pixel in 17 of the latest frame."""
+    night, procs, _ = current_night()
+    src = live_source(night, procs)
+    if not src:
+        return 409, {"error": "no acquisition running"}
+    folder, source, _ = src
+    try:
+        data, meta = latest_frame(folder)
+    except (OSError, ValueError, KeyError) as e:
+        return 409, {"error": "no frame yet: %s" % e}
+    w, h, fmt = meta["w"], meta["h"], meta["fmt"]
+    hi, lo = frame_to_hi_lo(data, w, h, fmt)
+    v = sorted((a << 4) | b for a, b in zip(hi[::17], lo[::17])) if lo is not None else sorted(a << 4 for a in hi[::17])
+    n = len(v)
+    return 200, {"source": source, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+                 "folder": folder, "segment": meta["segment"], "frame": meta["frame_in_segment"], "pixel_format": fmt,
+                 "zero_pct": round(frame_zero_pct(data, w, h, fmt), 4), "low": v[n // 2000], "median": v[n // 2],
+                 "high": v[n - 1 - n // 2000], "step": 16 if lo is None else 1, "samples": n}
+
+
 def compress_estimate():
     """What the lossless codecs of segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
     on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
@@ -3249,6 +3271,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(b, "audio/wav")
             if u.path == "/api/machine/checks":
                 return self.send_json(200, {"checks": machine.checks()})
+            if u.path == "/api/black/measure":   # dark end of the frames being acquired (black level calibration)
+                return self.send_json(*black_measure())
             if u.path == "/api/compress/estimate":   # ratio and speed of the lossless codecs on the frames being acquired
                 return self.send_json(*compress_estimate())
             if u.path == "/api/machine/net":   # Wi-Fi access point and RDP server, read-only

@@ -1536,6 +1536,18 @@ def demo_zero_pct(w, now):
     return round((53.1 if w.problems else 0.02) + 0.3 * hrand(int(now / 20), 9), 2)
 
 
+def black_measure(w, now):
+    """As the real server: a noise of 7.3 levels around the black level of the preview, cut at 0."""
+    if not (w.preview or w.run):
+        return 409, {"error": "no acquisition running"}
+    if w.preview and now - w.preview["start"] < 2:
+        return 409, {"error": "no frame yet: no session_*.json"}
+    b = w.preview.get("black", 0.0) if w.preview else (0.0 if w.problems else 48.0)
+    return 200, {"source": "preview-" + w.preview["kind"] if w.preview else "night", "real": True, "folder": "/dev/shm/meteor_preview/live",
+                 "segment": "seg_demo.bin", "frame": int(now * 25) % 2974, "pixel_format": "Mono12p", "zero_pct": demo_zero_pct(w, now),
+                 "low": max(0, round(b - 24)), "median": max(0, round(b)), "high": round(b + 24), "step": 1, "samples": 135530}
+
+
 def compress_estimate(w, now):
     """As the real server: measured values of the Geminids 2026 camera, a clipped sky compresses much better."""
     if not (w.preview or w.run):
@@ -2570,6 +2582,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, machine_status(w, now))
                 if path == "/api/machine/checks":
                     return self.send_json(200, {"checks": machine_checks(w)})
+                if path == "/api/black/measure":
+                    return self.send_json(*black_measure(w, now))
                 if path == "/api/compress/estimate":
                     return self.send_json(*compress_estimate(w, now))
                 if path == "/api/machine/net":

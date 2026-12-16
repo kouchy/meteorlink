@@ -177,7 +177,8 @@
     </div>
     <div class="row">
       <label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
-        <input name="black_level" id="f_black" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
+        <input name="black_level" id="f_blk" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
+      <button class="btn" type="button" id="blkCal" data-op title="Finds the black level by itself, with the .pfs and the camera options of this form: a camera preview of a few seconds with a high level measures where the dark pixels sit, a second one checks the level found (no pixel at 0). In the dark only: at night, or with the cap on. About 30 s, nothing is recorded"><ui-icon name="crosshair"></ui-icon>Calibrate</button>
       <span class="note" id="blackInfo"></span>
     </div>
     <div class="row">
@@ -719,8 +720,62 @@ async function cmpMeasure() {
   } catch (e) { info.textContent = 'error: ' + e; info.classList.add('warnc'); }
   finally { btn.disabled = false; }
 }
+// Black level calibration: a preview with a high level shows where the darkest pixels sit (the noise is not cut),
+// the level that brings them just above 0 is then checked by a second preview. Driven by the page, step by step.
+async function blackCalibrate() {
+  const fd = formData($('#startForm')), btn = $('#blkCal'), info = $('#blackInfo');
+  if (fd.demo || fd.emulator) return notify('warn', 'Black level: nothing to calibrate on the camera emulator.');
+  if (!fd.cam_pfs) return notify('warn', 'Black level: choose a camera .pfs file first, the level is written in a copy of it.');
+  if (!await ask({title: 'Calibrate the black level?', html: 'Two camera previews of a few seconds, with the <b>.pfs and the camera options of this form</b> (gain and exposure change the noise). ' +
+      '<b>In the dark only</b>: at night under the sky, or with the cap on. About 30 s, nothing is recorded.', yes: 'Calibrate'})) return;
+  const W = ms => new Promise(r => setTimeout(r, ms)), say = t => { info.textContent = t; info.classList.remove('warnc'); };
+  const measure = async level => {   // one preview with this level -> where its pixels sit
+    let r;
+    for (let i = 0; i < 12; i++) {   // the previous preview may still be closing
+      r = await api('/api/preview/start', {cam_opts: fd.cam_opts, cam_pfs: fd.cam_pfs, black_level: String(level), minutes: 0.5, pixel_format: effPix()}, {quiet: true});
+      if (!r.error || !/busy/.test(r.error)) break;
+      await W(1000);
+    }
+    if (r.error) throw new Error(r.error);
+    try {
+      let m = null, last = '';
+      for (let i = 0; i < 25 && !m; i++) {
+        await W(1000);
+        const j = await (await fetch('/api/black/measure')).json();
+        if (j.error) { last = j.error; continue; }
+        if (j.frame >= 5 || i > 8) m = j;   // a few frames after the opening of the camera
+      }
+      if (!m) throw new Error('no frame from the camera (' + last + ')');
+      return m;
+    } finally { await api('/api/preview/stop', {}, {quiet: true}); await W(1500); }
+  };
+  btn.disabled = true;
+  try {
+    let probe = 128, m;
+    for (;;) {
+      say(`calibrating: preview with a level of ${probe}…`);
+      m = await measure(probe);
+      if (m.low > 0 || probe >= 1024) break;
+      probe *= 4;   // still cut at 0 with this level: a much noisier setting
+    }
+    if (m.low <= 0) throw new Error(`the dark pixels are still at 0 with a level of ${probe}`);
+    const spread = m.median - m.low;
+    if (m.median > probe + 3 * Math.max(spread, 4)) throw new Error(`the scene is not dark (median ${m.median} for a level of ${probe}): calibrate at night or with the cap on`);
+    const up = x => Math.min(4095, Math.max(0, Math.ceil(x / 4) * 4));
+    let level = up(probe - m.low + Math.max(8, 0.75 * spread)), v;
+    for (let i = 0; ; i++) {
+      say(`calibrating: checking a level of ${level}…`);
+      v = await measure(level);
+      if (v.zero_pct <= 0.001 || i >= 2) break;
+      level = up(level + Math.max(4, spread / 2));
+    }
+    const f = $('#f_blk'); f.value = String(level); f.dispatchEvent(new Event('input', {bubbles: true}));
+    notify(v.zero_pct <= 0.001 ? 'ok' : 'warn', `Black level calibrated: ${level} (pixels at 0: ${num(v.zero_pct, 3)} %, darkest pixels around ${v.low}, median ${v.median}). It is in the form: used by the next start and preview.`, 20000);
+  } catch (e) { updBlack(); notify('error', 'Black level calibration: ' + (e.message || e), 20000); }
+  finally { btn.disabled = false; }
+}
 function updBlack() {
-  for (const [inp, pfs, note] of [['#f_black', '#f_pfs', '#blackInfo'], ['#c_black', '#c_pfs', '#cBlackInfo']]) {
+  for (const [inp, pfs, note] of [['#f_blk', '#f_pfs', '#blackInfo'], ['#c_black', '#c_pfs', '#cBlackInfo']]) {
     const i = $(inp), inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[$(pfs).value] : null;
     if (!i.dataset.init) { i.value = localStorage.getItem('black_level') || ''; i.dataset.init = '1'; }
     i.placeholder = inPfs != null ? String(inPfs) : '';
@@ -1066,10 +1121,10 @@ function roleRender() {
   if (p.mode === 'open') {
     pop.innerHTML = '<b>Open mode</b><span>No operator password is defined: everybody who opens this page can do everything.</span>' +
       `<label style="width:100%">Your name <span class="muted">(optional: it signs your labels)</span><input id="roleName" maxlength="24" value="${esc(store('op_name') || '')}" placeholder="not signed"></label>` +
-      '<div class="row"><button class="btn" id="rolePw" type="button"><ui-icon name="lock"></ui-icon>Set operator password…</button></div>' +
-      '<span class="muted" style="font-size:var(--fs-xs)">With a password, the others only read until they log in with it.</span>';
+      '<span>With an operator password, the others only read until they log in with it. The first one is set on the machine, not from this page (nobody on the Wi-Fi can lock the others out):</span>' +
+      '<span class="mono" style="user-select:all">python3 server.py --set-operator-password</span>' +
+      '<span class="muted" style="font-size:var(--fs-xs)">in the folder of the dashboard, over SSH. This page follows at once; then log in from this button.</span>';
     $('#roleName').onchange = e => store('op_name', e.target.value.trim());
-    $('#rolePw').onclick = () => { rolePopClose(); rolePassword(); };
   } else {
     pop.innerHTML = `<b>Operator: ${esc(p.me.name)}</b><span>Your annotations are signed with this name.</span>` +
       '<div class="row"><button class="btn" id="roleOut" type="button"><ui-icon name="log-out"></ui-icon>Log out</button>' +
@@ -3454,7 +3509,7 @@ function updMode() {
   const demo = $('#f_demo').checked, emu = $('#f_emu').checked, b = $('#startBtn'), bar = $('#modeBar');
   $('#demoAdmin').style.display = demo ? '' : 'none'; $('#d_paths').style.display = demo ? '' : 'none';
   ['#f_night', '#f_out', '#f_until', '#f_pfs', '#f_camopts', '#f_pix'].forEach(k => setDis(k, demo ? 'not used by a demo night' : (k === '#f_pix' && emu ? 'the camera emulator is always 8-bit' : '')));
-  setDis('#f_black', demo ? 'not used by a demo night' : emu ? 'the camera emulator has no black level' : '');
+  setDis('#f_blk', demo ? 'not used by a demo night' : emu ? 'the camera emulator has no black level' : '');
   updAdv(); updUntil();
   const folder = $('#f_out').value.trim() || (DEF ? `${nightBase()}/${$('#f_night').value}` : '');
   if (demo) {
@@ -3476,11 +3531,12 @@ function onEnterStart(prev) {
   }
   updMode();
 }
-['#f_black', '#c_black'].forEach(k => $(k).addEventListener('input', e => {
-  const v = e.target.value; localStorage.setItem('black_level', v); ['#f_black', '#c_black'].forEach(o => { if ($(o) !== e.target) $(o).value = v; }); updBlack();
+['#f_blk', '#c_black'].forEach(k => $(k).addEventListener('input', e => {
+  const v = e.target.value; localStorage.setItem('black_level', v); ['#f_blk', '#c_black'].forEach(o => { if ($(o) !== e.target) $(o).value = v; }); updBlack();
 }));
 ['#f_pfs', '#c_pfs'].forEach(k => $(k).addEventListener('change', updBlack));
 $('#cmpBtn').onclick = cmpMeasure;
+$('#blkCal').onclick = blackCalibrate;
 ['#f_demo', '#f_emu', '#f_night', '#f_pix'].forEach(k => $(k).addEventListener('change', () => { $('#modeNote').textContent = ''; updMode(); updPix(); if ($('#f_demo').checked) demoAdminRefresh(); }));
 $('#startForm').addEventListener('input', e => { if (OPT_FIELDS.includes(e.target.name)) checkOptsSoon(); });
 $('#f_demo').addEventListener('change', checkOptsSoon); $('#f_emu').addEventListener('change', checkOptsSoon);
