@@ -27,6 +27,7 @@ import re
 import shutil
 import signal
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -2062,12 +2063,45 @@ CATALOG = [   # id, label, notes [(frequency Hz or 0 for a rest, seconds)]: simp
 ]
 WAVS = {}
 SR = 22050
+REAL = {"dir": None, "dur": {}}   # the bank of sounds.py, rendered once when an interpreter with numpy is found
+
+
+def render_real_bank():
+    """The demo plays the same sounds as meteor: sounds.py renders its bank into a temporary folder. It needs numpy,
+    which this server does not: the first interpreter that has it does the job; with none, the sine tunes below stay."""
+    out = os.path.join(TMP, "sounds")   # removed with the rest of the demo when the server stops
+    code = "import sys; sys.path.insert(0, sys.argv[1]); import sounds; sounds.BANK_DIR = sys.argv[2]; sounds.build_bank()"
+    for exe in [sys.executable, "/usr/bin/python3"] + ["python3.%d" % v for v in range(15, 8, -1)]:
+        try:
+            subprocess.run([exe, "-c", code, os.path.dirname(HERE), out], timeout=180, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        dur = {}
+        for c in CATALOG:
+            try:
+                with wave.open(os.path.join(out, c[0] + ".wav")) as wv:
+                    dur[c[0]] = round(wv.getnframes() / wv.getframerate(), 2)
+            except (OSError, wave.Error, EOFError):
+                pass
+        if dur:
+            REAL["dur"], REAL["dir"] = dur, out
+            print("sounds: the bank of sounds.py, rendered by %s" % exe, flush=True)
+            return
+    print("sounds: no interpreter with numpy, simple sine tunes instead of the bank of sounds.py", flush=True)
+
+
+def sound_dur(c):
+    return REAL["dur"].get(c[0], round(sum(d for _, d in c[2]), 2))
 
 
 def wav_bytes(sid):
     notes = next((c[2] for c in CATALOG if c[0] == sid), None)
     if notes is None:
         return None
+    if sid in REAL["dur"]:
+        with open(os.path.join(REAL["dir"], sid + ".wav"), "rb") as f:
+            return f.read()
     if sid not in WAVS:
         fr = []
         for f, d in notes:
@@ -2093,7 +2127,7 @@ def sounds_get(w, now, st=None):
     if w.run and w.live:   # what the machine itself played: the last meteors of the running night
         ev += [{"t": ct, "msg": "meteor: " + t["clip"]} for ct, t in w.live.meteors(now)[-6:]]
     ev.sort(key=lambda e: e["t"])
-    return {"settings": w.sound_settings, "catalog": [{"id": c[0], "label": c[1], "dur": round(sum(d for _, d in c[2]), 2)} for c in CATALOG],
+    return {"settings": w.sound_settings, "catalog": [{"id": c[0], "label": c[1], "dur": sound_dur(c)} for c in CATALOG],
             "player": {"open": now < w.sound_playing_until, "playing": 1 if now < w.sound_playing_until else 0, "error": None},
             "events": ev[-30:], "errors_active": errs, "acked": sorted(w.sound_acked & set(errs)), "night_running": bool(w.run)}
 
@@ -2128,7 +2162,7 @@ def sounds_test(w, now, p):
     c = next((c for c in CATALOG if c[0] == sid), None)
     if not c:
         return 404, {"error": "no such sound: %s" % sid}
-    w.sound_playing_until = now + sum(d for _, d in c[2])
+    w.sound_playing_until = now + sound_dur(c)
     w.sound_events = (w.sound_events + [{"t": now, "msg": "test: %s" % sid}])[-30:]
     return 200, {"ok": True}
 
@@ -2524,6 +2558,7 @@ def main():
     for f in (1, 2, 4):   # the skies of the default scales, so that the first frame is as fast as the others
         for v in range(VARIANTS):
             sky(1, W, H, f, v)
+    threading.Thread(target=render_real_bank, daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # "kill <pid>": leave through the finally below (temporary folder removed)
     srv = ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.daemon_threads = True
