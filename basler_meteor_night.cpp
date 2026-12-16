@@ -44,6 +44,8 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
+#include "segz.hpp"
+
 using namespace Pylon;
 using namespace std;
 using sys_clock = chrono::system_clock;
@@ -73,6 +75,8 @@ struct Options {
     size_t ram_mb = 4096;      // size of the RAM frame pool
     double min_free_gb = 20;   // stop raw recording when the disk has less free space
     bool no_raw = false;       // do not record raw frames (FMDT only, for tests)
+    string compress = "none";  // raw segments: none (seg_*.bin), zstd or lz4 (seg_*.binz, lossless)
+    int compress_level = 1;    // zstd level or lz4 acceleration
     int status_s = 10;         // status line period
     // camera settings applied on top of the .pfs file (negative / empty = keep the .pfs or camera value)
     double exposure_us = -1;   // fixed exposure time (auto exposure is disabled)
@@ -113,6 +117,9 @@ static void usage(const char* prog) {
          << "  --min-free-gb <GB>     Stop raw recording below this free space [20]\n"
          << "  --serial <sn>          Camera serial number (default: first camera)\n"
          << "  --no-raw               Do not record raw frames (FMDT feed only)\n"
+         << "  --compress <codec>     Raw segments: none = seg_*.bin as always, zstd or lz4 = seg_*.binz, lossless,\n"
+         << "                         one record per frame (format: docs/segment-format.md of the dashboard) [none]\n"
+         << "  --compress-level <n>   zstd level (1 = fastest) or lz4 acceleration [1]\n"
          << "  --status-s <s>         Status line period [10]\n";
 }
 
@@ -156,6 +163,8 @@ static bool parse_args(int argc, char** argv, Options& o) {
         else if (a == "--ram-mb") o.ram_mb = stoul(next());
         else if (a == "--min-free-gb") o.min_free_gb = stod(next());
         else if (a == "--no-raw") o.no_raw = true;
+        else if (a == "--compress") o.compress = next();
+        else if (a == "--compress-level") o.compress_level = stoi(next());
         else if (a == "--status-s") o.status_s = stoi(next());
         else if (a == "--exposure-us") o.exposure_us = stod(next());
         else if (a == "--gain") o.gain = next();
@@ -360,7 +369,8 @@ struct Stats {
     atomic<long long> block_gaps{0};      // frames missing according to BlockID gaps
     atomic<long long> pool_overflow{0};   // frames lost because the RAM pool was full (disk too slow)
     atomic<long long> written{0};         // frames written to disk
-    atomic<long long> bytes_written{0};
+    atomic<long long> bytes_written{0};   // bytes on the disk (after compression)
+    atomic<long long> bytes_raw{0};       // the same frames before compression
     atomic<long long> raw_skipped{0};     // frames not written (raw disabled: disk full or write error)
     atomic<long long> fmdt_sent{0};
     atomic<long long> fmdt_dropped{0};    // dropped because FMDT is too slow
@@ -381,8 +391,31 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
     FILE* csv = nullptr;
     steady::time_point seg_start;
     string seg_name;
+    // --compress: the frames go through this writer instead of fd (same segments, same .csv, extension .binz)
+    segz::Codec codec = segz::CODEC_NONE;
+    segz::codec_from_name(o.compress, codec); // checked in main()
+    const bool packed = codec != segz::CODEC_NONE;
+    const string ext = packed ? ".binz" : ".bin";
+    segz::Writer zw;
+    zw.keep_context(true);
 
     auto close_segment = [&]() {
+        if (zw.is_open()) {
+#ifdef __linux__
+            const int zfd = dup(zw.fd()); // kept to flush and drop the pages once the index is written
+#else
+            const int zfd = -1;
+#endif
+            if (!zw.close()) logmsg("(WW) index of " + seg_name + ".binz not written: " + zw.error() +
+                                    " (the frames are readable, 'segz.py recover' rebuilds it)");
+            if (zfd >= 0) {
+#ifdef __linux__
+                fdatasync(zfd);
+                posix_fadvise(zfd, 0, 0, POSIX_FADV_DONTNEED);
+#endif
+                ::close(zfd);
+            }
+        }
         if (fd >= 0) {
 #ifdef __linux__
             fdatasync(fd);
@@ -404,7 +437,7 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
         if (i == SIZE_MAX) continue; // timeout
         Slot& s = pool[i];
         if (g_stats.raw_enabled) {
-            if (fd < 0 || s.mono - seg_start >= chrono::seconds(o.segment_s)) {
+            if ((fd < 0 && !zw.is_open()) || s.mono - seg_start >= chrono::seconds(o.segment_s)) {
                 close_segment();
                 double fg = free_gb(o.out_dir);
                 if (fg >= 0 && fg < o.min_free_gb) {
@@ -413,10 +446,19 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
                            "(FMDT feed continues)");
                 } else {
                     seg_name = o.out_dir + "/seg_" + fmt_ut(s.ut);
-                    fd = ::open((seg_name + ".bin").c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
-                    csv = fopen((seg_name + ".csv").c_str(), "w");
-                    if (fd < 0 || !csv) {
-                        logmsg("(EE) cannot create segment " + seg_name + ": " + strerror(errno));
+                    bool created;
+                    if (packed) {
+                        // the whole slot (always frame_bytes): every record of a file has the same size once decoded
+                        created = zw.open(seg_name + ext, s.width, s.height, string(CPixelTypeMapper::GetNameByPixelType(s.pixel_type)),
+                                          s.data.size(), codec, o.compress_level);
+                    } else {
+                        fd = ::open((seg_name + ".bin").c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
+                        created = fd >= 0;
+                    }
+                    const string why = created ? "" : packed ? zw.error() : strerror(errno);
+                    csv = created ? fopen((seg_name + ".csv").c_str(), "w") : nullptr;
+                    if (!created || !csv) {
+                        logmsg("(EE) cannot create segment " + seg_name + ": " + (created ? strerror(errno) : why));
                         close_segment();
                         g_stats.raw_enabled = false;
                     } else {
@@ -425,14 +467,17 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
                     }
                 }
             }
-            if (fd >= 0) {
-                if (write_all(fd, s.data.data(), s.size)) {
+            if (fd >= 0 || zw.is_open()) {
+                const bool ok = packed ? zw.write(s.data.data(), s.data.size()) : write_all(fd, s.data.data(), s.size);
+                if (ok) {
                     fprintf(csv, "%s,%lld,OK,%lld,%llu\n", fmt_ut(s.ut).c_str(), s.block_id, s.index, s.cam_ts);
                     g_stats.written++;
-                    g_stats.bytes_written += (long long)s.size;
+                    g_stats.bytes_written += (long long)(packed ? zw.last_record_bytes() : s.size);
+                    g_stats.bytes_raw += (long long)s.size;
                 } else {
-                    logmsg("(EE) write error on " + seg_name + ".bin: " + strerror(errno) +
+                    logmsg("(EE) write error on " + seg_name + ext + ": " + (packed ? zw.error() : string(strerror(errno))) +
                            " -> RAW RECORDING STOPPED (FMDT feed continues)");
+                    zw.abandon(); // no index after a failed write: the file says by itself that it is not complete
                     close_segment();
                     g_stats.raw_enabled = false;
                     g_stats.raw_skipped++;
@@ -842,6 +887,8 @@ static void write_session_json(const Options& o, CInstantCamera& cam, size_t fra
                                                                         : node_value(nm, {"GevTimestampTickFrequency"}))
       << ",\n"
       << "  \"segment_s\": " << o.segment_s << ",\n"
+      << "  \"compression\": " << json_str(o.compress) << ",\n"
+      << "  \"compression_level\": " << o.compress_level << ",\n"
       << "  \"fmdt_fifo\": " << json_str(o.fifo) << ",\n"
       << "  \"fmdt_shift\": " << o.fmdt_shift << ",\n"
       << "  \"fmdt_black\": " << (o.fmdt_black_auto ? json_str("auto") : to_string(o.fmdt_black)) << ",\n"
@@ -868,6 +915,23 @@ int main(int argc, char** argv) {
         cerr << "(EE) " << e.what() << endl;
         usage(argv[0]);
         return 1;
+    }
+
+    {   // refused before the camera is opened: a night must not start with a codec it cannot write
+        segz::Codec c;
+        if (!segz::codec_from_name(o.compress, c)) {
+            cerr << "(EE) --compress " << o.compress << ": unknown codec (none, zstd, lz4)" << endl;
+            return 1;
+        }
+        if (!segz::codec_available(c)) {
+            cerr << "(EE) --compress " << o.compress << ": this program was built without it (libzstd-dev / liblz4 "
+                 << "missing when 'make' ran)" << endl;
+            return 1;
+        }
+        if (o.compress_level < 1 || o.compress_level > 19) {
+            cerr << "(EE) --compress-level " << o.compress_level << ": 1 to 19" << endl;
+            return 1;
+        }
     }
 
     struct sigaction sa = {};
@@ -1069,6 +1133,9 @@ int main(int argc, char** argv) {
        << "Grab errors:          " << g_stats.grab_errors << "\n"
        << "RAM pool overflows:   " << g_stats.pool_overflow << "\n"
        << "Frames written:       " << g_stats.written << " (" << g_stats.bytes_written / 1e9 << " GB)\n"
+       << "Compression:          " << o.compress
+       << (o.compress != "none" && g_stats.bytes_written > 0
+               ? " (ratio " + to_string((double)g_stats.bytes_raw / (double)g_stats.bytes_written) + ")" : string()) << "\n"
        << "Frames not written:   " << g_stats.raw_skipped << "\n"
        << "Camera reconnections: " << g_stats.reconnects << "\n";
     if (!o.fifo.empty())
