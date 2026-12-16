@@ -417,6 +417,8 @@ class Reader:
     def __init__(self, path):
         self.path, self.lock = path, threading.Lock()
         with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            self.ident = (st.st_ino, st.st_dev)
             self.__dict__.update(parse_header(f.read(HEADER.size), path))
         self._reset()
 
@@ -573,6 +575,13 @@ def list_segments(folder, both=False):
 def reader(path):
     with _LOCK:
         r = _READERS.get(path)
+        if r is not None:
+            try:
+                st = os.stat(path)
+                if (st.st_ino, st.st_dev) != r.ident or st.st_size < max(r.size, 0):
+                    r = None   # another file under the same name (compressed again): its header is read again
+            except OSError:
+                r = None
         if r is None:
             r = _READERS[path] = Reader(path)
             while len(_READERS) > 16:
@@ -705,6 +714,8 @@ def compress_file(job):
             raise SegzError("%s: %d bytes after the last complete frame (segment cut by a crash?). They cannot be "
                             "stored: --allow-partial-tail compresses the %d complete frames only" % (src, extra, n))
         dst, tmp = _dest(src, o.get("out"), EXT)
+        if os.path.lexists(tmp):   # somebody else's (another run, or an interrupted one): never removed here
+            raise FileExistsError(tmp)
         t0 = time.time()
         with open(src, "rb") as f, Writer(tmp, geo.get("w", 0), geo.get("h", 0), geo.get("fmt", ""), fb, o["codec"],
                                            o.get("level"), o.get("transform")) as w:
@@ -738,6 +749,8 @@ def decompress_file(job):
         r = Reader(src)
         n = r.refresh()
         dst, tmp = _dest(src, o.get("out"), ".bin")
+        if os.path.lexists(tmp):   # somebody else's (another run, or an interrupted one): never removed here
+            raise FileExistsError(tmp)
         t0 = time.time()
         with open(tmp, "xb") as f:
             for k in range(n):
@@ -802,12 +815,16 @@ def recover_file(job):
     tmp = None
     try:
         r = Reader(src)
-        n = r.refresh()
+        r.refresh()
+        r.all_offsets()   # a closed file whose index is damaged falls back on the scan of the records here
+        n = r.n
         if r.complete:
             raise SegzError("the file is complete: nothing to recover")
         if not o.get("out") or os.path.abspath(o["out"]) == os.path.dirname(os.path.abspath(src)):
             raise SegzError("recover writes a new file of the same name: give another folder with --out")
         dst, tmp = _dest(src, o["out"], EXT)
+        if os.path.lexists(tmp):   # somebody else's (another run, or an interrupted one): never removed here
+            raise FileExistsError(tmp)
         with open(src, "rb") as f, open(tmp, "xb") as g:
             left = r._scan_pos
             while left:
