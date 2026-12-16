@@ -230,7 +230,8 @@ Move through what was recorded, frame by frame. Source (list at the top):
 - **Demo videos (offline)**: the 15 original AVI of `~/Videos/meteors/basler_acA2040-55um` (`--demo-videos`), with
   the FMDT tuning box (4 settings + Analyze, ~15 s, results cached per set of values).
 
-Frames are read from the raw segments (`seg_*.bin`, any pixel format) or from the AVI files (`replay.py`, `demo.py`).
+Frames are read from the raw segments (`seg_*.bin`, any pixel format; `seg_*.binz` when compressed, see
+"Compressed segments") or from the AVI files (`replay.py`, `demo.py`).
 Timeline: click/drag to move, mouse wheel to zoom, double-click to see everything; ←/→ (Shift = 25 frames),
 space = play/pause, n/p = next/previous meteor. Markers (also listed below the image, clickable, with their clip):
 
@@ -253,6 +254,37 @@ Demo night administration is in **Start**, next to "Demo night": **Prepare demo 
 real chain into `<SSD>/dashboard_demo/<UTC>/` (~80 MB/s, 5 min by default, 30 min max, `--until` ignored), FMDT
 per-frame logs in `~/.local/state/meteor_dashboard/demo/demo_night_logs/`. **Delete demo night data** removes these
 two folders only. The demo videos come from the acA2040-55um (2048x1536 Mono8), not the mission camera.
+
+## Compressed segments
+
+A raw segment can be stored without loss as `seg_<UTC>.binz` (same name, same `.csv`): every frame compressed on its
+own, so any frame is still read directly. The format is specified in [`docs/segment-format.md`](docs/segment-format.md)
+(header, one record per frame with the CRC-32 of the original frame, index and footer written at close; a file being
+written or cut by a crash is read by walking its records), precisely enough to write a reader or a writer in another
+language; `segz.py` is the reference implementation (standard library only) and the command line:
+
+```bash
+python3 segz.py compress /path/to/night --codec zstd --jobs 8     # seg_*.bin -> seg_*.binz next to them
+python3 segz.py verify /path/to/night --against /path/to/night    # every frame decoded, CRC checked, compared with the .bin
+python3 segz.py decompress seg_X.binz --out /somewhere            # the original .bin, byte for byte
+python3 segz.py info seg_X.binz                                   # header, frames, closed or not, ratio
+python3 segz.py recover seg_X.binz --out /somewhere               # closed copy of a segment cut by a crash
+python3 segz.py bench                                             # speed of this implementation on this machine
+```
+
+- It **never deletes and never overwrites**: an existing destination is refused, the result is written as `.part`
+  and renamed at the end. Removing the raw files once `verify --against` has passed is done by hand.
+- Two codecs: `zstd` ("lossless (zstd)": the 12-bit pixels split into a plane of the 8 high bits and a plane of the
+  4 low bits, then zstd level 1) and `lz4` ("fast (lz4)": the same split, then the bit planes, then an LZ4 block).
+  zstd comes from the standard library of Python >= 3.14 (`compression.zstd`), else from the `zstandard` package.
+  Compressing with lz4 needs the `lz4` package (`python3-lz4`); reading lz4 works without it, through a slow built-in
+  decoder (enough to show a frame).
+- The dashboard reads `.binz` wherever it reads `.bin` (Replay, live view of the newest segment, list of nights,
+  Files & folders, pre-flight, labels of the ground truth, which follow a segment from `.bin` to `.binz`). A night
+  may mix both; when `seg_X.bin` and `seg_X.binz` both exist the raw one is read and the frames are counted once.
+  The list of nights shows the size really used on disk, with the ratio of the compressed segments.
+- The acquisition program does not write `.binz` yet: today the files come from `segz.py compress`.
+- Tests: `python3 devdemo/test_segz.py`.
 
 ## Ground truth (tab Camera / Replay)
 
