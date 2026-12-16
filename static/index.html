@@ -1351,7 +1351,7 @@ function render(s) {
     L ? (off ? 'last night, in total' : `last 5 min: +${a.gaps_5min} / +${a.err_5min} / +${a.overflow_5min}`) : '',
     L && off ? (L.gaps || L.overflow || L.err ? 'warn' : '') : L ? (a.gaps_5min || a.overflow_5min ? 'error' : (L.gaps || L.overflow || L.err ? 'warn' : 'ok')) : ''));
   tA.push(tile('Disk write', L ? (off ? 'stopped' : num(L.disk_fps, 1) + ' fps') : '—',
-    L ? `${was}written ${L.written}` + (L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` : '') : '',
+    L ? `${was}written ${L.written}` + (L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` + (d.compress_ratio ? ` (${d.compression} ÷${num(d.compress_ratio, 2)}, ${num(d.rate_raw_gb_h)} raw)` : '') : '') : '',
     L && !off ? (L.raw_disabled ? 'error' : 'ok') : ''));
   // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level)
   const intLow = d.int_free_gb != null && d.int_free_gb < 10;   // the internal disk holds the FMDT per-frame logs and the dashboard files
@@ -2076,6 +2076,10 @@ async function gtLoad() {
   if (raw !== GT.raw) gtSet(r);
 }
 function gtSet(r, id, near) {
+  if (r.absent && GT.absentSaid !== R.src.folder + ':' + r.absent) {   // said once per night and per count
+    GT.absentSaid = R.src.folder + ':' + r.absent;
+    notify('warn', `${r.absent} label${r.absent === 1 ? '' : 's'} of the ground truth cannot be shown: the frames they are on are not in this folder (night being copied or compressed, or segments missing). They stay in the file.`, 20000);
+  }
   GT.data = r; GT.raw = JSON.stringify(r);
   const want = id || (GT.sel && GT.sel.id), at = near != null ? near : (GT.sel ? GT.sel.gbeg : 0);
   GT.sel = want ? r.entries.filter(e => e.id === want).sort((a, b) => Math.abs(a.gbeg - at) - Math.abs(b.gbeg - at))[0] || null : null;
@@ -2580,7 +2584,8 @@ function rList() {
     const r = TR.get(e) || gtTrackRate(e); return `<span title="frames of ${esc(gtName(e))} covered by FMDT (${r.n} track${r.n === 1 ? '' : 's'})">${r.approx ? '≈' : ''}${pc(r.rate)}</span>`; };
   const olSide = $('#ol_bar').classList.contains('side');   // at a side: a short note, the rest in its tooltip
   $('#r_listNote').title = olSide ? 'click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it' : '';
-  $('#r_listNote').textContent = `${rows.length} of ${all.length} object${all.length === 1 ? '' : 's'} listed` + (near ? ` (the ${LIST_SN} stars / noise nearest to this image)` : '') + (R.src.kind === 'demo' ? ' · FMDT: offline analysis' : '') + (olSide ? '' : ' · click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it');
+  $('#r_listNote').textContent = (GT.data && GT.data.absent ? `⚠ ${GT.data.absent} label${GT.data.absent === 1 ? '' : 's'} not shown: their frames are not in this folder (night being copied, or segments missing) · ` : '') +
+    `${rows.length} of ${all.length} object${all.length === 1 ? '' : 's'} listed` + (near ? ` (the ${LIST_SN} stars / noise nearest to this image)` : '') + (R.src.kind === 'demo' ? ' · FMDT: offline analysis' : '') + (olSide ? '' : ' · click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it');
   // columns: [key, header, tooltip, cell (HTML), sort value (number or string, null = empty: always last)]
   const gtE = (t, c) => c === 'gt' ? t : gtOf(t), cat = Object.fromEntries(RCATS.map(([k, , col]) => [k, col]));
   const dur = (t, c) => { const e = gtE(t, c) || t; return e.gend - e.gbeg + 1; };   // the label when there is one, else FMDT

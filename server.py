@@ -1151,6 +1151,11 @@ def build_status():
         fb = 0
     if night["running"] and last and fb and last["disk_fps"] > 0:
         rate = last["disk_fps"] * fb * 3600 / 1e9
+        if str(acq.get("session", {}).get("compression") or "none") != "none":   # compressed segments: what is really written
+            ratio = recent_ratio(out, fb)
+            if ratio:
+                disk.update(rate_raw_gb_h=rate, compress_ratio=round(ratio, 2), compression=acq["session"]["compression"])
+                rate /= ratio
     disk["rate_gb_h"] = rate
     disks = mounted_disks()
     for d in disks:   # hours of recording each disk can still hold (at the current rate, else Mono12p)
@@ -2319,6 +2324,21 @@ def compress_estimate():
                  "zero_pct": round(z, 2), "codecs": out}
 
 
+def recent_ratio(folder, fb):
+    """Compression ratio of the two newest compressed segments of a night being written (frames x frame size over the
+    bytes on the disk), None when it cannot be told yet."""
+    raw = size = 0
+    for p in [s for s in segz.list_segments(folder) if segz.is_compressed(s)][-2:]:
+        try:
+            n = segz.frame_count(p)
+            if n:
+                raw += n * fb
+                size += os.path.getsize(p)
+        except (OSError, ValueError):
+            pass
+    return raw / size if raw and size else None
+
+
 def live_frame(q):
     night, procs, _ = current_night()
     src = live_source(night, procs)
@@ -2866,7 +2886,15 @@ class GtContext:
         for i, s in enumerate(self.night.segs):
             if segz.stem(s.path) == segz.stem(seg or "") and 0 <= k < s.n:   # the label survives .bin -> .binz
                 return self.night.starts[i] + k
-        return self.night.g_from_utc(utc) if utc else None  # segment gone or renamed: from the time
+        # Segment gone or renamed: from the time, but only when a segment of the folder holds that time. A label whose
+        # frames are not here (night being copied or compressed, segments removed) has no place on the timeline: it
+        # must not land on the nearest frame.
+        if not utc:
+            return None
+        for s in self.night.segs:
+            if s.utc0 - 0.5 <= utc <= s.utc0 + s.n / (s.fps or 25.0) + 0.5:
+                return self.night.g_from_utc(utc)
+        return None
 
     def markers(self):
         """Labels as timeline markers. The number shown to the user (G1, G2, ...) follows the time: it is the rank of
@@ -2874,6 +2902,7 @@ class GtContext:
         its number from one demo night to the next); the order of creation separates objects that start together.
         The stored id never changes: it is what the history, the undo and the links rely on."""
         out, when = [], {}
+        self.absent = 0   # labels whose frames are not in the folder: kept in the file, not shown
         for e in self.store.load():
             base = {k: e.get(k) for k in ("id", "num", "class", "note", "origin", "fmdt", "links", "unlinks", "xbeg", "ybeg", "xend", "yend",
                                            "modified_utc", "author", "created_by")}
@@ -2881,6 +2910,7 @@ class GtContext:
                 gb = self._night_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
                 ge = self._night_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
                 if gb is None:
+                    self.absent += 1
                     continue
                 when[e["id"]] = (gb, e.get("num") or 0)
                 out.append(dict(base, gbeg=gb, gend=max(gb, ge if ge is not None else gb), utc=e.get("utc_beg")))
@@ -2924,7 +2954,8 @@ class GtContext:
 def gt_list(a):
     c = GtContext(a)
     w, h = c.size()
-    return {"kind": c.kind, "entries": c.markers(), "file": c.store.path, "backup": c.store.backup,
+    entries = c.markers()
+    return {"kind": c.kind, "entries": entries, "absent": getattr(c, "absent", 0), "file": c.store.path, "backup": c.store.backup,
             "history": c.store.history, "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(),
             "can_redo": c.store.can_redo(),
             "shared": c.kind != "night", "w": w, "h": h}
