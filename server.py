@@ -47,12 +47,12 @@ from core import (
     STATUS_PERIOD_S, disk_free_gb, is_mountpoint, iso, read_json, run, tail_lines, utc_now, write_json,
 )
 from procs import CLK_TCK, TMUX, TMUX_SESSION, arg_value, scan_procs, tmux_has_session
+from runnight import (
+    DEFAULT_CAM_OPTS, DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, acq_codecs, default_day, default_night, emulator_args,
+    emulator_params, expand_rn, help_options, run_night_defaults,
+)
 
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
-
-DEFAULT_CAM_OPTS = "--exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format Mono12p"
-DEFAULT_FMDT_OPTS = "--mtn-no-reg"
-EMULATOR_SERIAL = "0815-0000"  # with PYLON_CAMEMU=1 the real camera is still listed first: select the emulator
 
 
 SUBDIR = "meteors/Geminids_2026/ground/basler_1920_12mm"  # folder of the night folders, on every disk
@@ -1129,43 +1129,6 @@ def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
     return checks
 
 
-SAFE_OPTS_RE = re.compile(r"^[A-Za-z0-9_\-.=:/ ,+]*$")
-
-
-def emulator_args(args, emulator):
-    if emulator and "--serial" not in args:
-        return args + ["--serial", EMULATOR_SERIAL]
-    return args
-
-
-RN_DEFAULT_RE = re.compile(r'^([A-Z_]+)="\$\{\1:-(.*)\}"')
-
-
-def run_night_defaults():
-    """VAR -> default value, read from run_night.sh (the script stays the reference for every setting)."""
-    d = {}
-    try:
-        with open(os.path.join(CFG["acq_dir"], "run_night.sh")) as f:
-            for line in f:
-                m = RN_DEFAULT_RE.match(line.split("  #")[0].strip())
-                if m:
-                    d[m.group(1)] = m.group(2)
-    except OSError:
-        pass
-    return d
-
-
-def expand_rn(value, night=None, extra=None):
-    """Expand the few shell variables used in run_night.sh defaults, for display."""
-    v = {"HERE": CFG["acq_dir"], "HOME": os.path.expanduser("~"), "DISK": CFG["disk"], "BASE": CFG["base"],
-         "NIGHT": night or "<night>"}
-    v.update(extra or {})
-    value = value.replace("$(id -u)", str(os.getuid())).replace("$(date -u +%d)", utc_now().strftime("%d"))
-    for _ in range(3):
-        value = re.sub(r"\$\{?([A-Z_]+)\}?", lambda m: v.get(m.group(1), m.group(0)), value)
-    return os.path.normpath(value) if value.startswith("/") else value
-
-
 START_LOCK = threading.Lock()
 START_GRACE_S = 30  # a night started less than this ago may not be visible in /proc yet
 
@@ -1210,44 +1173,6 @@ ACQ_WARN_OPTS = {
     "--no-raw": "the raw frames are NOT recorded: only the FMDT clips remain, nothing to replay or re-analyse",
     "--save-pfs": "writes a camera configuration file at each start",
 }
-_HELP_CACHE = {}
-
-
-_CODECS_CACHE = {}
-
-
-def acq_codecs():
-    """Codecs the acquisition program can write raw segments with (--compress), read from its --help: ['none'] for a
-    program that does not know the option (older build), ['none', 'zstd', 'lz4'] when everything is built in."""
-    binary = os.path.join(CFG["acq_dir"], "basler_meteor_night")
-    try:
-        key = (binary, os.path.getmtime(binary))
-    except OSError:
-        return ["none"]
-    if key not in _CODECS_CACHE:
-        rc, out = run([binary, "--help"], timeout=10)
-        m = re.search(r"Codecs built in:\s*(.*)", out or "")
-        _CODECS_CACHE.clear()
-        _CODECS_CACHE[key] = [c for c in (m.group(1).split() if m else []) if c in ("none", "zstd", "lz4")] or ["none"]
-    return _CODECS_CACHE[key]
-
-
-def help_options(binary, kind):
-    """{option: takes a value?} read from the program's own --help, None when it cannot be read."""
-    try:
-        key = (binary, os.path.getmtime(binary))
-    except OSError:
-        return None
-    if key not in _HELP_CACHE:
-        rc, out = run([binary, "--help"], timeout=10)
-        opts = {}
-        for line in (out or "").splitlines():
-            m = re.match(r"\s+(--[a-z0-9-]+)(\s+<)?", line)
-            if m:
-                opts[m.group(1)] = bool(m.group(2)) if kind == "acq" else line.rstrip().endswith("]")
-        _HELP_CACHE.clear()
-        _HELP_CACHE[key] = opts if len(opts) > 5 else None
-    return _HELP_CACHE[key]
 
 
 def _scan_opts(text, known, add):
@@ -1349,33 +1274,6 @@ def check_options(p):
 
 def check_options_api(p):
     return 200, {"issues": check_options(p)}
-
-
-EMULATOR_PFS = """# {05D8C294-F295-4dfb-9D01-096BD04049F4}
-# GenApi persistence file (version 3.0.0)
-# Device = Basler::CamEmuDeviceParams
-Width\t1920
-Height\t1200
-PixelFormat\tMono8
-TestImageSelector\tTestimage2
-ImageFileMode\tOff
-"""
-
-
-def emulator_params(p):
-    """The Pylon camera emulator (test pattern) cannot load the .pfs of the real camera ('CenterX' not found) nor take
-    its gain / exposure / gamma: it gets its own small .pfs (same image size as the real camera) and the frame rate only."""
-    if not p.get("emulator") or p.get("demo"):
-        return p
-    path = os.path.join(STATE_DIR, "emulator_test.pfs")
-    try:
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(path, "w") as f:
-            f.write(EMULATOR_PFS)
-    except OSError:
-        return p
-    m = re.search(r"--fps\s+(\S+)", str(p.get("cam_opts") or ""))
-    return dict(p, cam_pfs=path, cam_opts="--fps %s" % (m.group(1) if m else "25"))
 
 
 def start_night(p):
@@ -2182,17 +2080,6 @@ def stop_preview(wait=False):
                 break
             time.sleep(0.1)
     return 200, {"ok": True, "signalled": pids}
-
-
-def default_day():
-    """Day of the evening (UTC) of the night to propose: until the end of a night (05:45 UTC) it is the night that
-    started the day before, after that the coming one."""
-    now = utc_now()
-    return now - dt.timedelta(days=1) if (now.hour, now.minute) < (5, 45) else now
-
-
-def default_night():
-    return default_day().strftime("%d")
 
 
 FMDT_PARAMS = [  # key, run_night.sh variable, FMDT option, (min, max), integer?
