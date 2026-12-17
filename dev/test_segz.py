@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the compressed segments (segz.py) and of their reading by the dashboard. Plain python3, no pytest:
 
-    python3 devdemo/test_segz.py
+    python3 dev/test_segz.py
 
 Everything happens in a temporary folder. A codec whose library is missing is reported as skipped, not as passed.
 """

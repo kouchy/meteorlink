@@ -7,7 +7,7 @@ the real system: no subprocess, no file outside a temporary folder (the ground t
 
 Python 3 standard library only. Deterministic (seeded): the demo looks the same at each start.
 
-    python3 devdemo/mock_server.py [--port 8765] [--bind 127.0.0.1] [--scenario finished|idle|running|problems]
+    python3 dev/mock_server.py [--port 8765] [--bind 127.0.0.1] [--scenario finished|idle|running|problems]
 
 Scenarios can be switched while it runs:  GET or POST /api/_demo/scenario?name=running   (list: /api/_demo/scenarios)
 """
@@ -2261,7 +2261,7 @@ def machine_checks(w):
     add("Clock on the GPS", gps, "chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
         "see config_machine_meteor.md 7.14 (chrony GPS only)")
     add("Disk mounting without a desktop session", None, "rule not readable without sudo; mounted now: %s, %s" % (DISK, DISK2),
-        "sudo cp ~/workspace/dashboard/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules")
+        "sudo cp ~/workspace/dashboard/system/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules")
     add("Bluetooth panel in remote sessions (rfkill)", True, "/dev/rfkill group: plugdev",
         "echo 'KERNEL==\"rfkill\", SUBSYSTEM==\"misc\", GROUP=\"plugdev\", MODE=\"0664\"' | sudo tee /etc/udev/rules.d/71-rfkill-plugdev.rules")
     add("Bluetooth audio without a local seat", True, HOME + "/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf",
@@ -2521,7 +2521,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def unknown(self, method, path):
-        print("UNKNOWN API  %s %s  (not simulated by devdemo/mock_server.py)" % (method, path), flush=True)
+        print("UNKNOWN API  %s %s  (not simulated by dev/mock_server.py)" % (method, path), flush=True)
         return self.send_json(404, {"error": "not found: %s is not simulated by the local demo" % path})
 
     def scenario(self, q, body=None):

@@ -24,7 +24,7 @@ not loaded yet. A new file must be added to `ORDER` (`check_page.py` reports a f
 | `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js` | Camera / Replay tab |
 | `clip.js` | meteor clip player |
 
-Checks before a commit: `python3 devdemo/check_page.py` (syntax, names used but defined nowhere) and the regression
-bench (`devdemo/regress/`).
+Checks before a commit: `python3 dev/check_page.py` (syntax, names used but defined nowhere) and the regression
+bench (`dev/regress/`).
 
 Next step: real modules (`import` / `export`), one file at a time, so that each file says what it needs.

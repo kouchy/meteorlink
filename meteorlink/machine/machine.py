@@ -486,7 +486,7 @@ def checks():
             media = []
         ok, det = None, "rule not readable without sudo; mounted now: " + (", ".join(media) or "none")
     add("Disk mounting without a desktop session", ok, det,
-        "sudo cp ~/workspace/dashboard/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules")
+        "sudo cp ~/workspace/dashboard/system/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules")
     try:
         import grp
         g = grp.getgrgid(os.stat("/dev/rfkill").st_gid).gr_name

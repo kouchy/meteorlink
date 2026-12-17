@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the records of the regression bench: the reference page against the page of the working tree.
 
-    python3 devdemo/regress/compare.py [ref] [new]      names given to __bench(), default: ref new
+    python3 dev/regress/compare.py [ref] [new]      names given to __bench(), default: ref new
 
 A difference is either a deliberate change or a regression. Exit status 0 when the two records are the same and
 neither page raised a script error, 1 otherwise.

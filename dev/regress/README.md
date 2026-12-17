@@ -1,18 +1,18 @@
 # Regression bench: the page of a reference commit against the page of the working tree
 
-Both pages run on the demo server (`devdemo/mock_server.py`), one copy each. The same script operates every control
+Both pages run on the demo server (`dev/mock_server.py`), one copy each. The same script operates every control
 of every tab in both, records the requests sent to the server (method, URL, body) and the script errors, and the two
 records are compared. A difference is either a deliberate change or a regression.
 
 It does not look at the screen: layout and style are checked by eye. It is one of three nets, with the static
-checks of the names (`devdemo/check_names.py`, `devdemo/check_page.py`) and the snapshot of what the real server
-answers (`devdemo/snapshot_api.py`).
+checks of the names (`dev/check_names.py`, `dev/check_page.py`) and the snapshot of what the real server
+answers (`dev/snapshot_api.py`).
 
 ## Run it
 
 ```bash
-devdemo/run.sh                    # the page of the working tree, http://localhost:8765/
-devdemo/regress/run.sh main       # the reference page, http://127.0.0.1:8766/, and the collector
+dev/run.sh                    # the page of the working tree, http://localhost:8765/
+dev/regress/run.sh main       # the reference page, http://127.0.0.1:8766/, and the collector
 ```
 
 In the console of each page, one after the other **in the same visible tab** (`ref` on the reference page, `new` on
@@ -24,7 +24,7 @@ localStorage.clear(); location.reload()
 ```
 
 ```bash
-python3 devdemo/regress/compare.py          # res/ref.json against res/new.json
+python3 dev/regress/compare.py          # res/ref.json against res/new.json
 ```
 
 One page takes about five minutes. The browser slows down or pauses a page that is not shown: a run in a background

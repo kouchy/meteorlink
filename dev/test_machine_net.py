@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the network section of the Machine tab (machine.py: Wi-Fi access point, RDP server) on recorded outputs.
-Plain python3, no dependency:   python3 devdemo/test_machine_net.py"""
+Plain python3, no dependency:   python3 dev/test_machine_net.py"""
 import json
 import os
 import sys

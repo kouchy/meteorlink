@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Manage the meteor dashboard. Stopping or restarting it NEVER stops a running night acquisition.
-#   ./start_dashboard.sh install     install + enable the systemd user service (starts at boot, needs linger)
-#   ./start_dashboard.sh uninstall   disable and remove the service
-#   ./start_dashboard.sh             (re)start the dashboard (service if installed, else in tmux)
-#   ./start_dashboard.sh stop        stop the dashboard
-#   ./start_dashboard.sh status      show its state
+#   scripts/start_dashboard.sh install     install + enable the systemd user service (starts at boot, needs linger)
+#   scripts/start_dashboard.sh uninstall   disable and remove the service
+#   scripts/start_dashboard.sh             (re)start the dashboard (service if installed, else in tmux)
+#   scripts/start_dashboard.sh stop        stop the dashboard
+#   scripts/start_dashboard.sh status      show its state
 # Without the service, extra arguments are passed to server.py.
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of the dashboard
 UNIT=meteor-dashboard.service
 UNIT_DIR="$HOME/.config/systemd/user"
 T=(tmux -L geminids)
@@ -19,7 +19,7 @@ stop_tmux() { "${T[@]}" kill-session -t dashboard 2>/dev/null; }
 case "${1:-}" in
 install)
     mkdir -p "$UNIT_DIR"
-    cp "$HERE/$UNIT" "$UNIT_DIR/$UNIT"
+    cp "$HERE/system/$UNIT" "$UNIT_DIR/$UNIT"
     stop_tmux
     systemctl --user daemon-reload && systemctl --user enable --now "$UNIT" || exit 1
     loginctl show-user "$(id -u)" -p Linger | grep -q yes || echo "(WW) linger is off: the service will not start at boot (loginctl enable-linger $USER)"

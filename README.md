@@ -6,7 +6,7 @@ Python standard library only (no numpy, no pip), one page, no external resources
 
 ## Install on a new machine
 
-`install.sh` sets up MeteorLink and the chain around it on Ubuntu 26.04, step by step, and `uninstall.sh` removes what
+`install.sh` sets up MeteorLink and the chain around it on Ubuntu 26.04, step by step, and `scripts/uninstall.sh` removes what
 it put in place. Details, the list of the steps and what is required for each profile: [docs/install.md](docs/install.md).
 
 ```bash
@@ -14,12 +14,12 @@ it put in place. Details, the list of the steps and what is required for each pr
 ./install.sh --profile mission        # the machine at the telescope: asks before each step
 ./install.sh --profile catalog        # a server that only browses recorded nights: MeteorLink alone
 ./install.sh --dry-run --profile mission    # prints the commands, runs none
-./uninstall.sh --list                 # what was installed; ./uninstall.sh asks before each removal, keeps the data
+scripts/uninstall.sh --list                 # what was installed; scripts/uninstall.sh asks before each removal, keeps the data
 ```
 
 Run as the normal user (sudo is called on precise, printed commands). Nothing that exists is replaced without a
 confirmation; the Pylon SDK is only checked (Basler licence); FMDT and basleracq are cloned from addresses given by
-`--fmdt-repo` / `--basleracq-repo`. Tests without root or Ubuntu: `devdemo/test_install.sh`.
+`--fmdt-repo` / `--basleracq-repo`. Tests without root or Ubuntu: `dev/test_install.sh`.
 
 ## Update the machine
 
@@ -38,11 +38,11 @@ On meteor the dashboard is a systemd **user** service started at boot (linger is
 
 ```bash
 cd ~/workspace/dashboard
-./start_dashboard.sh install     # once: install + enable meteor-dashboard.service (done on 2026-12-10)
-./start_dashboard.sh             # restart it (e.g. after an update); never stops a running night
-./start_dashboard.sh stop        # stop the dashboard only
-./start_dashboard.sh status      # or: journalctl --user -u meteor-dashboard -f
-./start_dashboard.sh uninstall   # back to manual mode (then ./start_dashboard.sh runs it in tmux)
+scripts/start_dashboard.sh install     # once: install + enable meteor-dashboard.service (done on 2026-12-10)
+scripts/start_dashboard.sh             # restart it (e.g. after an update); never stops a running night
+scripts/start_dashboard.sh stop        # stop the dashboard only
+scripts/start_dashboard.sh status      # or: journalctl --user -u meteor-dashboard -f
+scripts/start_dashboard.sh uninstall   # back to manual mode (then scripts/start_dashboard.sh runs it in tmux)
 ```
 
 Open `http://10.42.0.1:8765/` from the Mac on the `meteor` hotspot, or `http://localhost:8765/` in the RDP session.
@@ -55,7 +55,7 @@ Options of `server.py`: `--port`, `--bind`, `--disk` (SSD mount point), `--base`
 
 ### Several people at once: operators and observers
 
-Module `roles.py`. Two roles: **operator** (everything) and **observer** (read only: Monitor, Camera / Replay, logs,
+Module `meteorlink/roles.py`. Two roles: **operator** (everything) and **observer** (read only: Monitor, Camera / Replay, logs,
 frames, clips, downloads). Everybody who opens the page is an observer; one becomes operator with the **operator
 password** and a **name** (role button of the header, next to the notifications). Several operators at the same time
 are allowed; two connected operators cannot have the same name (case and spaces ignored). The name signs the ground
@@ -90,7 +90,7 @@ lists the operators by name and counts the observers.
   `udisksctl mount` (also the "Mount SSD" button in Pre-flight), but polkit refuses it without a desktop session
   unless this rule is installed once:
   ```bash
-  sudo cp ~/workspace/dashboard/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
+  sudo cp ~/workspace/dashboard/system/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
   ```
   (it allows `cassagnea` to mount the partition labelled `ExtremePro`, at the usual `/run/media/cassagnea/ExtremePro`).
 
@@ -153,7 +153,7 @@ lists the operators by name and counts the observers.
   `--show-credentials` and only "set / not set" is kept. What needs rights (`grdctl --system status`,
   `grdctl … rdp set-credentials`, `nmcli connection modify`) is shown as a command to run by hand. The Wi-Fi
   interface and its connection are found by type, never by name; a missing tool (`nmcli`, `iw`, `ip`, `grdctl`,
-  `ss`) is one line of the block. Parsers tested on recorded outputs: `python3 devdemo/test_machine_net.py`.
+  `ss`) is one line of the block. Parsers tested on recorded outputs: `python3 dev/test_machine_net.py`.
 - **Camera / Replay**: one player for everything the camera sees (see "Replay" below for the sources, timeline and
   markers, with a colour legend under the timeline). Source **Camera preview** (only when no night runs): a short
   `basler_meteor_night` acquisition into RAM (`/dev/shm`, 2-s segments, only the 2 newest kept, `--min-free-gb` guard,
@@ -261,7 +261,7 @@ Move through what was recorded, frame by frame. Source (list at the top):
   the FMDT tuning box (4 settings + Analyze, ~15 s, results cached per set of values).
 
 Frames are read from the raw segments (`seg_*.bin`, any pixel format; `seg_*.binz` when compressed, see
-"Compressed segments") or from the AVI files (`replay.py`, `demo.py`).
+"Compressed segments") or from the AVI files (`review/replay.py`, `mission/demo.py`).
 Timeline: click/drag to move, mouse wheel to zoom, double-click to see everything; ←/→ (Shift = 25 frames),
 space = play/pause, n/p = next/previous meteor. Markers (also listed below the image, clickable, with their clip):
 
@@ -314,7 +314,7 @@ python3 segz.py bench                                             # speed of thi
   may mix both; when `seg_X.bin` and `seg_X.binz` both exist the raw one is read and the frames are counted once.
   The list of nights shows the size really used on disk, with the ratio of the compressed segments.
 - The acquisition program does not write `.binz` yet: today the files come from `segz.py compress`.
-- Tests: `python3 devdemo/test_segz.py`.
+- Tests: `python3 dev/test_segz.py`.
 
 ## Ground truth (tab Camera / Replay)
 
@@ -343,7 +343,7 @@ Nothing written by FMDT is modified.
   without their two points are left out). A night: frames of the night timeline (0 = first stored frame). The demo
   videos: the video under the playhead, frames of that video.
 
-Files (module `groundtruth.py`), written atomically at every change:
+Files (module `meteorlink/review/groundtruth.py`), written atomically at every change:
 
 | Source | File | Frames stored as |
 |---|---|---|
@@ -420,12 +420,39 @@ these links.
 
 ## Code layout
 
-`server.py` only starts the dashboard. Each file next to it holds one part, and imports only the ones above it in
-this list (checked by `python3 devdemo/check_names.py`, which also reports an import cycle):
+```
+server.py            starts the dashboard (the systemd unit runs this file)
+segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
+install.sh           sets up a machine            deploy.sh    sends the working tree to the machine
+meteorlink/          the Python code
+  mission/           what drives a night: start and stop, camera, FMDT, checks, status
+  review/            what reads a recorded night: segments, frames, replay, ground truth
+  machine/           the computer itself: audio, Bluetooth, network, sounds
+static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script, see static/app/README.md)
+system/              the systemd unit and the polkit rules
+scripts/             start_dashboard.sh, uninstall.sh, steps.sh (the steps of install.sh)
+dev/                 local demo server, static checks, snapshot of the answers, regression bench, tests
+docs/                installation, format of the compressed segments
+```
+
+A module imports with its full name (`from meteorlink.mission.night import current_night`). In each table a file
+imports only the ones above it (checked by `python3 dev/check_names.py`, which also reports an import cycle);
+`review/` is not free of `mission/` yet: `frames.py` and `review.py` still take the current night, the preview folder,
+the demo videos, the disks and the FMDT presets from it (to untie before `review/` is used on its own).
+
+`meteorlink/`
 
 | file | what |
 |---|---|
 | `core.py` | shared state (`CFG`, state folder) and small helpers |
+| `roles.py` | operators and observers, login, people connected |
+| `appjs.py` | the script of the page: the files of `static/app` put end to end as `/app.js` |
+| `web.py` | HTTP: who sends a request, the table of routes, the answers |
+
+`meteorlink/mission/`
+
+| file | what |
+|---|---|
 | `acqlog.py`, `procs.py` | reading of `acquisition.log`; processes of the night (`/proc`) and tmux session |
 | `runnight.py` | what `run_night.sh` and the acquisition program accept (defaults, variables, emulator, codecs) |
 | `disks.py` | external disks and night folders |
@@ -434,15 +461,24 @@ this list (checked by `python3 devdemo/check_names.py`, which also reports an im
 | `camera.py` | camera configuration, `.pfs` files and black level, preview |
 | `options.py` | check of the options typed by hand in Start |
 | `fmdt.py` | FMDT settings and presets, live wrapper, pause, runs |
-| `demomode.py` | demo videos played by the camera emulator |
-| `frames.py` | pixel formats, display image, PNG, live frame, measurements |
+| `demo.py`, `demomode.py` | demo videos, and how the camera emulator plays them |
 | `launch.py` | start and stop of a night, end time, defaults of the Start form |
 | `logs.py` | Logs tab |
-| `review.py` | replay of a night and ground truth (does not depend on `launch.py` nor `camera.py`) |
 | `status.py` | everything `/api/status` returns: machine load, paths, alerts |
-| `web.py` | HTTP: who sends a request, the table of routes, the answers |
-| `appjs.py` | the script of the page: the files of `static/app` put end to end as `/app.js` (see `static/app/README.md`) |
 
-Already apart: `replay.py`, `groundtruth.py`, `segz.py`, `demo.py`, `machine.py`, `sounds.py`, `roles.py`.
-Development tools (`devdemo/`): static checks of the names, snapshot of the answers of the server, regression bench
-of the page, local demo server.
+`meteorlink/review/`
+
+| file | what |
+|---|---|
+| `segz.py` | compressed segments: reader, writer, command line (standard library only) |
+| `replay.py` | index of a night, frames, detections |
+| `groundtruth.py` | store of the labels, undo and redo, backups |
+| `frames.py` | pixel formats, display image, PNG, live frame, measurements |
+| `review.py` | replay of a night and ground truth over HTTP |
+
+`meteorlink/machine/`
+
+| file | what |
+|---|---|
+| `machine.py` | Machine tab: audio, Bluetooth, network, file indexer |
+| `sounds.py` | the sounds of the page (the only file that needs numpy) |

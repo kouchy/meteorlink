@@ -2,14 +2,14 @@
 
 `install.sh` puts in place, on **Ubuntu 26.04**, what was configured by hand on the first machine: MeteorLink itself,
 and for the machine at the telescope the acquisition program, FMDT, the GPS clock, the Wi-Fi access point, the remote
-desktop and the settings that keep a night alive. `uninstall.sh` removes what `install.sh` put in place, and only that.
+desktop and the settings that keep a night alive. `scripts/uninstall.sh` removes what `install.sh` put in place, and only that.
 
 ```bash
 ./install.sh --check                  # changes NOTHING: the table of the steps and their state
 ./install.sh --profile mission        # interactive: for each step its state, then install / reinstall / skip
 ./install.sh --profile catalog --yes  # no question: every answer is the default, which is the safe one
 ./install.sh --dry-run --profile mission    # prints every command that would run, runs none
-./uninstall.sh --list                 # what install.sh recorded; ./uninstall.sh asks before each removal
+scripts/uninstall.sh --list                 # what install.sh recorded; scripts/uninstall.sh asks before each removal
 ```
 
 Both scripts are run as the normal user of the machine, **never as root** (they refuse). The steps that need root call
@@ -108,7 +108,7 @@ reference is in the detail); for the login screen the tab looks for the conflict
 
 ## Uninstalling
 
-`./uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
+`scripts/uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
 no `--yes`). A file created by `install.sh` is deleted; a file it replaced is put back from its backup; units it
 enabled are disabled; packages it installed can be removed (their configuration stays); linger, the masked targets,
 the access point, the group membership are undone. Deleting a clone, the access point, a firewall rule or the time
@@ -121,10 +121,10 @@ is kept too, unless `--purge-data` is given: then each item is offered separatel
 
 ## What was tested
 
-`devdemo/test_install.sh` runs the two scripts in a temporary fake root (`METEORLINK_ROOT`), with a fake home and stub
+`dev/test_install.sh` runs the two scripts in a temporary fake root (`METEORLINK_ROOT`), with a fake home and stub
 commands (`apt-get`, `systemctl`, `nmcli`, `git`, `sudo`...): `--check` and `--dry-run` on an empty system leave it
 byte-identical; `--yes` for each profile; a second run changes nothing; a file edited by hand is kept; the secrets
-appear nowhere; `uninstall.sh` removes the manifest entries and keeps the data and what was there before.
+appear nowhere; `scripts/uninstall.sh` removes the manifest entries and keeps the data and what was there before.
 This tests the logic of the scripts, **not** the real commands: until it has run on an Ubuntu 26.04 machine, the
 exact behaviour of `apt-get`, `systemctl`, `nmcli`, `grdctl`, `udevadm`... with these arguments comes from the notes
 taken when the first machine was configured by hand. Start with `./install.sh --check`, then `--dry-run`.

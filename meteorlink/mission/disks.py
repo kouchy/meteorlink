@@ -90,7 +90,7 @@ def night_dir(night, disk=None):
     return os.path.join(base, str(night))
 
 
-DISK_LABELS = ["ExtremePro", "HDD Backup"]  # file system labels of the mission disks (polkit-meteor-disks.rules)
+DISK_LABELS = ["ExtremePro", "HDD Backup"]  # file system labels of the mission disks (system/polkit-meteor-disks.rules)
 
 
 def label_dev(label):
@@ -102,7 +102,7 @@ def label_dev(label):
 
 def mount_ssd(p=None):
     """Mount the mission disks (SSD, HDD) through udisks (same mount points as the GNOME automount). Needs the polkit
-    rule when no desktop session is open (polkit-meteor-disks.rules, see README)."""
+    rule when no desktop session is open (system/polkit-meteor-disks.rules, see README)."""
     labels = [os.path.basename(CFG["disk"])] + [l for l in DISK_LABELS if l != os.path.basename(CFG["disk"])]
     lines, ok_all, any_plugged = [], True, False
     mounted = {d["name"] for d in mounted_disks() if d["mounted"]}

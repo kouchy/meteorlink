@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Snapshot of what the dashboard answers to every read-only request, to compare before and after a change of the code.
 
-    python3 devdemo/snapshot_api.py take http://10.42.0.1:8765 before.json
+    python3 dev/snapshot_api.py take http://10.42.0.1:8765 before.json
     ... change the code, restart the dashboard ...
-    python3 devdemo/snapshot_api.py take http://10.42.0.1:8765 after.json
-    python3 devdemo/snapshot_api.py compare before.json after.json
+    python3 dev/snapshot_api.py take http://10.42.0.1:8765 after.json
+    python3 dev/snapshot_api.py compare before.json after.json
 
 Only GET requests are sent: nothing is started, stopped or written by the dashboard. The list of requests is built
 from the answers themselves (the nights come from /api/replay/sources), so nothing here names a disk or a night.

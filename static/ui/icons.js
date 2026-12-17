@@ -4,7 +4,7 @@
 //   Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
 //   granted, provided that the above copyright notice and this permission notice appear in all copies.
 // Embedded here (no network needed on the observing site). Generated from the lucide-static package: add a name to the
-// list of devdemo/README.md "Icons" to get another one.
+// list of dev/README.md "Icons" to get another one.
 //
 //   <ui-icon name="bell"></ui-icon>            sized by --icon (1em of the text by default), follows "Interface size"
 //   <ui-icon name="bell" size="lg"></ui-icon>  sm | md | lg

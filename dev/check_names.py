@@ -11,8 +11,8 @@ may be a button nobody presses before the night. This reads the files without ru
     keep the old value);
   - an import cycle between the files of the dashboard.
 
-    python3 devdemo/check_names.py            server.py, segz.py and the whole meteorlink package
-    python3 devdemo/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
+    python3 dev/check_names.py            server.py, segz.py and the whole meteorlink package
+    python3 dev/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
 
 Exit status 0 when nothing is reported, 1 otherwise.
 """

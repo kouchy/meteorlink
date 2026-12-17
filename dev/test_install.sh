@@ -4,8 +4,8 @@
 # nmcli, git, make, cmake, sudo...). The stubs keep a small state (which unit is enabled, which package is
 # installed...) so that a second run sees what the first one did. Nothing outside the temp folder is touched: the
 # fake sudo refuses any real file command whose path is outside it.
-#   devdemo/test_install.sh          run everything, exit code 1 at the first failed scenario list
-#   KEEP=1 devdemo/test_install.sh   keep the temp folder (its path is printed) to look at the outputs
+#   dev/test_install.sh          run everything, exit code 1 at the first failed scenario list
+#   KEEP=1 dev/test_install.sh   keep the temp folder (its path is printed) to look at the outputs
 # Works with the bash 3.2 of macOS. What it cannot tell: whether the real commands of Ubuntu 26.04 accept these
 # arguments and answer in the format the checks expect (see docs/install.md, "What was tested").
 set -u
@@ -230,7 +230,7 @@ is "--dry-run mission: byte-identical afterwards" "$(snap)" "$before"
 is "--dry-run mission: nothing run" "$(mutations)" 0
 has "--dry-run mission: commands are printed" '^  # sudo apt-get install -y python3'
 has "--dry-run mission: the clone is printed with its address" 'git clone --recurse-submodules --branch develop https://github.com/alsoc/fmdt.git'
-go "" -- uninstall.sh
+go "" -- scripts/uninstall.sh
 is "uninstall with no manifest: exit code 0, nothing to remove" "$RC" 0
 is "uninstall with no manifest: byte-identical" "$(snap)" "$before"
 EXTRA_ENV="STUB_UID=0"; go "" -- install.sh --check; EXTRA_ENV=""
@@ -352,18 +352,18 @@ echo raw > "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 echo "by hand" > "$S/root/etc/polkit-1/rules.d/49-other.rules"
 MF="$S/home/.local/state/meteor_dashboard/install-manifest"
 before="$(snap)"; : > "$LOG"
-go "" -- uninstall.sh --list
+go "" -- scripts/uninstall.sh --list
 is "--list: byte-identical" "$(snap)" "$before"
-go "" -- uninstall.sh --purge-data
+go "" -- scripts/uninstall.sh --purge-data
 is "uninstall with no answer (every default): exit code 0" "$RC" 0
 is "uninstall with no answer: nothing removed, byte-identical" "$(snap)" "$before"
 is "uninstall with no answer: nothing run" "$(mutations)" 0
-go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- uninstall.sh --only linger,dashboard-service,usbfs
+go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- scripts/uninstall.sh --only linger,dashboard-service,usbfs
 no_f "uninstall --only: the unit is removed" "$S/home/.config/systemd/user/meteor-dashboard.service"
 no_f "uninstall --only: linger is off" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "uninstall --only: the other steps are untouched" "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"
 yes_f "uninstall with 'y': a clone needs the word yes, it is still there" "$S/ws/fmdt/.git"
-go "$(i=0; while [ $i -lt 60 ]; do echo yes; i=$((i + 1)); done)" -- uninstall.sh
+go "$(i=0; while [ $i -lt 60 ]; do echo yes; i=$((i + 1)); done)" -- scripts/uninstall.sh
 is "uninstall, yes to everything: exit code 0" "$RC" 0
 is "the manifest is empty" "$(wc -l < "$MF" | tr -d ' ')" 0
 no_f "polkit rule removed" "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"
@@ -381,7 +381,7 @@ yes_f "clip cache kept (no --purge-data)" "$S/home/.local/state/meteor_dashboard
 yes_f "the night on the disk is kept" "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 yes_f "its ground truth is kept" "$S/root/run/media/me/SSD1/meteors/12/ground_truth.json"
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
-go "$(printf 'yes\nno\nno\nno\n')" -- uninstall.sh --purge-data
+go "$(printf 'yes\nno\nno\nno\n')" -- scripts/uninstall.sh --purge-data
 no_f "--purge-data: the item confirmed with yes is deleted" "$S/home/.local/state/meteor_dashboard/clip_cache"
 yes_f "--purge-data: the state directory refused stays, with the ground truth" "$S/home/.local/state/meteor_dashboard/ground_truth/night_12.json"
 yes_f "--purge-data never lists the nights of the disks" "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
@@ -399,7 +399,7 @@ go "" -- install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
 MF="$S/home/.local/state/meteor_dashboard/install-manifest"
 is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|ffmpeg packages|pkg|tmux '
-go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- uninstall.sh
+go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- scripts/uninstall.sh
 yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteor-dashboard.service"
 yes_f "by hand first: linger that was on before stays" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "by hand first: a package that was there before stays" "$S/stub/dpkg/git"
@@ -408,10 +408,10 @@ no_f "by hand first: a package installed by install.sh is removed" "$S/stub/dpkg
 echo "7. a machine set up by hand as the first one was: seen as installed, nothing to do"
 new_scn first
 D="$S/home/workspace/dashboard"; mkdir -p "$D" "$S/home/.config/systemd/user" "$S/root/etc/polkit-1/rules.d" "$S/stub/systemd/user" "$S/stub/systemd/system" "$S/root/var/lib/systemd/linger"
-cp -R "$HERE/install.sh" "$HERE/uninstall.sh" "$HERE/scripts" "$HERE/meteor-dashboard.service" "$D/"
-cp "$HERE/meteor-dashboard.service" "$S/home/.config/systemd/user/"                     # ./start_dashboard.sh install
+cp -R "$HERE/install.sh" "$HERE/scripts" "$HERE/system" "$D/"
+cp "$HERE/system/meteor-dashboard.service" "$S/home/.config/systemd/user/"                     # scripts/start_dashboard.sh install
 echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
-sed "s/cassagnea/$(id -un)/" "$HERE/polkit-meteor-disks.rules" > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"   # sudo cp, for this user
+sed "s/cassagnea/$(id -un)/" "$HERE/system/polkit-meteor-disks.rules" > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"   # sudo cp, for this user
 touch "$S/root/var/lib/systemd/linger/$(id -un)"
 for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd/system/$t.target"; done
 before="$(snap)"
@@ -449,7 +449,7 @@ go "" -- install.sh --yes --optional --profile mission --only firewall
 is "firewall: never with --yes" "$(grep -c 'ufw allow' "$LOG")" 0
 go "$(printf 'yes\ny\n')" -- install.sh --profile mission --only firewall
 is "firewall, interactive: the dashboard port is opened" "$(grep -c '^sudo ufw allow 8765/tcp' "$LOG")" 1
-go "$(i=0; while [ $i -lt 30 ]; do echo yes; i=$((i + 1)); done)" -- uninstall.sh
+go "$(i=0; while [ $i -lt 30 ]; do echo yes; i=$((i + 1)); done)" -- scripts/uninstall.sh
 is "optional steps: the manifest is empty after uninstall" "$(wc -l < "$S/home/.local/state/meteor_dashboard/install-manifest" | tr -d ' ')" 0
 no_f "rfkill rule removed" "$S/root/etc/udev/rules.d/71-rfkill-plugdev.rules"
 no_f "greeter file removed" "$S/root/var/lib/gdm3/seat0/config/wireplumber/wireplumber.conf.d/51-no-bluez.conf"

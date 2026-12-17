@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collector of the regression bench: gives bench.js to the two pages and writes their records into res/<name>.json.
 
-    python3 devdemo/regress/collector.py [--port 8767]
+    python3 dev/regress/collector.py [--port 8767]
 
 It listens on this computer only. The pages reach it from another origin, hence the access headers.
 """

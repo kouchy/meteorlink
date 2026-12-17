@@ -170,7 +170,7 @@ list "  to do by hand (see the step above):" "$MANUAL"
 list "  FAILED:" "$FAILED"
 list "  required steps that are still not installed:" "$LEFT"
 list "What to do next:" "$NEXT"
-[ "$DRY" = 1 ] || [ ! -f "$MANIFEST" ] || say "What was put in place is recorded in $MANIFEST (read by ./uninstall.sh)."
+[ "$DRY" = 1 ] || [ ! -f "$MANIFEST" ] || say "What was put in place is recorded in $MANIFEST (read by scripts/uninstall.sh)."
 say "Check at any time, without changing anything: ./install.sh --check --profile $PROFILE"
 if [ -n "$FAILED" ]; then exit 1; fi
 if [ -n "$LEFT" ]; then exit 3; fi

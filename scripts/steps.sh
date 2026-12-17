@@ -618,7 +618,7 @@ gen_dashboard_unit() {
     args="$(answer_get SERVER_ARGS || true)"
     case "$p" in "$HOME"/*) p="%h/${p#"$HOME"/}" ;; esac
     if [ "$PROFILE" = mission ] && [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
-    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p${args:+ $args}|" "$HERE/$UNIT"
+    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p${args:+ $args}|" "$HERE/system/$UNIT"
 }
 check_dashboard_service() {
     local rc=0 en

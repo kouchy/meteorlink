@@ -1,4 +1,4 @@
-# devdemo — local demo server of the dashboard
+# dev — local demo server of the dashboard
 
 `mock_server.py` serves `../static/` exactly like `server.py` (`/` → `static/index.html`, the other static files
 next to it) and answers every `/api/*` endpoint of the page with **simulated data of the same JSON shape** as the
@@ -11,13 +11,13 @@ real server. It is meant for UI / ergonomics work when the acquisition machine i
 
 ## Run
 
-    ./devdemo/run.sh                      # http://127.0.0.1:8765/
-    ./devdemo/run.sh --port 8791 --scenario running
-    python3 devdemo/mock_server.py -v     # print every request
+    ./dev/run.sh                      # http://127.0.0.1:8765/
+    ./dev/run.sh --port 8791 --scenario running
+    python3 dev/mock_server.py -v     # print every request
 
 Options: `--port` (8765), `--bind` (127.0.0.1), `--scenario` (finished), `--operator-password` (none), `-v`.
 
-Roles (`../roles.py`, the real module): without `--operator-password` the demo is in open mode (everybody can do
+Roles (`../meteorlink/roles.py`, the real module): without `--operator-password` the demo is in open mode (everybody can do
 everything, as the real server with no password); with it, the page starts as observer and the login is the real
 one. The password lives in memory only. Other people are faked per scenario so that the people counter of the
 header has something to show: `running` / `problems`: operators Alice and Bob + 2 observers, `finished`: Alice +
@@ -57,10 +57,10 @@ settings, the presets and the Machine tab settings are kept until the server sto
   tab (outputs, Bluetooth, indexer), demo prepare / analyze / cleanup all answer in the real shape and change
   the in-memory state (Start → `running`, Stop → `stopping` for 4 s then `finished`...).
 - **Wi-Fi and remote desktop** (Machine tab, `/api/machine/net`): the outputs of `nmcli`, `iw`, `ip`, `grdctl`,
-  `systemctl` and `ss` recorded in `net_samples.py` go through the real parsers of `machine.py`. `finished` /
+  `systemctl` and `ss` recorded in `net_samples.py` go through the real parsers of `meteorlink/machine/machine.py`. `finished` /
   `running`: the access point with 3 devices (the second one is "you"), remote login up; `problems`: the access
   point does not come back at boot and nothing listens on the RDP port; `idle`: GNOME Remote Desktop not installed.
-  `python3 devdemo/test_machine_net.py` runs the tests of these parsers.
+  `python3 dev/test_machine_net.py` runs the tests of these parsers.
 - **Not simulated**: meteor clips (`/api/clip` answers 404 `no video clip in the local demo`, shown by the clip
   player), sounds are simple sine tunes, option checks of the Start form use a fixed list of known options.
 

@@ -13,8 +13,8 @@ static/index.html in the order of the page, without running them:
 is (nothing is converted, no type is required); only its messages about names are kept. It is a development tool, run
 through npx on the machine where the page is edited: nothing is installed on the observing machine.
 
-    python3 devdemo/check_page.py           syntax and names
-    python3 devdemo/check_page.py --syntax  syntax only (node is enough)
+    python3 dev/check_page.py           syntax and names
+    python3 dev/check_page.py --syntax  syntax only (node is enough)
 
 Exit status 0 when nothing is reported, 1 otherwise, 2 when a tool is missing.
 """

@@ -5,7 +5,7 @@ A raw segment `seg_<UTC>.bin` is the frames of the camera back to back, no heade
 the same frames, **without any loss**: decoding it gives the `.bin` back byte for byte. It sits next to the same
 `seg_<UTC>.csv` (one row per frame, unchanged).
 
-This document is the reference. `segz.py` (reader, writer, command line) is one implementation of it.
+This document is the reference. `segz.py` (reader, writer, command line; the code is in `meteorlink/review/segz.py`) is one implementation of it.
 
 Design in one paragraph: every frame is compressed **on its own** (any frame is read in O(1), a damaged frame costs
 that frame only), in a self-describing **record**; records are appended one after the other, which is all a writer

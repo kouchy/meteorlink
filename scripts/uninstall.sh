@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Remove what install.sh put in place, and nothing else. See docs/install.md.
-#   ./uninstall.sh --list        change nothing: show what install.sh recorded (the manifest)
-#   ./uninstall.sh               for each recorded thing, ask before removing it (default answer: keep)
-#   ./uninstall.sh --only id1,id2    these steps only
-#   ./uninstall.sh --dry-run     print the commands, run none
-#   ./uninstall.sh --purge-data  afterwards, also offer to delete MeteorLink's own data, one item at a time
+#   scripts/uninstall.sh --list        change nothing: show what install.sh recorded (the manifest)
+#   scripts/uninstall.sh               for each recorded thing, ask before removing it (default answer: keep)
+#   scripts/uninstall.sh --only id1,id2    these steps only
+#   scripts/uninstall.sh --dry-run     print the commands, run none
+#   scripts/uninstall.sh --purge-data  afterwards, also offer to delete MeteorLink's own data, one item at a time
 #                                (the word yes is wanted for each). Without this option no data is ever touched.
 # Only the manifest (~/.local/state/meteor_dashboard/install-manifest) is followed: something that was already there
 # before install.sh ran (installed by hand, or skipped as "already installed") is not in it and is left alone.
@@ -12,7 +12,7 @@
 # The recorded nights on the data disks are never touched, with or without --purge-data.
 # Run it as the normal user, never as root: it calls sudo itself on precise commands, each printed before it runs.
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of the dashboard
 MODE=uninstall; DRY=0; YES=0; SUDO_READ=0; PROFILE=mission; ONLY=""; LIST=0; PURGE=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -75,5 +75,5 @@ say "Summary"
 [ -z "$DONE_LIST" ] || { say "  removed:"; printf '%s' "$DONE_LIST" | sed 's/^/    /'; }
 [ -z "$KEPT_LIST" ] || { say "  kept:"; printf '%s' "$KEPT_LIST" | sed 's/^/    /'; }
 [ -n "$DONE_LIST$KEPT_LIST" ] || say "  nothing to do"
-if [ -s "$MANIFEST" ]; then say "Still recorded as installed: see ./uninstall.sh --list"; fi
+if [ -s "$MANIFEST" ]; then say "Still recorded as installed: see scripts/uninstall.sh --list"; fi
 say "Never touched by this script: the nights and their ground_truth.json on the data disks, $WORKSPACE/mission, the Pylon SDK, the backups *.meteorlink-bak-*."
