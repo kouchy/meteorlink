@@ -423,10 +423,12 @@ these links.
 ```
 server.py            starts the dashboard (the systemd unit runs this file)
 segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
+catalog.py           MeteorLink Catalog: the read-only site of the recorded datasets (docs/catalog.md)
 install.sh           sets up a machine            deploy.sh    sends the working tree to the machine
 meteorlink/          the Python code
   campaign/           what drives a night: start and stop, camera, FMDT, checks, status
   review/            what reads a recorded night: segments, frames, replay, ground truth
+  catalog/           MeteorLink Catalog: descriptions, index, read-only HTTP
   machine/           the computer itself: audio, Bluetooth, network, sounds
 static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script: ES modules, see static/app/README.md)
 system/              the systemd unit and the polkit rules
@@ -479,6 +481,15 @@ through `review/host.py`; MeteorLink Campaign gives its answers in `campaign/rev
 | `frames.py` | pixel formats, display image, PNG, latest frame of a folder |
 | `host.py` | what `review/` asks of the application that embeds it |
 | `review.py` | replay of a night and ground truth over HTTP |
+| `formats/` | one reader per recording format, same small interface (`segments.py`: the MeteorLink segments) |
+
+`meteorlink/catalog/` (imports only itself, `review/` and `core.py`; never `campaign/` nor `machine/`)
+
+| file | what |
+|---|---|
+| `model.py` | the description files: what they may hold, how they are checked |
+| `index.py` | the index: descriptions plus what the readers find in the files |
+| `web.py` | the routes of the site: GET and HEAD only, ids only, public datasets only |
 
 `meteorlink/machine/`
 

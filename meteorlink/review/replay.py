@@ -580,6 +580,16 @@ def frame_log_reader(run_dir, low=False):
 
 
 TRAJ_FILE = "trajectories.json"   # in the run folder: trajectories of a finished run, read once from its frame logs
+TRAJ_DIR = [None]   # a folder: trajectories are saved there and never in the run folder (an application that must not
+                    # write in the nights, see set_traj_dir); the file of the run folder is still read when it exists
+
+
+def set_traj_dir(folder):
+    TRAJ_DIR[0] = folder
+
+
+def _traj_cache(run_dir):
+    return os.path.join(TRAJ_DIR[0], hashlib.sha1(os.path.realpath(run_dir).encode()).hexdigest()[:24] + ".json")
 
 
 class SavedTracks:
@@ -611,6 +621,9 @@ def _save_trajectories(run_dir, reader):
                 data[str(tid)] = {"type": t["type"], "f0": t["f0"], "f1": t["f1"], "pts": [list(p) for p in pts],
                                   "smin": t["smin"], "smax": t["smax"], "mag": t["mag"]}
         path = os.path.join(run_dir, TRAJ_FILE)
+        if TRAJ_DIR[0]:
+            os.makedirs(TRAJ_DIR[0], exist_ok=True)
+            path = _traj_cache(run_dir)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(data, f, separators=(",", ":"))
@@ -625,8 +638,11 @@ def _save_trajectories(run_dir, reader):
 
 
 def _load_trajectories(run_dir):
+    path = os.path.join(run_dir, TRAJ_FILE)
+    if TRAJ_DIR[0] and not os.path.exists(path):
+        path = _traj_cache(run_dir)
     try:
-        with open(os.path.join(run_dir, TRAJ_FILE)) as f:
+        with open(path) as f:
             data = json.load(f)
         return SavedTracks({int(k): dict({m: v[m] for m in MEASURES if m in v}, type=v["type"], f0=v["f0"],
                                          f1=v["f1"], pts=[tuple(p) for p in v["pts"]]) for k, v in data.items()})

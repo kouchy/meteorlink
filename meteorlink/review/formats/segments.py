@@ -1,0 +1,116 @@
+"""Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz
+(the same, compressed without loss: docs/segment-format.md), with the session_*.json written by the acquisition
+(image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame.
+"""
+
+import array
+import bisect
+import json
+import os
+
+from meteorlink.review import replay
+from meteorlink.review import segz
+from meteorlink.review.frames import frame_to_hi_lo
+
+BIT_DEPTH = {"Mono8": 8, "Mono12p": 12, "Mono12": 12, "Mono16": 16}
+
+
+class Session:
+    kind = "frames"
+
+    def __init__(self, path):
+        self.path = path
+        self.night = replay.Night(path)
+        self.night.refresh(max_age=0)
+        if not self.night.segs:
+            raise ValueError("no segment with a session_*.json in %s" % path)
+        s0, s1 = self.night.segs[0], self.night.segs[-1]
+        self.frames = self.night.total
+        self.width, self.height, self.pixel_format, self.fps = s0.w, s0.h, s0.fmt, s0.fps or 25.0
+        self.bit_depth = BIT_DEPTH.get(s0.fmt, 8)
+        self.start_utc = self.time_of(0)
+        self.end_utc = self.night.frame_utc(s1, s1.n - 1)
+
+    def frame(self, i):
+        """The bytes of frame i (0 .. frames-1) as the camera gave them, in pixel_format."""
+        self._check(i)
+        return self.night.frame(i)[0]
+
+    def pixels(self, i):
+        """Frame i as one value per pixel, row after row, on bit_depth bits: a numpy uint16 array of shape
+        (height, width) when numpy is installed, else an array.array('H') of width * height values."""
+        hi, lo = frame_to_hi_lo(self.frame(i), self.width, self.height, self.pixel_format)
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        if lo is None:   # 8 bits
+            return np.frombuffer(hi, np.uint8).astype(np.uint16).reshape(self.height, self.width) if np else array.array("H", hi)
+        if np:
+            v = (np.frombuffer(hi, np.uint8).astype(np.uint16) << 4) | np.frombuffer(lo, np.uint8)
+            return v.reshape(self.height, self.width)
+        return array.array("H", ((a << 4) | b for a, b in zip(hi, lo)))
+
+    def time_of(self, i):
+        """UTC time of frame i, in seconds since 1970 (from the .csv of its segment, else from the frame rate)."""
+        self._check(i)
+        _, s, k = self.night.locate(i)
+        return self.night.frame_utc(s, k)
+
+    def index_at(self, utc):
+        """The frame nearest to this UTC time, within the segment that was being written then."""
+        segs = self.night.segs
+        i = max(0, bisect.bisect_right([x.utc0 for x in segs], utc + 0.5 / self.fps) - 1)
+        x = segs[i]
+        k = max(0, min(x.n - 1, round((utc - x.utc0) * (x.fps or 25.0))))
+        # the .csv gives the real times: step to the neighbour when it is nearer
+        while k + 1 < x.n and abs(self.night.frame_utc(x, k + 1) - utc) < abs(self.night.frame_utc(x, k) - utc):
+            k += 1
+        while k > 0 and abs(self.night.frame_utc(x, k - 1) - utc) < abs(self.night.frame_utc(x, k) - utc):
+            k -= 1
+        return self.night.starts[i] + k
+
+    def segments(self):
+        """[(first frame, frames, UTC of the first frame, file name)]: recording stops between two segments show here."""
+        return [(self.night.starts[i], s.n, s.utc0, os.path.basename(s.path)) for i, s in enumerate(self.night.segs)]
+
+    def tracks(self, ext_margin=15):
+        """What FMDT detected during the recording, when its results are in the folder (fmdt/, meteors/)."""
+        return replay.detections(self.night, ext_margin)
+
+    def ground_truth(self):
+        """The objects labelled by hand (ground_truth.json of the folder), [] when there is none."""
+        try:
+            with open(os.path.join(self.path, "ground_truth.json")) as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            return []
+        return [e for e in j.get("entries", []) if isinstance(e, dict)] if isinstance(j, dict) else []
+
+    def files(self):
+        """[(name relative to the folder, bytes)] of the recording itself: segments, their .csv, the session files."""
+        out = []
+        for p in segz.list_segments(self.path, both=True):
+            out.append(p)
+            if os.path.exists(segz.csv_path(p)) and segz.csv_path(p) not in out:
+                out.append(segz.csv_path(p))
+        out += [os.path.join(self.path, n) for n in sorted(os.listdir(self.path)) if n.startswith("session_") and n.endswith(".json")]
+        return [(os.path.basename(p), os.path.getsize(p)) for p in sorted(set(out))]
+
+    def _check(self, i):
+        if not 0 <= i < self.frames:
+            raise IndexError("frame %r out of 0..%d" % (i, self.frames - 1))
+
+
+class Reader:
+    name = "meteorlink-segments"
+    description = "MeteorLink segments: raw frames (.bin) or the same compressed without loss (.binz)"
+
+    @staticmethod
+    def probe(path):
+        return os.path.isdir(path) and bool(segz.list_segments(path)) and any(
+            n.startswith("session_") and n.endswith(".json") for n in os.listdir(path))
+
+    @staticmethod
+    def open(path):
+        return Session(path)
