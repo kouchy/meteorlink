@@ -36,7 +36,7 @@ import roles
 import segz
 
 from acqlog import ACQ_LOG
-from camera import configure_camera, preview_folder, preview_state, start_preview, stop_preview
+from camera import configure_camera, preview_state, start_preview, stop_preview
 from checks import CAM_USB, CLOCK, GPS, check_clock, preflight
 from core import (
     CFG, DEMO, GB_PER_HOUR, HERE, STATE_DIR, STATE_FILE, STATUS_PERIOD_S, disk_free_gb, is_mountpoint, iso,
@@ -45,15 +45,15 @@ from core import (
 from demomode import demo_analyze, demo_cleanup, demo_fmdt_cmd, demo_info, demo_prepare
 from disks import DISK_LABELS, demo_roots, disk_of, is_demo_folder, mount_ssd, mounted_disks, night_bases, night_dir
 from fmdt import (
-    DEMO_PRESET, FMDT_CMD_DIR, FMDT_PARAMS, FMDT_PAUSE, MISSION_PRESET, PRESETS_FILE, TermFile, apply_fmdt_live,
-    fmdt_info, fmdt_pause, fmdt_runs, live_files, load_presets, preset_values, remember_fmdt_cmd, rn_fmdt_params,
-    save_preset, terminal_lines,
+    DEMO_PRESET, FMDT_PARAMS, FMDT_PAUSE, MISSION_PRESET, PRESETS_FILE, apply_fmdt_live, fmdt_info, fmdt_pause,
+    live_files, load_presets, preset_values, rn_fmdt_params, save_preset,
 )
 from frames import (
     black_clip, black_measure, compress_estimate, downscale, frame_to_hi_lo, live_frame, png_gray8, recent_ratio,
     to_display,
 )
 from launch import START_GRACE_S, defaults, end_watch, set_night_end, start_night, stop_night
+from logs import log_view
 from night import current_night, delta_since, history, meteors_info, newest, session_info
 from options import check_options_api
 from procs import CLK_TCK, scan_procs
@@ -930,53 +930,6 @@ def gt_export(q):
         objs = [dict(m, fbeg=m["gbeg"], fend=m["gend"]) for m in c.markers()]
         name = "%s_gt.txt" % os.path.basename(os.path.normpath(c.folder))
     return groundtruth.fmdt_lines(objs), name
-
-
-def log_view(which, n, run=""):
-    night, procs, _ = current_night()
-    res = {"path": None, "lines": [], "runs": []}
-    out = night.get("out")
-    if which == "acq" and out:
-        res["path"] = os.path.join(out, "acquisition.log")
-    elif which == "console":
-        res["path"] = night.get("console_log")
-    elif which == "preview" and procs["preview"]:
-        res["path"] = os.path.join(preview_folder(procs), "acquisition.log")
-    elif which.startswith("fmdt") and out:
-        runs = fmdt_runs(out)
-        res["runs"] = [r[0] for r in runs]
-        d = dict(runs).get(run) or (runs[-1][1] if runs else None)
-        if not d:
-            return res
-        res["run"] = os.path.basename(d)
-        err, std = os.path.join(d, "stderr.log"), os.path.join(d, "tracks.txt")
-        remember_fmdt_cmd(procs)
-        res["running"] = any(d in " ".join(pr.get("argv") or []) for pr in procs["fmdt"])
-        if which == "fmdt_err":
-            res["path"], lines = err, TermFile.read(err)
-        elif which == "fmdt_out":
-            res["path"], lines = std, terminal_lines(tail_lines(std, 100000, 8 * 1024 * 1024))
-        else:
-            # What a terminal would show: the command, then stdout and stderr together. stdout (header, parameters, and
-            # at the end the tracks table) goes to a file, so FMDT keeps it in its buffer until the run ends: while it
-            # runs only stderr (the progress line) exists. Terminal order once it is all there: header and parameters,
-            # progress, then tracks and statistics.
-            e = TermFile.read(err)
-            o = terminal_lines(tail_lines(std, 100000, 8 * 1024 * 1024))
-            cut = next((i + 1 for i, l in enumerate(o) if "program is running" in l), 0)
-            res["path"] = "%s + %s" % (std, err)
-            try:
-                with open(os.path.join(FMDT_CMD_DIR, os.path.basename(d) + ".txt")) as f:
-                    cmd = ["$ " + f.read().strip(), ""]
-            except OSError:
-                cmd = []
-            res["stdout_pending"] = not o
-            lines = cmd + o[:cut] + e + o[cut:]
-        res["lines"] = lines[-n:]
-        return res
-    if res["path"]:
-        res["lines"] = terminal_lines(tail_lines(res["path"], n, 4 * 1024 * 1024))
-    return res
 
 
 CLIP_LOCK = threading.Lock()
