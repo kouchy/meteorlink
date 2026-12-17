@@ -155,7 +155,7 @@
     <div class="fsec"><div class="fsk"><span class="n">2</span>Duration<span class="sub">when the night stops by itself</span></div>
     <div class="row">
       <label>Stop at (UTC, --until)
-        <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS"></label>
+        <input name="until" id="f_until" type="datetime-local" step="1" title="Date and time of the end of the night, in UTC: typed, or picked in the calendar"></label>
       <label>or duration (min, if no --until)
         <input name="duration_min" size="8"></label>
       <span class="note" id="untilInfo" style="align-self:center"></span>
@@ -802,11 +802,13 @@ function updBlack() {
     $(note).classList.toggle('warnc', eff === 0); if (eff === 0) $(note).textContent += ' · clips the sky: see Pixels at 0 in Monitor';
   }
 }
+// Value of a date and time field, always with its seconds (the browser leaves them out when they are 00).
+function dtVal(el) { const v = (el.value || '').trim(); return /T\d\d:\d\d$/.test(v) ? v + ':00' : v; }
 function formData(f) {
   const o = {};
   for (const el of f.elements) {
     if (!el.name) continue;
-    o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.nopfs ? '' : el.value;   // nopfs: a black level kept for the other form, not sent with this one
+    o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.nopfs ? '' : el.type === 'datetime-local' ? dtVal(el) : el.value;   // nopfs: a black level kept for the other form, not sent with this one
   }
   return o;
 }
@@ -1807,20 +1809,20 @@ async function loadDefaults() {
   updUntil();
 }
 function untilErr() {   // why the stop time cannot be used ('' when it can)
-  const v = $('#f_until').value.trim();
+  const v = dtVal($('#f_until'));
   if (!v || $('#f_demo').checked) return '';
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v) || isNaN(Date.parse(v + 'Z'))) return 'the stop time must be YYYY-mm-ddTHH:MM:SS (UTC)';
   if (Date.parse(v + 'Z') <= Date.now()) return 'the stop time is in the past';
   return '';
 }
 function updUntil() {
-  const v = $('#f_until').value.trim(), err = untilErr(), t = Date.parse(v + 'Z');
+  const v = dtVal($('#f_until')), err = untilErr(), t = Date.parse(v + 'Z');
   $('#f_until').classList.toggle('bad', !!err);
   $('#untilInfo').innerHTML = err ? `<span class="lvl error">${esc(err)}</span>` : v && !isNaN(t) ? `→ ${fmtDur((t - Date.now()) / 1000)} from now`
     : $('#f_demo').checked ? '' : ($('#startForm').elements.duration_min.value ? '' : 'no stop time and no duration: the night runs until you stop it');
   updActions();
 }
-$('#f_until').oninput = updUntil; $('#startForm').elements.duration_min.oninput = () => { updUntil(); updMode(); };
+$('#f_until').oninput = $('#f_until').onchange = updUntil; $('#startForm').elements.duration_min.oninput = () => { updUntil(); updMode(); };
 function updDest() {
   if (!DEF) return;
   const out = $('#f_out').value.trim() || `${nightBase()}/${$('#f_night').value}`;
@@ -3582,7 +3584,7 @@ function updMode() {
     bar.textContent = `Mode: TEST NIGHT · camera emulator test pattern · real camera NOT used · data in ${folder}`;
     bar.className = 'srcbar demo'; b.textContent = '▶ Start the TEST night';
   } else {
-    bar.textContent = `Mode: REAL NIGHT · the REAL CAMERA records ${effPix() === 'Mono8' ? '8-bit' : '12-bit'} raw data into ${folder} ${$('#f_until').value ? 'until ' + $('#f_until').value + ' UTC' : $('#startForm').elements.duration_min.value ? 'for ' + $('#startForm').elements.duration_min.value + ' min' : 'until you stop it'}`;
+    bar.textContent = `Mode: REAL NIGHT · the REAL CAMERA records ${effPix() === 'Mono8' ? '8-bit' : '12-bit'} raw data into ${folder} ${$('#f_until').value ? 'until ' + dtVal($('#f_until')) + ' UTC' : $('#startForm').elements.duration_min.value ? 'for ' + $('#startForm').elements.duration_min.value + ' min' : 'until you stop it'}`;
     bar.className = 'srcbar camera'; b.textContent = '▶ Start the REAL night';
   }
 }
