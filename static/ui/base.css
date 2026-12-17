@@ -255,3 +255,37 @@ header > #elapsed { flex-shrink: 1; color: var(--text); }
 /* introductions of the tabs, hidden with the ? button of the header (introSet) */
 .no-intro section.tab > .intro { display: none; }
 #introBtn { font-size: var(--fs-md); font-weight: 700; }
+
+/* ---- date and time picker: a typed field, a calendar button, a bubble drawn by the page (it follows the theme and the
+   red light, which the calendar of the browser does not) ------------------------------------------------------------ */
+.dtwrap { position: relative; display: inline-flex; align-items: stretch; }
+.dtwrap > input { flex: 1; padding-right: calc(var(--ctl-h) + var(--sp-1)); font-family: var(--mono); }
+.dtbtn { position: absolute; right: 1px; top: 1px; bottom: 1px; width: var(--ctl-h); display: grid; place-items: center; padding: 0;
+  background: none; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--r-md) var(--r-md) 0; color: var(--text-muted); cursor: pointer; }
+.dtbtn:hover, .dtbtn.on { background: var(--surface-3); color: var(--accent-strong); }
+.dtwrap > input:disabled + .dtbtn { opacity: .4; cursor: not-allowed; }
+#dtPop { position: fixed; z-index: 90; display: flex; gap: var(--sp-5); padding: var(--sp-4); background: var(--glass-bg);
+  border: 1px solid var(--glass-border); border-radius: var(--r-lg); box-shadow: var(--shadow-pop), var(--glass-hi);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); color: var(--text); user-select: none; }
+#dtPop[hidden] { display: none; }
+#dtPop button:not(.btn) { display: grid; place-items: center; padding: 0; background: none; border: 1px solid transparent; border-radius: var(--r-sm);
+  color: var(--text); font: inherit; cursor: pointer; }
+#dtPop button:not(.btn):hover { background: var(--surface-3); border-color: var(--border-strong); color: var(--text-strong); }
+#dtPop .dthead { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-2); }
+#dtPop .dthead b { color: var(--text-strong); font-weight: 600; }
+#dtPop .dthead button { width: var(--ctl-h-sm); height: var(--ctl-h-sm); color: var(--text-muted); }
+#dtPop .dtgrid { display: grid; grid-template-columns: repeat(7, 2.3rem); gap: 2px; }
+#dtPop .dtgrid span { text-align: center; font-size: var(--fs-xs); color: var(--text-muted); padding-bottom: var(--sp-1); }
+#dtPop .dtgrid button { height: 2rem; font-variant-numeric: tabular-nums; }
+#dtPop .dtgrid button.out { color: var(--text-faint); }
+#dtPop .dtgrid button.today { border-color: var(--border-strong); }
+#dtPop .dtgrid button.sel, #dtPop .dtgrid button.sel:hover { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-strong); font-weight: 600; }
+#dtPop .dtside { display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-4); }
+#dtPop .dttime { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); margin-top: var(--sp-5); }
+#dtPop .dttime > i { font-style: normal; color: var(--text-muted); padding-bottom: 1.1rem; }
+#dtPop .dtt { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
+#dtPop .dtt button { width: 2.6rem; height: var(--ctl-h-sm); color: var(--text-muted); }
+#dtPop .dtt input { width: 2.6rem; padding: 0; text-align: center; font-family: var(--mono); font-size: var(--fs-lg); color: var(--text-strong); }
+#dtPop .dtt span { font-size: var(--fs-xs); color: var(--text-muted); }
+#dtPop .dtfoot { display: flex; gap: var(--sp-2); justify-content: flex-end; }
+#dtPop .dtfoot .btn { height: var(--ctl-h-sm); }
