@@ -292,7 +292,7 @@
   </div>
   <div class="msec" id="mc-indexer">
   <h2><ui-icon name="search"></ui-icon>File indexer (GNOME localsearch)</h2>
-  <p class="note">Indexes the files of the home folder for the GNOME search. Useless on meteor and costly: up to a full core and a cache of tens of GB on the internal disk (61 GB found on 15 Dec). Keep it off during the campaign.</p>
+  <p class="note">Indexes the files of the home folder for the GNOME search. Useless on meteor and costly: up to a full core and a cache of tens of GB on the internal disk (61 GB found on 15 Dec). Keep it off during a night.</p>
   <div class="row"><span id="mcIdx">—</span>
     <button class="btn" id="mcIdxBtn">—</button>
     <button class="btn danger" id="mcIdxFlush">🗑 Empty the cache</button></div>
@@ -339,13 +339,13 @@
 
 <!-- ============================== REPLAY ============================== -->
 <section class="tab" id="tab-replay">
-  <p class="intro" id="r_help">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>night</b>; on the
+  <p class="intro" id="r_help">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>source</b>; on the
     timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
     Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, b back to the first frame, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
   <div class="row" id="r_srcRow" style="align-items:center">
-    <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Night<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
-    <button class="btn" id="r_refresh" title="Reload the list of nights">↻</button>
+    <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Source<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
+    <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>
     <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
   </div>
   <div id="r_view">

@@ -131,7 +131,7 @@ export function gtSelectTrack(t) {   // a marker of FMDT: its label if it has on
   const e = gtOf(t);
   GT.sel = e || null; GT.trk = e ? null : t; GT.arm = null; gtBar(); rDrawTimeline(); rDrawImage();
 }
-// Ctrl+Z / Ctrl+Shift+Z: only the changes made in this page since it was opened (or the night picked), the last
+// Ctrl+Z / Ctrl+Shift+Z: only the changes made in this page since it was opened (or the source picked), the last
 // GT_WINDOW of them: a Ctrl+Z too many never undoes older work. {seq: the change in the history, g: where it is}
 const GT_WINDOW = 10;
 function gtDid(seq, g) { if (seq == null) return; GT.undo.push({seq, g}); if (GT.undo.length > GT_WINDOW) GT.undo.shift(); GT.redo = []; }
@@ -309,7 +309,7 @@ export async function gtToggleLink(t) {   // tie an FMDT track to the selected l
 export function gtArm(which) { GT.arm = GT.arm === which ? null : which; rPause(); gtBar(); }
   
 export function rActions() {   // buttons of the player and of the ground truth that cannot work now
-  const I = R.info, none = !R.src ? 'pick a night first' : !I || !rTotal() ? 'no frame recorded yet' : '';
+  const I = R.info, none = !R.src ? 'pick a source first' : !I || !rTotal() ? 'no frame recorded yet' : '';
   ['#r_back', '#r_play', '#r_fwd'].forEach(k => setDis(k, none));
   rMeteorNav();
   setDis('#gt_add', none || (NET.down ? 'no answer from the dashboard' : ''));
@@ -324,7 +324,7 @@ export function rActions() {   // buttons of the player and of the ground truth 
 }
 export async function rLoadSources(keep) {
   const S0 = await api('/api/replay/sources');
-  if (S0.error) { if (!S0.offline) notify('error', 'Nights not listed: ' + S0.error); return; }
+  if (S0.error) { if (!S0.offline) notify('error', 'Sources not listed: ' + S0.error); return; }
   R.sources = S0;
   const S = R.sources, opts = [];
   const nightTxt = rNightTxt;
@@ -340,7 +340,7 @@ export async function rLoadSources(keep) {
   R.wantDemo = false;
   if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick) await rSelect(pick); }
 }
-// what the Night list says of a night (everything the old "Source:" bar said, + the disk holding it)
+// what the Source list says of a night (everything the old "Source:" bar said, + the disk holding it)
 export function rNightTxt(n, total) {
   const fr = total != null ? total : n.frames;
   return `${n.name}` + (n.disk ? ` · on ${n.disk}` : '') + ` · ${utcStr(n.start).slice(0, 16)} → ${utcStr(n.end).slice(11, 16)}` +

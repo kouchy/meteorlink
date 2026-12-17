@@ -72,7 +72,7 @@ lists the operators by name and counts the observers.
   log in again. From the page, changing or removing the password is for operators.
 - The password is stored as a salted hash (scrypt) in `~/.local/state/meteor_dashboard/operator_password.json`,
   mode 0600; it is never logged nor returned. **It travels unencrypted** (plain HTTP on the WPA2 hotspot): this is
-  the "campaign" mode, do not reuse a password of yours.
+  the field mode, do not reuse a password of yours.
 - A browser is known by a random token in an `HttpOnly`, `SameSite=Strict` cookie; the sessions live in the memory
   of the dashboard: after a restart the operators are observers again and log in again (the page says so). An
   operator not seen for 24 h logs in again. Five wrong passwords from one address, sent one after the other or all at once: 60 s of pause.
@@ -318,7 +318,7 @@ python3 segz.py bench                                             # speed of thi
 
 ## Ground truth (tab Camera / Replay)
 
-The **Night** list groups the running night ("Current night"), the recorded nights, the recorded demo
+The **Source** list groups the running night ("Current night"), the recorded nights, the recorded demo
 nights and the demo videos; any of them can be replayed and labelled. The bottom lane of the timeline is the
 **ground truth**: labels made by a person, each one a time window (first and last frame), two points (where the
 object is on the first and on the last frame) and a class: `meteor`, `false positive`, `plane`, `satellite`, `other`.

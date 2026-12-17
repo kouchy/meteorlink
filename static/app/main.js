@@ -2,7 +2,7 @@
 //
 // Three layers, each one importing only itself and the ones before it (checked by dev/check_page.py):
 //   base/     helpers and state shared by everything: knows nothing of the tabs
-//   replay/   shows and annotates a recorded night: knows nothing of the campaign in progress
+//   replay/   shows and annotates a recorded night: knows nothing of the night in progress
 //   the rest  drives the campaign: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs themselves
 // What a lower layer needs from a higher one goes through base/hooks.js, filled in below.
 //

@@ -20,7 +20,7 @@ in `main.js`, which is the order in which the page has always started.
 | layer | what | may import |
 |---|---|---|
 | `base/` | helpers and state shared by everything; knows nothing of the tabs | `base/` |
-| `replay/` | shows and annotates a recorded night; knows nothing of the campaign in progress | `base/`, `replay/` |
+| `replay/` | shows and annotates a recorded night; knows nothing of the night in progress | `base/`, `replay/` |
 | the rest | drives the campaign: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs | everything |
 
 What a lower layer needs from a higher one is a **hook** of `base/hooks.js`: `up.updActions()`, `up.previewInfo()`...
