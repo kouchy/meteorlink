@@ -128,110 +128,154 @@ class Handler(BaseHTTPRequestHandler):
         with open(p, "rb") as f:
             return self.send_bytes(f.read(), ctype)
 
+    # ---- GET routes: one method per path, listed in GET below. They only read: open to the observers. ---- #
+
+    def get_page(self, q):
+        with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
+            return self.send_bytes(f.read(), "text/html; charset=utf-8")
+
+    def get_status(self, q):   # also the heartbeat of the page: who is connected is counted from it
+        return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
+
+    def get_defaults(self, q):
+        return self.send_json(200, defaults())
+
+    def get_preflight(self, q):
+        hours = q.get("hours", [None])[0]
+        try:
+            float(hours or 0)
+        except ValueError:
+            hours = None
+        return self.send_json(200, {"checks": preflight(q.get("pixfmt", ["Mono12p"])[0],
+                                                        float(hours) if hours else None,
+                                                        q.get("disk", [None])[0] or None,
+                                                        q.get("night", [None])[0] or None)})
+
+    def get_machine(self, q):
+        return self.send_json(200, machine.status())
+
+    def get_sounds(self, q):
+        return self.send_json(200, sounds.api_get())
+
+    def get_sound_wav(self, name):
+        b = sounds.wav_bytes(name)
+        if b is None:
+            return self.send_json(404, {"error": "no such sound"})
+        return self.send_bytes(b, "audio/wav")
+
+    def get_machine_checks(self, q):
+        return self.send_json(200, {"checks": machine.checks()})
+
+    def get_black_measure(self, q):   # dark end of the frames being acquired (black level calibration)
+        return self.send_json(*black_measure())
+
+    def get_compress_estimate(self, q):   # ratio and speed of the lossless codecs on the frames being acquired
+        return self.send_json(*compress_estimate())
+
+    def get_machine_net(self, q):   # Wi-Fi access point and RDP server, read-only
+        return self.send_json(200, machine.net_status(self.client_address[0], self.headers.get("Host")))
+
+    def get_clock(self, q):
+        return self.send_json(200, check_clock())
+
+    def get_log(self, q):
+        return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
+                                            q.get("run", [""])[0]))
+
+    def get_fmdt_presets(self, q):
+        return self.send_json(200, {"presets": load_presets(), "run_night": rn_fmdt_params(),
+                                    "mission": MISSION_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
+                                    "params": [{"key": k, "var": v, "opt": o, "min": r[0], "max": r[1]}
+                                               for k, v, o, r, _ in FMDT_PARAMS]})
+
+    def get_demo_info(self, q):
+        return self.send_json(200, demo_info(q))
+
+    def get_replay_sources(self, q):
+        return self.send_json(200, replay_sources(q))
+
+    def get_replay_progress(self, q):   # how far the opening of a night is (asked while info is awaited)
+        return self.send_json(200, replay.progress(q.get("folder", [""])[0]) or {"frac": None})
+
+    def get_replay_info(self, q):
+        try:
+            return self.send_json(200, replay_info(q))
+        except ValueError as e:
+            return self.send_json(404, {"error": str(e)})
+
+    def get_gt(self, q):
+        try:
+            return self.send_json(200, gt_list(q))
+        except ValueError as e:
+            return self.send_json(404, {"error": str(e)})
+
+    def get_gt_export(self, q):
+        try:
+            text, name = gt_export(q)
+        except ValueError as e:
+            return self.send_json(404, {"error": str(e)})
+        return self.send_bytes(text.encode(), "text/plain; charset=utf-8",
+                               {"Content-Disposition": 'attachment; filename="%s"' % name})
+
+    def get_replay_frame(self, q):
+        try:
+            png, meta = replay_frame(q)
+        except (ValueError, OSError) as e:
+            return self.send_json(404, {"error": str(e)})
+        return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+
+    def get_demo_frame(self, q):
+        try:
+            png, meta = demo_frame(q)
+        except (ValueError, OSError) as e:
+            return self.send_json(404, {"error": str(e)})
+        return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+
+    def get_live_frame(self, q):
+        try:
+            png, meta = live_frame(q)
+        except (ValueError, KeyError, OSError) as e:
+            return self.send_json(404, {"error": str(e)})
+        return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+
+    def get_clip(self, q):
+        path = q.get("path", [""])[0]
+        if not clip_allowed(path):
+            return self.send_json(403, {"error": "not allowed"})
+        name = os.path.basename(path)
+        if q.get("fmt", ["web"])[0] == "orig":  # the file written by FMDT, as is
+            return self.send_file(path, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % name})
+        try:
+            web = web_clip(path)
+        except (OSError, RuntimeError) as e:
+            return self.send_json(500, {"error": str(e)})
+        return self.send_file(web, "video/mp4", {"Content-Disposition": 'inline; filename="%s"' % name})
+
+    GET = {
+        "/": get_page, "/index.html": get_page,
+        "/api/status": get_status, "/api/defaults": get_defaults, "/api/preflight": get_preflight, "/api/clock": get_clock,
+        "/api/machine": get_machine, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
+        "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
+        "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
+        "/api/frame.png": get_live_frame, "/api/clip": get_clip,
+        "/api/demo/info": get_demo_info, "/api/demo/frame.png": get_demo_frame,
+        "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress,
+        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame,
+        "/api/gt": get_gt, "/api/gt/export": get_gt_export,
+    }
+
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         try:
-            if u.path in ("/", "/index.html"):
-                with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
-                    return self.send_bytes(f.read(), "text/html; charset=utf-8")
+            fn = self.GET.get(u.path)
+            if fn:
+                return fn(self, q)
             if u.path.startswith("/ui/"):   # the components of the page: style sheets and JavaScript modules
                 return self.send_static(u.path)
-            if u.path == "/api/status":   # also the heartbeat of the page: who is connected is counted from it
-                return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
-            if u.path == "/api/defaults":
-                return self.send_json(200, defaults())
-            if u.path == "/api/preflight":
-                hours = q.get("hours", [None])[0]
-                try:
-                    float(hours or 0)
-                except ValueError:
-                    hours = None
-                return self.send_json(200, {"checks": preflight(q.get("pixfmt", ["Mono12p"])[0],
-                                                                float(hours) if hours else None,
-                                                                q.get("disk", [None])[0] or None,
-                                                                q.get("night", [None])[0] or None)})
-            if u.path == "/api/machine":
-                return self.send_json(200, machine.status())
-            if u.path == "/api/sounds":
-                return self.send_json(200, sounds.api_get())
             m = re.match(r"^/api/sounds/([a-z_]+)\.wav$", u.path)
             if m:
-                b = sounds.wav_bytes(m.group(1))
-                if b is None:
-                    return self.send_json(404, {"error": "no such sound"})
-                return self.send_bytes(b, "audio/wav")
-            if u.path == "/api/machine/checks":
-                return self.send_json(200, {"checks": machine.checks()})
-            if u.path == "/api/black/measure":   # dark end of the frames being acquired (black level calibration)
-                return self.send_json(*black_measure())
-            if u.path == "/api/compress/estimate":   # ratio and speed of the lossless codecs on the frames being acquired
-                return self.send_json(*compress_estimate())
-            if u.path == "/api/machine/net":   # Wi-Fi access point and RDP server, read-only
-                return self.send_json(200, machine.net_status(self.client_address[0], self.headers.get("Host")))
-            if u.path == "/api/clock":
-                return self.send_json(200, check_clock())
-            if u.path == "/api/log":
-                return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
-                                                    q.get("run", [""])[0]))
-            if u.path == "/api/fmdt/presets":
-                return self.send_json(200, {"presets": load_presets(), "run_night": rn_fmdt_params(),
-                                            "mission": MISSION_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
-                                            "params": [{"key": k, "var": v, "opt": o, "min": r[0], "max": r[1]}
-                                                       for k, v, o, r, _ in FMDT_PARAMS]})
-            if u.path == "/api/demo/info":
-                return self.send_json(200, demo_info(q))
-            if u.path == "/api/replay/sources":
-                return self.send_json(200, replay_sources(q))
-            if u.path == "/api/replay/progress":   # how far the opening of a night is (asked while info is awaited)
-                return self.send_json(200, replay.progress(q.get("folder", [""])[0]) or {"frac": None})
-            if u.path == "/api/replay/info":
-                try:
-                    return self.send_json(200, replay_info(q))
-                except ValueError as e:
-                    return self.send_json(404, {"error": str(e)})
-            if u.path == "/api/gt":
-                try:
-                    return self.send_json(200, gt_list(q))
-                except ValueError as e:
-                    return self.send_json(404, {"error": str(e)})
-            if u.path == "/api/gt/export":
-                try:
-                    text, name = gt_export(q)
-                except ValueError as e:
-                    return self.send_json(404, {"error": str(e)})
-                return self.send_bytes(text.encode(), "text/plain; charset=utf-8",
-                                       {"Content-Disposition": 'attachment; filename="%s"' % name})
-            if u.path == "/api/replay/frame.png":
-                try:
-                    png, meta = replay_frame(q)
-                except (ValueError, OSError) as e:
-                    return self.send_json(404, {"error": str(e)})
-                return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
-            if u.path == "/api/demo/frame.png":
-                try:
-                    png, meta = demo_frame(q)
-                except (ValueError, OSError) as e:
-                    return self.send_json(404, {"error": str(e)})
-                return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
-            if u.path == "/api/frame.png":
-                try:
-                    png, meta = live_frame(q)
-                except (ValueError, KeyError, OSError) as e:
-                    return self.send_json(404, {"error": str(e)})
-                return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
-            if u.path == "/api/clip":
-                path = q.get("path", [""])[0]
-                if not clip_allowed(path):
-                    return self.send_json(403, {"error": "not allowed"})
-                name = os.path.basename(path)
-                if q.get("fmt", ["web"])[0] == "orig":  # the file written by FMDT, as is
-                    return self.send_file(path, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % name})
-                try:
-                    web = web_clip(path)
-                except (OSError, RuntimeError) as e:
-                    return self.send_json(500, {"error": str(e)})
-                return self.send_file(web, "video/mp4", {"Content-Disposition": 'inline; filename="%s"' % name})
+                return self.get_sound_wav(m.group(1))
             return self.send_json(404, {"error": "not found"})
         except BrokenPipeError:
             pass
