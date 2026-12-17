@@ -117,6 +117,11 @@ def test_descriptions(tmp, data, cat):
     refused("bad visibility", base.replace('format', 'visibility = "secret"\nformat'), word="visibility")
     refused("wrong type", base.replace('title = "Isolated meteors"', 'title = 3'), word="must be a str")
     refused("not TOML", "title = \n", word="not valid TOML")
+    refused("a session id ending with a line break", base.replace('id = "n1"', 'id = "n1\\n"'), word="session id")
+    refused("nan in a free table", base.replace('[[sessions]]', '[settings]\nexposure = nan\n[[sessions]]'), word="nan and inf")
+    refused("two datasets on the same folder (one could publish what the other keeps)", base, word="share a folder")
+    refused("a dataset inside the session of another", base.replace('path = "isolated/cam_c"', 'path = "isolated/cam_c/n1"').replace('path = "n1"', 'path = "fmdt"'),
+            word="share a folder") if os.path.isdir(os.path.join(data, "isolated/cam_c/n1/fmdt")) else None
     os.symlink("/etc", os.path.join(data, "isolated/cam_c/link"))
     refused("a link pointing out of the data", base.replace('path = "n1"', 'path = "link"'), word="leaves")
     os.remove(os.path.join(data, "isolated/cam_c/link"))
@@ -143,6 +148,9 @@ def get(base, path, method="GET", data=None):
 
 def test_site(tmp, data, cat):
     print("index")
+    r = subprocess.run([sys.executable, "-c", "from meteorlink.review import replay as r; print(r.TRAJ_DIR[0], r.FOLLOW[0])"],
+                       capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=ROOT, PYTHONDONTWRITEBYTECODE="1"))
+    check("the readers write nothing and follow no log unless an application asks", r.stdout.split() == ["None", "False"], r.stdout + r.stderr)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "catalog.py"), "check", cat], capture_output=True, text=True)
     check("catalog.py check says the descriptions are valid", r.returncode == 0 and "3 dataset(s)" in r.stdout, r.stdout + r.stderr)
     before = fingerprint(data)
@@ -212,6 +220,17 @@ def test_site(tmp, data, cat):
             code, hdr, _ = get(base, "/api/catalog", method=m, data=b"{}")
             check("%s is refused (405)" % m, code == 405 and hdr.get("Allow") == "GET, HEAD")
         check("an address too long is refused", get(base, "/api/catalog?" + "a" * 3000)[0] == 414)
+        check("too many parameters: 400", get(base, "/api/catalog?" + "&".join("a%d=1" % i for i in range(30)))[0] == 400)
+        check("a NUL in an address: 404", get(base, "/catalog/main.js%00")[0] == 404)
+        for path in ("/app/main.js", "/ui/settings.js", "/ui/icons.js", "/catalog/", "/catalog/main.js/"):
+            check("404: %s (the script of the campaign application is not served)" % path, get(base, path)[0] == 404)
+        check("the files of the page are served", all(get(base, p)[0] == 200 for p in ("/catalog/main.js", "/catalog/catalog.css", "/ui/tokens.css", "/ui/base.css")))
+        a, b = get(base, "/api/session?d=cam-a&s=12"), get(base, "/api/session?d=cam-a&s=12")
+        check("a session is answered the same twice (made once, kept)", a[2] == b[2] and a[0] == 200)
+        from meteorlink.review import replay as rp
+        check("the site computes nothing into the nights and follows no log", rp.TRAJ_DIR[0] is None and rp.FOLLOW[0] is False)
+        check("an image is kept by the browser only", "private" in get(base, "/api/frame.png?d=cam-a&s=12&g=0")[1].get("Cache-Control", ""))
+        check("the origin night of a label is not sent", "origin" not in s["ground_truth"][0])
 
         print("nothing is written in the data")
         for dd in cl["datasets"]:
@@ -219,12 +238,30 @@ def test_site(tmp, data, cat):
                 J("/api/session?d=%s&s=%s" % (dd["id"], ss["id"]))
                 for g in range(0, ss["frames"], 5):
                     get(base, "/api/frame.png?d=%s&s=%s&g=%d" % (dd["id"], ss["id"], g))
+        chmod_tree(data, True)
+        check("the data folder is identical after the index and the walk (names, sizes, dates, contents)", before == fingerprint(data))
+        # a session folder replaced by a link after the index was built is not served any more
+        real, moved = os.path.join(data, "isolated/cam_c/n1"), os.path.join(data, "isolated/cam_c/n1_real")
+        os.rename(real, moved)
+        os.symlink(os.path.join(data, "2026_gem/ground/cam_b/12"), real)
+        check("a session replaced by a link to another folder: 404", get(base, "/api/session?d=cam-c&s=n1")[0] == 404
+              and get(base, "/api/frame.png?d=cam-c&s=n1&g=0")[0] == 404)
+        os.remove(real)
+        os.rename(moved, real)
+        # a file of a session that is a link leading out of it: the session is refused by the index
+        seg = os.path.join(real, "seg_20261213_200000.250000.bin")
+        os.rename(seg, seg + ".aside")
+        os.symlink(os.path.join(data, "secret.txt"), seg)
+        r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+        check("a session holding a link that leads out of it is refused by the index", r.returncode == 1 and "link(s) leading out" in r.stdout, r.stdout + r.stderr)
+        os.remove(seg)
+        os.rename(seg + ".aside", seg)
+        r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+        check("the index is good again once the link is gone", r.returncode == 0, r.stdout + r.stderr)
         srv.shutdown()
         check("the walk used the cache folder of the catalogue, outside the data", os.path.isfile(os.path.join(cat, "cache", "index.json")))
     finally:
         chmod_tree(data, True)
-    after = fingerprint(data)
-    check("the data folder is identical after the index and the walk (names, sizes, dates, contents)", before == after)
     state = os.path.join(tmp, "home")
     check("nothing was written in the home of the user either", not os.path.exists(state) or not os.listdir(state), os.listdir(state) if os.path.exists(state) else "")
 

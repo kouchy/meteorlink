@@ -157,6 +157,9 @@ def layer_breaks(files):
         pkg = next((p for p in LAYERS if name == p or name.startswith(p + ".")), None)
         if not pkg:
             continue
+        for n in ast.walk(f.tree):   # a relative import is not followed by this check: not allowed in a layered package
+            if isinstance(n, ast.ImportFrom) and n.level:
+                out.append((f, n.lineno, "relative import in %s: write the full name (meteorlink....), the layers are checked on it" % pkg))
         for m, line, _ in sorted(f.deps, key=lambda d: d[1]):
             if m in files and not (m == pkg or m.startswith(pkg + ".")) and not any(m == a or m.startswith(a + ".") for a in LAYERS[pkg]):
                 out.append((f, line, "%s imports %s: %s may only import itself and %s"

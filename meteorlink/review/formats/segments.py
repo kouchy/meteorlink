@@ -85,7 +85,8 @@ class Session:
                 j = json.load(f)
         except (OSError, ValueError):
             return []
-        return [e for e in j.get("entries", []) if isinstance(e, dict)] if isinstance(j, dict) else []
+        entries = j.get("entries") if isinstance(j, dict) else None
+        return [e for e in entries if isinstance(e, dict) and e.get("id")] if isinstance(entries, list) else []
 
     def files(self):
         """[(name relative to the folder, bytes)] of the recording itself: segments, their .csv, the session files."""

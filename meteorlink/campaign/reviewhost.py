@@ -2,6 +2,7 @@
 
 from meteorlink.campaign import demo
 from meteorlink.review import host
+from meteorlink.review import replay
 
 from meteorlink.campaign.demomode import demo_fmdt_cmd
 from meteorlink.campaign.disks import demo_roots, disk_of, is_demo_folder, night_bases
@@ -35,3 +36,5 @@ class CampaignHost(host.Host):
 
 def install():
     host.set_host(CampaignHost())
+    replay.set_traj_dir(replay.TRAJ_IN_RUN)   # trajectories kept next to each run, as always
+    replay.set_follow(True)                   # the per-frame logs of FMDT are read, those of the running night too

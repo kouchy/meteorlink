@@ -19,6 +19,7 @@ from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_di
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()
 DET_CACHE = {}  # folder -> (time, detections)
+DET_CACHE_MAX = 8
 DET_LOCK = threading.Lock()  # one detections() pass at a time: concurrent requests wait for it, then use its result
 
 
@@ -79,6 +80,9 @@ def replay_info(q):
             c = DET_CACHE.get(folder)
             if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by a request we waited for
                 c = (sig, replay.detections(n, host.host().ext_margin()))
+                DET_CACHE.pop(folder, None)
+                while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
+                    DET_CACHE.pop(next(iter(DET_CACHE)))
                 DET_CACHE[folder] = c
     det = c[1] if q.get("all", ["0"])[0] == "1" else [t for t in c[1] if t["type"] == "meteor"]
     exp, exp_note = [], None

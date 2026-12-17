@@ -82,6 +82,26 @@ The site listens on this machine only by default: it is meant to sit behind a fr
 Only `GET` and `HEAD`. A dataset that is not public is in none of these answers and its address answers 404.
 The names of the annotators are sent only with `publish_annotators = true`.
 
+## What protects the data and the site
+
+- **Nothing is written in the data.** The readers open files for reading only and compute nothing into the nights;
+  the tracks shown are those the recording left (`tracks.txt`, saved trajectories). The only folder written is the
+  cache of the catalogue (`index.json`), refused inside the data.
+- **A request names ids, never a path.** The ids are looked up in the index. A session whose folder was replaced by
+  a link since the index was built is not served; a session holding a link that leads out of its folder is refused
+  by `index`. One folder belongs to one session.
+- **What is not public does not exist** for a visitor: no list, no address, no error tells it apart from nothing.
+- **Bounded work**: four frames decoded and two sessions read at a time, the answer of a session is made once and
+  kept, the caches are bounded. An image is kept by the browser only (ten minutes).
+
+What the Python server does not do, and **the front server must**: HTTPS, a limit of connections and of requests
+per address, a time limit to receive a request (a slow client otherwise keeps a thread), buffering of the
+requests. Without a front server, listen on this machine only (the default).
+
+Known limits, to settle before the site is opened: the free text of a label (`note`) is published as written;
+`groundtruth.STORES` keeps one small object per session visited; the first visit of a session reads the `.csv` of
+every segment of the night (seconds on a NAS) while the other first visits wait.
+
 ## Reading the files yourself
 
 The readers of the site are a Python package of their own (`meteorlink/review/formats`), with no other need than

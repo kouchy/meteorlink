@@ -94,7 +94,7 @@ class Night:
             try:
                 info = {"w": int(j["width"]), "h": int(j["height"]), "fmt": j.get("pixel_format", "Mono8"),
                         "fb": int(j["frame_bytes"]), "fps": float(str(j.get("resulting_frame_rate") or 25).split()[0])}
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError, AttributeError, IndexError):   # not the file of an acquisition
                 continue
             out.append((ts(*m.groups()), info))
         return sorted(out, key=lambda x: x[0])
@@ -561,7 +561,17 @@ READERS = {}
 READERS_LOCK = threading.Lock()
 
 
+class NoTracks:
+    """What stands for the frame logs of a run when they are not followed: nothing known from them."""
+    complete, measured, tracks = False, True, {}
+
+    def finished(self, clip_tids, min_len=None):
+        return [], -1
+
+
 def frame_log_reader(run_dir, low=False):
+    if not FOLLOW[0]:
+        return NoTracks()
     with READERS_LOCK:
         r = READERS.get(run_dir)
         if r is not None and not isinstance(r, FrameLogReader) and not run_ended(run_dir):
@@ -580,12 +590,20 @@ def frame_log_reader(run_dir, low=False):
 
 
 TRAJ_FILE = "trajectories.json"   # in the run folder: trajectories of a finished run, read once from its frame logs
-TRAJ_DIR = [None]   # a folder: trajectories are saved there and never in the run folder (an application that must not
-                    # write in the nights, see set_traj_dir); the file of the run folder is still read when it exists
+TRAJ_IN_RUN = "<run folder>"
+TRAJ_DIR = [None]   # where the trajectories read from the frame logs are saved. None (default): nowhere, a reader
+                    # never writes. TRAJ_IN_RUN: next to the run, in the night (the application that records the
+                    # nights). A folder: there. The file of the run folder is read in every case when it exists.
+FOLLOW = [False]    # read the per-frame logs of FMDT (and keep reading those of a run in progress): only the
+                    # application that records nights. Off, the tracks come from tracks.txt and saved trajectories.
 
 
 def set_traj_dir(folder):
     TRAJ_DIR[0] = folder
+
+
+def set_follow(on):
+    FOLLOW[0] = bool(on)
 
 
 def _traj_cache(run_dir):
@@ -620,8 +638,10 @@ def _save_trajectories(run_dir, reader):
                     pts = _thin(pts, PTS_SENT)
                 data[str(tid)] = {"type": t["type"], "f0": t["f0"], "f1": t["f1"], "pts": [list(p) for p in pts],
                                   "smin": t["smin"], "smax": t["smax"], "mag": t["mag"]}
+        if not TRAJ_DIR[0]:
+            return
         path = os.path.join(run_dir, TRAJ_FILE)
-        if TRAJ_DIR[0]:
+        if TRAJ_DIR[0] != TRAJ_IN_RUN:
             os.makedirs(TRAJ_DIR[0], exist_ok=True)
             path = _traj_cache(run_dir)
         tmp = path + ".tmp"
@@ -639,7 +659,7 @@ def _save_trajectories(run_dir, reader):
 
 def _load_trajectories(run_dir):
     path = os.path.join(run_dir, TRAJ_FILE)
-    if TRAJ_DIR[0] and not os.path.exists(path):
+    if TRAJ_DIR[0] not in (None, TRAJ_IN_RUN) and not os.path.exists(path):
         path = _traj_cache(run_dir)
     try:
         with open(path) as f:
@@ -693,6 +713,8 @@ def night_running():
 
 
 def upgrade_measures(run_dir):
+    if not FOLLOW[0]:
+        return
     with UPGRADE["lock"]:
         if run_dir in UPGRADE["seen"]:
             return

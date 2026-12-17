@@ -18,13 +18,16 @@ VERSION = 1
 def measure(folder, fmt):
     """What the reader of the format says of one session folder; {'error': ...} when it cannot be read."""
     try:
+        links = model.strangers(folder)
+        if links:
+            return {"error": "link(s) leading out of the session folder: %s" % ", ".join(links[:5])}
         s = formats.reader(fmt).open(folder)
         files = s.files()
         return {"frames": s.frames, "width": s.width, "height": s.height, "pixel_format": s.pixel_format,
                 "bit_depth": s.bit_depth, "fps": round(s.fps, 5), "start_utc": round(s.start_utc, 3),
                 "end_utc": round(s.end_utc, 3), "files": len(files), "bytes": sum(n for _, n in files),
                 "labels": len(s.ground_truth()), "kind": s.kind}
-    except (OSError, ValueError, KeyError, IndexError) as e:   # FormatError is a ValueError
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:   # FormatError is a ValueError
         return {"error": "%s: %s" % (type(e).__name__, e)}
 
 
@@ -49,16 +52,25 @@ def write(index):
     path = os.path.join(cache, INDEX_FILE)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(index, f, indent=1, sort_keys=True)
+        json.dump(index, f, indent=1, sort_keys=True, allow_nan=False)
     os.replace(tmp, path)
     return path
+
+
+def cache_of(catalog, cat):
+    """The cache folder of the catalogue as catalog.toml says it now; refused inside the data."""
+    cache = os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache"))))
+    root = os.path.realpath(os.path.join(catalog, os.path.expanduser(str(cat.get("data_root", "")))))
+    if cache == root or cache.startswith(root + os.sep):
+        raise model.DescriptionError("the cache %s is inside the data: nothing is ever written there" % cache)
+    return cache
 
 
 def read(catalog):
     """The index written by the last `catalog.py index`. Raises DescriptionError when there is none or it is too old."""
     cpath = os.path.join(catalog, "catalog.toml")
     cat = model._load(cpath)
-    cache = os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache"))))
+    cache = cache_of(catalog, cat)
     path = os.path.join(cache, INDEX_FILE)
     try:
         with open(path) as f:
@@ -67,4 +79,5 @@ def read(catalog):
         raise model.DescriptionError("no index in %s: run `catalog.py index %s` first" % (cache, catalog))
     if index.get("version") != VERSION:
         raise model.DescriptionError("the index of %s was made by another version: run `catalog.py index %s` again" % (cache, catalog))
+    index["catalog"]["cache"] = cache   # where it is now, not where it was when the index was written
     return index, os.path.getmtime(path)

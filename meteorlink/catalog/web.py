@@ -24,18 +24,28 @@ from meteorlink.review import replay
 from meteorlink.review import review
 
 STATIC = os.path.join(HERE, "static")
-STATIC_DIRS = ("ui", "app", "catalog")
-STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
-                ".html": "text/html; charset=utf-8"}
-CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+# What is served besides the page: its own files, and the two style sheets it shares with MeteorLink Campaign.
+# Nothing else of static/ (the script of the campaign application is not the business of a visitor).
+STATIC_FILES = {"/catalog/main.js": "text/javascript; charset=utf-8", "/catalog/catalog.css": "text/css; charset=utf-8",
+                "/ui/tokens.css": "text/css; charset=utf-8", "/ui/base.css": "text/css; charset=utf-8"}
+CSP = ("default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 DECODERS = threading.BoundedSemaphore(4)   # frames decoded at the same time: a crawler cannot take every core
+SESSIONS = threading.BoundedSemaphore(2)   # sessions whose tracks and labels are being read at the same time
+BODIES = {}                                # (dataset, session, index time) -> encoded answer of /api/session
+BODIES_MAX = 8
+BODIES_LOCK = threading.Lock()
 PUBLIC_DATASET = ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "cite", "owner",
                   "sensor", "optics", "settings", "position")
 PUBLIC_SESSION = ("id", "title", "frames", "width", "height", "pixel_format", "bit_depth", "fps", "start_utc", "end_utc",
                   "files", "bytes", "labels", "kind")
-INT_RE = re.compile(r"^-?\d{1,12}$")
-NUM_RE = re.compile(r"^-?\d{1,6}(\.\d{1,6})?$")
+INT_RE = re.compile(r"-?\d{1,12}")
+NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
+
+
+def gzip_bytes(body):
+    c = zlib.compressobj(1, zlib.DEFLATED, 31)
+    return c.compress(body) + c.flush()
 
 
 class Catalog:
@@ -76,7 +86,9 @@ class Catalog:
         """(dataset, session) named by d= and s=, None when either does not exist (or is not public)."""
         d = self.datasets.get(q.get("d", [""])[0])
         s = next((s for s in d["sessions"] if s["id"] == q.get("s", [""])[0]), None) if d else None
-        return (d, s) if s else None
+        if not s or os.path.realpath(s["folder"]) != s["folder"]:   # replaced by a link since the index: not served
+            return None
+        return d, s
 
 
 class CatalogHost(host.Host):
@@ -134,11 +146,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def send_json(self, code, obj):
-        body = json.dumps(obj, separators=(",", ":")).encode()
-        extra = {}
+        self.send_body(code, json.dumps(obj, separators=(",", ":"), allow_nan=False).encode())
+
+    def send_body(self, code, body, packed=None):
+        """A JSON answer already encoded; packed: the same, gzipped (kept by the caller for the next visitor)."""
+        extra = {"Vary": "Accept-Encoding"}
         if len(body) > 65536 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
-            c = zlib.compressobj(1, zlib.DEFLATED, 31)
-            body, extra = c.compress(body) + c.flush(), {"Content-Encoding": "gzip"}
+            body, extra["Content-Encoding"] = packed or gzip_bytes(body), "gzip"
         self._send(code, body, "application/json", extra=extra)
 
     def not_found(self):
@@ -172,22 +186,37 @@ class Handler(BaseHTTPRequestHandler):
         if not ds:
             return self.not_found()
         d, s = ds
+        key = (d["id"], s["id"], c.mtime)
+        with BODIES_LOCK:
+            hit = BODIES.get(key)
+        if hit:   # the data do not change between two indexes: the answer is made once
+            return self.send_body(200, *hit)
+        if not SESSIONS.acquire(timeout=20):
+            return self.send_json(503, {"error": "busy, try again"})
         try:
             info = review.replay_info({"folder": [s["folder"]], "all": ["1"]})
             gt = review.GtContext({"folder": s["folder"]}).markers()
-        except (ValueError, OSError, KeyError):
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
             return self.send_json(503, {"error": "this session cannot be read now"})
-        hide = () if c.info["publish_annotators"] else ("author", "created_by")
+        finally:
+            SESSIONS.release()
+        hide = ("origin",) if c.info["publish_annotators"] else ("origin", "author", "created_by")
         out = {k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands", "detected")}
         out.update(dataset=d["id"], session=s["id"], title=s.get("title") or s["id"], start_utc=s["start_utc"], end_utc=s["end_utc"],
                    ground_truth=[{k: v for k, v in m.items() if k not in hide} for m in gt])
-        self.send_json(200, out)
+        body = json.dumps(out, separators=(",", ":"), allow_nan=False).encode()
+        hit = (body, gzip_bytes(body) if len(body) > 65536 else None)
+        with BODIES_LOCK:
+            for k in [k for k in BODIES if k[2] != c.mtime] + list(BODIES)[:max(0, len(BODIES) - BODIES_MAX + 1)]:
+                BODIES.pop(k, None)
+            BODIES[key] = hit
+        self.send_body(200, *hit)
 
     def get_frame(self, q):
         ds = self.catalog.fresh().session(q)
         if not ds:
             return self.not_found()
-        ok = lambda k, rx: all(rx.match(v) for v in q.get(k, []))
+        ok = lambda k, rx: all(rx.fullmatch(v) for v in q.get(k, []))
         if not (all(ok(k, INT_RE) for k in ("g", "gain", "scale", "auto")) and all(ok(k, NUM_RE) for k in ("black", "white"))
                 and all(v in ("linear", "sqrt", "log") for v in q.get("stretch", []))):
             return self.send_json(400, {"error": "bad parameter"})
@@ -199,21 +228,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(503, {"error": "busy, try again"})
         try:
             png, meta = review.replay_frame(p)
-        except (ValueError, OSError, KeyError, IndexError):
+        except IndexError:
             return self.send_json(404, {"error": "no such frame"})
+        except (ValueError, OSError, KeyError, TypeError):
+            return self.send_json(503, {"error": "this frame cannot be read now"})
         finally:
             DECODERS.release()
         meta = {k: meta[k] for k in ("g", "w", "h", "fmt", "utc", "total", "scale", "segment", "frame", "p01", "p50", "p99", "p999",
                                         "max", "saturated_pct", "black", "white") if k in meta}
-        self._send(200, png, "image/png", cache="public, max-age=3600", extra={"X-Frame-Meta": json.dumps(meta)})
+        # kept by the browser only, and not for long: a dataset that stops being public stops being shown
+        self._send(200, png, "image/png", cache="private, max-age=600", extra={"X-Frame-Meta": json.dumps(meta)})
 
     def get_static(self, path):
-        p = os.path.realpath(os.path.join(STATIC, path.lstrip("/")))
-        roots = [os.path.realpath(os.path.join(STATIC, d)) + os.sep for d in STATIC_DIRS]
-        ctype = STATIC_TYPES.get(os.path.splitext(p)[1])
-        if not ctype or not any(p.startswith(r) for r in roots) or not os.path.isfile(p):
+        ctype = STATIC_FILES.get(path)   # a fixed list: the address is never turned into a path
+        if not ctype:
             return self.not_found()
-        with open(p, "rb") as f:
+        with open(os.path.join(STATIC, *path.strip("/").split("/")), "rb") as f:
             self._send(200, f.read(), ctype)
 
     GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/session": get_session,
@@ -226,10 +256,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(414, {"error": "address too long"})
             fn = self.GET.get(u.path)
             if fn:
-                return fn(self, urllib.parse.parse_qs(u.query, max_num_fields=20))
-            if u.path.startswith(tuple("/%s/" % d for d in STATIC_DIRS)):
-                return self.get_static(u.path)
-            return self.not_found()
+                try:
+                    q = urllib.parse.parse_qs(u.query, max_num_fields=20)
+                except ValueError:
+                    return self.send_json(400, {"error": "too many parameters"})
+                return fn(self, q)
+            return self.get_static(u.path)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:   # never a traceback nor a path to the visitor
@@ -255,6 +287,7 @@ def prepare(folder):
     """Load the index of the catalogue folder and tell review/ where the nights are. Returns the Catalog."""
     c = Catalog(folder)
     host.set_host(CatalogHost(c))
-    replay.set_traj_dir(os.path.join(c.cache, "trajectories"))   # never in the data
+    replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:
+    replay.set_follow(False)    # the tracks are those the recording left (tracks.txt, saved trajectories)
     Handler.catalog = c
     return c

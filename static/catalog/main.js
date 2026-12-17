@@ -65,7 +65,7 @@ function cards() {
 const facts = o => Object.entries(o || {}).map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v)}</dd>`).join('');
 
 async function datasetView(id) {
-  const d = await api('/api/dataset?id=' + encodeURIComponent(id));
+  const d = await api('api/dataset?id=' + encodeURIComponent(id));
   crumbs([['Datasets', '#/'], [d.title]]);
   const doi = d.doi ? `<a href="https://doi.org/${esc(encodeURI(d.doi))}" rel="noopener">${esc(d.doi)}</a>` : '<span class="muted">none yet</span>';
   const block = (title, o) => o && Object.keys(o).length ? `<h2>${title}</h2><dl class="facts">${facts(o)}</dl>` : '';
@@ -85,7 +85,7 @@ async function datasetView(id) {
 
 // ---- one session: image, timeline, objects ----
 async function sessionView(did, sid, g0) {
-  const [d, s] = await Promise.all([api('/api/dataset?id=' + encodeURIComponent(did)), api(`/api/session?d=${encodeURIComponent(did)}&s=${encodeURIComponent(sid)}`)]);
+  const [d, s] = await Promise.all([api('api/dataset?id=' + encodeURIComponent(did)), api(`api/session?d=${encodeURIComponent(did)}&s=${encodeURIComponent(sid)}`)]);
   crumbs([['Datasets', '#/'], [d.title, '#/d/' + did], [s.title]]);
   view().innerHTML = `<div class="viewer"><div>
       <div class="stage"><canvas id="img" width="${s.w}" height="${s.h}" role="img" aria-label="Frame of the session"></canvas></div>
@@ -159,23 +159,24 @@ async function show(g) {
   const s = V.s, seq = ++V.seq;
   V.g = g = Math.max(0, Math.min(s.total - 1, g | 0));
   $('#pos').value = g;
-  const r = await fetch(`/api/frame.png?d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&g=${g}&gain=${$('#gain').value}&scale=${$('#scale').value}`);
-  if (!V || seq !== V.seq) return;   // a newer frame was asked meanwhile
-  if (!r.ok) { $('#meta').innerHTML = '<span class="err">This frame cannot be shown.</span>'; return; }
+  const r = await fetch(`api/frame.png?d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&g=${g}&gain=${$('#gain').value}&scale=${$('#scale').value}`);
+  if (!V || seq !== V.seq) return false;   // a newer frame was asked meanwhile
+  if (!r.ok) { $('#meta').innerHTML = '<span class="err">This frame cannot be shown now.</span>'; return false; }
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), img = await createImageBitmap(await r.blob());
-  if (!V || seq !== V.seq) return;
+  if (!V || seq !== V.seq) return false;
   V.img = img;
   $('#where').textContent = `${utc(meta.utc, true)} · frame ${g + 1}/${s.total}`;
   $('#meta').textContent = `${s.w}×${s.h} ${s.fmt} · shown from ${meta.black} to ${meta.white} (of 255)`;
   for (const b of document.querySelectorAll('#objs button')) b.setAttribute('aria-current', String(+b.dataset.g === g));
   history.replaceState(null, '', `#/d/${V.did}/${V.sid}?g=${g}`);
   paint(); timeline();
+  return true;
 }
 
 async function play() {
   V.playing = !V.playing; $('#b_play').textContent = V.playing ? '❚❚' : '▶';
   const me = V;
-  while (V === me && V.playing && V.g < V.s.total - 1) await show(V.g + 1);
+  while (V === me && V.playing && V.g < V.s.total - 1) if (!await show(V.g + 1)) break;   // a frame that fails stops the play
   if (V === me) { V.playing = false; $('#b_play').textContent = '▶'; }
 }
 
@@ -193,7 +194,7 @@ async function route() {
   V = null;
   const [path, query] = location.hash.replace(/^#/, '').split('?'), p = path.split('/').filter(Boolean).map(decodeURIComponent);
   try {
-    if (!CAT) { CAT = await api('/api/catalog'); $('#home').textContent = CAT.title; }
+    if (!CAT) { CAT = await api('api/catalog'); $('#home').textContent = CAT.title; }
     if (p[0] === 'd' && p[2]) await sessionView(p[1], p[2], +new URLSearchParams(query || '').get('g') || 0);
     else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
     else listView();
