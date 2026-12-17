@@ -41,7 +41,7 @@ if [ "$RUNNING" -gt 0 ]; then
 fi
 
 # 3. copy (no file of the machine is deleted: its own state lives outside this folder)
-RS=(rsync -a --itemize-changes --exclude __pycache__ --exclude '*.pyc' --exclude .git)
+RS=(rsync -a --itemize-changes --exclude __pycache__ --exclude '*.pyc' --exclude .git --exclude devdemo/regress/res)
 [ "$DRY" -eq 1 ] && RS+=(-n)
 "${RS[@]}" "$HERE/" "$HOST:$DEST/" || die "the copy failed: the dashboard was not restarted"
 if [ "$DRY" -eq 1 ]; then say "dry run: nothing changed on $HOST"; exit 0; fi
