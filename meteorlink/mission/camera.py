@@ -10,13 +10,13 @@ import subprocess
 import threading
 import time
 
-import segz
+from meteorlink.review import segz
 
-from checks import NO_CAMERA, check_camera_usb
-from core import CFG, DEMO, PFS_DIR, STATE_DIR, disk_free_gb, iso, run, utc_now
-from night import current_night
-from procs import arg_value, scan_procs
-from runnight import DEFAULT_CAM_OPTS, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
+from meteorlink.mission.checks import NO_CAMERA, check_camera_usb
+from meteorlink.core import CFG, DEMO, PFS_DIR, STATE_DIR, disk_free_gb, iso, run, utc_now
+from meteorlink.mission.night import current_night
+from meteorlink.mission.procs import arg_value, scan_procs
+from meteorlink.mission.runnight import DEFAULT_CAM_OPTS, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
 
 
 def configure_camera(p):

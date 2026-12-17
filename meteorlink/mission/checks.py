@@ -5,12 +5,12 @@ import os
 import re
 import shutil
 
-import segz
+from meteorlink.review import segz
 
-from core import CFG, Cached, GB_PER_HOUR, run
-from disks import mounted_disks, night_dir
-from procs import scan_procs
-from runnight import default_night
+from meteorlink.core import CFG, Cached, GB_PER_HOUR, run
+from meteorlink.mission.disks import mounted_disks, night_dir
+from meteorlink.mission.procs import scan_procs
+from meteorlink.mission.runnight import default_night
 
 
 def check_clock():

@@ -9,17 +9,17 @@ import signal
 import threading
 import time
 
-from camera import list_pfs, pfs_black, stop_preview, with_black_level
-from core import CFG, DEMO, DEMO_MAX_MIN, PFS_DIR, RAW_FORMATS, STATE_DIR, STATE_FILE, iso, run, utc_now, write_json
-from disks import DEMO_DIRNAME, SUBDIR, demo_root, disk_of, mission_nights, mounted_disks, night_dir
-from fmdt import (
+from meteorlink.mission.camera import list_pfs, pfs_black, stop_preview, with_black_level
+from meteorlink.core import CFG, DEMO, DEMO_MAX_MIN, PFS_DIR, RAW_FORMATS, STATE_DIR, STATE_FILE, iso, run, utc_now, write_json
+from meteorlink.mission.disks import DEMO_DIRNAME, SUBDIR, demo_root, disk_of, mission_nights, mounted_disks, night_dir
+from meteorlink.mission.fmdt import (
     DEMO_PRESET, FMDT_PARAMS, FMDT_PAUSE, MISSION_PRESET, check_fmdt_params, fmdt_live_wrapper, live_files,
     preset_values, rn_fmdt_params,
 )
-from night import current_night
-from options import check_options
-from procs import TMUX, TMUX_SESSION, scan_procs, tmux_has_session
-from runnight import (
+from meteorlink.mission.night import current_night
+from meteorlink.mission.options import check_options
+from meteorlink.mission.procs import TMUX, TMUX_SESSION, scan_procs, tmux_has_session
+from meteorlink.mission.runnight import (
     DEFAULT_CAM_OPTS, DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, acq_codecs, default_day, emulator_args, emulator_params,
     expand_rn, run_night_defaults,
 )

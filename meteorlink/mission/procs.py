@@ -2,7 +2,7 @@
 
 import os
 
-from core import CFG, run
+from meteorlink.core import CFG, run
 
 TMUX = ["tmux", "-L", "geminids"]
 TMUX_SESSION = "night"

@@ -18,8 +18,8 @@ import types
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import segz      # noqa: E402
-import replay    # noqa: E402
+from meteorlink.review import segz      # noqa: E402
+from meteorlink.review import replay    # noqa: E402
 
 W, H = 64, 48
 FB12, FB8 = W * H * 3 // 2, W * H
@@ -463,30 +463,32 @@ def test_night_scan(tmp):
 
 
 def test_server(tmp):
-    """server.py: live view (latest complete frame), newest segment, ground truth label kept across .bin -> .binz."""
+    """Server side: live view (latest complete frame), newest segment, ground truth label kept across .bin -> .binz."""
     night, names, fd, fc = test_night_scan(tmp)
     if "numpy" not in sys.modules:
         try:
-            import sounds   # noqa: F401
-        except ImportError:
-            sys.modules["sounds"] = types.ModuleType("sounds")   # sounds.py needs numpy; nothing here uses it
-    import server
-    data, meta = server.latest_frame(night)
+            from meteorlink.machine import sounds   # noqa: F401
+        except ImportError:   # sounds.py needs numpy; nothing here uses it
+            sys.modules["meteorlink.machine.sounds"] = types.ModuleType("meteorlink.machine.sounds")
+    from meteorlink.mission.status import newest_segment
+    from meteorlink.review.frames import frame_to_hi_lo, latest_frame
+    from meteorlink.review.review import GtContext
+    data, meta = latest_frame(night)
     assert data == fd[-1] and meta["segment"] == names[3] + ".binz" and meta["frame_in_segment"] == 6, meta
-    hi, lo = server.frame_to_hi_lo(data, W, H, "Mono12p")
+    hi, lo = frame_to_hi_lo(data, W, H, "Mono12p")
     assert len(hi) == W * H and len(lo) == W * H
-    assert os.path.basename(server.newest_segment(night)[0]) == names[3] + ".binz"
+    assert os.path.basename(newest_segment(night)[0]) == names[3] + ".binz"
     with open(os.path.join(night, names[3] + ".binz"), "ab") as f:   # a record being written: the frame before is shown
         f.write(struct.pack("<4sIII", segz.REC_MAGIC, 4000, 0, 7) + b"\x00" * 50)
-    assert server.latest_frame(night)[1]["frame_in_segment"] == 6
+    assert latest_frame(night)[1]["frame_in_segment"] == 6
     os.rename(os.path.join(night, names[3] + ".binz"), os.path.join(night, "aside"))
-    data, meta = server.latest_frame(night)      # now the newest segment is C, which has both kinds: the raw one
+    data, meta = latest_frame(night)      # now the newest segment is C, which has both kinds: the raw one
     assert data == fc[-1] and meta["segment"] == names[2] + ".bin" and meta["frame_in_segment"] == 2, meta
     n = replay.Night(night)
     n.refresh(max_age=0)
     ctx = types.SimpleNamespace(night=n)
-    assert server.GtContext._night_g(ctx, names[1] + ".bin", 2, None) == 4 + 2, "a label made on seg.bin is found in seg.binz"
-    assert server.GtContext._night_g(ctx, names[1] + ".binz", 2, None) == 6 and server.GtContext._night_g(ctx, names[2] + ".bin", 1, None) == 10
+    assert GtContext._night_g(ctx, names[1] + ".bin", 2, None) == 4 + 2, "a label made on seg.bin is found in seg.binz"
+    assert GtContext._night_g(ctx, names[1] + ".binz", 2, None) == 6 and GtContext._night_g(ctx, names[2] + ".bin", 1, None) == 10
 
 
 def main():

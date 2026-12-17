@@ -11,7 +11,7 @@ may be a button nobody presses before the night. This reads the files without ru
     keep the old value);
   - an import cycle between the files of the dashboard.
 
-    python3 devdemo/check_names.py            every *.py next to server.py
+    python3 devdemo/check_names.py            server.py, segz.py and the whole meteorlink package
     python3 devdemo/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
 
 Exit status 0 when nothing is reported, 1 otherwise.
@@ -41,9 +41,9 @@ def scopes(table):
 
 
 class File:
-    def __init__(self, path):
+    def __init__(self, path, known):
         self.path = path
-        self.name = os.path.splitext(os.path.basename(path))[0]
+        self.name = module_name(path)
         with open(path, encoding="utf-8") as f:
             self.src = f.read()
         self.tree = ast.parse(self.src, path)
@@ -51,17 +51,37 @@ class File:
         self.top = top_names(self.table)
         self.star = any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
                         for n in ast.walk(self.tree))
-        # local name -> dashboard module it stands for (import x / import x as y), and names taken with from ... import
+        # local name -> module of the dashboard it stands for (import x, import x as y, from package import module),
+        # and the names taken from a module with from ... import
         self.mods, self.taken, self.deps = {}, {}, set()
         for n in ast.walk(self.tree):
+            top = n.col_offset == 0 if hasattr(n, "col_offset") else False
             if isinstance(n, ast.Import):
                 for a in n.names:
                     self.mods[a.asname or a.name.split(".")[0]] = a.name
-                    self.deps.add((a.name, n.lineno, n.col_offset == 0))
+                    self.deps.add((a.name, n.lineno, top))
             elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
-                self.deps.add((n.module, n.lineno, n.col_offset == 0))
                 for a in n.names:
-                    self.taken[a.asname or a.name] = (n.module, a.name, n.lineno)
+                    sub = "%s.%s" % (n.module, a.name)
+                    if sub in known:   # from package import module
+                        self.mods[a.asname or a.name] = sub
+                        self.deps.add((sub, n.lineno, top))
+                    else:
+                        self.taken[a.asname or a.name] = (n.module, a.name, n.lineno)
+                        self.deps.add((n.module, n.lineno, top))
+
+
+def module_name(path):
+    """Dotted name of a file of the dashboard: server.py -> server, meteorlink/review/segz.py -> meteorlink.review.segz."""
+    rel = os.path.splitext(os.path.relpath(path, ROOT))[0].split(os.sep)
+    if rel[-1] == "__init__":
+        rel = rel[:-1]
+    return ".".join(rel)
+
+
+def sources():
+    """The Python files of the dashboard itself: the ones next to server.py and the meteorlink package."""
+    return sorted(glob.glob(os.path.join(ROOT, "*.py")) + glob.glob(os.path.join(ROOT, "meteorlink", "**", "*.py"), recursive=True))
 
 
 def first_line(tree, name):
@@ -84,15 +104,15 @@ def check(f, files):
                 # a name of the module scope: used there without being bound, or reached from a function as a global
                 if (sc is f.table and not s.is_assigned() and not s.is_imported()) or (sc is not f.table and s.is_global()):
                     seen.add(n)
-                    out.append((first_line(f.tree, n), "name '%s' is not defined in %s" % (n, f.name + ".py")))
+                    out.append((first_line(f.tree, n), "name '%s' is not defined in this file" % n))
     for n in ast.walk(f.tree):
         if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and f.mods.get(n.value.id) in files:
             other = files[f.mods[n.value.id]]
             if n.attr not in other.top and not other.star:
-                out.append((n.lineno, "%s.%s: %s.py has no top-level '%s'" % (n.value.id, n.attr, other.name, n.attr)))
+                out.append((n.lineno, "%s.%s: %s has no top-level '%s'" % (n.value.id, n.attr, other.name, n.attr)))
     for local, (mod, name, line) in f.taken.items():
         if mod in files and name != "*" and name not in files[mod].top and not files[mod].star:
-            out.append((line, "from %s import %s: %s.py has no top-level '%s'" % (mod, name, mod, name)))
+            out.append((line, "from %s import %s: %s has no top-level '%s'" % (mod, name, mod, name)))
     for n in ast.walk(f.tree):
         if isinstance(n, ast.Global):
             for g in n.names:
@@ -123,20 +143,21 @@ def cycles(files):
 
 
 def main():
-    paths = sorted(glob.glob(os.path.join(ROOT, "*.py")))
+    paths = sources()
+    known = {module_name(p) for p in paths}
     files = {}
     bad = 0
     for p in paths:
         try:
-            f = File(p)
+            f = File(p, known)
             files[f.name] = f
         except SyntaxError as e:
             print("%s:%s: syntax error: %s" % (os.path.relpath(p, ROOT), e.lineno, e.msg))
             bad += 1
-    wanted = {os.path.splitext(os.path.basename(a))[0] for a in sys.argv[1:]} or set(files)
+    wanted = {module_name(os.path.abspath(a)) for a in sys.argv[1:]} or set(files)
     for name in sorted(wanted & set(files)):
         for line, msg in check(files[name], files):
-            print("%s.py:%d: %s" % (name, line, msg))
+            print("%s:%d: %s" % (os.path.relpath(files[name].path, ROOT), line, msg))
             bad += 1
     for c in cycles(files):
         print("import cycle: " + " -> ".join(c))

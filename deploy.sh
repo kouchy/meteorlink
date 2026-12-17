@@ -29,7 +29,7 @@ if git -C "$HERE" rev-parse --git-dir > /dev/null 2>&1; then
     CHANGED="$(git -C "$HERE" status --short | wc -l | tr -d ' ')"
     [ "$CHANGED" -gt 0 ] && say "(WW) $CHANGED file(s) changed since that commit: they are sent as they are"
 fi
-python3 -m py_compile "$HERE"/*.py || die "a Python file does not compile: nothing sent"
+python3 -m compileall -q "$HERE/server.py" "$HERE/segz.py" "$HERE/meteorlink" > /dev/null || die "a Python file does not compile: nothing sent"
 [ -f "$HERE/static/index.html" ] && [ -d "$HERE/static/ui" ] || die "static/index.html or static/ui is missing: nothing sent"
 
 # 2. the machine answers, and no acquisition is running (unless --force)

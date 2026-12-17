@@ -7,30 +7,30 @@ import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
-import appjs
-import machine
-import sounds
-import replay
-import roles
+from meteorlink import appjs
+from meteorlink.machine import machine
+from meteorlink.machine import sounds
+from meteorlink.review import replay
+from meteorlink import roles
 
-from camera import configure_camera, start_preview, stop_preview
-from checks import check_clock, preflight
-from core import CFG, HERE, STATE_DIR
-from demomode import demo_analyze, demo_cleanup, demo_info, demo_prepare
-from disks import mount_ssd
-from fmdt import (
+from meteorlink.mission.camera import configure_camera, start_preview, stop_preview
+from meteorlink.mission.checks import check_clock, preflight
+from meteorlink.core import CFG, HERE, STATE_DIR
+from meteorlink.mission.demomode import demo_analyze, demo_cleanup, demo_info, demo_prepare
+from meteorlink.mission.disks import mount_ssd
+from meteorlink.mission.fmdt import (
     DEMO_PRESET, FMDT_PARAMS, MISSION_PRESET, PRESETS_FILE, apply_fmdt_live, fmdt_pause, load_presets,
     rn_fmdt_params, save_preset,
 )
-from frames import black_measure, compress_estimate, live_frame
-from launch import defaults, set_night_end, start_night, stop_night
-from logs import log_view
-from options import check_options_api
-from review import (
+from meteorlink.review.frames import black_measure, compress_estimate, live_frame
+from meteorlink.mission.launch import defaults, set_night_end, start_night, stop_night
+from meteorlink.mission.logs import log_view
+from meteorlink.mission.options import check_options_api
+from meteorlink.review.review import (
     clip_allowed, demo_frame, gt_delete, gt_export, gt_list, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
     replay_sources, web_clip,
 )
-from status import build_status
+from meteorlink.mission.status import build_status
 
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
 

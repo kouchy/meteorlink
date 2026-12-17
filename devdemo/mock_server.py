@@ -41,10 +41,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, ROOT)
-import appjs  # noqa: E402  (the real assembly of the script of the page)
-import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
-import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
-import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
+from meteorlink import appjs  # noqa: E402  (the real assembly of the script of the page)
+from meteorlink import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
+from meteorlink.review import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
+from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 sys.path.insert(0, HERE)
 import net_samples  # noqa: E402
 
@@ -2134,7 +2134,7 @@ def render_real_bank():
     """The demo plays the same sounds as meteor: sounds.py renders its bank into a temporary folder. It needs numpy,
     which this server does not: the first interpreter that has it does the job; with none, the sine tunes below stay."""
     out = os.path.join(TMP, "sounds")   # removed with the rest of the demo when the server stops
-    code = "import sys; sys.path.insert(0, sys.argv[1]); import sounds; sounds.BANK_DIR = sys.argv[2]; sounds.build_bank()"
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from meteorlink.machine import sounds; sounds.BANK_DIR = sys.argv[2]; sounds.build_bank()"
     for exe in [sys.executable, "/usr/bin/python3"] + ["python3.%d" % v for v in range(15, 8, -1)]:
         try:
             subprocess.run([exe, "-c", code, os.path.dirname(HERE), out], timeout=180, check=True,

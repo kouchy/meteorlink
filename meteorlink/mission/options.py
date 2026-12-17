@@ -1,6 +1,6 @@
 """Options typed by hand in the Start form: which ones the script sets itself, typos, missing values."""
 
-from runnight import DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, expand_rn, help_options, run_night_defaults
+from meteorlink.mission.runnight import DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, expand_rn, help_options, run_night_defaults
 
 # ---- options typed by hand in the Start form: what run_night.sh already sets is refused, typos are caught ----
 FMDT_PRESET_OPTS = ("--ccl-hyst-lo", "--ccl-hyst-hi", "--knn-d", "--trk-ddev")

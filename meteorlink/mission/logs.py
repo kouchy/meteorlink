@@ -2,10 +2,10 @@
 
 import os
 
-from camera import preview_folder
-from core import tail_lines
-from fmdt import FMDT_CMD_DIR, TermFile, fmdt_runs, remember_fmdt_cmd, terminal_lines
-from night import current_night
+from meteorlink.mission.camera import preview_folder
+from meteorlink.core import tail_lines
+from meteorlink.mission.fmdt import FMDT_CMD_DIR, TermFile, fmdt_runs, remember_fmdt_cmd, terminal_lines
+from meteorlink.mission.night import current_night
 
 
 def log_view(which, n, run=""):

@@ -7,11 +7,11 @@ import threading
 import time
 import zlib
 
-import segz
+from meteorlink.review import segz
 
-from camera import night_source_label, preview_folder, preview_kind
-from core import iso
-from night import current_night, session_info
+from meteorlink.mission.camera import night_source_label, preview_folder, preview_kind
+from meteorlink.core import iso
+from meteorlink.mission.night import current_night, session_info
 
 _MASKS = {}
 

@@ -10,10 +10,10 @@ import signal
 import threading
 import time
 
-from core import STATE_DIR, STATE_FILE, iso, read_json, tail_lines, write_json
-from night import current_night
-from options import FMDT_SCRIPT_OPTS, check_options
-from runnight import expand_rn, run_night_defaults
+from meteorlink.core import STATE_DIR, STATE_FILE, iso, read_json, tail_lines, write_json
+from meteorlink.mission.night import current_night
+from meteorlink.mission.options import FMDT_SCRIPT_OPTS, check_options
+from meteorlink.mission.runnight import expand_rn, run_night_defaults
 
 
 def parse_fmdt_params(path):

@@ -19,18 +19,18 @@ import os
 import threading
 from http.server import ThreadingHTTPServer
 
-import demo
-import machine
-import sounds
-import replay
-import roles
+from meteorlink.mission import demo
+from meteorlink.machine import machine
+from meteorlink.machine import sounds
+from meteorlink.review import replay
+from meteorlink import roles
 
-from core import CFG, DEMO, HERE, STATE_DIR
-from disks import DISK_LABELS, mount_ssd, mounted_disks
-from launch import end_watch
-from procs import scan_procs
-from status import SYSMON, build_status
-from web import Handler, ROLES
+from meteorlink.core import CFG, DEMO, HERE, STATE_DIR
+from meteorlink.mission.disks import DISK_LABELS, mount_ssd, mounted_disks
+from meteorlink.mission.launch import end_watch
+from meteorlink.mission.procs import scan_procs
+from meteorlink.mission.status import SYSMON, build_status
+from meteorlink.web import Handler, ROLES
 
 
 def main():

@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-import segz
+from meteorlink.review import segz
 
 SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
 SESSION_RE = re.compile(r"session_(\d{8})_(\d{6})\.(\d+)\.json$")

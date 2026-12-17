@@ -5,8 +5,8 @@ import glob
 import os
 import time
 
-from core import STATE_FILE, iso, read_json
-from procs import arg_value, scan_procs
+from meteorlink.core import STATE_FILE, iso, read_json
+from meteorlink.mission.procs import arg_value, scan_procs
 
 
 def newest(pattern):

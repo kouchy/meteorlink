@@ -28,7 +28,7 @@ SR = 48000
 STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 BANK_DIR = os.path.join(STATE_DIR, "sounds")
 SETTINGS_FILE = os.path.join(STATE_DIR, "sounds.json")
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the folder of the dashboard
 BANK_VERSION = "2"   # bump to re-render the WAV files after a change of the synthesis
 
 ROWS = ["meteor", "error", "warning", "reminder"]

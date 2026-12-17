@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 
 FIXED = [
-    "/", "/api/status", "/api/defaults", "/api/preflight", "/api/preflight?pixfmt=Mono8&hours=3",
+    "/", "/app.js", "/api/status", "/api/defaults", "/api/preflight", "/api/preflight?pixfmt=Mono8&hours=3",
     "/api/machine", "/api/machine/checks", "/api/machine/net", "/api/sounds", "/api/clock",
     "/api/black/measure", "/api/compress/estimate", "/api/fmdt/presets", "/api/demo/info",
     "/api/log?which=acq&n=50", "/api/log?which=console&n=50", "/api/log?which=preview&n=50", "/api/log?which=fmdt&n=50",

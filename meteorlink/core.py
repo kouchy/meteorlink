@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the folder of the dashboard: server.py, static/
 STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 STATE_FILE = os.path.join(STATE_DIR, "current.json")
 PFS_DIR = os.path.join(STATE_DIR, "pfs")

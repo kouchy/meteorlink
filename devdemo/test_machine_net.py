@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import machine as M        # noqa: E402
+from meteorlink.machine import machine as M        # noqa: E402
 import net_samples as S    # noqa: E402
 
 N = [0, 0]

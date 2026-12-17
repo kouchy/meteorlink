@@ -5,24 +5,24 @@ import os
 import threading
 import time
 
-import segz
+from meteorlink.review import segz
 
-from acqlog import ACQ_LOG
-from camera import preview_state
-from checks import CAM_USB, CLOCK, GPS
-from core import (
+from meteorlink.mission.acqlog import ACQ_LOG
+from meteorlink.mission.camera import preview_state
+from meteorlink.mission.checks import CAM_USB, CLOCK, GPS
+from meteorlink.core import (
     CFG, GB_PER_HOUR, STATE_FILE, STATUS_PERIOD_S, disk_free_gb, is_mountpoint, iso, read_json, tail_lines,
 )
-from disks import disk_of, mounted_disks, night_dir
-from fmdt import (
+from meteorlink.mission.disks import disk_of, mounted_disks, night_dir
+from meteorlink.mission.fmdt import (
     FMDT_PARAMS, FMDT_PAUSE, MISSION_PRESET, PRESETS_FILE, fmdt_info, live_files, preset_values, rn_fmdt_params,
 )
-from frames import black_clip, recent_ratio
-from launch import START_GRACE_S
-from night import current_night, delta_since, history, meteors_info, newest, session_info
-from procs import CLK_TCK, scan_procs
-from review import gt_count, gt_file
-from runnight import default_night, expand_rn, run_night_defaults
+from meteorlink.review.frames import black_clip, recent_ratio
+from meteorlink.mission.launch import START_GRACE_S
+from meteorlink.mission.night import current_night, delta_since, history, meteors_info, newest, session_info
+from meteorlink.mission.procs import CLK_TCK, scan_procs
+from meteorlink.review.review import gt_count, gt_file
+from meteorlink.mission.runnight import default_night, expand_rn, run_night_defaults
 
 
 def dir_summary(pattern):

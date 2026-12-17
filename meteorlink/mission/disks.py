@@ -4,8 +4,8 @@ import glob
 import os
 import re
 
-from core import CFG, disk_free_gb, run
-from runnight import default_night
+from meteorlink.core import CFG, disk_free_gb, run
+from meteorlink.mission.runnight import default_night
 
 SUBDIR = "meteors/Geminids_2026/ground/basler_1920_12mm"  # folder of the night folders, on every disk
 

@@ -4,7 +4,7 @@ import datetime as dt
 import os
 import re
 
-from core import CFG, STATE_DIR, run, utc_now
+from meteorlink.core import CFG, STATE_DIR, run, utc_now
 
 DEFAULT_CAM_OPTS = "--exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format Mono12p"
 DEFAULT_FMDT_OPTS = "--mtn-no-reg"

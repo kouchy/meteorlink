@@ -4,13 +4,13 @@ import os
 import shlex
 import shutil
 
-import demo
+from meteorlink.mission import demo
 
-from core import CFG, DEMO, DEMO_MAX_MIN
-from disks import DEMO_DIRNAME, demo_root, demo_roots
-from fmdt import DEMO_PRESET, FMDT_PARAMS, check_fmdt_params, preset_values
-from night import current_night
-from runnight import expand_rn, run_night_defaults
+from meteorlink.core import CFG, DEMO, DEMO_MAX_MIN
+from meteorlink.mission.disks import DEMO_DIRNAME, demo_root, demo_roots
+from meteorlink.mission.fmdt import DEMO_PRESET, FMDT_PARAMS, check_fmdt_params, preset_values
+from meteorlink.mission.night import current_night
+from meteorlink.mission.runnight import expand_rn, run_night_defaults
 
 
 def demo_fmdt_cmd(params=None):
