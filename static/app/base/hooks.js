@@ -1,6 +1,6 @@
 // What the modules of base/ and replay/ ask of the modules above them, which they must not import.
 // main.js gives each of these functions before anything runs. On a page that only shows a recorded night, without
-// the modules that drive a mission, they are not given and do nothing.
+// the modules that drive a campaign, they are not given and do nothing.
 export const up = {
   updActions() {},        // availability.js: every button that cannot work now is disabled and says why
   roleDenied() {},        // roles.js: an observer was refused, say it once

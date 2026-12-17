@@ -2,24 +2,24 @@
 // Independent of the dashboard: any page that loads ui/tokens.css can use it.
 //
 //   import { uiSettings } from './ui/settings.js';
-//   uiSettings.get()                      -> {theme: 'mission' | 'indoor', scale: 0.8 .. 1.6}
+//   uiSettings.get()                      -> {theme: 'outdoor' | 'indoor', scale: 0.8 .. 1.6}
 //   uiSettings.set({theme: 'indoor'})     applies at once, stores, tells the subscribers
 //   uiSettings.subscribe(s => redraw())   for what is drawn in a canvas (it cannot follow CSS by itself)
 //   uiSettings.color('--c-meteor')        value of a token in the current theme, for canvases
 //   uiSettings.px(10)                     a size in px multiplied by the interface size, for canvases
 //
 // Controls are wired by attributes, no id needed:
-//   <button data-ui-theme="mission">     a click selects the theme; aria-pressed tells which one is on
+//   <button data-ui-theme="outdoor">     a click selects the theme; aria-pressed tells which one is on
 //   <input type="range" data-ui-scale>   the interface size, in %; an element [data-ui-scale-value] shows it
 //   <button data-ui-scale-reset>         back to 100 %
 
 const KEY = 'ui_settings';
-export const THEMES = ['mission', 'indoor'];
+export const THEMES = ['outdoor', 'indoor'];
 export const SCALE = {min: 0.8, max: 1.6, step: 0.05, def: 1};
 const clamp = v => Math.min(SCALE.max, Math.max(SCALE.min, Math.round((+v || SCALE.def) * 100) / 100));
 const subs = new Set();
-let state = {theme: 'mission', scale: SCALE.def};
-try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); state = {theme: THEMES.includes(s.theme) ? s.theme : 'mission', scale: clamp(s.scale)}; } catch (e) {}
+let state = {theme: 'outdoor', scale: SCALE.def};
+try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); state = {theme: THEMES.includes(s.theme) ? s.theme : 'outdoor', scale: clamp(s.scale)}; } catch (e) {}
 
 function apply() {
   const r = document.documentElement;

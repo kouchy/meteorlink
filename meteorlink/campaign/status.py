@@ -7,22 +7,22 @@ import time
 
 from meteorlink.review import segz
 
-from meteorlink.mission.acqlog import ACQ_LOG
-from meteorlink.mission.camera import preview_state
-from meteorlink.mission.checks import CAM_USB, CLOCK, GPS
+from meteorlink.campaign.acqlog import ACQ_LOG
+from meteorlink.campaign.camera import preview_state
+from meteorlink.campaign.checks import CAM_USB, CLOCK, GPS
 from meteorlink.core import (
     CFG, GB_PER_HOUR, STATE_FILE, STATUS_PERIOD_S, disk_free_gb, is_mountpoint, iso, read_json, tail_lines,
 )
-from meteorlink.mission.disks import disk_of, mounted_disks, night_dir
-from meteorlink.mission.fmdt import (
-    FMDT_PARAMS, FMDT_PAUSE, MISSION_PRESET, PRESETS_FILE, fmdt_info, live_files, preset_values, rn_fmdt_params,
+from meteorlink.campaign.disks import disk_of, mounted_disks, night_dir
+from meteorlink.campaign.fmdt import (
+    FMDT_PARAMS, FMDT_PAUSE, CAMPAIGN_PRESET, PRESETS_FILE, fmdt_info, live_files, preset_values, rn_fmdt_params,
 )
 from meteorlink.review.frames import black_clip, recent_ratio
-from meteorlink.mission.launch import START_GRACE_S
-from meteorlink.mission.night import current_night, delta_since, history, meteors_info, newest, session_info
-from meteorlink.mission.procs import CLK_TCK, scan_procs
+from meteorlink.campaign.launch import START_GRACE_S
+from meteorlink.campaign.night import current_night, delta_since, history, meteors_info, newest, session_info
+from meteorlink.campaign.procs import CLK_TCK, scan_procs
 from meteorlink.review.review import gt_count, gt_file
-from meteorlink.mission.runnight import default_night, expand_rn, run_night_defaults
+from meteorlink.campaign.runnight import default_night, expand_rn, run_night_defaults
 
 
 def dir_summary(pattern):
@@ -80,7 +80,7 @@ def paths_info(night, procs, fmdt):
     if night.get("console_log"):
         w.append(("run_night.sh console (internal disk)", night["console_log"], ""))
     if planned:
-        fpv, src = preset_values(MISSION_PRESET), "mission preset (next start)"
+        fpv, src = preset_values(CAMPAIGN_PRESET), "campaign preset (next start)"
     else:
         rnp = rn_fmdt_params()
         fpv = {k: env.get(var) or rnp.get(k) for k, var, _, _, _ in FMDT_PARAMS}

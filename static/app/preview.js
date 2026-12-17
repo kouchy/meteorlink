@@ -6,7 +6,7 @@ import {rLoadInfo} from './replay/load.js';
 import {rFitCanvas} from './replay/overlays.js';
 import {R} from './replay/source.js';
 
-// What the Camera / Replay tab shows of the mission itself, on top of the recorded nights that replay/ displays:
+// What the Camera / Replay tab shows of the campaign itself, on top of the recorded nights that replay/ displays:
 // the camera preview (the camera when no night runs) and the panel of the demo videos.
 // ---- camera preview source: the camera itself when no night runs (nothing kept, so no timeline)
 export function rPreviewInfo() {

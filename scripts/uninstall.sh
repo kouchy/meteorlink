@@ -13,7 +13,7 @@
 # Run it as the normal user, never as root: it calls sudo itself on precise commands, each printed before it runs.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of the dashboard
-MODE=uninstall; DRY=0; YES=0; SUDO_READ=0; PROFILE=mission; ONLY=""; LIST=0; PURGE=0
+MODE=uninstall; DRY=0; YES=0; SUDO_READ=0; PROFILE=campaign; ONLY=""; LIST=0; PURGE=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --list) LIST=1 ;;

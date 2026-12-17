@@ -12,7 +12,7 @@
 #   - whatever is put in place is recorded with mf_add: uninstall.sh removes only what the manifest lists.
 # The caller sets: HERE (folder of the dashboard), MODE (check | install | uninstall), DRY, YES, SUDO_READ, PROFILE.
 
-# id | title | mission | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
+# id | title | campaign | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
 STEPS='
 packages|Base packages (python3, numpy, ffmpeg, git, tmux)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
@@ -74,7 +74,7 @@ TMPD=""
 APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
 PKGS_BASE="python3 python3-numpy ffmpeg git tmux"
-PKGS_MISSION="udisks2 usbutils"
+PKGS_CAMPAIGN="udisks2 usbutils"
 PKGS_BUILD="build-essential cmake libopencv-dev"
 
 # ---------------------------------------------------------------------------------------------------------------- #
@@ -302,7 +302,7 @@ git_desc() {                                            # one line about a clone
 # ================================================================================================================ #
 # packages, build-tools
 # ================================================================================================================ #
-pkgs_of_profile() { if [ "$PROFILE" = mission ]; then echo "$PKGS_BASE $PKGS_MISSION"; else echo "$PKGS_BASE"; fi; }
+pkgs_of_profile() { if [ "$PROFILE" = campaign ]; then echo "$PKGS_BASE $PKGS_CAMPAIGN"; else echo "$PKGS_BASE"; fi; }
 check_packages() { pkgs_state $(pkgs_of_profile); }
 apply_packages() { apt_install packages $(pkgs_of_profile); }
 remove_packages() { rm_pkgs packages; }
@@ -617,7 +617,7 @@ gen_dashboard_unit() {
     local p="$HERE/server.py" args
     args="$(answer_get SERVER_ARGS || true)"
     case "$p" in "$HOME"/*) p="%h/${p#"$HOME"/}" ;; esac
-    if [ "$PROFILE" = mission ] && [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
+    if [ "$PROFILE" = campaign ] && [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
     sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p${args:+ $args}|" "$HERE/system/$UNIT"
 }
 check_dashboard_service() {
@@ -1132,10 +1132,10 @@ EOF
 # The table, for the two drivers
 # ---------------------------------------------------------------------------------------------------------------- #
 step_ids() { printf '%s\n' "$STEPS" | sed -n 's/^\([a-z][a-z0-9-]*\)|.*/\1/p'; }
-step_field() {                                          # step_field ID N (2 title, 3 mission, 4 catalog, 5 root, 6 danger)
+step_field() {                                          # step_field ID N (2 title, 3 campaign, 4 catalog, 5 root, 6 danger)
     printf '%s\n' "$STEPS" | awk -F'|' -v id="$1" -v n="$2" '$1 == id { print $n }'
 }
-step_req() { if [ "$PROFILE" = mission ]; then step_field "$1" 3; else step_field "$1" 4; fi; }   # req | opt | -
+step_req() { if [ "$PROFILE" = campaign ]; then step_field "$1" 3; else step_field "$1" 4; fi; }   # req | opt | -
 step_fn() { printf '%s_%s' "$1" "$2" | tr - _; }        # step_fn check fmdt-src -> check_fmdt_src
 refuse_root() {
     [ "$(id -u)" != 0 ] || die "run this script as the normal user of the machine, not as root and not with sudo: it calls sudo itself, on precise commands that it prints first"

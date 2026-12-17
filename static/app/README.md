@@ -20,12 +20,12 @@ in `main.js`, which is the order in which the page has always started.
 | layer | what | may import |
 |---|---|---|
 | `base/` | helpers and state shared by everything; knows nothing of the tabs | `base/` |
-| `replay/` | shows and annotates a recorded night; knows nothing of the mission in progress | `base/`, `replay/` |
-| the rest | drives the mission: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs | everything |
+| `replay/` | shows and annotates a recorded night; knows nothing of the campaign in progress | `base/`, `replay/` |
+| the rest | drives the campaign: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs | everything |
 
 What a lower layer needs from a higher one is a **hook** of `base/hooks.js`: `up.updActions()`, `up.previewInfo()`...
 `main.js` gives every hook before anything runs. A hook that is not given does nothing: `replay/` can be loaded
-without the mission (this is what a catalogue of recorded nights will do).
+without the campaign (this is what a catalogue of recorded nights will do).
 
 `python3 dev/check_page.py` checks the rule of `init()`, the layers, the hooks (declared, given, used), the names
 (used but not imported, imported but not exported), and that `main.js` imports every module and calls every
@@ -40,7 +40,7 @@ without the mission (this is what a catalogue of recorded nights will do).
   `start/presets.js`).
 - A new listener, or anything to do once at start: in the `init()` of the file.
 - A new file: import it in `main.js`, in its layer, and call its `init()` if it has one.
-- `replay/` needs something of the mission: declare a hook in `base/hooks.js`, call `up.name()`, give it in
+- `replay/` needs something of the campaign: declare a hook in `base/hooks.js`, call `up.name()`, give it in
   `main.js`. If the function is generic, move it down to `base/` instead.
 - From the console of the browser, the names of the modules are not reachable; `main.js` gives a few on purpose
   in `window.__meteorlink` (used by the regression bench).
@@ -52,12 +52,12 @@ without the mission (this is what a catalogue of recorded nights will do).
 | `base/core.js` | `$`, `esc`, `api`, state of the page (`ST`, `DEF`, tab shown...), notifications, confirmation dialog, disabled buttons, bubbles |
 | `base/theme.js` | `store`, colours and sizes read from the theme |
 | `base/datetime.js` | date and time picker drawn by the page |
-| `base/hooks.js` | what the lower layers ask of the mission |
+| `base/hooks.js` | what the lower layers ask of the campaign |
 | `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js` | a recorded night: frames, timeline, list of objects, ground truth |
-| `preview.js` | what the Camera / Replay tab shows of the mission itself: camera preview, demo videos |
+| `preview.js` | what the Camera / Replay tab shows of the campaign itself: camera preview, demo videos |
 | `shell.js` | the tabs, the introductions of the tabs |
 | `roles.js` | operator / observer, people connected, login, settings bubble |
-| `monitor/status.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; end of the mission |
+| `monitor/status.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; end of the night |
 | `sounds.js` | meteor chime, bank of sounds, mixer of this browser |
 | `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network, sound mixer |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |
@@ -69,7 +69,7 @@ without the mission (this is what a catalogue of recorded nights will do).
 Checks before a commit: `python3 dev/check_page.py` and the regression bench (`dev/regress/`).
 
 Still to do:
-- inside `replay/` and inside the mission, modules still import each other in circles (harmless with the rule of
+- inside `replay/` and inside the campaign, modules still import each other in circles (harmless with the rule of
   `init()`, but they hide what depends on what);
-- `replay/` still knows the kinds of sources of the mission (`preview`, `demo`) in its `if`s, and its list of
-  sources comes from the server of the mission: to be put behind one "source" object before the catalogue uses it.
+- `replay/` still knows the kinds of sources of the campaign (`preview`, `demo`) in its `if`s, and its list of
+  sources comes from the server of the campaign: to be put behind one "source" object before the catalogue uses it.

@@ -12,11 +12,11 @@ import time
 
 from meteorlink.review import segz
 
-from meteorlink.mission.checks import NO_CAMERA, check_camera_usb
+from meteorlink.campaign.checks import NO_CAMERA, check_camera_usb
 from meteorlink.core import CFG, DEMO, PFS_DIR, STATE_DIR, disk_free_gb, iso, run, utc_now
-from meteorlink.mission.night import current_night
-from meteorlink.mission.procs import arg_value, scan_procs
-from meteorlink.mission.runnight import DEFAULT_CAM_OPTS, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
+from meteorlink.campaign.night import current_night
+from meteorlink.campaign.procs import arg_value, scan_procs
+from meteorlink.campaign.runnight import DEFAULT_CAM_OPTS, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
 
 
 def configure_camera(p):

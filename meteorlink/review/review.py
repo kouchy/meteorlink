@@ -8,18 +8,18 @@ import re
 import threading
 import time
 
-from meteorlink.mission import demo
+from meteorlink.campaign import demo
 from meteorlink.review import groundtruth
 from meteorlink.review import replay
 from meteorlink.review import segz
 
 from meteorlink.core import DEMO, STATE_DIR, read_json, run
-from meteorlink.mission.demomode import demo_fmdt_cmd
-from meteorlink.mission.disks import demo_roots, disk_of, is_demo_folder, night_bases
-from meteorlink.mission.fmdt import DEMO_PRESET, preset_values
+from meteorlink.campaign.demomode import demo_fmdt_cmd
+from meteorlink.campaign.disks import demo_roots, disk_of, is_demo_folder, night_bases
+from meteorlink.campaign.fmdt import DEMO_PRESET, preset_values
 from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_display
-from meteorlink.mission.night import current_night
-from meteorlink.mission.runnight import expand_rn, run_night_defaults
+from meteorlink.campaign.night import current_night
+from meteorlink.campaign.runnight import expand_rn, run_night_defaults
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()

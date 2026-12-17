@@ -63,7 +63,7 @@ DEMO_DIRNAME = "dashboard_demo"
 DEMO_VIDEOS_DIR = HOME + "/Videos/meteors/demo_camera"
 PRESETS_FILE = STATE_DIR + "/fmdt_presets.json"
 TMUX_CMD = "tmux -L geminids attach -t night"
-FPS = 24.77578            # mission camera (resulting frame rate)
+FPS = 24.77578            # campaign camera (resulting frame rate)
 DEMO_FPS = 25.0
 W, H = 1920, 1200
 DW, DH = 2048, 1536       # demo videos
@@ -1107,7 +1107,7 @@ def paths_info(w, n, run, fmdt, now):
     if run and run.get("console_log"):
         wr.append(("run_night.sh console (internal disk)", run["console_log"], ""))
     p = fmdt["params"] if fmdt and fmdt.get("params") else preset_values(w, "acA1920-40um")
-    src = "mission preset (next start)" if planned else ("applied live at %s" % w.fmdt_applied[-1]["t"][11:19]
+    src = "campaign preset (next start)" if planned else ("applied live at %s" % w.fmdt_applied[-1]["t"][11:19]
                                                           if w.fmdt_applied and n.live else "preset acA1920-40um")
     rd = [("FMDT detection settings", "--ccl-hyst-lo %s --ccl-hyst-hi %s --knn-d %s --trk-ddev %s"
            % (p["hyst_lo"], p["hyst_hi"], p["knn_d"], p["trk_ddev"]), src),
@@ -1580,9 +1580,9 @@ def demo_black(w, now):
 
 FMDT_PARAMS = [("hyst_lo", "FMDT_HYST_LO", "--ccl-hyst-lo", (0, 255), True), ("hyst_hi", "FMDT_HYST_HI", "--ccl-hyst-hi", (0, 255), True),
                ("knn_d", "FMDT_KNN_D", "--knn-d", (1, 1000), False), ("trk_ddev", "FMDT_TRK_DDEV", "--trk-ddev", (0.1, 100), False)]
-MISSION_PRESET, DEMO_PRESET = "acA1920-40um", "acA2040-55um"
+CAMPAIGN_PRESET, DEMO_PRESET = "acA1920-40um", "acA2040-55um"
 RN_FMDT = {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}
-PRESET_DEFS = {MISSION_PRESET: {"label": "acA1920-40um · mission · 1920×1200", "follow": True},
+PRESET_DEFS = {CAMPAIGN_PRESET: {"label": "acA1920-40um · campaign · 1920×1200", "follow": True},
                DEMO_PRESET: {"label": "acA2040-55um · demo · 2048×1536", "follow": False, "values": dict(RN_FMDT)}}
 
 
@@ -1616,7 +1616,7 @@ def preset_values(w, pid):
 
 
 def presets_api(w):
-    return {"presets": load_presets(w), "run_night": dict(RN_FMDT), "mission": MISSION_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
+    return {"presets": load_presets(w), "run_night": dict(RN_FMDT), "campaign": CAMPAIGN_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
             "params": [{"key": k, "var": v, "opt": o, "min": r[0], "max": r[1]} for k, v, o, r, _ in FMDT_PARAMS]}
 
 

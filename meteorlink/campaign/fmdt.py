@@ -11,9 +11,9 @@ import threading
 import time
 
 from meteorlink.core import STATE_DIR, STATE_FILE, iso, read_json, tail_lines, write_json
-from meteorlink.mission.night import current_night
-from meteorlink.mission.options import FMDT_SCRIPT_OPTS, check_options
-from meteorlink.mission.runnight import expand_rn, run_night_defaults
+from meteorlink.campaign.night import current_night
+from meteorlink.campaign.options import FMDT_SCRIPT_OPTS, check_options
+from meteorlink.campaign.runnight import expand_rn, run_night_defaults
 
 
 def parse_fmdt_params(path):
@@ -214,10 +214,10 @@ FMDT_PARAMS = [  # key, run_night.sh variable, FMDT option, (min, max), integer?
     ("trk_ddev", "FMDT_TRK_DDEV", "--trk-ddev", (0.1, 100), False),
 ]
 PRESETS_FILE = os.path.join(STATE_DIR, "fmdt_presets.json")
-MISSION_PRESET, DEMO_PRESET = "acA1920-40um", "acA2040-55um"
+CAMPAIGN_PRESET, DEMO_PRESET = "acA1920-40um", "acA2040-55um"
 PRESET_DEFS = {
-    # mission camera: follows run_night.sh until values are saved from the dashboard
-    MISSION_PRESET: {"label": "acA1920-40um · mission · 1920×1200", "follow": True},
+    # campaign camera: follows run_night.sh until values are saved from the dashboard
+    CAMPAIGN_PRESET: {"label": "acA1920-40um · campaign · 1920×1200", "follow": True},
     # demo videos: the settings calibrated on them (2026-12-10: 12/22 finds 8/8 meteors, 30/50 only 4/8)
     DEMO_PRESET: {"label": "acA2040-55um · demo · 2048×1536", "follow": False,
                   "values": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}},

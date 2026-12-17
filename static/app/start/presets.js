@@ -10,7 +10,7 @@ function fpBlock(px, title) {
     <label>${title}<select id="${px}_preset"></select></label>
     ${FP_KEYS.map((k, i) => `<label>${['--ccl-hyst-lo', '--ccl-hyst-hi', '--knn-d', '--trk-ddev'][i]}<input type="number" id="${px}_${k}" step="${i < 2 ? 1 : 'any'}"></label>`).join('')}
     <button class="btn" id="${px}_save" title="Store these 4 values in the selected preset (on meteor)">Save to preset</button>
-    <button class="btn" id="${px}_reset" title="Mission: follow run_night.sh again. Demo: values calibrated on the demo videos">Reset preset</button>
+    <button class="btn" id="${px}_reset" title="Campaign: follow run_night.sh again. Demo: values calibrated on the demo videos">Reset preset</button>
     </div><p class="note" id="${px}_src" style="margin-top:-4px"></p></div>`;
   $('#' + px + '_preset').onchange = () => fpFill(px, $('#' + px + '_preset').value);
   FP_KEYS.forEach(k => $('#' + px + '_' + k).oninput = () => { fpNote(px); if (px === 'd') dParamsChanged(); if (px === 'm') updActions(); });
@@ -24,7 +24,7 @@ function fpBlock(px, title) {
   };
   $('#' + px + '_reset').onclick = async () => {
     const id = $('#' + px + '_preset').value;
-    if (!await ask({title: 'Reset the preset?', yes: 'Reset', html: `The values saved in <b>${esc(FP.presets[id].label)}</b> are replaced by its original ones (mission: the values of run_night.sh; demo: the values calibrated on the demo videos).`})) return;
+    if (!await ask({title: 'Reset the preset?', yes: 'Reset', html: `The values saved in <b>${esc(FP.presets[id].label)}</b> are replaced by its original ones (campaign: the values of run_night.sh; demo: the values calibrated on the demo videos).`})) return;
     const r = await api('/api/fmdt/preset', {id, reset: true});
     if (r.error) return notify('error', 'Preset not reset: ' + r.error);
     notify('ok', 'Preset reset: ' + FP.presets[id].label);
@@ -54,7 +54,7 @@ export async function fpLoad() {
   ['s', 'd', 'm'].forEach(px => {
     const sel = $('#' + px + '_preset'), keep = sel.value;
     sel.innerHTML = Object.values(FP.presets).map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join('');
-    fpFill(px, keep && FP.presets[keep] ? keep : (px === 'd' || ($('#f_demo') && $('#f_demo').checked) ? FP.demo : FP.mission));
+    fpFill(px, keep && FP.presets[keep] ? keep : (px === 'd' || ($('#f_demo') && $('#f_demo').checked) ? FP.demo : FP.campaign));
   });
 }
 export let mInit = null;

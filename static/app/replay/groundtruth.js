@@ -131,7 +131,7 @@ export function gtSelectTrack(t) {   // a marker of FMDT: its label if it has on
   const e = gtOf(t);
   GT.sel = e || null; GT.trk = e ? null : t; GT.arm = null; gtBar(); rDrawTimeline(); rDrawImage();
 }
-// Ctrl+Z / Ctrl+Shift+Z: only the changes made in this page since it was opened (or the mission picked), the last
+// Ctrl+Z / Ctrl+Shift+Z: only the changes made in this page since it was opened (or the night picked), the last
 // GT_WINDOW of them: a Ctrl+Z too many never undoes older work. {seq: the change in the history, g: where it is}
 const GT_WINDOW = 10;
 function gtDid(seq, g) { if (seq == null) return; GT.undo.push({seq, g}); if (GT.undo.length > GT_WINDOW) GT.undo.shift(); GT.redo = []; }
@@ -309,7 +309,7 @@ export async function gtToggleLink(t) {   // tie an FMDT track to the selected l
 export function gtArm(which) { GT.arm = GT.arm === which ? null : which; rPause(); gtBar(); }
   
 export function rActions() {   // buttons of the player and of the ground truth that cannot work now
-  const I = R.info, none = !R.src ? 'pick a mission first' : !I || !rTotal() ? 'no frame recorded yet' : '';
+  const I = R.info, none = !R.src ? 'pick a night first' : !I || !rTotal() ? 'no frame recorded yet' : '';
   ['#r_back', '#r_play', '#r_fwd'].forEach(k => setDis(k, none));
   rMeteorNav();
   setDis('#gt_add', none || (NET.down ? 'no answer from the dashboard' : ''));
@@ -324,12 +324,12 @@ export function rActions() {   // buttons of the player and of the ground truth 
 }
 export async function rLoadSources(keep) {
   const S0 = await api('/api/replay/sources');
-  if (S0.error) { if (!S0.offline) notify('error', 'Missions not listed: ' + S0.error); return; }
+  if (S0.error) { if (!S0.offline) notify('error', 'Nights not listed: ' + S0.error); return; }
   R.sources = S0;
   const S = R.sources, opts = [];
   const nightTxt = rNightTxt;
-  if (S.running) { const n = S.nights.find(n => n.running); opts.push({grp: 'Current mission (running now)', v: 'night:' + S.running, t: `● ${S.running_demo ? 'DEMO night' : 'Night'} ${n ? nightTxt(n) : S.running.split('/').pop()}`}); }
-  S.nights.filter(n => !n.running && n.kind !== 'demo night').forEach(n => opts.push({grp: 'Recorded missions', v: 'night:' + n.folder, t: 'Night ' + nightTxt(n)}));
+  if (S.running) { const n = S.nights.find(n => n.running); opts.push({grp: 'Current night (running now)', v: 'night:' + S.running, t: `● ${S.running_demo ? 'DEMO night' : 'Night'} ${n ? nightTxt(n) : S.running.split('/').pop()}`}); }
+  S.nights.filter(n => !n.running && n.kind !== 'demo night').forEach(n => opts.push({grp: 'Recorded nights', v: 'night:' + n.folder, t: 'Night ' + nightTxt(n)}));
   S.nights.filter(n => !n.running && n.kind === 'demo night').forEach(n => opts.push({grp: 'Recorded demo nights', v: 'night:' + n.folder, t: 'Demo night ' + nightTxt(n)}));
   if (S.demo_videos.videos) opts.push({grp: 'Demo videos', v: 'demo', t: `Demo videos (offline, FMDT tuning) · ${S.demo_videos.videos} videos` + (S.demo_videos.labels ? ` · ${S.demo_videos.labels} labels` : '')});
   if (!S.running) opts.push({grp: 'Camera', v: 'preview', t: '◉ Camera preview (live view of the camera, no night running)'});
@@ -340,7 +340,7 @@ export async function rLoadSources(keep) {
   R.wantDemo = false;
   if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick) await rSelect(pick); }
 }
-// what the Mission list says of a night (everything the old "Source:" bar said, + the disk holding it)
+// what the Night list says of a night (everything the old "Source:" bar said, + the disk holding it)
 export function rNightTxt(n, total) {
   const fr = total != null ? total : n.frames;
   return `${n.name}` + (n.disk ? ` · on ${n.disk}` : '') + ` · ${utcStr(n.start).slice(0, 16)} → ${utcStr(n.end).slice(11, 16)}` +

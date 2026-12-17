@@ -2,8 +2,8 @@
 //
 // Three layers, each one importing only itself and the ones before it (checked by dev/check_page.py):
 //   base/     helpers and state shared by everything: knows nothing of the tabs
-//   replay/   shows and annotates a recorded night: knows nothing of the mission in progress
-//   the rest  drives the mission: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs themselves
+//   replay/   shows and annotates a recorded night: knows nothing of the campaign in progress
+//   the rest  drives the campaign: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs themselves
 // What a lower layer needs from a higher one goes through base/hooks.js, filled in below.
 //
 // A module only declares (functions, constants, state); what must run when the page starts is in its init().
@@ -25,7 +25,7 @@ import './replay/draw.js';
 import {init as replayOverlays} from './replay/overlays.js';
 import {init as replayNavigate} from './replay/navigate.js';
 
-// ---- the mission ----
+// ---- the campaign ----
 import {init as machine} from './machine.js';
 import {init as shell} from './shell.js';
 import {init as roles, roleDenied, setClose} from './roles.js';
@@ -44,7 +44,7 @@ import './start/camera.js';
 import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
 
-// What base/ and replay/ ask of the mission (see base/hooks.js): given before anything runs.
+// What base/ and replay/ ask of the campaign (see base/hooks.js): given before anything runs.
 up.updActions = updActions;
 up.roleDenied = roleDenied;
 up.setClose = setClose;

@@ -37,7 +37,7 @@ header, .pop, .toast, .alerts .alert, .modalBox {
 header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4); background: var(--glass-bg); border-bottom: 1px solid var(--border);
   box-shadow: var(--glass-hi); }
-:root[data-theme="mission"] header { background: var(--page); }
+:root[data-theme="outdoor"] header { background: var(--page); }
 header h1 { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-lg); font-weight: 650;
   color: var(--text-strong); letter-spacing: .01em; }
 header h1 ui-icon { color: var(--c-fmdt-meteor); --icon: 1.4rem; }
@@ -129,7 +129,7 @@ label.cb { flex-direction: row; align-items: center; gap: var(--sp-2); font-size
 input, select, textarea { min-width: 0; height: var(--ctl-h); padding: 0 var(--sp-2); background: var(--surface-2);
   color: var(--text-strong); border: 1px solid var(--border-strong); border-radius: var(--r-md); font: var(--fs-md) var(--mono);
   transition: border-color var(--t-fast), box-shadow var(--t-fast); }
-:root[data-theme="mission"] input, :root[data-theme="mission"] select { background: var(--page); }
+:root[data-theme="outdoor"] input, :root[data-theme="outdoor"] select { background: var(--page); }
 input:hover, select:hover { border-color: var(--accent-border); }
 input:focus, select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-bg); }
 input::placeholder { color: var(--text-faint); }

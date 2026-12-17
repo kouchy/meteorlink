@@ -37,7 +37,7 @@ export async function rLoadInfo(reset) {
     finally { if (bar) bar(); }
     if (!I.error) I.allLoaded = all;
   }
-  if (I.error) { $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This mission cannot be opened: ' + I.error); return; }
+  if (I.error) { $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
   const grew = R.info && I.total > R.info.total;
   R.info = I;
   // the list is rebuilt from the server (every 5 s during a night): the FMDT track being selected is a NEW object now,
@@ -60,7 +60,7 @@ export async function rLoadInfo(reset) {
     : `${I.live ? 'RUNNING ' : ''}${I.demo ? 'demo night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(I.total / rFps())})`;
   $('#r_srcbar').textContent = 'Source: ' + kind;
   $('#r_srcbar').className = 'srcbar ' + (R.src.kind === 'demo' || I.demo ? 'demo' : 'night');
-  // a night, real or demo: everything is in the Mission list (kept up to date for the running night); the bar stays
+  // a night, real or demo: everything is in the Night list (kept up to date for the running night); the bar stays
   // for the demo videos (and the camera preview), which no list describes
   $('#r_srcbar').style.display = R.src.kind === 'night' ? 'none' : '';
   if (R.src.kind === 'night' && R.sources) {

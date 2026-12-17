@@ -1,4 +1,4 @@
-# MeteorLink · night control and review
+# MeteorLink Campaign · night control and review
 
 Web dashboard to start, monitor, control and stop the whole-night acquisition on `meteor`
 (`../basleracq/run_night.sh`: Basler camera → raw segments on the SSD + real-time FMDT).
@@ -11,9 +11,9 @@ it put in place. Details, the list of the steps and what is required for each pr
 
 ```bash
 ./install.sh --check                  # changes nothing: state of every step (read-only, no sudo)
-./install.sh --profile mission        # the machine at the telescope: asks before each step
+./install.sh --profile campaign        # the machine at the telescope: asks before each step
 ./install.sh --profile catalog        # a server that only browses recorded nights: MeteorLink alone
-./install.sh --dry-run --profile mission    # prints the commands, runs none
+./install.sh --dry-run --profile campaign    # prints the commands, runs none
 scripts/uninstall.sh --list                 # what was installed; scripts/uninstall.sh asks before each removal, keeps the data
 ```
 
@@ -72,7 +72,7 @@ lists the operators by name and counts the observers.
   log in again. From the page, changing or removing the password is for operators.
 - The password is stored as a salted hash (scrypt) in `~/.local/state/meteor_dashboard/operator_password.json`,
   mode 0600; it is never logged nor returned. **It travels unencrypted** (plain HTTP on the WPA2 hotspot): this is
-  the "mission" mode, do not reuse a password of yours.
+  the "campaign" mode, do not reuse a password of yours.
 - A browser is known by a random token in an `HttpOnly`, `SameSite=Strict` cookie; the sessions live in the memory
   of the dashboard: after a restart the operators are observers again and log in again (the page says so). An
   operator not seen for 24 h logs in again. Five wrong passwords from one address, sent one after the other or all at once: 60 s of pause.
@@ -231,7 +231,7 @@ Only 4 FMDT settings can be changed from the dashboard: `--ccl-hyst-lo`, `--ccl-
 (the rest stays in `run_night.sh`). There is one preset per camera, stored on meteor in
 `~/.local/state/meteor_dashboard/fmdt_presets.json` (not overwritten when the dashboard is redeployed):
 
-- **acA1920-40um · mission · 1920×1200**: follows the values of `run_night.sh` until values are saved from the
+- **acA1920-40um · campaign · 1920×1200**: follows the values of `run_night.sh` until values are saved from the
   dashboard ("Reset preset" makes it follow `run_night.sh` again). Used by default for a real night.
 - **acA2040-55um · demo · 2048×1536**: the values calibrated on the demo videos (12 / 22 / 40 / 7: 8/8 meteors,
   30 / 50 found only 4). Used by default for a demo night and for the offline analysis of the "Demo videos" source.
@@ -261,7 +261,7 @@ Move through what was recorded, frame by frame. Source (list at the top):
   the FMDT tuning box (4 settings + Analyze, ~15 s, results cached per set of values).
 
 Frames are read from the raw segments (`seg_*.bin`, any pixel format; `seg_*.binz` when compressed, see
-"Compressed segments") or from the AVI files (`review/replay.py`, `mission/demo.py`).
+"Compressed segments") or from the AVI files (`review/replay.py`, `campaign/demo.py`).
 Timeline: click/drag to move, mouse wheel to zoom, double-click to see everything; ←/→ (Shift = 25 frames),
 space = play/pause, n/p = next/previous meteor. Markers (also listed below the image, clickable, with their clip):
 
@@ -283,7 +283,7 @@ Demo night administration is in **Start**, next to "Demo night": **Prepare demo 
 (`~/.local/state/meteor_dashboard/demo/demo_emulator.pfs`); a demo night replays them in a loop at 25 fps through the
 real chain into `<SSD>/dashboard_demo/<UTC>/` (~80 MB/s, 5 min by default, 30 min max, `--until` ignored), FMDT
 per-frame logs in `~/.local/state/meteor_dashboard/demo/demo_night_logs/`. **Delete demo night data** removes these
-two folders only. The demo videos come from the acA2040-55um (2048x1536 Mono8), not the mission camera.
+two folders only. The demo videos come from the acA2040-55um (2048x1536 Mono8), not the campaign camera.
 
 ## Compressed segments
 
@@ -318,7 +318,7 @@ python3 segz.py bench                                             # speed of thi
 
 ## Ground truth (tab Camera / Replay)
 
-The **Mission / source** list groups the running night ("Current mission"), the recorded nights, the recorded demo
+The **Night** list groups the running night ("Current night"), the recorded nights, the recorded demo
 nights and the demo videos; any of them can be replayed and labelled. The bottom lane of the timeline is the
 **ground truth**: labels made by a person, each one a time window (first and last frame), two points (where the
 object is on the first and on the last frame) and a class: `meteor`, `false positive`, `plane`, `satellite`, `other`.
@@ -425,7 +425,7 @@ server.py            starts the dashboard (the systemd unit runs this file)
 segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
 install.sh           sets up a machine            deploy.sh    sends the working tree to the machine
 meteorlink/          the Python code
-  mission/           what drives a night: start and stop, camera, FMDT, checks, status
+  campaign/           what drives a night: start and stop, camera, FMDT, checks, status
   review/            what reads a recorded night: segments, frames, replay, ground truth
   machine/           the computer itself: audio, Bluetooth, network, sounds
 static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script: ES modules, see static/app/README.md)
@@ -435,9 +435,9 @@ dev/                 local demo server, static checks, snapshot of the answers, 
 docs/                installation, format of the compressed segments
 ```
 
-A module imports with its full name (`from meteorlink.mission.night import current_night`). In each table a file
+A module imports with its full name (`from meteorlink.campaign.night import current_night`). In each table a file
 imports only the ones above it (checked by `python3 dev/check_names.py`, which also reports an import cycle);
-`review/` is not free of `mission/` yet: `frames.py` and `review.py` still take the current night, the preview folder,
+`review/` is not free of `campaign/` yet: `frames.py` and `review.py` still take the current night, the preview folder,
 the demo videos, the disks and the FMDT presets from it (to untie before `review/` is used on its own).
 
 `meteorlink/`
@@ -448,7 +448,7 @@ the demo videos, the disks and the FMDT presets from it (to untie before `review
 | `roles.py` | operators and observers, login, people connected |
 | `web.py` | HTTP: who sends a request, the table of routes, the answers |
 
-`meteorlink/mission/`
+`meteorlink/campaign/`
 
 | file | what |
 |---|---|

@@ -8,9 +8,9 @@ import shutil
 from meteorlink.review import segz
 
 from meteorlink.core import CFG, Cached, GB_PER_HOUR, run
-from meteorlink.mission.disks import mounted_disks, night_dir
-from meteorlink.mission.procs import scan_procs
-from meteorlink.mission.runnight import default_night
+from meteorlink.campaign.disks import mounted_disks, night_dir
+from meteorlink.campaign.procs import scan_procs
+from meteorlink.campaign.runnight import default_night
 
 
 def check_clock():

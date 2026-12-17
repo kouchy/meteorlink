@@ -6,9 +6,9 @@ desktop and the settings that keep a night alive. `scripts/uninstall.sh` removes
 
 ```bash
 ./install.sh --check                  # changes NOTHING: the table of the steps and their state
-./install.sh --profile mission        # interactive: for each step its state, then install / reinstall / skip
+./install.sh --profile campaign        # interactive: for each step its state, then install / reinstall / skip
 ./install.sh --profile catalog --yes  # no question: every answer is the default, which is the safe one
-./install.sh --dry-run --profile mission    # prints every command that would run, runs none
+./install.sh --dry-run --profile campaign    # prints every command that would run, runs none
 scripts/uninstall.sh --list                 # what install.sh recorded; scripts/uninstall.sh asks before each removal
 ```
 
@@ -18,7 +18,7 @@ sudo are listed at the start of a run.
 
 ## Profiles
 
-- **`mission`**: the machine at the telescope. Camera (Pylon SDK, `basleracq`), FMDT in real time, GPS and chrony,
+- **`campaign`**: the machine at the telescope. Camera (Pylon SDK, `basleracq`), FMDT in real time, GPS and chrony,
   Wi-Fi access point, remote desktop, data disks, no sleep, MeteorLink as a service.
 - **`catalog`**: a server that only browses recorded nights. MeteorLink alone: no Pylon, no camera, no GPS, no access
   point. FMDT is optional there (it is only needed to analyse again from the page).
@@ -29,9 +29,9 @@ The profile decides which steps are proposed and which ones are required. It is 
 
 `req` = required, `opt` = optional, `-` = not proposed for this profile. "root" = uses sudo.
 
-| id | mission | catalog | root | what it does, and why |
+| id | campaign | catalog | root | what it does, and why |
 |---|---|---|---|---|
-| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils` for mission). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
+| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils` for campaign). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
 | `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build basleracq and FMDT (OpenCV draws the text in the clips). |
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
 | `basleracq-src` | req | - | no | `git clone` of the acquisition program next to the dashboard (`../basleracq`, where `server.py` looks for it). |
@@ -90,7 +90,7 @@ RDP client on the other computer.
 
 ## Checking only
 
-`./install.sh --check [--profile mission|catalog]` prints one line per step (step, required?, state, detail) and exits
+`./install.sh --check [--profile campaign|catalog]` prints one line per step (step, required?, state, detail) and exits
 with 1 when a required step is missing or differs. It is read-only by construction: every command that changes
 something goes through one function, which refuses to run in this mode; it writes no file, not even a temporary one,
 and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `is-active` (system and `--user`),

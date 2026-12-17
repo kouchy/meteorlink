@@ -6,7 +6,7 @@
 //   init() of every module that has one.
 //
 //   The modules are in three layers: base/ (shared helpers and state), replay/ (shows and annotates a recorded
-//   night), and the rest (drives the mission). A layer imports only itself and the ones before it. What a lower
+//   night), and the rest (drives the campaign). A layer imports only itself and the ones before it. What a lower
 //   layer needs from a higher one is a hook of base/hooks.js, given by main.js before anything runs.
 //
 // Why: the modules import each other in circles. A function can be imported in a circle without harm, but a value
@@ -96,7 +96,7 @@ for (const f of files) {
 
 // The layers: base/ imports only base/; replay/ imports only base/ and replay/.
 const layer = f => f.startsWith('base/') ? 0 : f.startsWith('replay/') ? 1 : 2;
-const LAYER_NAMES = ['base/', 'replay/', 'the mission'];
+const LAYER_NAMES = ['base/', 'replay/', 'the campaign'];
 for (const f of files) {
   const sf = prog.getSourceFile(f), me = rel(f);
   if (me === 'main.js') continue;

@@ -1,5 +1,5 @@
 /* Design tokens of the dashboard: every colour, size and effect used by the components comes from here.
-   - a theme is a set of values under :root[data-theme="..."]: "mission" (the observing site: nearly black, nothing bright)
+   - a theme is a set of values under :root[data-theme="..."]: "outdoor" (the observing site: nearly black, nothing bright)
      and "indoor" (post-processing in a lit room: more contrast, vivid colours, frosted glass)
    - every length is in rem; 1rem = 14px x --ui-scale ("Interface size" in the settings), so the whole interface
      (text, controls, spacing, icons) grows and shrinks together
@@ -23,9 +23,9 @@
 html { font-size: calc(14px * var(--ui-scale)); }
 
 /* ------------------------------------------------------------------------------------------------------------------
-   mission: the observing site. Nearly black, low luminance, no glass (blur costs GPU, highlights hurt night vision).
+   outdoor: the observing site. Nearly black, low luminance, no glass (blur costs GPU, highlights hurt night vision).
    Hierarchy comes from four text levels and three surface levels, not from brightness. */
-:root, :root[data-theme="mission"] {
+:root, :root[data-theme="outdoor"] {
   color-scheme: dark;
   --page: #000;                 /* behind everything */
   --surface-1: #06070a;         /* panels */

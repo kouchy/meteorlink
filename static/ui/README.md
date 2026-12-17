@@ -5,7 +5,7 @@ Each one can be loaded by another page on its own.
 
 | File | What it is | Depends on |
 |---|---|---|
-| `tokens.css` | Design tokens: spacing, text sizes, control sizes, radii, and the two themes (`mission`, `indoor`) | — |
+| `tokens.css` | Design tokens: spacing, text sizes, control sizes, radii, and the two themes (`outdoor`, `indoor`) | — |
 | `base.css` | Generic elements drawn from the tokens: header, tabs, buttons, fields, cards, tables, bubbles, messages | `tokens.css` |
 | `dashboard.css` | Rules of the pages as they were inside `index.html`; emptied step by step as components are written | `tokens.css` |
 | `icons.js` | `<ui-icon name="…">` and `icon(name)`: one family of icons (Lucide, ISC), embedded | — |
@@ -16,8 +16,8 @@ Each one can be loaded by another page on its own.
 
 - A component uses **only tokens**: `var(--…)` for colours, `rem` for lengths. No raw colour, no `px` (except 1px lines).
   That is what makes the themes and the "Interface size" slider work everywhere at once.
-- **Themes**: `<html data-theme="mission|indoor">`. *Mission* is the observing site: nearly black, low luminance, no
-  glass. *Indoor* is a lit room: more contrast, vivid colours, frosted glass. Red light and dimming only apply to Mission.
+- **Themes**: `<html data-theme="outdoor|indoor">`. *Outdoor* is the observing site: nearly black, low luminance, no
+  glass. *Indoor* is a lit room: more contrast, vivid colours, frosted glass. Red light and dimming only apply to Outdoor.
 - **Interface size**: `--ui-scale` (0.8 to 1.6) multiplies `1rem` (14 px at 100 %).
 - **Hierarchy**: four text levels (`--text-strong`, `--text`, `--text-muted`, `--text-faint`), three surface levels
   (`--surface-1..3`); one primary (filled) button per group, the others outlined, toolbar buttons without border.

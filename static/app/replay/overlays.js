@@ -12,7 +12,7 @@ export function rFitCanvas() {   // the image fills its frame, whatever the size
   const w = Math.floor(Math.min(b.clientWidth, b.clientHeight * ar));
   c.style.maxWidth = c.style.maxHeight = 'none'; c.style.width = w + 'px'; c.style.height = Math.floor(w / ar) + 'px';
 }
-// The shortcuts of the tab on one sheet (button next to the mission, or the ? key). One list, KEYS, for the sheet:
+// The shortcuts of the tab on one sheet (button next to the night, or the ? key). One list, KEYS, for the sheet:
 // a shortcut added to the keydown handler below gets its line here. A line: [keys, what it does, device], device
 // 'm' = a gesture of the mouse, 'km' = a key or the mouse, none = keyboard; each gets its icon(s) in front. Keys are split on spaces (\u00a0 inside a name);
 // between them, + = pressed together, / = one or the other, … = a range.

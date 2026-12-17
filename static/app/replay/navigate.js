@@ -54,7 +54,7 @@ function rMeteorNext(dir) {
   return dir > 0 ? ms.find(m => m.gbeg > cur) : [...ms].reverse().find(m => m.gbeg < cur - 1);
 }
 export function rMeteorNav() {
-  const none = !R.src ? 'pick a mission first' : !R.info || !rTotal() ? 'no frame recorded yet' : '';
+  const none = !R.src ? 'pick a night first' : !R.info || !rTotal() ? 'no frame recorded yet' : '';
   setDis('#r_nextm', none || (rMeteorNext(1) ? '' : 'no meteor after this frame (yet)'));
   setDis('#r_prevm', none || (rMeteorNext(-1) ? '' : 'no meteor before this frame'));
 }

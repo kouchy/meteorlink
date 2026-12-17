@@ -106,7 +106,7 @@ async function rolePassword() {   // define (open mode: with the name of the fir
     for (;;) {
       const v = await roleForm(open ? 'Set the operator password' : 'Change the operator password',
         (open ? 'From now on, the others only read until they log in with this password. You become the first operator. ' : 'The other operators will have to log in again with the new password. ') +
-        'It travels unencrypted on the Wi-Fi of the mission (plain HTTP): do not reuse a password of yours.',
+        'It travels unencrypted on the Wi-Fi of the campaign (plain HTTP): do not reuse a password of yours.',
         [{k: 'pw', label: 'New password', type: 'password', auto: 'new-password'}, {k: 'pw2', label: 'Again', type: 'password', auto: 'new-password'}]
           .concat(open ? [{k: 'name', label: 'Your name', value: name, max: 24, auto: 'nickname'}] : []), open ? 'Set password' : 'Change password', err);
       if (!v) return;

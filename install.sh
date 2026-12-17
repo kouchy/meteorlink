@@ -6,7 +6,7 @@
 #   ./install.sh --yes --profile P       no question: every answer is the default one, which is the safe one
 #                                        (install what is required and missing, keep whatever exists)
 # Options:
-#   --profile mission|catalog   mission: the machine at the telescope (camera, Pylon, FMDT in real time, GPS + chrony,
+#   --profile campaign|catalog   campaign: the machine at the telescope (camera, Pylon, FMDT in real time, GPS + chrony,
 #                               Wi-Fi access point, remote desktop, disks, no sleep, MeteorLink service);
 #                               catalog: a server that only browses recorded nights (MeteorLink alone)
 #   --only id1,id2              these steps only (ids: first column of --check)
@@ -53,14 +53,14 @@ refuse_root
 # --- profile ------------------------------------------------------------------------------------------------------
 if [ -z "$PROFILE" ]; then PROFILE="$(answer_get PROFILE || true)"; fi
 if [ -z "$PROFILE" ]; then
-    if [ "$MODE" = check ]; then PROFILE=mission; say "no --profile given: checking the profile 'mission' (--profile catalog for a server that only browses recorded nights)"
-    elif [ "$YES" = 1 ]; then die "--yes needs --profile mission or --profile catalog"
+    if [ "$MODE" = check ]; then PROFILE=campaign; say "no --profile given: checking the profile 'campaign' (--profile catalog for a server that only browses recorded nights)"
+    elif [ "$YES" = 1 ]; then die "--yes needs --profile campaign or --profile catalog"
     else
-        say "Profiles: mission = the machine at the telescope (camera, GPS, access point...); catalog = a server that only browses recorded nights"
-        printf 'Profile [mission]: '; IFS= read -r PROFILE || PROFILE=""; PROFILE="${PROFILE:-mission}"
+        say "Profiles: campaign = the machine at the telescope (camera, GPS, access point...); catalog = a server that only browses recorded nights"
+        printf 'Profile [campaign]: '; IFS= read -r PROFILE || PROFILE=""; PROFILE="${PROFILE:-campaign}"
     fi
 fi
-case "$PROFILE" in mission|catalog) ;; *) die "unknown profile '$PROFILE' (mission or catalog)" ;; esac
+case "$PROFILE" in campaign|catalog) ;; *) die "unknown profile '$PROFILE' (campaign or catalog)" ;; esac
 if [ "$MODE" = check ]; then SUDO_READ="$WANT_SUDO"; elif [ "$DRY" = 0 ]; then SUDO_READ=1; fi
 [ "$MODE" = check ] || init_tmp
 [ "$MODE" = check ] || answer_set PROFILE "$PROFILE"

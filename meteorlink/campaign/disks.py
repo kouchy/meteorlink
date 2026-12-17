@@ -5,7 +5,7 @@ import os
 import re
 
 from meteorlink.core import CFG, disk_free_gb, run
-from meteorlink.mission.runnight import default_night
+from meteorlink.campaign.runnight import default_night
 
 SUBDIR = "meteors/Geminids_2026/ground/basler_1920_12mm"  # folder of the night folders, on every disk
 
@@ -74,7 +74,7 @@ def is_demo_folder(folder):
     return any(rp.startswith(os.path.realpath(r) + os.sep) for r in demo_roots())
 
 
-def mission_nights():
+def campaign_nights():
     """Night numbers offered by Start: the night folders already on any mounted disk, and the night of today."""
     found = set()
     for b in night_bases():
@@ -90,7 +90,7 @@ def night_dir(night, disk=None):
     return os.path.join(base, str(night))
 
 
-DISK_LABELS = ["ExtremePro", "HDD Backup"]  # file system labels of the mission disks (system/polkit-meteor-disks.rules)
+DISK_LABELS = ["ExtremePro", "HDD Backup"]  # file system labels of the campaign disks (system/polkit-meteor-disks.rules)
 
 
 def label_dev(label):
@@ -101,7 +101,7 @@ def label_dev(label):
 
 
 def mount_ssd(p=None):
-    """Mount the mission disks (SSD, HDD) through udisks (same mount points as the GNOME automount). Needs the polkit
+    """Mount the campaign disks (SSD, HDD) through udisks (same mount points as the GNOME automount). Needs the polkit
     rule when no desktop session is open (system/polkit-meteor-disks.rules, see README)."""
     labels = [os.path.basename(CFG["disk"])] + [l for l in DISK_LABELS if l != os.path.basename(CFG["disk"])]
     lines, ok_all, any_plugged = [], True, False
@@ -123,7 +123,7 @@ def mount_ssd(p=None):
                 out += " (not authorized without a desktop session: install the polkit rule, README)"
         lines.append("%s: %s" % (label, out.strip()))
     if not any_plugged:
-        return 404, {"error": "no mission disk plugged in (%s)" % ", ".join(labels)}
+        return 404, {"error": "no campaign disk plugged in (%s)" % ", ".join(labels)}
     if ok_all:
         return 200, {"ok": True, "output": "\n".join(lines)}
     return 500, {"error": "\n".join(lines)}

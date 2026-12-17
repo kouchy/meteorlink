@@ -9,9 +9,9 @@ import zlib
 
 from meteorlink.review import segz
 
-from meteorlink.mission.camera import night_source_label, preview_folder, preview_kind
+from meteorlink.campaign.camera import night_source_label, preview_folder, preview_kind
 from meteorlink.core import iso
-from meteorlink.mission.night import current_night, session_info
+from meteorlink.campaign.night import current_night, session_info
 
 _MASKS = {}
 

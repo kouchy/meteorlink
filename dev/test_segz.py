@@ -470,7 +470,7 @@ def test_server(tmp):
             from meteorlink.machine import sounds   # noqa: F401
         except ImportError:   # sounds.py needs numpy; nothing here uses it
             sys.modules["meteorlink.machine.sounds"] = types.ModuleType("meteorlink.machine.sounds")
-    from meteorlink.mission.status import newest_segment
+    from meteorlink.campaign.status import newest_segment
     from meteorlink.review.frames import frame_to_hi_lo, latest_frame
     from meteorlink.review.review import GtContext
     data, meta = latest_frame(night)

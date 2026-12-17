@@ -1,4 +1,4 @@
-// Allow user cassagnea to mount the mission disks through udisks without a desktop session
+// Allow user cassagnea to mount the campaign disks through udisks without a desktop session
 // (so the dashboard can mount them at boot or from SSH). Replaces 50-meteor-ssd.rules. Install once:
 //   sudo cp ~/workspace/dashboard/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules
 //   sudo rm -f /etc/polkit-1/rules.d/50-meteor-ssd.rules

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MeteorLink · night control and review: web dashboard of the whole-night meteor acquisition on `meteor`.
+"""MeteorLink Campaign · night control and review: web dashboard of the whole-night meteor acquisition on `meteor`.
 
 Standard library only (Python >= 3.8). Serves a single page (static/index.html) and a small JSON API:
   - pre-flight checks (disks, clock/chrony, GPS, camera, Pylon Viewer, binaries, usbfs)
@@ -19,17 +19,17 @@ import os
 import threading
 from http.server import ThreadingHTTPServer
 
-from meteorlink.mission import demo
+from meteorlink.campaign import demo
 from meteorlink.machine import machine
 from meteorlink.machine import sounds
 from meteorlink.review import replay
 from meteorlink import roles
 
 from meteorlink.core import CFG, DEMO, HERE, STATE_DIR
-from meteorlink.mission.disks import DISK_LABELS, mount_ssd, mounted_disks
-from meteorlink.mission.launch import end_watch
-from meteorlink.mission.procs import scan_procs
-from meteorlink.mission.status import SYSMON, build_status
+from meteorlink.campaign.disks import DISK_LABELS, mount_ssd, mounted_disks
+from meteorlink.campaign.launch import end_watch
+from meteorlink.campaign.procs import scan_procs
+from meteorlink.campaign.status import SYSMON, build_status
 from meteorlink.web import Handler, ROLES
 
 

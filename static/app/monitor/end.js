@@ -6,7 +6,7 @@ import {poll} from './status.js';
 import {optRows} from '../start/options.js';
 import {FP, FP_KEYS, fpFill, fpLoad, fpNote, fpValues, mInit, setMInit} from '../start/presets.js';
 
-// ---- Monitor: end of the mission, always shown in UTC AND local time; it can be moved earlier during the night ----
+// ---- Monitor: end of the night, always shown in UTC AND local time; it can be moved earlier during the night ----
 const tzName = t => tzLabel(t);
 const p2 = n => String(n).padStart(2, '0');
 const fmtUtc = t => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
@@ -73,7 +73,7 @@ export function init() {
   $('#m_endT').addEventListener('input', () => ST && renderEnd(ST));
   $('#m_endApply').onclick = () => busy($('#m_endApply'), async () => {
     const t = mEndParsed(); if (isNaN(t)) return;
-    if (!await ask({title: 'Change the end of the mission?', yes: 'Set the end', html:
+    if (!await ask({title: 'Change the end of the night?', yes: 'Set the end', html:
       `The night will stop cleanly at <b>${fmtUtc(t).slice(11)} UTC</b> · <b>${fmtLoc(t).slice(11)} ${esc(tzName(t))}</b> (${fmtUtc(t).slice(0, 10)} UTC), in ${fmtDur((t - Date.now()) / 1000)}.`})) return;
     const r = await api('/api/night/end', {until: fmtUtc(t).replace(' ', 'T')});
     if (r.error) notify('error', 'End not changed: ' + r.error); else notify('ok', `The night will stop at ${fmtUtc(t).slice(11)} UTC · ${fmtLoc(t).slice(11)} ${tzName(t)}`);
@@ -101,6 +101,6 @@ export function init() {
     else notify('ok', stop ? 'FMDT stopped: the acquisition goes on without detection' : 'FMDT starts again in a few seconds');
     setTimeout(poll, 2500);
   });
-  $('#f_demo').addEventListener('change', () => { if (FP) fpFill('s', $('#f_demo').checked ? FP.demo : FP.mission); });
+  $('#f_demo').addEventListener('change', () => { if (FP) fpFill('s', $('#f_demo').checked ? FP.demo : FP.campaign); });
   fpLoad();
 }

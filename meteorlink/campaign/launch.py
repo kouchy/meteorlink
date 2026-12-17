@@ -9,17 +9,17 @@ import signal
 import threading
 import time
 
-from meteorlink.mission.camera import list_pfs, pfs_black, stop_preview, with_black_level
+from meteorlink.campaign.camera import list_pfs, pfs_black, stop_preview, with_black_level
 from meteorlink.core import CFG, DEMO, DEMO_MAX_MIN, PFS_DIR, RAW_FORMATS, STATE_DIR, STATE_FILE, iso, run, utc_now, write_json
-from meteorlink.mission.disks import DEMO_DIRNAME, SUBDIR, demo_root, disk_of, mission_nights, mounted_disks, night_dir
-from meteorlink.mission.fmdt import (
-    DEMO_PRESET, FMDT_PARAMS, FMDT_PAUSE, MISSION_PRESET, check_fmdt_params, fmdt_live_wrapper, live_files,
+from meteorlink.campaign.disks import DEMO_DIRNAME, SUBDIR, demo_root, disk_of, campaign_nights, mounted_disks, night_dir
+from meteorlink.campaign.fmdt import (
+    DEMO_PRESET, FMDT_PARAMS, FMDT_PAUSE, CAMPAIGN_PRESET, check_fmdt_params, fmdt_live_wrapper, live_files,
     preset_values, rn_fmdt_params,
 )
-from meteorlink.mission.night import current_night
-from meteorlink.mission.options import check_options
-from meteorlink.mission.procs import TMUX, TMUX_SESSION, scan_procs, tmux_has_session
-from meteorlink.mission.runnight import (
+from meteorlink.campaign.night import current_night
+from meteorlink.campaign.options import check_options
+from meteorlink.campaign.procs import TMUX, TMUX_SESSION, scan_procs, tmux_has_session
+from meteorlink.campaign.runnight import (
     DEFAULT_CAM_OPTS, DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, acq_codecs, default_day, emulator_args, emulator_params,
     expand_rn, run_night_defaults,
 )
@@ -150,7 +150,7 @@ def _start_night(p):
         if val and val != rnd.get(var, "Mono12p" if var == "PIXEL_FORMAT" else ""):
             env[var] = val
     # FMDT detection settings: from the form, else from the camera preset
-    preset = p.get("fmdt_preset") or (DEMO_PRESET if p.get("demo") else MISSION_PRESET)
+    preset = p.get("fmdt_preset") or (DEMO_PRESET if p.get("demo") else CAMPAIGN_PRESET)
     fp, err = check_fmdt_params(p.get("fmdt_params") or preset_values(preset))
     if err:
         return 400, {"error": err}
@@ -285,7 +285,7 @@ def defaults():
     nightn = day.strftime("%d")
     end = (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00")
     rnd = run_night_defaults()
-    return {"night": nightn, "nights": mission_nights(), "base": CFG["base"], "until": end,
+    return {"night": nightn, "nights": campaign_nights(), "base": CFG["base"], "until": end,
             "cam_opts": rnd.get("CAM_OPTS", DEFAULT_CAM_OPTS), "fmdt_opts": rnd.get("FMDT_OPTS", DEFAULT_FMDT_OPTS),
             "fmdt_extra": rnd.get("FMDT_EXTRA", ""), "fmdt_shift": rnd.get("FMDT_SHIFT", "auto"),
             "pixel_format": rnd.get("PIXEL_FORMAT", "Mono12p"), "raw_formats": RAW_FORMATS,

@@ -209,7 +209,7 @@ class Roles:
     @staticmethod
     def cookie(sid):
         """Set-Cookie value. HttpOnly: the page script never sees the token; SameSite=Strict: another site cannot
-        make the browser act with it. No Secure flag: the dashboard is served in plain HTTP on the mission Wi-Fi."""
+        make the browser act with it. No Secure flag: the dashboard is served in plain HTTP on the campaign Wi-Fi."""
         return "%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict" % (COOKIE, sid, COOKIE_MAX_AGE)
 
     def may(self, who, method, path):
