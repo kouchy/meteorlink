@@ -1,6 +1,10 @@
+import {$, api, ask, esc, notify} from '../core.js';
+import {updActions} from '../availability.js';
+import {dParamsChanged} from '../replay/navigate.js';
+
 // ---------------- FMDT presets (4 detection settings, one preset per camera) ----------------
-let FP = null;
-const FP_KEYS = ['hyst_lo', 'hyst_hi', 'knn_d', 'trk_ddev'];
+export let FP = null;
+export const FP_KEYS = ['hyst_lo', 'hyst_hi', 'knn_d', 'trk_ddev'];
 function fpBlock(px, title) {
   $('#' + px + '_fmdt').innerHTML = `<div class="fmdtbox"><div class="row">
     <label>${title}<select id="${px}_preset"></select></label>
@@ -27,8 +31,8 @@ function fpBlock(px, title) {
     FP.presets = r.presets; fpFill(px, id);
   };
 }
-function fpValues(px) { const o = {}; FP_KEYS.forEach(k => o[k] = $('#' + px + '_' + k).value); return o; }
-function fpFill(px, id) {
+export function fpValues(px) { const o = {}; FP_KEYS.forEach(k => o[k] = $('#' + px + '_' + k).value); return o; }
+export function fpFill(px, id) {
   if (!FP) return;
   $('#' + px + '_preset').value = id;
   const v = FP.presets[id].values;
@@ -36,14 +40,14 @@ function fpFill(px, id) {
   fpNote(px);
   if (px === 'd') dParamsChanged();
 }
-function fpNote(px) {
+export function fpNote(px) {
   if (!FP) return;
   const p = FP.presets[$('#' + px + '_preset').value], cur = fpValues(px);
   const changed = FP_KEYS.some(k => parseFloat(cur[k]) !== parseFloat(p.values[k]));
   $('#' + px + '_src').innerHTML = (p.follow ? 'preset follows run_night.sh' : `preset saved ${esc(p.saved || '(built-in values)')}`) +
     (changed ? ' · <span class="lvl warn">modified, not saved (used as is)</span>' : '') + ` · stored in ${esc(FP.file)}`;
 }
-async function fpLoad() {
+export async function fpLoad() {
   const r = await api('/api/fmdt/presets');
   if (r.error) { setTimeout(fpLoad, 5000); return; }
   FP = r;
@@ -53,7 +57,12 @@ async function fpLoad() {
     fpFill(px, keep && FP.presets[keep] ? keep : (px === 'd' || ($('#f_demo') && $('#f_demo').checked) ? FP.demo : FP.mission));
   });
 }
-fpBlock('s', 'FMDT detection preset');
-fpBlock('d', 'FMDT preset for the markers');
-fpBlock('m', 'Start from preset');
-let mInit = null;
+export let mInit = null;
+export function setMInit(v) { return mInit = v; }   // an imported name cannot be assigned
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  fpBlock('s', 'FMDT detection preset');
+  fpBlock('d', 'FMDT preset for the markers');
+  fpBlock('m', 'Start from preset');
+}

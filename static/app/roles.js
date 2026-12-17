@@ -1,3 +1,9 @@
+import {$, api, ask, ASK, esc, notify, ntfOpen, ROLE} from './core.js';
+import {store} from './shell.js';
+import {poll} from './monitor/status.js';
+import {MIX, sndShow} from './sounds.js';
+import {placePop} from './replay/overlays.js';
+
 // ---------------- roles: operator / observer, people connected ----------------
 // The server decides (roles.py): every action is refused to an observer with 403 {need: 'operator'}; api() turns that
 // into ONE dialog that offers to log in. Here: the two buttons of the header (people connected, my role), the login,
@@ -5,9 +11,9 @@
 // {mode: 'open' | 'roles', count, operators: [{name, since}], observers, me: {role, name}}; the status poll is the heartbeat.
 // Open mode (no operator password defined): everybody can do everything; an optional name signs the labels.
 const roleOpen = () => !!ROLE.p && ROLE.p.mode === 'open';
-const gtAuthor = () => (store('op_name') || '').trim().slice(0, 24) || undefined;   // open mode only: with roles, the server signs with the login name
+export const gtAuthor = () => (store('op_name') || '').trim().slice(0, 24) || undefined;   // open mode only: with roles, the server signs with the login name
 function rolePopClose() { for (const k of ['role', 'ppl']) { $('#' + k + 'Pop').hidden = true; $('#' + k + 'Btn').classList.remove('primary'); } }
-function roleSet(p) {
+export function roleSet(p) {
   if (!p || !p.me) return;
   const was = ROLE.p; ROLE.p = p;
   const op = p.me.role === 'operator', open = p.mode === 'open';
@@ -120,7 +126,7 @@ async function rolePassword() {   // define (open mode: with the name of the fir
   } finally { ROLE.asking = false; }
 }
 // An action was refused to an observer (api()), or an observer clicked a dimmed button: one dialog, with the way out
-async function roleDenied(quiet) {
+export async function roleDenied(quiet) {
   if (ROLE.p && ROLE.p.me.role === 'operator') setTimeout(poll, 0);   // the server says otherwise (it restarted): ask who I am now
   if (quiet) return;
   ROLE.deniedAt = Date.now();
@@ -131,25 +137,8 @@ async function roleDenied(quiet) {
   finally { ROLE.asking = false; }
   if (go) roleLogin();
 }
-document.addEventListener('click', e => {   // an observer on a dimmed button: the explanation instead of the action
-  if (!document.documentElement.classList.contains('observer') || !e.target.closest('[data-op]')) return;
-  e.preventDefault(); e.stopImmediatePropagation(); roleDenied();
-}, true);
-$('#roleBtn').onclick = e => {
-  e.stopPropagation(); if (!ROLE.p) return;
-  if (ROLE.p.me.role !== 'operator') { rolePopClose(); return roleLogin(); }
-  const open = $('#rolePop').hidden; rolePopClose(); setClose(); ntfOpen(false);
-  if (open) { $('#rolePop').hidden = false; $('#roleBtn').classList.add('primary'); roleRender(); placePop($('#rolePop'), $('#roleBtn')); }
-};
-$('#pplBtn').onclick = e => {
-  e.stopPropagation(); if (!ROLE.p) return;
-  const open = $('#pplPop').hidden; rolePopClose(); setClose(); ntfOpen(false);
-  if (open) { $('#pplPop').hidden = false; $('#pplBtn').classList.add('primary'); pplRender(); placePop($('#pplPop'), $('#pplBtn')); }
-};
-document.addEventListener('click', e => { if (!e.target.closest('#roleW') && !e.target.closest('#pplW')) rolePopClose(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') rolePopClose(); });
 
-let RED = store('red') !== '0', DIM = parseInt(store('dim') || '55', 10);
+let RED, DIM;   // set in init()
 function applyTheme() {
   // red light and dimming are for the observing site: the indoor theme shows the real colours at full brightness
   const indoor = document.documentElement.dataset.theme === 'indoor';
@@ -163,11 +152,33 @@ function applyTheme() {
 }
 // display settings bubble (⚙): opens on click, closes on a click elsewhere or Esc
 // one panel at a time: opening the settings closes the notifications, and the other way round
-function setClose() { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); }
-$('#setBtn').onclick = e => { e.stopPropagation(); ntfOpen(false); $('#setPop').hidden = !$('#setPop').hidden; if (!$('#setPop').hidden) api('/api/sounds').then(r => { if (!r.error) { MIX.srv = r; sndShow(); } }); $('#setBtn').classList.toggle('primary', !$('#setPop').hidden); };
-document.addEventListener('click', e => { if (!$('#setPop').hidden && !e.target.closest('.setw')) { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#setPop').hidden) { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); } });
-document.addEventListener('ui-settings', applyTheme);   // the theme changed (ui/settings.js)
-$('#redBtn').onclick = () => { RED = !RED; store('red', RED ? '1' : '0'); applyTheme(); };
-$('#dim').oninput = () => { DIM = parseInt($('#dim').value, 10); store('dim', String(DIM)); applyTheme(); };
-applyTheme();
+export function setClose() { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); }
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  document.addEventListener('click', e => {   // an observer on a dimmed button: the explanation instead of the action
+    if (!document.documentElement.classList.contains('observer') || !e.target.closest('[data-op]')) return;
+    e.preventDefault(); e.stopImmediatePropagation(); roleDenied();
+  }, true);
+  $('#roleBtn').onclick = e => {
+    e.stopPropagation(); if (!ROLE.p) return;
+    if (ROLE.p.me.role !== 'operator') { rolePopClose(); return roleLogin(); }
+    const open = $('#rolePop').hidden; rolePopClose(); setClose(); ntfOpen(false);
+    if (open) { $('#rolePop').hidden = false; $('#roleBtn').classList.add('primary'); roleRender(); placePop($('#rolePop'), $('#roleBtn')); }
+  };
+  $('#pplBtn').onclick = e => {
+    e.stopPropagation(); if (!ROLE.p) return;
+    const open = $('#pplPop').hidden; rolePopClose(); setClose(); ntfOpen(false);
+    if (open) { $('#pplPop').hidden = false; $('#pplBtn').classList.add('primary'); pplRender(); placePop($('#pplPop'), $('#pplBtn')); }
+  };
+  document.addEventListener('click', e => { if (!e.target.closest('#roleW') && !e.target.closest('#pplW')) rolePopClose(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') rolePopClose(); });
+  RED = store('red') !== '0'; DIM = parseInt(store('dim') || '55', 10);
+  $('#setBtn').onclick = e => { e.stopPropagation(); ntfOpen(false); $('#setPop').hidden = !$('#setPop').hidden; if (!$('#setPop').hidden) api('/api/sounds').then(r => { if (!r.error) { MIX.srv = r; sndShow(); } }); $('#setBtn').classList.toggle('primary', !$('#setPop').hidden); };
+  document.addEventListener('click', e => { if (!$('#setPop').hidden && !e.target.closest('.setw')) { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#setPop').hidden) { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); } });
+  document.addEventListener('ui-settings', applyTheme);   // the theme changed (ui/settings.js)
+  $('#redBtn').onclick = () => { RED = !RED; store('red', RED ? '1' : '0'); applyTheme(); };
+  $('#dim').oninput = () => { DIM = parseInt($('#dim').value, 10); store('dim', String(DIM)); applyTheme(); };
+  applyTheme();
+}

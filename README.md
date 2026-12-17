@@ -428,7 +428,7 @@ meteorlink/          the Python code
   mission/           what drives a night: start and stop, camera, FMDT, checks, status
   review/            what reads a recorded night: segments, frames, replay, ground truth
   machine/           the computer itself: audio, Bluetooth, network, sounds
-static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script, see static/app/README.md)
+static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script: ES modules, see static/app/README.md)
 system/              the systemd unit and the polkit rules
 scripts/             start_dashboard.sh, uninstall.sh, steps.sh (the steps of install.sh)
 dev/                 local demo server, static checks, snapshot of the answers, regression bench, tests
@@ -446,7 +446,6 @@ the demo videos, the disks and the FMDT presets from it (to untie before `review
 |---|---|
 | `core.py` | shared state (`CFG`, state folder) and small helpers |
 | `roles.py` | operators and observers, login, people connected |
-| `appjs.py` | the script of the page: the files of `static/app` put end to end as `/app.js` |
 | `web.py` | HTTP: who sends a request, the table of routes, the answers |
 
 `meteorlink/mission/`

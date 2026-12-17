@@ -1,5 +1,13 @@
+import {$, DEF, DEMOI, esc, NET, num, setDis, ST} from './core.js';
+import {store} from './shell.js';
+import {untilErr, updDest} from './start/form.js';
+import {rActions} from './replay/groundtruth.js';
+import {M_OPTI, mSame} from './monitor/end.js';
+import {effPix, GB_PER_H, updPix} from './start/kind.js';
+import {optErr, updMode} from './start/options.js';
+
 // ---------------- what is possible now: every button that cannot work is disabled and says why ----------------
-function updActions() {
+export function updActions() {
   const s = ST; if (!s) return;
   const n = s.night || {}, run = !!n.running, d = s.disk || {}, pv = !!(s.preview && s.preview.running), off = NET.down ? 'no answer from the dashboard' : '';
   fillDisks(); const sd = selDisk();
@@ -26,10 +34,10 @@ function updActions() {
 
 // ---------------- external disks (SSD, HDD...): the night is recorded on the one chosen in Start ----------------
 const diskList = () => (ST && ST.disk && ST.disk.disks) || (DEF && DEF.disks) || [];
-const selDisk = () => diskList().find(d => d.mount === $('#f_disk').value) || null;
-const nightBase = () => (selDisk() || {}).base || (DEF ? DEF.base : '');
+export const selDisk = () => diskList().find(d => d.mount === $('#f_disk').value) || null;
+export const nightBase = () => (selDisk() || {}).base || (DEF ? DEF.base : '');
 let DISK_SIG = '';
-function fillDisks() {   // the list follows the disks plugged in; the choice is kept (this browser)
+export function fillDisks() {   // the list follows the disks plugged in; the choice is kept (this browser)
   const L = diskList(), rate = GB_PER_H[effPix()] || 311;
   const sig = JSON.stringify(L.map(d => [d.mount, d.mounted, Math.round(d.free_gb || 0)])) + rate;
   if (sig === DISK_SIG) return; DISK_SIG = sig;
@@ -39,4 +47,8 @@ function fillDisks() {   // the list follows the disks plugged in; the choice is
   $('#f_disk').innerHTML = L.map(d => `<option value="${esc(d.mount)}" ${d.mount === cur ? 'selected' : ''} ${d.mounted ? '' : 'disabled'}>` +
     esc(d.name + (d.mounted ? ` · ${num(d.free_gb)} GB free · ≈ ${num(Math.max(0, d.free_gb - 20) / rate, 1)} h of ${effPix()}` : ' · NOT MOUNTED')) + '</option>').join('');
 }
-$('#f_disk').addEventListener('change', () => { store('f_disk', $('#f_disk').value); updDest(); updPix(); updMode(); });
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  $('#f_disk').addEventListener('change', () => { store('f_disk', $('#f_disk').value); updDest(); updPix(); updMode(); });
+}

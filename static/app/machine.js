@@ -1,3 +1,7 @@
+import {$, api, ask, busy, esc, fmtDur, notify, num} from './core.js';
+import {CUR_TAB} from './shell.js';
+import {MIX, MIX_ROWS, MIXB, mixSaveB, playSound, SB, sndCtx, sndShow} from './sounds.js';
+
 // ---------------- Machine tab: audio output, Bluetooth, file indexer, configuration checks ----------------
 const MC = {st: null, t: null};
 const KIND_LBL = {bluetooth: 'Bluetooth', jack: 'jack', hdmi: 'HDMI'};
@@ -7,7 +11,7 @@ async function mcForce(r, again, what) {   // the server refuses some actions du
   if (!await ask({title: 'A night is running', danger: true, yes: what, html: esc(r.error) + '.<br>Do it anyway?'})) return {cancel: true};
   return again();
 }
-async function mcLoad() {
+export async function mcLoad() {
   clearTimeout(MC.t);
   const r = await api('/api/machine');
   if (!r.error) {   // redraw only on a change (the buttons stay clickable) and never while a volume slider is held
@@ -72,29 +76,7 @@ function mcRender() {
   $('#mcIdxBtn').textContent = ix.enabled ? 'Disable' : 'Enable';
   $('#mcIdxFlush').disabled = !ix.cache_bytes;
 }
-$('#mcAll').onchange = () => MC.st && mcRender();   // (MC.key unchanged: a filter change redraws directly)
-$('#mcAuto').onchange = async () => { await api('/api/machine/audio', {action: 'order', order: MC.st.prefs.order, auto_output: $('#mcAuto').checked}); mcLoad(); };
-$('#mcAwake').onchange = async () => { await api('/api/machine/audio', {action: 'keep_awake', on: $('#mcAwake').checked}); mcLoad(); };
-$('#mcAwakeMin').onchange = async () => { await api('/api/machine/audio', {action: 'keep_awake', minutes: +$('#mcAwakeMin').value}); mcLoad(); };
-$('#mcRecon').onchange = async () => { await api('/api/machine/audio', {action: 'auto_reconnect', on: $('#mcRecon').checked}); mcLoad(); };
-$('#mcScan').onclick = async () => {
-  const go = () => api('/api/machine/bt/scan', {seconds: 15, force: true});
-  const r = await mcForce(await api('/api/machine/bt/scan', {seconds: 15}), go, 'Search');
-  if (r.error) notify('error', 'Bluetooth: ' + r.error); mcLoad();
-};
-$('#mcIdxBtn').onclick = () => busy($('#mcIdxBtn'), async () => {
-  const on = !MC.st.indexer.enabled;
-  const r = await mcForce(await api('/api/machine/indexer', {enable: on}), () => api('/api/machine/indexer', {enable: on, force: true}), 'Enable');
-  if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'File indexer ' + (on ? 'enabled' : 'disabled'));
-  mcLoad(); mcChecks();
-});
-$('#mcIdxFlush').onclick = () => busy($('#mcIdxFlush'), async () => {
-  if (!await ask({title: 'Empty the indexer cache?', danger: true, yes: 'Delete', html: `<span class="mono">${esc(MC.st.indexer.cache)}</span> (${fmtBytes(MC.st.indexer.cache_bytes)}) is deleted for good. ${MC.st.indexer.enabled ? 'The indexer is stopped first and rebuilds it afterwards.' : 'The indexer is disabled: it stays empty.'}`})) return;
-  const r = await mcForce(await api('/api/machine/indexer/flush', {}), () => api('/api/machine/indexer/flush', {force: true}), 'Delete');
-  if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'Indexer cache emptied: ' + fmtBytes(r.freed_bytes) + ' freed');
-  mcLoad();
-});
-async function mcChecks() {
+export async function mcChecks() {
   const r = await api('/api/machine/checks');
   // one line per setting: its state as a pictogram, its name, what was found, and the command to run when it is not right
   const st = c => c.ok ? ['ok', 'check', 'ok'] : c.ok === false ? ['warn', 'triangle-alert', 'to fix'] : ['unk', 'info', 'cannot be checked'];
@@ -102,7 +84,6 @@ async function mcChecks() {
     <td class="ic" title="${st(c)[2]}"><ui-icon name="${st(c)[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
     <td class="dt">${esc(c.detail)}</td><td class="fx">${c.ok || !c.fix ? '' : `<code class="cmd" title="Click to select the whole command">${esc(c.fix)}</code>`}</td></tr>`).join('');
 }
-$('#mcChkBtn').onclick = () => busy($('#mcChkBtn'), mcChecks);
 
 // ---------------- Machine tab: Wi-Fi access point and RDP server (read-only) ----------------
 // Same table as the configuration: pictogram, name, what was found, and a command to run by hand when there is one.
@@ -113,7 +94,7 @@ const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command 
     <td class="dt"><span class="vl">${esc(c.value)}</span>${c.detail ? '<br>' + esc(c.detail) : ''}</td>
     <td class="fx">${c.cmd ? `<code class="cmd" title="Click to select the whole command">${esc(c.cmd)}</code>` : ''}</td></tr>`; }).join('');
 const netSel = id => { const n = getSelection().anchorNode; return !!n && !getSelection().isCollapsed && $(id).contains(n); };   // a command being selected is not redrawn
-async function netLoad() {
+export async function netLoad() {
   clearTimeout(NETW.t);
   const r = await api('/api/machine/net');
   if (r.error) { NETW.kw = NETW.kr = null; $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
@@ -141,12 +122,11 @@ async function netLoad() {
   }
   if (CUR_TAB === 'pre') NETW.t = setTimeout(netLoad, 10000);   // the list of devices and their signal move
 }
-$('#netBtn').onclick = () => busy($('#netBtn'), netLoad);
 
 // ---------------- Machine tab: sound mixer ----------------
 const MIX_LBL = {meteor: ['☄ Meteor', 'each new meteor clip of the running night'], error: ['⛔ Error', 'a new error, then its repeats on meteor'],
   warning: ['⚠ Warning', 'a new warning'], reminder: ['⏰ Reminder', 'before the end of the night: 60, 30, 10, 5 and 1 min']};
-async function mixLoad() {
+export async function mixLoad() {
   clearTimeout(MIX.t);
   const r = await api('/api/sounds');
   if (!r.error) {
@@ -163,7 +143,7 @@ function mixStateText() {
   $('#mixState').innerHTML = (p.error ? `<span class="lvl error">player: ${esc(p.error)}</span> ` : '') + (p.open ? `🔊 meteor stream open${p.playing ? ' · playing' : ''}` : 'meteor stream closed') +
     (r.errors_active.length ? ` · ${r.errors_active.length} active error(s), ${r.acked.length} acknowledged` : '');
 }
-function mixRender() {
+export function mixRender() {
   const r = MIX.srv; if (!r) return;
   const S = r.settings, opts = cur => r.catalog.map(c => `<option value="${c.id}" ${c.id === cur ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
   const vol = (side, row, v) => `<input type="range" min="0" max="100" value="${mixPc(v)}" data-mv="${side}|${row}" style="width:90px;vertical-align:middle"> <span class="note" data-mvl="${side}|${row}" style="display:inline-block;width:3.2em;text-align:right;font-variant-numeric:tabular-nums">${mixPc(v)} %</span>`;
@@ -207,4 +187,32 @@ function mixRender() {
   $('#mixNight').onchange = () => sset({master: {night_only: $('#mixNight').checked}});
   $('#mixRep').onchange = () => sset({master: {repeat_min: Math.max(0, parseInt($('#mixRep').value, 10) || 0)}});
   $('#mixAck').onclick = async () => { await api('/api/sounds/ack', {}); MIX.key = null; mixLoad(); notify('ok', 'Errors acknowledged: meteor will not repeat them'); };
+}
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  $('#mcAll').onchange = () => MC.st && mcRender();   // (MC.key unchanged: a filter change redraws directly)
+  $('#mcAuto').onchange = async () => { await api('/api/machine/audio', {action: 'order', order: MC.st.prefs.order, auto_output: $('#mcAuto').checked}); mcLoad(); };
+  $('#mcAwake').onchange = async () => { await api('/api/machine/audio', {action: 'keep_awake', on: $('#mcAwake').checked}); mcLoad(); };
+  $('#mcAwakeMin').onchange = async () => { await api('/api/machine/audio', {action: 'keep_awake', minutes: +$('#mcAwakeMin').value}); mcLoad(); };
+  $('#mcRecon').onchange = async () => { await api('/api/machine/audio', {action: 'auto_reconnect', on: $('#mcRecon').checked}); mcLoad(); };
+  $('#mcScan').onclick = async () => {
+    const go = () => api('/api/machine/bt/scan', {seconds: 15, force: true});
+    const r = await mcForce(await api('/api/machine/bt/scan', {seconds: 15}), go, 'Search');
+    if (r.error) notify('error', 'Bluetooth: ' + r.error); mcLoad();
+  };
+  $('#mcIdxBtn').onclick = () => busy($('#mcIdxBtn'), async () => {
+    const on = !MC.st.indexer.enabled;
+    const r = await mcForce(await api('/api/machine/indexer', {enable: on}), () => api('/api/machine/indexer', {enable: on, force: true}), 'Enable');
+    if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'File indexer ' + (on ? 'enabled' : 'disabled'));
+    mcLoad(); mcChecks();
+  });
+  $('#mcIdxFlush').onclick = () => busy($('#mcIdxFlush'), async () => {
+    if (!await ask({title: 'Empty the indexer cache?', danger: true, yes: 'Delete', html: `<span class="mono">${esc(MC.st.indexer.cache)}</span> (${fmtBytes(MC.st.indexer.cache_bytes)}) is deleted for good. ${MC.st.indexer.enabled ? 'The indexer is stopped first and rebuilds it afterwards.' : 'The indexer is disabled: it stays empty.'}`})) return;
+    const r = await mcForce(await api('/api/machine/indexer/flush', {}), () => api('/api/machine/indexer/flush', {force: true}), 'Delete');
+    if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'Indexer cache emptied: ' + fmtBytes(r.freed_bytes) + ' freed');
+    mcLoad();
+  });
+  $('#mcChkBtn').onclick = () => busy($('#mcChkBtn'), mcChecks);
+  $('#netBtn').onclick = () => busy($('#netBtn'), netLoad);
 }

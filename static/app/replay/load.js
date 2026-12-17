@@ -1,5 +1,18 @@
+import {$, api, busy, fmtDur, notify, ST} from '../core.js';
+import {formData} from '../datetime.js';
+import {poll} from '../monitor/status.js';
+import {updActions} from '../availability.js';
+import {sleep} from '../start/form.js';
+import {R, rFps} from './source.js';
+import {GT, gtBar, gtKey, gtLoad, rActions, rNightTxt} from './groundtruth.js';
+import {rList, rWantOthers} from './list.js';
+import {rDrawImage, rDrawTimeline} from './draw.js';
+import {rFetch, rFitCanvas} from './overlays.js';
+import {FP, fpValues} from '../start/presets.js';
+import {markDemoUse} from '../start/kind.js';
+
 // ---- camera preview source: the camera itself when no night runs (nothing kept, so no timeline)
-function rPreviewInfo() {
+export function rPreviewInfo() {
   R.info = {total: 0, live: false, bands: [], detected: [], expected: [], preview: true};
   $('#r_live').style.display = 'none'; $('#r_demoPanel').style.display = 'none';
   $('#r_periodL').style.display = '';
@@ -11,7 +24,7 @@ function rPreviewInfo() {
     $('#r_srcbar').className = 'srcbar'; $('#r_srcbar').style.display = '';
   }
 }
-async function rFetchPreview() {
+export async function rFetchPreview() {
   const q = new URLSearchParams({scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0', _: Date.now()});
   const t0 = performance.now();
   try {
@@ -30,19 +43,6 @@ async function rFetchPreview() {
       ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${Math.round(performance.now() - t0)} ms`;
   } catch (e) { $('#r_info').textContent = 'error: ' + e; }
 }
-$('#prevStart').onclick = () => busy($('#prevStart'), async () => {
-  const fd = formData($('#camForm'));
-  const t = notify('info', 'Opening the camera…', 60000);
-  const r = await api('/api/preview/start', {cam_opts: fd.cam_opts, cam_pfs: fd.cam_pfs, black_level: fd.black_level, emulator: fd.emulator, minutes: parseFloat($('#p_min').value), pixel_format: $('#f_pix').value}); t.remove();
-  if (r.error) notify('error', 'Preview not started: ' + r.error); else notify('ok', `Preview running: it stops by itself after ${$('#p_min').value} min`);
-  await poll(); rPreviewInfo();
-});
-$('#c_emu').addEventListener('change', updActions);
-$('#prevStop').onclick = () => busy($('#prevStop'), async () => {
-  const r = await api('/api/preview/stop', {});
-  if (r.error) notify('error', 'Preview not stopped: ' + r.error); else notify('info', 'Preview stopped, camera released');
-  await sleep(800); await poll(); rPreviewInfo();
-});
 // The loading bar of a night being opened: shown only if the answer takes more than 0.4 s (the first opening since the
 // dashboard started reads the times of every frame); the server tells how far it is. Returns the function that ends it.
 function rLoadBar(folder) {
@@ -59,7 +59,7 @@ function rLoadBar(folder) {
   }, 200);
   return () => { on = false; clearTimeout(show); clearInterval(poll); el.style.display = 'none'; el.classList.remove('wait'); };
 }
-async function rLoadInfo(reset) {
+export async function rLoadInfo(reset) {
   if (!R.src) return;
   let I;
   if (R.src.kind === 'demo') {
@@ -117,4 +117,21 @@ function rDemoPanel(I) {
   $('#d_analyze').textContent = I.analyzed === I.analyzable && I.analyzable ? 'Re-run FMDT analysis' : 'Analyze the videos with FMDT';
   $('#d_cmd').textContent = I.fmdt_cmd + (ST && ST.night && ST.night.running ? '\n⚠ a night is running: the analysis uses CPU cores for ~15 s' : '');
   if (a.state === 'running') setTimeout(() => { if (R.src && R.src.kind === 'demo') rLoadInfo(false); }, 2000);
+}
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  $('#prevStart').onclick = () => busy($('#prevStart'), async () => {
+    const fd = formData($('#camForm'));
+    const t = notify('info', 'Opening the camera…', 60000);
+    const r = await api('/api/preview/start', {cam_opts: fd.cam_opts, cam_pfs: fd.cam_pfs, black_level: fd.black_level, emulator: fd.emulator, minutes: parseFloat($('#p_min').value), pixel_format: $('#f_pix').value}); t.remove();
+    if (r.error) notify('error', 'Preview not started: ' + r.error); else notify('ok', `Preview running: it stops by itself after ${$('#p_min').value} min`);
+    await poll(); rPreviewInfo();
+  });
+  $('#c_emu').addEventListener('change', updActions);
+  $('#prevStop').onclick = () => busy($('#prevStop'), async () => {
+    const r = await api('/api/preview/stop', {});
+    if (r.error) notify('error', 'Preview not stopped: ' + r.error); else notify('info', 'Preview stopped, camera released');
+    await sleep(800); await poll(); rPreviewInfo();
+  });
 }

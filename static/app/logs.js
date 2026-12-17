@@ -1,5 +1,7 @@
+import {$, api, esc} from './core.js';
+
 // ---------------- logs ----------------
-async function loadLog() {
+export async function loadLog() {
   const which = $('#logWhich').value, run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
   const r = await api(`/api/log?which=${which}&n=${$('#logN').value}&run=${encodeURIComponent(run)}`);
   $('#logRunL').style.display = which.startsWith('fmdt') ? '' : 'none';
@@ -13,11 +15,18 @@ async function loadLog() {
   pre.textContent = (r.lines || []).join('\n') || '—';
   if (atBottom) pre.scrollTop = pre.scrollHeight;
 }
-$('#logBtn').onclick = loadLog; $('#logWhich').onchange = loadLog; $('#logRun').onchange = loadLog;
+  
 let LOG_TICK = 0, LOG_BUSY = false;
-setInterval(async () => {   // live: every second for FMDT (its progress line moves at each frame), every 5 s for the other logs
-  LOG_TICK++;
-  if (LOG_BUSY || !$('#logAuto').checked || !$('#tab-logs').classList.contains('active')) return;
-  if (!$('#logWhich').value.startsWith('fmdt') && LOG_TICK % 5) return;
-  LOG_BUSY = true; try { await loadLog(); } finally { LOG_BUSY = false; }
-}, 1000);
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  $('#logBtn').onclick = loadLog;
+  $('#logWhich').onchange = loadLog;
+  $('#logRun').onchange = loadLog;
+  setInterval(async () => {   // live: every second for FMDT (its progress line moves at each frame), every 5 s for the other logs
+    LOG_TICK++;
+    if (LOG_BUSY || !$('#logAuto').checked || !$('#tab-logs').classList.contains('active')) return;
+    if (!$('#logWhich').value.startsWith('fmdt') && LOG_TICK % 5) return;
+    LOG_BUSY = true; try { await loadLog(); } finally { LOG_BUSY = false; }
+  }, 1000);
+}

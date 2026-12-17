@@ -113,7 +113,9 @@
     const ev = (el, t, fx, fy, extra = {}) => { const r = el.getBoundingClientRect();
       el.dispatchEvent(new (t === 'wheel' ? WheelEvent : MouseEvent)(t, Object.assign({clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, bubbles: true, cancelable: true}, extra))); };
     const tl = q('#r_tl'), im = q('#r_img'); res.canvas = {};
-    const view = () => typeof R === 'undefined' ? [] : ['span=' + Math.round(R.v1 - R.v0), 'g=' + R.g];
+    // the state of the Replay: a global of the page before it was made of modules, given by app/main.js since
+    const RS = () => typeof R !== 'undefined' ? R : (window.__meteorlink || {}).R;
+    const view = () => !RS() ? [] : ['span=' + Math.round(RS().v1 - RS().v0), 'g=' + RS().g];
     const step = async (name, f) => { const n0 = H.log.length, e0 = H.err.length; f(); await W(900);
       res.canvas[name] = [...since(n0, e0), 'sel=' + document.querySelectorAll('#r_list tr.selrow').length, ...view()]; };
     await step('tl dblclick', () => ev(tl, 'dblclick', .5, .5));
@@ -158,7 +160,8 @@
       await tab('start'); await W(2500);
       set('#f_emu', mode === 'emu'); await W(500); set('#f_demo', mode === 'demo'); await W(1200);
       if (mode === 'emu') { set('#f_fmdtextra', '--trk-ext-d 5'); set('#f_camopts', '--exposure-us 30000 --gain 12 --fps 25'); await W(800); }
-      r.startLabel = q('#startBtn').textContent.trim(); r.form = typeof formData === 'function' ? formData(q('#startForm')) : '(formData is not reachable)';
+      r.startLabel = q('#startBtn').textContent.trim(); const fd = typeof formData === 'function' ? formData : (window.__meteorlink || {}).formData;   // a global before the modules
+      r.form = fd ? fd(q('#startForm')) : '(formData is not reachable)';
       r.visible = [...document.querySelectorAll('#startForm input, #startForm select')].filter(e => e.offsetWidth).map(e => e.name || e.id).sort();
       const n = H.log.length; q('#startBtn').click();
       for (let i = 0; i < 20 && !modal(); i++) await W(500);

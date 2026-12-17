@@ -1,9 +1,19 @@
+import {$, api, ask, esc, fmtDur, NET, notify, OV, setDis, ST} from '../core.js';
+import {FKC, GTC, PAL, store} from '../shell.js';
+import {gtAuthor} from '../roles.js';
+import {R, rDetected, rExpected, rFps, rTotal, utcStr} from './source.js';
+import {rLoadInfo, rPreviewInfo} from './load.js';
+import {rList, rListSel} from './list.js';
+import {rDrawImage, rDrawTimeline} from './draw.js';
+import {rPause, rSeek} from './overlays.js';
+import {rMeteorNav} from './navigate.js';
+
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
 // labels (ground truth) by class; FMDT tracks by what FMDT says. A star is yellow, labelled or not; noise is grey;
 // a meteor FMDT found but nobody reviewed yet is orange (green once labelled meteor).
-const GT = {data: null, raw: '', sel: null, trk: null, arm: null, busy: false, undo: [], redo: []};
-const gtEntries = () => (GT.data && R.src && R.src.kind !== 'preview') ? GT.data.entries : [];
+export const GT = {data: null, raw: '', sel: null, trk: null, arm: null, busy: false, undo: [], redo: []};
+export const gtEntries = () => (GT.data && R.src && R.src.kind !== 'preview') ? GT.data.entries : [];
 const gtQ = () => R.src.kind === 'demo' ? {src: 'demo'} : {folder: R.src.folder};
 const gtW = () => ({...gtQ(), author: gtAuthor()});   // a change: with the name that signs it in open mode (with roles the server puts the login name)
 // Which label goes with which detection. Several objects can be in the sky at the same time (two meteors, a meteor and
@@ -27,9 +37,9 @@ function gtDist(t, e) {
   const m = (d(f0) + d(f1)) / 2;
   return m <= GT_PX ? m : Infinity;
 }
-const gtKey = t => t.video ? `v:${t.video}:${t.tid}` : `n:${t.launch}:${t.run}:${t.tid}`;   // what names an FMDT track in the links of a label
+export const gtKey = t => t.video ? `v:${t.video}:${t.tid}` : `n:${t.launch}:${t.run}:${t.tid}`;   // what names an FMDT track in the links of a label
 const gtNear = (t, e) => !t.video || (e.gend >= t.gbeg - 300 && e.gbeg <= t.gend + 300);     // a demo video comes back at every pass of the loop: same pass only
-function gtPairs() {
+export function gtPairs() {
   // which label each FMDT track belongs to. Links made by hand first (several tracks may belong to one object: a meteor
   // FMDT cut in pieces, a plane seen as a string of stars), then the automatic pairing, one track per label, closest first.
   if (GT.pk && GT.pk[0] === GT.data && GT.pk[1] === R.info) return GT.pairs;
@@ -64,9 +74,9 @@ function gtPairs() {
   GT.pk = [GT.data, R.info]; GT.pairs = {t2e, e2t, hand};
   return GT.pairs;
 }
-const gtOf = t => gtPairs().t2e.get(t);
-const gtHas = (e, T) => (gtPairs().e2t.get(e) || []).some(t => T.includes(t));   // is label e paired with one of T?
-function rRows(list) {   // markers that overlap in time are stacked in the lane: item -> [row, rows]
+export const gtOf = t => gtPairs().t2e.get(t);
+export const gtHas = (e, T) => (gtPairs().e2t.get(e) || []).some(t => T.includes(t));   // is label e paired with one of T?
+export function rRows(list) {   // markers that overlap in time are stacked in the lane: item -> [row, rows]
   const ends = [], row = new Map();
   [...list].sort((a, b) => a.gbeg - b.gbeg).forEach(o => {
     let r = ends.findIndex(g => g < o.gbeg); if (r < 0) r = ends.length;
@@ -75,7 +85,7 @@ function rRows(list) {   // markers that overlap in time are stacked in the lane
   const n = Math.max(1, ends.length);
   return o => [row.get(o) || 0, n];
 }
-function gtTracks() {   // what FMDT called a meteor on this timeline (night: during the night; demo videos: offline analysis)
+export function gtTracks() {   // what FMDT called a meteor on this timeline (night: during the night; demo videos: offline analysis)
   if (!R.info) return [];
   // memoized: called for every label at every drawing, on a list of ~20 000 tracks when stars & noise are loaded
   const kind = R.src.kind, m = R.gtTrkMemo;
@@ -84,7 +94,7 @@ function gtTracks() {   // what FMDT called a meteor on this timeline (night: du
   R.gtTrkMemo = {info: R.info, kind, list};
   return list;
 }
-function gtStats() {
+export function gtStats() {
   const T = gtTracks(), E = gtEntries();
   let tp = 0, fp = 0, un = 0, pieces = 0; const seen = new Set();
   T.forEach(t => { const e = gtOf(t); if (!e) un++; else if (e.class !== 'meteor') fp++; else if (seen.has(e)) pieces++; else { seen.add(e); tp++; } });
@@ -92,7 +102,7 @@ function gtStats() {
   const pct = (a, b) => b ? Math.round(100 * a / b) + ' %' : '—';
   return {tp, fp, un, missed, pieces, labels: E.length, meteors: M.length, precision: pct(tp, tp + fp), recall: pct(tp, tp + missed)};
 }
-async function gtLoad() {
+export async function gtLoad() {
   if (!R.src || R.src.kind === 'preview') { GT.data = null; gtBar(); return; }
   const key = rSrcValue(), r = await api('/api/gt?' + new URLSearchParams(gtQ()));
   if (key !== rSrcValue() || GT.busy) return;
@@ -113,11 +123,11 @@ function gtSet(r, id, near) {
   gtBar(); if (R.info) { rList(); rDrawTimeline(); rDrawImage(); }
   rActions();
 }
-function gtSelect(e, seek) {
+export function gtSelect(e, seek) {
   GT.sel = e; GT.trk = null; GT.arm = null;
   gtBar(); if (seek && e) rSeek(e.gbeg); else { rDrawTimeline(); rDrawImage(); }
 }
-function gtSelectTrack(t) {   // a marker of FMDT: its label if it has one, else the verdict buttons
+export function gtSelectTrack(t) {   // a marker of FMDT: its label if it has one, else the verdict buttons
   const e = gtOf(t);
   GT.sel = e || null; GT.trk = e ? null : t; GT.arm = null; gtBar(); rDrawTimeline(); rDrawImage();
 }
@@ -125,7 +135,7 @@ function gtSelectTrack(t) {   // a marker of FMDT: its label if it has one, else
 // GT_WINDOW of them: a Ctrl+Z too many never undoes older work. {seq: the change in the history, g: where it is}
 const GT_WINDOW = 10;
 function gtDid(seq, g) { if (seq == null) return; GT.undo.push({seq, g}); if (GT.undo.length > GT_WINDOW) GT.undo.shift(); GT.redo = []; }
-async function gtSave(e, near) {
+export async function gtSave(e, near) {
   GT.busy = true;
   try {
     const r = await api('/api/gt/save', {...gtW(), entry: e});
@@ -137,14 +147,14 @@ async function gtSave(e, near) {
 }
 // Review of what FMDT detected: the detections without a verdict, in the order of the night
 const gtToReview = () => gtTracks().filter(t => !gtOf(t)).sort((a, b) => a.gbeg - b.gbeg);
-function gtReviewNext(dir = 1, from = null) {   // the next (dir < 0: previous) one after the frame shown, or after the detection `from`; wraps around
+export function gtReviewNext(dir = 1, from = null) {   // the next (dir < 0: previous) one after the frame shown, or after the detection `from`; wraps around
   const L = gtToReview(); if (!L.length) { notify('ok', 'Every FMDT meteor of this timeline has a verdict.'); return; }
   const g = from ? from.gbeg : R.g + 5;   // a jump lands 5 frames before the detection
   const t = dir > 0 ? L.find(x => x.gbeg > g) || L[0] : [...L].reverse().find(x => x.gbeg < g) || L[L.length - 1];
   rPause(); R.follow = false; gtSelectTrack(t); rSeek(t.gbeg - 5);
 }
 const gtAuto = () => store('gt_auto') === '1';   // after a verdict, straight to the next detection to review
-async function gtLabelTrack(cls) {   // verdict on a detection: the label takes its time window and its two points
+export async function gtLabelTrack(cls) {   // verdict on a detection: the label takes its time window and its two points
   const t = GT.trk; if (!t) return;
   if (gtAuto()) { await gtLabelTrackSave(t, cls); if (gtToReview().length) gtReviewNext(1, t); else gtBar(); return; }
   await gtLabelTrackSave(t, cls);
@@ -154,13 +164,13 @@ async function gtLabelTrackSave(t, cls) {
     origin: {kind: 'fmdt', launch: t.launch, run: t.run, tid: t.tid, night: R.info.name},
     fmdt: {type: t.type, gbeg: t.gbeg, gend: t.gend, xbeg: t.xbeg, ybeg: t.ybeg, xend: t.xend, yend: t.yend}});
 }
-async function gtAdd() {
+export async function gtAdd() {
   if (!R.info || !rTotal() || R.src.kind === 'preview') return;
   rPause(); R.follow = false;
   const id = await gtSave({class: 'meteor', gbeg: R.g, gend: R.g, origin: {kind: 'manual'}});
   if (id) { GT.arm = 'start'; gtBar(); }
 }
-async function gtDelete() {
+export async function gtDelete() {
   const e = GT.sel; if (!e) return;
   const r = await api('/api/gt/delete', {...gtW(), id: e.id});
   if (r.error) return notify('error', 'Label not deleted: ' + r.error);
@@ -171,7 +181,7 @@ async function gtDelete() {
 const GT_WHAT = {undo: {add: 'the label that was added is removed', update: 'the label is back as it was', delete: 'the deleted label is back'},
   redo: {add: 'the label is added again', update: 'the change of the label is applied again', delete: 'the label is deleted again'}};
 // one step back (redo: forth) among the changes of this page; then the timeline goes to the object and selects it
-async function gtStep(redo) {
+export async function gtStep(redo) {
   const from = redo ? GT.redo : GT.undo, to = redo ? GT.undo : GT.redo, name = redo ? 'Redo' : 'Undo';
   if (GT.busy) return;
   if (!from.length) return notify('info', redo ? 'Nothing to redo' : `Nothing to undo: Ctrl+Z only undoes the last ${GT_WINDOW} changes made in this page`, 4000);
@@ -195,23 +205,23 @@ async function gtUndo() {
   notify('info', 'Undone: ' + (GT_WHAT.undo[r.undone] || r.undone));
   GT.redo = []; GT.sel = null; gtSet(r.gt, r.id); if (GT.sel) rSeek(GT.sel.gbeg);
 }
-function gtSetFrame(which) {   // first / last frame of the selected label = current frame
+export function gtSetFrame(which) {   // first / last frame of the selected label = current frame
   const e = GT.sel; if (!e) return;
   const n = {...e};
   if (which === 'beg') { n.gbeg = R.g; if (n.gend < n.gbeg) n.gend = n.gbeg; } else { n.gend = R.g; if (n.gbeg > n.gend) n.gbeg = n.gend; }
   gtSave(n);
 }
-function gtName(e) {   // G3; on a demo night the videos are played in a loop, so the same label comes back: G3 at the first pass, G3.2 at the second...
+export function gtName(e) {   // G3; on a demo night the videos are played in a loop, so the same label comes back: G3 at the first pass, G3.2 at the second...
   if (!e || !e.num) return 'G?';
   const same = gtEntries().filter(x => x.id === e.id);
   if (same.length < 2) return 'G' + e.num;
   const k = same.map(x => x.gbeg).sort((a, b) => a - b).indexOf(e.gbeg);
   return 'G' + e.num + (k > 0 ? '.' + (k + 1) : '');
 }
-const gtSame = (a, b) => !!a && !!b && a.id === b.id && a.gbeg === b.gbeg;
+export const gtSame = (a, b) => !!a && !!b && a.id === b.id && a.gbeg === b.gbeg;
 // who made a label: its author (who saved it last), who created it when it is somebody else, and when
-const gtByTip = e => (e.author ? 'last change by ' + e.author : 'last change: not signed') + (e.created_by && e.created_by !== e.author ? ', created by ' + e.created_by : '') + (e.modified_utc ? ' · ' + e.modified_utc.replace('T', ' ').replace('Z', ' UTC') : '');
-function gtBar() {
+export const gtByTip = e => (e.author ? 'last change by ' + e.author : 'last change: not signed') + (e.created_by && e.created_by !== e.author ? ', created by ' + e.created_by : '') + (e.modified_utc ? ' · ' + e.modified_utc.replace('T', ' ').replace('Z', ' UTC') : '');
+export function gtBar() {
   rListSel();
   const bar = $('#gt_bar'), D = GT.data;
   bar.style.display = (D && R.src && R.src.kind !== 'preview') ? '' : 'none';
@@ -281,7 +291,7 @@ function aimCursor(col) {   // ring + tiny centre dot, in the colour of the obje
   return 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
 function gtTracksOf(e) { return gtPairs().e2t.get(gtEntries().find(x => gtSame(x, e))) || []; }
-async function gtToggleLink(t) {   // tie an FMDT track to the selected label, or take it away: what you decide always wins over the automatic pairing
+export async function gtToggleLink(t) {   // tie an FMDT track to the selected label, or take it away: what you decide always wins over the automatic pairing
   const e = GT.sel; if (!e || !t) return;
   const k = gtKey(t), mine = gtSame(gtOf(t), e), n = {...e, links: (e.links || []).filter(x => x !== k), unlinks: (e.unlinks || []).filter(x => x !== k)};
   if (mine) { n.unlinks.push(k); notify('info', `${t.type} #${t.tid} is no longer part of ${gtName(e)}`, 4000); }
@@ -296,87 +306,9 @@ async function gtToggleLink(t) {   // tie an FMDT track to the selected label, o
   }
   await gtSave(n, e.gbeg);
 }
-function gtArm(which) { GT.arm = GT.arm === which ? null : which; rPause(); gtBar(); }
-$('#gt_add').onclick = gtAdd; $('#gt_undo').onclick = gtUndo; $('#gt_redo').onclick = () => gtStep(true);
-$('#gt_export').onclick = () => {
-  if (!R.src || !GT.data) return;
-  const q = new URLSearchParams(gtQ());
-  if (R.src.kind === 'demo') { if (!R.meta || !R.meta.video) return; q.set('video', R.meta.video); }
-  location.href = '/api/gt/export?' + q;
-};
-(() => {   // image: click = point of the armed end; drag a handle = move a point
-  const c = $('#r_img'); let drag = null, moved = false, line = null;
-  const at = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * c.width, (ev.clientY - r.top) / r.height * c.height, c.width / r.width]; };
-  c.addEventListener('mousedown', ev => {
-    if (!R.meta || !R.info || R.src.kind === 'preview') return;
-    const [x, y, k] = at(ev);
-    const e = GT.sel;
-    const near = (px, py) => px != null && Math.hypot(px - x, py - y) <= 14 * k;
-    if (e && !GT.arm && (near(e.xend, e.yend) || near(e.xbeg, e.ybeg))) {
-      drag = near(e.xend, e.yend) ? 'end' : 'beg'; moved = false; GT.hold = drag; rDrawImage();
-      document.documentElement.classList.add('nocursor');   // the mouse pointer would hide what is aimed at
-      // the point slides along the line of the object (its direction is kept), from the other point outwards;
-      // Shift, or an object without its two points: free move (position only, as before)
-      const o = drag === 'end' ? 'beg' : 'end', ox = e['x' + o], oy = e['y' + o], dx = e['x' + drag] - ox, dy = e['y' + drag] - oy, l = Math.hypot(dx, dy);
-      line = !ev.shiftKey && ox != null && l >= 1 ? {ox, oy, ux: dx / l, uy: dy / l} : null;
-      ev.preventDefault(); return;
-    }
-    if (GT.arm === 'link') {   // the track under the click joins (or leaves) the selected label
-      const dd = o => o.xbeg == null ? Infinity : Math.min(Math.hypot(o.xbeg - x, o.ybeg - y), Math.hypot((o.xend ?? o.xbeg) - x, (o.yend ?? o.ybeg) - y), Math.hypot((o.xbeg + (o.xend ?? o.xbeg)) / 2 - x, (o.ybeg + (o.yend ?? o.ybeg)) / 2 - y));
-      const t = [...rDetected(), ...rExpected()].filter(o => R.g >= o.gbeg - 10 && R.g <= o.gend + 10).map(o => [dd(o), o]).filter(c => c[0] <= 40 * k).sort((a, b) => a[0] - b[0])[0];
-      if (t) gtToggleLink(t[1]); else notify('info', 'No FMDT track under the click at this frame', 3000);
-      ev.preventDefault(); return;
-    }
-    if (!GT.arm) {   // click on an object of the image: select it (the way to tell apart objects seen at the same time)
-      const seg = o => {   // distance from the click to the line of the object
-        if (o.xbeg == null || o.xend == null) return o.xbeg != null ? Math.hypot(o.xbeg - x, o.ybeg - y) : Infinity;
-        const dx = o.xend - o.xbeg, dy = o.yend - o.ybeg, l2 = dx * dx + dy * dy;
-        const a = l2 ? Math.max(0, Math.min(1, ((x - o.xbeg) * dx + (y - o.ybeg) * dy) / l2)) : 0;
-        return Math.hypot(o.xbeg + a * dx - x, o.ybeg + a * dy - y);
-      };
-      const vis = o => R.g >= o.gbeg - 10 && R.g <= o.gend + 10;
-      const best = lst => lst.filter(vis).map(o => [seg(o), o]).filter(c => c[0] <= 18 * k).sort((a, b) => a[0] - b[0])[0];
-      const le = OV.hide || !$('#r_ovgt').checked ? null : best(gtEntries()), lt = !OV.hide && $('#r_tracks').checked ? best([...rDetected(), ...rExpected()]) : null;
-      if (le && (!lt || le[0] <= lt[0] || gtOf(lt[1]) === le[1])) gtSelect(le[1]);
-      else if (lt) { gtSelectTrack(lt[1]); rDrawTimeline(); rDrawImage(); }
-      return;
-    }
-    if (e) {
-      const n = {...e}, a = GT.arm;
-      if (a === 'start') { n.gbeg = R.g; n.xbeg = x; n.ybeg = y; if (n.gend < n.gbeg) n.gend = n.gbeg; }
-      else { n.gend = R.g; n.xend = x; n.yend = y; if (n.gbeg > n.gend) n.gbeg = n.gend; }
-      GT.arm = a === 'start' && e.xend == null ? 'end' : null;   // a new object: its end comes next
-      const arm = GT.arm; gtSave(n, R.g).then(() => { GT.arm = arm; gtBar(); });
-      ev.preventDefault();
-    }
-  });
-  window.addEventListener('mousemove', ev => {
-    if (!drag || !GT.sel) return;
-    const [x, y] = at(ev), cl = (v, m) => Math.max(0, Math.min(m, v));
-    moved = true;
-    if (line) {   // projection of the mouse on the line, kept inside the image and on its side of the other point
-      const {ox, oy, ux, uy} = line;
-      const lim = (o, u, m) => u > 0 ? (m - o) / u : u < 0 ? -o / u : Infinity;   // where the line leaves the image
-      const t = Math.max(1, Math.min((x - ox) * ux + (y - oy) * uy, lim(ox, ux, c.width), lim(oy, uy, c.height)));
-      const r1 = v => Math.round(v * 10) / 10;
-      GT.sel['x' + drag] = r1(cl(ox + t * ux, c.width)); GT.sel['y' + drag] = r1(cl(oy + t * uy, c.height));
-    } else { GT.sel['x' + drag] = cl(x, c.width); GT.sel['y' + drag] = cl(y, c.height); }
-    rDrawImage();
-  });
-  window.addEventListener('mouseup', () => {
-    if (drag && GT.sel && moved) {
-      const n = {...GT.sel};
-      if (line) {   // slid along the line: the object starts (square) or ends (round) at the frame shown
-        if (drag === 'beg') { n.gbeg = R.g; if (n.gend < n.gbeg) n.gend = n.gbeg; } else { n.gend = R.g; if (n.gbeg > n.gend) n.gbeg = n.gend; }
-      }
-      gtSave(n, R.g);
-    }
-    if (GT.hold) { GT.hold = null; rDrawImage(); }
-    document.documentElement.classList.remove('nocursor');
-    drag = null; line = null;
-  });
-})();
-function rActions() {   // buttons of the player and of the ground truth that cannot work now
+export function gtArm(which) { GT.arm = GT.arm === which ? null : which; rPause(); gtBar(); }
+  
+export function rActions() {   // buttons of the player and of the ground truth that cannot work now
   const I = R.info, none = !R.src ? 'pick a mission first' : !I || !rTotal() ? 'no frame recorded yet' : '';
   ['#r_back', '#r_play', '#r_fwd'].forEach(k => setDis(k, none));
   rMeteorNav();
@@ -390,7 +322,7 @@ function rActions() {   // buttons of the player and of the ground truth that ca
   lg('lg-night', R.src && R.src.kind === 'night'); lg('lg-live', !!(I && I.live)); lg('lg-demo', !!(R.src && R.src.kind === 'demo'));
   lg('lg-stars', $('#r_stars').checked);
 }
-async function rLoadSources(keep) {
+export async function rLoadSources(keep) {
   const S0 = await api('/api/replay/sources');
   if (S0.error) { if (!S0.offline) notify('error', 'Missions not listed: ' + S0.error); return; }
   R.sources = S0;
@@ -409,14 +341,14 @@ async function rLoadSources(keep) {
   if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick) await rSelect(pick); }
 }
 // what the Mission list says of a night (everything the old "Source:" bar said, + the disk holding it)
-function rNightTxt(n, total) {
+export function rNightTxt(n, total) {
   const fr = total != null ? total : n.frames;
   return `${n.name}` + (n.disk ? ` · on ${n.disk}` : '') + ` · ${utcStr(n.start).slice(0, 16)} → ${utcStr(n.end).slice(11, 16)}` +
     (total != null ? ` (${fmtDur(total / rFps())})` : n.hours != null ? ` (${fmtDur(n.hours * 3600)})` : '') + (n.w ? ` · ${n.w}x${n.h} ${n.fmt}` : '') + (fr != null ? ` · ${fr} frames` : '') +
     ` · ${n.gb} GB` + (n.ratio ? ` (compressed ÷${n.ratio})` : '') + ` · ${n.clips} clips` + (n.labels ? ` · ${n.labels} label${n.labels === 1 ? '' : 's'}` : '');
 }
-function rSrcValue() { return R.src ? (R.src.kind === 'night' ? 'night:' + R.src.folder : R.src.kind) : ''; }
-async function rSelect(v) {
+export function rSrcValue() { return R.src ? (R.src.kind === 'night' ? 'night:' + R.src.folder : R.src.kind) : ''; }
+export async function rSelect(v) {
   rPause();
   R.src = v === 'demo' ? {kind: 'demo'} : v === 'preview' ? {kind: 'preview'} : {kind: 'night', folder: v.slice(6)};
   R.info = null; R.img = null; R.meta = null;
@@ -431,4 +363,89 @@ async function rSelect(v) {
   rActions();
   if (pv) { rPreviewInfo(); return; }
   await rLoadInfo(true);
+}
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  $('#gt_add').onclick = gtAdd;
+  $('#gt_undo').onclick = gtUndo;
+  $('#gt_redo').onclick = () => gtStep(true);
+  $('#gt_export').onclick = () => {
+    if (!R.src || !GT.data) return;
+    const q = new URLSearchParams(gtQ());
+    if (R.src.kind === 'demo') { if (!R.meta || !R.meta.video) return; q.set('video', R.meta.video); }
+    location.href = '/api/gt/export?' + q;
+  };
+  (() => {   // image: click = point of the armed end; drag a handle = move a point
+    const c = $('#r_img'); let drag = null, moved = false, line = null;
+    const at = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * c.width, (ev.clientY - r.top) / r.height * c.height, c.width / r.width]; };
+    c.addEventListener('mousedown', ev => {
+      if (!R.meta || !R.info || R.src.kind === 'preview') return;
+      const [x, y, k] = at(ev);
+      const e = GT.sel;
+      const near = (px, py) => px != null && Math.hypot(px - x, py - y) <= 14 * k;
+      if (e && !GT.arm && (near(e.xend, e.yend) || near(e.xbeg, e.ybeg))) {
+        drag = near(e.xend, e.yend) ? 'end' : 'beg'; moved = false; GT.hold = drag; rDrawImage();
+        document.documentElement.classList.add('nocursor');   // the mouse pointer would hide what is aimed at
+        // the point slides along the line of the object (its direction is kept), from the other point outwards;
+        // Shift, or an object without its two points: free move (position only, as before)
+        const o = drag === 'end' ? 'beg' : 'end', ox = e['x' + o], oy = e['y' + o], dx = e['x' + drag] - ox, dy = e['y' + drag] - oy, l = Math.hypot(dx, dy);
+        line = !ev.shiftKey && ox != null && l >= 1 ? {ox, oy, ux: dx / l, uy: dy / l} : null;
+        ev.preventDefault(); return;
+      }
+      if (GT.arm === 'link') {   // the track under the click joins (or leaves) the selected label
+        const dd = o => o.xbeg == null ? Infinity : Math.min(Math.hypot(o.xbeg - x, o.ybeg - y), Math.hypot((o.xend ?? o.xbeg) - x, (o.yend ?? o.ybeg) - y), Math.hypot((o.xbeg + (o.xend ?? o.xbeg)) / 2 - x, (o.ybeg + (o.yend ?? o.ybeg)) / 2 - y));
+        const t = [...rDetected(), ...rExpected()].filter(o => R.g >= o.gbeg - 10 && R.g <= o.gend + 10).map(o => [dd(o), o]).filter(c => c[0] <= 40 * k).sort((a, b) => a[0] - b[0])[0];
+        if (t) gtToggleLink(t[1]); else notify('info', 'No FMDT track under the click at this frame', 3000);
+        ev.preventDefault(); return;
+      }
+      if (!GT.arm) {   // click on an object of the image: select it (the way to tell apart objects seen at the same time)
+        const seg = o => {   // distance from the click to the line of the object
+          if (o.xbeg == null || o.xend == null) return o.xbeg != null ? Math.hypot(o.xbeg - x, o.ybeg - y) : Infinity;
+          const dx = o.xend - o.xbeg, dy = o.yend - o.ybeg, l2 = dx * dx + dy * dy;
+          const a = l2 ? Math.max(0, Math.min(1, ((x - o.xbeg) * dx + (y - o.ybeg) * dy) / l2)) : 0;
+          return Math.hypot(o.xbeg + a * dx - x, o.ybeg + a * dy - y);
+        };
+        const vis = o => R.g >= o.gbeg - 10 && R.g <= o.gend + 10;
+        const best = lst => lst.filter(vis).map(o => [seg(o), o]).filter(c => c[0] <= 18 * k).sort((a, b) => a[0] - b[0])[0];
+        const le = OV.hide || !$('#r_ovgt').checked ? null : best(gtEntries()), lt = !OV.hide && $('#r_tracks').checked ? best([...rDetected(), ...rExpected()]) : null;
+        if (le && (!lt || le[0] <= lt[0] || gtOf(lt[1]) === le[1])) gtSelect(le[1]);
+        else if (lt) { gtSelectTrack(lt[1]); rDrawTimeline(); rDrawImage(); }
+        return;
+      }
+      if (e) {
+        const n = {...e}, a = GT.arm;
+        if (a === 'start') { n.gbeg = R.g; n.xbeg = x; n.ybeg = y; if (n.gend < n.gbeg) n.gend = n.gbeg; }
+        else { n.gend = R.g; n.xend = x; n.yend = y; if (n.gbeg > n.gend) n.gbeg = n.gend; }
+        GT.arm = a === 'start' && e.xend == null ? 'end' : null;   // a new object: its end comes next
+        const arm = GT.arm; gtSave(n, R.g).then(() => { GT.arm = arm; gtBar(); });
+        ev.preventDefault();
+      }
+    });
+    window.addEventListener('mousemove', ev => {
+      if (!drag || !GT.sel) return;
+      const [x, y] = at(ev), cl = (v, m) => Math.max(0, Math.min(m, v));
+      moved = true;
+      if (line) {   // projection of the mouse on the line, kept inside the image and on its side of the other point
+        const {ox, oy, ux, uy} = line;
+        const lim = (o, u, m) => u > 0 ? (m - o) / u : u < 0 ? -o / u : Infinity;   // where the line leaves the image
+        const t = Math.max(1, Math.min((x - ox) * ux + (y - oy) * uy, lim(ox, ux, c.width), lim(oy, uy, c.height)));
+        const r1 = v => Math.round(v * 10) / 10;
+        GT.sel['x' + drag] = r1(cl(ox + t * ux, c.width)); GT.sel['y' + drag] = r1(cl(oy + t * uy, c.height));
+      } else { GT.sel['x' + drag] = cl(x, c.width); GT.sel['y' + drag] = cl(y, c.height); }
+      rDrawImage();
+    });
+    window.addEventListener('mouseup', () => {
+      if (drag && GT.sel && moved) {
+        const n = {...GT.sel};
+        if (line) {   // slid along the line: the object starts (square) or ends (round) at the frame shown
+          if (drag === 'beg') { n.gbeg = R.g; if (n.gend < n.gbeg) n.gend = n.gbeg; } else { n.gend = R.g; if (n.gbeg > n.gend) n.gbeg = n.gend; }
+        }
+        gtSave(n, R.g);
+      }
+      if (GT.hold) { GT.hold = null; rDrawImage(); }
+      document.documentElement.classList.remove('nocursor');
+      drag = null; line = null;
+    });
+  })();
 }

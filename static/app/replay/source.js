@@ -1,17 +1,20 @@
+import {$} from '../core.js';
+import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
+
 // ---------------- replay: running night / recorded nights / demo videos ----------------
-const R = {src: null, info: null, g: 0, playing: false, loading: false, meta: null, img: null, t0: 0, g0: 0, req: 0,
+export const R = {src: null, info: null, g: 0, playing: false, loading: false, meta: null, img: null, t0: 0, g0: 0, req: 0,
            v0: 0, v1: 1, follow: false, sources: null, wantDemo: false};
-const utcStr = t => t == null ? '—' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 23) + 'Z';
-const rIsDemo = () => !!(R.src && (R.src.kind === 'demo' || (R.info && R.info.demo)));
-function rTotal() { return R.info ? R.info.total : 0; }
-function rFps() { return (R.info && R.info.fps) || 25; }
+export const utcStr = t => t == null ? '—' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 23) + 'Z';
+export const rIsDemo = () => !!(R.src && (R.src.kind === 'demo' || (R.info && R.info.demo)));
+export function rTotal() { return R.info ? R.info.total : 0; }
+export function rFps() { return (R.info && R.info.fps) || 25; }
 // UTC of a frame of the timeline, from the start time of its segment (null: unknown)
-function rUtcOf(g) {
+export function rUtcOf(g) {
   const B = (R.info && R.info.bands) || []; let lo = 0, hi = B.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
   const b = B[lo]; return b && b[2] != null && g >= b[0] && g < b[0] + b[1] ? b[2] + (g - b[0]) / rFps() : null;
 }
-function rDetected() {   // orange: what FMDT detected (during the night; for the "demo videos" source, its offline analysis)
+export function rDetected() {   // orange: what FMDT detected (during the night; for the "demo videos" source, its offline analysis)
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
   // memoized: with stars & noise a night has ~20 000 tracks, and the timeline is redrawn at every mouse move
   const all = $('#r_stars').checked, kind = R.src.kind, m = R.detMemo;
@@ -31,7 +34,7 @@ const ROWS = new WeakMap();   // list -> rRows(list), for the lists that never c
 // positives when Draw says to hide them. The one selected is kept, so that a selection made in the list or in the
 // image is never invisible. The same array is given back as long as nothing changed (the lanes memoize on it).
 const TLF = {};
-function tlList(kind) {
+export function tlList(kind) {
   const src = kind === 'gt' ? gtEntries() : rDM();
   if (!$('#r_hidefp').checked) return src;
   const c = TLF[kind], sel = GT.sel ? GT.sel.id + ':' + GT.sel.gbeg : '';
@@ -42,9 +45,9 @@ function tlList(kind) {
   TLF[kind] = {src, data: GT.data, sel, trk: GT.trk, out};
   return out;
 }
-function rRowsM(list) { let f = ROWS.get(list); if (!f) { f = rRows(list); ROWS.set(list, f); } return f; }
-const rExpected = () => [];   // the offline analysis is no longer shown next to a demo night: the ground truth is the reference
-function rMeteors() {   // stops of the "meteor" buttons: FMDT meteors + the labels that match none of them
+export function rRowsM(list) { let f = ROWS.get(list); if (!f) { f = rRows(list); ROWS.set(list, f); } return f; }
+export const rExpected = () => [];   // the offline analysis is no longer shown next to a demo night: the ground truth is the reference
+export function rMeteors() {   // stops of the "meteor" buttons: FMDT meteors + the labels that match none of them
   const T = [...rDetected(), ...rExpected()].filter(t => t.type === 'meteor');
   return [...T, ...gtEntries().filter(e => !gtHas(e, T))].sort((a, b) => a.gbeg - b.gbeg);
 }

@@ -30,7 +30,7 @@ if git -C "$HERE" rev-parse --git-dir > /dev/null 2>&1; then
     [ "$CHANGED" -gt 0 ] && say "(WW) $CHANGED file(s) changed since that commit: they are sent as they are"
 fi
 python3 -m compileall -q "$HERE/server.py" "$HERE/segz.py" "$HERE/meteorlink" > /dev/null || die "a Python file does not compile: nothing sent"
-[ -f "$HERE/static/index.html" ] && [ -d "$HERE/static/ui" ] && [ -f "$HERE/static/app/ORDER" ] || die "static/index.html, static/ui or static/app/ORDER is missing: nothing sent"
+[ -f "$HERE/static/index.html" ] && [ -d "$HERE/static/ui" ] && [ -f "$HERE/static/app/main.js" ] || die "static/index.html, static/ui or static/app/main.js is missing: nothing sent"
 
 # 2. the machine answers, and no acquisition is running (unless --force)
 ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" true 2> /dev/null || die "$HOST cannot be reached by ssh: nothing sent"
@@ -49,7 +49,7 @@ if [ "$DRY" -eq 1 ]; then say "dry run: nothing changed on $HOST"; exit 0; fi
 # 4. restart, then check that the new page and its components are served
 ssh "$HOST" "~/$DEST/scripts/start_dashboard.sh" || die "the dashboard did not restart: see 'ssh $HOST ~/$DEST/scripts/start_dashboard.sh status'"
 OK=1
-for path in / /app.js /ui/tokens.css /ui/icons.js /api/status; do
+for path in / /app/main.js /ui/tokens.css /ui/icons.js /api/status; do
     code=""
     for try in 1 2 3 4 5; do
         code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL$path")"

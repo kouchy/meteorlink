@@ -4,10 +4,12 @@
 A name left behind when a function moves to another file only fails when its line runs. This reads the scripts of
 static/index.html in the order of the page, without running them:
 
-  - classic scripts (inline, <script src>, or the files of static/app that the server puts end to end as app.js)
-    share one global scope: they are checked together, in page order;
-  - module scripts (<script type="module" src>) are checked with what they import, and an import of a name that the
-    other file does not export is reported.
+  - classic scripts (inline, or <script src>) share one global scope: they are checked together, in page order;
+  - module scripts (<script type="module" src>) are checked with everything they import (static/app/main.js brings
+    the whole script of the page): a name that is not imported, an import of a name that the other file does not
+    export, an assignment to an imported name, what a module does not accept (it is always in strict mode);
+  - the modules of static/app follow one more rule, checked by check_modules.js: outside its init() a module only
+    declares, so that the order in which the modules load never matters.
 
 `node --check` gives the syntax errors. The names are checked by the TypeScript compiler, used on the JavaScript as it
 is (nothing is converted, no type is required); only its messages about names are kept. It is a development tool, run
@@ -42,6 +44,15 @@ NAME_CODES = {
     "TS2300": "declared twice",
     "TS2451": "declared twice",
     "TS2393": "function written twice",
+    "TS2632": "assignment to an imported name (the file that declares it must do it: give it a setter)",
+    "TS2588": "assignment to a constant",
+    "TS1100": "not accepted in a module (strict mode)",
+    "TS1101": "not accepted in a module (strict mode)",
+    "TS1102": "not accepted in a module (strict mode)",
+    "TS1121": "not accepted in a module (strict mode)",
+    "TS1212": "not accepted in a module (strict mode)",
+    "TS1213": "not accepted in a module (strict mode)",
+    "TS1214": "not accepted in a module (strict mode)",
     "TS2448": "used before its declaration",
     "TS2450": "used before its declaration",
 }
@@ -58,17 +69,7 @@ def page_scripts():
         attrs, body = m.group(1), m.group(2)
         kind = "module" if re.search(r'type\s*=\s*["\']module["\']', attrs) else "classic"
         src = re.search(r'src\s*=\s*["\']([^"\']+)["\']', attrs)
-        if src and src.group(1).split("?")[0] == "app.js":   # put end to end by the server: its files, in order
-            app = os.path.join(STATIC, "app")
-            with open(os.path.join(app, "ORDER"), encoding="utf-8") as f:
-                names = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
-            for name in names:
-                with open(os.path.join(app, name), encoding="utf-8") as f:
-                    out.append((kind, "app/" + name, os.path.join(app, name), f.read()))
-            on_disk = {os.path.relpath(os.path.join(d, x), app) for d, _, fs in os.walk(app) for x in fs if x.endswith(".js")}
-            for name in sorted(on_disk - set(names)):
-                out.append(("unlisted", "app/" + name, None, ""))
-        elif src:
+        if src:
             path = os.path.join(STATIC, src.group(1).split("?")[0])
             with open(path, encoding="utf-8") as f:
                 out.append((kind, src.group(1), path, f.read()))
@@ -86,11 +87,6 @@ def main():
         return 2
     scripts = page_scripts()
     bad = 0
-    for kind, name, _, _ in scripts:
-        if kind == "unlisted":
-            bad += 1
-            print("%s is not in static/app/ORDER: the page never gets it" % name)
-    scripts = [x for x in scripts if x[0] != "unlisted"]
     with tempfile.TemporaryDirectory() as tmp:
         classic, labels = [], {}
         for i, (kind, name, path, text) in enumerate(scripts):
@@ -128,8 +124,33 @@ def main():
                 if m and m.group(3) in NAME_CODES:
                     bad += 1
                     print("%s:%s: %s" % (labels.get(m.group(1), m.group(1)), m.group(2), m.group(4)))
+        bad += check_modules()
     print("%d problem(s)" % bad)
     return 1 if bad else 0
+
+
+def check_modules():
+    """The rule of the modules of static/app (see check_modules.js): number of problems, each one printed."""
+    app = os.path.join(STATIC, "app")
+    if not os.path.isfile(os.path.join(app, "main.js")):
+        return 0
+    # the compiler that npx provides, as a library: next to the tsc command
+    r = subprocess.run(["npx", "--yes", "-p", "typescript@5", "-c", "command -v tsc"], capture_output=True, text=True)
+    tsc = os.path.realpath(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else ""
+    lib = os.path.join(os.path.dirname(os.path.dirname(tsc)), "lib", "typescript.js")
+    if not os.path.isfile(lib):
+        print("the TypeScript library was not found next to tsc: the rule of the modules is not checked")
+        return 1
+    r = subprocess.run(["node", os.path.join(HERE, "check_modules.js"), lib, app], capture_output=True, text=True)
+    lines = r.stdout.strip().splitlines()
+    if r.returncode or not lines or not lines[-1].startswith("MODULES "):
+        print("check_modules.js did not run:\n%s" % (r.stderr or r.stdout).strip())
+        return 1
+    for line in lines[:-1]:
+        print("app/" + line)
+    _, n, inits, bad = lines[-1].split()
+    print("%s module(s) of the page, %s with an init(): outside it they only declare" % (n, inits))
+    return int(bad)
 
 
 if __name__ == "__main__":

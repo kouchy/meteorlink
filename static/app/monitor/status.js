@@ -1,3 +1,16 @@
+import {$, api, esc, fmtDur, notify, num, PHASE, renderAlerts, ST, setST, setPHASE} from '../core.js';
+import {PAL, tok, US} from '../shell.js';
+import {roleSet} from '../roles.js';
+import {sndCheck} from '../sounds.js';
+import {updActions} from '../availability.js';
+import {CLK, tickClock, tzLabel} from '../header.js';
+import {R} from '../replay/source.js';
+import {rLoadSources} from '../replay/groundtruth.js';
+import {rPreviewInfo} from '../replay/load.js';
+import {demoAdminRefresh} from '../start/demo.js';
+import {renderEnd, renderLive} from './end.js';
+import {updPix} from '../start/kind.js';
+
 // ---------------- status ----------------
 // the level of a tile is also a pictogram: under the red light the colours of ok / warning / error look the same
 const lvlIcon = lvl => ({ok: '<ui-icon name="check" size="sm"></ui-icon>', warn: '<ui-icon name="triangle-alert" size="sm"></ui-icon>',
@@ -38,12 +51,11 @@ const CHARTS = [
   ['cpu', 'CPU used % (all cores)', '--ch-9', {min: 0, max: 100, d: 0}, 'sys'],
   ['ram', 'RAM used GB', '--ch-10', {min: 0, minSpan: 1, d: 1}, 'sys'],
 ];
-$('#charts').innerHTML = CHARTS.map(c => `<div class="chart loading"><div class="k"><span>${c[1]}</span><span id="cv_${c[0]}"></span></div><canvas id="cc_${c[0]}"></canvas></div>`).join('');
 
 // The charts of the Monitor tab, from a status. Drawn only while the tab is shown: a canvas of a hidden tab has no
 // size, and what is drawn on it is stretched over the whole chart once the tab comes back; so they are drawn again
 // when the tab is entered, and until their first drawing a chart shows a discreet loading line.
-function drawCharts(s) {
+export function drawCharts(s) {
   if (!s || !$('#tab-mon').classList.contains('active')) return;
   const n = s.night || {}, a = s.acq || {};
   const H = a.history || [];
@@ -60,8 +72,8 @@ function drawCharts(s) {
 
   $('#chartsH').style.display = [...document.querySelectorAll('#charts .chart')].some(c => c.style.display !== 'none') ? '' : 'none';
 }
-function render(s) {
-  ST = s;
+export function render(s) {
+  setST(s);
   const n = s.night || {}, a = s.acq || {}, L = a.last, d = s.disk || {}, ck = s.clock || {}, g = s.gps || {};
   const f = s.fmdt || {}, m = s.meteors || {};
   const ph = $('#phase'); ph.textContent = s.phase.toUpperCase(); ph.className = 'badge b-' + s.phase;
@@ -162,7 +174,7 @@ function render(s) {
     else if (s.phase === 'stopping') notify('warn', 'The night is stopping (clean shutdown, up to a minute)…');
     else if (PHASE === 'running' || PHASE === 'stopping') notify('info', 'The night is over: the acquisition stopped. See the final summary in Monitor.', 15000);
   }
-  PHASE = s.phase;
+  setPHASE(s.phase);
   updActions();
   if (typeof renderLive === 'function') renderLive(s);
   if (typeof renderEnd === 'function') renderEnd(s);
@@ -172,7 +184,7 @@ function render(s) {
     else rPreviewInfo();
   }
 }
-async function poll() {
+export async function poll() {
   const s = await api('/api/status');
   if (s.error) {
     if (!s.offline) notify('error', 'Status not available: ' + s.error);
@@ -183,4 +195,9 @@ async function poll() {
   try { roleSet(s.presence); } catch (e) { /* the roles must never break the status */ }
   try { sndCheck(s); } catch (e) { /* the sound must never break the status */ }
   if ($('#tab-start').classList.contains('active') && $('#f_demo').checked) demoAdminRefresh();
+}
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  $('#charts').innerHTML = CHARTS.map(c => `<div class="chart loading"><div class="k"><span>${c[1]}</span><span id="cv_${c[0]}"></span></div><canvas id="cc_${c[0]}"></canvas></div>`).join('');
 }

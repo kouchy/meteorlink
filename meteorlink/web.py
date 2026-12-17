@@ -7,7 +7,6 @@ import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
-from meteorlink import appjs
 from meteorlink.machine import machine
 from meteorlink.machine import sounds
 from meteorlink.review import replay
@@ -116,15 +115,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    STATIC_DIRS = ("ui", "app")   # the folders of static/ that are served: styles and modules of the page
     STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                     ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png"}
 
     def send_static(self, path):
-        """A file of static/ui (nothing else: no '..', no other folder, known types only)."""
-        root = os.path.realpath(os.path.join(HERE, "static", "ui"))
+        """A file of static/ui or static/app (nothing else: no '..', no other folder, known types only)."""
         p = os.path.realpath(os.path.join(HERE, "static", path.lstrip("/")))
+        roots = [os.path.realpath(os.path.join(HERE, "static", d)) + os.sep for d in self.STATIC_DIRS]
         ctype = self.STATIC_TYPES.get(os.path.splitext(p)[1])
-        if not ctype or not p.startswith(root + os.sep) or not os.path.isfile(p):
+        if not ctype or not any(p.startswith(r) for r in roots) or not os.path.isfile(p):
             return self.send_json(404, {"error": "not found"})
         with open(p, "rb") as f:
             return self.send_bytes(f.read(), ctype)
@@ -134,9 +134,6 @@ class Handler(BaseHTTPRequestHandler):
     def get_page(self, q):
         with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
             return self.send_bytes(f.read(), "text/html; charset=utf-8")
-
-    def get_app_js(self, q):   # the script of the page: the files of static/app, end to end (appjs.py)
-        return self.send_bytes(appjs.bundle(os.path.join(HERE, "static")), "text/javascript; charset=utf-8")
 
     def get_status(self, q):   # also the heartbeat of the page: who is connected is counted from it
         return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
@@ -256,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_file(web, "video/mp4", {"Content-Disposition": 'inline; filename="%s"' % name})
 
     GET = {
-        "/": get_page, "/index.html": get_page, "/app.js": get_app_js,
+        "/": get_page, "/index.html": get_page,
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/preflight": get_preflight, "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
@@ -275,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             fn = self.GET.get(u.path)
             if fn:
                 return fn(self, q)
-            if u.path.startswith("/ui/"):   # the components of the page: style sheets and JavaScript modules
+            if u.path.startswith(("/ui/", "/app/")):   # the components of the page: style sheets and JavaScript modules
                 return self.send_static(u.path)
             m = re.match(r"^/api/sounds/([a-z_]+)\.wav$", u.path)
             if m:

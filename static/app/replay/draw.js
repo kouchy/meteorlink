@@ -1,15 +1,22 @@
+import {$, fmtDur, OV} from '../core.js';
+import {FKC, GTC, PAL, US} from '../shell.js';
+import {R, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
+import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
+import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas} from './overlays.js';
+import {rMeteorNav} from './navigate.js';
+
 const SN_H = () => US(34);   // height of the "stars & noise" lane, shown only when they are asked for
-function rOthers() {   // what FMDT called star or noise (memoized with rDetected)
+export function rOthers() {   // what FMDT called star or noise (memoized with rDetected)
   const D = rDetected(), m = R.detMemo;
   if (!m || m.list !== D) return [...rExpected(), ...D].filter(t => t.type !== 'meteor');
   return m.oth || (m.oth = [...rExpected(), ...D].filter(t => t.type !== 'meteor'));
 }   // what FMDT called star or noise
-function tlGeo(c) {   // lanes of the timeline: FMDT, ground truth, then stars & noise
+export function tlGeo(c) {   // lanes of the timeline: FMDT, ground truth, then stars & noise
   const sn = $('#r_stars').checked, h = c.clientHeight, L = (h - US(14) - 10 - (sn ? SN_H() + 4 : 0)) / 2;
   return {L, sn, snY: 4 + 2 * L + 4, snH: SN_H()};
 }
 let rTlRaf = 0;
-function rDrawTimeline() {   // at most one drawing per screen refresh: a drag sends many more mouse moves than that
+export function rDrawTimeline() {   // at most one drawing per screen refresh: a drag sends many more mouse moves than that
   if (!rTlRaf) rTlRaf = requestAnimationFrame(() => { rTlRaf = 0; rDrawTimelineNow(); });
 }
 function rDrawTimelineNow() {
@@ -107,7 +114,7 @@ function rDrawTimelineNow() {
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 1, 0, 2, h);   // playhead
   if (span < I.total) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(span / rFps())} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
 }
-function rDrawImage() {
+export function rDrawImage() {
   const c = $('#r_img'); if (!R.img || !R.meta) return;
   const m = R.meta;
   if (c.width !== m.w || c.height !== m.h) { c.width = m.w; c.height = m.h; rFitCanvas(); }

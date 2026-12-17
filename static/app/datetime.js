@@ -1,14 +1,16 @@
+import {$} from './core.js';
+
 // ---- date and time picker ------------------------------------------------------------------------------------------
 // The calendar of the browser cannot be styled (it stays white or blue under the red light of the observing site): the
 // fields keep a typed value YYYY-mm-ddTHH:MM:SS and get a button that opens a bubble of the page, drawn with the tokens
 // of the theme. A date is handled as six numbers without time zone: the field says what zone it is read in.
-function dtVal(el) { const v = (el.value || '').trim().replace(' ', 'T'); return /T\d\d:\d\d$/.test(v) ? v + ':00' : v; }   // always with its seconds
-const dtParse = v => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?$/.exec((v || '').trim()); return m ? m.slice(1).map(x => +(x || 0)) : null; };
+export function dtVal(el) { const v = (el.value || '').trim().replace(' ', 'T'); return /T\d\d:\d\d$/.test(v) ? v + ':00' : v; }   // always with its seconds
+export const dtParse = v => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?$/.exec((v || '').trim()); return m ? m.slice(1).map(x => +(x || 0)) : null; };
 const dtFmt = a => `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padStart(2, '0')}T` + a.slice(3).map(x => String(x).padStart(2, '0')).join(':');
-const dtUtcNow = () => dtParse(new Date().toISOString().slice(0, 19));
+export const dtUtcNow = () => dtParse(new Date().toISOString().slice(0, 19));
 const DT = {el: null, y: 0, m: 0};
 const DT_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-function dtAttach(el, nowFn) {   // nowFn: the present as six numbers, in the zone of the field (UTC by default)
+export function dtAttach(el, nowFn) {   // nowFn: the present as six numbers, in the zone of the field (UTC by default)
   const wrap = document.createElement('span'); wrap.className = 'dtwrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
   const b = document.createElement('button'); b.type = 'button'; b.className = 'dtbtn'; b.title = 'Pick the date and the time';
   b.innerHTML = '<ui-icon name="calendar"></ui-icon>'; wrap.appendChild(b);
@@ -77,15 +79,19 @@ function dtClose() {
   if (!DT.el) return;
   DT.el.closest('.dtwrap').querySelector('.dtbtn').classList.remove('on'); DT.el = null; dtPop().hidden = true;
 }
-document.addEventListener('click', e => { if (DT.el && !e.target.closest('#dtPop')) dtClose(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && DT.el) { e.stopPropagation(); dtClose(); } }, true);
-document.addEventListener('scroll', () => { if (DT.el) dtPlace(); }, true);
-addEventListener('resize', () => { if (DT.el) dtPlace(); });
-function formData(f) {
+export function formData(f) {
   const o = {};
   for (const el of f.elements) {
     if (!el.name) continue;
     o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.nopfs ? '' : el._dtNow ? dtVal(el) : el.value;   // nopfs: a black level kept for the other form, not sent with this one
   }
   return o;
+}
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  document.addEventListener('click', e => { if (DT.el && !e.target.closest('#dtPop')) dtClose(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && DT.el) { e.stopPropagation(); dtClose(); } }, true);
+  document.addEventListener('scroll', () => { if (DT.el) dtPlace(); }, true);
+  addEventListener('resize', () => { if (DT.el) dtPlace(); });
 }

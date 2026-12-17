@@ -1,3 +1,12 @@
+import {$, esc} from '../core.js';
+import {FKC, GTC, RCATS, store} from '../shell.js';
+import {R, rFps, rUtcOf, utcStr} from './source.js';
+import {
+  GT, gtByTip, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtSelect, gtSelectTrack, gtStats,
+} from './groundtruth.js';
+import {rLoadInfo} from './load.js';
+import {rSeek} from './overlays.js';
+
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);
   if (e) return e.class === 'meteor' ? (c === 'gt' ? 'missed' : 'meteor') : e.class === 'false positive' ? 'fp' : ['plane', 'satellite', 'star'].includes(e.class) ? e.class : 'other';
@@ -12,12 +21,12 @@ function gtTrackRate(e) {   // frames of a ground truth label covered by its FMD
   if (cur) cov += cur[1] - cur[0] + 1;
   return {rate: n > 0 ? Math.min(1, cov / n) : 0, approx: T.some(t => t.approx), n: T.length};
 }
-function rWantOthers() { const F = rFilt(); return $('#r_stars').checked || F.star !== false || F.noise !== false; }
+export function rWantOthers() { const F = rFilt(); return $('#r_stars').checked || F.star !== false || F.noise !== false; }
 function rAllTracks() {   // every FMDT track loaded, whatever "other objects" (that box is for the image and the timeline only)
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
   return R.src.kind === 'demo' ? R.info.tracks || [] : R.info.detected || [];
 }
-function rList() {
+export function rList() {
   const DA = rAllTracks(), E = [];   // the list has its own filters (Show:), independent of "other objects"
   const TT = DA, G = gtEntries().filter(e => !gtHas(e, TT));   // labels that match no listed track
   const all = [...DA.map(t => ({t, c: 'det'})), ...G.map(t => ({t, c: 'gt'}))];
@@ -132,7 +141,7 @@ function rList() {
     }
   });
 }
-function rListSel() {   // the selected object is highlighted in the list (a label, the detection it is paired with, or the detection being labelled)
+export function rListSel() {   // the selected object is highlighted in the list (a label, the detection it is paired with, or the detection being labelled)
   const rows = R.rows || [];
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => { const o = rows[+r.dataset.i]; if (!o) return;
     const on = o.c === 'gt' ? gtSame(o.t, GT.sel) : (o.t === GT.trk || (GT.sel && gtSame(gtOf(o.t), GT.sel)));
