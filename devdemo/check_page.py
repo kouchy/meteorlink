@@ -4,7 +4,8 @@
 A name left behind when a function moves to another file only fails when its line runs. This reads the scripts of
 static/index.html in the order of the page, without running them:
 
-  - classic scripts (inline, or <script src>) share one global scope: they are checked together, in page order;
+  - classic scripts (inline, <script src>, or the files of static/app that the server puts end to end as app.js)
+    share one global scope: they are checked together, in page order;
   - module scripts (<script type="module" src>) are checked with what they import, and an import of a name that the
     other file does not export is reported.
 
@@ -57,7 +58,17 @@ def page_scripts():
         attrs, body = m.group(1), m.group(2)
         kind = "module" if re.search(r'type\s*=\s*["\']module["\']', attrs) else "classic"
         src = re.search(r'src\s*=\s*["\']([^"\']+)["\']', attrs)
-        if src:
+        if src and src.group(1).split("?")[0] == "app.js":   # put end to end by the server: its files, in order
+            app = os.path.join(STATIC, "app")
+            with open(os.path.join(app, "ORDER"), encoding="utf-8") as f:
+                names = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
+            for name in names:
+                with open(os.path.join(app, name), encoding="utf-8") as f:
+                    out.append((kind, "app/" + name, os.path.join(app, name), f.read()))
+            on_disk = {os.path.relpath(os.path.join(d, x), app) for d, _, fs in os.walk(app) for x in fs if x.endswith(".js")}
+            for name in sorted(on_disk - set(names)):
+                out.append(("unlisted", "app/" + name, None, ""))
+        elif src:
             path = os.path.join(STATIC, src.group(1).split("?")[0])
             with open(path, encoding="utf-8") as f:
                 out.append((kind, src.group(1), path, f.read()))
@@ -75,6 +86,11 @@ def main():
         return 2
     scripts = page_scripts()
     bad = 0
+    for kind, name, _, _ in scripts:
+        if kind == "unlisted":
+            bad += 1
+            print("%s is not in static/app/ORDER: the page never gets it" % name)
+    scripts = [x for x in scripts if x[0] != "unlisted"]
     with tempfile.TemporaryDirectory() as tmp:
         classic, labels = [], {}
         for i, (kind, name, path, text) in enumerate(scripts):
