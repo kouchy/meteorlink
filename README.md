@@ -441,6 +441,7 @@ this list (checked by `python3 devdemo/check_names.py`, which also reports an im
 | `review.py` | replay of a night and ground truth (does not depend on `launch.py` nor `camera.py`) |
 | `status.py` | everything `/api/status` returns: machine load, paths, alerts |
 | `web.py` | HTTP: who sends a request, the table of routes, the answers |
+| `appjs.py` | the script of the page: the files of `static/app` put end to end as `/app.js` (see `static/app/README.md`) |
 
 Already apart: `replay.py`, `groundtruth.py`, `segz.py`, `demo.py`, `machine.py`, `sounds.py`, `roles.py`.
 Development tools (`devdemo/`): static checks of the names, snapshot of the answers of the server, regression bench

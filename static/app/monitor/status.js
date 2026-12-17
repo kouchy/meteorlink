@@ -1,0 +1,186 @@
+// ---------------- status ----------------
+// the level of a tile is also a pictogram: under the red light the colours of ok / warning / error look the same
+const lvlIcon = lvl => ({ok: '<ui-icon name="check" size="sm"></ui-icon>', warn: '<ui-icon name="triangle-alert" size="sm"></ui-icon>',
+  error: '<ui-icon name="octagon-alert" size="sm"></ui-icon>'})[lvl] || '';
+function tile(k, v, s, lvl) {
+  return `<div class="tile ${lvl || ''}"><div class="k">${esc(k)}${lvlIcon(lvl)}</div><div class="v">${v}</div><div class="s">${s || ''}</div></div>`;
+}
+function spark(canvas, pts, key, color, opts = {}) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (w < 8 || h < 8) return false;   // not laid out (hidden tab): nothing to draw on
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, w, h);
+  const vals = pts.map(p => p[key]).filter(v => v != null);
+  if (vals.length < 2) { c.fillStyle = PAL.chAxis; c.font = US(12) + 'px sans-serif'; c.fillText('no data yet', 8, h / 2); return; }
+  let lo = opts.min ?? Math.min(...vals), hi = opts.max ?? Math.max(...vals);
+  if (hi - lo < (opts.minSpan || 1e-9)) { const m = (hi + lo) / 2; lo = m - (opts.minSpan || 1) / 2; hi = m + (opts.minSpan || 1) / 2; }
+  if (opts.min != null && lo < opts.min) { hi += opts.min - lo; lo = opts.min; }   // a value that cannot be negative: the axis does not go below its floor
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  c.strokeStyle = color; c.lineWidth = 1.5; c.beginPath();
+  pts.forEach((p, i) => {
+    if (p[key] == null) return;
+    const x = (p.t - t0) / Math.max(1, t1 - t0) * (w - 2) + 1, y = h - 3 - (p[key] - lo) / (hi - lo) * (h - 6);
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  });
+  c.stroke();
+  c.fillStyle = PAL.chAxis; c.font = US(10) + 'px sans-serif';
+  c.fillText(num(hi, opts.d ?? 1), 2, US(10)); c.fillText(num(lo, opts.d ?? 1), 2, h - 2);
+}
+const CHARTS = [
+  ['grab_fps', 'Camera fps', '--ch-1', {minSpan: 2}],
+  ['disk_fps', 'Disk write fps', '--ch-2', {minSpan: 2}],
+  ['dropped', 'FMDT dropped / 10 s', '--ch-3', {min: 0, minSpan: 1, d: 0}],
+  ['pool_used', 'RAM pool used %', '--ch-4', {min: 0, minSpan: 5}],
+  ['free_gb', 'External disk free GB', '--ch-5', {minSpan: 1}],
+  ['gaps', 'Camera gaps / 10 s', '--ch-6', {min: 0, minSpan: 1, d: 0}],
+  ['black', 'Sky background (FMDT black, raw)', '--ch-7', {min: 0, minSpan: 4, d: 0}],
+  ['noise', 'Background noise (robust std, raw)', '--ch-8', {min: 0, minSpan: 1, d: 1}],
+  ['cpu', 'CPU used % (all cores)', '--ch-9', {min: 0, max: 100, d: 0}, 'sys'],
+  ['ram', 'RAM used GB', '--ch-10', {min: 0, minSpan: 1, d: 1}, 'sys'],
+];
+$('#charts').innerHTML = CHARTS.map(c => `<div class="chart loading"><div class="k"><span>${c[1]}</span><span id="cv_${c[0]}"></span></div><canvas id="cc_${c[0]}"></canvas></div>`).join('');
+
+// The charts of the Monitor tab, from a status. Drawn only while the tab is shown: a canvas of a hidden tab has no
+// size, and what is drawn on it is stretched over the whole chart once the tab comes back; so they are drawn again
+// when the tab is entered, and until their first drawing a chart shows a discreet loading line.
+function drawCharts(s) {
+  if (!s || !$('#tab-mon').classList.contains('active')) return;
+  const n = s.night || {}, a = s.acq || {};
+  const H = a.history || [];
+  const SH = (s.sys && s.sys.history) || [];
+  CHARTS.forEach(c => {
+    const data = c[4] === 'sys' ? SH : H;
+    const o = c[4] === 'sys' && c[0] === 'ram' && s.sys ? Object.assign({}, c[3], {max: s.sys.ram_total_gb}) : c[3];
+    const box = $('#cc_' + c[0]).closest('.chart'), has = data.filter(p => p[c[0]] != null).length > 1;
+    box.style.display = has || n.running ? '' : 'none';   // idle: only the charts that have something to show
+    if (box.style.display === 'none') return;
+    if (spark($('#cc_' + c[0]), data, c[0], tok(c[2]), o) !== false) box.classList.remove('loading'); const last = data[data.length - 1];
+    $('#cv_' + c[0]).textContent = last ? num(last[c[0]], c[3].d ?? 1) : '';
+  });
+
+  $('#chartsH').style.display = [...document.querySelectorAll('#charts .chart')].some(c => c.style.display !== 'none') ? '' : 'none';
+}
+function render(s) {
+  ST = s;
+  const n = s.night || {}, a = s.acq || {}, L = a.last, d = s.disk || {}, ck = s.clock || {}, g = s.gps || {};
+  const f = s.fmdt || {}, m = s.meteors || {};
+  const ph = $('#phase'); ph.textContent = s.phase.toUpperCase(); ph.className = 'badge b-' + s.phase;
+  if (s.now_epoch) { CLK.off = s.now_epoch * 1000 - Date.now(); CLK.ok = true; tickClock(); }   // meteor's (GPS) clock
+  $('#elapsed').textContent = n.running ? `| elapsed ${fmtDur(n.elapsed_s)} | ` + (n.remaining_s != null && n.end_iso
+    ? `ends in ${fmtDur(n.remaining_s)} at ${n.end_iso.slice(11, 16)} UTC · ${new Date(Date.parse(n.end_iso)).toTimeString().slice(0, 5)} ${tzLabel(Date.parse(n.end_iso))}` : 'no end time') : '';
+  $('#stopBtn').style.display = n.running ? '' : 'none';
+  $('#stopBtn').textContent = n.stopping ? '■ Stopping… (force)' : '■ Stop night';
+  renderAlerts();
+
+  // tiles in three groups, always at the same place: what is recorded, what is detected, the machine
+  const tA = [], tD = [], tM = [];
+  const pf = a.session && a.session.pixel_format;
+  // no night running: the last status line is the record of the night that ended, not a live state. The tiles say
+  // "stopped", keep its totals, and carry no level (nothing is being checked any more).
+  const off = !n.running, was = off && L ? 'last night: ' : '';
+  tA.push(tile('Camera', L ? (off ? 'stopped' : num(a.grab_fps, 2) + ' fps') : '—', (L ? `${was}grabbed ${L.grabbed}` : (n.running ? 'starting…' : 'idle')) + (pf && n.running ? ` · ${pf}${pf === 'Mono8' ? ' (8-bit)' : /12/.test(pf) ? ' (12-bit)' : ''}` : ''),
+    !n.running ? '' : (a.grab_fps != null && a.grab_fps < 20 ? 'warn' : 'ok')));
+  tA.push(tile('Gaps / err / overflow', L ? `${L.gaps} / ${L.err} / ${L.overflow}` : '—',
+    L ? (off ? 'last night, in total' : `last 5 min: +${a.gaps_5min} / +${a.err_5min} / +${a.overflow_5min}`) : '',
+    L && off ? (L.gaps || L.overflow || L.err ? 'warn' : '') : L ? (a.gaps_5min || a.overflow_5min ? 'error' : (L.gaps || L.overflow || L.err ? 'warn' : 'ok')) : ''));
+  tA.push(tile('Disk write', L ? (off ? 'stopped' : num(L.disk_fps, 1) + ' fps') : '—',
+    L ? `${was}written ${L.written}` + (L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` + (d.compress_ratio ? ` (${d.compression} ÷${num(d.compress_ratio, 2)}, ${num(d.rate_raw_gb_h)} raw)` : '') : '') : '',
+    L && !off ? (L.raw_disabled ? 'error' : 'ok') : ''));
+  // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level)
+  const intLow = d.int_free_gb != null && d.int_free_gb < 10;   // the internal disk holds the FMDT per-frame logs and the dashboard files
+  const DL = [...(d.disks || [])].filter(x => x.mounted || x.current).sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0));
+  const main = DL[0] || {name: d.name || 'EXT', mounted: d.mounted, free_gb: d.free_gb, hours_left: d.hours_left, current: true};
+  const dlvl = !main.mounted ? 'error' : (main.hours_left != null && main.hours_left < 1 ? 'error' : (d.enough_until_end === false || intLow ? 'warn' : 'ok'));
+  const drow = (mark, name, free, hrs, cls, title) => `<tr class="${cls || ''}" title="${esc(title)}"><td>${esc(name)}</td><td>${free}</td><td>${hrs}</td></tr>`;
+  const rows = [drow(main.current ? '●' : '', main.name, main.mounted ? num(main.free_gb) : '—', main.mounted ? (main.hours_left != null ? num(main.hours_left, 1) : '') : 'not mounted',
+      'lvl ' + dlvl, `${main.mount || ''}: disk of the night (raw segments, clips, ground truth)`)]
+    .concat(DL.slice(1).map(x => drow('', x.name, x.mounted ? num(x.free_gb) : '—', x.mounted ? (x.hours_left != null ? num(x.hours_left, 1) : '') : 'not mounted',
+      x.mounted ? '' : 'lvl error', `${x.mount} (${x.fs || '?'}): other external disk`)))
+    .concat(drow('', 'Internal', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', 'Internal disk of meteor: FMDT per-frame logs, console logs, dashboard files'));
+  const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : ''].filter(Boolean).join(' · ');
+  tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab"><colgroup><col><col style="width:3.4em"><col style="width:3em"></colgroup><tr><th>disk</th><th>GB</th><th title="hours of recording left at the current rate">h</th></tr>${rows.join('')}</table>` +
+    (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');
+  tA.push(tile('RAM pool free', L && !off ? `${L.pool_free}/${L.pool}` : '—', off && L ? 'released' : '', L && !off ? (L.pool_free < L.pool / 2 ? 'warn' : 'ok') : ''));
+  // pixels at exactly 0 in the latest frame: a black level that clips the sky (measured while a night or a preview runs)
+  const bk = s.black;
+  tA.push(tile('Pixels at 0', bk ? num(bk.zero_pct, bk.zero_pct < 10 ? 1 : 0) + ' %' : '—',
+    !bk ? 'measured while the camera runs' : !bk.real ? 'emulator or demo images, not a camera' : bk.clipped ? 'black level clipped: sky noise cut' : 'black level above zero',
+    bk && bk.real ? (bk.clipped ? 'warn' : 'ok') : ''));
+  tD.push(tile('FMDT', f.running && off ? 'running' : L && L.fmdt ? (off ? 'stopped' : L.fmdt) : (f.running ? 'running' : '—'),
+    L && L.fmdt ? `${was}sent ${L.sent} · dropped ${L.dropped} · queue ${L.queue}` + (L.black != null ? ` · black ${L.black}${L.black_auto ? ' (auto)' : ''}` : '') + (L.noise != null ? ` · noise ${num(L.noise, 1)}` : '') + (f.runs ? ` · run ${f.runs}` : '') : (f.runs ? `runs ${f.runs}` : ''),
+    L && L.fmdt && !off ? (L.fmdt === 'OFF' ? 'error' : (a.dropped_5min ? 'warn' : 'ok')) : ''));
+  tD.push(tile('Meteors', m.total != null ? m.this_launch + '' : '—',
+    m.total != null ? `this launch · ${m.total} in folder · ${m.last_hour} last hour · ${m.last_10min} last 10 min` : ''));
+  tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : '?',
+    ck.available ? `src ${ck.selected_source || '—'} · ${ck.offset_s != null ? num(ck.offset_s * 1000, 1) + ' ms' : ''}` : '',
+    ck.available ? (ck.leap !== 'Normal' ? 'error' : (!ck.gps_selected ? 'warn' : 'ok')) : 'warn'));
+  tM.push(tile('GPS', g.fix || '—', g.lat != null ? `${num(g.lat, 4)}, ${num(g.lon, 4)}` + (g.sats_used != null ? ` · ${g.sats_used}/${g.sats_seen} sats` : '') : '',
+    g.mode >= 3 ? 'ok' : (g.mode === 2 ? 'warn' : 'error')));
+  const Y = s.sys || {};
+  if (Y.cpu_pct != null) {
+    const pc = (g, lbl) => Y[g] && Y[g].cpu_pct_core != null ? `${lbl} ${num(Y[g].cpu_pct_core)}%` : null;
+    tM.push(tile('CPU', num(Y.cpu_pct) + ' %',
+      [pc('acq', 'acq'), pc('fmdt', 'FMDT'), `(of 1 core) · ${Y.cores} cores · load ${num(Y.load, 1)}`].filter(Boolean).join(' · ') +
+      (Y.temp_avg30_c != null ? ` · ${num(Y.temp_avg30_c)} °C` : (Y.temp_c != null ? ` · ${num(Y.temp_c)} °C` : '')) + (Y.iowait_pct > 5 ? ` · iowait ${num(Y.iowait_pct)}%` : ''),
+      Y.cpu_pct > 90 || (Y.temp_avg30_c ?? Y.temp_c ?? 0) > 90 ? 'warn' : 'ok'));
+  }
+  if (Y.ram_total_gb) {
+    const rs = (g, lbl) => Y[g] && Y[g].rss_gb != null ? `${lbl} ${num(Y[g].rss_gb, 1)}` : null;
+    tM.push(tile('RAM used', `${num(Y.ram_used_gb, 1)} / ${num(Y.ram_total_gb, 0)} GB`,
+      [`available ${num(Y.ram_avail_gb, 1)} GB`, rs('acq', 'acq'), rs('fmdt', 'FMDT'), rs('dashboard', 'dashboard'), Y.swap_used_gb > 0.05 ? `swap ${num(Y.swap_used_gb, 1)}` + ((Y.swap_pages_s || 0) > 20 ? ` (active ${num(Y.swap_pages_s)} p/s)` : '') : null,
+       Y.shm_gb > 0.2 ? `shm ${num(Y.shm_gb, 1)}` : null].filter(Boolean).join(' · ') + ' GB',
+      Y.ram_avail_gb < 1 ? 'error' : (Y.ram_avail_gb < 2 || Y.mem_pressure ? 'warn' : 'ok')));
+  }
+  if (s.preview && s.preview.running) tM.push(tile('Preview', 'on', `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn'));
+  const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
+  $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);
+
+  drawCharts(s);
+  $('#clipcount').textContent = m.total != null ? `(${m.this_launch} this launch, ${m.total} total)` : '';
+  $('#clips').innerHTML = (m.latest || []).length ? '<tr><th>UTC</th><th>clip</th><th>size</th></tr>' + m.latest.map(c =>
+    `<tr><td class="mono">${esc((c.mtime || '').slice(11, 19))}</td><td><a href="#" class="cliplink" data-list="monitor" data-i="${m.latest.indexOf(c)}">${esc(c.name)}</a></td><td class="mono">${num(c.size / 1024)} kB</td></tr>`).join('')
+    : '<tr><td class="muted">no clip yet</td></tr>';
+  let msgs = a.messages || [];
+  if (s.summary) {   // the summary block printed at the end is shown below, in Final summary: not twice
+    const k = msgs.findIndex(x => /ACQUISITION SUMMARY/.test(x.msg));
+    if (k >= 0) {
+      const from = k > 0 && /^=+$/.test(msgs[k - 1].msg.trim()) ? k - 1 : k;
+      let to = k + 2; while (to < msgs.length && !msgs[to].t && !/^=+$/.test(msgs[to].msg.trim())) to++;
+      msgs = msgs.slice(0, from).concat(msgs.slice(to + 1));
+    }
+  }
+  $('#msgs').textContent = msgs.map(x => (x.t ? x.t.slice(11, 19) + ' ' : '') + x.msg).join('\n') || '—';
+  if (s.summary) { $('#summaryBox').style.display = ''; $('#summary').textContent = s.summary.text; } else $('#summaryBox').style.display = 'none';
+  const P = s.paths || {};
+  $('#pathsNote').textContent = P.planned ? `(nothing started yet: planned for night ${P.night})` : '';
+  const prow = x => `<tr><td>${esc(x.what)}</td><td class="mono">${esc(x.path)}</td><td class="mono muted">${esc(x.info)}</td></tr>`;
+  $('#pathsTbl').innerHTML = '<tr><th colspan="3">' + (P.planned ? 'Will write' : 'Writes') + '</th></tr>' + (P.write || []).map(prow).join('') +
+    '<tr><th colspan="3">Reads</th></tr>' + (P.read || []).map(prow).join('');
+  $('#paths').textContent = a.camera_settings ? `camera: ${a.camera_settings}` : '';
+  if (PHASE && PHASE !== s.phase) {   // what changed since the last refresh
+    if (s.phase === 'running') notify('ok', 'The night is running' + (n.out ? ': ' + n.out : ''));
+    else if (s.phase === 'stopping') notify('warn', 'The night is stopping (clean shutdown, up to a minute)…');
+    else if (PHASE === 'running' || PHASE === 'stopping') notify('info', 'The night is over: the acquisition stopped. See the final summary in Monitor.', 15000);
+  }
+  PHASE = s.phase;
+  updActions();
+  if (typeof renderLive === 'function') renderLive(s);
+  if (typeof renderEnd === 'function') renderEnd(s);
+  if ($('#tab-start').classList.contains('active') && typeof updPix === 'function') updPix();
+  if (typeof R !== 'undefined' && R.src && R.src.kind === 'preview' && $('#tab-replay').classList.contains('active')) {
+    if (s.night.running) rLoadSources();   // a night started: its live view replaces the preview
+    else rPreviewInfo();
+  }
+}
+async function poll() {
+  const s = await api('/api/status');
+  if (s.error) {
+    if (!s.offline) notify('error', 'Status not available: ' + s.error);
+    CLK.ok = false; $('#utc').textContent = (ST ? 'last update ' + ST.now.slice(11, 19) + 'Z' : 'no data');
+    return;
+  }
+  try { render(s); } catch (e) { notify('error', 'Cannot show the status: ' + e.message); }
+  try { roleSet(s.presence); } catch (e) { /* the roles must never break the status */ }
+  try { sndCheck(s); } catch (e) { /* the sound must never break the status */ }
+  if ($('#tab-start').classList.contains('active') && $('#f_demo').checked) demoAdminRefresh();
+}

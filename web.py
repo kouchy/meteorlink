@@ -7,6 +7,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
+import appjs
 import machine
 import sounds
 import replay
@@ -134,6 +135,9 @@ class Handler(BaseHTTPRequestHandler):
         with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
             return self.send_bytes(f.read(), "text/html; charset=utf-8")
 
+    def get_app_js(self, q):   # the script of the page: the files of static/app, end to end (appjs.py)
+        return self.send_bytes(appjs.bundle(os.path.join(HERE, "static")), "text/javascript; charset=utf-8")
+
     def get_status(self, q):   # also the heartbeat of the page: who is connected is counted from it
         return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
 
@@ -252,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_file(web, "video/mp4", {"Content-Disposition": 'inline; filename="%s"' % name})
 
     GET = {
-        "/": get_page, "/index.html": get_page,
+        "/": get_page, "/index.html": get_page, "/app.js": get_app_js,
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/preflight": get_preflight, "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,

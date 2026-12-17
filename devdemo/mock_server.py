@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, ROOT)
+import appjs  # noqa: E402  (the real assembly of the script of the page)
 import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
 import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
 import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
@@ -2538,6 +2539,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, {"ok": True, "scenario": w.scenario, "scenarios": list(SCENARIOS)})
 
     def static(self, path):
+        if path == "/app.js":   # the script of the page, put end to end as the real server does
+            return self.send_bytes(appjs.bundle(STATIC), "text/javascript; charset=utf-8")
         rel = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
         full = os.path.realpath(os.path.join(STATIC, rel))
         if not full.startswith(os.path.realpath(STATIC) + os.sep) or not os.path.isfile(full):

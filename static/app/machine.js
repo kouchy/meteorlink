@@ -1,0 +1,210 @@
+// ---------------- Machine tab: audio output, Bluetooth, file indexer, configuration checks ----------------
+const MC = {st: null, t: null};
+const KIND_LBL = {bluetooth: 'Bluetooth', jack: 'jack', hdmi: 'HDMI'};
+const fmtBytes = b => b >= 1e9 ? num(b / 1e9, 1) + ' GB' : b >= 1e6 ? num(b / 1e6) + ' MB' : num(b / 1e3) + ' kB';
+async function mcForce(r, again, what) {   // the server refuses some actions during a night until confirmed
+  if (!r.need_force) return r;
+  if (!await ask({title: 'A night is running', danger: true, yes: what, html: esc(r.error) + '.<br>Do it anyway?'})) return {cancel: true};
+  return again();
+}
+async function mcLoad() {
+  clearTimeout(MC.t);
+  const r = await api('/api/machine');
+  if (!r.error) {   // redraw only on a change (the buttons stay clickable) and never while a volume slider is held
+    MC.st = r;
+    const key = JSON.stringify([r.sinks, r.devices, r.prefs, r.indexer, r.events, r.reconnect, r.adapter, r.job && r.job.busy, r.job && r.job.last]);
+    if (key !== MC.key && !(document.activeElement && document.activeElement.type === 'range')) { MC.key = key; mcRender(); }
+    else mcJobText();
+  }
+  if (CUR_TAB === 'pre') MC.t = setTimeout(mcLoad, MC.st && MC.st.job && MC.st.job.busy ? 1000 : 4000);
+}
+function mcJobText() {
+  const s = MC.st, ad = s.adapter, j = s.job || {}, ka = s.keep_awake || {};
+  $('#mcAwakeState').textContent = s.prefs.keep_awake && ka.last ? `last signal ${new Date(ka.last * 1000).toISOString().slice(11, 19)}Z` : '';
+  $('#mcScan').disabled = !ad.present || !!j.busy;
+  $('#mcJob').innerHTML = !ad.present ? '<span class="lvl error">no Bluetooth adapter</span>' : (ad.powered ? '' : '<span class="lvl warn">adapter off</span> ') +
+    (j.busy ? `⏳ ${esc(j.busy)}… (${Math.round(Date.now() / 1000 - j.started)} s)` : j.last ? `<span class="lvl ${j.last.ok ? 'ok' : 'error'}">${j.last.ok ? '✔' : '✘'}</span> ${esc(j.last.label)}${j.last.msg ? ': ' + esc(j.last.msg) : ''}` : '');
+}
+function mcRender() {
+  const s = MC.st, pr = s.prefs;
+  $('#mcAuto').checked = pr.auto_output; $('#mcRecon').checked = pr.auto_reconnect;
+  $('#mcAwake').checked = pr.keep_awake;
+  if (document.activeElement !== $('#mcAwakeMin')) $('#mcAwakeMin').value = pr.keep_awake_min;
+  $('#mcOrder').innerHTML = pr.order.map((k, i) => `${i ? '<button class="btn" style="padding:0 6px" data-up="' + i + '" title="Move before ' + KIND_LBL[pr.order[i - 1]] + '">⇆</button> ' : ''}${KIND_LBL[k]}`).join(' ');
+  $('#mcOrder').querySelectorAll('[data-up]').forEach(b => b.onclick = async () => {
+    const o = pr.order.slice(), i = +b.dataset.up; [o[i - 1], o[i]] = [o[i], o[i - 1]];
+    await api('/api/machine/audio', {action: 'order', order: o}); mcLoad();
+  });
+  const sk = s.sinks;
+  $('#mcSinks').innerHTML = sk == null ? '<tr><td class="lvl error">PipeWire not reachable</td></tr>' :
+    '<colgroup><col><col style="width:9em"><col style="width:7em"><col style="width:16em"><col style="width:9em"></colgroup>' +
+    '<tr><th>output</th><th>kind</th><th>state</th><th>volume</th><th></th></tr>' + (sk.length ? sk.map(x => `<tr>
+      <td>${x.default ? '🔊 <b>' : ''}${esc(x.desc)}${x.default ? '</b> <span class="note">(default)</span>' : ''}</td>
+      <td>${KIND_LBL[x.kind]}${x.codec ? ' <span class="note">' + esc(x.codec) + '</span>' : ''}</td><td class="note">${esc(x.state)}</td>
+      <td style="white-space:nowrap"><input type="range" min="0" max="100" value="${Math.round((x.volume || 0) * 100)}" data-vol="${x.id}" style="width:120px;vertical-align:middle"> <span class="note" data-volpc="${x.id}" style="display:inline-block;width:4.5em;text-align:right;font-variant-numeric:tabular-nums">${Math.round((x.volume || 0) * 100)} %</span>${x.muted ? ' <span class="note">muted</span>' : ''}</td>
+      <td><button class="btn" data-test="${x.id}">▶ test</button>${x.default ? '' : ` <button class="btn" data-def="${x.id}" title="Make it the output now (with automatic output, the order may change it back)">use</button>`}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">no audio output: no speaker connected; jack / HDMI need the group audio (see Machine configuration)</td></tr>');
+  $('#mcSinks').querySelectorAll('[data-test]').forEach(b => b.onclick = () => api('/api/machine/audio', {action: 'test', id: +b.dataset.test}));
+  $('#mcSinks').querySelectorAll('[data-def]').forEach(b => b.onclick = async () => { await api('/api/machine/audio', {action: 'default', id: +b.dataset.def}); mcLoad(); });
+  $('#mcSinks').querySelectorAll('[data-vol]').forEach(b => b.oninput = () => { $(`[data-volpc="${b.dataset.vol}"]`).textContent = b.value + ' %'; });
+  $('#mcSinks').querySelectorAll('[data-vol]').forEach(b => b.onchange = async () => { await api('/api/machine/audio', {action: 'volume', id: +b.dataset.vol, volume: b.value / 100}); mcLoad(); });
+  mcJobText();
+  const pref = pr.bt_preferred, all = $('#mcAll').checked;
+  const dev = s.devices.filter(d => all || d.audio || d.paired).sort((a, b) => (b.paired - a.paired) || ((b.rssi ?? -999) - (a.rssi ?? -999)));
+  $('#mcBt').innerHTML = '<colgroup><col><col style="width:19em"><col style="width:22em"></colgroup><tr><th>device</th><th>state</th><th></th></tr>' + (dev.length ? dev.map(d => `<tr>
+    <td>${d.mac === pref ? '★ ' : ''}${esc(d.name)} <span class="note mono">${d.mac}${d.rssi != null ? ' · ' + d.rssi + ' dBm' : ''}${d.audio ? '' : ' · not audio'}</span></td>
+    <td>${d.connected ? '<span class="lvl ok">connected</span>' : d.paired ? 'paired, not connected' : '<span class="note">found</span>'}${d.mac === pref ? ' <span class="note">(preferred' + (s.reconnect.paused ? ', reconnection paused 10 min' : s.reconnect.fails ? ', ' + s.reconnect.fails + ' failed reconnection(s)' : '') + ')</span>' : ''}</td>
+    <td>${!d.paired ? `<button class="btn primary" data-bt="pair" data-mac="${d.mac}">Pair</button>` :
+      (d.connected ? `<button class="btn" data-bt="disconnect" data-mac="${d.mac}">Disconnect</button>` : `<button class="btn primary" data-bt="connect" data-mac="${d.mac}">Connect</button>`) +
+      (d.mac === pref ? '' : ` <button class="btn" data-bt="prefer" data-mac="${d.mac}" title="Reconnect this one automatically">★ preferred</button>`) +
+      ` <button class="btn danger" data-bt="remove" data-mac="${d.mac}">Forget</button>`}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="muted">no device: put the speaker in pairing mode and search</td></tr>');
+  $('#mcBt').querySelectorAll('[data-bt]').forEach(b => b.onclick = async () => {
+    const act = b.dataset.bt, mac = b.dataset.mac, d = s.devices.find(x => x.mac === mac);
+    if (act === 'remove' && !await ask({title: 'Forget the device?', danger: true, yes: 'Forget', html: `<b>${esc(d.name)}</b> will have to be paired again (pairing mode on the speaker).`})) return;
+    const r = await api('/api/machine/bt', {action: act, mac});
+    if (r.error) notify('error', 'Bluetooth: ' + r.error); mcLoad();
+  });
+  $('#mcEvents').textContent = (s.events || []).slice(-4).reverse().map(e => new Date(e.t * 1000).toISOString().slice(11, 19) + 'Z ' + e.msg).join(' · ');
+  const ix = s.indexer;
+  $('#mcIdx').innerHTML = (ix.enabled ? '<span class="lvl warn">enabled</span>' : '<span class="lvl ok">disabled</span>') +
+    (ix.running ? ' · <b>running</b>' : ' · not running') + ' · cache ' + fmtBytes(ix.cache_bytes);
+  $('#mcIdxBtn').textContent = ix.enabled ? 'Disable' : 'Enable';
+  $('#mcIdxFlush').disabled = !ix.cache_bytes;
+}
+$('#mcAll').onchange = () => MC.st && mcRender();   // (MC.key unchanged: a filter change redraws directly)
+$('#mcAuto').onchange = async () => { await api('/api/machine/audio', {action: 'order', order: MC.st.prefs.order, auto_output: $('#mcAuto').checked}); mcLoad(); };
+$('#mcAwake').onchange = async () => { await api('/api/machine/audio', {action: 'keep_awake', on: $('#mcAwake').checked}); mcLoad(); };
+$('#mcAwakeMin').onchange = async () => { await api('/api/machine/audio', {action: 'keep_awake', minutes: +$('#mcAwakeMin').value}); mcLoad(); };
+$('#mcRecon').onchange = async () => { await api('/api/machine/audio', {action: 'auto_reconnect', on: $('#mcRecon').checked}); mcLoad(); };
+$('#mcScan').onclick = async () => {
+  const go = () => api('/api/machine/bt/scan', {seconds: 15, force: true});
+  const r = await mcForce(await api('/api/machine/bt/scan', {seconds: 15}), go, 'Search');
+  if (r.error) notify('error', 'Bluetooth: ' + r.error); mcLoad();
+};
+$('#mcIdxBtn').onclick = () => busy($('#mcIdxBtn'), async () => {
+  const on = !MC.st.indexer.enabled;
+  const r = await mcForce(await api('/api/machine/indexer', {enable: on}), () => api('/api/machine/indexer', {enable: on, force: true}), 'Enable');
+  if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'File indexer ' + (on ? 'enabled' : 'disabled'));
+  mcLoad(); mcChecks();
+});
+$('#mcIdxFlush').onclick = () => busy($('#mcIdxFlush'), async () => {
+  if (!await ask({title: 'Empty the indexer cache?', danger: true, yes: 'Delete', html: `<span class="mono">${esc(MC.st.indexer.cache)}</span> (${fmtBytes(MC.st.indexer.cache_bytes)}) is deleted for good. ${MC.st.indexer.enabled ? 'The indexer is stopped first and rebuilds it afterwards.' : 'The indexer is disabled: it stays empty.'}`})) return;
+  const r = await mcForce(await api('/api/machine/indexer/flush', {}), () => api('/api/machine/indexer/flush', {force: true}), 'Delete');
+  if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'Indexer cache emptied: ' + fmtBytes(r.freed_bytes) + ' freed');
+  mcLoad();
+});
+async function mcChecks() {
+  const r = await api('/api/machine/checks');
+  // one line per setting: its state as a pictogram, its name, what was found, and the command to run when it is not right
+  const st = c => c.ok ? ['ok', 'check', 'ok'] : c.ok === false ? ['warn', 'triangle-alert', 'to fix'] : ['unk', 'info', 'cannot be checked'];
+  $('#mcChk').innerHTML = r.error ? `<tr><td class="lvl error">${esc(r.error)}</td></tr>` : '<tr><th></th><th>setting</th><th>state</th><th>to fix (run it yourself on meteor)</th></tr>' + r.checks.map(c => `<tr class="${st(c)[0]}">
+    <td class="ic" title="${st(c)[2]}"><ui-icon name="${st(c)[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
+    <td class="dt">${esc(c.detail)}</td><td class="fx">${c.ok || !c.fix ? '' : `<code class="cmd" title="Click to select the whole command">${esc(c.fix)}</code>`}</td></tr>`).join('');
+}
+$('#mcChkBtn').onclick = () => busy($('#mcChkBtn'), mcChecks);
+
+// ---------------- Machine tab: Wi-Fi access point and RDP server (read-only) ----------------
+// Same table as the configuration: pictogram, name, what was found, and a command to run by hand when there is one.
+const NETW = {t: null, kw: null, kr: null};
+const NET_LVL = {ok: ['ok', 'check', 'ok'], warn: ['warn', 'triangle-alert', 'to look at'], error: ['warn', 'x', 'error'], info: ['unk', 'info', 'for information']};
+const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command (run it yourself on meteor)</th></tr>' + rows.map(c => { const l = NET_LVL[c.level] || NET_LVL.info; return `<tr class="${l[0]}">
+    <td class="ic" title="${l[2]}"><ui-icon name="${l[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
+    <td class="dt"><span class="vl">${esc(c.value)}</span>${c.detail ? '<br>' + esc(c.detail) : ''}</td>
+    <td class="fx">${c.cmd ? `<code class="cmd" title="Click to select the whole command">${esc(c.cmd)}</code>` : ''}</td></tr>`; }).join('');
+const netSel = id => { const n = getSelection().anchorNode; return !!n && !getSelection().isCollapsed && $(id).contains(n); };   // a command being selected is not redrawn
+async function netLoad() {
+  clearTimeout(NETW.t);
+  const r = await api('/api/machine/net');
+  if (r.error) { NETW.kw = NETW.kr = null; $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
+  else {
+    const w = r.wifi, d = r.rdp, kw = JSON.stringify(w), kr = JSON.stringify(d);
+    if (kw !== NETW.kw && !netSel('#mc-wifi')) {
+      NETW.kw = kw;
+      $('#netVia').innerHTML = w.you.via_wifi ? '<ui-icon name="link" size="sm"></ui-icon> <b>You reach the dashboard through this network</b>: if it stops, this page is cut off.'
+        : w.you.local ? 'This page is opened on meteor itself, not through the Wi-Fi.' : '';
+      $('#netWifi').innerHTML = netRows(w.rows);
+      const st = w.stations;
+      $('#netSta').innerHTML = st == null ? '' : '<tr><th>device</th><th>address</th><th>signal</th><th>bitrate to it / from it</th><th>connected for</th><th>last heard</th></tr>' + (st.length ? st.map(x => `<tr${x.you ? ' class="you"' : ''}>
+        <td><span class="mono" title="${esc(x.mac)}">…${esc(x.mac.slice(-8))}</span>${x.you ? ' <span class="lvl ok">this device (you)</span>' : ''}</td>
+        <td class="mono">${esc(x.ip || '—')}</td><td>${x.signal_dbm == null ? '—' : x.signal_dbm + ' dBm'}</td>
+        <td>${num(x.tx_mbps, 1)} / ${num(x.rx_mbps, 1)} Mbit/s</td><td>${x.connected_s == null ? '—' : fmtDur(x.connected_s)}</td>
+        <td class="note">${x.inactive_ms == null ? '—' : x.inactive_ms < 1000 ? 'now' : num(x.inactive_ms / 1000) + ' s ago'}</td></tr>`).join('')
+        : '<tr><td colspan="6" class="muted">no device connected to the access point</td></tr>');
+    }
+    if (kr !== NETW.kr && !netSel('#mc-rdp')) {
+      NETW.kr = kr;
+      const sl = d.summary.level;
+      $('#netRdpSum').innerHTML = `<span class="lvl ${sl === 'info' ? '' : sl}">${esc(d.summary.text)}</span>`;
+      $('#netRdp').innerHTML = netRows(d.rows);
+    }
+  }
+  if (CUR_TAB === 'pre') NETW.t = setTimeout(netLoad, 10000);   // the list of devices and their signal move
+}
+$('#netBtn').onclick = () => busy($('#netBtn'), netLoad);
+
+// ---------------- Machine tab: sound mixer ----------------
+const MIX_LBL = {meteor: ['☄ Meteor', 'each new meteor clip of the running night'], error: ['⛔ Error', 'a new error, then its repeats on meteor'],
+  warning: ['⚠ Warning', 'a new warning'], reminder: ['⏰ Reminder', 'before the end of the night: 60, 30, 10, 5 and 1 min']};
+async function mixLoad() {
+  clearTimeout(MIX.t);
+  const r = await api('/api/sounds');
+  if (!r.error) {
+    MIX.srv = r; SB.cat = r.catalog; sndShow();
+    const key = JSON.stringify([r.settings, r.catalog, r.events, r.errors_active, r.acked, r.player && r.player.error]);
+    if (key !== MIX.key && !(document.activeElement && ['range', 'number'].includes(document.activeElement.type) && document.activeElement.closest('#tab-pre'))) { MIX.key = key; mixRender(); }
+    else mixStateText();
+  }
+  if (CUR_TAB === 'pre') MIX.t = setTimeout(mixLoad, 4000);
+}
+const mixPc = v => Math.round((v || 0) * 100);
+function mixStateText() {
+  const r = MIX.srv, p = r.player || {};
+  $('#mixState').innerHTML = (p.error ? `<span class="lvl error">player: ${esc(p.error)}</span> ` : '') + (p.open ? `🔊 meteor stream open${p.playing ? ' · playing' : ''}` : 'meteor stream closed') +
+    (r.errors_active.length ? ` · ${r.errors_active.length} active error(s), ${r.acked.length} acknowledged` : '');
+}
+function mixRender() {
+  const r = MIX.srv; if (!r) return;
+  const S = r.settings, opts = cur => r.catalog.map(c => `<option value="${c.id}" ${c.id === cur ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
+  const vol = (side, row, v) => `<input type="range" min="0" max="100" value="${mixPc(v)}" data-mv="${side}|${row}" style="width:90px;vertical-align:middle"> <span class="note" data-mvl="${side}|${row}" style="display:inline-block;width:3.2em;text-align:right;font-variant-numeric:tabular-nums">${mixPc(v)} %</span>`;
+  const side = (sd, row, R) => `<td class="mixs"><input type="checkbox" data-mon="${sd}|${row}" ${R.on ? 'checked' : ''} style="vertical-align:middle"> ${vol(sd, row, R.volume)} <button class="btn" data-mt="${sd}|${row}" style="padding:2px 8px" title="Play it now ${sd === 'm' ? 'on meteor' : 'in this browser'}">▶</button></td>`;
+  $('#mixT').innerHTML = '<colgroup><col style="width:17em"><col style="width:18em"><col style="width:15.5em"><col style="width:15.5em"></colgroup>' +
+    '<tr><th>event</th><th>sound <span class="note">(same everywhere)</span></th><th class="mixs">🔊 meteor <span class="note">(shared)</span></th><th class="mixs">💻 this browser</th></tr>' +
+    `<tr><td><b>All sounds</b> <span class="note">master volume</span></td><td></td>` +
+    `<td class="mixs"><input type="checkbox" data-mon="m|*" ${S.master.on ? 'checked' : ''} title="Every sound of meteor on / off" style="vertical-align:middle"> ${vol('m', '*', S.master.volume)}</td>` +
+    `<td class="mixs"><input type="checkbox" data-mon="b|*" ${MIXB.on ? 'checked' : ''} title="Every sound of this browser on / off" style="vertical-align:middle"> ${vol('b', '*', MIXB.volume)}</td></tr>` +
+    MIX_ROWS.map(k => `<tr><td>${MIX_LBL[k][0]}<div class="note">${esc(MIX_LBL[k][1])}</div></td>` +
+      `<td><select data-ms="${k}" style="width:100%">${opts(S.rows[k].sound)}</select></td>${side('m', k, S.rows[k])}${side('b', k, MIXB.rows[k])}</tr>`).join('');
+  $('#mixNight').checked = S.master.night_only;
+  if (document.activeElement !== $('#mixRep')) $('#mixRep').value = S.master.repeat_min;
+  $('#mixAck').disabled = !r.errors_active.length;
+  mixStateText();
+  $('#mixLog').textContent = r.events.length ? 'Played by meteor: ' + r.events.slice(-5).reverse().map(e => new Date(e.t * 1000).toISOString().slice(11, 19) + 'Z ' + e.msg).join(' · ') : '';
+  const sset = async patch => { const x = await api('/api/sounds', patch); if (x.error) notify('error', 'Sounds: ' + x.error); else { MIX.srv = x; MIX.key = null; sndShow(); } mixLoad(); };
+  const split = el => el.split('|');
+  $('#mixT').querySelectorAll('[data-mon]').forEach(b => b.onchange = () => {
+    const [sd, row] = split(b.dataset.mon);
+    if (sd === 'm') sset(row === '*' ? {master: {on: b.checked}} : {rows: {[row]: {on: b.checked}}});
+    else if (row === '*') { MIXB.on = b.checked; mixSaveB(); }
+    else { MIXB.rows[row].on = b.checked; mixSaveB(); sndCtx(); }   // silent (▶ to hear it); the click unlocks the browser audio
+  });
+  $('#mixT').querySelectorAll('[data-ms]').forEach(b => b.onchange = () => {   // silent: ▶ to hear it
+    sset({rows: {[b.dataset.ms]: {sound: b.value}}});
+  });
+  $('#mixT').querySelectorAll('[data-mv]').forEach(b => {
+    b.oninput = () => { $(`[data-mvl="${b.dataset.mv}"]`).textContent = b.value + ' %'; };
+    b.onchange = () => {
+      const [sd, row] = split(b.dataset.mv), v = b.value / 100;
+      if (sd === 'm') sset(row === '*' ? {master: {volume: v}} : {rows: {[row]: {volume: v}}});
+      else { if (row === '*') MIXB.volume = v; else MIXB.rows[row].volume = v; mixSaveB(); }
+    };
+  });
+  $('#mixT').querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
+    const [sd, row] = split(b.dataset.mt);
+    if (sd === 'm') api('/api/sounds/test', {sound: S.rows[row].sound, volume: S.rows[row].volume}).then(x => { if (x.error) notify('error', 'Sounds: ' + x.error); });
+    else playSound(S.rows[row].sound, MIXB.volume * MIXB.rows[row].volume);
+  });
+  $('#mixNight').onchange = () => sset({master: {night_only: $('#mixNight').checked}});
+  $('#mixRep').onchange = () => sset({master: {repeat_min: Math.max(0, parseInt($('#mixRep').value, 10) || 0)}});
+  $('#mixAck').onclick = async () => { await api('/api/sounds/ack', {}); MIX.key = null; mixLoad(); notify('ok', 'Errors acknowledged: meteor will not repeat them'); };
+}
