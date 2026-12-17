@@ -41,10 +41,11 @@ import replay
 import roles
 import segz
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
-STATE_FILE = os.path.join(STATE_DIR, "current.json")
-PFS_DIR = os.path.join(STATE_DIR, "pfs")
+from core import (
+    CFG, Cached, DEMO, DEMO_MAX_MIN, GB_PER_HOUR, HERE, PFS_DIR, RAW_FORMATS, STATE_DIR, STATE_FILE,
+    STATUS_PERIOD_S, disk_free_gb, is_mountpoint, iso, read_json, run, tail_lines, utc_now, write_json,
+)
+
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
 TMUX = ["tmux", "-L", "geminids"]
 TMUX_SESSION = "night"
@@ -52,92 +53,7 @@ TMUX_SESSION = "night"
 DEFAULT_CAM_OPTS = "--exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format Mono12p"
 DEFAULT_FMDT_OPTS = "--mtn-no-reg"
 EMULATOR_SERIAL = "0815-0000"  # with PYLON_CAMEMU=1 the real camera is still listed first: select the emulator
-STATUS_PERIOD_S = 10
-# raw data rate at 1920x1200, 24.8 fps (GB/h), used before the acquisition gives a real rate
-GB_PER_HOUR = {"Mono8": 206, "Mono12p": 308, "Mono12": 411, "Mono16": 411}
 
-CFG = {}  # filled by main()
-DEMO = {}  # demo mode objects (library, analyzer, frame preparation), filled by main()
-DEMO_MAX_MIN = 30.0
-RAW_FORMATS = {"Mono12p": "12-bit (Mono12p, ~311 GB/h)", "Mono8": "8-bit (Mono8, ~207 GB/h)"}  # a demo night writes ~80 MB/s of raw data: keep it short
-
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Small helpers
-# ------------------------------------------------------------------------------------------------------------------ #
-
-def run(cmd, timeout=10, env=None):
-    """Run a command, return (rc, combined output). Never raises."""
-    try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, env=env,
-                           text=True, errors="replace")
-        return p.returncode, p.stdout
-    except FileNotFoundError:
-        return 127, "%s: not found" % cmd[0]
-    except subprocess.TimeoutExpired as e:
-        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        return 124, out + "\n(timeout after %ss)" % timeout
-
-
-def utc_now():
-    return dt.datetime.now(dt.timezone.utc)
-
-
-def iso(t):
-    if t is None:
-        return None
-    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def tail_lines(path, n=50, max_bytes=256 * 1024):
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - max_bytes))
-            data = f.read().decode(errors="replace")
-    except OSError:
-        return []
-    lines = data.split("\n")  # not splitlines(): a lone \r is not a new line (see terminal_lines)
-    if lines and lines[-1] == "":
-        lines.pop()
-    return lines[-n:]
-
-
-def read_json(path, default=None):
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
-
-
-def write_json(path, obj):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(obj, f, indent=2)
-    os.replace(tmp, path)
-
-
-def is_mountpoint(path):
-    return os.path.ismount(path)
-
-
-def disk_free_gb(path):
-    p = path
-    while p and not os.path.exists(p):
-        p = os.path.dirname(p)
-    try:
-        u = shutil.disk_usage(p or "/")
-        return u.free / 1e9, u.total / 1e9
-    except OSError:
-        return None, None
-
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# External disks: the night can be recorded on any mounted external disk (SSD, HDD...)
-# ------------------------------------------------------------------------------------------------------------------ #
 
 SUBDIR = "meteors/Geminids_2026/ground/basler_1920_12mm"  # folder of the night folders, on every disk
 
@@ -216,24 +132,6 @@ def mission_nights():
     found.add(default_night())
     return sorted(found)
 
-
-class Cached:
-    """Value recomputed at most every `ttl` seconds (thread safe)."""
-
-    def __init__(self, ttl, fn):
-        self.ttl, self.fn, self.t, self.v, self.lock = ttl, fn, 0.0, None, threading.Lock()
-
-    def get(self):
-        with self.lock:
-            if time.time() - self.t > self.ttl:
-                self.v = self.fn()
-                self.t = time.time()
-            return self.v
-
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Processes (scan /proc: works whoever started the night, dashboard or a terminal)
-# ------------------------------------------------------------------------------------------------------------------ #
 
 try:
     CLK_TCK = os.sysconf("SC_CLK_TCK")
@@ -324,10 +222,6 @@ def arg_value(argv, name):
     return None
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# Clock / GPS / camera checks
-# ------------------------------------------------------------------------------------------------------------------ #
-
 def check_clock():
     rc, out = run(["chronyc", "tracking"], timeout=5)
     tr = {}
@@ -399,10 +293,6 @@ NO_CAMERA = "camera 2676:ba02 not seen on USB: plug it in (or tick the Pylon cam
 GPS = Cached(20, check_gps)
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# acquisition.log parsing (incremental)
-# ------------------------------------------------------------------------------------------------------------------ #
-
 STATUS_RE = re.compile(
     r"^\[(?P<ts>[0-9T:\-]+Z)\] grabbed=(?P<grabbed>\d+) gaps=(?P<gaps>\d+) err=(?P<err>\d+) "
     r"overflow=(?P<overflow>\d+) \| disk: written=(?P<written>\d+) \((?P<disk_fps>[\d.]+) fps\) "
@@ -472,10 +362,6 @@ class LogParser:
 
 ACQ_LOG = LogParser()
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Night state
-# ------------------------------------------------------------------------------------------------------------------ #
 
 def night_dir(night, disk=None):
     base = os.path.join(disk, SUBDIR) if disk and disk != CFG["disk"] else CFG["base"]
@@ -889,10 +775,6 @@ def paths_info(night, procs, fmdt):
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
     return {"write": fmt(w), "read": fmt(r), "base": CFG["base"], "planned": planned, "night": nightn}
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Machine load: CPU and RAM, sampled every 5 s in the background (machine + acquisition + FMDT)
-# ------------------------------------------------------------------------------------------------------------------ #
 
 class SysMonitor:
     PERIOD = 5.0
@@ -1332,10 +1214,6 @@ def build_status():
     return r
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# Pre-flight
-# ------------------------------------------------------------------------------------------------------------------ #
-
 def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
     checks = []
 
@@ -1409,10 +1287,6 @@ def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
                                "(disconnecting is fine). 'loginctl enable-linger' removes this risk")
     return checks
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Start / stop
-# ------------------------------------------------------------------------------------------------------------------ #
 
 SAFE_OPTS_RE = re.compile(r"^[A-Za-z0-9_\-.=:/ ,+]*$")
 
@@ -1920,10 +1794,6 @@ def stop_night(p):
     return 200, {"ok": True, "signalled": targets}
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# Camera configuration (--configure-only)
-# ------------------------------------------------------------------------------------------------------------------ #
-
 def configure_camera(p):
     p = emulator_params(p)
     p, err = with_black_level(p)
@@ -2055,10 +1925,6 @@ def list_pfs():
     files = sorted(glob.glob(os.path.join(CFG["acq_dir"], "*.pfs")) + glob.glob(os.path.join(PFS_DIR, "*.pfs")))
     return files
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Live view: latest complete frame of the raw segment being written
-# ------------------------------------------------------------------------------------------------------------------ #
 
 _MASKS = {}
 
@@ -2358,10 +2224,6 @@ def live_frame(q):
     return png_gray8(w, h, img), meta
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# Preview acquisition (camera view when no night is running): RAM only, short segments pruned continuously
-# ------------------------------------------------------------------------------------------------------------------ #
-
 PREVIEW = {"lock": threading.Lock(), "thread": None}
 
 
@@ -2486,10 +2348,6 @@ def stop_preview(wait=False):
     return 200, {"ok": True, "signalled": pids}
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# HTTP
-# ------------------------------------------------------------------------------------------------------------------ #
-
 def default_day():
     """Day of the evening (UTC) of the night to propose: until the end of a night (05:45 UTC) it is the night that
     started the day before, after that the coming one."""
@@ -2500,10 +2358,6 @@ def default_day():
 def default_night():
     return default_day().strftime("%d")
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# FMDT detection presets (one per camera); only these 4 settings are editable from the dashboard
-# ------------------------------------------------------------------------------------------------------------------ #
 
 FMDT_PARAMS = [  # key, run_night.sh variable, FMDT option, (min, max), integer?
     ("hyst_lo", "FMDT_HYST_LO", "--ccl-hyst-lo", (0, 255), True),
@@ -2627,10 +2481,6 @@ def save_preset(p):
     return 200, {"ok": True, "presets": load_presets()}
 
 
-# ------------------------------------------------------------------------------------------------------------------ #
-# Demo mode
-# ------------------------------------------------------------------------------------------------------------------ #
-
 def demo_fmdt_cmd(params=None):
     """FMDT command for the timeline markers: the 4 detection settings given (default: demo preset), the other
     options as in run_night.sh."""
@@ -2709,10 +2559,6 @@ def demo_cleanup(p):
             removed.append(root)
     return 200, {"ok": True, "removed": removed}
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Replay: any night folder (running or recorded, real or demo) or the demo videos
-# ------------------------------------------------------------------------------------------------------------------ #
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()
@@ -2829,10 +2675,6 @@ def demo_frame(q):
     meta.update(stats, scale=f)
     return png_gray8(w, h, img), meta
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Ground truth: objects labelled by hand on the replay timeline
-# ------------------------------------------------------------------------------------------------------------------ #
 
 GT_DIR = os.path.join(STATE_DIR, "ground_truth")
 GT_DEMO_FILE = os.path.join(GT_DIR, "demo_videos.json")
@@ -3067,10 +2909,6 @@ def gt_export(q):
         name = "%s_gt.txt" % os.path.basename(os.path.normpath(c.folder))
     return groundtruth.fmdt_lines(objs), name
 
-
-# ------------------------------------------------------------------------------------------------------------------ #
-# Logs
-# ------------------------------------------------------------------------------------------------------------------ #
 
 def terminal_lines(lines):
     """As a terminal shows them: a carriage return (\\r) brings the cursor back, the following text overwrites the line
