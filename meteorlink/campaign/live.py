@@ -1,0 +1,151 @@
+"""The frames being acquired (night or camera preview): latest image, pixels at 0, black level, compression estimate."""
+
+import os
+import threading
+import time
+
+from meteorlink.review import segz
+
+from meteorlink.campaign.camera import night_source_label, preview_folder, preview_kind
+from meteorlink.campaign.night import current_night
+from meteorlink.review.frames import (
+    downscale, frame_to_hi_lo, frame_zero_pct, latest_frame, png_gray8, session_info, to_display, zero_pct,
+)
+
+
+def live_source(night, procs):
+    """(folder, source, label) of the frames being acquired (preview first, then the night), None when nothing runs."""
+    if procs["preview"]:
+        source, label = preview_kind(procs["preview"][0])
+        return preview_folder(procs), "preview-" + source, label
+    if night["running"] and night.get("out"):
+        return night["out"], "demo-night" if night.get("demo") else "night", night_source_label(night)
+    return None
+
+
+BLACK_CLIP_PCT = 1.0   # above this share of pixels at 0 the black level is reported as clipped
+BLACK_PERIOD_S = 20    # one frame is measured at most this often
+BLACK = {"lock": threading.Lock(), "t": 0.0, "folder": None, "v": None}
+
+
+def black_clip(night, procs):
+    """Pixels at 0 in the latest frame of the running acquisition (night or preview), None when nothing runs or no
+    frame is written yet. 'real' is False for the emulator and the demo videos: their black says nothing of a camera."""
+    src = live_source(night, procs)
+    if not src:
+        return None
+    folder, source, _ = src
+    with BLACK["lock"]:
+        if folder == BLACK["folder"] and time.time() - BLACK["t"] < BLACK_PERIOD_S:
+            return BLACK["v"]
+        try:
+            data, meta = latest_frame(folder)
+            z = frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"])
+            v = {"zero_pct": round(z, 2), "clipped": z >= BLACK_CLIP_PCT, "limit_pct": BLACK_CLIP_PCT, "source": source,
+                 "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+                 "segment": meta["segment"], "frame_in_segment": meta["frame_in_segment"], "time": meta["mtime"]}
+        except (OSError, ValueError, KeyError):
+            v = None
+        BLACK.update(t=time.time() if v else 0.0, folder=folder, v=v)   # no frame yet: asked again at the next status
+        return v
+
+
+def black_measure():
+    """Where the dark pixels of the frames being acquired sit, in 12-bit grey levels of the sensor: what the page needs
+    to calibrate the black level of the camera (Start). Read-only, one pixel in 17 of the latest frame."""
+    night, procs, _ = current_night()
+    src = live_source(night, procs)
+    if not src:
+        return 409, {"error": "no acquisition running"}
+    folder, source, _ = src
+    try:
+        data, meta = latest_frame(folder)
+    except (OSError, ValueError, KeyError) as e:
+        return 409, {"error": "no frame yet: %s" % e}
+    w, h, fmt = meta["w"], meta["h"], meta["fmt"]
+    hi, lo = frame_to_hi_lo(data, w, h, fmt)
+    v = sorted((a << 4) | b for a, b in zip(hi[::17], lo[::17])) if lo is not None else sorted(a << 4 for a in hi[::17])
+    n = len(v)
+    return 200, {"source": source, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+                 "folder": folder, "segment": meta["segment"], "frame": meta["frame_in_segment"], "pixel_format": fmt,
+                 "zero_pct": round(frame_zero_pct(data, w, h, fmt), 4), "low": v[n // 2000], "median": v[n // 2],
+                 "high": v[n - 1 - n // 2000], "step": 16 if lo is None else 1, "samples": n}
+
+
+def compress_estimate():
+    """What the lossless codecs of segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
+    on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
+    than a native writer's: they bound from below what the machine can do."""
+    night, procs, _ = current_night()
+    src = live_source(night, procs)
+    if not src:
+        return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"}
+    folder, source, label = src
+    sess = session_info(folder)
+    try:
+        fb, fmt = int(sess["frame_bytes"]), sess.get("pixel_format", "Mono8")
+        fps = float(str(sess.get("resulting_frame_rate") or sess.get("frame_rate") or 25).split()[0])
+    except (KeyError, ValueError):
+        return 409, {"error": "no session file yet in %s" % folder}
+    frames = []
+    for seg in reversed(segz.list_segments(folder)[-3:]):
+        try:
+            if segz.is_compressed(seg):
+                k = segz.frame_count(seg)
+                frames = [segz.read_frame(seg, i) for i in range(max(0, k - 4), k)]
+            else:
+                k = os.path.getsize(seg) // fb
+                with open(seg, "rb") as f:
+                    f.seek(max(0, k - 4) * fb)
+                    frames = [f.read(fb) for _ in range(min(4, k))]
+        except (OSError, ValueError):
+            frames = []
+        frames = [d for d in frames if len(d) == fb]
+        if frames:
+            break
+    if not frames:
+        return 409, {"error": "no complete frame yet in %s" % folder}
+    raw = len(frames) * fb
+    out = {}
+    for codec, cid in (("zstd", segz.CODEC_ZSTD), ("lz4", segz.CODEC_LZ4)):
+        can, _, lib = segz.codec_available(cid)
+        if not can:
+            out[codec] = {"available": False, "why": "not installed on this machine" + (" (python3-lz4)" if codec == "lz4" else "")}
+            continue
+        tr = segz.default_transform(cid, fmt, fb)
+        try:
+            t = time.perf_counter()
+            packed = [segz.compress(cid, segz.forward(tr, d)) for d in frames]
+            tc = time.perf_counter() - t
+            t = time.perf_counter()
+            back = [segz.inverse(tr, segz.decompress(cid, z, fb)) for z in packed]
+            td = time.perf_counter() - t
+        except segz.SegzError as e:
+            out[codec] = {"available": False, "why": str(e)}
+            continue
+        size = sum(map(len, packed))
+        out[codec] = {"available": True, "library": lib, "ratio": round(raw / size, 2), "exact": back == frames,
+                      "comp_mbps": round(raw / 1e6 / tc), "dec_mbps": round(raw / 1e6 / td)}
+    z = frame_zero_pct(frames[-1], int(sess["width"]), int(sess["height"]), fmt)
+    return 200, {"source": source, "source_label": label, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+                 "pixel_format": fmt, "frame_bytes": fb, "fps": fps, "frames": len(frames), "need_mbps": round(fb * fps / 1e6, 1),
+                 "zero_pct": round(z, 2), "codecs": out}
+
+
+def live_frame(q):
+    night, procs, _ = current_night()
+    src = live_source(night, procs)
+    if not src:
+        raise ValueError("no acquisition running: start a night or a preview")
+    folder, source, label = src
+    data, meta = latest_frame(folder)
+    hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
+    meta["zero_pct"] = round(frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"]) if meta["fmt"] == "Mono16" else zero_pct(hi, lo), 2)
+    gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
+    auto = q.get("auto", ["1"])[0] == "1"
+    img, stats = to_display(hi, lo, gain, float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]), auto,
+                            q.get("stretch", ["linear"])[0])
+    f = max(1, min(8, int(q.get("scale", ["2"])[0])))
+    img, w, h = downscale(img, meta["w"], meta["h"], f)
+    meta.update(stats, source=source, source_label=label, scale=f)
+    return png_gray8(w, h, img), meta

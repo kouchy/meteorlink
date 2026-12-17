@@ -20,6 +20,7 @@ import threading
 from http.server import ThreadingHTTPServer
 
 from meteorlink.campaign import demo
+from meteorlink.campaign import reviewhost
 from meteorlink.machine import machine
 from meteorlink.machine import sounds
 from meteorlink.review import replay
@@ -57,6 +58,7 @@ def main():
                fmdt_bin=a.fmdt_bin or os.path.normpath(os.path.join(os.path.abspath(a.acq_dir), "..", "fmdt", "build", "bin",
                                                                     "fmdt-detect-opt-no-fail")))
     os.makedirs(STATE_DIR, exist_ok=True)
+    reviewhost.install()   # review/ asks the campaign where the nights are and which one is running
     lib = demo.Library(a.demo_videos)
     DEMO.update(lib=lib, analyzer=demo.Analyzer(lib, os.path.join(STATE_DIR, "demo", "fmdt")),
                 prep=demo.FramePrep(lib, os.path.expanduser("~/.local/share/meteor_dashboard/demo_frames"),

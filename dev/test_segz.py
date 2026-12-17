@@ -12,6 +12,7 @@ import json
 import os
 import random
 import struct
+import subprocess
 import sys
 import tempfile
 import types
@@ -491,9 +492,37 @@ def test_server(tmp):
     assert GtContext._night_g(ctx, names[1] + ".binz", 2, None) == 6 and GtContext._night_g(ctx, names[2] + ".bin", 1, None) == 10
 
 
+def test_review_alone(tmp):
+    """review/ works without the rest: it loads no module of the campaign, sees no night without a host, and reads
+    the nights a host gives."""
+    night = test_night_scan(tmp)[0]
+    code = r"""
+import os, sys
+from meteorlink.review import host, review
+loaded = sorted(m for m in sys.modules if m.startswith(("meteorlink.campaign", "meteorlink.machine", "meteorlink.web")))
+assert not loaded, loaded
+night = sys.argv[1]
+assert review.replay_sources({}) == {"running": None, "running_demo": False, "nights": [], "demo_videos": None}
+assert not review.night_allowed(night)
+class H(host.Host):
+    def night_roots(self): return [(os.path.dirname(night), "night")]
+host.set_host(H())
+s = review.replay_sources({})
+assert os.path.basename(night) in [n["name"] for n in s["nights"]] and all(n["kind"] == "night" and not n["running"] for n in s["nights"]), s
+i = review.replay_info({"folder": [night]})
+assert i["total"] > 0 and i["live"] is False and i["demo"] is False, i
+png, meta = review.replay_frame({"folder": [night], "g": ["0"]})
+assert png[:4] == b"\x89PNG" and meta["total"] == i["total"]
+print("ok")
+"""
+    r = subprocess.run([sys.executable, "-c", code, night], capture_output=True, text=True,
+                       env=dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), HOME=tmp))
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
+
+
 def main():
     tests = [test_transform_reference, test_roundtrip_none, test_roundtrip_zstd, test_roundtrip_lz4_real, test_lz4_builtin_decoder,
-             test_truncated, test_growing_file, test_bad_files, test_cli, test_night_scan, test_server]
+             test_truncated, test_growing_file, test_bad_files, test_cli, test_night_scan, test_server, test_review_alone]
     print("python %s, zstd: %s, lz4: %s" % (sys.version.split()[0], segz.codec_available("zstd")[2] or "missing",
                                              "lz4 package" if REAL_LZ4 else "package missing (built-in decoder only)"))
     failed = 0

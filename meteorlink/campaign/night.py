@@ -14,12 +14,6 @@ def newest(pattern):
     return max(files, key=lambda p: os.path.getmtime(p)) if files else None
 
 
-def session_info(out):
-    """Latest session_*.json of the night folder (frame size, pixel format)."""
-    p = newest(os.path.join(out, "session_*.json"))
-    return read_json(p, {}) if p else {}
-
-
 def current_night():
     """Describe the running night (if any) or the last one started from the dashboard."""
     procs = scan_procs()

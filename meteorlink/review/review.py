@@ -8,18 +8,13 @@ import re
 import threading
 import time
 
-from meteorlink.campaign import demo
 from meteorlink.review import groundtruth
+from meteorlink.review import host
 from meteorlink.review import replay
 from meteorlink.review import segz
 
 from meteorlink.core import DEMO, STATE_DIR, read_json, run
-from meteorlink.campaign.demomode import demo_fmdt_cmd
-from meteorlink.campaign.disks import demo_roots, disk_of, is_demo_folder, night_bases
-from meteorlink.campaign.fmdt import DEMO_PRESET, preset_values
 from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_display
-from meteorlink.campaign.night import current_night
-from meteorlink.campaign.runnight import expand_rn, run_night_defaults
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()
@@ -29,10 +24,10 @@ DET_LOCK = threading.Lock()  # one detections() pass at a time: concurrent reque
 
 def night_allowed(folder):
     rp = os.path.realpath(folder)
-    roots = [os.path.realpath(b) for b in night_bases() + demo_roots()]
+    roots = [os.path.realpath(r) for r, _ in host.host().night_roots()]
     if any(rp.startswith(r + os.sep) for r in roots):
         return os.path.isdir(rp)
-    cur = current_night()[0].get("out")  # a night started with a custom output folder: viewable too
+    cur = host.host().running_night().get("out")  # a night started with a custom output folder: viewable too
     return bool(cur) and os.path.realpath(cur) == rp and os.path.isdir(rp)
 
 
@@ -48,29 +43,30 @@ def get_night(folder):
 
 
 def replay_sources(q):
-    night, _, _ = current_night()
+    night = host.host().running_night()
     rec = []
-    for root, kind in [(b, "night") for b in night_bases()] + [(r, "demo night") for r in demo_roots()]:
+    for root, kind in host.host().night_roots():
         for d in sorted(glob.glob(os.path.join(root, "*"))):
             if os.path.isdir(d):
                 sm = replay.night_summary(d)
                 if sm:
                     sm.update(labels=gt_count(gt_file(d)) if kind == "night" else 0)
-                    sm.update(disk=os.path.basename(disk_of(d) or "") or None)
+                    sm.update(disk=os.path.basename(host.host().disk_of(d) or "") or None)
                     sm.update(kind=kind, name=os.path.basename(d), running=bool(night["running"]) and
                               os.path.realpath(d) == os.path.realpath(night.get("out") or ""))
                     rec.append(sm)
     rec.sort(key=lambda x: x.get("start") or 0, reverse=True)
+    lib = DEMO.get("lib")   # the demo videos: only an application that has them
     return {"running": night.get("out") if night["running"] else None,
             "running_demo": bool(night.get("demo")), "nights": rec,
-            "demo_videos": {"folder": DEMO["lib"].folder, "labels": gt_count(GT_DEMO_FILE), "videos": len(DEMO["lib"].summary()), "frames": DEMO["lib"].total}}
+            "demo_videos": {"folder": lib.folder, "labels": gt_count(GT_DEMO_FILE), "videos": len(lib.summary()), "frames": lib.total} if lib else None}
 
 
 def replay_info(q):
     folder = q.get("folder", [""])[0]
     n = get_night(folder)
     n.refresh(max_age=0)
-    night, _, _ = current_night()
+    night = host.host().running_night()
     live = bool(night["running"]) and os.path.realpath(folder) == os.path.realpath(night.get("out") or "")
     # recomputed as soon as a tracks.txt (end of an FMDT run) or a clip appears
     sig = (tuple(sorted((p, os.path.getsize(p)) for p in glob.glob(os.path.join(folder, "fmdt", "*", "tracks.txt")))),
@@ -82,13 +78,12 @@ def replay_info(q):
         with DET_LOCK:
             c = DET_CACHE.get(folder)
             if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by a request we waited for
-                c = (sig, replay.detections(n, int(expand_rn(run_night_defaults().get("FMDT_EXT_MARGIN", "15")) or 15)))
+                c = (sig, replay.detections(n, host.host().ext_margin()))
                 DET_CACHE[folder] = c
     det = c[1] if q.get("all", ["0"])[0] == "1" else [t for t in c[1] if t["type"] == "meteor"]
     exp, exp_note = [], None
-    if is_demo_folder(folder):
-        cmd = demo_fmdt_cmd(preset_values(DEMO_PRESET))
-        dm = [t for t in DEMO["analyzer"].tracks(cmd) if t["type"] == "meteor"]
+    if host.host().is_demo_folder(folder):
+        dm = [t for t in host.host().demo_tracks() if t["type"] == "meteor"]
         if not dm:
             exp_note = "no expected meteors: analyze the demo videos with the demo preset first"
         else:
@@ -100,7 +95,7 @@ def replay_info(q):
     return {"kind": "night", "folder": folder, "name": os.path.basename(folder), "total": n.total,
             "fps": seg0.fps if seg0 else 25.0, "w": seg0.w if seg0 else 0, "h": seg0.h if seg0 else 0,
             "fmt": seg0.fmt if seg0 else None, "bands": n.bands(), "live": live, "detected": det, "expected": exp,
-            "expected_note": exp_note, "demo": bool(exp) or is_demo_folder(folder)}
+            "expected_note": exp_note, "demo": bool(exp) or host.host().is_demo_folder(folder)}
 
 
 def display_png(hi, lo, meta, q):
@@ -149,7 +144,7 @@ def gt_count(path):
 
 def gt_file(folder):
     """Ground truth file used for a night folder (a demo night uses the ground truth of the demo videos)."""
-    return GT_DEMO_FILE if is_demo_folder(folder) else os.path.join(folder, "ground_truth.json")
+    return GT_DEMO_FILE if host.host().is_demo_folder(folder) else os.path.join(folder, "ground_truth.json")
 
 
 class GtContext:
@@ -165,7 +160,7 @@ class GtContext:
         else:
             self.night = get_night(self.folder)
             self.night.refresh(max_age=0)
-            self.kind = "demo night" if is_demo_folder(self.folder) else "night"
+            self.kind = "demo night" if host.host().is_demo_folder(self.folder) else "night"
         if self.kind == "night":
             name = os.path.basename(os.path.normpath(self.folder))
             self.store = groundtruth.store(os.path.join(self.folder, "ground_truth.json"),
@@ -229,7 +224,7 @@ class GtContext:
             if not v:
                 continue  # label of a video that is not in the demo folder any more: kept in the file
             d, dur = v["start"] + e["fbeg"], max(0, e["fend"] - e["fbeg"])
-            utc = v["utc"] + e["fbeg"] / demo.FPS if v["utc"] else None
+            utc = v["utc"] + e["fbeg"] / host.host().demo_fps if v["utc"] else None
             when[e["id"]] = (d, e.get("num") or 0)
             if self.kind == "videos":
                 out.append(dict(base, gbeg=d, gend=d + dur, video=v["name"], utc=utc))
@@ -409,8 +404,8 @@ def web_clip(path):
 
 def clip_allowed(path):
     rp = os.path.realpath(path)
-    roots = [os.path.realpath(b) for b in night_bases() + demo_roots()]
-    night, _, _ = current_night()
+    roots = [os.path.realpath(r) for r, _ in host.host().night_roots()]
+    night = host.host().running_night()
     if night.get("out"):
         roots.append(os.path.realpath(night["out"]))
     return rp.endswith(".mp4") and any(rp.startswith(r + os.sep) for r in roots) and os.path.isfile(rp)

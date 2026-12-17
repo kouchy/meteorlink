@@ -437,8 +437,10 @@ docs/                installation, format of the compressed segments
 
 A module imports with its full name (`from meteorlink.campaign.night import current_night`). In each table a file
 imports only the ones above it (checked by `python3 dev/check_names.py`, which also reports an import cycle);
-`review/` is not free of `campaign/` yet: `frames.py` and `review.py` still take the current night, the preview folder,
-the demo videos, the disks and the FMDT presets from it (to untie before `review/` is used on its own).
+`review/` imports only itself and `core.py` (also checked): it reads recorded nights and works without the rest.
+What it needs from the application (where the nights are, which one is being written, what a demo night is) comes
+through `review/host.py`; MeteorLink Campaign gives its answers in `campaign/reviewhost.py`, installed by
+`server.py`.
 
 `meteorlink/`
 
@@ -461,6 +463,8 @@ the demo videos, the disks and the FMDT presets from it (to untie before `review
 | `options.py` | check of the options typed by hand in Start |
 | `fmdt.py` | FMDT settings and presets, live wrapper, pause, runs |
 | `demo.py`, `demomode.py` | demo videos, and how the camera emulator plays them |
+| `live.py` | the frames being acquired: latest image, pixels at 0, black level, compression estimate |
+| `reviewhost.py` | what the campaign answers to `review/` (nights on the disks, running night) |
 | `launch.py` | start and stop of a night, end time, defaults of the Start form |
 | `logs.py` | Logs tab |
 | `status.py` | everything `/api/status` returns: machine load, paths, alerts |
@@ -472,7 +476,8 @@ the demo videos, the disks and the FMDT presets from it (to untie before `review
 | `segz.py` | compressed segments: reader, writer, command line (standard library only) |
 | `replay.py` | index of a night, frames, detections |
 | `groundtruth.py` | store of the labels, undo and redo, backups |
-| `frames.py` | pixel formats, display image, PNG, live frame, measurements |
+| `frames.py` | pixel formats, display image, PNG, latest frame of a folder |
+| `host.py` | what `review/` asks of the application that embeds it |
 | `review.py` | replay of a night and ground truth over HTTP |
 
 `meteorlink/machine/`

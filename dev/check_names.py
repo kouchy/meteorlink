@@ -9,7 +9,10 @@ may be a button nobody presses before the night. This reads the files without ru
   - `from module import name` where `module` is another file of the dashboard and does not define `name`;
   - a function that rebinds, with `global`, a name the file got with `from module import name` (the other files would
     keep the old value);
-  - an import cycle between the files of the dashboard.
+  - an import cycle between the files of the dashboard;
+  - an import that goes against the layers of the package: `meteorlink.review` reads recorded nights and must work
+    without the rest, so it imports only itself and `meteorlink.core` (what it needs from the application comes
+    through `review/host.py`); `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`.
 
     python3 dev/check_names.py            server.py, segz.py and the whole meteorlink package
     python3 dev/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
@@ -142,6 +145,25 @@ def cycles(files):
     return found
 
 
+# package -> the packages of the dashboard it may import (itself is always allowed); a package not listed may import all
+LAYERS = {"meteorlink.review": {"meteorlink.core"},
+          "meteorlink.catalog": {"meteorlink.core", "meteorlink.review"}}
+
+
+def layer_breaks(files):
+    """(file, line, message) for every import, even inside a function, that goes against LAYERS."""
+    out = []
+    for name, f in files.items():
+        pkg = next((p for p in LAYERS if name == p or name.startswith(p + ".")), None)
+        if not pkg:
+            continue
+        for m, line, _ in sorted(f.deps, key=lambda d: d[1]):
+            if m in files and not (m == pkg or m.startswith(pkg + ".")) and not any(m == a or m.startswith(a + ".") for a in LAYERS[pkg]):
+                out.append((f, line, "%s imports %s: %s may only import itself and %s"
+                            % (name, m, pkg, ", ".join(sorted(LAYERS[pkg])))))
+    return out
+
+
 def main():
     paths = sources()
     known = {module_name(p) for p in paths}
@@ -161,6 +183,9 @@ def main():
             bad += 1
     for c in cycles(files):
         print("import cycle: " + " -> ".join(c))
+        bad += 1
+    for f, line, msg in layer_breaks(files):
+        print("%s:%d: %s" % (os.path.relpath(f.path, ROOT), line, msg))
         bad += 1
     print("%d file(s) checked, %d problem(s)" % (len(wanted & set(files)), bad))
     return 1 if bad else 0
