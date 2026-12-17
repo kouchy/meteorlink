@@ -89,6 +89,12 @@ def main():
     if not shutil.which("node"):
         print("node not found: the scripts of the page cannot be checked")
         return 2
+    if "--fix-imports" in sys.argv[1:]:   # first, so that the names are checked on the rewritten files
+        r = subprocess.run(["node", os.path.join(HERE, "fix_imports.js"), ts_lib(), os.path.join(STATIC, "app")],
+                           capture_output=True, text=True)
+        print((r.stdout + r.stderr).strip())
+        if r.returncode:
+            return 1
     scripts = page_scripts()
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -128,29 +134,28 @@ def main():
                 if m and m.group(3) in NAME_CODES:
                     bad += 1
                     print("%s:%s: %s" % (labels.get(m.group(1), m.group(1)), m.group(2), m.group(4)))
-        bad += check_modules("--fix-imports" in sys.argv[1:])
+        bad += check_modules()
     print("%d problem(s)" % bad)
     return 1 if bad else 0
 
 
-def check_modules(fix=False):
-    """The rules of the modules of static/app (see check_modules.js): number of problems, each one printed.
-    fix: first rewrite their import lines and export keywords from what each file uses (fix_imports.js)."""
-    app = os.path.join(STATIC, "app")
-    if not os.path.isfile(os.path.join(app, "main.js")):
-        return 0
-    # the compiler that npx provides, as a library: next to the tsc command
+def ts_lib():
+    """Path of the TypeScript compiler that npx provides, as a library (next to the tsc command); '' if not found."""
     r = subprocess.run(["npx", "--yes", "-p", "typescript@5", "-c", "command -v tsc"], capture_output=True, text=True)
     tsc = os.path.realpath(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else ""
     lib = os.path.join(os.path.dirname(os.path.dirname(tsc)), "lib", "typescript.js")
-    if not os.path.isfile(lib):
-        print("the TypeScript library was not found next to tsc: the rule of the modules is not checked")
+    return lib if os.path.isfile(lib) else ""
+
+
+def check_modules():
+    """The rules of the modules of static/app (see check_modules.js): number of problems, each one printed."""
+    app = os.path.join(STATIC, "app")
+    if not os.path.isfile(os.path.join(app, "main.js")):
+        return 0
+    lib = ts_lib()
+    if not lib:
+        print("the TypeScript library was not found next to tsc: the rules of the modules are not checked")
         return 1
-    if fix:
-        r = subprocess.run(["node", os.path.join(HERE, "fix_imports.js"), lib, app], capture_output=True, text=True)
-        print((r.stdout + r.stderr).strip())
-        if r.returncode:
-            return 1
     r = subprocess.run(["node", os.path.join(HERE, "check_modules.js"), lib, app], capture_output=True, text=True)
     lines = r.stdout.strip().splitlines()
     if r.returncode or not lines or not lines[-1].startswith("MODULES "):
