@@ -1,8 +1,8 @@
-import {$, esc} from '../core.js';
-import {store, US} from '../shell.js';
-import {rList} from './list.js';
+import {$, esc, placePop} from '../base/core.js';
+import {store, US} from '../base/theme.js';
 import {rDrawTimeline} from './draw.js';
-import {placePop, rFitCanvas} from './overlays.js';
+import {rList} from './list.js';
+import {rFitCanvas} from './overlays.js';
 
 // ---------------- Ground truth and object list panels: where they go (drag the grip, or the three small buttons) ----------------
 // Each panel is under the timeline (its home), or left / right of the preview; two panels at the same side are stacked.

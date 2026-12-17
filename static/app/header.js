@@ -1,9 +1,5 @@
-import {$, notify} from './core.js';
+import {$, CLK, notify} from './base/core.js';
 
-// ---------------- header clock: meteor's time (GPS-disciplined), ticking every second, UTC and local time ----------------
-// the offset between meteor and this computer is taken from each status (every 5 s): the clock shown is meteor's,
-// even if this computer's own clock is off
-export const CLK = {off: 0, ok: false};
 // name of the local time zone, from this computer's settings: "Paris (GMT+1)" (city of the IANA zone + offset at time t)
 export function tzLabel(t) {
   const z = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' ') || 'local';

@@ -8,8 +8,9 @@ static/index.html in the order of the page, without running them:
   - module scripts (<script type="module" src>) are checked with everything they import (static/app/main.js brings
     the whole script of the page): a name that is not imported, an import of a name that the other file does not
     export, an assignment to an imported name, what a module does not accept (it is always in strict mode);
-  - the modules of static/app follow one more rule, checked by check_modules.js: outside its init() a module only
-    declares, so that the order in which the modules load never matters.
+  - the modules of static/app follow more rules, checked by check_modules.js: outside its init() a module only
+    declares, so that the order in which the modules load never matters; and they are in layers (base/, replay/,
+    the rest), a layer importing only itself and the ones before it.
 
 `node --check` gives the syntax errors. The names are checked by the TypeScript compiler, used on the JavaScript as it
 is (nothing is converted, no type is required); only its messages about names are kept. It is a development tool, run
@@ -17,6 +18,9 @@ through npx on the machine where the page is edited: nothing is installed on the
 
     python3 dev/check_page.py           syntax and names
     python3 dev/check_page.py --syntax  syntax only (node is enough)
+    python3 dev/check_page.py --fix-imports
+                                        after moving a function to another file: rewrite the import lines and the
+                                        export keywords of the modules of static/app (the names are then checked)
 
 Exit status 0 when nothing is reported, 1 otherwise, 2 when a tool is missing.
 """
@@ -124,13 +128,14 @@ def main():
                 if m and m.group(3) in NAME_CODES:
                     bad += 1
                     print("%s:%s: %s" % (labels.get(m.group(1), m.group(1)), m.group(2), m.group(4)))
-        bad += check_modules()
+        bad += check_modules("--fix-imports" in sys.argv[1:])
     print("%d problem(s)" % bad)
     return 1 if bad else 0
 
 
-def check_modules():
-    """The rule of the modules of static/app (see check_modules.js): number of problems, each one printed."""
+def check_modules(fix=False):
+    """The rules of the modules of static/app (see check_modules.js): number of problems, each one printed.
+    fix: first rewrite their import lines and export keywords from what each file uses (fix_imports.js)."""
     app = os.path.join(STATIC, "app")
     if not os.path.isfile(os.path.join(app, "main.js")):
         return 0
@@ -141,6 +146,11 @@ def check_modules():
     if not os.path.isfile(lib):
         print("the TypeScript library was not found next to tsc: the rule of the modules is not checked")
         return 1
+    if fix:
+        r = subprocess.run(["node", os.path.join(HERE, "fix_imports.js"), lib, app], capture_output=True, text=True)
+        print((r.stdout + r.stderr).strip())
+        if r.returncode:
+            return 1
     r = subprocess.run(["node", os.path.join(HERE, "check_modules.js"), lib, app], capture_output=True, text=True)
     lines = r.stdout.strip().splitlines()
     if r.returncode or not lines or not lines[-1].startswith("MODULES "):

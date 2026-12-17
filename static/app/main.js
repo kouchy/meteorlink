@@ -1,33 +1,61 @@
 // The script of the page: every file of this folder is a module, and this one starts them.
+//
+// Three layers, each one importing only itself and the ones before it (checked by dev/check_page.py):
+//   base/     helpers and state shared by everything: knows nothing of the tabs
+//   replay/   shows and annotates a recorded night: knows nothing of the mission in progress
+//   the rest  drives the mission: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs themselves
+// What a lower layer needs from a higher one goes through base/hooks.js, filled in below.
+//
 // A module only declares (functions, constants, state); what must run when the page starts is in its init().
-// The init() functions are called here, in this order: it is the order in which the page has always started.
-import {init as core} from './core.js';
-import {init as datetime} from './datetime.js';
-import {init as machine} from './machine.js';
-import {init as shell} from './shell.js';
-import {init as roles} from './roles.js';
-import {init as monitorStatus} from './monitor/status.js';
-import {init as sounds} from './sounds.js';
-import {init as availability} from './availability.js';
+// The init() functions are called at the end of this file, in the order in which the page has always started.
+
+// ---- base ----
+import {up} from './base/hooks.js';
+import './base/theme.js';
+import {init as core} from './base/core.js';
+import {formData, init as datetime} from './base/datetime.js';
+
+// ---- replay ----
+import {R} from './replay/source.js';
 import {init as replayPanels} from './replay/panels.js';
-import {init as header} from './header.js';
-import {init as startForm} from './start/form.js';
-import {init as logs} from './logs.js';
-import './replay/source.js';
 import {init as replayGroundtruth} from './replay/groundtruth.js';
-import {init as replayLoad} from './replay/load.js';
+import './replay/load.js';
 import './replay/list.js';
 import './replay/draw.js';
 import {init as replayOverlays} from './replay/overlays.js';
 import {init as replayNavigate} from './replay/navigate.js';
+
+// ---- the mission ----
+import {init as machine} from './machine.js';
+import {init as shell} from './shell.js';
+import {init as roles, roleDenied, setClose} from './roles.js';
+import {init as monitorStatus} from './monitor/status.js';
+import {init as sounds, mixAckErrors, mixPlayB} from './sounds.js';
+import {init as availability, updActions} from './availability.js';
+import {init as header} from './header.js';
+import {init as startForm} from './start/form.js';
+import {init as logs} from './logs.js';
+import {init as preview, rDemoPanel, rFetchPreview, rPreviewInfo} from './preview.js';
 import {init as startDemo} from './start/demo.js';
-import {init as startPresets} from './start/presets.js';
+import {demoParams, fpValues, init as startPresets} from './start/presets.js';
 import {init as monitorEnd} from './monitor/end.js';
-import './start/kind.js';
+import {markDemoUse} from './start/kind.js';
+import './start/camera.js';
 import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
-import {formData} from './datetime.js';
-import {R} from './replay/source.js';
+
+// What base/ and replay/ ask of the mission (see base/hooks.js): given before anything runs.
+up.updActions = updActions;
+up.roleDenied = roleDenied;
+up.setClose = setClose;
+up.mixPlayB = mixPlayB;
+up.mixAckErrors = mixAckErrors;
+up.previewInfo = rPreviewInfo;
+up.fetchPreview = rFetchPreview;
+up.demoPanel = rDemoPanel;
+up.markDemoUse = markDemoUse;
+up.demoParams = demoParams;
+up.fpValues = fpValues;
 
 core();
 datetime();
@@ -42,7 +70,7 @@ header();
 startForm();
 logs();
 replayGroundtruth();
-replayLoad();
+preview();
 replayOverlays();
 replayNavigate();
 startDemo();

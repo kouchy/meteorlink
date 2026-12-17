@@ -5,6 +5,10 @@
 //   or of a value of another module). Whatever must run when the page starts is in init(), and main.js calls the
 //   init() of every module that has one.
 //
+//   The modules are in three layers: base/ (shared helpers and state), replay/ (shows and annotates a recorded
+//   night), and the rest (drives the mission). A layer imports only itself and the ones before it. What a lower
+//   layer needs from a higher one is a hook of base/hooks.js, given by main.js before anything runs.
+//
 // Why: the modules import each other in circles. A function can be imported in a circle without harm, but a value
 // that is computed while a module loads depends on which module loaded first. With this rule nothing is computed
 // while the modules load, so that order never matters, and the only order left is the one written in main.js.
@@ -90,11 +94,24 @@ for (const f of files) {
   }
 }
 
+// The layers: base/ imports only base/; replay/ imports only base/ and replay/.
+const layer = f => f.startsWith('base/') ? 0 : f.startsWith('replay/') ? 1 : 2;
+const LAYER_NAMES = ['base/', 'replay/', 'the mission'];
+for (const f of files) {
+  const sf = prog.getSourceFile(f), me = rel(f);
+  if (me === 'main.js') continue;
+  for (const st of sf.statements) if (ts.isImportDeclaration(st)) {
+    const to = rel(path.resolve(path.dirname(f), st.moduleSpecifier.text));
+    if (to === 'main.js') say(sf, st, 'a module imports main.js: main.js starts the modules, nothing depends on it');
+    else if (layer(to) > layer(me)) say(sf, st, 'a module of ' + LAYER_NAMES[layer(me)] + ' imports ' + to + ' (' + LAYER_NAMES[layer(to)] + '): it must not know it. Go through base/hooks.js, or move the function down');
+  }
+}
+
 // main.js: only imports, calls of init(), and assignments to window; every init() is called, once
 const mainSf = prog.getSourceFile(path.join(app, 'main.js'));
 if (!mainSf) problems.push('main.js is missing');
 else {
-  const inits = {}, called = [];
+  const inits = {}, called = [], given = [];
   for (const st of mainSf.statements) {
     if (ts.isImportDeclaration(st)) {
       const from = rel(path.resolve(app, st.moduleSpecifier.text));
@@ -104,12 +121,33 @@ else {
     }
     if (ts.isExpressionStatement(st) && ts.isCallExpression(st.expression) && ts.isIdentifier(st.expression.expression) && inits[st.expression.expression.text] && !st.expression.arguments.length) { called.push(inits[st.expression.expression.text]); continue; }
     if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && /^window\.\w+$/.test(st.expression.left.getText())) continue;
-    say(mainSf, st, 'main.js only imports the modules, calls their init() and gives names to the console');
+    if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && /^up\.\w+$/.test(st.expression.left.getText()) && ts.isIdentifier(st.expression.right)) {
+      given.push(st.expression.left.getText().slice(3));
+      if (called.length) say(mainSf, st, 'a hook is given after an init() has run: give them all first');
+      continue;
+    }
+    say(mainSf, st, 'main.js only imports the modules, fills base/hooks.js, calls the init() functions and gives names to the console');
   }
   for (const m of hasInit) {
     const n = called.filter(c => c === m).length;
     if (n === 0) problems.push('main.js: the init() of ' + m + ' is never called');
     if (n > 1) problems.push('main.js: the init() of ' + m + ' is called ' + n + ' times');
+  }
+  // the hooks: every one that is declared is given, and nothing else
+  const hooksSf = prog.getSourceFile(path.join(app, 'base/hooks.js'));
+  if (hooksSf) {
+    const declared = [];
+    (function walk(n) { if (ts.isVariableDeclaration(n) && n.name.getText() === 'up' && n.initializer && ts.isObjectLiteralExpression(n.initializer)) n.initializer.properties.forEach(p => declared.push(p.name.getText())); ts.forEachChild(n, walk); })(hooksSf);
+    for (const h of declared) if (!given.includes(h)) problems.push('main.js: the hook up.' + h + ' of base/hooks.js is never given');
+    for (const h of given) if (!declared.includes(h)) problems.push('main.js: up.' + h + ' is given but base/hooks.js does not declare it');
+    // a hook used somewhere must be declared (a call of an undeclared one would fail when its line runs)
+    for (const f of files) (function walk(n) {
+      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'up' && !declared.includes(n.name.text) && rel(f) !== 'main.js') {
+        const sym = ck.getSymbolAtLocation(n.expression);
+        if (sym && sym.flags & ts.SymbolFlags.Alias) say(prog.getSourceFile(f), n, 'up.' + n.name.text + ' is not declared in base/hooks.js');
+      }
+      ts.forEachChild(n, walk);
+    })(prog.getSourceFile(f));
   }
   const imported = new Set(mainSf.statements.filter(ts.isImportDeclaration).map(st => rel(path.resolve(app, st.moduleSpecifier.text))));
   for (const f of files) if (rel(f) !== 'main.js' && !imported.has(rel(f))) problems.push('main.js: ' + rel(f) + ' is not imported (every module is listed there, in the order the page starts)');

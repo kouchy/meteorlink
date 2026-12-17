@@ -1,9 +1,9 @@
-import {$, fmtDur, OV} from '../core.js';
-import {FKC, GTC, PAL, US} from '../shell.js';
-import {R, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
+import {$, fmtDur, OV} from '../base/core.js';
+import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
-import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas} from './overlays.js';
 import {rMeteorNav} from './navigate.js';
+import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas} from './overlays.js';
+import {R, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
 
 const SN_H = () => US(34);   // height of the "stars & noise" lane, shown only when they are asked for
 export function rOthers() {   // what FMDT called star or noise (memoized with rDetected)

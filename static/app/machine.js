@@ -1,5 +1,4 @@
-import {$, api, ask, busy, esc, fmtDur, notify, num} from './core.js';
-import {CUR_TAB} from './shell.js';
+import {$, api, ask, busy, CUR_TAB, esc, fmtDur, notify, num} from './base/core.js';
 import {MIX, MIX_ROWS, MIXB, mixSaveB, playSound, SB, sndCtx, sndShow} from './sounds.js';
 
 // ---------------- Machine tab: audio output, Bluetooth, file indexer, configuration checks ----------------

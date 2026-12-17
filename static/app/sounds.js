@@ -1,6 +1,6 @@
-import {$, api, ask, busy, esc, fmtDur, notify, ST} from './core.js';
+import {$, api, ask, busy, CUR_TAB, esc, fmtDur, notify, ST} from './base/core.js';
+import {store} from './base/theme.js';
 import {mixRender} from './machine.js';
-import {CUR_TAB, store} from './shell.js';
 import {poll} from './monitor/status.js';
 
 // ---------------- meteor sound: one chime per new meteor clip of the running night ----------------
@@ -72,6 +72,10 @@ export function sndCheck(s) {
   const n = Math.max(m.total - SND.total, names.filter(x => !SND.seen.has(x)).length);
   SND.total = m.total; names.forEach(x => SND.seen.add(x));
   if (n > 0 && SND.on && s.night.running) meteorBurst(n);
+}
+// the notification center was opened: the errors that sound on the server are acknowledged
+export function mixAckErrors() {
+  if (MIX.srv && MIX.srv.errors_active && MIX.srv.errors_active.length) api('/api/sounds/ack', {}, {quiet: true}).then(r => { if (MIX.srv && !r.error) MIX.srv.acked = r.acked; });   // quiet: an observer only reads the notifications
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.

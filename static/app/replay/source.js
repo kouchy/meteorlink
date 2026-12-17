@@ -1,4 +1,4 @@
-import {$} from '../core.js';
+import {$} from '../base/core.js';
 import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
 
 // ---------------- replay: running night / recorded nights / demo videos ----------------

@@ -1,6 +1,7 @@
-import {$, CMP, DEF, num, ST} from '../core.js';
-import {formData} from '../datetime.js';
+import {$, DEF, num, ST} from '../base/core.js';
+import {formData} from '../base/datetime.js';
 import {selDisk} from '../availability.js';
+import {CMP} from './camera.js';
 
 // ---------------- what Start will launch: REAL camera / DEMO / TEST (always visible, cannot be mistaken) ----------------
 export function markDemoUse() { try { sessionStorage.setItem('demoUsed', String(Date.now())); } catch (e) {} }

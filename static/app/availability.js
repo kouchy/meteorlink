@@ -1,8 +1,8 @@
-import {$, DEF, DEMOI, esc, NET, num, setDis, ST} from './core.js';
-import {store} from './shell.js';
-import {untilErr, updDest} from './start/form.js';
-import {rActions} from './replay/groundtruth.js';
+import {$, DEF, DEMOI, esc, NET, num, setDis, ST} from './base/core.js';
+import {store} from './base/theme.js';
 import {M_OPTI, mSame} from './monitor/end.js';
+import {rActions} from './replay/groundtruth.js';
+import {untilErr, updDest} from './start/form.js';
 import {effPix, GB_PER_H, updPix} from './start/kind.js';
 import {optErr, updMode} from './start/options.js';
 

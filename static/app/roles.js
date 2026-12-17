@@ -1,8 +1,7 @@
-import {$, api, ask, ASK, esc, notify, ntfOpen, ROLE} from './core.js';
-import {store} from './shell.js';
-import {poll} from './monitor/status.js';
+import {$, api, ASK, ask, esc, notify, ntfOpen, placePop, ROLE} from './base/core.js';
+import {store} from './base/theme.js';
 import {MIX, sndShow} from './sounds.js';
-import {placePop} from './replay/overlays.js';
+import {poll} from './monitor/status.js';
 
 // ---------------- roles: operator / observer, people connected ----------------
 // The server decides (roles.py): every action is refused to an observer with 403 {need: 'operator'}; api() turns that
@@ -11,7 +10,6 @@ import {placePop} from './replay/overlays.js';
 // {mode: 'open' | 'roles', count, operators: [{name, since}], observers, me: {role, name}}; the status poll is the heartbeat.
 // Open mode (no operator password defined): everybody can do everything; an optional name signs the labels.
 const roleOpen = () => !!ROLE.p && ROLE.p.mode === 'open';
-export const gtAuthor = () => (store('op_name') || '').trim().slice(0, 24) || undefined;   // open mode only: with roles, the server signs with the login name
 function rolePopClose() { for (const k of ['role', 'ppl']) { $('#' + k + 'Pop').hidden = true; $('#' + k + 'Btn').classList.remove('primary'); } }
 export function roleSet(p) {
   if (!p || !p.me) return;

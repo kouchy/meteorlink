@@ -1,14 +1,14 @@
-import {$, api, esc, fmtDur, notify, num, PHASE, renderAlerts, ST, setST, setPHASE} from '../core.js';
-import {PAL, tok, US} from '../shell.js';
+import {$, api, CLK, esc, fmtDur, notify, num, PHASE, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
+import {PAL, tok, US} from '../base/theme.js';
+import {updActions} from '../availability.js';
+import {tickClock, tzLabel} from '../header.js';
+import {rPreviewInfo} from '../preview.js';
 import {roleSet} from '../roles.js';
 import {sndCheck} from '../sounds.js';
-import {updActions} from '../availability.js';
-import {CLK, tickClock, tzLabel} from '../header.js';
-import {R} from '../replay/source.js';
-import {rLoadSources} from '../replay/groundtruth.js';
-import {rPreviewInfo} from '../replay/load.js';
-import {demoAdminRefresh} from '../start/demo.js';
 import {renderEnd, renderLive} from './end.js';
+import {rLoadSources} from '../replay/groundtruth.js';
+import {R} from '../replay/source.js';
+import {demoAdminRefresh} from '../start/demo.js';
 import {updPix} from '../start/kind.js';
 
 // ---------------- status ----------------

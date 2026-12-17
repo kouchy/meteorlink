@@ -1,9 +1,10 @@
-import {$, api, blackCalibrate, cmpMeasure, DEF, esc, setDis, ST, updBlack} from '../core.js';
-import {dtVal, formData} from '../datetime.js';
+import {$, api, DEF, esc, setDis, ST} from '../base/core.js';
+import {dtVal, formData} from '../base/datetime.js';
 import {nightBase, updActions} from '../availability.js';
-import {updUntil} from './form.js';
 import {rIsDemo} from '../replay/source.js';
+import {blackCalibrate, cmpMeasure, updBlack} from './camera.js';
 import {demoAdminRefresh} from './demo.js';
+import {updUntil} from './form.js';
 import {demoRoot, effPix, updPix} from './kind.js';
 
 // ---- options typed by hand: checked by the server (what run_night.sh sets itself, typos, missing values) ----

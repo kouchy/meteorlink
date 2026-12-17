@@ -1,11 +1,11 @@
-import {$, esc} from '../core.js';
-import {FKC, GTC, RCATS, store} from '../shell.js';
-import {R, rFps, rUtcOf, utcStr} from './source.js';
+import {$, esc} from '../base/core.js';
+import {FKC, GTC, RCATS, store} from '../base/theme.js';
 import {
   GT, gtByTip, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtSelect, gtSelectTrack, gtStats,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {rSeek} from './overlays.js';
+import {R, rFps, rUtcOf, utcStr} from './source.js';
 
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);

@@ -15,16 +15,33 @@ harmless, a value computed while a module loads is not: it depends on which modu
 nothing is computed while the modules load, so their order never matters; the only order left is the one written
 in `main.js`, which is the order in which the page has always started.
 
-`python3 dev/check_page.py` checks the rule, the names (used but not imported, imported but not exported), and that
-`main.js` imports every module and calls every `init()` once.
+## Three layers
+
+| layer | what | may import |
+|---|---|---|
+| `base/` | helpers and state shared by everything; knows nothing of the tabs | `base/` |
+| `replay/` | shows and annotates a recorded night; knows nothing of the mission in progress | `base/`, `replay/` |
+| the rest | drives the mission: Monitor, Start, Machine, Logs, camera preview, roles, sounds, the tabs | everything |
+
+What a lower layer needs from a higher one is a **hook** of `base/hooks.js`: `up.updActions()`, `up.previewInfo()`...
+`main.js` gives every hook before anything runs. A hook that is not given does nothing: `replay/` can be loaded
+without the mission (this is what a catalogue of recorded nights will do).
+
+`python3 dev/check_page.py` checks the rule of `init()`, the layers, the hooks (declared, given, used), the names
+(used but not imported, imported but not exported), and that `main.js` imports every module and calls every
+`init()` once.
 
 ## In practice
 
-- A new function or constant used by another file: write `export` in front of it, and import it where it is used.
+- A function moved to another file, or newly used by another file: run `python3 dev/check_page.py --fix-imports`.
+  It rewrites the `import` lines and the `export` keywords from what each file uses. Nothing to edit by hand.
 - A variable that another file must change: an imported name cannot be assigned, so the file that declares it
-  exports a setter (`setST`, `setPHASE`, `setDEF`, `setDEMOI` in `core.js`, `setMInit` in `start/presets.js`).
+  exports a setter (`setST`, `setPHASE`, `setDEF`, `setDEMOI`, `setCUR_TAB` in `base/core.js`, `setMInit` in
+  `start/presets.js`).
 - A new listener, or anything to do once at start: in the `init()` of the file.
-- A new file: import it in `main.js`, at its place in the list, and call its `init()` if it has one.
+- A new file: import it in `main.js`, in its layer, and call its `init()` if it has one.
+- `replay/` needs something of the mission: declare a hook in `base/hooks.js`, call `up.name()`, give it in
+  `main.js`. If the function is generic, move it down to `base/` instead.
 - From the console of the browser, the names of the modules are not reachable; `main.js` gives a few on purpose
   in `window.__meteorlink` (used by the regression bench).
 
@@ -32,21 +49,27 @@ in `main.js`, which is the order in which the page has always started.
 
 | file | what |
 |---|---|
-| `core.js` | `$`, `esc`, `api`, notifications, confirmation dialog, disabled buttons, black level and calibration helpers |
-| `datetime.js` | date and time picker drawn by the page |
-| `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network, sound mixer |
-| `shell.js` | tabs, `store`, theme, colours read from the theme, introductions of the tabs |
+| `base/core.js` | `$`, `esc`, `api`, state of the page (`ST`, `DEF`, tab shown...), notifications, confirmation dialog, disabled buttons, bubbles |
+| `base/theme.js` | `store`, colours and sizes read from the theme |
+| `base/datetime.js` | date and time picker drawn by the page |
+| `base/hooks.js` | what the lower layers ask of the mission |
+| `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js` | a recorded night: frames, timeline, list of objects, ground truth |
+| `preview.js` | what the Camera / Replay tab shows of the mission itself: camera preview, demo videos |
+| `shell.js` | the tabs, the introductions of the tabs |
 | `roles.js` | operator / observer, people connected, login, settings bubble |
 | `monitor/status.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; end of the mission |
 | `sounds.js` | meteor chime, bank of sounds, mixer of this browser |
+| `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network, sound mixer |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |
 | `header.js` | full screen, clock |
-| `start/form.js`, `start/demo.js`, `start/presets.js`, `start/kind.js`, `start/options.js` | Start tab |
+| `start/form.js`, `demo.js`, `presets.js`, `kind.js`, `options.js`, `camera.js` | Start tab; `camera.js`: black level and compression measured on the camera |
 | `logs.js` | Logs tab |
-| `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js` | Camera / Replay tab |
 | `clip.js` | meteor clip player |
 
 Checks before a commit: `python3 dev/check_page.py` and the regression bench (`dev/regress/`).
 
-Still to do: the modules depend on each other in circles (61 links go "backwards"). The Replay is to be untied
-from the tabs that drive the mission, so that the catalogue can use it alone.
+Still to do:
+- inside `replay/` and inside the mission, modules still import each other in circles (harmless with the rule of
+  `init()`, but they hide what depends on what);
+- `replay/` still knows the kinds of sources of the mission (`preview`, `demo`) in its `if`s, and its list of
+  sources comes from the server of the mission: to be put behind one "source" object before the catalogue uses it.

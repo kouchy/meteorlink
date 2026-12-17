@@ -1,12 +1,11 @@
-import {
-  $, api, ask, blackText, blackUncalibrated, busy, DEF, esc, fmtDur, notify, updBlack, setDEF,
-} from '../core.js';
-import {dtAttach, dtVal, formData} from '../datetime.js';
-import {poll} from '../monitor/status.js';
+import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
+import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {fillDisks, nightBase, selDisk, updActions} from '../availability.js';
-import {FP_KEYS, fpValues} from './presets.js';
+import {poll} from '../monitor/status.js';
+import {blackText, blackUncalibrated, updBlack} from './camera.js';
 import {demoFolder, demoRecentlyUsed, effPix, GB_PER_H, updPix} from './kind.js';
 import {checkOpts, checkOptsSoon, optErr, optRows, updMode} from './options.js';
+import {FP_KEYS, fpValues} from './presets.js';
 
 // ---------------- defaults / start ----------------
 function fillPfs(sel, files, current) {
@@ -86,8 +85,6 @@ export async function preflight() {   // Pre-flight tab
   $('#pfTime').textContent = 'checked at ' + new Date().toISOString().slice(11, 19) + 'Z';
   const c = await api('/api/clock'); $('#chrony').textContent = c.error ? '—' : (c.tracking || '') + '\n\n' + (c.sources || '');
 }
-
-export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {

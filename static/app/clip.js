@@ -1,4 +1,4 @@
-import {$, esc, num, ST} from './core.js';
+import {$, esc, num, ST} from './base/core.js';
 import {tabFromHash} from './shell.js';
 import {loadDefaults} from './start/form.js';
 

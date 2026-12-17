@@ -1,19 +1,19 @@
-import {$, ST} from './core.js';
+import {$, CUR_TAB, setCUR_TAB, ST} from './base/core.js';
+import {palLoad, store, US} from './base/theme.js';
+import {loadLog} from './logs.js';
 import {mcChecks, mcLoad, mixLoad, netLoad} from './machine.js';
 import {drawCharts, render} from './monitor/status.js';
-import {dockLayout} from './replay/panels.js';
-import {preflight} from './start/form.js';
-import {loadLog} from './logs.js';
-import {R} from './replay/source.js';
+import {rDrawImage, rDrawTimeline} from './replay/draw.js';
 import {gtBar} from './replay/groundtruth.js';
 import {rList} from './replay/list.js';
-import {rDrawImage, rDrawTimeline} from './replay/draw.js';
-import {ovRows, rFitCanvas} from './replay/overlays.js';
 import {rOnEnter} from './replay/navigate.js';
+import {ovRows, rFitCanvas} from './replay/overlays.js';
+import {dockLayout} from './replay/panels.js';
+import {R} from './replay/source.js';
 import {demoAdminRefresh} from './start/demo.js';
+import {preflight} from './start/form.js';
 import {onEnterStart} from './start/options.js';
 
-export let CUR_TAB = 'mon';
 const TAB_NAMES = {mon: 'monitor', start: 'start', pre: 'machine', replay: 'camera', logs: 'logs'};
 export function tabFromHash() {
   let h = location.hash.slice(1).toLowerCase();
@@ -23,31 +23,7 @@ export function tabFromHash() {
   const b = id && document.querySelector(`nav button[data-tab=${id}]`);
   if (b && !b.classList.contains('active')) b.click();
 }
-// Colours of everything a script draws or writes (canvases, generated HTML): read from the theme (ui/tokens.css) and
-// read again when the theme changes. GTC: class of a label -> colour; FKC: type of an FMDT track -> colour.
-export const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-export const GTC = {}, FKC = {}, PAL = {}, RCATS = [];
-// sizes drawn in a canvas follow the "Interface size" setting like the rest of the page: US(10) = 10 px at 100 %
-export const US = n => n * (parseFloat(tok('--ui-scale')) || 1);
-function palLoad() {
-  Object.assign(GTC, {'meteor': tok('--c-meteor'), 'false positive': tok('--c-false'), 'plane': tok('--c-plane'), 'satellite': tok('--c-satellite'),
-    'other': tok('--c-other'), 'star': tok('--c-star')});
-  Object.assign(FKC, {meteor: tok('--c-fmdt-meteor'), star: GTC.star, noise: tok('--c-noise')});
-  Object.assign(PAL, {missed: tok('--c-missed'), expected: tok('--c-expected'), expectedDim: tok('--c-expected-dim'), select: tok('--c-select'),
-    aim: tok('--c-aim'), bandA: tok('--tl-band-a'), bandB: tok('--tl-band-b'), sep: tok('--tl-sep'), tlText: tok('--tl-text'), tlName: tok('--tl-name'),
-    playhead: tok('--tl-playhead'), live: tok('--tl-live'), onMark: tok('--tl-on-mark'), chAxis: tok('--ch-axis')});
-  // categories of the list (filter checkboxes, counts): what the object really is when it is labelled, else what FMDT says
-  RCATS.splice(0, RCATS.length, ['meteor', 'meteors', GTC.meteor, 'FMDT meteors labelled meteor (true positives)'],
-    ['fp', 'false positives', GTC['false positive'], 'FMDT meteors labelled false positive'],
-    ['unrev', 'not reviewed', FKC.meteor, 'FMDT meteors without a label yet'],
-    ['missed', 'missed by FMDT', PAL.missed, 'meteors of the ground truth that FMDT did not detect'],
-    ['plane', 'planes', GTC.plane, ''], ['satellite', 'satellites', GTC.satellite, ''],
-    ['star', 'stars', FKC.star, 'FMDT star tracks, and the objects labelled star'], ['other', 'other', GTC.other, 'objects labelled other'],
-    ['noise', 'noise', FKC.noise, 'FMDT noise tracks']);
-}
 let palTheme, palScale;   // set in init()
-// Night theme: red mode ON and 55 % brightness by default, stored per browser
-export const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 // ---------------- introductions of the tabs ----------------
 // The few lines at the top of a tab that say what it is for (in Camera / Replay: how to use it). Shown by default,
 // hidden with the ? button of the header, next to the notifications: one state for the whole application, kept in
@@ -68,7 +44,7 @@ export function init() {
     if (b.dataset.tab === 'logs') loadLog();
     if (b.dataset.tab === 'replay') rOnEnter();
     if (b.dataset.tab === 'start') demoAdminRefresh();
-    const prev = CUR_TAB; CUR_TAB = b.dataset.tab;
+    const prev = CUR_TAB; setCUR_TAB(b.dataset.tab);
     if (b.dataset.tab === 'start') onEnterStart(prev);
     // remember the tab in the URL (#monitor, #start, ...) so that a refresh comes back to it
     const name = TAB_NAMES[b.dataset.tab] || b.dataset.tab;

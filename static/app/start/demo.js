@@ -1,7 +1,7 @@
-import {$, api, ask, busy, DEMOI, esc, notify, num, setDEMOI} from '../core.js';
+import {$, api, ask, busy, DEMOI, esc, notify, num, setDEMOI} from '../base/core.js';
 import {updActions} from '../availability.js';
-import {R} from '../replay/source.js';
 import {rLoadSources, rSrcValue} from '../replay/groundtruth.js';
+import {R} from '../replay/source.js';
 
 // demo night administration (Start tab)
 let demoTimer = null;

@@ -1,4 +1,4 @@
-import {$, api, esc} from './core.js';
+import {$, api, esc} from './base/core.js';
 
 // ---------------- logs ----------------
 export async function loadLog() {

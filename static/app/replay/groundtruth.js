@@ -1,12 +1,12 @@
-import {$, api, ask, esc, fmtDur, NET, notify, OV, setDis, ST} from '../core.js';
-import {FKC, GTC, PAL, store} from '../shell.js';
-import {gtAuthor} from '../roles.js';
-import {R, rDetected, rExpected, rFps, rTotal, utcStr} from './source.js';
-import {rLoadInfo, rPreviewInfo} from './load.js';
-import {rList, rListSel} from './list.js';
+import {$, api, ask, esc, fmtDur, NET, notify, OV, setDis, ST} from '../base/core.js';
+import {up} from '../base/hooks.js';
+import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
-import {rPause, rSeek} from './overlays.js';
+import {rList, rListSel} from './list.js';
+import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
+import {rPause, rSeek} from './overlays.js';
+import {R, rDetected, rExpected, rFps, rTotal, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
@@ -361,9 +361,10 @@ export async function rSelect(v) {
   $('#r_left').style.display = pv ? 'none' : ''; $('#r_right').style.display = pv ? '' : 'none';
   $('#ol_bar').style.display = pv ? 'none' : '';   // the list may be docked beside the preview
   rActions();
-  if (pv) { rPreviewInfo(); return; }
+  if (pv) { up.previewInfo(); return; }
   await rLoadInfo(true);
 }
+const gtAuthor = () => (store('op_name') || '').trim().slice(0, 24) || undefined;   // open mode only: with roles, the server signs with the login name
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {

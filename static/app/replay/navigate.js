@@ -1,15 +1,14 @@
-import {$, api, notify, OV, setDis, ST} from '../core.js';
-import {store} from '../shell.js';
-import {sleep} from '../start/form.js';
-import {R, rDetected, rExpected, rMeteors, rRowsM, rTotal, tlList} from './source.js';
+import {$, api, notify, OV, setDis, sleep, ST} from '../base/core.js';
+import {up} from '../base/hooks.js';
+import {store} from '../base/theme.js';
+import {rDrawImage, rDrawTimeline, rOthers, tlGeo} from './draw.js';
 import {
   GT, gtAdd, gtArm, gtBar, gtDelete, gtEntries, gtHas, gtLabelTrack, gtLoad, gtOf, gtReviewNext, gtSame, gtSave,
   gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
 } from './groundtruth.js';
-import {rFetchPreview, rLoadInfo} from './load.js';
-import {rDrawImage, rDrawTimeline, rOthers, tlGeo} from './draw.js';
+import {rLoadInfo} from './load.js';
 import {keysHelp, ovHide, rFetch, rPause, rSeek} from './overlays.js';
-import {fpValues} from '../start/presets.js';
+import {R, rDetected, rExpected, rMeteors, rRowsM, rTotal, tlList} from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
 const rStep = sh => Math.max(1, Math.round(parseFloat($('#r_speed').value) || 1)) * (sh ? 25 : 1);
@@ -116,7 +115,7 @@ export function init() {
   $('#r_prevm').onclick = () => rJumpMeteor(-1);
   $('#r_src').onchange = () => rSelect($('#r_src').value);
   $('#r_refresh').onclick = () => rLoadSources(rSrcValue());
-  ['#r_scale', '#r_gain', '#r_stretch', '#r_auto'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? rFetchPreview() : rFetch(R.g));
+  ['#r_scale', '#r_gain', '#r_stretch', '#r_auto'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? up.fetchPreview() : rFetch(R.g));
   (() => { const el = $('#r_hidefp'); el.checked = store('ov_r_hidefp') === '1';
     el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); rMeteorNav(); }; })();
   $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may already be loaded), then again once loaded
@@ -218,13 +217,13 @@ export function init() {
       if ($('#tab-replay').classList.contains('active') && R.info && R.info.live && R.follow && !R.playing && !R.loading) {
         await rFetch(-1);
       } else if ($('#tab-replay').classList.contains('active') && R.src && R.src.kind === 'preview' && ST && ST.preview && ST.preview.running) {
-        await rFetchPreview();
+        await up.fetchPreview();
       }
       await sleep(Math.max(5, period - (performance.now() - t0)));   // the period counts from the request: loading time included
     }
   })();
   $('#d_analyze').onclick = async () => {
-    const r = await api('/api/demo/analyze', {force: R.info && R.info.analyzed === R.info.analyzable, fmdt_params: fpValues('d')});
+    const r = await api('/api/demo/analyze', {force: R.info && R.info.analyzed === R.info.analyzable, fmdt_params: up.fpValues('d')});
     if (r.error) notify('error', 'Analysis not started: ' + r.error); else { notify('info', 'FMDT analysis of the demo videos started (about 15 s)'); rLoadInfo(false); }
   };
 }

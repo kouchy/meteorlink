@@ -1,10 +1,9 @@
-import {$, ask, esc, fmtDur, notify, OV, setNet} from '../core.js';
-import {FKC, GTC, PAL, store} from '../shell.js';
-import {sleep} from '../start/form.js';
-import {R, rDetected, rExpected, rFps, rTotal, utcStr} from './source.js';
-import {gtEntries, gtName, gtOf, rActions} from './groundtruth.js';
+import {$, ask, esc, fmtDur, notify, OV, placePop, setNet, sleep} from '../base/core.js';
+import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
+import {gtEntries, gtName, gtOf, rActions} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
+import {R, rDetected, rExpected, rFps, rTotal, utcStr} from './source.js';
 
 // what is drawn over the image: kept from one visit to the next
 export function ovHide(v) { OV.hide = v; const b = $('#r_ovhide'); b.textContent = v ? 'Show (h)' : 'Hide (h)'; b.classList.toggle('primary', v); rDrawImage(); }
@@ -75,22 +74,6 @@ export function ovRows() {
 }
 function ovAllGlobal() {   // every type to the global value; the selected object keeps its own level
   OVTV = OVTV.selected != null ? {selected: OVTV.selected} : {}; store('ov_types', JSON.stringify(OVTV)); ovRows(); ovAlphaLbl(); rDrawImage();
-}
-// a bubble always entirely on the screen: placed under its button, pushed left / up to fit, scrolls inside if too high
-export function placePop(pop, btn, left) {   // left: against the left edge of the screen (keeps the image visible)
-  if (pop.hidden) return;
-  // visible area WITHOUT the scrollbar (innerWidth counts it: the right edge of the bubble went under it)
-  const M = 8, b = btn.getBoundingClientRect(), VW = document.documentElement.clientWidth, VH = document.documentElement.clientHeight;
-  Object.assign(pop.style, {position: 'fixed', right: 'auto', left: '0px', top: '0px', maxHeight: '', overflowY: ''});
-  const w = pop.offsetWidth, top = b.bottom + 6, room = VH - top - M;
-  pop.style.left = (left ? M : Math.max(M, Math.min(b.left, VW - w - M))) + 'px';
-  if (pop.offsetHeight > room && b.top - 6 - M > room) {   // more room above the button: open upwards
-    const up = Math.min(pop.offsetHeight, b.top - 6 - M);
-    pop.style.top = (b.top - 6 - up) + 'px'; pop.style.maxHeight = up + 'px'; pop.style.overflowY = 'auto';
-  } else {
-    pop.style.top = top + 'px';
-    if (pop.offsetHeight > room) { pop.style.maxHeight = Math.max(120, room) + 'px'; pop.style.overflowY = 'auto'; }
-  }
 }
 const DRAW = {pos: null, size: null};   // where the Draw panel was moved / resized by hand (this browser)
 function placeDraw() {

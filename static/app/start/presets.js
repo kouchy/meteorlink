@@ -1,4 +1,4 @@
-import {$, api, ask, esc, notify} from '../core.js';
+import {$, api, ask, esc, notify} from '../base/core.js';
 import {updActions} from '../availability.js';
 import {dParamsChanged} from '../replay/navigate.js';
 
@@ -59,6 +59,8 @@ export async function fpLoad() {
 }
 export let mInit = null;
 export function setMInit(v) { return mInit = v; }   // an imported name cannot be assigned
+// the values of the demo set as a query for the Replay, once the presets are loaded
+export function demoParams() { return FP ? fpValues('d') : null; }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {

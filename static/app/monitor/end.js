@@ -1,10 +1,10 @@
-import {$, api, ask, busy, esc, fmtDur, notify, setDis, ST} from '../core.js';
-import {dtAttach, dtParse, dtUtcNow, dtVal} from '../datetime.js';
-import {poll} from './status.js';
+import {$, api, ask, busy, esc, fmtDur, notify, setDis, ST} from '../base/core.js';
+import {dtAttach, dtParse, dtUtcNow, dtVal} from '../base/datetime.js';
 import {updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
-import {FP, FP_KEYS, fpFill, fpLoad, fpNote, fpValues, mInit, setMInit} from '../start/presets.js';
+import {poll} from './status.js';
 import {optRows} from '../start/options.js';
+import {FP, FP_KEYS, fpFill, fpLoad, fpNote, fpValues, mInit, setMInit} from '../start/presets.js';
 
 // ---- Monitor: end of the mission, always shown in UTC AND local time; it can be moved earlier during the night ----
 const tzName = t => tzLabel(t);
