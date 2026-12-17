@@ -417,3 +417,31 @@ pieces, a plane seen as a string of stars); a track belongs to one label only. H
 always win over the automatic pairing. Linking extends the time window of the label to cover the track.
 In the statistics the pieces of one meteor count as one true positive. `fmdt-check` does its own matching and ignores
 these links.
+
+## Code layout
+
+`server.py` only starts the dashboard. Each file next to it holds one part, and imports only the ones above it in
+this list (checked by `python3 devdemo/check_names.py`, which also reports an import cycle):
+
+| file | what |
+|---|---|
+| `core.py` | shared state (`CFG`, state folder) and small helpers |
+| `acqlog.py`, `procs.py` | reading of `acquisition.log`; processes of the night (`/proc`) and tmux session |
+| `runnight.py` | what `run_night.sh` and the acquisition program accept (defaults, variables, emulator, codecs) |
+| `disks.py` | external disks and night folders |
+| `checks.py` | clock, GPS, camera on USB, pre-flight list |
+| `night.py` | state of the current night |
+| `camera.py` | camera configuration, `.pfs` files and black level, preview |
+| `options.py` | check of the options typed by hand in Start |
+| `fmdt.py` | FMDT settings and presets, live wrapper, pause, runs |
+| `demomode.py` | demo videos played by the camera emulator |
+| `frames.py` | pixel formats, display image, PNG, live frame, measurements |
+| `launch.py` | start and stop of a night, end time, defaults of the Start form |
+| `logs.py` | Logs tab |
+| `review.py` | replay of a night and ground truth (does not depend on `launch.py` nor `camera.py`) |
+| `status.py` | everything `/api/status` returns: machine load, paths, alerts |
+| `web.py` | HTTP: who sends a request, the table of routes, the answers |
+
+Already apart: `replay.py`, `groundtruth.py`, `segz.py`, `demo.py`, `machine.py`, `sounds.py`, `roles.py`.
+Development tools (`devdemo/`): static checks of the names, snapshot of the answers of the server, regression bench
+of the page, local demo server.
