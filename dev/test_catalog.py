@@ -219,8 +219,8 @@ def test_fingerprint(tmp, data):
     check("computing the fingerprints wrote nothing in the data", before == fingerprint(data))
 
 
-def get(base, path, method="GET", data=None):
-    req = urllib.request.Request(base + path, method=method, data=data)
+def get(base, path, method="GET", data=None, headers=None):
+    req = urllib.request.Request(base + path, method=method, data=data, headers=headers or {})
     try:
         r = urllib.request.urlopen(req, timeout=20)
     except urllib.error.HTTPError as e:
@@ -457,6 +457,185 @@ def test_addresses(tmp, data, cat):
     check("fingerprints, versions and addresses wrote nothing in the data", before == fingerprint(data))
 
 
+def test_composite():
+    print("composite images (numpy)")
+    from meteorlink.catalog import composite
+    if not composite.available():
+        print("  numpy missing: composite images not tested (see requirements.txt)")
+        return
+    import numpy as np
+    from meteorlink.review import segz
+    vals = [0, 1, 4095, 2048, 17, 4000, 255, 256]
+    check("Mono12p frames are read as the camera wrote them", composite.pixels(segz.pack_mono12p(vals), 4, 2, "Mono12p").ravel().tolist() == vals)
+    check("Mono8 and Mono16 frames too", composite.pixels(bytes([0, 9, 255, 3]), 2, 2, "Mono8").ravel().tolist() == [0, 9, 255, 3]
+          and composite.pixels(np.array([1, 65535], "<u2").tobytes(), 2, 1, "Mono16").ravel().tolist() == [1, 65535])
+    check("a crop stays inside the frame and is never tiny", composite.fit_crop((-50, 900, 5, 5), 640, 480) == (0, 464, 16, 16)
+          and composite.fit_crop(None, 640, 480) == (0, 0, 640, 480))
+    x, y, w, h = composite.around((100, 100, 300, 200), 640, 480)
+    check("the crop around a meteor holds it, in 4:3", x <= 100 and y <= 100 and x + w >= 300 and y + h >= 200 and abs(w / h - 4 / 3) < .02, (x, y, w, h))
+    rng = np.random.default_rng(3)
+    W, H, N = 160, 120, 40
+    sky = 100 + rng.normal(0, 3, (N, H, W))
+    sky[:, 30, 40] += 2000   # a hot pixel, in every frame
+    for g in range(10, 20):   # a meteor: one bright pixel a frame, along a line
+        sky[g, 60, 20 + 10 * (g - 10)] += 1500
+
+    class Night:
+        total = N
+
+        def frame(self, g):
+            return np.clip(sky[g], 0, 4095).astype("<u2").tobytes(), {"w": W, "h": H, "fmt": "Mono12"}
+    for mode in composite.MODES:
+        png, info = composite.compose(Night(), 8, 22, None, mode)
+        check("composite %s: a PNG of the whole stretch" % mode, png[:4] == b"\x89PNG" and info["frames"] == 15 and info["width"] == W, info)
+    import zlib as zl
+
+    def rgb(png):   # the pixels of a PNG made by png_rgb (filter 0 on every row)
+        w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+        raw, i, out = zl.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8]), 0, []
+        a = np.frombuffer(raw, np.uint8).reshape(h, 1 + 3 * w)[:, 1:].reshape(h, w, 3)
+        return a
+    a = rgb(composite.compose(Night(), 8, 22, None, "trail")[0])
+    check("trail: the meteor is bright all along, the sky dark", a[60, 20:120:10, 0].min() > 150 and np.median(a[..., 0]) < 80, a[60, 20:120:10, 0])
+    check("the hot pixel is removed", a[30, 40, 0] < 120, a[30, 40])
+    t = rgb(composite.compose(Night(), 8, 22, None, "time")[0])
+    check("time: the start of the trail is blue, its end red", t[60, 20, 2] > t[60, 20, 0] and t[60, 110, 0] > t[60, 110, 2], (t[60, 20], t[60, 110]))
+    png, info = composite.compose(Night(), 0, N - 1, (30, 40, 64, 48), "max")
+    check("a crop is honoured", info["crop"] == [30, 40, 64, 48] and info["width"] == 64, info)
+    class Long(Night):
+        total = composite.MAX_FRAMES + 10
+
+        def frame(self, g):
+            return Night.frame(self, g % N)
+    try:
+        composite.compose(Long(), 0, composite.MAX_FRAMES + 5, None, "max")
+        check("too many frames are refused", False)
+    except ValueError:
+        check("too many frames are refused", True)
+    f = segz.pack_mono12p(list(range(4 * 6)))
+    check("only the rows of a crop are unpacked, the same values", composite.pixels(f, 4, 6, "Mono12p", 2, 3).tolist()
+          == composite.pixels(f, 4, 6, "Mono12p")[2:5].tolist())
+    edge = sky.copy()
+    edge[:, 0, 0] += 2000   # a hot pixel in the corner of the image
+
+    class Edge(Night):
+        def frame(self, g):
+            return np.clip(edge[g], 0, 4095).astype("<u2").tobytes(), {"w": W, "h": H, "fmt": "Mono12"}
+    check("a hot pixel on the border is removed too", rgb(composite.compose(Edge(), 8, 22, None, "trail")[0])[0, 0, 0] < 120)
+
+
+def test_thumbnails(tmp, data, cat):
+    print("thumbnails chosen by an admin (development roles)")
+    from meteorlink.catalog import composite, web
+    before = fingerprint(data)
+    chmod_tree(data, False)
+    try:
+        subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+        web.prepare(cat)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        A = {"X-Catalog-Role": "admin"}
+        AJ = dict(A, **{"Content-Type": "application/json"})
+        choice = json.dumps({"d": "gem26-a", "session": "13", "first": 2, "last": 9, "crop": None, "mode": "time"}).encode()
+        cl = json.loads(get(base, "/api/catalog")[2])
+        check("without --dev-roles: no role in the page", cl["dev_roles"] is False and cl["composites"] == composite.available(), cl)
+        check("without --dev-roles: POST is refused as before (405)", get(base, "/api/thumbnail", "POST", choice, AJ)[0] == 405)
+        check("without --dev-roles: no composite, even asking as admin", get(base, "/api/composite.png?d=gem26-a&s=12&a=0&b=5", headers=A)[0] == 404)
+        check("without --dev-roles: the dataset tells no thumbnail choice", "thumbnail" not in json.loads(get(base, "/api/dataset?id=gem26-a", headers=A)[2]))
+        srv.shutdown()
+
+        web.prepare(cat, dev_roles=True)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        check("with --dev-roles: the page offers the role", json.loads(get(base, "/api/catalog")[2])["dev_roles"] is True)
+        check("a visitor gets no composite", get(base, "/api/composite.png?d=gem26-a&s=12&a=0&b=5")[0] == 404)
+        check("a visitor cannot choose (403)", get(base, "/api/thumbnail", "POST", choice, {"Content-Type": "application/json"})[0] == 403)
+        check("another site cannot choose (403)", get(base, "/api/thumbnail", "POST", choice, dict(AJ, Origin="http://evil.example"))[0] == 403)
+        check("a form cannot choose (415: JSON only)", get(base, "/api/thumbnail", "POST", choice, dict(A, **{"Content-Type": "text/plain"}))[0] == 415)
+        check("a choice too big is refused", get(base, "/api/thumbnail", "POST", b" " * 5000 + choice, AJ)[0] == 400)
+        check("other POST routes stay refused (405)", get(base, "/api/catalog", "POST", b"{}", AJ)[0] == 405)
+        for what, bad in [("end before start", {"first": 9, "last": 2}), ("frame past the end", {"last": 99999}), ("unknown session", {"session": "nope"}),
+                          ("unknown mode", {"mode": "fancy"}), ("crop not a list", {"crop": "0,0,10,10"}), ("frame not a number", {"first": "2"}),
+                          ("frame true", {"first": True})]:
+            body = dict(json.loads(choice), **bad)
+            code, _, out = get(base, "/api/thumbnail", "POST", json.dumps(body).encode(), AJ)
+            check("refused (400): " + what, code == 400 and tmp.encode() not in out, (code, out))
+        check("not public: 404", get(base, "/api/thumbnail", "POST", choice.replace(b"gem26-a", b"cam-b"), AJ)[0] == 404)
+        check("a dataset that is not a name: 404", all(get(base, "/api/thumbnail", "POST", json.dumps({"d": v}).encode(), AJ)[0] == 404 for v in ([], {}, 3, None)))
+        from meteorlink.catalog import thumbnail
+        dd = web.Handler.catalog.fresh().dataset("gem26-a")
+        kept = thumbnail.check({"session": "12", "first": 0, "last": 5, "crop": [60, 45, 16, 16], "mode": "max"}, dd)
+        check("a crop past the border is moved inside, as it will be made", kept["crop"] == [48, 32, 16, 16], kept)
+        errs = []
+
+        def save(k):
+            try:
+                for i in range(40):
+                    thumbnail.write(cat, web.Handler.catalog.fresh().data_root, dd, dict(json.loads(choice), first=k), by="t")
+            except Exception as e:
+                errs.append(repr(e))
+        ts = [threading.Thread(target=save, args=(k,)) for k in (1, 2, 3)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        left = [n for n in os.listdir(os.path.join(cat, "thumbnails")) if n.endswith(".tmp")]
+        check("three admins saving at once: no error, a whole file, nothing left behind", not errs and not left
+              and thumbnail.read(cat, dd)["first"] in (1, 2, 3), (errs[:2], left))
+        code, _, out = get(base, "/api/thumbnail", "POST", choice, AJ)
+        kept = os.path.join(cat, "thumbnails", "gem26-a.json")
+        check("an admin chooses: kept in the catalog folder", code == 200 and os.path.isfile(kept) and json.load(open(kept))["mode"] == "time", (code, out))
+        d = json.loads(get(base, "/api/dataset?id=gem26-a", headers=A)[2])
+        check("the admin sees the choice on the dataset", (d.get("thumbnail") or {}).get("session") == "13" and d["thumbnail"]["last"] == 9, d.get("thumbnail"))
+        check("a visitor does not", "thumbnail" not in json.loads(get(base, "/api/dataset?id=gem26-a")[2]))
+        code, hdr, png = get(base, "/api/thumb.png?d=gem26-a")
+        check("the thumbnail follows the choice", code == 200 and png[:4] == b"\x89PNG" and hdr.get("ETag"), hdr)
+        code, hdr2, _ = get(base, "/api/thumb.png?d=gem26-a", headers={"If-None-Match": hdr.get("ETag", "")})
+        check("the browser checks it again cheaply (304 while unchanged)", code == 304, code)
+        check("the former id leads to the same thumbnail", get(base, "/api/thumb.png?d=cam-a")[2] == png)
+        if composite.available():
+            code, hdr, c = get(base, "/api/composite.png?d=gem26-a&s=12&a=0&b=10&m=trail&x=4&y=4&w=40&h=30", headers=A)
+            info = json.loads(hdr.get("X-Composite", "{}"))
+            check("an admin previews a composite", code == 200 and c[:4] == b"\x89PNG" and info.get("frames") == 11 and info.get("crop") == [4, 4, 40, 30], (code, info))
+            check("a composite preview is never kept", "no-store" in hdr.get("Cache-Control", ""))
+            for what, q in [("bad number", "a=x&b=3"), ("bad mode", "a=0&b=3&m=fancy"), ("end before start", "a=5&b=1"), ("two starts", "a=0&a=1&b=3")]:
+                check("composite 400: " + what, get(base, "/api/composite.png?d=gem26-a&s=12&" + q, headers=A)[0] == 400)
+            from meteorlink.catalog import thumbnail
+            dd = web.Handler.catalog.fresh().dataset("gem26-a")
+            dft = thumbnail.default(dd)
+            check("default: the first labelled meteor, with its frames and a margin", dft and dft["session"] == "12" and dft["first"] == 0
+                  and dft["last"] == 6 and dft["mode"] == "trail", dft)
+            from meteorlink.review import review as rv
+            real = rv.GtContext.markers
+            rv.GtContext.markers = lambda self: [{"class": "meteor", "gbeg": 2, "gend": None, "xbeg": 10.0, "ybeg": 12.0, "xend": None, "yend": None}]
+            try:
+                dft = thumbnail.default(dd)
+                check("a meteor labelled without its end point: a thumbnail around its start", dft and dft["first"] == 0 and dft["last"] == 5, dft)
+            finally:
+                rv.GtContext.markers = real
+        else:
+            check("without numpy the server says why it makes no composite (503)",
+                  get(base, "/api/composite.png?d=gem26-a&s=12&a=0&b=3", headers=A)[0] == 503)
+        code, _, _ = get(base, "/api/thumbnail", "POST", json.dumps({"d": "gem26-a", "reset": True}).encode(), AJ)
+        check("back to the default: the choice is forgotten", code == 200 and not os.path.exists(kept))
+        code, _, png2 = get(base, "/api/thumb.png?d=gem26-a")
+        check("the default thumbnail is served again", code == 200 and png2[:4] == b"\x89PNG" and (png2 != png or not composite.available()))
+        with open(kept, "w") as f:
+            f.write("{ broken")
+        check("a broken choice file: the default thumbnail, no error", get(base, "/api/thumb.png?d=gem26-a")[0] == 200
+              and json.loads(get(base, "/api/dataset?id=gem26-a", headers=A)[2]).get("thumbnail") is None)
+        os.remove(kept)
+        srv.shutdown()
+        web.Handler.dev_roles = False
+    finally:
+        chmod_tree(data, True)
+    check("choosing thumbnails wrote nothing in the data", before == fingerprint(data))
+
+
 def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="catalog_test_"))
     os.makedirs(os.path.join(tmp, "home"))
@@ -468,6 +647,8 @@ def main():
         test_fingerprint(tmp, data)
         test_site(tmp, data, cat)
         test_addresses(tmp, data, cat)
+        test_composite()
+        test_thumbnails(tmp, data, cat)
     finally:
         chmod_tree(tmp, True)
         shutil.rmtree(tmp, ignore_errors=True)

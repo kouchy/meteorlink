@@ -35,6 +35,8 @@ def main():
             p.add_argument("--bind", default="127.0.0.1", help="address to listen on (default: this machine only; "
                            "the site is meant to sit behind a front server that carries HTTPS)")
             p.add_argument("-v", "--verbose", action="store_true")
+            p.add_argument("--dev-roles", action="store_true", help="development only: the page chooses its role in its "
+                           "header (visitor or admin), so anyone may be admin. Never on a public site (LDAP later)")
     a = ap.parse_args()
     try:
         if a.cmd == "check":
@@ -67,7 +69,7 @@ def main():
             if bad:
                 print("%d session(s) could not be read: they are not shown on the site" % bad)
             return 1 if bad else 0
-        c = web.prepare(a.catalog)
+        c = web.prepare(a.catalog, dev_roles=a.dev_roles)
     except model.DescriptionError as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
@@ -75,6 +77,8 @@ def main():
     srv.daemon_threads = True
     srv.verbose = a.verbose
     print("MeteorLink Catalog: %d public dataset(s) on http://%s:%d/" % (len(c.datasets), a.bind, a.port))
+    if a.dev_roles:
+        print("WARNING: --dev-roles: anyone who opens the site may act as admin (choose thumbnails). For development only.")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

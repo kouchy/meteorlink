@@ -171,5 +171,17 @@ table.data a.open:hover { text-decoration: underline; }
   .tile .v { font-size: var(--fs-lg); }
 }
 @media (hover: none) { .keys-panel { display: none; } }   /* a touch screen has no keyboard to tell about */
+/* ---- the thumbnail tool (admin) ----------------------------------------------------------------------------------- */
+.thumbtool { display: flex; flex-direction: column; gap: var(--sp-2); border-color: var(--warn-border); }
+.thumbtool h2 { margin-top: 0; }
+.trow { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.trow .l { color: var(--text-muted); }
+.trow .mono { color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.small { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); gap: var(--sp-1); }
+.thumbtool .seg { align-self: flex-start; }
+.tprev { background: #000; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; line-height: 0; }
+.tprev canvas { width: 100%; height: auto; display: block; }
+.thumbtool .actions { margin-top: 0; }
+.adminrole { color: var(--warn) !important; border-color: var(--warn-border) !important; background: var(--warn-bg) !important; }
 kbd { font: var(--fs-xs) var(--mono); padding: 0 var(--sp-1); border: 1px solid var(--border-strong); border-bottom-width: 2px;
   border-radius: var(--r-sm); background: var(--surface-2); color: var(--text-strong); }

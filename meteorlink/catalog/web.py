@@ -1,6 +1,9 @@
-"""HTTP side of MeteorLink Catalog. Read-only by construction:
+"""HTTP side of MeteorLink Catalog. Read-only for a visitor by construction:
 
-  - only GET and HEAD are answered; there is no route that writes;
+  - only GET and HEAD are answered; the one route that writes (POST /api/thumbnail: the thumbnail chosen for a
+    dataset, kept in the catalog folder, never in the data) is for an admin only;
+  - roles: none yet (LDAP later). For the development, `catalog.py serve --dev-roles` lets the page choose its role
+    in its header (anyone may then be admin: never on a public site);
   - a request never carries a path: a visitor names a dataset and a session by their ids, looked up in the index;
   - what is not public is not in the tables of this server at all (no list, no search, no guessed address shows it);
   - an error never tells a path of this machine.
@@ -17,7 +20,9 @@ from http.server import BaseHTTPRequestHandler
 
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index as cindex
+from meteorlink.catalog import composite
 from meteorlink.catalog import model
+from meteorlink.catalog import thumbnail
 from meteorlink.core import HERE
 from meteorlink.review import formats
 from meteorlink.review import host
@@ -88,6 +93,7 @@ class Catalog:
         used_e = {d.get("event") for d in ds.values()}
         used_c = {d.get("campaign") for d in ds.values()}
         with self.lock:
+            self.data_root = idx["catalog"]["data_root"]
             self.datasets, self.former, self.prints = ds, former, prints
             self.events = {i: e for i, e in idx["events"].items() if i in used_e}
             self.campaigns = {i: c for i, c in idx["campaigns"].items() if i in used_c}
@@ -158,6 +164,7 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     timeout = 30            # a connection that sends nothing is closed
     catalog = None          # set by serve()
+    dev_roles = False       # serve --dev-roles: the page says its role (development only, before LDAP)
 
     def log_message(self, fmt, *args):
         if getattr(self.server, "verbose", False):
@@ -191,6 +198,10 @@ class Handler(BaseHTTPRequestHandler):
     def not_found(self):
         self.send_json(404, {"error": "not found"})
 
+    def is_admin(self):
+        """For now the role the page says, with --dev-roles only. LDAP will replace this, and only this."""
+        return self.dev_roles and self.headers.get("X-Catalog-Role") == "admin"
+
     # ---- routes: every one only reads ---- #
     def get_page(self, q, code=200):
         with open(os.path.join(STATIC, "catalog.html"), "rb") as f:
@@ -223,7 +234,8 @@ class Handler(BaseHTTPRequestHandler):
     def get_catalog(self, q):
         c = self.catalog.fresh()
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
-                                 events=c.events, campaigns=c.campaigns))
+                                 events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles,
+                                 composites=composite.available()))
 
     def get_dataset(self, q):
         c = self.catalog.fresh()
@@ -239,6 +251,8 @@ class Handler(BaseHTTPRequestHandler):
         out["event_info"], out["campaign_info"] = c.events.get(d.get("event")), c.campaigns.get(d.get("campaign"))
         r = formats.reader(d["format"])
         out["reader"] = {"name": r.name, "description": r.description, "example": READ_EXAMPLE % r.name}
+        if self.is_admin():
+            out["thumbnail"] = thumbnail.read(c.folder, d)
         self.send_json(200, out)
 
     def get_session(self, q):
@@ -301,26 +315,35 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, png, "image/png", cache="private, max-age=600", extra={"X-Frame-Meta": json.dumps(meta)})
 
     def get_thumb(self, q):
-        """A frame of the dataset, small, for its card: the middle of its first session. Made once per index."""
+        """The thumbnail of a dataset (thumbnail.py): the choice of an admin, else its first labelled meteor, else the
+        middle of its first session. Made once, kept while neither the recordings nor the choice change."""
         c = self.catalog.fresh()
         d = c.dataset(q.get("d", [""])[0])
         s = next((s for s in d["sessions"] if s["frames"] > 0), None) if d else None
-        if not s or os.path.realpath(s["folder"]) != s["folder"]:
+        if not s or any(os.path.realpath(x["folder"]) != x["folder"] for x in d["sessions"]):
             return self.not_found()
-        what = (s["folder"], s["frames"], s.get("fingerprint"))   # an index rebuilt on the same recordings keeps it
+        choice = thumbnail.read(c.folder, d) if composite.available() else None
+        # an index rebuilt on the same recordings keeps it; a default one is made again with a new index (new labels)
+        what = (tuple((x["folder"], x["frames"], x.get("fingerprint")) for x in d["sessions"]),
+                json.dumps({k: choice[k] for k in thumbnail.KEYS}) if choice else ("default", c.mtime))
         with THUMBS_LOCK:
             for k in [k for k in THUMBS if k not in c.datasets]:
                 THUMBS.pop(k, None)   # a dataset no longer public
             making = THUMB_MAKING.setdefault(d["id"], threading.Lock())
-        with making:   # the other visitors asking it meanwhile wait for it instead of decoding it too
+        if not making.acquire(timeout=60):   # the other visitors asking it meanwhile wait for it instead of decoding it too
+            return self.send_json(503, {"error": "busy, try again"})
+        try:
             with THUMBS_LOCK:
                 hit = THUMBS.get(d["id"])
             if not hit or hit[0] != what or (hit[1] is None and time.time() - hit[2] > THUMB_RETRY_S):
                 if not DECODERS.acquire(timeout=20):
                     return self.send_json(503, {"error": "busy, try again"})
                 try:
-                    scale = max(1, min(8, -(-int(s.get("width") or THUMB_W) // THUMB_W)))
-                    png, _ = review.replay_frame({"folder": [s["folder"]], "g": [str(s["frames"] // 2)], "scale": [str(scale)], "auto": ["1"]})
+                    try:
+                        pick = choice or (thumbnail.default(d) if composite.available() else None)
+                        png = thumbnail.make(d, pick)[0] if pick else thumbnail.middle(s, THUMB_W)
+                    except (IndexError, ValueError, OSError, KeyError, TypeError, RuntimeError, MemoryError):
+                        png = thumbnail.middle(s, THUMB_W)   # a composite that cannot be made: a plain frame
                     hit = (what, png, time.time())
                 except (IndexError, ValueError, OSError, KeyError, TypeError):
                     hit = (what, None, time.time())
@@ -328,9 +351,89 @@ class Handler(BaseHTTPRequestHandler):
                     DECODERS.release()
                 with THUMBS_LOCK:
                     THUMBS[d["id"]] = hit
+        finally:
+            making.release()
         if hit[1] is None:
             return self.send_json(503, {"error": "this dataset has no thumbnail now"})
-        self._send(200, hit[1], "image/png", cache="private, max-age=600")
+        # asked again at every view (an admin may have chosen another one), sent again only when it changed
+        tag = '"%08x"' % zlib.crc32(hit[1])
+        if self.headers.get("If-None-Match") == tag:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "private, no-cache")
+            self.end_headers()
+            return
+        self._send(200, hit[1], "image/png", cache="private, no-cache", extra={"ETag": tag})
+
+    def get_composite(self, q):
+        """A composite image of a stretch of a session, for an admin who chooses a thumbnail (it costs a few seconds
+        of the machine: not for a visitor). d, s, a (first frame), b (last), m (mode), x y w h (crop, all or none)."""
+        if not self.is_admin():
+            return self.not_found()
+        if not composite.available():
+            return self.send_json(503, {"error": "composite images need numpy on the server (requirements.txt)"})
+        ds = self.catalog.fresh().session(q)
+        if not ds:
+            return self.not_found()
+        d, s = ds
+        if not all(INT_RE.fullmatch(q.get(k, ["0"])[0]) for k in ("a", "b", "x", "y", "w", "h")) or len(q.get("a", [])) != 1 or len(q.get("b", [])) != 1:
+            return self.send_json(400, {"error": "bad parameter"})
+        crop = [int(q[k][0]) for k in ("x", "y", "w", "h")] if all(k in q for k in ("x", "y", "w", "h")) else None
+        try:
+            choice = thumbnail.check({"session": s["id"], "first": int(q["a"][0]), "last": int(q["b"][0]), "crop": crop,
+                                      "mode": q.get("m", ["trail"])[0]}, d)
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        if not DECODERS.acquire(timeout=20):
+            return self.send_json(503, {"error": "busy, try again"})
+        try:
+            png, info = thumbnail.make(d, choice)
+        except (IndexError, ValueError, OSError, KeyError, TypeError, MemoryError) as e:
+            return self.send_json(503, {"error": "this composite cannot be made now: %s" % type(e).__name__})
+        finally:
+            DECODERS.release()
+        self._send(200, png, "image/png", cache="no-store", extra={"X-Composite": json.dumps(info)})
+
+    def post_thumbnail(self):
+        """The thumbnail chosen by an admin for a dataset ({"d", "session", "first", "last", "crop", "mode"}), or the
+        default again ({"d", "reset": true}). Kept in the catalog folder; the card shows it at once."""
+        if not self.dev_roles:
+            return self.refuse()   # no role, no route: as before roles existed
+        if not self.is_admin():
+            return self.send_json(403, {"error": "for an admin only"})
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+            return self.send_json(403, {"error": "from another site"})
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            return self.send_json(415, {"error": "JSON only"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 < n <= 4096:
+            return self.send_json(400, {"error": "bad length"})
+        try:
+            body = json.loads(self.rfile.read(n))
+        except ValueError:
+            return self.send_json(400, {"error": "not JSON"})
+        c = self.catalog.fresh()
+        did = body.get("d") if isinstance(body, dict) else None
+        d = c.dataset(did) if isinstance(did, str) else None
+        if not d:
+            return self.not_found()
+        try:
+            if body.get("reset"):
+                thumbnail.forget(c.folder, c.data_root, d)
+                kept = None
+            else:
+                kept = thumbnail.write(c.folder, c.data_root, d, {k: body.get(k) for k in thumbnail.KEYS}, by="admin (dev roles)")
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        except OSError as e:
+            return self.send_json(500, {"error": "cannot be kept: %s" % type(e).__name__})
+        with THUMBS_LOCK:
+            THUMBS.pop(d["id"], None)
+        self.send_json(200, {"ok": True, "thumbnail": kept})
 
     def get_static(self, path):
         ctype = STATIC_FILES.get(path)   # a fixed list: the address is never turned into a path
@@ -340,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), ctype)
 
     GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/session": get_session,
-           "/api/frame.png": get_frame, "/api/thumb.png": get_thumb}
+           "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite}
 
     def do_GET(self):
         try:
@@ -375,12 +478,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = refuse
+    def do_POST(self):
+        try:
+            if urllib.parse.urlsplit(self.path).path == "/api/thumbnail":
+                return self.post_thumbnail()
+            return self.refuse()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            if getattr(self.server, "verbose", False):
+                self.log_error("error on POST %s: %s: %s", self.path, type(e).__name__, e)
+            try:
+                self.send_json(500, {"error": "internal error"})
+            except OSError:
+                pass
+
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = refuse
 
 
-def prepare(folder):
+def prepare(folder, dev_roles=False):
     """Load the index of the catalog folder and tell review/ where the nights are. Returns the Catalog."""
     c = Catalog(folder)
+    Handler.dev_roles = bool(dev_roles)
     host.set_host(CatalogHost(c))
     replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:
     replay.set_follow(False)    # the tracks are those the recording left (tracks.txt, saved trajectories)

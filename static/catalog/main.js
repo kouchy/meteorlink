@@ -22,12 +22,37 @@ const plural = (n, w) => num(n) + ' ' + w + (n === 1 ? '' : 's');
 const GT_COLOR = {'meteor': '--c-meteor', 'false positive': '--c-false', 'plane': '--c-plane', 'satellite': '--c-satellite', 'star': '--c-star', 'other': '--c-other'};
 const fpShort = fp => fp ? fp.slice(7, 19) : '';
 
+// the role of the page: chosen in the header while the server runs with --dev-roles (development, before LDAP)
+let ROLE = localStorage.getItem('catalog_role') === 'admin' ? 'admin' : 'visitor';
+const admin = () => !!(CAT && CAT.dev_roles && ROLE === 'admin');
+const roleHeaders = () => admin() ? {'X-Catalog-Role': 'admin'} : {};
+
 async function api(path) {
-  const r = await fetch('/' + path, {headers: {Accept: 'application/json'}});
+  const r = await fetch('/' + path, {headers: {Accept: 'application/json', ...roleHeaders()}});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'error ' + r.status);
   return j;
 }
+
+async function post(path, body) {
+  const r = await fetch('/' + path, {method: 'POST', headers: {'Content-Type': 'application/json', ...roleHeaders()}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'error ' + r.status);
+  return j;
+}
+
+function roleUi() {
+  $('#roleW').hidden = !(CAT && CAT.dev_roles);
+  $('#roleT').textContent = ROLE === 'admin' ? 'Admin' : 'Visitor';
+  $('#roleI').setAttribute('name', ROLE === 'admin' ? 'shield-check' : 'user');
+  $('#roleW [data-pop]').classList.toggle('adminrole', ROLE === 'admin');
+  for (const b of document.querySelectorAll('[data-role]')) b.setAttribute('aria-pressed', String(b.dataset.role === ROLE));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-role]');
+  if (!b || b.dataset.role === ROLE) return;
+  ROLE = b.dataset.role; localStorage.setItem('catalog_role', ROLE); roleUi(); route();
+});
 
 let CAT = null;          // the list of datasets, events and campaigns
 let V = null;            // the viewer of the session shown, null on the other views
@@ -47,13 +72,14 @@ const chip = (text, cls = '', ic = '') => text ? `<span class="chip ${cls}">${ic
 const copyBtn = (text, label = 'Copy', title = 'Copy to the clipboard') =>
   `<button class="btn hicon small copy" type="button" data-copy="${esc(text)}" title="${esc(title)}" aria-label="${esc(label)}">${icon('copy', 'sm')}</button>`;
 const thumb = d => (Array.isArray(d.sessions) ? d.sessions.length : d.sessions)
-  ? `<div class="thumb"><img src="/api/thumb.png?d=${encodeURIComponent(d.id)}" alt="A frame of ${esc(d.title)}" loading="lazy"></div>`
+  ? `<div class="thumb"><img src="/api/thumb.png?d=${encodeURIComponent(d.id)}${THUMBV ? '&v=' + THUMBV : ''}" alt="A frame of ${esc(d.title)}" loading="lazy"></div>`
   : `<div class="thumb noimg">${icon('image')}</div>`;
 // a thumbnail that cannot be made: an icon in its place (no inline handler: the policy of the site forbids them)
 document.addEventListener('error', e => {
   const t = e.target;
   if (t.tagName === 'IMG' && t.parentNode && t.parentNode.classList.contains('thumb')) { t.parentNode.classList.add('noimg'); t.parentNode.innerHTML = icon('image'); }
 }, true);
+let THUMBV = 0;   // changed when an admin chooses a thumbnail: the browser asks the new one
 const verChip = (d, nvers) => d.version_now ? chip('v' + d.version_now, 'ok', 'shield-check') : nvers ? chip('changed since v' + nvers, 'warn', 'triangle-alert') : '';
 const evTitle = id => (CAT.events[id] || {}).title;
 const caTitle = id => (CAT.campaigns[id] || {}).title;
@@ -156,7 +182,13 @@ async function datasetView(id) {
   const panel = (ic, title, o) => o && Object.keys(o).length ? `<div class="panel"><h3>${icon(ic)}${esc(title)}</h3><dl class="facts">${facts(o)}</dl></div>` : '';
   const about = (ic, kind, o) => o ? `<div class="panel"><h3>${icon(ic)}${kind}: ${esc(o.title)}</h3>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}
     <dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl></div>` : '';
-  const cite = citation(d), first = d.sessions[0];
+  const cite = citation(d), first = d.sessions[0], T = d.thumbnail;
+  const thumbPanel = !admin() ? '' : `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
+      <p class="note">${T ? `Chosen on ${esc((T.utc || '').slice(0, 10))}: session ${esc(T.session)}, frames ${T.first + 1} to ${T.last + 1}, ${esc(T.mode)}${T.crop ? ', cropped' : ''}.`
+        : CAT.composites ? 'The default one: the first meteor labelled in the ground truth with its whole trail, else the middle frame of the first session.'
+        : 'The middle frame of the first session: composite images need numpy on the server.'}</p>
+      <div class="actions">${first ? `<a class="btn" href="/d/${esc(d.id)}/${esc(T ? T.session : first.id)}${T ? '?g=' + T.first : ''}">${icon('image')}Choose it in the viewer</a>` : ''}
+        ${T ? `<button class="btn" type="button" id="t_reset">${icon('rotate-ccw')}Back to the default</button>` : ''}</div></div>`;
   view().innerHTML = `<section class="dhead"><div>
       <span class="kicker">${icon('database', 'sm')}Dataset</span><h1 class="title">${esc(d.title)}</h1>
       ${d.summary ? `<p class="lead">${esc(d.summary)}</p>` : ''}
@@ -191,7 +223,7 @@ async function datasetView(id) {
           <dt>${icon('external-link', 'sm')}DOI</dt><dd>${doi}</dd><dd>${d.doi ? copyBtn(d.doi) : ''}</dd>
           <dt>${icon('file-text', 'sm')}licence</dt><dd class="wrap" style="grid-column: span 2">${esc(d.license || 'not stated')}</dd>
           ${d.owner ? `<dt>${icon('user', 'sm')}owner</dt><dd class="wrap" style="grid-column: span 2">${esc(d.owner)}</dd>` : ''}
-        </dl></div>
+        </dl></div>${thumbPanel}
     </div></div>
     ${[panel('camera', 'Sensor', d.sensor), panel('telescope', 'Optics', d.optics), panel('sliders-horizontal', 'Settings', d.settings),
        panel('map-pin', 'Position', d.position), about('sparkles', 'Event', d.event_info), about('map-pin', 'Campaign', d.campaign_info)].join('')
@@ -199,6 +231,10 @@ async function datasetView(id) {
     <h2>${icon('terminal', 'sm')}Reading the files</h2>
     <p class="lead">Format <b class="mono">${esc(d.reader.name)}</b>: ${esc(d.reader.description)}. With the MeteorLink Python package:</p>
     <div class="codebox"><pre class="code">${esc(d.reader.example)}</pre>${copyBtn(d.reader.example, 'Copy the code')}</div>`;
+  const reset = $('#t_reset');
+  if (reset) reset.addEventListener('click', async () => {
+    try { await post('api/thumbnail', {d: d.id, reset: true}); THUMBV = Date.now(); route(); } catch (e) { reset.title = e.message; reset.classList.add('danger'); }
+  });
 }
 
 // ---- one session: image, timeline, objects ----
@@ -222,7 +258,7 @@ async function sessionView(did, sid, g0) {
       <div class="tb"><label>${icon('sun', 'sm')}Gain <select id="gain"><option value="0">×1</option><option value="1">×2</option><option value="2">×4</option><option value="3">×8</option><option value="4">×16</option></select></label>
         <label>${icon('zoom-in', 'sm')}Size <select id="scale"><option value="1">full</option><option value="2" selected>1/2</option><option value="4">1/4</option></select></label>
         <span class="sep"></span><span class="note" id="meta"></span></div>
-    </div><aside class="side">
+    </div><aside class="side">${admin() ? thumbTool() : ''}
       <div class="panel"><h2>${icon('layers', 'sm')}Layers</h2><div class="layers">
         <label><input type="checkbox" id="l_gt" checked><span class="dot" style="background:var(--c-meteor)"></span>Ground truth (${s.ground_truth.length})</label>
         <label><input type="checkbox" id="l_det"><span class="dot" style="background:var(--c-fmdt-meteor)"></span>FMDT meteors (${nDet})</label>
@@ -230,9 +266,14 @@ async function sessionView(did, sid, g0) {
       <div class="panel"><h2>${icon('list', 'sm')}Objects</h2><ul class="objs" id="objs"></ul></div>
       <div class="panel keys-panel"><h2>${icon('keyboard', 'sm')}Keys</h2><ul class="keys"><li><kbd>space</kbd></li><li>play / pause</li>
         <li><kbd>←</kbd> <kbd>→</kbd></li><li>one frame</li><li><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></li><li>one second</li>
-        <li><kbd>Home</kbd> <kbd>End</kbd></li><li>first / last frame</li></ul></div>
+        <li><kbd>Home</kbd> <kbd>End</kbd></li><li>first / last frame</li>${admin() && CAT.composites ? '<li><kbd>[</kbd> <kbd>]</kbd></li><li>thumbnail from / to</li>' : ''}</ul></div>
     </aside></div>`;
   V = {did: d.id, sid, s, g: Math.max(0, Math.min(s.total - 1, g0 | 0)), playing: false, img: null, seq: 0};
+  if (admin()) {
+    const T0 = d.thumbnail && d.thumbnail.session === sid ? d.thumbnail : null;
+    V.t = {a: T0 ? T0.first : V.g, b: T0 ? T0.last : Math.min(s.total - 1, V.g + 24), crop: T0 ? T0.crop : null, mode: T0 ? T0.mode : 'trail', drawing: false};
+    wireThumbTool();
+  }
   $('#pos').addEventListener('input', e => show(+e.target.value));
   $('#b_first').addEventListener('click', () => show(0));
   $('#b_prev').addEventListener('click', () => show(V.g - 1));
@@ -246,13 +287,100 @@ async function sessionView(did, sid, g0) {
   objects(); timeline(); await show(V.g);
 }
 
+// ---- the thumbnail of the dataset, chosen by an admin: a stretch of frames, a crop, a composite ----
+const TMODES = {max: 'Max', trail: 'Trail', time: 'Time colours'};
+const TMODE_HELP = {max: 'every pixel at its brightest: the classic stack', trail: 'the sky, with what got brighter on top: the trail stands out',
+                    time: 'the colour of the trail tells when it passed (blue first, red last)'};
+
+function thumbTool() {
+  return `<div class="panel thumbtool"><h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2>
+    ${CAT.composites ? `<div class="trow"><span class="l">From</span><span class="mono" id="t_a"></span><button class="btn small" type="button" id="t_seta" title="The frame shown ([)">${icon('arrow-down', 'sm')}Here</button></div>
+    <div class="trow"><span class="l">To</span><span class="mono" id="t_b"></span><button class="btn small" type="button" id="t_setb" title="The frame shown (])">${icon('arrow-down', 'sm')}Here</button></div>
+    <div class="trow"><span class="l">Crop</span><span class="mono" id="t_c"></span><button class="btn small" type="button" id="t_draw" title="Draw a frame on the image (4:3)">${icon('crosshair', 'sm')}Draw</button>
+      <button class="btn small" type="button" id="t_whole" title="The whole image">${icon('maximize', 'sm')}Whole</button></div>
+    <span class="seg" role="group" aria-label="Composite">${Object.entries(TMODES).map(([m, t]) => `<button type="button" data-tmode="${m}" title="${esc(TMODE_HELP[m])}">${t}</button>`).join('')}</span>
+    <div class="tprev" id="t_box" hidden><canvas id="t_prev"></canvas></div><p class="note" id="t_note"></p>
+    <div class="actions"><button class="btn" type="button" id="t_show">${icon('eye')}Preview</button><button class="btn primary" type="button" id="t_save">${icon('check')}Use as thumbnail</button></div>`
+    : '<p class="note">Composite images need numpy on the server (requirements.txt): the thumbnail is the middle frame of the first session.</p>'}</div>`;
+}
+
+function thumbState() {
+  const t = V.t, s = V.s;
+  $('#t_a').textContent = num(t.a + 1); $('#t_b').textContent = num(t.b + 1);
+  $('#t_c').textContent = t.crop ? `${t.crop[2]}×${t.crop[3]}` : 'whole';
+  $('#t_c').title = t.crop ? `${t.crop[2]}×${t.crop[3]} pixels from ${t.crop[0]}, ${t.crop[1]}` : `the whole image, ${s.w}×${s.h}`;
+  $('#t_draw').classList.toggle('primary', t.drawing);
+  for (const b of document.querySelectorAll('[data-tmode]')) b.setAttribute('aria-pressed', String(b.dataset.tmode === t.mode));
+  const n = t.b - t.a + 1;
+  $('#t_note').textContent = n < 1 ? 'The end comes before the start.' : `${num(n)} frames (${dur(n / (s.fps || 25))}): ${TMODE_HELP[t.mode]}.`;
+  $('#t_note').classList.toggle('err', n < 1);
+  paint(); timeline();
+}
+
+function wireThumbTool() {
+  if (!CAT.composites) return;
+  const t = V.t;
+  $('#t_seta').addEventListener('click', () => { t.a = V.g; if (t.b < t.a) t.b = t.a; thumbState(); });
+  $('#t_setb').addEventListener('click', () => { t.b = V.g; if (t.a > t.b) t.a = t.b; thumbState(); });
+  $('#t_draw').addEventListener('click', () => { t.drawing = !t.drawing; $('#img').style.touchAction = t.drawing ? 'none' : 'pan-y'; thumbState(); });
+  $('#t_whole').addEventListener('click', () => { t.crop = null; t.drawing = false; $('#img').style.touchAction = 'pan-y'; thumbState(); });
+  for (const b of document.querySelectorAll('[data-tmode]')) b.addEventListener('click', () => { t.mode = b.dataset.tmode; thumbState(); });
+  let seq = 0;   // the last preview asked is the one shown
+  const q = () => `d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&a=${t.a}&b=${t.b}&m=${t.mode}` + (t.crop ? `&x=${t.crop[0]}&y=${t.crop[1]}&w=${t.crop[2]}&h=${t.crop[3]}` : '');
+  $('#t_show').addEventListener('click', async () => {
+    const btn = $('#t_show'), me = V, t0 = performance.now(), my = ++seq;
+    btn.classList.add('busy'); $('#t_note').textContent = 'Reading the frames…';
+    try {
+      const r = await fetch('/api/composite.png?' + q(), {headers: roleHeaders()});
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'error ' + r.status);
+      const img = await createImageBitmap(await r.blob());
+      if (V !== me || my !== seq) return;
+      const c = $('#t_prev'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+      $('#t_box').hidden = false;
+      $('#t_note').classList.remove('err');
+      $('#t_note').textContent = `The thumbnail would be this one: ${img.width}×${img.height}, made in ${((performance.now() - t0) / 1000).toFixed(1)} s.`;
+    } catch (e) { if (V === me && my === seq) { $('#t_note').textContent = e.message; $('#t_note').classList.add('err'); } }
+    finally { if (my === seq) btn.classList.remove('busy'); }
+  });
+  $('#t_save').addEventListener('click', async () => {
+    const btn = $('#t_save'), me = V;
+    if (btn.classList.contains('busy')) return;   // a double click keeps it once
+    btn.classList.add('busy');
+    try {
+      await post('api/thumbnail', {d: V.did, session: V.sid, first: t.a, last: t.b, crop: t.crop, mode: t.mode});
+      THUMBV = Date.now();
+      if (V !== me) return;
+      $('#t_note').classList.remove('err'); $('#t_note').textContent = 'Kept: the card and the page of the dataset show it now.';
+    } catch (e) { if (V === me) { $('#t_note').textContent = e.message; $('#t_note').classList.add('err'); } }
+    finally { btn.classList.remove('busy'); }
+  });
+  // a frame drawn on the image, 4:3, from the point pressed to the point released
+  const c = $('#img');
+  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  let p0 = null, before = null;
+  c.addEventListener('pointerdown', e => { if (!t.drawing) return; p0 = at(e); before = t.crop; c.setPointerCapture(e.pointerId); e.preventDefault(); });
+  c.addEventListener('pointermove', e => {
+    if (!t.drawing || !p0) return;
+    const [x1, y1] = at(e);
+    if (Math.hypot(x1 - p0[0], y1 - p0[1]) * c.clientWidth / c.width < 24) { t.crop = before; paint(); return; }   // a click, not a frame
+    let w = Math.abs(x1 - p0[0]), h = Math.abs(y1 - p0[1]);
+    if (w > h * 4 / 3) h = w * 3 / 4; else w = h * 4 / 3;
+    w = Math.min(w, c.width, c.height * 4 / 3); h = w * 3 / 4;
+    const x = Math.max(0, Math.min(c.width - w, x1 < p0[0] ? p0[0] - w : p0[0])), y = Math.max(0, Math.min(c.height - h, y1 < p0[1] ? p0[1] - h : p0[1]));
+    t.crop = [Math.round(x), Math.round(y), Math.max(16, Math.round(w)), Math.max(16, Math.round(h))];
+    paint();
+  });
+  c.addEventListener('pointerup', () => { if (!p0) return; p0 = null; t.drawing = false; c.style.touchAction = 'pan-y'; thumbState(); });
+  thumbState();
+}
+
 // on a phone: a horizontal swipe on the image moves through the frames (a short one: one frame)
 function swipe(el) {
   let x0 = null, g0 = 0;
   el.style.touchAction = 'pan-y';   // the page still scrolls up and down
-  el.addEventListener('pointerdown', e => { x0 = e.clientX; g0 = V.g; });
+  el.addEventListener('pointerdown', e => { if (V.t && V.t.drawing) return; x0 = e.clientX; g0 = V.g; });
   el.addEventListener('pointermove', e => {
-    if (x0 === null || !V) return;
+    if (x0 === null || !V || (V.t && V.t.drawing)) return;
     const n = Math.round((x0 - e.clientX) / 12);
     if (n && V.g !== g0 + n) show(g0 + n);
   });
@@ -282,6 +410,9 @@ function timeline() {
   x.clearRect(0, 0, w, h);
   s.bands.forEach(([g, n], i) => { x.fillStyle = tok(i % 2 ? '--tl-band-b' : '--tl-band-a'); x.fillRect(px(g), 0, Math.max(1, px(g + n) - px(g)), h); });
   for (const o of shown()) { x.fillStyle = o.color; x.fillRect(px(o.g0), o.gt ? 2 : h / 2 + 2, Math.max(2 * devicePixelRatio, px(o.g1) - px(o.g0)), h / 2 - 4); }
+  if (V.t && CAT.composites) {   // the stretch of the thumbnail
+    x.globalAlpha = .3; x.fillStyle = tok('--warn'); x.fillRect(px(V.t.a), 0, Math.max(2 * devicePixelRatio, px(V.t.b) - px(V.t.a)), h); x.globalAlpha = 1;
+  }
   x.fillStyle = tok('--tl-playhead'); x.fillRect(px(V.g) - devicePixelRatio, 0, 2 * devicePixelRatio, h);
 }
 
@@ -297,6 +428,13 @@ function paint() {
     const p = o.pts && o.pts.length > 1 ? o.pts.map(q => [q[1], q[2]]) : [[o.x0, o.y0], [o.x1 ?? o.x0, o.y1 ?? o.y0]];
     p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.stroke();
     x.fillText(o.text, Math.min(c.width - x.measureText(o.text).width - 4 * k, p[0][0] + 6 * k), Math.max(14 * k, p[0][1] - 6 * k));
+  }
+  const cr = V.t && V.t.crop;
+  if (cr) {   // the crop of the thumbnail: the rest dimmed
+    x.fillStyle = 'rgba(0, 0, 0, .5)';
+    x.fillRect(0, 0, c.width, cr[1]); x.fillRect(0, cr[1] + cr[3], c.width, c.height - cr[1] - cr[3]);
+    x.fillRect(0, cr[1], cr[0], cr[3]); x.fillRect(cr[0] + cr[2], cr[1], c.width - cr[0] - cr[2], cr[3]);
+    x.setLineDash([6 * k, 4 * k]); x.strokeStyle = tok('--warn'); x.lineWidth = 2 * k; x.strokeRect(cr[0], cr[1], cr[2], cr[3]); x.setLineDash([]);
   }
 }
 
@@ -333,6 +471,10 @@ async function play() {
 
 addEventListener('keydown', e => {
   const t = e.target;
+  // [ and ]: the start and the end of the thumbnail; before the test of the modifiers (AltGr or Option on an AZERTY keyboard)
+  if (V && V.t && CAT.composites && (e.key === '[' || e.key === ']') && !e.metaKey && !t.closest('header, .pop') && !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) {
+    e.preventDefault(); $(e.key === '[' ? '#t_seta' : '#t_setb').click(); return;
+  }
   if (!V || e.ctrlKey || e.metaKey || e.altKey || t.closest('header, .pop') || (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && t.id !== 'pos')) return;
   if (e.key === ' ' && /^(BUTTON|A)$/.test(t.tagName)) return;   // space on a button presses it
   const step = e.shiftKey ? Math.max(1, Math.round(V.s.fps || 25)) : 1;
@@ -389,6 +531,7 @@ async function route() {
     if (!CAT) {
       CAT = await api('api/catalog');
       $('#homeT').textContent = CAT.title;
+      roleUi();
       $('#foot').innerHTML = `<span>${esc(CAT.title)}</span><span>${plural(CAT.datasets.length, 'public dataset')}</span>`
         + (CAT.built_utc ? `<span>index of ${esc(String(CAT.built_utc).slice(0, 16).replace('T', ' '))} UTC</span>` : '') + '<span class="spacer"></span><span>MeteorLink Catalog</span>';
     }

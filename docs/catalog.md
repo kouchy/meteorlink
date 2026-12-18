@@ -14,6 +14,7 @@ datasets/<id>.toml      one per dataset: one camera, one format, one licence, on
 events/<id>.toml        optional: what was observed (a shower and its year, a cluster, a fireball)
 campaigns/<id>.toml     optional: who observed and how
 cache/                  made by the commands; can be deleted, `index` makes it again
+thumbnails/<id>.json    written by the site: the thumbnail an admin chose for a dataset (delete it: the default again)
 ```
 
 The id of an object is the name of its file: lower-case letters, digits and `-`. It is its address on the site.
@@ -98,6 +99,7 @@ served: its page says what changed since.
 ./catalog.py fingerprint CATALOG [--jobs N]   # computes the fingerprints (long), writes CATALOG/cache/fingerprints.json
 ./catalog.py index  CATALOG     # opens every session (read-only), writes CATALOG/cache/index.json
 ./catalog.py serve  CATALOG     # http://127.0.0.1:8080/ ; --bind and --port to change
+./catalog.py serve  CATALOG --dev-roles   # development: the header of the page chooses Visitor or Admin
 ```
 
 Run `index` again when data are added or a description changes: the running site takes the new index by itself.
@@ -105,6 +107,33 @@ The site listens on this machine only by default: it is meant to sit behind a fr
 To try it on the field machine next to MeteorLink Campaign: `./catalog.py serve CATALOG --bind 0.0.0.0`, then
 `http://NAME.local:8080/` from its Wi-Fi (Campaign keeps port 80 and 8765). Port 443 stays for the HTTPS of the
 real site, which will ask for LDAP passwords.
+
+## Thumbnails
+
+The card and the page of a dataset show its thumbnail, by order of preference:
+
+1. **the one an admin chose**, in the viewer of a session (panel *Thumbnail*): a stretch of frames (*From* and *To*:
+   the frame shown, or the keys `[` and `]`), a crop drawn on the image (4:3), and a composite image of these frames:
+   - *Max*: every pixel at its brightest over the frames, the classic stack (the trail and the stars);
+   - *Trail*: the sky (median of frames around the stretch) with what got brighter on top: the trail stands out,
+     the sky is not veiled by the noise of the stack;
+   - *Time colours*: as *Trail*, the colour telling when each pixel was at its brightest (blue first, red last): the
+     direction and the speed of the meteor.
+
+   All of them remove the hot pixels (found in the median sky, where a meteor never is), reduce the image by
+   averaging (a thin trail by its maximum, so that it is not lost) and stretch it softly (asinh) from a black level
+   of the image itself. *Preview* shows it, *Use as thumbnail* keeps it in `CATALOG/thumbnails/<id>.json`;
+2. else **the first meteor labelled** in the ground truth of the dataset: its frames and three more on each side,
+   cropped around its trail, in *Trail*;
+3. else the middle frame of the first session.
+
+Composite images need numpy (`requirements.txt`). Without it the site works, every thumbnail being the middle frame.
+A composite reads at most 1500 frames (one minute at 25 fps); a thumbnail is made once and kept until the recordings
+or the choice change (the default one also until a new index: the labels may have changed).
+
+**Roles.** Choosing is for an admin. Until the LDAP login exists, `serve --dev-roles` lets the header of the page
+say *Visitor* or *Admin*: anyone may then be admin, for development only, never on an open site (the server says
+so when it starts). Without `--dev-roles`, no route of an admin exists.
 
 ## What is served
 
@@ -118,17 +147,25 @@ real site, which will ask for LDAP passwords.
 | `/api/catalog` | the public datasets, their events and campaigns |
 | `/api/dataset?id=` | one dataset: description, sessions, how to read its files |
 | `/api/session?d=&s=` | one session: frames, recording bands, ground truth, FMDT detections |
-| `/api/thumb.png?d=` | the thumbnail of a dataset: the middle frame of its first session, small, made once per index |
+| `/api/thumb.png?d=` | the thumbnail of a dataset (see *Thumbnails*), made once, checked again by the browser (`ETag`) |
 | `/api/frame.png?d=&s=&g=` | one frame as a PNG (`gain`, `scale`, `black`, `white`, `auto`, `stretch`) |
 
 Only `GET` and `HEAD`. A dataset that is not public is in none of these answers and its address answers 404.
+
+With `--dev-roles`, for an admin (header `X-Catalog-Role: admin`, sent by the page) and nobody else:
+
+| address | what |
+|---|---|
+| `/api/composite.png?d=&s=&a=&b=&m=` | the preview of a composite: frames `a` to `b`, mode `max`, `trail` or `time`, crop `x y w h` |
+| `POST /api/thumbnail` | JSON `{"d", "session", "first", "last", "crop", "mode"}` keeps a choice; `{"d", "reset": true}` forgets it. JSON only, from the site itself |
+| `/api/dataset?id=` | also gives the choice kept, as `thumbnail` |
 The names of the annotators are sent only with `publish_annotators = true`.
 
 ## What protects the data and the site
 
 - **Nothing is written in the data.** The readers open files for reading only and compute nothing into the nights;
   the tracks shown are those the recording left (`tracks.txt`, saved trajectories). The only folder written is the
-  cache of the catalog (`index.json`), refused inside the data.
+  cache of the catalog (`index.json`) and the thumbnails chosen (`thumbnails/`), both refused inside the data.
 - **A request names ids, never a path.** The ids are looked up in the index. A session whose folder was replaced by
   a link since the index was built is not served; a session holding a link that leads out of its folder is refused
   by `index`. One folder belongs to one session.
@@ -164,6 +201,6 @@ A new format is a module of that folder with the same `Reader` and `Session` (se
 
 ## Tests
 
-`python3 dev/test_catalog.py` builds a small catalog, indexes and serves it, and checks the descriptions, what
+`python3 dev/test_catalog.py` (in the virtual environment of the README, for the composite images) builds a small catalog, indexes and serves it, and checks the descriptions, what
 the site shows, what it refuses, and that the data folder is byte-identical (names, sizes, dates, contents) after
 the index and a walk through every address, with the data made read-only for the walk.

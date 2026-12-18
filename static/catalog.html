@@ -18,6 +18,15 @@
   <h1><a href="/" id="home" title="All the datasets"><ui-icon name="meteor"></ui-icon><span id="homeT">MeteorLink Catalog</span></a></h1>
   <span class="crumbs" id="crumbs" aria-label="Where you are"></span>
   <span class="spacer"></span>
+  <span class="setw" id="roleW" hidden>
+    <button class="btn hicon htext" type="button" data-pop="rolePop" title="Your role (development: chosen here; on the real site it will come from the LDAP login)" aria-haspopup="true" aria-expanded="false"><ui-icon name="user" id="roleI"></ui-icon><span id="roleT">Visitor</span></button>
+    <div id="rolePop" class="pop help" hidden>
+      <div class="setgrp"><span class="t">Role · development</span>
+        <span class="seg" role="group" aria-label="Role"><button type="button" data-role="visitor"><ui-icon name="eye" size="sm"></ui-icon>Visitor</button><button type="button" data-role="admin"><ui-icon name="shield-check" size="sm"></ui-icon>Admin</button></span>
+        <p>To try the interface: here anyone may be admin. An admin chooses the thumbnail of a dataset, in its viewer. On the
+        real site the role will come from the LDAP login, and this choice will disappear.</p></div>
+    </div>
+  </span>
   <span class="setw">
     <button class="btn hicon" type="button" data-pop="helpPop" title="About this site: addresses, fingerprints, versions, licences" aria-haspopup="true" aria-expanded="false"><ui-icon name="circle-help"></ui-icon></button>
     <div id="helpPop" class="pop help" hidden>
