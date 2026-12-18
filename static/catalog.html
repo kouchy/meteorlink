@@ -7,14 +7,46 @@
 <link rel="stylesheet" href="/ui/tokens.css">
 <link rel="stylesheet" href="/ui/base.css">
 <link rel="stylesheet" href="/catalog/catalog.css">
+<script src="/catalog/theme.js"></script>
+<script type="module" src="/ui/settings.js"></script>
+<script type="module" src="/ui/icons.js"></script>
 <script type="module" src="/catalog/main.js"></script>
 </head>
 <body>
 <header>
-  <h1><a href="/" id="home">MeteorLink Catalog</a></h1>
-  <span class="clock" id="crumbs"></span>
+  <h1><a href="/" id="home" title="All the datasets"><ui-icon name="sparkles"></ui-icon><span id="homeT">MeteorLink Catalog</span></a></h1>
+  <span class="crumbs" id="crumbs" aria-label="Where you are"></span>
+  <span class="spacer"></span>
+  <span class="setw">
+    <button class="btn hicon" type="button" data-pop="helpPop" title="About this site: addresses, fingerprints, versions, licences" aria-haspopup="true" aria-expanded="false"><ui-icon name="circle-help"></ui-icon></button>
+    <div id="helpPop" class="pop help" hidden>
+      <div class="setgrp"><span class="t">About this site</span>
+        <p>Recordings of meteor cameras, each dataset with its licence and how to cite it. Everything here is read only.</p></div>
+      <div class="setgrp"><span class="t">Addresses</span>
+        <p><span class="mono">/d/&lt;dataset&gt;</span> is the address to cite: it does not change. A dataset that was renamed keeps
+        answering at its former name. <span class="mono">/d/&lt;dataset&gt;/v&lt;n&gt;</span> is one of its versions.</p></div>
+      <div class="setgrp"><span class="t">Fingerprints and versions</span>
+        <p>A fingerprint is a SHA-256 of the frames as the camera gave them and of their times: the same recordings give the
+        same fingerprint, raw or compressed. <span class="mono">/h/&lt;fingerprint&gt;</span> leads to what has it. A version
+        is declared by the owner of a dataset when its recordings are ready to be cited.</p></div>
+    </div>
+  </span>
+  <span class="setw">
+    <button class="btn hicon" type="button" data-pop="setPop" title="Settings: theme and interface size" aria-haspopup="true" aria-expanded="false"><ui-icon name="settings"></ui-icon></button>
+    <div id="setPop" class="pop" hidden>
+      <div class="setgrp"><span class="t">Appearance</span>
+        <div class="setrow" title="Light: a light page. Dark: a dark page, as MeteorLink Campaign indoors. Night: nearly black, for an observing site. Until one is chosen, the page follows the system."><span class="l"><ui-icon name="palette"></ui-icon>Theme</span>
+          <span class="seg" role="group" aria-label="Theme"><button type="button" data-ui-theme="light"><ui-icon name="sun" size="sm"></ui-icon>Light</button><button type="button" data-ui-theme="indoor"><ui-icon name="contrast" size="sm"></ui-icon>Dark</button><button type="button" data-ui-theme="outdoor"><ui-icon name="moon" size="sm"></ui-icon>Night</button></span></div>
+        <div class="setrow" title="Size of everything: text, buttons, spacing, icons (stored in this browser)"><span class="l"><ui-icon name="type"></ui-icon>Interface size</span>
+          <input type="range" data-ui-scale aria-label="Interface size"><span class="v" data-ui-scale-value></span>
+          <button class="btn hicon small" type="button" data-ui-scale-reset title="Back to 100 %"><ui-icon name="rotate-ccw" size="sm"></ui-icon></button></div>
+      </div>
+    </div>
+  </span>
 </header>
+<div class="back" id="back"></div>
 <main id="view" aria-live="polite"><p class="note">Loading…</p></main>
+<footer class="foot" id="foot"></footer>
 <noscript><p class="note">This site needs JavaScript to show the datasets.</p></noscript>
 </body>
 </html>

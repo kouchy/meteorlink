@@ -118,6 +118,7 @@ real site, which will ask for LDAP passwords.
 | `/api/catalog` | the public datasets, their events and campaigns |
 | `/api/dataset?id=` | one dataset: description, sessions, how to read its files |
 | `/api/session?d=&s=` | one session: frames, recording bands, ground truth, FMDT detections |
+| `/api/thumb.png?d=` | the thumbnail of a dataset: the middle frame of its first session, small, made once per index |
 | `/api/frame.png?d=&s=&g=` | one frame as a PNG (`gain`, `scale`, `black`, `white`, `auto`, `stretch`) |
 
 Only `GET` and `HEAD`. A dataset that is not public is in none of these answers and its address answers 404.

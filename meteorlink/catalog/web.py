@@ -28,7 +28,14 @@ STATIC = os.path.join(HERE, "static")
 # What is served besides the page: its own files, and the two style sheets it shares with MeteorLink Campaign.
 # Nothing else of static/ (the script of the campaign application is not the business of a visitor).
 STATIC_FILES = {"/catalog/main.js": "text/javascript; charset=utf-8", "/catalog/catalog.css": "text/css; charset=utf-8",
-                "/ui/tokens.css": "text/css; charset=utf-8", "/ui/base.css": "text/css; charset=utf-8"}
+                "/ui/tokens.css": "text/css; charset=utf-8", "/ui/base.css": "text/css; charset=utf-8",
+                "/ui/icons.js": "text/javascript; charset=utf-8", "/ui/settings.js": "text/javascript; charset=utf-8",
+                "/catalog/theme.js": "text/javascript; charset=utf-8"}
+THUMB_W = 640                              # width of a thumbnail of a dataset, at most (px)
+THUMBS = {}                                # dataset -> (what it shows, PNG, or None and the time of a failure)
+THUMBS_LOCK = threading.Lock()
+THUMB_MAKING = {}                          # dataset -> lock held while its thumbnail is made: made once, not by every visitor
+THUMB_RETRY_S = 300                        # a thumbnail that could not be made is not tried again before this
 CSP = ("default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 DECODERS = threading.BoundedSemaphore(4)   # frames decoded at the same time: a crawler cannot take every core
@@ -293,6 +300,38 @@ class Handler(BaseHTTPRequestHandler):
         # kept by the browser only, and not for long: a dataset that stops being public stops being shown
         self._send(200, png, "image/png", cache="private, max-age=600", extra={"X-Frame-Meta": json.dumps(meta)})
 
+    def get_thumb(self, q):
+        """A frame of the dataset, small, for its card: the middle of its first session. Made once per index."""
+        c = self.catalog.fresh()
+        d = c.dataset(q.get("d", [""])[0])
+        s = next((s for s in d["sessions"] if s["frames"] > 0), None) if d else None
+        if not s or os.path.realpath(s["folder"]) != s["folder"]:
+            return self.not_found()
+        what = (s["folder"], s["frames"], s.get("fingerprint"))   # an index rebuilt on the same recordings keeps it
+        with THUMBS_LOCK:
+            for k in [k for k in THUMBS if k not in c.datasets]:
+                THUMBS.pop(k, None)   # a dataset no longer public
+            making = THUMB_MAKING.setdefault(d["id"], threading.Lock())
+        with making:   # the other visitors asking it meanwhile wait for it instead of decoding it too
+            with THUMBS_LOCK:
+                hit = THUMBS.get(d["id"])
+            if not hit or hit[0] != what or (hit[1] is None and time.time() - hit[2] > THUMB_RETRY_S):
+                if not DECODERS.acquire(timeout=20):
+                    return self.send_json(503, {"error": "busy, try again"})
+                try:
+                    scale = max(1, min(8, -(-int(s.get("width") or THUMB_W) // THUMB_W)))
+                    png, _ = review.replay_frame({"folder": [s["folder"]], "g": [str(s["frames"] // 2)], "scale": [str(scale)], "auto": ["1"]})
+                    hit = (what, png, time.time())
+                except (IndexError, ValueError, OSError, KeyError, TypeError):
+                    hit = (what, None, time.time())
+                finally:
+                    DECODERS.release()
+                with THUMBS_LOCK:
+                    THUMBS[d["id"]] = hit
+        if hit[1] is None:
+            return self.send_json(503, {"error": "this dataset has no thumbnail now"})
+        self._send(200, hit[1], "image/png", cache="private, max-age=600")
+
     def get_static(self, path):
         ctype = STATIC_FILES.get(path)   # a fixed list: the address is never turned into a path
         if not ctype:
@@ -301,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), ctype)
 
     GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/session": get_session,
-           "/api/frame.png": get_frame}
+           "/api/frame.png": get_frame, "/api/thumb.png": get_thumb}
 
     def do_GET(self):
         try:

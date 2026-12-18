@@ -14,12 +14,15 @@
 //   <button data-ui-scale-reset>         back to 100 %
 
 const KEY = 'ui_settings';
-export const THEMES = ['outdoor', 'indoor'];
+export const THEMES = ['outdoor', 'indoor', 'light'];   // light: offered by the Catalog only
 export const SCALE = {min: 0.8, max: 1.6, step: 0.05, def: 1};
 const clamp = v => Math.min(SCALE.max, Math.max(SCALE.min, Math.round((+v || SCALE.def) * 100) / 100));
 const subs = new Set();
-let state = {theme: 'outdoor', scale: SCALE.def};
-try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); state = {theme: THEMES.includes(s.theme) ? s.theme : 'outdoor', scale: clamp(s.scale)}; } catch (e) {}
+// the theme of a page that has never been set in this browser: the one its <html data-theme> names (the dashboard
+// says none: Outdoor, the observing site; the Catalog says Indoor, a site read in a lit room)
+const DEF_THEME = THEMES.includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : 'outdoor';
+let state = {theme: DEF_THEME, scale: SCALE.def};
+try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); state = {theme: THEMES.includes(s.theme) ? s.theme : DEF_THEME, scale: clamp(s.scale)}; } catch (e) {}
 
 function apply() {
   const r = document.documentElement;

@@ -305,9 +305,23 @@ def test_site(tmp, data, cat):
         check("an address too long is refused", get(base, "/api/catalog?" + "a" * 3000)[0] == 414)
         check("too many parameters: 400", get(base, "/api/catalog?" + "&".join("a%d=1" % i for i in range(30)))[0] == 400)
         check("a NUL in an address: 404", get(base, "/catalog/main.js%00")[0] == 404)
-        for path in ("/app/main.js", "/ui/settings.js", "/ui/icons.js", "/catalog/", "/catalog/main.js/"):
+        for path in ("/app/main.js", "/app/shell.js", "/ui/glyphs.js", "/ui/dashboard.css", "/catalog/", "/catalog/main.js/"):
             check("404: %s (the script of the campaign application is not served)" % path, get(base, path)[0] == 404)
-        check("the files of the page are served", all(get(base, p)[0] == 200 for p in ("/catalog/main.js", "/catalog/catalog.css", "/ui/tokens.css", "/ui/base.css")))
+        check("the files of the page are served, with the shared icons and settings",
+              all(get(base, p)[0] == 200 for p in ("/catalog/main.js", "/catalog/catalog.css", "/ui/tokens.css", "/ui/base.css", "/ui/icons.js", "/ui/settings.js")))
+        code, hdr, body = get(base, "/api/thumb.png?d=cam-a")
+        check("a dataset has a thumbnail: a PNG kept by the browser only", code == 200 and body[:4] == b"\x89PNG" and "private" in hdr.get("Cache-Control", ""), (code, hdr))
+        from meteorlink.catalog import web as webm
+        made = webm.THUMBS.get("cam-a")
+        check("the thumbnail is made once and kept (the same object served again)", made is not None and made[1] == body
+              and get(base, "/api/thumb.png?d=cam-a")[2] == body and webm.THUMBS.get("cam-a") is made)
+        code, hdr, body2 = get(base, "/api/thumb.png?d=cam-a", method="HEAD")
+        check("HEAD on a thumbnail: no body", code == 200 and body2 == b"")
+        check("the shared modules are served as JavaScript (a module needs it)",
+              all(get(base, p)[1].get("Content-Type", "").startswith("text/javascript") for p in ("/ui/icons.js", "/ui/settings.js", "/catalog/theme.js")))
+        for what, path in [("not public", "/api/thumb.png?d=cam-b"), ("unknown", "/api/thumb.png?d=nope"), ("a path", "/api/thumb.png?d=../cam-a"),
+                           ("no dataset", "/api/thumb.png")]:
+            check("thumbnail 404: " + what, get(base, path)[0] == 404)
         a, b = get(base, "/api/session?d=cam-a&s=12"), get(base, "/api/session?d=cam-a&s=12")
         check("a session is answered the same twice (made once, kept)", a[2] == b[2] and a[0] == 200)
         from meteorlink.review import replay as rp
@@ -328,7 +342,7 @@ def test_site(tmp, data, cat):
         os.rename(real, moved)
         os.symlink(os.path.join(data, "2026_gem/ground/cam_b/12"), real)
         check("a session replaced by a link to another folder: 404", get(base, "/api/session?d=cam-c&s=n1")[0] == 404
-              and get(base, "/api/frame.png?d=cam-c&s=n1&g=0")[0] == 404)
+              and get(base, "/api/frame.png?d=cam-c&s=n1&g=0")[0] == 404 and get(base, "/api/thumb.png?d=cam-c")[0] == 404)
         os.remove(real)
         os.rename(moved, real)
         # a file of a session that is a link leading out of it: the session is refused by the index
@@ -414,6 +428,8 @@ def test_addresses(tmp, data, cat):
         check("a former id leads to the present one, for good (301), with the rest of the address",
               where("/d/cam-a/12?g=3") == (301, "/d/gem26-a/12?g=3"), where("/d/cam-a/12?g=3"))
         fpd, fps = d["fingerprint"][7:], d["sessions"][0]["fingerprint"][7:]
+        code, hdr, body = get(base, "/api/thumb.png?d=cam-a")
+        check("a thumbnail through a former id", code == 200 and body[:4] == b"\x89PNG", code)
         check("/h/<12 hex> of the dataset leads to it", where("/h/" + fpd[:12]) == (302, "/d/gem26-a"), where("/h/" + fpd[:12]))
         # every session of the test catalog is a copy of the same night: the same recordings, the same fingerprint
         check("/h/<64 hex> of a session leads to the viewer of a session that has it",

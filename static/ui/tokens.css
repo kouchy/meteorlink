@@ -1,6 +1,7 @@
 /* Design tokens of the dashboard: every colour, size and effect used by the components comes from here.
-   - a theme is a set of values under :root[data-theme="..."]: "outdoor" (the observing site: nearly black, nothing bright)
-     and "indoor" (post-processing in a lit room: more contrast, vivid colours, frosted glass)
+   - a theme is a set of values under :root[data-theme="..."]: "outdoor" (the observing site: nearly black, nothing bright),
+     "indoor" (post-processing in a lit room: more contrast, vivid colours, frosted glass) and "light" (a light page, for
+     reading the Catalog by day; the sky images stay on black)
    - every length is in rem; 1rem = 14px x --ui-scale ("Interface size" in the settings), so the whole interface
      (text, controls, spacing, icons) grows and shrinks together
    Components never use a raw colour or a px size: only var(--...) and rem. */
@@ -87,6 +88,37 @@ html { font-size: calc(14px * var(--ui-scale)); }
   --tl-playhead: #ffffff; --tl-live: #3ddc84; --tl-on-mark: #000000;
   --ch-1: #3ddc84; --ch-2: #5aa9ff; --ch-3: #ffb347; --ch-4: #b08cff; --ch-5: #aab3c4; --ch-6: #ff6b63; --ch-7: #e6e06a;
   --ch-8: #d28cff; --ch-9: #ff9a3d; --ch-10: #3fd5e8; --ch-axis: #8fa0c4;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+   light: a light page. The images of the sky keep their black background, and the colours of the objects stay vivid
+   enough to be seen on them as on the page. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #f4f6fa;
+  --surface-1: #ffffff; --surface-2: #f2f5f9; --surface-3: #e7ecf3;
+  --surface-pop: #fffffff2;
+  --border: #dde3ec; --border-strong: #c3ccda;
+  --text-strong: #0e1626; --text: #2b374c; --text-muted: #5b687e; --text-faint: #8e99ab;
+  --accent: #1f6fd1; --accent-strong: #1559b0; --accent-bg: #1f6fd117; --accent-border: #1f6fd166; --on-accent: #ffffff;
+  --ok: #17803f; --ok-bg: #17803f14; --ok-border: #17803f59;
+  --warn: #a86500; --warn-bg: #e8a10017; --warn-border: #c9850066;
+  --err: #c8322b; --err-bg: #c8322b12; --err-border: #c8322b59;
+  --info: #1f6fd1; --info-bg: #1f6fd112; --info-border: #1f6fd159;
+  --focus: #1f6fd1;
+  --shadow-pop: 0 .8rem 2.2rem #0e16262e, 0 .1rem .3rem #0e16261f;
+  --glass-blur: blur(1.2rem) saturate(1.4); --glass-bg: #ffffffd0; --glass-border: #dde3ec;
+  --glass-hi: 0 1px 2px #0e16260d;
+  --page-bg: radial-gradient(90rem 50rem at 12% -10%, #cfe0ff80, transparent 60%),
+             radial-gradient(70rem 45rem at 95% 8%, #eadcff66, transparent 60%), #f4f6fa;
+  --sel-bg: #1f6fd11f; --sel-border: #1f6fd180;
+  --c-fmdt-meteor: #f07d18; --c-meteor: #1fae5c; --c-false: #e5484d; --c-plane: #8b5cf6; --c-satellite: #0fb5c9;
+  --c-star: #e0b100; --c-other: #e0559f; --c-noise: #8a94a6;
+  --c-missed: #4fd27a; --c-expected: #3d8bf0; --c-expected-dim: #6f9ad6; --c-select: #ffffff; --c-aim: #3fdc6a;
+  --tl-band-a: #dfe6f1; --tl-band-b: #eaeff6; --tl-sep: #c3ccda; --tl-text: #5b687e; --tl-name: #2b374c;
+  --tl-playhead: #0e1626; --tl-live: #17803f; --tl-on-mark: #ffffff;
+  --ch-1: #17803f; --ch-2: #1f6fd1; --ch-3: #c98500; --ch-4: #7c4ddb; --ch-5: #5b687e; --ch-6: #c8322b; --ch-7: #8a8a1f;
+  --ch-8: #a04ddb; --ch-9: #e06a10; --ch-10: #0f9fb2; --ch-axis: #5b687e;
 }
 
 /* names used by the rules written before the tokens existed (ui/dashboard.css): same themes, no second palette */
