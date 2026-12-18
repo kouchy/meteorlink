@@ -498,7 +498,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
     def get_extract(self, q):
-        """/api/extract?d=&s=&a=&b=&fmt=bin|binz: the frames a..b of a session, as a session folder in a ZIP.
+        """/api/extract?d=&s=&a=&b=&fmt=bin|binz|fits: the frames a..b of a session, as a session folder in a ZIP
+        (fits: one FITS cube and the times of its frames).
         &check=1: only what it would be (frames, bytes), without making it. Two are made at a time, four made or
         being sent, one per address; the ZIP waits in the cache of the catalog (cache/tmp/) until it is sent."""
         c = self.catalog.fresh()
@@ -506,12 +507,14 @@ class Handler(BaseHTTPRequestHandler):
         if not ds:
             return self.not_found()
         a, b, fmt = q.get("a", [""])[0], q.get("b", [""])[0], q.get("fmt", ["bin"])[0]
-        if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10) or fmt not in ("bin", "binz"):
+        if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10) or fmt not in ("bin", "binz", "fits"):
             return self.send_json(400, {"error": "bad parameter"})
         d, s = ds
         night = review.get_night(s["folder"])
         try:
-            a0, b0, _, size = download.plan(night, int(a), int(b))
+            a0, b0, pieces, size = download.plan(night, int(a), int(b))
+            if fmt == "fits":   # 16 bits a pixel, whatever the camera gave
+                size = download.fits_bytes(pieces[0][0].w, pieces[0][0].h, b0 - a0 + 1)
         except download.DownloadError as e:
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent

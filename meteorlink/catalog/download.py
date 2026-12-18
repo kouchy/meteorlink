@@ -28,6 +28,7 @@ import zipfile
 
 from meteorlink.review import replay
 from meteorlink.review import segz
+from meteorlink.review.frames import frame_to_hi_lo
 
 EXTRACT_MAX_BYTES = 2 * 10 ** 9      # frames of one extract, as the camera gave them
 EXTRACTS = threading.BoundedSemaphore(2)   # extracts being made at the same time: each one reads and writes as fast as it can
@@ -189,11 +190,68 @@ def plan(night, a, b):
     return a, b, out, size
 
 
+# ---- FITS: the frames as one cube, for the tools of astronomy (astropy, ds9, SAOImage) ----
+FITS_BLOCK = 2880
+
+
+def fits_card(key, value=None, comment=""):
+    """One card of a FITS header, 80 ASCII characters."""
+    if value is None:
+        text = key.ljust(8) + "  " + comment if key in ("COMMENT", "HISTORY") else key.ljust(80)
+        return text[:80].ljust(80)
+    if isinstance(value, bool):
+        v = ("T" if value else "F").rjust(20)
+    elif isinstance(value, (int, float)):
+        v = (repr(value) if isinstance(value, float) else str(value)).rjust(20)
+    else:
+        txt = "".join(c if 32 <= ord(c) < 127 else "?" for c in str(value)).replace("'", "''")[:68]
+        v = ("'" + txt.ljust(8) + "'").ljust(20)
+    return (key.ljust(8) + "= " + v + (" / " + comment if comment else ""))[:80].ljust(80)
+
+
+def fits_header(w, h, n, cards):
+    """The primary header of a cube of n frames of w x h pixels on 16 bits, then the cards given, padded."""
+    text = [fits_card("SIMPLE", True, "conforms to FITS standard"), fits_card("BITPIX", 16, "16-bit signed integers"),
+            fits_card("NAXIS", 3), fits_card("NAXIS1", w, "width"), fits_card("NAXIS2", h, "height"), fits_card("NAXIS3", n, "frames")]
+    text += cards + [fits_card("END")]
+    raw = "".join(text).encode("ascii")
+    return raw + b" " * (-len(raw) % FITS_BLOCK)
+
+
+def fits_frame(data, w, h, fmt):
+    """One frame as FITS wants it: one big-endian 16-bit value per pixel, rows from the bottom (FITS counts rows
+    upwards), each value as MeteorLink reads it (12 bits: top 8 then next 4; 8 bits as they are)."""
+    hi, lo = frame_to_hi_lo(data, w, h, fmt)
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        v = np.frombuffer(hi, np.uint8).astype(np.int16)
+        if lo is not None:
+            v = (v << 4) | np.frombuffer(lo, np.uint8)
+        return v.reshape(h, w)[::-1].astype(">i2").tobytes()   # big-endian at the end: an operation gives the native order
+    import array
+    import sys
+    v = array.array("h", hi) if lo is None else array.array("h", ((x << 4) | y for x, y in zip(hi, lo)))
+    if sys.byteorder == "little":
+        v.byteswap()
+    rows = [v[r * w:(r + 1) * w].tobytes() for r in range(h)]
+    return b"".join(reversed(rows))
+
+
+def fits_bytes(w, h, n):
+    """The size of the FITS cube of n frames (header of 3 blocks at most)."""
+    data = 2 * w * h * n
+    return 3 * FITS_BLOCK + data + (-data % FITS_BLOCK)
+
+
 def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
     """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin' (raw) or 'binz'
     (compressed without loss, zstd when the server has it). labels: the published labels of the session (frames of
     its timeline). about: {dataset, session, title, citation, license, url}. tmpdir: where the compressed pieces are
-    made (the cache of the catalog). Returns (name, frames, bytes of frames)."""
+    made (the cache of the catalog). fmt 'fits': the frames as one FITS cube (frames.fits) and their times
+    (frames.csv) instead of a session folder. Returns (name, frames, bytes of frames)."""
     a, b, pieces, size = plan(night, a, b)
     if len({(s.w, s.h, s.fmt, s.fb) for s, _, _ in pieces}) > 1:   # one extract, one description of its frames
         raise DownloadError("these frames were recorded with two settings of the camera: extract them apart")
@@ -201,6 +259,9 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
     if not desc:
         raise DownloadError("this session has no description of its frames")
     desc = session_json(desc)
+    s0 = pieces[0][0]
+    if fmt == "fits":
+        size = fits_bytes(s0.w, s0.h, b - a + 1)
     if size > EXTRACT_MAX_BYTES:
         raise DownloadError("%d frames weigh %.1f GB: at most %.1f GB in one extract" % (b - a + 1, size / 1e9, EXTRACT_MAX_BYTES / 1e9))
     top = "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
@@ -223,7 +284,45 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
 
             first = None
             g = a
-            for s, k, n in pieces:
+            if fmt == "fits":
+                pieces_ = []   # one cube: the loop below writes nothing more
+                t0 = night.frame_utc(s0, pieces[0][1])
+                exp = desc.get("exposure_us")
+                cards = [fits_card("BUNIT", "ADU", "as the camera gave them"),
+                         fits_card("DATE-OBS", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t0)) + (".%06d" % round((t0 % 1) * 1e6))[:7], "UTC of the first frame"),
+                         fits_card("PIXFMT", s0.fmt, "pixel format of the camera"),
+                         fits_card("FPS", float(s0.fps or 25.0), "frames per second"),
+                         fits_card("FRAME0", a, "first frame, in the session"),
+                         fits_card("DATASET", about["dataset"]), fits_card("SESSION", about["session"]),
+                         fits_card("ORIGIN", "MeteorLink Catalog"), fits_card("LICENSE", about["license"])]
+                if exp:
+                    cards.append(fits_card("EXPTIME", float(exp) / 1e6, "seconds"))
+                cards += [fits_card("COMMENT", comment=c) for c in (
+                    "The UTC time of every frame is in frames.csv (the frames are not evenly spaced",
+                    "when the camera lost some). Rows count upwards, as FITS does: row 1 is the bottom",
+                    "of the image the camera gave. Values on 12 bits (or 8) as MeteorLink reads them.",
+                    "From " + about["url"])]
+                h = hashlib.sha256()
+                with z.open(top + "/frames.fits", "w", force_zip64=True) as w:
+                    head = fits_header(s0.w, s0.h, b - a + 1, cards)
+                    h.update(head)
+                    w.write(head)
+                    total = 0
+                    for j in range(b - a + 1):
+                        blk = fits_frame(night.frame(a + j)[0], s0.w, s0.h, s0.fmt)
+                        h.update(blk)
+                        w.write(blk)
+                        total += len(blk)
+                    pad = b"\0" * (-total % FITS_BLOCK)
+                    h.update(pad)
+                    w.write(pad)
+                sums.append((h.hexdigest(), "frames.fits"))
+                rows = ["%d,%s,%.6f" % (j, utc_name(night.frame_utc(*night.locate(a + j)[1:])), night.frame_utc(*night.locate(a + j)[1:]))
+                        for j in range(b - a + 1)]
+                put("frames.csv", ("frame,utc,utc_s\n" + "\n".join(rows) + "\n").encode())
+            else:
+                pieces_ = pieces
+            for s, k, n in pieces_:
                 rows = _csv_rows(s)
                 t0 = night.frame_utc(s, k)
                 first_ut = rows[k].split(",")[0] if rows and k < len(rows) else ""
@@ -248,7 +347,8 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
                     ["%s,0,%d,%d,ok" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
                 put(stem + ".csv", (CSV_HEAD + "\n" + "\n".join(lines) + "\n").encode())
                 g += n
-            put("session_%s.json" % first, json.dumps(desc, indent=1).encode())
+            if first:
+                put("session_%s.json" % first, json.dumps(desc, indent=1).encode())
             mine = [dict({k: m.get(k) for k in LABEL_KEYS if k in m}, gbeg=m["gbeg"] - a, gend=m["gend"] - a)
                     for m in labels if m.get("gend", -1) >= a and m.get("gbeg", 1 << 60) <= b]
             put("labels.json", json.dumps({"note": "labels of the published ground truth that overlap these frames; "
@@ -271,7 +371,11 @@ taken from %(url)s
 Licence: %(license)s
 How to cite: %(citation)s
 
-This folder is a session as MeteorLink writes them: the frames as the camera gave them (%(what)s), the UTC time of
+%(body)s""" % dict(about, a=a, b=b, n=b - a + 1, line="=" * len(about["title"]), body=FITS_README if fmt == "fits" else SESSION_README % (
+        "raw .bin files" if fmt == "bin" else ".binz files, compressed without loss (%s)" % codec))
+
+
+SESSION_README = """This folder is a session as MeteorLink writes them: the frames as the camera gave them (%s), the UTC time of
 every frame (.csv), the image size and format (session_*.json). labels.json holds the labels of the published ground
 truth that overlap these frames. SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
 
@@ -281,8 +385,17 @@ To read it with the MeteorLink Python package:
     s = formats.open_session("<this folder>", "meteorlink-segments")
     pixels = s.pixels(0)        # first frame of the extract, one value per pixel
     utc = s.time_of(0)          # its UTC time, seconds since 1970
-""" % dict(about, a=a, b=b, n=b - a + 1, line="=" * len(about["title"]),
-           what="raw .bin files" if fmt == "bin" else ".binz files, compressed without loss (%s)" % codec)
+"""
+FITS_README = """frames.fits holds the frames as one cube (width x height x frames, 16-bit integers; rows count upwards, as FITS
+does). frames.csv gives the UTC time of every frame: they are not evenly spaced when the camera lost some.
+labels.json holds the labels of the published ground truth that overlap these frames (y counted from the top of the
+image the camera gave). SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
+
+To read it with astropy:
+
+    from astropy.io import fits
+    cube = fits.getdata("frames.fits")    # cube[i] is frame i, cube[i][::-1] as the camera gave it
+"""
 
 
 def files(folder):

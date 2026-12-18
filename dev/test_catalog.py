@@ -774,6 +774,39 @@ def test_downloads(tmp, data, cat):
             check("extract (%s): session_*.json tells the image, nothing of the machine" % fmt, set(js) <= set(download.SESSION_KEYS) and js["pixel_format"], js)
             text = "".join(open(os.path.join(top, n), errors="replace").read() for n in names if n.endswith((".json", ".txt", ".csv")) or n == "SHA256SUMS")
             check("extract (%s): no path of the server in it" % fmt, tmp not in text and "2026_gem" not in text)
+        code, hdr, body = get(base, "/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=fits")
+        top = os.path.join(tmp, "x_fits", "gem26-a_12_2-12")
+        zipfile.ZipFile(io.BytesIO(body)).extractall(os.path.dirname(top))
+        names = sorted(os.listdir(top))
+        check("extract (fits): one cube, its times, labels, README, sums", code == 200
+              and names == ["README.txt", "SHA256SUMS", "frames.csv", "frames.fits", "labels.json"], names)
+        raw = open(os.path.join(top, "frames.fits"), "rb").read()
+        cards = {}
+        for i in range(0, len(raw), 80):
+            c = raw[i:i + 80].decode("ascii")
+            if c.startswith("END "):
+                break
+            if c[8:10] == "= ":
+                cards[c[:8].strip()] = c[10:].split(" / ")[0].strip().strip("'").strip()
+        head = (i // 2880 + 1) * 2880
+        s0 = ss = formats.open_session(os.path.join(data, "2026_gem/ground/cam_a/12"), "meteorlink-segments")
+        w, h = s0.width, s0.height
+        check("extract (fits): a FITS cube of 16-bit integers, blocks of 2880 bytes", cards.get("SIMPLE") == "T" and cards.get("BITPIX") == "16"
+              and cards.get("NAXIS") == "3" and (cards.get("NAXIS1"), cards.get("NAXIS2"), cards.get("NAXIS3")) == (str(w), str(h), "11")
+              and len(raw) % 2880 == 0 and cards.get("DATE-OBS", "").startswith("2026-12-13T"), cards)
+        import array as _array
+        good = True
+        for j in range(11):
+            v = _array.array("h", raw[head + j * 2 * w * h: head + (j + 1) * 2 * w * h])
+            if sys.byteorder == "little":
+                v.byteswap()
+            want = list(s0.pixels(2 + j).flatten()) if hasattr(s0.pixels(2 + j), "flatten") else list(s0.pixels(2 + j))
+            got = [x for r in range(h - 1, -1, -1) for x in v[r * w:(r + 1) * w]]   # FITS rows count upwards
+            good = good and got == [int(x) for x in want]
+        check("extract (fits): every frame, the values MeteorLink reads, bottom row first", good)
+        t = open(os.path.join(top, "frames.csv")).read().split("\n")
+        check("extract (fits): the time of every frame", len([x for x in t if x]) == 12 and t[1].startswith("0,2026") and abs(float(t[1].split(",")[2]) - night.frame_utc(*night.locate(2)[1:])) < 1e-5, t[:2])
+        check("extract (fits): its weight is told before", J("/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=fits&check=1")["bytes"] == download.fits_bytes(w, h, 11))
         code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=15&b=900")
         check("an extract past the end stops at the last frame", code == 200 and "gem26-a_12_15-18.zip" in _.get("Content-Disposition", ""))
         for what, path, want in [("not public", "/api/extract?d=cam-b&s=12&a=0&b=3", 404), ("unknown session", "/api/extract?d=gem26-a&s=99&a=0&b=3", 404),

@@ -159,6 +159,11 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   server refuses (413) what is too heavy. Two extracts are made at a time and four made or being sent, one per address
   at a time and twenty per address in ten minutes. An extract waits in `cache/tmp/` (never in the data, nor in a
   `/tmp` held in memory) until it is sent;
+- **an extract as a FITS cube**, for the tools of astronomy (astropy, ds9): `frames.fits` (width × height × frames,
+  16-bit integers, the values MeteorLink reads, rows counted upwards as FITS does; `DATE-OBS`, `EXPTIME`, the pixel
+  format and the frame rate in its header), `frames.csv` (the UTC time of every frame: they are not evenly spaced
+  when the camera lost some), the labels, a README and the sums. Same limits; 16 bits a pixel weigh more than the
+  12 of the camera;
 - **the whole session**, file by file, for a download tool that resumes: a manifest of their addresses
   (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
   `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
