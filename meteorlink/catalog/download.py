@@ -33,6 +33,7 @@ EXTRACT_MAX_BYTES = 2 * 10 ** 9      # frames of one extract, as the camera gave
 EXTRACTS = threading.BoundedSemaphore(2)   # extracts being made at the same time: each one reads and writes as fast as it can
 SENDING = threading.BoundedSemaphore(4)    # extracts made or being sent: each one holds a temporary file until it is sent
 FILES = threading.BoundedSemaphore(16)     # files of sessions sent at the same time (a slow reader holds one)
+SLOW_AFTER, SLOW_RATE = 300, 32 * 1024     # a download still under 32 KB/s on average after 5 min is cut (wget -c resumes it)
 LOG_MAX = 10 * 2 ** 20                     # a log of the catalog is renamed .1 past this size (one old copy kept)
 CHUNK = 1 << 20
 FILE_RE = re.compile(r"seg_\d{8}_\d{6}\.\d+\.(binz?|csv)")   # what /f/ serves: the segments and their times
@@ -137,18 +138,37 @@ NUM_RE = re.compile(r"[0-9]{1,9}(\.[0-9]{1,6})?")
 FORMAT_RE = re.compile(r"[A-Za-z0-9]{1,16}")
 
 
-def session_json(folder):
-    """The session_*.json of an extract or of a manifest: the image and the camera (from the first one the acquisition
-    wrote), each value checked, nothing of the machine."""
-    for p in sorted(os.listdir(folder)):
-        if replay.SESSION_RE.search(p):
-            j = replay.read_json(os.path.join(folder, p))
-            out = {k: str(j.get(k)) for k in SESSION_KEYS if j.get(k) is not None}
-            out = {k: v for k, v in out.items() if (FORMAT_RE if k == "pixel_format" else NUM_RE).fullmatch(v.split()[0] if v.strip() else "-")}
-            out = {k: v.split()[0] for k, v in out.items()}
-            if {"width", "height", "pixel_format", "frame_bytes"} <= set(out):
-                return out
-    raise DownloadError("this session has no description of its frames")
+def session_files(folder):
+    """The session_*.json of a session, in time order: one per start of the acquisition (each describes the segments
+    written after it, until the next one). Only their names: /f/ serves what session_json() keeps of them."""
+    try:
+        return sorted(n for n in os.listdir(folder) if replay.SESSION_RE.fullmatch(n))
+    except OSError:
+        return []
+
+
+def session_json(path):
+    """What an extract or /f/ gives of a session_*.json: the image and the camera, each value checked, nothing of
+    the machine. DownloadError when it does not describe the frames."""
+    j = replay.read_json(path)
+    out = {k: str(j.get(k)).strip() for k in SESSION_KEYS if j.get(k) is not None}
+    out = {k: v for k, v in out.items() if (FORMAT_RE if k == "pixel_format" else NUM_RE).fullmatch(v)}
+    if not {"width", "height", "pixel_format", "frame_bytes"} <= set(out):
+        raise DownloadError("this session has no description of its frames")
+    return out
+
+
+def session_for(folder, utc0):
+    """The path of the session_*.json that describes a segment starting at utc0 (the last one written before it, as
+    replay.Night reads them), None when there is none."""
+    best = None
+    for n in session_files(folder):
+        m = replay.SESSION_RE.fullmatch(n)
+        if replay.ut_to_ts("%s_%s.%s" % m.groups()) <= utc0 + 5:
+            best = n
+        elif best is None:
+            best = n   # the reader falls back on the first one
+    return os.path.join(folder, best) if best else None
 
 
 def plan(night, a, b):
@@ -169,17 +189,24 @@ def plan(night, a, b):
     return a, b, out, size
 
 
-def extract(night, a, b, fmt, labels, about, out):
+def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
     """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin' (raw) or 'binz'
     (compressed without loss, zstd when the server has it). labels: the published labels of the session (frames of
-    its timeline). about: {dataset, session, title, citation, license, url}. Returns (name, frames, bytes of frames)."""
+    its timeline). about: {dataset, session, title, citation, license, url}. tmpdir: where the compressed pieces are
+    made (the cache of the catalog). Returns (name, frames, bytes of frames)."""
     a, b, pieces, size = plan(night, a, b)
+    if len({(s.w, s.h, s.fmt, s.fb) for s, _, _ in pieces}) > 1:   # one extract, one description of its frames
+        raise DownloadError("these frames were recorded with two settings of the camera: extract them apart")
+    desc = session_for(night.folder, pieces[0][0].utc0)
+    if not desc:
+        raise DownloadError("this session has no description of its frames")
+    desc = session_json(desc)
     if size > EXTRACT_MAX_BYTES:
         raise DownloadError("%d frames weigh %.1f GB: at most %.1f GB in one extract" % (b - a + 1, size / 1e9, EXTRACT_MAX_BYTES / 1e9))
     top = "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
     sums = []
     codec = "zstd" if segz.codec_available("zstd") else "none"
-    tmp = tempfile.mkdtemp(prefix="catalog_extract_")
+    tmp = tempfile.mkdtemp(prefix="catalog_extract_", dir=tmpdir)
     try:
         with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
             def put(name, data):
@@ -221,7 +248,7 @@ def extract(night, a, b, fmt, labels, about, out):
                     ["%s,0,%d,%d,ok" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
                 put(stem + ".csv", (CSV_HEAD + "\n" + "\n".join(lines) + "\n").encode())
                 g += n
-            put("session_%s.json" % first, json.dumps(session_json(night.folder), indent=1).encode())
+            put("session_%s.json" % first, json.dumps(desc, indent=1).encode())
             mine = [dict({k: m.get(k) for k in LABEL_KEYS if k in m}, gbeg=m["gbeg"] - a, gend=m["gend"] - a)
                     for m in labels if m.get("gend", -1) >= a and m.get("gbeg", 1 << 60) <= b]
             put("labels.json", json.dumps({"note": "labels of the published ground truth that overlap these frames; "
@@ -259,22 +286,26 @@ To read it with the MeteorLink Python package:
 
 
 def files(folder):
-    """The files of a session that /f/ serves: [(name, bytes)], its segments (the raw one when a segment is there
-    twice, as the readers do) and their times, in time order. Listed from the folder: no night is opened."""
+    """The files of a session that /f/ serves: [(name, bytes)]: its session_*.json (bytes None: made from them), its
+    segments (the raw one when a segment is there twice, as the readers do) and their times, in time order. Only
+    what file_path() finds again. Listed from the folder: no night is opened."""
     out = []
+    for n in session_files(folder):
+        try:
+            session_json(os.path.join(folder, n))
+        except (DownloadError, OSError):
+            continue
+        out.append((n, None))
     for p in segz.list_segments(folder):
         for q in (p, segz.csv_path(p)):
+            if not FILE_RE.fullmatch(os.path.basename(q)):
+                continue
             try:
-                out.append((os.path.basename(q), os.path.getsize(q)))
+                if not os.path.islink(q):
+                    out.append((os.path.basename(q), os.path.getsize(q)))
             except OSError:
                 pass
     return out
-
-
-def session_name(folder):
-    """The name of the session_*.json that /f/ makes for this session: that of its first segment."""
-    segs = segz.list_segments(folder)
-    return "session_%s.json" % segz.stem(segs[0])[4:] if segs else None
 
 
 def file_path(folder, name):
@@ -283,7 +314,7 @@ def file_path(folder, name):
         return None
     for p in segz.list_segments(folder):
         for q in (p, segz.csv_path(p)):
-            if os.path.basename(q) == name and os.path.isfile(q):
+            if os.path.basename(q) == name and os.path.isfile(q) and not os.path.islink(q):   # a link put there since the index: not served
                 return q
     return None
 

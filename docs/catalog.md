@@ -152,7 +152,8 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
 - **an extract**: the frames of the object selected with a second on each side (or two seconds around the frame
   shown, or the range typed), at most 2 GB of frames (`download.EXTRACT_MAX_BYTES`). It is a ZIP holding a session
   folder that `formats.open_session` reads like the original: the segments, raw (`.bin`) or compressed without loss
-  (`.binz`), their times (`.csv`), a `session_*.json` with the image size and format only, the labels of these frames
+  (`.binz`), their times (`.csv`), a `session_*.json` with the image size and format only (frames recorded with two
+  settings of the camera, across a restart of the acquisition, are extracted apart), the labels of these frames
   (`labels.json`, frames counted from the first frame of the extract, negative when a label starts before it), a
   `README.txt` (licence, citation, how to read) and `SHA256SUMS`. Its weight is asked first (`&check=1`), and the
   server refuses (413) what is too heavy. Two extracts are made at a time and four made or being sent, one per address
@@ -161,8 +162,13 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
 - **the whole session**, file by file, for a download tool that resumes: a manifest of their addresses
   (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
   `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
-  `<dataset>/<session>/`. The page of a dataset gives the manifest of all its sessions;
+  `<dataset>/<session>/`, with one `session_*.json` per start of the acquisition. The page of a dataset gives the
+  manifest of all its sessions;
 - **the small files**: FMDT detections (CSV), the published ground truth (JSON), the fmdt-check file.
+
+A refusal because the site is busy (503) or because of the limits (429) says when to try again (`Retry-After`). A
+download still slower than 32 KB/s on average after five minutes is cut: it held a place others wait for (`wget -c`
+resumes a file; an extract is asked again).
 
 Every download is written in `CATALOG/logs/downloads.jsonl` (what, which frames or file, how many bytes; no address,
 no name of a visitor): what is used.
@@ -263,7 +269,8 @@ The names of the annotators are sent only with `publish_annotators = true`.
 dataset and session, its note; the longest first, or the newest. Filters: the class, a duration (longer than, shorter
 than), the event, the campaign, words of the note or of the dataset. Its address keeps the search
 (`/objects?class=meteor&min=0.5`: every meteor of more than half a second), to keep or to send. A line opens the
-viewer on the object. The objects are listed by `catalog.py index` (index version 3): the search reads no night.
+viewer on the object; its number (G1, G2...) is the one the viewer shows, the rank of the object in the session.
+A duration runs from the start of the first frame to the end of the last. The objects are listed by `catalog.py index` (index version 3): the search reads no night.
 
 ## What protects the data and the site
 

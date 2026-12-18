@@ -49,15 +49,15 @@ def audit(folder, who, action, **what):
         f.write(line + "\n")
 
 
-def read_log(folder, name, n=AUDIT_READ):
+def read_log(folder, name, n=AUDIT_READ, ext=".jsonl"):
     """The last n lines of logs/<name>.jsonl, newest first (a damaged line is skipped)."""
     try:   # only the end of the file is read, however long the log grew (downloads.jsonl and its .1 are bounded, the audit is not)
-        with open(os.path.join(folder, "logs", name + ".jsonl"), "rb") as f:
+        with open(os.path.join(folder, "logs", name + ext), "rb") as f:
             f.seek(0, os.SEEK_END)
             at = f.tell()
-            f.seek(max(0, at - n * 1024))
+            f.seek(max(0, at - n * 4096))   # lines of up to 4 KB on average (a summary before and after: more)
             lines = f.read().decode("utf-8", "replace").split("\n")
-            if at > n * 1024:
+            if at > n * 4096:
                 lines = lines[1:]   # the first one is cut
             lines = [x for x in lines if x.strip()][-n:]
     except OSError:
@@ -65,9 +65,11 @@ def read_log(folder, name, n=AUDIT_READ):
     out = []
     for x in reversed(lines):
         try:
-            out.append(json.loads(x))
+            j = json.loads(x)
         except ValueError:
-            pass
+            continue
+        if isinstance(j, dict):   # a damaged line is skipped
+            out.append(j)
     return out
 
 
@@ -168,14 +170,21 @@ def set_field(folder, did, key, value, who):
             except OSError:
                 pass
             raise
-        d = idx["datasets"].get(did)
-        if d is not None:
-            if value is None:
-                d.pop(key, None)
-            else:
-                d[key] = value
-            cindex.write(idx)
-    audit(folder, who, "dataset.%s" % key, dataset=did, before=before, after=value)
+        stale = False
+        try:   # the index again, as it is now (a catalog.py index may have written it since), changed the same way
+            idx, _ = cindex.read(folder)
+            d = idx["datasets"].get(did)
+            if d is not None:
+                if value is None:
+                    d.pop(key, None)
+                else:
+                    d[key] = value
+                cindex.write(idx)
+        except (model.DescriptionError, OSError, ValueError):
+            stale = True
+    audit(folder, who, "dataset.%s" % key, dataset=did, before=before, after=value, **({"index": "not updated"} if stale else {}))
+    if stale:
+        raise ValueError("the description is changed, not the index: run catalog.py index to show it")
     return before, value
 
 
@@ -246,9 +255,10 @@ def cancel_request(folder, rid, who):
 
 
 def downloads(folder):
-    """What was taken away, summed per dataset: extracts, files, bytes (logs/downloads.jsonl)."""
+    """What was taken away, summed per dataset: extracts, files, bytes (logs/downloads.jsonl and the one before it,
+    downloads.jsonl.1: about the last 20 MB of downloads)."""
     out = {}
-    for x in read_log(folder, "downloads", 100000):
+    for x in read_log(folder, "downloads", 100000, ".jsonl.1") + read_log(folder, "downloads", 100000):
         o = out.setdefault(x.get("dataset", "?"), {"dataset": x.get("dataset"), "extracts": 0, "files": 0, "bytes": 0, "last": None})
         o["extracts" if x.get("what") == "extract" else "files"] += 1
         o["bytes"] += int(x.get("bytes") or 0)

@@ -206,6 +206,11 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, code, obj):
         self.send_body(code, json.dumps(obj, separators=(",", ":"), allow_nan=False).encode())
 
+    def send_busy(self, code, error, wait=60):
+        """429 or 503: try again later (Retry-After: seconds), for a download tool that waits."""
+        body = json.dumps({"error": error}).encode()
+        self._send(code, body, "application/json", extra={"Retry-After": str(wait)})
+
     def send_body(self, code, body, packed=None):
         """A JSON answer already encoded; packed: the same, gzipped (kept by the caller for the next visitor)."""
         extra = {"Vary": "Accept-Encoding"}
@@ -344,14 +349,14 @@ class Handler(BaseHTTPRequestHandler):
         if hit:
             return hit
         if not SESSIONS.acquire(timeout=20):
-            return self.send_json(503, {"error": "busy, try again"})
+            return self.send_busy(503, "busy, try again")
         try:
             info = review.replay_info({"folder": [s["folder"]], "all": ["1"]})
             gc = review.GtContext({"folder": s["folder"]})
             marks = gc.markers()
             absent = getattr(gc, "absent", 0)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
-            return self.send_json(503, {"error": "this session cannot be read now"})
+            return self.send_busy(503, "this session cannot be read now")
         finally:
             SESSIONS.release()
         hide = ("author", "created_by") if not c.info["publish_annotators"] else ()
@@ -451,8 +456,8 @@ class Handler(BaseHTTPRequestHandler):
         (a connection from 127.0.0.1 or ::1), the one it gives in X-Real-IP, which it must set itself (never pass on
         the visitor's)."""
         peer = self.client_address[0]
-        if peer in ("127.0.0.1", "::1") and self.headers.get("X-Real-IP"):
-            return self.headers.get("X-Real-IP")[:64]
+        if peer in ("127.0.0.1", "::1") and (self.headers.get("X-Real-IP") or "").strip():
+            return self.headers.get("X-Real-IP").strip()[:64]
         return peer
 
     def base_url(self):
@@ -463,7 +468,8 @@ class Handler(BaseHTTPRequestHandler):
         h = self.headers.get("Host") or ""
         if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}(:\d{1,5})?|\[[0-9A-Fa-f:.]{2,45}\](:\d{1,5})?", h):
             return ""
-        return ("https" if self.headers.get("X-Forwarded-Proto") == "https" else "http") + "://" + h
+        proxied = self.client_address[0] in ("127.0.0.1", "::1")   # as X-Real-IP: only a front server on this machine says it
+        return ("https" if proxied and self.headers.get("X-Forwarded-Proto") == "https" else "http") + "://" + h
 
     def send_stream(self, f, size, ctype, name, code=200, extra=None):
         """A file object of size bytes, sent by blocks (an extract or a segment may weigh gigabytes)."""
@@ -479,13 +485,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command == "HEAD":
             return
-        left = size
+        left, t0 = size, time.monotonic()
         while left > 0:
             blk = f.read(min(download.CHUNK, left))
             if not blk:
                 break
             self.wfile.write(blk)
             left -= len(blk)
+            spent = time.monotonic() - t0   # a reader too slow keeps a place others wait for: it is let go
+            if spent > download.SLOW_AFTER and (size - left) / spent < download.SLOW_RATE:
+                self.close_connection = True
+                return
 
     def get_extract(self, q):
         """/api/extract?d=&s=&a=&b=&fmt=bin|binz: the frames a..b of a session, as a session folder in a ZIP.
@@ -505,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
         except download.DownloadError as e:
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent
-            return self.send_json(503, {"error": "these frames cannot be read now"})
+            return self.send_busy(503, "these frames cannot be read now")
         if size > download.EXTRACT_MAX_BYTES:
             return self.send_json(413, {"error": "%d frames weigh %.1f GB: at most %.1f GB in one extract"
                                                  % (b0 - a0 + 1, size / 1e9, download.EXTRACT_MAX_BYTES / 1e9)})
@@ -513,15 +523,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "bytes": size, "max_bytes": download.EXTRACT_MAX_BYTES})
         who, L = self.visitor(), download.EXTRACT_LIMIT
         if not download.SENDING.acquire(blocking=False):
-            return self.send_json(503, {"error": "other extracts are being made: try again in a minute"})
+            return self.send_busy(503, "other extracts are being made: try again in a minute")
         try:
-            with L.lock:
-                if who in L.busy:
-                    return self.send_json(429, {"error": "one extract at a time: wait until the one being made or sent is done"})
+            with L.lock:   # nothing is sent while the lock of the limits is held
+                taken = who in L.busy
                 L.busy.add(who)
+            if taken:
+                return self.send_busy(429, "one extract at a time: wait until the one being made or sent is done")
             try:
                 if not L.allow(who):
-                    return self.send_json(429, {"error": "too many extracts from this address: try again in a few minutes"})
+                    return self.send_busy(429, "too many extracts from this address: try again in a few minutes")
                 got = self.read_session(c, d, s)
                 if got is None:
                     return
@@ -532,13 +543,13 @@ class Handler(BaseHTTPRequestHandler):
                 os.makedirs(tmp, exist_ok=True)
                 with tempfile.TemporaryFile(dir=tmp) as f:
                     if not download.EXTRACTS.acquire(timeout=10):
-                        return self.send_json(503, {"error": "other extracts are being made: try again in a minute"})
+                        return self.send_busy(503, "other extracts are being made: try again in a minute")
                     try:   # made, then the place is free for another while this one is sent
-                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f)
+                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f, tmpdir=tmp)
                     except download.DownloadError as e:
                         return self.send_json(400, {"error": str(e)})
                     except (ValueError, OSError):
-                        return self.send_json(503, {"error": "these frames cannot be read now"})
+                        return self.send_busy(503, "these frames cannot be read now")
                     finally:
                         download.EXTRACTS.release()
                     total = f.tell()
@@ -560,9 +571,9 @@ class Handler(BaseHTTPRequestHandler):
         if not ds:
             return self.not_found()
         folder, name = ds[1]["folder"], m.group(3)   # listed from the folder: no night is opened (their cache is the viewer's)
-        if name == download.session_name(folder):
+        if name in download.session_files(folder):
             try:
-                body = json.dumps(download.session_json(folder), indent=1).encode()
+                body = json.dumps(download.session_json(os.path.join(folder, name)), indent=1).encode()
             except (download.DownloadError, OSError):
                 return self.not_found()
             return self._send(200, body, "application/json", cache="private, max-age=3600",
@@ -571,9 +582,9 @@ class Handler(BaseHTTPRequestHandler):
         if not path:
             return self.not_found()
         if not download.FILE_LIMIT.allow(self.visitor()):
-            return self.send_json(429, {"error": "too many downloads from this address: try again in a few minutes"})
+            return self.send_busy(429, "too many downloads from this address: try again in a few minutes")
         if not download.FILES.acquire(timeout=5):
-            return self.send_json(503, {"error": "busy, try again"})
+            return self.send_busy(503, "busy, try again")
         try:
             with open(path, "rb") as f:
                 st = os.fstat(f.fileno())
@@ -618,9 +629,6 @@ class Handler(BaseHTTPRequestHandler):
             if not c.session({"d": [d["id"]], "s": [s["id"]]}):
                 continue
             fl = download.files(s["folder"])   # from the folder: no night is opened
-            first = download.session_name(s["folder"])
-            if first:
-                fl.insert(0, (first, None))
             out += [{"url": base + "/f/%s/%s/%s" % (d["id"], s["id"], n), "path": "%s/%s/%s" % (d["id"], s["id"], n), "bytes": b} for n, b in fl]
         name = "%s%s_manifest.%s" % (d["id"], "_" + sid if sid else "", fmt)
         if fmt == "json":
@@ -671,13 +679,13 @@ class Handler(BaseHTTPRequestHandler):
         p = {k: q[k] for k in ("g", "gain", "scale", "auto", "black", "white", "stretch") if k in q}
         p["folder"] = [ds[1]["folder"]]
         if not DECODERS.acquire(timeout=20):
-            return self.send_json(503, {"error": "busy, try again"})
+            return self.send_busy(503, "busy, try again")
         try:
             png, meta = review.replay_frame(p)
         except IndexError:
             return self.send_json(404, {"error": "no such frame"})
         except (ValueError, OSError, KeyError, TypeError):
-            return self.send_json(503, {"error": "this frame cannot be read now"})
+            return self.send_busy(503, "this frame cannot be read now")
         finally:
             DECODERS.release()
         meta = {k: meta[k] for k in ("g", "w", "h", "fmt", "utc", "total", "scale", "segment", "frame", "frames", "p01", "p50", "p99", "p999",
@@ -702,13 +710,13 @@ class Handler(BaseHTTPRequestHandler):
                 THUMBS.pop(k, None)   # a dataset no longer public
             making = THUMB_MAKING.setdefault(d["id"], threading.Lock())
         if not making.acquire(timeout=60):   # the other visitors asking it meanwhile wait for it instead of decoding it too
-            return self.send_json(503, {"error": "busy, try again"})
+            return self.send_busy(503, "busy, try again")
         try:
             with THUMBS_LOCK:
                 hit = THUMBS.get(d["id"])
             if not hit or hit[0] != what or (hit[1] is None and time.time() - hit[2] > THUMB_RETRY_S):
                 if not DECODERS.acquire(timeout=20):
-                    return self.send_json(503, {"error": "busy, try again"})
+                    return self.send_busy(503, "busy, try again")
                 try:
                     try:
                         pick = choice or (thumbnail.default(d) if composite.available() else None)
@@ -725,7 +733,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             making.release()
         if hit[1] is None:
-            return self.send_json(503, {"error": "this dataset has no thumbnail now"})
+            return self.send_busy(503, "this dataset has no thumbnail now")
         # asked again at every view (an admin may have chosen another one), sent again only when it changed
         tag = '"%08x"' % zlib.crc32(hit[1])
         if self.headers.get("If-None-Match") == tag:
@@ -742,7 +750,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.not_found()
         if not composite.available():
-            return self.send_json(503, {"error": "composite images need numpy on the server (requirements.txt)"})
+            return self.send_busy(503, "composite images need numpy on the server (requirements.txt)")
         ds = self.catalog.fresh().session(q)
         if not ds:
             return self.not_found()
@@ -756,7 +764,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         if not DECODERS.acquire(timeout=20):
-            return self.send_json(503, {"error": "busy, try again"})
+            return self.send_busy(503, "busy, try again")
         try:
             png, info = thumbnail.make(d, choice)
         except (IndexError, ValueError, OSError, KeyError, TypeError, MemoryError) as e:

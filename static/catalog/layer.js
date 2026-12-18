@@ -24,9 +24,9 @@ async function io(mode, fn) {
   });
 }
 const key = (d, s) => d + '/' + s;
-export const load = (d, s) => io('readonly', st => st.get(key(d, s)));
+const read = (d, s) => io('readonly', st => st.get(key(d, s)));
 const save = (d, s, L) => io('readwrite', st => st.put(L, key(d, s)));
-export const remove = (d, s) => io('readwrite', st => st.delete(key(d, s)));
+const drop_ = (d, s) => io('readwrite', st => st.delete(key(d, s)));
 export const empty = () => ({format: 'meteorlink-catalog-labels', version: 1, next_num: 1, entries: [], history: [], seq: 0, done: 0});
 
 // ---- the answers, as the server gives them ----
@@ -42,7 +42,8 @@ function list(L, ctx) {
 }
 function check(e, ctx) {
   if (!CLASSES.includes(e.class)) return 'class must be one of: ' + CLASSES.join(', ');
-  const gb = +e.gbeg, ge = +e.gend;
+  const num = v => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) ? +v : NaN;   // null, '' are not frame 0
+  const gb = num(e.gbeg), ge = num(e.gend);
   if (!Number.isInteger(gb) || !Number.isInteger(ge)) return 'gbeg and gend (frames of the timeline) are required';
   if (!(gb >= 0 && gb <= ge && ge < ctx.total)) return `frames out of the timeline: ${gb}-${ge} (0-${ctx.total - 1})`;
   return '';
@@ -77,8 +78,10 @@ const inTurn = f => (queue = queue.then(f, f));
 
 // One request of the viewer: path and body as it sends them to the server. Returns the answer of the server.
 export function answer(path, body, ctx) { return inTurn(() => answerNow(path, body, ctx)); }
+export const load = (d, s) => inTurn(() => read(d, s));     // after the changes sent before (an export sees them all)
+export const remove = (d, s) => inTurn(() => drop_(d, s));
 async function answerNow(path, body, ctx) {
-  const L = (await load(ctx.d, ctx.s)) || empty();
+  const L = (await read(ctx.d, ctx.s)) || empty();
   const p = path.split('?')[0];
   if (p === '/api/gt') return list(L, ctx);
   if (p === '/api/gt/save') {

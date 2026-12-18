@@ -240,6 +240,25 @@ class Night:
         k = fi - (s.first_fi or 0)
         return self.starts[i] + k if 0 <= k < s.n else None
 
+    def label_g(self, seg, k, utc):
+        """The frame of the timeline of a labelled frame: its segment and index, else its time when a segment of the
+        folder holds that time, else None. A label survives .bin -> .binz; a label whose frames are not here (night
+        being copied or compressed, segments removed) has no place: it must not land on the nearest frame."""
+        self.refresh()
+        try:
+            k = int(k)
+        except (TypeError, ValueError):
+            k = -1
+        for i, s in enumerate(self.segs):
+            if segz.stem(s.path) == segz.stem(seg or "") and 0 <= k < s.n:
+                return self.starts[i] + k
+        if not utc:
+            return None
+        for s in self.segs:
+            if s.utc0 - 0.5 <= utc <= s.utc0 + s.n / (s.fps or 25.0) + 0.5:
+                return self.g_from_utc(utc)
+        return None
+
     def g_from_utc(self, utc):
         self.refresh()
         if not self.segs:

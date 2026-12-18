@@ -370,14 +370,14 @@ async function objectsView() {
     if (!first) history.replaceState(null, '', '/objects' + (q ? '?' + q : ''));   // the address of this search, to keep or to send
     for (const b of document.querySelectorAll('[data-osort]')) b.setAttribute('aria-pressed', String(b.dataset.osort === sort));
     let r;
-    try { r = await api('api/objects?' + q); } catch (e) { $('#o_list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-    if (my !== seq) return;
-    if (first) $('#o_class').innerHTML = '<option value="">Every class</option>' + r.classes.map(c => `<option${c === f('class') ? ' selected' : ''}>${esc(c)}</option>`).join('');
+    try { r = await api('api/objects?' + q); } catch (e) { if (my === seq && $('#o_list')) $('#o_list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    if (my !== seq || !$('#o_list')) return;   // a later search, or another page, since
+    if (!run.classes) run.classes = true, $('#o_class').innerHTML = '<option value="">Every class</option>' + r.classes.map(c => `<option${c === f('class') ? ' selected' : ''}>${esc(c)}</option>`).join('');
     $('#o_count').textContent = r.total > r.objects.length ? `the first ${num(r.objects.length)} of ${plural(r.total, 'object')}` : plural(r.total, 'object');
     $('#o_list').innerHTML = !r.objects.length ? `<div class="empty">${icon('search')}<b>No labelled object matches.</b><span>Try another class, or no duration.</span></div>`
       : `<table class="data list"><thead><tr><th>object</th><th>class</th><th class="num">duration</th><th>when (UTC)</th><th class="opt">dataset · session</th><th class="opt">note</th></tr></thead><tbody>
         ${r.objects.map(o => `<tr><td><a class="open" href="/d/${esc(o.dataset)}/${esc(o.session)}?g=${Math.max(0, o.g - 5)}" title="Open the viewer at this object">${icon('circle-play', 'sm')}G${esc(o.num ?? '?')}</a></td>
-          <td><span class="dot" style="background:var(${GT_VAR[o.class] || '--c-other'})"></span> ${esc(o.class)}</td><td class="num mono">${o.s.toFixed(2)} s</td>
+          <td><span class="dot" style="background:var(${Object.hasOwn(GT_VAR, o.class) ? GT_VAR[o.class] : '--c-other'})"></span> ${esc(o.class)}</td><td class="num mono">${o.s.toFixed(2)} s</td>
           <td class="mono">${utc(o.utc, true)}</td><td class="opt"><a href="/d/${esc(o.dataset)}">${esc(o.title)}</a> · ${esc(o.session_title)}</td><td class="opt wrap">${esc(o.note)}</td></tr>`).join('')}</tbody></table>`;
   };
   let t = 0;
@@ -518,6 +518,7 @@ async function route() {
     else if (p.length) throw new Error('not found');
     else listView();
   } catch (e) {
+    if (me !== route.seq) return;   // another page was asked since: this one shows nothing
     const missing = e.message === 'not found' || e instanceof URIError;
     crumbs([['Datasets', '/']]);
     view().innerHTML = `<div class="empty">${icon(missing ? 'search' : 'triangle-alert')}<b>${missing ? 'This page does not exist (or is not public).'

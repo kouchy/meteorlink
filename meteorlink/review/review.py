@@ -11,7 +11,6 @@ import time
 from meteorlink.review import groundtruth
 from meteorlink.review import host
 from meteorlink.review import replay
-from meteorlink.review import segz
 
 from meteorlink.core import DEMO, STATE_DIR, read_json, run
 from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_display
@@ -192,18 +191,7 @@ class GtContext:
 
     # --- stored entry -> markers of the timeline ------------------------------------------------------------------ #
     def _night_g(self, seg, k, utc):
-        for i, s in enumerate(self.night.segs):
-            if segz.stem(s.path) == segz.stem(seg or "") and 0 <= k < s.n:   # the label survives .bin -> .binz
-                return self.night.starts[i] + k
-        # Segment gone or renamed: from the time, but only when a segment of the folder holds that time. A label whose
-        # frames are not here (night being copied or compressed, segments removed) has no place on the timeline: it
-        # must not land on the nearest frame.
-        if not utc:
-            return None
-        for s in self.night.segs:
-            if s.utc0 - 0.5 <= utc <= s.utc0 + s.n / (s.fps or 25.0) + 0.5:
-                return self.night.g_from_utc(utc)
-        return None
+        return self.night.label_g(seg, k, utc)
 
     def markers(self):
         """Labels as timeline markers. The number shown to the user (G1, G2, ...) follows the time: it is the rank of

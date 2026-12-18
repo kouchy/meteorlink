@@ -297,7 +297,7 @@ def test_site(tmp, data, cat):
         o = ob["objects"][0] if ob["objects"] else {}
         check("search: the labelled objects of the public datasets, placed on their session (frame, duration, time), no annotator",
               ob["total"] == 1 and o.get("dataset") == "cam-a" and o.get("session") == "12" and o.get("g") == 1 and o.get("frames") == 3
-              and abs(o.get("s", 0) - 0.08) < 1e-6 and o.get("class") == "meteor" and "Jane" not in json.dumps(ob) and ob["classes"] == ["meteor"], ob)
+              and abs(o.get("s", 0) - 0.12) < 1e-6 and o.get("class") == "meteor" and "Jane" not in json.dumps(ob) and ob["classes"] == ["meteor"], ob)
         for what, q, n in [("by class", "class=meteor", 1), ("another class", "class=plane", 0), ("longer than", "min=0.05", 1), ("longer than (none)", "min=0.5", 0),
                            ("shorter than", "max=0.05", 0), ("words of the note", "text=bright", 1), ("words of the dataset", "text=camera+a", 1),
                            ("words found nowhere", "text=dim", 0), ("by event", "event=geminids-2026", 1), ("another campaign", "campaign=secret-2026", 0)]:
@@ -842,6 +842,22 @@ def test_downloads(tmp, data, cat):
     check("the downloads wrote nothing in the data", fingerprint(data) == before)
 
 
+def test_session_files(tmp):
+    print("the description of a night given away")
+    from meteorlink.catalog import download
+    two = os.path.join(tmp, "two_starts")   # a night with two starts of the acquisition, Mono12p then Mono8
+    os.makedirs(two)
+    for name, fmt, fb in (("session_20261213_200000.000000.json", "Mono12p", 4608), ("session_20261213_210000.000000.json", "Mono8", 3072)):
+        with open(os.path.join(two, name), "w") as f:
+            json.dump({"width": 64, "height": 48, "pixel_format": fmt, "frame_bytes": fb, "hostname": "secret-host", "exposure_us": "1000 us"}, f)
+    first, second = download.session_for(two, 1797192000.0 + 60), download.session_for(two, 1797192000.0 + 3600 + 60)
+    check("a segment is described by the session file written before it (as the reader does)",
+          first.endswith("200000.000000.json") and second.endswith("210000.000000.json"), (first, second))
+    check("a session file given away keeps the image and the camera only, each value checked",
+          download.session_json(second) == {"width": "64", "height": "48", "pixel_format": "Mono8", "frame_bytes": "3072"}, download.session_json(second))
+    check("every start of the acquisition is served", [n for n, _ in download.files(two)] == sorted(os.listdir(two)))
+
+
 def test_admin(tmp, data, cat):
     print("administration: descriptions, requests of computation, audit log")
     from meteorlink.catalog import admin, web
@@ -937,6 +953,7 @@ def main():
         test_composite()
         test_thumbnails(tmp, data, cat)
         test_downloads(tmp, data, cat)
+        test_session_files(tmp)
         test_admin(tmp, data, cat)
     finally:
         chmod_tree(tmp, True)
