@@ -95,7 +95,7 @@ function listView() {
   const opts = (o, all) => `<option value="">${all}</option>` + Object.values(o).map(x => `<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('');
   const hours = ds.reduce((a, d) => a + hoursOf(d), 0);
   crumbs([]);
-  view().innerHTML = `<section class="hero"><div><span class="kicker">${icon('database', 'sm')}Meteor camera datasets</span>
+  view().innerHTML = `<section class="hero"><div><span class="kicker">${icon('meteor', 'sm')}Meteor camera datasets</span>
       <h1 class="title">${esc(CAT.title)}</h1>${CAT.summary ? `<p class="lead">${esc(CAT.summary)}</p>` : ''}</div>
       <div class="stats">${tile('Datasets', num(ds.length))}${tile('Sessions', num(ds.reduce((a, d) => a + d.sessions, 0)))}
         ${tile('Recorded', hours >= 1 ? hours.toFixed(1) + ' h' : Math.round(hours * 60) + ' min')}${tile('Frames', num(ds.reduce((a, d) => a + d.frames, 0)), '', 'small')}

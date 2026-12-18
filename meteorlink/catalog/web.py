@@ -30,7 +30,7 @@ STATIC = os.path.join(HERE, "static")
 STATIC_FILES = {"/catalog/main.js": "text/javascript; charset=utf-8", "/catalog/catalog.css": "text/css; charset=utf-8",
                 "/ui/tokens.css": "text/css; charset=utf-8", "/ui/base.css": "text/css; charset=utf-8",
                 "/ui/icons.js": "text/javascript; charset=utf-8", "/ui/settings.js": "text/javascript; charset=utf-8",
-                "/catalog/theme.js": "text/javascript; charset=utf-8"}
+                "/catalog/theme.js": "text/javascript; charset=utf-8", "/catalog/favicon.svg": "image/svg+xml"}
 THUMB_W = 640                              # width of a thumbnail of a dataset, at most (px)
 THUMBS = {}                                # dataset -> (what it shows, PNG, or None and the time of a failure)
 THUMBS_LOCK = threading.Lock()
