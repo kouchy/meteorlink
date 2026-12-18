@@ -3,6 +3,7 @@
 
     meteorlink-timesource set gps      ubuntu|ADDRESS[,ADDRESS...]
     meteorlink-timesource set internet ubuntu|ADDRESS[,ADDRESS...]
+    meteorlink-timesource check        changes nothing: proves that it runs, and as root (install test)
 
 The source that is not chosen stays watched (noselect): chrony shows its offset but never follows it.
 "ubuntu": the NTP servers that came with the system. Addresses: these servers take their place.
@@ -11,7 +12,7 @@ This program is the only thing MeteorLink runs as root, so it takes nothing on t
 addresses checked letter by letter, three files it knows by name, no shell, no environment (python3 -I, pkexec).
 It refuses to act while an acquisition is running: chrony is restarted, which may step the clock.
 
-Installed by `install.sh --only timesource` as /usr/local/sbin/meteorlink-timesource, with the polkit rule that lets
+Installed by `install/install.sh --only timesource` as /usr/local/sbin/meteorlink-timesource, with the polkit rule that lets
 one user run it. Standard library only; it imports nothing of MeteorLink.
 """
 
@@ -139,8 +140,10 @@ def main(argv):
         root, argv = argv[1], argv[2:]
     elif os.geteuid() != 0:
         raise Refused("must run as root (MeteorLink runs it through pkexec)")
+    if argv == ["check"]:
+        return {"ok": True, "root": os.geteuid() == 0}
     if len(argv) != 3 or argv[0] != "set" or argv[1] not in ("gps", "internet"):
-        raise Refused("usage: meteorlink-timesource set gps|internet ubuntu|ADDRESS[,ADDRESS...]")
+        raise Refused("usage: meteorlink-timesource set gps|internet ubuntu|ADDRESS[,ADDRESS...]  or  check")
     mode, servers = argv[1], addresses(argv[2])
     if root == "/" and acquisition_running():
         raise Refused("an acquisition is running: the time source is not changed during a night")

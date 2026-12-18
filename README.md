@@ -6,15 +6,15 @@ Python standard library only (no numpy, no pip), one page, no external resources
 
 ## Install on a new machine
 
-`install.sh` sets up MeteorLink and the chain around it on Ubuntu 26.04, step by step, and `scripts/uninstall.sh` removes what
-it put in place. Details, the list of the steps and what is required for each profile: [docs/install.md](docs/install.md).
+`install/install.sh` sets up MeteorLink and the chain around it on Ubuntu 26.04, step by step, and `install/uninstall.sh` removes what
+it put in place. Details, the list of the steps and what is required for each profile: [install/README.md](install/README.md).
 
 ```bash
-./install.sh --check                  # changes nothing: state of every step (read-only, no sudo)
-./install.sh --profile campaign        # the machine at the telescope: asks before each step
-./install.sh --profile catalog        # a server that only browses recorded nights: MeteorLink alone
-./install.sh --dry-run --profile campaign    # prints the commands, runs none
-scripts/uninstall.sh --list                 # what was installed; scripts/uninstall.sh asks before each removal, keeps the data
+install/install.sh --check                  # changes nothing: state of every step (read-only, no sudo)
+install/install.sh --profile campaign        # the machine at the telescope: asks before each step
+install/install.sh --profile catalog        # a server that only browses recorded nights: MeteorLink alone
+install/install.sh --dry-run --profile campaign    # prints the commands, runs none
+install/uninstall.sh --list                 # what was installed; install/uninstall.sh asks before each removal, keeps the data
 ```
 
 Run as the normal user (sudo is called on precise, printed commands). Nothing that exists is replaced without a
@@ -442,17 +442,18 @@ server.py            starts the dashboard (the systemd unit runs this file)
 segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
 logz.py              the command line of the per-frame logs of FMDT in one file (meteorlink/review/logz.py)
 catalog.py           MeteorLink Catalog: the read-only site of the recorded datasets (docs/catalog.md)
-install.sh           sets up a machine            deploy.sh    sends the working tree to the machine
+deploy.sh            sends the working tree to the machine
+install/             sets up a machine: install.sh, uninstall.sh, steps.sh (the steps), README.md (how to use them)
 meteorlink/          the Python code
   campaign/           what drives a night: start and stop, camera, FMDT, checks, status
   review/            what reads a recorded night: segments, frames, replay, ground truth
   catalog/           MeteorLink Catalog: descriptions, index, read-only HTTP
   machine/           the computer itself: audio, Bluetooth, network, sounds
 static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script: ES modules, see static/app/README.md)
-system/              the systemd unit and the polkit rules
-scripts/             start_dashboard.sh, uninstall.sh, steps.sh (the steps of install.sh)
+system/              the systemd unit, the polkit rules, meteorlink-timesource (the root program of the time source)
+scripts/             start_dashboard.sh
 dev/                 local demo server, static checks, snapshot of the answers, regression bench, tests
-docs/                installation, format of the compressed segments
+docs/                formats of the compressed segments and of the FMDT logs, the catalogue
 ```
 
 A module imports with its full name (`from meteorlink.campaign.night import current_night`). In each table a file

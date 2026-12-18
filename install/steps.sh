@@ -24,6 +24,7 @@ fmdt-build|Detection software FMDT: build (cmake)|req|opt||
 usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|req|-|root|
 gps|GPS receiver served by gpsd|req|-|root|
 chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
+timesource|Time source chosen from the Machine tab (a root program run through pkexec)|req|-|root|
 linger|Linger: user services start at boot and survive log out|req|req||
 dashboard-service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
@@ -64,6 +65,9 @@ USBFS_PARAM="$R/sys/module/usbcore/parameters/usbfs_memory_mb"
 GPSD_FILE="$ETC/default/gpsd"
 CHRONY_GPS="$ETC/chrony/conf.d/gps.conf"
 CHRONY_POOLS="$ETC/chrony/sources.d/ubuntu-ntp-pools.sources"
+TS_PROG=/usr/local/sbin/meteorlink-timesource            # the path polkit sees (without the test prefix)
+TS_HELPER="$R$TS_PROG"
+TS_RULE="$ETC/polkit-1/rules.d/50-meteorlink-timesource.rules"
 RFKILL_RULE="$ETC/udev/rules.d/71-rfkill-plugdev.rules"
 WP_USER_CONF="$HOME/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
 IDX_UNITS="localsearch-3.service localsearch-control-3.service localsearch-writeback-3.service"
@@ -330,7 +334,7 @@ apply_pylon() {
     info "  2. install it as its INSTALL file says (it goes to /opt/pylon); log out and in again, or replug the"
     info "     camera, so that the udev rule that gives the camera to the user applies;"
     info "  3. run this script again: /opt/pylon/bin/pylon-config must exist (or pylon-config be in the PATH;"
-    info "     another place: PYLON_ROOT=/path ./install.sh)."
+    info "     another place: PYLON_ROOT=/path install/install.sh)."
     return 11
 }
 remove_pylon() { :; }
@@ -588,6 +592,52 @@ remove_chrony_gps() {
 }
 
 # ================================================================================================================ #
+# timesource: the Machine tab chooses the time source (GPS or NTP servers). Only this program, installed as root,
+# writes in /etc/chrony; a polkit rule lets this user, and nobody else, run it through pkexec without a password.
+# Installing it changes no time source: it only makes the choice possible from the page.
+# ================================================================================================================ #
+gen_ts_rule() {
+    cat << EOF
+// Allow user $ME to run $TS_PROG as root through pkexec, without a password: the Machine tab of MeteorLink chooses
+// the time source of chrony with it (GPS or NTP servers). That program accepts nothing else (see its header).
+// Written by the install.sh of MeteorLink; polkit reloads its rules by itself.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "$TS_PROG" &&
+        subject.user == "$ME") {
+        return polkit.Result.YES;
+    }
+});
+EOF
+}
+check_timesource() {
+    local cur rc=0
+    pkg_installed pkexec || { st missing "package pkexec missing"; return; }
+    [ -e "$TS_HELPER" ] || { st missing "no $TS_HELPER"; return; }
+    if ! cmp -s "$TS_HELPER" "$HERE/system/meteorlink-timesource"; then st differs "$TS_HELPER is not the one of this copy of MeteorLink"; return; fi
+    if [ -z "$R" ] && [ -w "$TS_HELPER" ]; then st differs "$TS_HELPER can be changed by $ME: it must belong to root"; return; fi
+    cur="$(read_file "$TS_RULE")" || rc=$?
+    case "$rc" in
+        1) st missing "no $TS_RULE" ;;
+        2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
+        *) if [ "$cur" = "$(gen_ts_rule)" ]; then st installed "$TS_PROG, run through pkexec by $ME"
+           else st differs "$TS_RULE differs from what this script writes"; fi ;;
+    esac
+}
+apply_timesource() {
+    local src
+    apt_install timesource pkexec || return 1
+    src="$(tmpf timesource)"; cp "$HERE/system/meteorlink-timesource" "$src"
+    write_file --root timesource "$src" "$TS_HELPER" 755 || return $?
+    src="$(tmpf timesource_rule)"; gen_ts_rule > "$src"
+    write_file --root timesource "$src" "$TS_RULE" 644 || return $?
+    info "polkit reloads its rules by itself. Test, from SSH, changing nothing: pkexec $TS_PROG check"
+    info "(answers {\"ok\": true, \"root\": true} without asking for a password)"
+}
+preview_timesource() { show_diff "$TS_RULE" "$(gen_ts_rule)"; }
+remove_timesource() { rm_files timesource; rm_pkgs timesource; }
+
+# ================================================================================================================ #
 # linger, dashboard service
 # ================================================================================================================ #
 check_linger() {                                        # same criterion as the Machine tab
@@ -681,7 +731,7 @@ check_polkit_disks() {
     local cur rc=0 labels others
     local d="$ETC/polkit-1/rules.d"
     others="$({ if [ -d "$d" ] && [ ! -r "$d" ] && [ "$SUDO_READ" = 1 ]; then sudo_probe ls "$d/"; else ls "$d/"; fi; } 2> /dev/null \
-        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
+        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v '^50-meteorlink-timesource.rules' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
     cur="$(read_file "$POLKIT_FILE")" || rc=$?
     labels="$(answer_get DISK_LABELS || true)"
     case "$rc" in

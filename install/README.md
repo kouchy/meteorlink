@@ -1,20 +1,44 @@
 # Installing MeteorLink and the observing chain
 
-`install.sh` puts in place, on **Ubuntu 26.04**, what was configured by hand on the first machine: MeteorLink itself,
-and for the machine at the telescope the acquisition program, FMDT, the GPS clock, the Wi-Fi access point, the remote
-desktop and the settings that keep a night alive. `scripts/uninstall.sh` removes what `install.sh` put in place, and only that.
+This folder sets up, on **Ubuntu 26.04**, what was configured by hand on the first machine: MeteorLink itself, and for
+the machine at the telescope the acquisition program, FMDT, the GPS clock, the Wi-Fi access point, the remote desktop
+and the settings that keep a night alive.
+
+| File | Role |
+|---|---|
+| `install.sh` | installs, step by step; also checks the state of every step without changing anything |
+| `uninstall.sh` | removes what `install.sh` put in place, and only that |
+| `steps.sh` | the steps themselves (one table, and for each step: check, install, remove); used by the two scripts |
+
+Run them from the folder of MeteorLink (`~/workspace/meteorlink`), as the normal user of the machine, **never as
+root** (they refuse). The steps that need root call `sudo` on precise commands, each printed before it runs
+(`#` = with sudo, `$` = as the user); the steps that will use sudo are listed at the start of a run.
+
+## Quick start
+
+**Everything, interactively** (the usual way, on a new machine): every step is checked, then you choose for each one
+to install it, install it again, or skip it.
 
 ```bash
-./install.sh --check                  # changes NOTHING: the table of the steps and their state
-./install.sh --profile campaign        # interactive: for each step its state, then install / reinstall / skip
-./install.sh --profile catalog --yes  # no question: every answer is the default, which is the safe one
-./install.sh --dry-run --profile campaign    # prints every command that would run, runs none
-scripts/uninstall.sh --list                 # what install.sh recorded; scripts/uninstall.sh asks before each removal
+install/install.sh --check --profile campaign     # changes NOTHING: the table of the steps and their state
+install/install.sh --profile campaign             # interactive: for each step its state, then install / reinstall / skip
+install/install.sh --dry-run --profile campaign   # prints every command that would run, runs none
+install/install.sh --yes --profile catalog        # no question: every answer is the default one, which is the safe one
 ```
 
-Both scripts are run as the normal user of the machine, **never as root** (they refuse). The steps that need root call
-`sudo` on precise commands, each printed before it runs (`#` = with sudo, `$` = as the user); the steps that will use
-sudo are listed at the start of a run.
+**One step, or a few** (the ids are the first column of `--check`, or of the table below):
+
+```bash
+install/install.sh --check --only timesource      # the state of this step only
+install/install.sh --only timesource              # install this step only (it asks first)
+install/install.sh --only gps,chrony-gps          # several steps, in the order of the table
+install/uninstall.sh --list                       # what install.sh put in place, step by step
+install/uninstall.sh --only timesource            # remove what this step put in place (it asks before each removal)
+```
+
+`--dry-run` works with `--only` too: `install/install.sh --dry-run --only timesource` shows exactly what the step
+would do. Nothing is ever replaced or removed without a question, and the default answer is always the one that
+keeps what exists.
 
 ## Profiles
 
@@ -41,6 +65,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `usbfs` | req | - | yes | `usbfs-memory.service`: 1000 MB of usbfs memory at every boot (the 16 MB default cannot stream the USB3 camera). |
 | `gps` | req | - | yes | `gpsd gpsd-clients`, `/etc/default/gpsd` with the device of the receiver, gpsd enabled. |
 | `chrony-gps` | req | - | yes | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. |
+| `timesource` | req | - | yes | `/usr/local/sbin/meteorlink-timesource` (from `system/`, owned by root) and `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through `pkexec` without a password. It is how the Machine tab chooses the time source (GPS or NTP servers); the program accepts nothing else. Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. |
 | `linger` | req | req | no | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
 | `dashboard-service` | req | req | no | `~/.config/systemd/user/meteor-dashboard.service`, enabled and started. The unit of the repository, with `ExecStart` following where this copy is. |
 | `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount the disks with the given labels without a desktop session (at boot, from SSH). |
@@ -90,7 +115,7 @@ RDP client on the other computer.
 
 ## Checking only
 
-`./install.sh --check [--profile campaign|catalog]` prints one line per step (step, required?, state, detail) and exits
+`install/install.sh --check [--profile campaign|catalog]` prints one line per step (step, required?, state, detail) and exits
 with 1 when a required step is missing or differs. It is read-only by construction: every command that changes
 something goes through one function, which refuses to run in this mode; it writes no file, not even a temporary one,
 and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `is-active` (system and `--user`),
@@ -99,7 +124,7 @@ and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `i
 (only when the package `python3-numpy` is not installed), `id`, `ls -l /dev/rfkill`, and it reads configuration files.
 
 Two folders cannot be read by a user (`/etc/polkit-1/rules.d`, the configuration of the login screen): their steps
-are `unknown`. `./install.sh --check --sudo` reads them with `sudo cat` / `sudo test` (printed; still read-only).
+are `unknown`. `install/install.sh --check --sudo` reads them with `sudo cat` / `sudo test` (printed; still read-only).
 
 The Machine tab of the dashboard checks some of the same settings with the same criteria (sleep targets masked, linger
 file, service enabled, group of `/dev/rfkill`, group `audio`, indexer masked, user WirePlumber file). Two differ on
@@ -108,7 +133,7 @@ reference is in the detail); for the login screen the tab looks for the conflict
 
 ## Uninstalling
 
-`scripts/uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
+`install/uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
 no `--yes`). A file created by `install.sh` is deleted; a file it replaced is put back from its backup; units it
 enabled are disabled; packages it installed can be removed (their configuration stays); linger, the masked targets,
 the access point, the group membership are undone. Deleting a clone, the access point, a firewall rule or the time
@@ -124,8 +149,8 @@ is kept too, unless `--purge-data` is given: then each item is offered separatel
 `dev/test_install.sh` runs the two scripts in a temporary fake root (`METEORLINK_ROOT`), with a fake home and stub
 commands (`apt-get`, `systemctl`, `nmcli`, `git`, `sudo`...): `--check` and `--dry-run` on an empty system leave it
 byte-identical; `--yes` for each profile; a second run changes nothing; a file edited by hand is kept; the secrets
-appear nowhere; `scripts/uninstall.sh` removes the manifest entries and keeps the data and what was there before.
+appear nowhere; `install/uninstall.sh` removes the manifest entries and keeps the data and what was there before.
 This tests the logic of the scripts, **not** the real commands: until it has run on an Ubuntu 26.04 machine, the
 exact behaviour of `apt-get`, `systemctl`, `nmcli`, `grdctl`, `udevadm`... with these arguments comes from the notes
-taken when the first machine was configured by hand. Start with `./install.sh --check`, then `--dry-run`.
+taken when the first machine was configured by hand. Start with `install/install.sh --check`, then `--dry-run`.
 The scripts need bash only (they also run with the bash 3.2 of macOS, which is how the tests run).

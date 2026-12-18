@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Install MeteorLink and the observing chain around it on Ubuntu 26.04, step by step. See docs/install.md.
-#   ./install.sh --check [--profile P]   change NOTHING: table of the steps and their state (exit code 1 when a
+# Install MeteorLink and the observing chain around it on Ubuntu 26.04, step by step. See install/README.md.
+#   install/install.sh --check [--profile P]  change NOTHING: table of the steps and their state (exit code 1 when a
 #                                        required step is missing or differs). Read-only, no sudo.
-#   ./install.sh [--profile P]           interactive: for each step its state, then install / reinstall / skip
-#   ./install.sh --yes --profile P       no question: every answer is the default one, which is the safe one
+#   install/install.sh [--profile P]    interactive: for each step its state, then install / reinstall / skip
+#   install/install.sh --yes --profile P no question: every answer is the default one, which is the safe one
 #                                        (install what is required and missing, keep whatever exists)
 # Options:
 #   --profile campaign|catalog   campaign: the machine at the telescope (camera, Pylon, FMDT in real time, GPS + chrony,
@@ -17,14 +17,14 @@
 #                               BASLERACQ_REF). Defaults: https://github.com/alsoc/fmdt.git (branch develop),
 #                               https://gitlab.com/kouchy/basleracq.git
 # Environment: METEORLINK_WORKSPACE (folder that receives basleracq/ and fmdt/, default: the parent of this folder),
-#   PYLON_ROOT (default /opt/pylon), METEORLINK_<KEY> to answer a question in advance (docs/install.md lists them),
+#   PYLON_ROOT (default /opt/pylon), METEORLINK_<KEY> to answer a question in advance (install/README.md lists them),
 #   METEORLINK_ROOT (tests only: prefix of every system path).
 # Exit code: 0 = done; 1 = a step failed (or, with --check, a required step is missing or differs); 2 = refused
 #   (bad option, run as root); 3 = nothing failed but a required step is still not installed (skipped, kept, by hand).
 # Run it as the normal user, never as root: it calls sudo itself on precise commands, each printed before it runs.
 # Dangerous steps (Wi-Fi access point, firewall, time sources) are never run by --yes: they ask, and want the word yes.
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of MeteorLink
 MODE=install; DRY=0; YES=0; SUDO_READ=0; PROFILE=""; ONLY=""; OPTIONAL=0; WANT_SUDO=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -46,8 +46,8 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-# shellcheck source=scripts/steps.sh
-. "$HERE/scripts/steps.sh"
+# shellcheck source=install/steps.sh
+. "$HERE/install/steps.sh"
 refuse_root
 
 # --- profile ------------------------------------------------------------------------------------------------------
@@ -97,9 +97,9 @@ if [ "$MODE" = check ]; then
         fi
     done
     say ""
-    [ "$unknown" = 0 ] || say "$unknown required step(s) cannot be checked without root: ./install.sh --check --sudo reads those files with sudo (still read-only)"
+    [ "$unknown" = 0 ] || say "$unknown required step(s) cannot be checked without root: install/install.sh --check --sudo reads those files with sudo (still read-only)"
     if [ "$bad" = 0 ]; then say "every required step that could be checked is installed"; exit 0; fi
-    say "$bad required step(s) missing or different: ./install.sh --profile $PROFILE (interactive; nothing is replaced without a confirmation)"
+    say "$bad required step(s) missing or different: install/install.sh --profile $PROFILE (interactive; nothing is replaced without a confirmation)"
     exit 1
 fi
 
@@ -171,8 +171,8 @@ list "  to do by hand (see the step above):" "$MANUAL"
 list "  FAILED:" "$FAILED"
 list "  required steps that are still not installed:" "$LEFT"
 list "What to do next:" "$NEXT"
-[ "$DRY" = 1 ] || [ ! -f "$MANIFEST" ] || say "What was put in place is recorded in $MANIFEST (read by scripts/uninstall.sh)."
-say "Check at any time, without changing anything: ./install.sh --check --profile $PROFILE"
+[ "$DRY" = 1 ] || [ ! -f "$MANIFEST" ] || say "What was put in place is recorded in $MANIFEST (read by install/uninstall.sh)."
+say "Check at any time, without changing anything: install/install.sh --check --profile $PROFILE"
 if [ -n "$FAILED" ]; then exit 1; fi
 if [ -n "$LEFT" ]; then exit 3; fi
 exit 0

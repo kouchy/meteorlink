@@ -7,7 +7,7 @@
 #   dev/test_install.sh          run everything, exit code 1 at the first failed scenario list
 #   KEEP=1 dev/test_install.sh   keep the temp folder (its path is printed) to look at the outputs
 # Works with the bash 3.2 of macOS. What it cannot tell: whether the real commands of Ubuntu 26.04 accept these
-# arguments and answer in the format the checks expect (see docs/install.md, "What was tested").
+# arguments and answer in the format the checks expect (see install/README.md, "What was tested").
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/meteorlink-test.XXXXXX")"
@@ -213,36 +213,36 @@ mutations() { grep -cE '^(sudo|apt-get|systemctl|loginctl|git|make|cmake|nmcli|u
 echo "1. --check and --dry-run on an empty system: nothing written"
 new_scn empty
 before="$(snap)"
-go "" -- install.sh --check --profile campaign
+go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 16 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 16
+is "--check campaign: the 17 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 17
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
-go "" -- install.sh --check --profile catalog
+go "" -- install/install.sh --check --profile catalog
 is "--check catalog: exit code 1" "$RC" 1
 is "--check catalog: 3 required steps" "$(grep -cE '^[a-z-]+ +required ' "$OUT")" 3
 hasnt "--check catalog: no camera, GPS, access point or remote desktop step" '^(pylon|basleracq-src|basleracq-build|usbfs|gps|chrony-gps|wifi-ap|rdp) '
 is "--check catalog: still byte-identical" "$(snap)" "$before"
-go "" -- install.sh --dry-run --yes --optional --profile campaign
+go "" -- install/install.sh --dry-run --yes --optional --profile campaign
 is "--dry-run campaign: byte-identical afterwards" "$(snap)" "$before"
 is "--dry-run campaign: nothing run" "$(mutations)" 0
 has "--dry-run campaign: commands are printed" '^  # sudo apt-get install -y python3'
 has "--dry-run campaign: the clone is printed with its address" 'git clone --recurse-submodules --branch develop https://github.com/alsoc/fmdt.git'
-go "" -- scripts/uninstall.sh
+go "" -- install/uninstall.sh
 is "uninstall with no manifest: exit code 0, nothing to remove" "$RC" 0
 is "uninstall with no manifest: byte-identical" "$(snap)" "$before"
-EXTRA_ENV="STUB_UID=0"; go "" -- install.sh --check; EXTRA_ENV=""
+EXTRA_ENV="STUB_UID=0"; go "" -- install/install.sh --check; EXTRA_ENV=""
 is "run as root: refused" "$RC" 2
 mkdir -p "$S/root/etc/polkit-1/rules.d"; chmod 000 "$S/root/etc/polkit-1/rules.d"
-go "" -- install.sh --check --only polkit-disks
+go "" -- install/install.sh --check --only polkit-disks
 has "a folder that cannot be read without root gives 'unknown', not 'missing'" '^polkit-disks +required +unknown'
 chmod 755 "$S/root/etc/polkit-1/rules.d"
 
 echo "2. catalog profile: --yes, then a second run"
 new_scn catalog
-go "" -- install.sh --yes --profile catalog
+go "" -- install/install.sh --yes --profile catalog
 is "catalog --yes: exit code 0" "$RC" 0
 yes_f "catalog: the unit is installed" "$S/home/.config/systemd/user/meteor-dashboard.service"
 yes_f "catalog: linger is on" "$S/root/var/lib/systemd/linger/$(id -un)"
@@ -250,10 +250,10 @@ is "catalog: the service is enabled" "$(cat "$S/stub/systemd/user/meteor-dashboa
 no_f "catalog: FMDT is optional and was not cloned" "$S/ws/fmdt"
 no_f "catalog: no sleep masking, no polkit rule (optional)" "$S/stub/systemd/system/sleep.target"
 hasnt "catalog: no Pylon, camera, GPS or access point step at all" '^\[(pylon|basleracq-src|usbfs|gps|chrony-gps|wifi-ap|rdp)\]'
-go "" -- install.sh --check --profile catalog
+go "" -- install/install.sh --check --profile catalog
 is "catalog: --check is now clean" "$RC" 0
 before="$(snap)"; : > "$LOG"
-go "" -- install.sh --yes --profile catalog
+go "" -- install/install.sh --yes --profile catalog
 is "catalog, second run: exit code 0" "$RC" 0
 is "catalog, second run: no command at all" "$(cmds)" 0
 is "catalog, second run: byte-identical" "$(snap)" "$before"
@@ -263,7 +263,7 @@ echo "3. campaign profile: --yes, the steps --yes never does, then a second run"
 new_scn campaign
 mkdir -p "$S/root/dev/serial/by-id" "$S/root/sys/module/usbcore/parameters"
 touch "$S/root/dev/serial/by-id/usb-Some_GPS-if00-port0"; echo 16 > "$S/root/sys/module/usbcore/parameters/usbfs_memory_mb"
-go "" -- install.sh --yes --profile campaign
+go "" -- install/install.sh --yes --profile campaign
 is "campaign --yes without Pylon: exit code 3 (required steps left)" "$RC" 3
 has "campaign: Pylon is reported as to do by hand" 'to do by hand'
 has "campaign: Pylon is not downloaded, the way to get it is explained" 'does not download it'
@@ -283,19 +283,36 @@ is "campaign: optional steps not installed by --yes" "$(ls "$S/root/etc/udev/rul
 grep -q -- "--acq-dir $S/ws/basleracq" "$S/home/.config/systemd/user/meteor-dashboard.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
 # the SDK is now installed by the operator
 mkdir -p "$S/root/opt/pylon/bin"; printf '#!/bin/sh\necho 9.9.9\n' > "$S/root/opt/pylon/bin/pylon-config"; chmod +x "$S/root/opt/pylon/bin/pylon-config"
-go "$(printf 'y\n\n\ny\n')" -- install.sh --profile campaign --only gps
+go "$(printf 'y\n\n\ny\n')" -- install/install.sh --profile campaign --only gps
 is "gps, interactive, replacement confirmed: exit code 0" "$RC" 0
 is "gps: device written" "$(grep -c '^DEVICES="/dev/serial/by-id/usb-Some_GPS-if00-port0"' "$S/root/etc/default/gpsd")" 1
 is "gps: the file of the package was backed up next to it" "$(cat "$S"/root/etc/default/gpsd.meteorlink-bak-* | head -1)" 'DEVICES=""'
-go "$(printf 'y\n\ny\n')" -- install.sh --profile campaign --only chrony-gps
+go "$(printf 'y\n\ny\n')" -- install/install.sh --profile campaign --only chrony-gps
 no_f "chrony-gps: 'y' is not enough for a dangerous step" "$S/root/etc/chrony/conf.d/gps.conf"
-go "$(printf 'yes\n\ny\n')" -- install.sh --profile campaign --only chrony-gps
+go "$(printf 'yes\n\ny\n')" -- install/install.sh --profile campaign --only chrony-gps
 is "chrony-gps with the word yes: exit code 0" "$RC" 0
 is "chrony-gps: GPS refclock with the default offset" "$(head -1 "$S/root/etc/chrony/conf.d/gps.conf")" 'refclock SHM 0 refid GPS precision 1e-1 offset -0.25 delay 0.2'
 is "chrony-gps: the two pools are noselect, as done by hand" "$(grep -c -e 'nts noselect$' -e 'certset 1 noselect$' "$S/root/etc/chrony/sources.d/ubuntu-ntp-pools.sources")" 2
 is "chrony-gps: the original pools file was backed up" "$(grep -c ' prefer$' "$S"/root/etc/chrony/sources.d/ubuntu-ntp-pools.sources.meteorlink-bak-*)" 1
+TS="$S/root/usr/local/sbin/meteorlink-timesource"; TSR="$S/root/etc/polkit-1/rules.d/50-meteorlink-timesource.rules"
+is "timesource (--yes): the program installed is the one of the repository, executable" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && [ -x "$TS" ] && echo yes)" yes
+is "timesource: polkit lets this user run this program, and only it" "$(grep -c -e 'action.lookup("program") == "/usr/local/sbin/meteorlink-timesource"' -e "subject.user == \"$(id -un)\"" "$TSR")" 2
+go "" -- install/install.sh --check --profile campaign --only timesource
+has "timesource: --check sees it installed" '^timesource +required +installed'
+echo '# changed by hand' >> "$TS"
+go "" -- install/install.sh --check --profile campaign --only timesource
+has "timesource: a program changed since is seen ('differs')" '^timesource +required +differs'
+go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only timesource
+has "timesource: the change made by hand is shown before it is replaced" '^ +-# changed by hand'
+is "timesource: reinstalled after two confirmations, the program is the repository's again" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
+go "$(printf 'y\ny\ny\n')" -- install/uninstall.sh --only timesource
+no_f "uninstall --only timesource: the rule is removed" "$TSR"
+no_f "uninstall --only timesource: the program it created is removed" "$TS"
+yes_f "uninstall --only timesource: chrony untouched" "$S/root/etc/chrony/conf.d/gps.conf"
+go "" -- install/install.sh --yes --profile campaign --only timesource
+is "timesource: installed again by --yes" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
 PSK='s3cret Pass*phrase'
-go "$(printf 'yes\n\n\n\n\n%s\n%s\nno\n' "$PSK" "$PSK")" -- install.sh --profile campaign --only wifi-ap
+go "$(printf 'yes\n\n\n\n\n%s\n%s\nno\n' "$PSK" "$PSK")" -- install/install.sh --profile campaign --only wifi-ap
 is "wifi-ap: exit code 0" "$RC" 0
 is "wifi-ap: connection made on the detected interface, SSID = host name" "$(sed -n '2,3p' "$S/stub/nm/meteorlink-ap" | tr '\n' ' ')" 'testhost wlan7 '
 hasnt "wifi-ap: the passphrase is not in the output" 's3cret'
@@ -303,19 +320,19 @@ has "wifi-ap: it is masked in the printed command" 'wifi-sec.psk \*{8}'
 is "wifi-ap: the passphrase is in no file of the home (manifest, answers)" "$(grep -rl 's3cret' "$S/home" | wc -l | tr -d ' ')" 0
 is "wifi-ap: nmcli was not run through sudo" "$(grep -c '^sudo nmcli' "$LOG")" 0
 is "wifi-ap: not started without the word yes" "$(grep -c 'nmcli connection up' "$LOG")" 0
-go "$(printf 'y\n\nrdp-pass\nrdp-pass\n')" -- install.sh --profile campaign --only rdp
+go "$(printf 'y\n\nrdp-pass\nrdp-pass\n')" -- install/install.sh --profile campaign --only rdp
 is "rdp: exit code 0" "$RC" 0
 hasnt "rdp: the password is not in the output" 'rdp-pass'
 is "rdp: the password is not an argument of any command" "$(grep -c 'rdp-pass' "$LOG")" 0
-go "" -- install.sh --yes --profile campaign
+go "" -- install/install.sh --yes --profile campaign
 is "campaign --yes with Pylon and the interactive steps done: exit code 0" "$RC" 0
 yes_f "campaign: basleracq built" "$S/ws/basleracq/basler_meteor_night"
-go "" -- install.sh --check --profile campaign
+go "" -- install/install.sh --check --profile campaign
 is "campaign: --check is clean" "$RC" 0
 is "campaign: no required step missing" "$(grep -cE ' required +(missing|differs|unknown)' "$OUT")" 0
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 before="$(snap)"; : > "$LOG"
-go "" -- install.sh --yes --profile campaign
+go "" -- install/install.sh --yes --profile campaign
 is "campaign, second run: exit code 0" "$RC" 0
 is "campaign, second run: no command at all" "$(cmds)" 0
 is "campaign, second run: byte-identical" "$(snap)" "$before"
@@ -323,12 +340,12 @@ is "campaign, second run: nothing run by the stubs" "$(mutations)" 0
 f="$(grep -rlE '^PROFILE[= ]' "$S/home" | head -1)"
 [ -n "$f" ] && ok "the profile is saved in the answers file" || bad "the profile is saved in the answers file"
 sed 's/^PROFILE\([= ]\).*/PROFILE\1mission/' "$f" > "$f.t" && mv "$f.t" "$f"
-go "" -- install.sh --check
+go "" -- install/install.sh --check
 is "a profile saved as 'mission' by an older version is read as campaign: --check is clean" "$RC" 0
 hasnt "a profile saved as 'mission': not refused" 'unknown profile'
-go "" -- install.sh --yes
+go "" -- install/install.sh --yes
 is "a profile saved as 'mission': the next run writes campaign" "$(grep -cE '^PROFILE[= ]campaign' "$f")" 1
-go "$(printf 'p\n')" -- install.sh --profile campaign --only basleracq-src
+go "$(printf 'p\n')" -- install/install.sh --profile campaign --only basleracq-src
 has "an existing clone: pull is offered and is fast-forward only" 'git -C .*/ws/basleracq pull --ff-only'
 is "an existing clone is never cloned again" "$(grep -c 'git clone' "$LOG")" 0
 
@@ -336,17 +353,17 @@ echo "4. a file edited by hand is not overwritten"
 sed -i.orig 's/echo 1000/echo 2000/' "$S/root/etc/systemd/system/usbfs-memory.service"; rm -f "$S/root/etc/systemd/system/usbfs-memory.service.orig"
 echo "# my own note" >> "$S/home/.config/systemd/user/meteor-dashboard.service"
 before="$(snap)"; : > "$LOG"
-go "" -- install.sh --check --profile campaign
+go "" -- install/install.sh --check --profile campaign
 is "--check sees the two edited files" "$(grep -cE '^(usbfs|dashboard-service) +required +differs' "$OUT")" 2
 is "--check: exit code 1" "$RC" 1
-go "" -- install.sh --yes --profile campaign
+go "" -- install/install.sh --yes --profile campaign
 is "--yes with edited files: exit code 3" "$RC" 3
 has "--yes: the difference is shown" '\+ExecStart=/bin/sh -c .echo 1000'
 is "--yes: the edited files are byte-identical afterwards" "$(snap)" "$before"
 is "--yes: nothing run" "$(mutations)" 0
-go "$(printf 'y\nn\n')" -- install.sh --profile campaign --only usbfs
+go "$(printf 'y\nn\n')" -- install/install.sh --profile campaign --only usbfs
 is "interactive, replacement refused: still the hand-made file" "$(grep -c 'echo 2000' "$S/root/etc/systemd/system/usbfs-memory.service")" 1
-go "$(printf 'y\ny\n')" -- install.sh --profile campaign --only usbfs
+go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only usbfs
 is "interactive, replacement confirmed: the file is rewritten" "$(grep -c 'echo 1000' "$S/root/etc/systemd/system/usbfs-memory.service")" 1
 is "interactive, replacement confirmed: the hand-made file is in a backup" "$(grep -c 'echo 2000' "$S"/root/etc/systemd/system/usbfs-memory.service.meteorlink-bak-*)" 1
 sed -i.orig '/# my own note/d' "$S/home/.config/systemd/user/meteor-dashboard.service"; rm -f "$S/home/.config/systemd/user/meteor-dashboard.service.orig"
@@ -360,18 +377,18 @@ echo raw > "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 echo "by hand" > "$S/root/etc/polkit-1/rules.d/49-other.rules"
 MF="$S/home/.local/state/meteor_dashboard/install-manifest"
 before="$(snap)"; : > "$LOG"
-go "" -- scripts/uninstall.sh --list
+go "" -- install/uninstall.sh --list
 is "--list: byte-identical" "$(snap)" "$before"
-go "" -- scripts/uninstall.sh --purge-data
+go "" -- install/uninstall.sh --purge-data
 is "uninstall with no answer (every default): exit code 0" "$RC" 0
 is "uninstall with no answer: nothing removed, byte-identical" "$(snap)" "$before"
 is "uninstall with no answer: nothing run" "$(mutations)" 0
-go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- scripts/uninstall.sh --only linger,dashboard-service,usbfs
+go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- install/uninstall.sh --only linger,dashboard-service,usbfs
 no_f "uninstall --only: the unit is removed" "$S/home/.config/systemd/user/meteor-dashboard.service"
 no_f "uninstall --only: linger is off" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "uninstall --only: the other steps are untouched" "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"
 yes_f "uninstall with 'y': a clone needs the word yes, it is still there" "$S/ws/fmdt/.git"
-go "$(i=0; while [ $i -lt 60 ]; do echo yes; i=$((i + 1)); done)" -- scripts/uninstall.sh
+go "$(i=0; while [ $i -lt 60 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 is "uninstall, yes to everything: exit code 0" "$RC" 0
 is "the manifest is empty" "$(wc -l < "$MF" | tr -d ' ')" 0
 no_f "polkit rule removed" "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"
@@ -389,25 +406,25 @@ yes_f "clip cache kept (no --purge-data)" "$S/home/.local/state/meteor_dashboard
 yes_f "the night on the disk is kept" "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 yes_f "its ground truth is kept" "$S/root/run/media/me/SSD1/meteors/12/ground_truth.json"
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
-go "$(printf 'yes\nno\nno\nno\n')" -- scripts/uninstall.sh --purge-data
+go "$(printf 'yes\nno\nno\nno\n')" -- install/uninstall.sh --purge-data
 no_f "--purge-data: the item confirmed with yes is deleted" "$S/home/.local/state/meteor_dashboard/clip_cache"
 yes_f "--purge-data: the state directory refused stays, with the ground truth" "$S/home/.local/state/meteor_dashboard/ground_truth/night_12.json"
 yes_f "--purge-data never lists the nights of the disks" "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 
 echo "6. what was there before the installation is not recorded, so never removed"
 new_scn byhand
-go "" -- install.sh --yes --profile catalog
+go "" -- install/install.sh --yes --profile catalog
 cp "$S/home/.config/systemd/user/meteor-dashboard.service" "$T/unit.ref"
 new_scn byhand2
 mkdir -p "$S/home/.config/systemd/user" "$S/root/var/lib/systemd/linger" "$S/stub/systemd/user" "$S/stub/dpkg"
 cp "$T/unit.ref" "$S/home/.config/systemd/user/meteor-dashboard.service"
 touch "$S/root/var/lib/systemd/linger/$(id -un)" "$S/stub/dpkg/python3" "$S/stub/dpkg/git"
 echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
-go "" -- install.sh --yes --profile catalog
+go "" -- install/install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
 MF="$S/home/.local/state/meteor_dashboard/install-manifest"
 is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|ffmpeg packages|pkg|tmux '
-go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- scripts/uninstall.sh
+go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteor-dashboard.service"
 yes_f "by hand first: linger that was on before stays" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "by hand first: a package that was there before stays" "$S/stub/dpkg/git"
@@ -416,7 +433,7 @@ no_f "by hand first: a package installed by install.sh is removed" "$S/stub/dpkg
 echo "7. a machine set up by hand as the first one was: seen as installed, nothing to do"
 new_scn first
 D="$S/home/workspace/meteorlink"; mkdir -p "$D" "$S/home/.config/systemd/user" "$S/root/etc/polkit-1/rules.d" "$S/stub/systemd/user" "$S/stub/systemd/system" "$S/root/var/lib/systemd/linger"
-cp -R "$HERE/install.sh" "$HERE/scripts" "$HERE/system" "$D/"
+cp -R "$HERE/install" "$HERE/scripts" "$HERE/system" "$D/"
 cp "$HERE/system/meteor-dashboard.service" "$S/home/.config/systemd/user/"                     # scripts/start_dashboard.sh install
 echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
 sed "s/cassagnea/$(id -un)/" "$HERE/system/polkit-meteor-disks.rules" > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"   # sudo cp, for this user
@@ -424,13 +441,13 @@ touch "$S/root/var/lib/systemd/linger/$(id -un)"
 for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd/system/$t.target"; done
 before="$(snap)"
 FROM="$D"; WS="$S/home/workspace"
-go "" -- install.sh --check --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
+go "" -- install/install.sh --check --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
 is "by hand: the four steps done by hand are seen as installed" "$(grep -cE '^(linger|dashboard-service|polkit-disks|sleep-off) +required +installed' "$OUT")" 4
 has "by hand: the labels of the rule are shown" 'labels \["ExtremePro", "HDD Backup"\]'
 is "by hand: --check exit code 0" "$RC" 0
-EXTRA_ENV="METEORLINK_DISK_LABELS=ExtremePro,HDD_Backup"; go "" -- install.sh --check --only polkit-disks; EXTRA_ENV=""
+EXTRA_ENV="METEORLINK_DISK_LABELS=ExtremePro,HDD_Backup"; go "" -- install/install.sh --check --only polkit-disks; EXTRA_ENV=""
 has "by hand: other labels wanted than the ones of the rule = differs" '^polkit-disks +required +differs'
-go "" -- install.sh --yes --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
+go "" -- install/install.sh --yes --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
 is "by hand: --yes runs no command" "$(cmds)" 0
 no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteor_dashboard/install-manifest"
 FROM=""; WS=""
@@ -440,9 +457,9 @@ new_scn optional
 mkdir -p "$S/root/var/lib/gdm3/seat0/config" "$S/root/etc/ufw" "$S/stub/systemd/user" "$S/root/dev"
 echo 'ENABLED=yes' > "$S/root/etc/ufw/ufw.conf"; echo enabled > "$S/stub/systemd/user/localsearch-3.service"; touch "$S/root/dev/rfkill"
 OPT=rfkill-udev,bt-audio-user,audio-greeter,audio-group,indexer-off
-go "" -- install.sh --yes --profile campaign --only "$OPT"
+go "" -- install/install.sh --yes --profile campaign --only "$OPT"
 is "optional steps are not installed by --yes alone" "$(cmds)" 0
-go "" -- install.sh --yes --optional --profile campaign --only "$OPT"
+go "" -- install/install.sh --yes --optional --profile campaign --only "$OPT"
 is "--yes --optional: exit code 0" "$RC" 0
 is "rfkill rule as written by hand" "$(cat "$S/root/etc/udev/rules.d/71-rfkill-plugdev.rules")" 'KERNEL=="rfkill", SUBSYSTEM=="misc", GROUP="plugdev", MODE="0664"'
 yes_f "user WirePlumber file" "$S/home/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
@@ -450,14 +467,14 @@ is "greeter WirePlumber file: Bluetooth and sound card left to the user" "$(grep
 is "greeter WirePlumber file: owner asked for the greeter user" "$(grep -c 'sudo install -m 600 -o gdm -g nogroup' "$LOG")" 1
 is "user added to group audio" "$(grep -c 'usermod -aG audio' "$LOG")" 2
 is "indexer masked, autostart hidden" "$(cat "$S/stub/systemd/user/localsearch-3.service") $(tail -1 "$S/home/.config/autostart/localsearch-3.desktop")" 'masked Hidden=true'
-go "" -- install.sh --check --profile campaign --only "$OPT"
+go "" -- install/install.sh --check --profile campaign --only "$OPT"
 is "four optional steps are installed" "$(grep -cE '^[a-z-]+ +optional +installed' "$OUT")" 4
 has "rfkill: the rule is there but /dev/rfkill has not changed group (the fake udevadm does nothing): reported" '^rfkill-udev +optional +differs +the rule is there but /dev/rfkill still belongs'
-go "" -- install.sh --yes --optional --profile campaign --only firewall
+go "" -- install/install.sh --yes --optional --profile campaign --only firewall
 is "firewall: never with --yes" "$(grep -c 'ufw allow' "$LOG")" 0
-go "$(printf 'yes\ny\n')" -- install.sh --profile campaign --only firewall
+go "$(printf 'yes\ny\n')" -- install/install.sh --profile campaign --only firewall
 is "firewall, interactive: the dashboard port is opened" "$(grep -c '^sudo ufw allow 8765/tcp' "$LOG")" 1
-go "$(i=0; while [ $i -lt 30 ]; do echo yes; i=$((i + 1)); done)" -- scripts/uninstall.sh
+go "$(i=0; while [ $i -lt 30 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 is "optional steps: the manifest is empty after uninstall" "$(wc -l < "$S/home/.local/state/meteor_dashboard/install-manifest" | tr -d ' ')" 0
 no_f "rfkill rule removed" "$S/root/etc/udev/rules.d/71-rfkill-plugdev.rules"
 no_f "greeter file removed" "$S/root/var/lib/gdm3/seat0/config/wireplumber/wireplumber.conf.d/51-no-bluez.conf"

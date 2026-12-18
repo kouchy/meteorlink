@@ -92,7 +92,7 @@ def state(etc=ETC, running=None):
     if running is None:
         running = _run(["pgrep", "-x", ACQUISITION], timeout=5)[0] == 0
     helper = os.access(HELPER, os.X_OK)
-    why = None if helper else "the program that changes the source is not installed (./install.sh --only timesource)"
+    why = None if helper else "the program that changes the source is not installed (install/install.sh --only timesource)"
     if running:
         why = "an acquisition is running: the time source is not changed during a night"
     c.update(chrony=rc == 0, helper=helper, can_change=helper and not running, why_not=why,
