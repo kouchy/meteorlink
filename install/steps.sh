@@ -29,9 +29,12 @@ linger|Linger: user services start at boot and survive log out|req|req||
 dashboard-service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
 sleep-off|Sleep and hibernation disabled|req|opt|root|
+hostname|Name of the machine: how a computer or a phone on its Wi-Fi reaches it (NAME.local)|req|-|root|danger
 ssh|SSH server|req|opt|root|
 rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode)|opt|-|root|
 wifi-ap|Wi-Fi access point (NetworkManager)|req|-||danger
+mdns|The name of the machine published on the Wi-Fi of the access point only (Avahi, mDNS)|req|-|root|
+http-port|Port 80 of the Wi-Fi sent to the dashboard: http://NAME.local without :8765 (nftables)|req|-|root|
 firewall|Firewall (ufw): open the ports of the services above|opt|opt|root|danger
 rfkill-udev|Bluetooth panel usable in a remote session (/dev/rfkill)|opt|-|root|
 bt-audio-user|Bluetooth audio without a local seat (user WirePlumber)|opt|-||
@@ -69,6 +72,13 @@ TS_PROG=/usr/local/sbin/meteorlink-timesource            # the path polkit sees 
 TS_HELPER="$R$TS_PROG"
 TS_RULE="$ETC/polkit-1/rules.d/50-meteorlink-timesource.rules"
 TS_DHCP="$ETC/NetworkManager/dispatcher.d/20-chrony-dhcp"   # takes the place of the one of /usr/lib (chrony package)
+HOSTS_FILE="$ETC/hosts"
+AVAHI_CONF="$ETC/avahi/avahi-daemon.conf"
+HTTP_NFT_PATH=/etc/meteorlink/http-redirect.nft                 # the path the unit names (without the test prefix)
+HTTP_NFT="$R$HTTP_NFT_PATH"
+HTTP_UNIT=meteorlink-http.service
+HTTP_UNIT_FILE="$ETC/systemd/system/$HTTP_UNIT"
+NAME_DEFAULT=meteorlink
 RFKILL_RULE="$ETC/udev/rules.d/71-rfkill-plugdev.rules"
 WP_USER_CONF="$HOME/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
 IDX_UNITS="localsearch-3.service localsearch-control-3.service localsearch-writeback-3.service"
@@ -936,7 +946,7 @@ apply_wifi_ap() {
     fi
     ask_value AP_IFACE "Wi-Fi interface of the access point" "$(probe nmcli -t -f DEVICE,TYPE device 2> /dev/null | sed -n 's/:wifi$//p' | head -1 || true)"; ifc="$VALUE"
     [ -n "$ifc" ] || { info "no Wi-Fi interface"; return 1; }
-    ask_value AP_SSID "Name of the Wi-Fi network (SSID)" "$(probe hostname 2> /dev/null || echo meteorlink)"; ssid="$VALUE"
+    ask_value AP_SSID "Name of the Wi-Fi network (SSID; by default the name of the machine)" "$(machine_name_wanted)"; ssid="$VALUE"
     ask_value AP_NAME "Name of the NetworkManager connection" "meteorlink-ap"; name="$VALUE"
     ask_value AP_ADDRESS "Address of this machine on that network (its clients get the others from NetworkManager)" "10.42.0.1/24"; addr="$VALUE"
     if [ "$DRY" = 1 ]; then info "(the WPA2 passphrase would be asked here, not shown)"; SECRET="passphrase-not-asked-in-a-dry-run"
@@ -954,8 +964,9 @@ apply_wifi_ap() {
     if confirm_danger "    Start the access point now (else: at the next boot, or 'nmcli connection up $name')?"; then
         run nmcli connection up "$name" || return 1
     fi
-    next "Access point: the dashboard is at http://${addr%/*}:8765/ for a computer on the Wi-Fi network '$ssid'. Its clients also\
- reach the Internet through the cable of this machine (NetworkManager 'shared' mode)."
+    next "Access point: the dashboard is at http://${addr%/*}:$(dash_port)/ for a computer on the Wi-Fi network '$ssid' (and at\
+ http://$(machine_name_wanted).local/ once the steps mdns and http-port are installed). Its clients also reach the Internet\
+ through the cable of this machine (NetworkManager 'shared' mode)."
 }
 remove_wifi_ap() {
     local l
@@ -970,13 +981,265 @@ EOF
 }
 
 # ================================================================================================================ #
+# hostname (dangerous: the name by which the other machines reach this one changes)
+# ================================================================================================================ #
+machine_name() { probe head -1 "$ETC/hostname" 2> /dev/null || true; }   # /etc/hostname: what hostnamectl sets
+machine_name_wanted() {                                 # the name chosen with this script, else the name now
+    local n; n="$(answer_get MACHINE_NAME || true)"; [ -n "$n" ] || n="$(machine_name)"; printf '%s' "${n:-$NAME_DEFAULT}"
+}
+name_ok() { [ "$1" != localhost ] && printf '%s' "$1" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'; }
+hosts_name() { read_file "$HOSTS_FILE" 2> /dev/null | sed -n 's/^127\.0\.1\.1[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' | head -1; }
+hosts_has() {                                           # the 127.0.1.1 line names this host (alone or before a domain)
+    read_file "$HOSTS_FILE" 2> /dev/null | awk -v n="$1" '/^127\.0\.1\.1[ \t]/ { for (i = 2; i <= NF; i++) if ($i == n) ok = 1; exit } END { exit !ok }'
+}
+gen_hosts() {                                           # gen_hosts NEW OLD: 127.0.1.1 given to NEW (Debian's way)
+    local has=0; [ -z "$(hosts_name)" ] || has=1   # a 127.0.1.1 line to rewrite, else one to add
+    read_file "$HOSTS_FILE" | awk -v n="$1" -v o="$2" -v has="$has" '
+        /^127\.0\.1\.1[ \t]/ { if (done) next
+            # the former name becomes the new one, also in host.domain; the other aliases are kept
+            line = "127.0.1.1"; found = 0
+            for (i = 2; i <= NF; i++) {
+                f = $i
+                if (o != "" && f == o) { f = n; found = 1 }
+                else if (o != "" && index(f, o ".") == 1) f = n substr(f, length(o) + 1)
+                sep = (i == 2 ? "\t" : " "); line = line sep f
+            }
+            print (found ? line : "127.0.1.1\t" n); done = 1; next }
+        { print }
+        /^127\.0\.0\.1[ \t]/ && !has && !done { print "127.0.1.1\t" n; done = 1 }
+        END { if (!done) print "127.0.1.1\t" n }'
+}
+danger_hostname() {
+    info "DANGER: the name by which the other machines reach this one changes. What uses the former name stops"
+    info "working: an SSH configuration or a bookmark with $(machine_name).local. The Wi-Fi network keeps its name (the way to"
+    info "change it is given below). A session open now (SSH, remote desktop) is not cut."
+}
+check_hostname() {
+    local cur want hosts
+    cur="$(machine_name)"; want="$(answer_get MACHINE_NAME | tr 'A-Z' 'a-z' || true)"; hosts="$(hosts_name || true)"
+    if [ -z "$want" ]; then st missing "the name is not chosen with this script yet (now: ${cur:-?}; proposed: $NAME_DEFAULT)"
+    elif [ "$cur" != "$want" ]; then st differs "the machine is called ${cur:-?}, the name chosen is $want"
+    elif ! hosts_has "$want"; then st differs "$HOSTS_FILE gives 127.0.1.1 to ${hosts:-no name}, not to $want"
+    else st installed "$want: dashboard http://$want.local, ssh $ME@$want.local (from the Wi-Fi of this machine)"; fi
+}
+preview_hostname() { local w; w="$(answer_get MACHINE_NAME || true)"; [ -z "$w" ] || show_diff "$HOSTS_FILE" "$(gen_hosts "$w" "$(machine_name)")"; }
+apply_hostname() {
+    local cur name src n ssid def ans tries=0 rc=0
+    cur="$(machine_name)"
+    info "The name of this machine is how a computer or a phone on its Wi-Fi reaches it, without its address:"
+    info "  the dashboard: http://NAME.local     SSH: ssh $ME@NAME.local     the Wi-Fi network takes this name by default"
+    info "  (NAME.local is published on the Wi-Fi of the access point by the step mdns; port 80 by the step http-port)."
+    info "Lower case letters, digits and dashes (not first nor last), at most 63. It is also the name shown by the terminal."
+    while :; do   # asked here and not through ask_value: a name is saved only once it is valid
+        def="$(answer_get MACHINE_NAME || true)"; [ -n "$def" ] || def="$NAME_DEFAULT"
+        if [ "$YES" = 1 ]; then ans="$def"; info "Name of this machine: $def (--yes)"
+        else printf '    %s [%s]: ' "Name of this machine (now: ${cur:-?})" "$def"; ans=""; IFS= read -r ans || echo; ans="${ans:-$def}"; fi
+        name="$(printf '%s' "$ans" | tr 'A-Z' 'a-z')"
+        if name_ok "$name"; then break; fi
+        info "not a name: '$ans' (letters a-z, digits, dashes; not localhost)"; tries=$((tries + 1))
+        if [ "$YES" = 1 ] || [ "$tries" -ge 3 ]; then return 1; fi
+    done
+    # /etc/hosts first: sudo looks the name of the machine up there
+    src="$(tmpf hosts)"; gen_hosts "$name" "${cur:-$(hosts_name)}" > "$src" || return 1
+    write_file --root hostname "$src" "$HOSTS_FILE" 644 || rc=$?
+    if [ "$rc" = 10 ]; then info "/etc/hosts kept: the name of the machine is not changed"; return 10; fi
+    [ "$rc" = 0 ] || return "$rc"
+    answer_set MACHINE_NAME "$name"
+    if [ "$cur" != "$name" ]; then
+        [ -n "$(mf_lines hostname name)" ] || mf_add hostname name "${cur:-localhost}"   # the name before the FIRST change
+        run --root hostnamectl set-hostname "$name" || return 1
+        if [ "$(unit_state is-enabled avahi-daemon.service)" = enabled ]; then run --root systemctl try-restart avahi-daemon.service || true; fi
+        info "this machine is now called $name"
+    fi
+    n="$(ap_find || true)"
+    if [ -n "$n" ]; then
+        ssid="$(probe nmcli -g 802-11-wireless.ssid connection show "$n" 2> /dev/null || true)"
+        if [ "$ssid" != "$name" ]; then
+            info "The Wi-Fi network of the access point is still called '$ssid'. To give it the name of the machine (every device"
+            info "on it is cut and has to join '$name', with the same passphrase), from the console or through the cable:"
+            info "  nmcli connection modify '$n' 802-11-wireless.ssid '$name' && nmcli connection up '$n'"
+        fi
+    fi
+    next "From the Wi-Fi of this machine: http://$name.local and ssh $ME@$name.local (steps mdns and http-port)."
+}
+remove_hostname() {
+    local l old
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        old="${l##*|}"
+        info "DANGER: the name by which the other machines reach this one changes back to $old."
+        if confirm_danger "    Give this machine its former name $old back (and /etc/hosts as it was)?"; then
+            restore_files hostname   # /etc/hosts first, then the name: they go together
+            run --root hostnamectl set-hostname "$old" && mf_del "$l" && did "this machine is called $old again"
+            if [ "$(unit_state is-enabled avahi-daemon.service)" = enabled ]; then run --root systemctl try-restart avahi-daemon.service || true; fi
+        else kept "the name $(machine_name) and /etc/hosts"; return 0; fi
+    done 3<< EOF
+$(mf_lines hostname name)
+EOF
+    rm_files hostname   # /etc/hosts changed without a change of name (the name was already the one chosen)
+}
+restore_files() {                                       # restore_files STEP : put back the backups, without asking
+    local l s k dest bak root rootopt
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        IFS='|' read -r s k dest bak root << EOF2
+$l
+EOF2
+        [ "$bak" != "-" ] || continue
+        rootopt=""; [ "$root" != 1 ] || rootopt=--root
+        run $rootopt cp -p "$bak" "$dest" && mf_del "$l" && did "restored $dest"
+    done 3<< EOF2
+$(mf_lines "$1" file)
+EOF2
+}
+
+# ================================================================================================================ #
+# mdns: NAME.local answered by Avahi, on the Wi-Fi of the access point only (not on the network of the cable), in
+# IPv4 (the dashboard listens on IPv4). mDNS asks the machines of the same network only: it cannot clash with the DNS
+# of another network a computer is also on.
+# ================================================================================================================ #
+ap_iface() {                                            # the interface of the access point
+    local n i=""
+    n="$(ap_find || true)"
+    [ -z "$n" ] || i="$(probe nmcli -g connection.interface-name connection show "$n" 2> /dev/null | head -1 || true)"
+    [ -n "$i" ] || i="$(answer_get AP_IFACE || true)"
+    printf '%s' "$i"
+}
+MDNS_MARK="# MeteorLink (install step mdns): the name is published on the Wi-Fi of the access point only, in IPv4."
+gen_avahi() {                                           # the configuration of Avahi as it is, with our three settings
+    read_file "$AVAHI_CONF" | awk -v ifc="$1" -v mark="$MDNS_MARK" '
+        $0 == mark || $0 == "allow-interfaces=" ifc || $0 == "use-ipv6=no" || $0 == "publish-aaaa-on-ipv4=no" { next }
+        /^\[/ { sec = $0; print
+                if (sec == "[server]") { print mark; print "allow-interfaces=" ifc; print "use-ipv6=no" }
+                if (sec == "[publish]") print "publish-aaaa-on-ipv4=no"
+                next }
+        sec == "[server]" && /^(allow-interfaces|use-ipv6)=/ { print "#" $0; next }
+        sec == "[publish]" && /^publish-aaaa-on-ipv4=/ { print "#" $0; next }
+        { print }'
+}
+check_mdns() {
+    local ifc rc=0
+    pkg_installed avahi-daemon || { st missing "package avahi-daemon missing"; return; }
+    ifc="$(ap_iface)"
+    [ -n "$ifc" ] || { st missing "no access point yet (step wifi-ap): its Wi-Fi interface is not known"; return; }
+    file_cmp "$AVAHI_CONF" "$(gen_avahi "$ifc")" || rc=$?
+    case "$rc" in
+        0) if [ "$(unit_state is-enabled avahi-daemon.service)" = enabled ]; then st installed "$(machine_name).local answered on $ifc only (IPv4)"
+           else st differs "avahi-daemon.service is not enabled"; fi ;;
+        1) st differs "$AVAHI_CONF does not limit Avahi to $ifc in IPv4 (now published on every network)" ;;
+        2) st missing "no $AVAHI_CONF" ;;
+        *) st unknown "$AVAHI_CONF cannot be read" ;;
+    esac
+}
+preview_mdns() { local i; i="$(ap_iface)"; [ -z "$i" ] || show_diff "$AVAHI_CONF" "$(gen_avahi "$i")"; }
+apply_mdns() {
+    local ifc src
+    ifc="$(ap_iface)"
+    [ -n "$ifc" ] || { info "no access point yet: install the step wifi-ap first, then run this step again"; return 11; }
+    apt_install mdns avahi-daemon || return 1
+    if [ ! -e "$AVAHI_CONF" ]; then info "(no $AVAHI_CONF yet: the package would bring it; nothing more in a dry run)"; return 0; fi
+    src="$(tmpf avahi)"; gen_avahi "$ifc" > "$src"
+    info "NAME.local will answer on $ifc only: from the network of the cable, use the address of this machine."
+    write_file --root mdns "$src" "$AVAHI_CONF" 644 || return $?
+    [ "$WF" != written ] || run --root systemctl restart avahi-daemon.service || return 1
+    enable_units mdns system --now avahi-daemon.service
+}
+remove_mdns() {
+    local before; before="$(mf_lines mdns file)"
+    rm_files mdns
+    if [ "$before" != "$(mf_lines mdns file)" ]; then run --root systemctl try-restart avahi-daemon.service || true; fi
+    rm_units mdns; rm_pkgs mdns
+}
+
+# ================================================================================================================ #
+# http-port: port 80 of the Wi-Fi of the access point sent to the port of the dashboard (nftables redirect, in a table
+# of its own: nothing else of the firewall is touched). The dashboard itself keeps its port and needs no right.
+# ================================================================================================================ #
+gen_http_nft() {
+    cat << EOF
+# MeteorLink (install step http-port): http://NAME.local on the Wi-Fi of the access point reaches the dashboard.
+# Port 80 of this machine, coming from that interface only, is sent to the port of the dashboard: the web sites
+# the clients of the access point open through it (fib daddr type local) are not touched. Loaded at boot by $HTTP_UNIT,
+# removed when it stops. The first two lines make loading it twice harmless.
+table ip meteorlink
+delete table ip meteorlink
+table ip meteorlink {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "$1" fib daddr type local tcp dport 80 redirect to :$2
+	}
+}
+EOF
+}
+gen_http_unit() {
+    cat << EOF
+[Unit]
+Description=MeteorLink: port 80 of the Wi-Fi access point sent to the dashboard
+After=network-pre.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f $HTTP_NFT_PATH
+ExecStop=-/usr/sbin/nft delete table ip meteorlink
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+check_http_port() {
+    local ifc rc=0 rc2=0
+    ifc="$(ap_iface)"
+    [ -n "$ifc" ] || { st missing "no access point yet (step wifi-ap): its Wi-Fi interface is not known"; return; }
+    file_cmp "$HTTP_NFT" "$(gen_http_nft "$ifc" "$(dash_port)")" || rc=$?
+    file_cmp "$HTTP_UNIT_FILE" "$(gen_http_unit)" || rc2=$?
+    if [ "$rc" = 2 ] || [ "$rc2" = 2 ]; then st missing "no $HTTP_NFT or $HTTP_UNIT_FILE"
+    elif [ "$rc" != 0 ]; then st differs "$HTTP_NFT does not send port 80 of $ifc to $(dash_port)"
+    elif [ "$rc2" != 0 ]; then st differs "$HTTP_UNIT_FILE differs from what this script writes"
+    elif [ "$(unit_state is-enabled "$HTTP_UNIT")" != enabled ]; then st differs "$HTTP_UNIT is not enabled"
+    elif [ "$(unit_state is-active "$HTTP_UNIT")" != active ]; then st differs "$HTTP_UNIT is enabled but not active (systemctl status $HTTP_UNIT)"
+    else st installed "port 80 of $ifc sent to $(dash_port): http://$(machine_name).local/"; fi
+}
+preview_http_port() {
+    local i; i="$(ap_iface)"; [ -z "$i" ] || show_diff "$HTTP_NFT" "$(gen_http_nft "$i" "$(dash_port)")"
+    show_diff "$HTTP_UNIT_FILE" "$(gen_http_unit)"
+}
+apply_http_port() {
+    local ifc src changed=0
+    ifc="$(ap_iface)"
+    [ -n "$ifc" ] || { info "no access point yet: install the step wifi-ap first, then run this step again"; return 11; }
+    apt_install http-port nftables || return 1
+    src="$(tmpf http_nft)"; gen_http_nft "$ifc" "$(dash_port)" > "$src"
+    write_file --root http-port "$src" "$HTTP_NFT" 644 || return $?
+    [ "$WF" != written ] || changed=1
+    src="$(tmpf http_unit)"; gen_http_unit > "$src"
+    write_file --root http-port "$src" "$HTTP_UNIT_FILE" 644 || return $?
+    [ "$WF" != written ] || { changed=1; run --root systemctl daemon-reload || return 1; }
+    if [ "$(unit_state is-enabled "$HTTP_UNIT")" = enabled ]; then
+        [ "$changed" = 0 ] || run --root systemctl restart "$HTTP_UNIT" || return 1
+    else enable_units http-port system --now "$HTTP_UNIT" || return 1; fi
+    next "http://$(machine_name).local/ from the Wi-Fi of this machine (the address with :$(dash_port) still works)."
+}
+remove_http_port() {
+    local before; before="$(mf_lines http-port file)"
+    rm_units http-port      # stopping the unit removes the table (ExecStop)
+    rm_files http-port
+    if [ "$before" != "$(mf_lines http-port file)" ]; then
+        run --root systemctl daemon-reload || true
+        if [ -d "$(dirname "$HTTP_NFT")" ] && [ -z "$(ls -A "$(dirname "$HTTP_NFT")")" ]; then run --root rmdir "$(dirname "$HTTP_NFT")" || true; fi
+    fi
+    rm_pkgs http-port
+}
+
+# ================================================================================================================ #
 # firewall (dangerous). Nothing to do while ufw is inactive, which is the Ubuntu default.
 # ================================================================================================================ #
-fw_ports() {                                            # the ports of the services that are enabled now
+dash_port() {                                           # the port of the dashboard (--port of the service, else 8765)
     local args port=8765
     args="$(answer_get SERVER_ARGS || true)"
     case "$args" in *--port\ *) port="${args##*--port }"; port="${port%% *}" ;; esac
-    printf '%s/tcp ' "$port"
+    printf '%s' "$port"
+}
+fw_ports() {                                            # the ports of the services that are enabled now
+    printf '%s/tcp ' "$(dash_port)"
     if [ "$(unit_state is-enabled ssh.service)" = enabled ] || [ "$(unit_state is-enabled ssh.socket)" = enabled ]; then printf '22/tcp '; fi
     if [ "$(unit_state is-enabled gnome-remote-desktop.service)" = enabled ]; then printf '3389/tcp '; fi
 }

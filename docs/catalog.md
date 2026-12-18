@@ -63,11 +63,14 @@ A key that is not known is an error, so that a typing mistake cannot silently dr
 ```bash
 ./catalog.py check  CATALOG     # reads the descriptions, says what is wrong; writes nothing
 ./catalog.py index  CATALOG     # opens every session (read-only), writes CATALOG/cache/index.json
-./catalog.py serve  CATALOG     # http://127.0.0.1:8780/ ; --bind and --port to change
+./catalog.py serve  CATALOG     # http://127.0.0.1:8080/ ; --bind and --port to change
 ```
 
 Run `index` again when data are added or a description changes: the running site takes the new index by itself.
 The site listens on this machine only by default: it is meant to sit behind a front server that carries HTTPS.
+To try it on the field machine next to MeteorLink Campaign: `./catalog.py serve CATALOG --bind 0.0.0.0`, then
+`http://NAME.local:8080/` from its Wi-Fi (Campaign keeps port 80 and 8765). Port 443 stays for the HTTPS of the
+real site, which will ask for LDAP passwords.
 
 ## What is served
 

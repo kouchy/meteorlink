@@ -33,7 +33,7 @@ echo "sudo $*" >> "$STUB_LOG"
 [ "$1" != -v ] || exit 0
 cmd="$1"; shift
 case "$cmd" in
-    install|cp|rm|cat|test|ls|chmod)   # real commands: only inside the test folder, and without the owner (no such user here)
+    install|cp|rm|cat|test|ls|chmod|rmdir)   # real commands: only inside the test folder, and without the owner (no such user here)
         args=(); skip=0
         for a in "$@"; do
             if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -63,6 +63,11 @@ for p in "$@"; do
             if [ "$p" = gpsd ] && [ ! -e "$METEORLINK_ROOT/etc/default/gpsd" ]; then
                 mkdir -p "$METEORLINK_ROOT/etc/default"
                 printf 'DEVICES=""\nGPSD_OPTIONS=""\nUSBAUTO="true"\n' > "$METEORLINK_ROOT/etc/default/gpsd"
+            fi
+            if [ "$p" = avahi-daemon ] && [ ! -e "$METEORLINK_ROOT/etc/avahi/avahi-daemon.conf" ]; then
+                mkdir -p "$METEORLINK_ROOT/etc/avahi"
+                printf '# See avahi-daemon.conf(5)\n[server]\n#host-name=foo\nuse-ipv4=yes\nuse-ipv6=yes\n#allow-interfaces=eth0\n#deny-interfaces=eth1\nratelimit-burst=1000\n\n[wide-area]\nenable-wide-area=yes\n\n[publish]\n#publish-aaaa-on-ipv4=yes\n#publish-a-on-ipv6=no\n\n[reflector]\n#enable-reflector=no\n' \
+                    > "$METEORLINK_ROOT/etc/avahi/avahi-daemon.conf"
             fi
             if [ "$p" = chrony ] && [ ! -e "$METEORLINK_ROOT/etc/chrony/sources.d/ubuntu-ntp-pools.sources" ]; then
                 mkdir -p "$METEORLINK_ROOT/etc/chrony/sources.d" "$METEORLINK_ROOT/etc/chrony/conf.d"
@@ -145,6 +150,8 @@ case "$*" in
     "-t -f NAME,TYPE connection show") for f in "$d"/*; do [ -e "$f" ] && echo "$(basename "$f"):802-11-wireless"; done; echo "Wired connection 1:802-3-ethernet"; exit 0 ;;
     "-g 802-11-wireless.mode connection show "*) echo ap; exit 0 ;;
     "-g connection.autoconnect,"*) for a in "$@"; do n="$a"; done; cat "$d/$n"; exit 0 ;;
+    "-g 802-11-wireless.ssid connection show "*) for a in "$@"; do n="$a"; done; sed -n 2p "$d/$n"; exit 0 ;;
+    "-g connection.interface-name connection show "*) for a in "$@"; do n="$a"; done; sed -n 3p "$d/$n"; exit 0 ;;
     "-t -f DEVICE,TYPE device") printf 'eth0:ethernet\nwlan7:wifi\n'; exit 0 ;;
     "-t -f DEVICE,STATE,CONNECTION device") printf 'eth0:connected:Wired connection 1\nwlan7:disconnected:\n'; exit 0 ;;
 esac
@@ -176,6 +183,11 @@ stub grdctl << 'EOF'
 echo "grdctl $*" >> "$STUB_LOG"
 case "$*" in *set-credentials*) cat > /dev/null ;; esac
 EOF
+stub hostnamectl << 'EOF'
+#!/bin/bash
+echo "hostnamectl $*" >> "$STUB_LOG"
+[ "$1" = set-hostname ] && echo "$2" > "$METEORLINK_ROOT/etc/hostname"
+EOF
 stub chronyc << 'EOF'
 #!/bin/bash
 echo "Reference ID    : 47505300 (GPS)"
@@ -193,6 +205,8 @@ printf '#!/bin/bash\nexit 1\n' | stub python3          # "import numpy" fails: t
 new_scn() {
     S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub"
     printf 'PRETTY_NAME="Ubuntu 26.04 LTS"\n' > "$S/root/etc/os-release"
+    echo testhost > "$S/root/etc/hostname"
+    printf '127.0.0.1\tlocalhost\n127.0.1.1\ttesthost\n\n# The following lines are desirable for IPv6 capable hosts\n::1     ip6-localhost ip6-loopback\n' > "$S/root/etc/hosts"
     LOG="$T/$1.log"; : > "$LOG"; OUT="$T/$1.out"
 }
 # go [input] -- script args... : run a script of the worktree in the scenario; output in $OUT, exit code in $RC
@@ -208,7 +222,7 @@ go() {
 # content and layout of the whole scenario (root, home, workspace, stub state): changes if anything is written
 snap() { (cd "$S" && find . -print | LC_ALL=C sort && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum 2> /dev/null) | shasum | cut -d' ' -f1; }
 cmds() { grep -cE '^  [$#] ' "$OUT" || true; }           # number of commands printed by run
-mutations() { grep -cE '^(sudo|apt-get|systemctl|loginctl|git|make|cmake|nmcli|usermod|udevadm|ufw|grdctl|gpasswd)' "$LOG" || true; }
+mutations() { grep -cE '^(sudo|apt-get|systemctl|loginctl|git|make|cmake|nmcli|usermod|udevadm|ufw|grdctl|gpasswd|hostnamectl)' "$LOG" || true; }
 
 echo "1. --check and --dry-run on an empty system: nothing written"
 new_scn empty
@@ -217,7 +231,7 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 17 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 17
+is "--check campaign: the 20 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 20
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
@@ -341,6 +355,50 @@ has "wifi-ap: it is masked in the printed command" 'wifi-sec.psk \*{8}'
 is "wifi-ap: the passphrase is in no file of the home (manifest, answers)" "$(grep -rl 's3cret' "$S/home" | wc -l | tr -d ' ')" 0
 is "wifi-ap: nmcli was not run through sudo" "$(grep -c '^sudo nmcli' "$LOG")" 0
 is "wifi-ap: not started without the word yes" "$(grep -c 'nmcli connection up' "$LOG")" 0
+go "$(printf 'yes\nMy Box\nMeteorLink\ny\n')" -- install/install.sh --profile campaign --only hostname
+is "hostname: exit code 0" "$RC" 0
+has "hostname: it says what the name is for (dashboard, SSH, Wi-Fi)" 'the dashboard: http://NAME.local +SSH: ssh .*@NAME.local +the Wi-Fi network takes this name'
+has "hostname: a name with a space is refused, and asked again" "not a name: 'My Box'"
+is "hostname: the machine is renamed (lower case) through hostnamectl" "$(cat "$S/root/etc/hostname")/$(grep -c '^hostnamectl set-hostname meteorlink$' "$LOG")" meteorlink/1
+is "hostname: /etc/hosts gives 127.0.1.1 to the new name, the rest kept" "$(grep -c $'^127.0.1.1\tmeteorlink$' "$S/root/etc/hosts")/$(grep -c 'ip6-localhost' "$S/root/etc/hosts")" 1/1
+has "hostname: the Wi-Fi network still has the former name: the way to rename it is given" "nmcli connection modify 'meteorlink-ap' 802-11-wireless.ssid 'meteorlink'"
+is "hostname: the Wi-Fi network is not renamed by this step" "$(sed -n 2p "$S/stub/nm/meteorlink-ap")" testhost
+go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http-port
+has "hostname: --check sees it installed and gives the addresses" '^hostname +required +installed +meteorlink: dashboard http://meteorlink.local, ssh .*@meteorlink.local'
+has "mdns: not installed yet" '^mdns +required +missing'
+go "$(printf 'y\ny\ny\n')" -- install/install.sh --profile campaign --only mdns,http-port
+A="$S/root/etc/avahi/avahi-daemon.conf"
+is "mdns: Avahi limited to the interface of the access point, IPv4 only" "$(grep -cxE 'allow-interfaces=wlan7|use-ipv6=no|publish-aaaa-on-ipv4=no' "$A")/$(grep -c '^use-ipv6=yes' "$A")/$(grep -c '^#use-ipv6=yes' "$A")" 3/0/1
+yes_f "mdns: the file of the package is kept aside" "$(ls "$S"/root/etc/avahi/avahi-daemon.conf.meteorlink-bak-* 2> /dev/null | head -1)"
+is "http-port: port 80 of this machine only (not the web sites the clients open through it), from the Wi-Fi only, sent to the dashboard" "$(grep -c 'iifname "wlan7" fib daddr type local tcp dport 80 redirect to :8765' "$S/root/etc/meteorlink/http-redirect.nft" 2> /dev/null)" 1
+is "http-port: loaded at boot by its unit, enabled now" "$(grep -c '^ExecStart=/usr/sbin/nft -f /etc/meteorlink/http-redirect.nft$' "$S/root/etc/systemd/system/meteorlink-http.service" 2> /dev/null)/$(cat "$S/stub/systemd/system/meteorlink-http.service" 2> /dev/null)" 1/enabled
+go "" -- install/install.sh --check --profile campaign --only mdns,http-port
+has "mdns: --check sees it installed" '^mdns +required +installed +meteorlink.local answered on wlan7 only'
+has "http-port: --check sees it installed" '^http-port +required +installed +port 80 of wlan7 sent to 8765: http://meteorlink.local/'
+before="$(snap)"
+go "" -- install/install.sh --yes --profile campaign --only mdns,http-port
+is "mdns, http-port: a second run changes nothing (the Avahi file is not commented twice)" "$(snap)" "$before"
+is "hostname: after a wrong name, the name proposed again is the default, not the wrong one" "$(grep -o 'Name of this machine (now: testhost) \[[^]]*\]' "$T/all.out" | sort -u)" 'Name of this machine (now: testhost) [meteorlink]'
+go "$(for i in $(seq 20); do echo yes; done)" -- install/uninstall.sh --only hostname,mdns,http-port
+is "uninstall: the machine has its former name again, /etc/hosts as it was" "$(cat "$S/root/etc/hostname")/$(grep -c $'^127.0.1.1\ttesthost$' "$S/root/etc/hosts")" testhost/1
+is "uninstall: the configuration of Avahi as the package had it" "$(grep -c '^use-ipv6=yes' "$A")/$(grep -c '^allow-interfaces=' "$A")" 1/0
+no_f "uninstall: the nftables file of the redirection is removed" "$S/root/etc/meteorlink/http-redirect.nft"
+no_f "uninstall: its unit is disabled (stopping it removes the table)" "$S/stub/systemd/system/meteorlink-http.service"
+printf '127.0.0.1\tlocalhost\n127.0.1.1\ttesthost.lab.example testhost loghost\n' > "$S/root/etc/hosts"
+go "$(printf 'yes\nlocalhost\n\ny\n')" -- install/install.sh --profile campaign --only hostname
+has "hostname: localhost is refused" "not a name: 'localhost'"
+is "hostname: the domain and the other aliases of 127.0.1.1 are kept" "$(grep '^127.0.1.1' "$S/root/etc/hosts")" "$(printf '127.0.1.1\tmeteorlink.lab.example meteorlink loghost')"
+go "$(printf 'y\nyes\nsecond\ny\n')" -- install/install.sh --profile campaign --only hostname
+is "hostname: renamed a second time" "$(cat "$S/root/etc/hostname")" second
+is "hostname: renamed twice, the manifest keeps the very first name only" "$(grep -c '^hostname|name|' "$S/home/.local/state/meteor_dashboard/install-manifest")/$(grep '^hostname|name|' "$S/home/.local/state/meteor_dashboard/install-manifest")" "1/hostname|name|testhost"
+go "$(printf 'y\nyes\nmeteorlink\n\n')" -- install/install.sh --profile campaign --only hostname
+is "hostname: /etc/hosts not replaced (default answer): the name is not changed either, nor saved" "$(cat "$S/root/etc/hostname")/$(grep '^MACHINE_NAME=' "$S/home/.local/state/meteor_dashboard/install-answers")" "second/MACHINE_NAME=second"
+go "$(printf 'y\nyes\nmeteorlink\ny\n')" -- install/install.sh --profile campaign --only hostname
+go "" -- install/install.sh --yes --profile campaign --only mdns
+has "mdns: --yes never replaces the configuration of Avahi (it shows the difference and keeps it)" '^ +kept: .*avahi-daemon.conf'
+go "$(printf 'y\ny\ny\ny\n')" -- install/install.sh --profile campaign --only mdns,http-port
+go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http-port
+is "hostname, mdns, http-port: installed again (the name chosen before is proposed)" "$(grep -cE '^(hostname|mdns|http-port) +required +installed' "$OUT")" 3
 go "$(printf 'y\n\nrdp-pass\nrdp-pass\n')" -- install/install.sh --profile campaign --only rdp
 is "rdp: exit code 0" "$RC" 0
 hasnt "rdp: the password is not in the output" 'rdp-pass'

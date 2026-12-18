@@ -45,7 +45,8 @@ scripts/start_dashboard.sh status      # or: journalctl --user -u meteor-dashboa
 scripts/start_dashboard.sh uninstall   # back to manual mode (then scripts/start_dashboard.sh runs it in tmux)
 ```
 
-Open `http://10.42.0.1:8765/` from the Mac on the `meteor` hotspot, or `http://localhost:8765/` in the RDP session.
+Open `http://NAME.local/` from a device on the Wi-Fi of the machine (install steps `hostname`, `mdns`, `http-port`; see
+`install/README.md`), or its address `http://10.42.0.1:8765/`, or `http://localhost:8765/` in the RDP session.
 Over SSH only: `ssh -L 8765:localhost:8765 meteor`, then `http://localhost:8765/`.
 Who can do what is set by the roles below (`--bind 127.0.0.1` restricts the dashboard to meteor itself).
 

@@ -70,9 +70,12 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `dashboard-service` | req | req | no | `~/.config/systemd/user/meteor-dashboard.service`, enabled and started. The unit of the repository, with `ExecStart` following where this copy is. |
 | `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount the disks with the given labels without a desktop session (at boot, from SSH). |
 | `sleep-off` | req | opt | yes | Masks `sleep`, `suspend`, `hibernate`, `hybrid-sleep`: nothing inhibits sleep during a night. |
+| `hostname` | req | - | yes | **Dangerous.** The name of the machine (proposed: `meteorlink`; lower case letters, digits, dashes), set with `hostnamectl` and given to `127.0.1.1` in `/etc/hosts`. It is how a computer or a phone on its Wi-Fi reaches it: `http://NAME.local` for the dashboard, `ssh USER@NAME.local`; the Wi-Fi network of `wifi-ap` takes this name by default. An existing Wi-Fi network is not renamed: the step prints the `nmcli` command that does it. Uninstalling gives the former name back. |
 | `ssh` | req | opt | yes | `openssh-server`, enabled (`deploy.sh` goes through it). |
 | `rdp` | opt | - | yes | GNOME Remote Desktop in system mode (RDP; GNOME is Wayland only, so no VNC / xrdp). Asks for the RDP user name and password. |
 | `wifi-ap` | req | - | no | **Dangerous.** A NetworkManager connection in access point mode, started at boot: the machine is reached in the field through its own Wi-Fi network. Asks for the interface, the SSID, the address and the passphrase. |
+| `mdns` | req | - | yes | `avahi-daemon`, limited to the interface of the access point and to IPv4 (`allow-interfaces`, `use-ipv6=no`, `publish-aaaa-on-ipv4=no` in `/etc/avahi/avahi-daemon.conf`; the file of the package is kept aside): `NAME.local` answers on the Wi-Fi of the machine only, not on the network of its cable. |
+| `http-port` | req | - | yes | `/etc/meteorlink/http-redirect.nft` loaded at boot by `meteorlink-http.service`: port 80 of the Wi-Fi of the access point is sent to the port of the dashboard (nftables, a table of its own; the dashboard keeps its port and needs no right). `http://NAME.local` then works without `:8765`. |
 | `firewall` | opt | opt | yes | **Dangerous.** Only when `ufw` is active: opens the ports of the dashboard, SSH and RDP. Nothing to do on a default Ubuntu (ufw inactive). |
 | `rfkill-udev` | opt | - | yes | `/etc/udev/rules.d/71-rfkill-plugdev.rules`: `/dev/rfkill` to group `plugdev`, so that the Bluetooth panel works in a remote session. |
 | `bt-audio-user` | opt | - | no | `~/.config/wireplumber/.../51-bluez-no-seat.conf`: Bluetooth audio for a session without a local seat. |
@@ -83,6 +86,31 @@ The profile decides which steps are proposed and which ones are required. It is 
 Not handled, on purpose: the keyboard layout of the remote session (it depends on the client), the optional nftables
 rules that stop the clients of the access point from using the cable of the machine (not persistent by nature), the
 RDP client on the other computer.
+
+## Reaching the machine by its name
+
+With the steps `hostname`, `wifi-ap`, `mdns` and `http-port`, a computer or a phone on the Wi-Fi of the machine
+reaches it by its name: `http://NAME.local` (the dashboard), `ssh USER@NAME.local`. The address
+(`http://10.42.0.1:8765`) keeps working, and stays the way in when a device does not resolve the name.
+
+Why mDNS (the `.local` names) and not a DNS server: a device asks a `.local` name to the machines of the network it is
+on, by multicast, and only the machine that has the name answers. Nothing is asked to the DNS server of another
+network, so a laptop also on a cable, or a phone that keeps its mobile data because the Wi-Fi has no Internet, gets
+no conflict and no wrong answer. Apple devices only ever ask `.local` names that way. The name is published on the
+Wi-Fi of the access point only: from the network of the cable, use the address of the machine.
+
+To try once installed, from each kind of device on the Wi-Fi of the machine:
+
+| Device | Try | If it fails |
+|---|---|---|
+| Mac | `ping NAME.local`, then `http://NAME.local` and `ssh USER@NAME.local` | `dns-sd -G v4 NAME.local` says whether the name is seen |
+| iPhone / iPad | `http://NAME.local` in Safari | the address `http://10.42.0.1` |
+| Android | `http://NAME.local` in Chrome | depends on the version of Android: the address `http://10.42.0.1` |
+| Windows 10 / 11 | `ping NAME.local`, then `http://NAME.local`, `ssh USER@NAME.local` | the address; `Resolve-DnsName NAME.local` |
+| Linux | `ping NAME.local` (needs `libnss-mdns`, there by default on Ubuntu) | the address |
+
+On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is published, and
+`sudo nft list table ip meteorlink` shows the redirection of port 80.
 
 ## How a run behaves
 
@@ -95,7 +123,7 @@ RDP client on the other computer.
   `/etc/default/gpsd` exists with no device, so `gps` cannot be completed by `--yes`; run it interactively.
 - **`--yes`** answers every question with its default: installs what is required and missing, keeps whatever exists,
   skips the optional steps (`--optional` installs them too). It never runs a dangerous step and never gives a secret.
-- **Dangerous steps** (`chrony-gps`, `wifi-ap`, `firewall`) print a warning and want the word `yes`.
+- **Dangerous steps** (`chrony-gps`, `hostname`, `wifi-ap`, `firewall`) print a warning and want the word `yes`.
 - **Cloned folders** are never cloned again or reset. When the folder exists: keep / pull (fast-forward only) / skip.
   The addresses are parameters: `--fmdt-repo`, `--basleracq-repo` (or `FMDT_REPO`, `BASLERACQ_REPO`), branches
   `FMDT_REF` (default `develop`, the branch that builds `fmdt-detect-opt-no-fail`) and `BASLERACQ_REF`. A `git@`

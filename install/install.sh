@@ -22,7 +22,7 @@
 # Exit code: 0 = done; 1 = a step failed (or, with --check, a required step is missing or differs); 2 = refused
 #   (bad option, run as root); 3 = nothing failed but a required step is still not installed (skipped, kept, by hand).
 # Run it as the normal user, never as root: it calls sudo itself on precise commands, each printed before it runs.
-# Dangerous steps (Wi-Fi access point, firewall, time sources) are never run by --yes: they ask, and want the word yes.
+# Dangerous steps (name of the machine, Wi-Fi access point, firewall, time sources) are never run by --yes: they ask, and want the word yes.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of MeteorLink
 MODE=install; DRY=0; YES=0; SUDO_READ=0; PROFILE=""; ONLY=""; OPTIONAL=0; WANT_SUDO=0

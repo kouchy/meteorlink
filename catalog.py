@@ -25,7 +25,7 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("catalog")
         if name == "serve":
-            p.add_argument("--port", type=int, default=8780)
+            p.add_argument("--port", type=int, default=8080)
             p.add_argument("--bind", default="127.0.0.1", help="address to listen on (default: this machine only; "
                            "the site is meant to sit behind a front server that carries HTTPS)")
             p.add_argument("-v", "--verbose", action="store_true")
