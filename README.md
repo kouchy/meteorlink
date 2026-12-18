@@ -454,7 +454,7 @@ static/              the page: index.html, ui/ (styles, icons, settings), app/ (
 system/              the systemd unit, the polkit rules, meteorlink-timesource (the root program of the time source)
 scripts/             start_dashboard.sh
 dev/                 local demo server, static checks, snapshot of the answers, regression bench, tests
-docs/                formats of the compressed segments and of the FMDT logs, the catalogue
+docs/                formats of the compressed segments and of the FMDT logs, the catalog
 ```
 
 A module imports with its full name (`from meteorlink.campaign.night import current_night`). In each table a file

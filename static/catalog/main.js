@@ -1,6 +1,7 @@
 // MeteorLink Catalog: the page of the site. It only reads: every request is a GET, nothing is sent to the server.
-// Three views, chosen by the address after #:   #/   the datasets;   #/d/<dataset>   one dataset;
-// #/d/<dataset>/<session>?g=<frame>   the viewer of one session.
+// Four views, chosen by the address (stable: a publication may cite it):   /   the datasets;   /d/<dataset>   one
+// dataset;   /d/<dataset>/v<n>   one of its versions;   /d/<dataset>/<session>?g=<frame>   the viewer of one session.
+// /h/<fingerprint> is answered by the server, which leads to what has it. The old addresses #/d/... still work.
 // Everything shown comes from the server as data and is written with esc(): no text of a description is ever HTML.
 
 const $ = s => document.querySelector(s);
@@ -13,7 +14,7 @@ const dur = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round
 const GT_COLOR = {'meteor': '--c-meteor', 'false positive': '--c-false', 'plane': '--c-plane', 'satellite': '--c-satellite', 'star': '--c-star', 'other': '--c-other'};
 
 async function api(path) {
-  const r = await fetch(path, {headers: {Accept: 'application/json'}});
+  const r = await fetch('/' + path, {headers: {Accept: 'application/json'}});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'error ' + r.status);
   return j;
@@ -52,7 +53,7 @@ function cards() {
   const hay = d => [d.id, d.title, d.summary, d.format, d.platform, (CAT.events[d.event] || {}).title, (CAT.campaigns[d.campaign] || {}).title].join(' ').toLowerCase();
   const ds = CAT.datasets.filter(d => (!f.event || d.event === f.event) && (!f.campaign || d.campaign === f.campaign) && words.every(w => hay(d).includes(w)));
   $('#f_count').textContent = ds.length + ' of ' + CAT.datasets.length + ' dataset(s)';
-  $('#cards').innerHTML = ds.map(d => `<a class="card" href="#/d/${esc(d.id)}"><h3>${esc(d.title)}</h3>
+  $('#cards').innerHTML = ds.map(d => `<a class="card" href="/d/${esc(d.id)}"><h3>${esc(d.title)}</h3>
     ${d.summary ? `<p>${esc(d.summary)}</p>` : ''}
     <p class="note">${day(d.start_utc)}${day(d.end_utc) !== day(d.start_utc) ? ' → ' + day(d.end_utc) : ''} · ${d.sessions} session(s) · ${d.frames.toLocaleString('en')} frames · ${size(d.bytes)}</p>
     <p class="note">${d.width || '?'}×${d.height || '?'} ${esc(d.pixel_format || '')} · ${esc(d.format)}${d.labels ? ' · ' + d.labels + ' labelled object(s)' : ''}</p>
@@ -64,19 +65,31 @@ function cards() {
 // ---- one dataset ----
 const facts = o => Object.entries(o || {}).map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v)}</dd>`).join('');
 
+const fpShort = fp => fp ? fp.slice(7, 19) : '';
+const fpLink = fp => fp ? `<a class="mono" href="/h/${esc(fpShort(fp))}" title="${esc(fp)}">${esc(fpShort(fp))}</a>` : '<span class="muted">not computed yet</span>';
+
 async function datasetView(id) {
   const d = await api('api/dataset?id=' + encodeURIComponent(id));
-  crumbs([['Datasets', '#/'], [d.title]]);
+  if (d.id !== id) history.replaceState(null, '', '/d/' + d.id);   // a former id: the address it has now
+  crumbs([['Datasets', '/'], [d.title]]);
+  const vs = d.versions || [], last = vs[vs.length - 1];
+  const vnow = d.version_now ? `version ${d.version_now}${d.version_now !== vs.length ? ' (an older one)' : ''}`
+    : vs.length ? `changed since version ${vs.length}: not a declared version` : 'no version declared yet';
+  const versions = vs.length ? `<h2>Versions</h2><table class="sessions"><thead><tr><th>version</th><th>date</th><th>what changed</th><th>sessions</th><th>fingerprint</th></tr></thead><tbody>
+    ${vs.slice().reverse().map(v => `<tr><td><a href="/d/${esc(d.id)}/v${v.version}">v${v.version}</a>${v.current ? ' <span class="tag">served now</span>' : ''}</td><td class="mono">${esc(v.date)}</td>
+      <td>${esc(v.note)}</td><td>${v.sessions.length}</td><td>${fpLink(v.fingerprint)}</td></tr>`).join('')}</tbody></table>` : '';
   const doi = d.doi ? `<a href="https://doi.org/${esc(encodeURI(d.doi))}" rel="noopener">${esc(d.doi)}</a>` : '<span class="muted">none yet</span>';
   const block = (title, o) => o && Object.keys(o).length ? `<h2>${title}</h2><dl class="facts">${facts(o)}</dl>` : '';
   const about = (title, o) => o ? `<h2>${title}: ${esc(o.title)}</h2>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}<dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl>` : '';
   view().innerHTML = `<h2>Dataset</h2><p class="lead"><b>${esc(d.title)}</b>${d.summary ? ' — ' + esc(d.summary) : ''}</p>
-    <dl class="facts"><dt>identifier</dt><dd class="mono">${esc(d.id)}</dd><dt>DOI</dt><dd>${doi}</dd><dt>licence</dt><dd>${esc(d.license || 'not stated')}</dd>
+    <dl class="facts"><dt>address</dt><dd class="mono"><a href="/d/${esc(d.id)}">${esc(location.origin)}/d/${esc(d.id)}</a>${(d.former_ids || []).length ? ` <span class="muted">(formerly ${esc(d.former_ids.join(', '))})</span>` : ''}</dd>
+      <dt>fingerprint</dt><dd>${fpLink(d.fingerprint)} <span class="muted">· ${esc(vnow)}</span></dd>
+      <dt>DOI</dt><dd>${doi}</dd><dt>licence</dt><dd>${esc(d.license || 'not stated')}</dd>
       ${d.cite ? `<dt>how to cite</dt><dd>${esc(d.cite)}</dd>` : ''}${d.owner ? `<dt>owner</dt><dd>${esc(d.owner)}</dd>` : ''}${d.platform ? `<dt>platform</dt><dd>${esc(d.platform)}</dd>` : ''}</dl>
     <h2>Sessions</h2><table class="sessions"><thead><tr><th>session</th><th>start</th><th>duration</th><th>frames</th><th>image</th><th>size</th><th>labelled</th></tr></thead><tbody>
-    ${d.sessions.map(s => `<tr><td><a href="#/d/${esc(d.id)}/${esc(s.id)}">${esc(s.title || s.id)}</a></td><td class="mono">${utc(s.start_utc)}</td><td>${dur(s.end_utc - s.start_utc)}</td>
+    ${d.sessions.map(s => `<tr><td><a href="/d/${esc(d.id)}/${esc(s.id)}">${esc(s.title || s.id)}</a></td><td class="mono">${utc(s.start_utc)}</td><td>${dur(s.end_utc - s.start_utc)}</td>
       <td class="mono">${s.frames.toLocaleString('en')}</td><td class="mono">${s.width}×${s.height} ${esc(s.pixel_format)} · ${s.fps} fps</td><td class="mono">${size(s.bytes)}</td><td class="mono">${s.labels}</td></tr>`).join('')}
-    </tbody></table>
+    </tbody></table>${versions}
     ${block('Sensor', d.sensor)}${block('Optics', d.optics)}${block('Settings', d.settings)}${block('Position', d.position)}
     ${about('Event', d.event_info)}${about('Campaign', d.campaign_info)}
     <h2>Reading the files</h2><p class="lead">Format: <b class="mono">${esc(d.reader.name)}</b> — ${esc(d.reader.description)}. With the MeteorLink Python package:</p>
@@ -86,7 +99,7 @@ async function datasetView(id) {
 // ---- one session: image, timeline, objects ----
 async function sessionView(did, sid, g0) {
   const [d, s] = await Promise.all([api('api/dataset?id=' + encodeURIComponent(did)), api(`api/session?d=${encodeURIComponent(did)}&s=${encodeURIComponent(sid)}`)]);
-  crumbs([['Datasets', '#/'], [d.title, '#/d/' + did], [s.title]]);
+  crumbs([['Datasets', '/'], [d.title, '/d/' + did], [s.title]]);
   view().innerHTML = `<div class="viewer"><div>
       <div class="stage"><canvas id="img" width="${s.w}" height="${s.h}" role="img" aria-label="Frame of the session"></canvas></div>
       <div class="bar"><button class="btn" id="b_prev" title="Previous frame (←)">◀</button><button class="btn" id="b_play" title="Play / pause (space)">▶</button>
@@ -159,7 +172,7 @@ async function show(g) {
   const s = V.s, seq = ++V.seq;
   V.g = g = Math.max(0, Math.min(s.total - 1, g | 0));
   $('#pos').value = g;
-  const r = await fetch(`api/frame.png?d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&g=${g}&gain=${$('#gain').value}&scale=${$('#scale').value}`);
+  const r = await fetch(`/api/frame.png?d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&g=${g}&gain=${$('#gain').value}&scale=${$('#scale').value}`);
   if (!V || seq !== V.seq) return false;   // a newer frame was asked meanwhile
   if (!r.ok) { $('#meta').innerHTML = '<span class="err">This frame cannot be shown now.</span>'; return false; }
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), img = await createImageBitmap(await r.blob());
@@ -168,7 +181,7 @@ async function show(g) {
   $('#where').textContent = `${utc(meta.utc, true)} · frame ${g + 1}/${s.total}`;
   $('#meta').textContent = `${s.w}×${s.h} ${s.fmt} · shown from ${meta.black} to ${meta.white} (of 255)`;
   for (const b of document.querySelectorAll('#objs button')) b.setAttribute('aria-current', String(+b.dataset.g === g));
-  history.replaceState(null, '', `#/d/${V.did}/${V.sid}?g=${g}`);
+  history.replaceState(null, '', `/d/${V.did}/${V.sid}?g=${g}`);
   paint(); timeline();
   return true;
 }
@@ -188,20 +201,57 @@ addEventListener('keydown', e => {
 });
 addEventListener('resize', () => { if (V) timeline(); });
 
+// ---- one version ----
+async function versionView(did, n) {
+  const d = await api('api/dataset?id=' + encodeURIComponent(did)), v = (d.versions || []).find(x => x.version === n);
+  if (!v) throw new Error('not found');
+  crumbs([['Datasets', '/'], [d.title, '/d/' + d.id], ['Version ' + n]]);
+  const now = Object.fromEntries(d.sessions.map(s => [s.id, s]));
+  view().innerHTML = `<h2>${esc(d.title)} — version ${n}</h2><p class="lead">${esc(v.note)}</p>
+    <dl class="facts"><dt>address</dt><dd class="mono"><a href="/d/${esc(d.id)}/v${n}">${esc(location.origin)}/d/${esc(d.id)}/v${n}</a></dd>
+      <dt>date</dt><dd class="mono">${esc(v.date)}</dd><dt>fingerprint</dt><dd class="mono" title="${esc(v.fingerprint)}">${esc(v.fingerprint)}</dd>
+      <dt>served now</dt><dd>${v.current ? 'yes: the recordings served are exactly those of this version' : `no: <a href="/d/${esc(d.id)}">the dataset</a> is now ${d.version_now ? 'version ' + d.version_now : 'different from every declared version'}`}</dd></dl>
+    <h2>Recordings of this version</h2><table class="sessions"><thead><tr><th>session</th><th>fingerprint</th><th>now</th></tr></thead><tbody>
+    ${v.sessions.map(s => `<tr><td>${now[s.id] ? `<a href="/d/${esc(d.id)}/${esc(s.id)}">${esc(now[s.id].title || s.id)}</a>` : esc(s.id)}</td><td class="mono" title="${esc(s.fingerprint)}">${esc(fpShort(s.fingerprint))}</td>
+      <td>${s.still ? 'unchanged, served' : now[s.id] ? '<span class="err">changed since</span>' : '<span class="muted">no longer served</span>'}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="note">A fingerprint is a SHA-256 of the frames as the camera gave them and of their times: the same recordings
+    give the same fingerprint, raw or compressed. <a href="/h/${esc(fpShort(v.fingerprint))}">/h/${esc(fpShort(v.fingerprint))}</a> leads here.</p>`;
+}
+
 // ---- which view ----
+const OLD_RE = /^\/(d\/[a-z0-9][a-z0-9-]{0,63}(\/[a-z0-9][a-z0-9-]{0,63})?)?$/;   // #/  #/d/<id>  #/d/<id>/<session>
+
 async function route() {
   if (V) V.playing = false;
   V = null;
-  const [path, query] = location.hash.replace(/^#/, '').split('?'), p = path.split('/').filter(Boolean).map(decodeURIComponent);
+  if (location.hash.startsWith('#/')) {   // an address of the first version of the site: the same page, at its address
+    const [h, q] = location.hash.slice(1).split('?');   // now (asked to the server, which knows the former ids). Only
+    const ok = OLD_RE.test(h), g = /^g=\d{1,9}$/.test(q || '');   // its own shapes: never a way to another site
+    location.replace(ok ? h + (g ? '?' + q : '') : '/');
+    return;
+  }
   try {
+    const p = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if (!CAT) { CAT = await api('api/catalog'); $('#home').textContent = CAT.title; }
-    if (p[0] === 'd' && p[2]) await sessionView(p[1], p[2], +new URLSearchParams(query || '').get('g') || 0);
+    if (p[0] === 'd' && /^v[1-9]\d{0,3}$/.test(p[2] || '')) await versionView(p[1], +p[2].slice(1));
+    else if (p[0] === 'd' && p[2]) await sessionView(p[1], p[2], +new URLSearchParams(location.search).get('g') || 0);
     else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
+    else if (p.length) throw new Error('not found');
     else listView();
   } catch (e) {
-    crumbs([['Datasets', '#/']]);
-    view().innerHTML = `<p class="err">${esc(e.message === 'not found' ? 'This page does not exist (or is not public).' : 'The catalogue cannot be read now: ' + e.message)}</p><p><a href="#/">Back to the datasets</a></p>`;
+    crumbs([['Datasets', '/']]);
+    view().innerHTML = `<p class="err">${esc(e.message === 'not found' || e instanceof URIError ? 'This page does not exist (or is not public).' : 'The catalog cannot be read now: ' + e.message)}</p><p><a href="/">Back to the datasets</a></p>`;
   }
 }
-addEventListener('hashchange', route);
+// the links of the page change the address without loading the page again
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="/"]:not([href^="//"])');
+  if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button || a.target || a.hasAttribute('download')
+      || a.getAttribute('href').startsWith('/h/')) return;
+  e.preventDefault();
+  if (a.getAttribute('href') !== location.pathname + location.search) history.pushState(null, '', a.getAttribute('href'));
+  route();
+});
+addEventListener('popstate', route);
 route();

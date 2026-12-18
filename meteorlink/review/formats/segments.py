@@ -88,6 +88,32 @@ class Session:
         entries = j.get("entries") if isinstance(j, dict) else None
         return [e for e in entries if isinstance(e, dict) and e.get("id")] if isinstance(entries, list) else []
 
+    def chunks(self):
+        """The recording cut in independent pieces, for work that goes through every frame (the fingerprint of the
+        catalog): [(name, first frame, frames, [files it is read from])], one per segment, in order."""
+        out = []
+        for i, x in enumerate(self.night.segs):
+            files = [x.path] + ([segz.csv_path(x.path)] if os.path.exists(segz.csv_path(x.path)) else [])
+            out.append((os.path.basename(x.path), self.night.starts[i], x.n, files))
+        return out
+
+    def chunk_frames(self, name):
+        """(UTC time, bytes as the camera gave them) of every frame of one piece of chunks(), in order. A compressed
+        segment is checked frame by frame against its CRC."""
+        x = next(x for x in self.night.segs if os.path.basename(x.path) == name)
+        if segz.is_compressed(x.path):
+            r = segz.Reader(x.path)
+            r.refresh()
+            for k in range(x.n):
+                yield self.night.frame_utc(x, k), r.read(k, check=True)
+        else:
+            with open(x.path, "rb") as f:
+                for k in range(x.n):
+                    data = f.read(x.fb)
+                    if len(data) != x.fb:
+                        raise ValueError("%s: frame %d is cut short" % (name, k))
+                    yield self.night.frame_utc(x, k), data
+
     def files(self):
         """[(name relative to the folder, bytes)] of the recording itself: segments, their .csv, the session files."""
         out = []

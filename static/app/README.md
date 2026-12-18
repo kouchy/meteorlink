@@ -25,7 +25,7 @@ in `main.js`, which is the order in which the page has always started.
 
 What a lower layer needs from a higher one is a **hook** of `base/hooks.js`: `up.updActions()`, `up.previewInfo()`...
 `main.js` gives every hook before anything runs. A hook that is not given does nothing: `replay/` can be loaded
-without the campaign (this is what a catalogue of recorded nights will do).
+without the campaign (this is what a catalog of recorded nights will do).
 
 `python3 dev/check_page.py` checks the rule of `init()`, the layers, the hooks (declared, given, used), the names
 (used but not imported, imported but not exported), and that `main.js` imports every module and calls every
@@ -72,4 +72,4 @@ Still to do:
 - inside `replay/` and inside the campaign, modules still import each other in circles (harmless with the rule of
   `init()`, but they hide what depends on what);
 - `replay/` still knows the kinds of sources of the campaign (`preview`, `demo`) in its `if`s, and its list of
-  sources comes from the server of the campaign: to be put behind one "source" object before the catalogue uses it.
+  sources comes from the server of the campaign: to be put behind one "source" object before the catalog uses it.

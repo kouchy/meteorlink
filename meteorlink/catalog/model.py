@@ -1,13 +1,16 @@
-"""The description files of a catalogue: what they may hold, and how they are checked.
+"""The description files of a catalog: what they may hold, and how they are checked.
 
-A catalogue is a folder, apart from the data (the data are never written, this folder is what an administrator edits):
+A catalog is a folder, apart from the data (the data are never written, this folder is what an administrator edits):
 
     catalog.toml            title, where the data are, where the cache goes
-    datasets/<id>.toml      one per dataset: THE object of the catalogue (one camera, one format, one licence, one DOI)
+    datasets/<id>.toml      one per dataset: THE object of the catalog (one camera, one format, one licence, one DOI)
     events/<id>.toml        optional: what was observed (a shower and its year, a cluster, a fireball)
     campaigns/<id>.toml     optional: who observed and how; several datasets share its description
 
-The id of an object is the name of its file. It is its address on the site and never changes once published.
+The id of an object is the name of its file: a short name chosen by hand (gem26-b12), its address on the site
+(/d/gem26-b12). A dataset may be renamed: its former ids are listed in former_ids, their addresses lead to the new one,
+and an id once used is never given to another dataset (load() refuses it). Its versions are declared by hand
+([[versions]]): each says which recordings it had, by their fingerprints (catalog/fingerprint.py).
 A dataset names its event and its campaign when it has them; nothing is deduced from where its files are.
 A key that is not listed here is an error: a typing mistake must not silently drop a licence or a visibility.
 """
@@ -19,6 +22,7 @@ import re
 import tomllib
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+FP_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 PLATFORMS = ("ground", "aircraft", "balloon", "satellite")
 
 # key -> (type, required); a table is free: its content is shown as written
@@ -28,7 +32,8 @@ DATASET_KEYS = {"title": (str, True), "format": (str, True), "path": (str, True)
                 "event": (str, False), "campaign": (str, False), "platform": (str, False), "license": (str, False),
                 "doi": (str, False), "cite": (str, False), "owner": (str, False), "visibility": ((str, list), False),
                 "sensor": (dict, False), "optics": (dict, False), "settings": (dict, False), "position": (dict, False),
-                "sessions": (list, True)}
+                "sessions": (list, True), "former_ids": (list, False), "versions": (list, False)}
+VERSION_KEYS = {"version": (int, True), "date": ((dt.date, str), True), "note": (str, False), "sessions": (dict, True)}
 SESSION_KEYS = {"id": (str, True), "path": (str, True), "title": (str, False)}
 EVENT_KEYS = {"title": (str, True), "summary": (str, False), "start": ((dt.date, str), False), "end": ((dt.date, str), False),
               "kind": (str, False)}
@@ -131,8 +136,36 @@ def _folder(catalog, sub, keys):
     return out
 
 
+def _is_date(text):
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text)) and dt.date.fromisoformat(text) is not None
+    except ValueError:
+        return False
+
+
+def _versions(d, where):
+    """[[versions]]: numbered 1, 2, 3... in order, dated, each with the fingerprints of its sessions."""
+    vs = d.setdefault("versions", [])
+    last = ""
+    for i, v in enumerate(vs, 1):
+        w = "%s [[versions]] #%d" % (where, i)
+        if not isinstance(v, dict):
+            raise DescriptionError("%s: versions must be written [[versions]]" % where)
+        _check(v, VERSION_KEYS, w)
+        if v["version"] != i:
+            raise DescriptionError("%s: version %r: the versions are numbered 1, 2, 3... in order" % (w, v["version"]))
+        if not _is_date(str(v["date"])) or str(v["date"]) < last:
+            raise DescriptionError("%s: date %r: YYYY-MM-DD, not before the date of the version before" % (w, v["date"]))
+        last = str(v["date"])
+        if not v["sessions"]:
+            raise DescriptionError("%s: sessions: the fingerprint of at least one session" % w)
+        for sid, fp in v["sessions"].items():
+            if not ID_RE.fullmatch(sid) or not isinstance(fp, str) or not FP_RE.fullmatch(fp):
+                raise DescriptionError('%s: sessions: %s = "sha256:<64 hex>" expected (catalog.py check prints them)' % (w, sid))
+
+
 def load(catalog):
-    """Read and check every description of the catalogue folder.
+    """Read and check every description of the catalog folder.
     Returns {'catalog': ..., 'datasets': {id: ...}, 'events': {id: ...}, 'campaigns': {id: ...}}; each session of a
     dataset has 'folder', its real path on this machine (never sent to a visitor). Raises DescriptionError."""
     cpath = os.path.join(catalog, "catalog.toml")
@@ -167,12 +200,24 @@ def load(catalog):
             if not isinstance(s, dict):
                 raise DescriptionError("%s: sessions must be written [[sessions]]" % where)
             _check(s, SESSION_KEYS, where + " [[sessions]]")
-            if not ID_RE.fullmatch(s["id"]):
-                raise DescriptionError("%s: session id %r: lower-case letters, digits and '-'" % (where, s["id"]))
+            if not ID_RE.fullmatch(s["id"]) or re.fullmatch(r"v\d+", s["id"]):
+                raise DescriptionError("%s: session id %r: lower-case letters, digits and '-', and not v1, v2... (the "
+                                       "addresses of the versions)" % (where, s["id"]))
             if s["id"] in seen:
                 raise DescriptionError("%s: session id %r is used twice" % (where, s["id"]))
             seen.add(s["id"])
             s["folder"] = inside(base, s["path"], where + " session " + s["id"])
+    names = {}   # every id, present or former, belongs to one dataset for ever
+    for oid, d in datasets.items():
+        where = os.path.join(catalog, "datasets", oid + ".toml")
+        for n in [oid] + list(d.get("former_ids", [])):
+            if not isinstance(n, str) or not ID_RE.fullmatch(n):
+                raise DescriptionError("%s: former_ids: %r is not an id (lower-case letters, digits and '-')" % (where, n))
+            if n in names:
+                raise DescriptionError("%s: the id %r is already %s: an id is never given to two datasets, even after "
+                                       "a renaming" % (where, n, "its own" if names[n] == oid else "used by datasets/%s.toml" % names[n]))
+            names[n] = oid
+        _versions(d, where)
     # One folder belongs to one session: two datasets on the same folder, or one inside the other, would let the
     # public one show what the other keeps for its groups.
     owners = sorted((s["folder"], oid + "/" + s["id"]) for oid, d in datasets.items() for s in d["sessions"])

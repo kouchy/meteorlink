@@ -4,7 +4,7 @@ A site to browse, replay and (later) download recorded datasets. It only reads: 
 request never carries a path, and the data folders can be mounted read-only. The design, the decisions and what
 is still to do are in the design document of the project; this page says how to run what exists.
 
-## The catalogue folder
+## The catalog folder
 
 Apart from the data. This is what an administrator edits; the data are never touched.
 
@@ -17,6 +17,10 @@ cache/                  made by the commands; can be deleted, `index` makes it a
 ```
 
 The id of an object is the name of its file: lower-case letters, digits and `-`. It is its address on the site.
+For a dataset, choose a short readable name, such as `gem26-b12`: it is what a publication cites
+(`https://SITE/d/gem26-b12`). It can be changed later: rename the file and keep the old name in `former_ids`; the old
+address then leads to the new one for good. An id is never given to two datasets, even after a renaming: `check`
+refuses it.
 
 `catalog.toml`
 ```toml
@@ -27,7 +31,7 @@ cache = "cache"                      # optional; never inside data_root
 publish_annotators = false           # optional: show who made each label
 ```
 
-`datasets/geminids-2026-ground-basler-12mm.toml`
+`datasets/gem26-b12.toml`
 ```toml
 title = "Geminids 2026, ground, Basler acA1920-40um, 12 mm"
 summary = "Two nights at the maximum."
@@ -41,6 +45,7 @@ doi = "10.xxxx/xxxxx"
 cite = "How to cite this dataset."
 owner = "Who to ask."
 visibility = "public"                # "public" (default) or a list of groups: then it does not exist for a visitor
+former_ids = ["geminids-2026-ground-basler-12mm"]   # optional: its former names, which lead to it
 
 [sensor]                             # sensor, optics, settings, position: free tables, shown as written
 model = "Basler acA1920-40um"
@@ -54,14 +59,43 @@ title = "Night of 12 December"       # optional
 [[sessions]]
 id = "13"
 path = "13"
+
+[[versions]]                         # optional, declared by hand: see below
+version = 1
+date = 2026-12-20
+note = "First release: the two nights."
+sessions = { "12" = "sha256:0141…", "13" = "sha256:77e0…" }
 ```
 
 A key that is not known is an error, so that a typing mistake cannot silently drop a licence or a visibility.
+A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
+
+## Fingerprints and versions
+
+The **fingerprint** of a session is a SHA-256 of its frames as the camera gave them (decoded: the same for a raw
+`.bin` and for its lossless `.binz`) and of the time of each frame. It does not change as long as the recordings do
+not change, whatever is done to the files (compressed, copied, moved). The fingerprint of a dataset, or of a
+version, combines those of its sessions, sorted: a session added, removed or changed gives another one.
+
+    session  = sha256("meteorlink-fingerprint 1\n<width> <height> <pixel format> <frames>\n"
+                      + for each segment, in order: hex(sha256(for each frame: int64 LE of round(utc * 1e6) + its bytes)) + "\n")
+    set      = sha256(the session fingerprints, sorted, one per line + "\n")
+
+Computing them reads everything once (about an hour per night on 8 cores). `catalog.py fingerprint` does it and keeps
+the result per segment in `cache/fingerprints.json`, with the size and date of each file: a segment that did not
+change is not read again. It can be stopped and started again; it never writes in the data.
+
+A **version** is declared by hand, in the description, when the recordings are ready to be cited: its number, its
+date, a note, and the fingerprint of each of its sessions. `catalog.py check` says where each dataset stands: the
+recordings served are version N, or they changed since the last one, and then it gives the `[[versions]]` block to
+paste to declare the next one. A version stays in the description for good, even when its recordings are no longer
+served: its page says what changed since.
 
 ## Commands
 
 ```bash
-./catalog.py check  CATALOG     # reads the descriptions, says what is wrong; writes nothing
+./catalog.py check  CATALOG     # reads the descriptions, says what is wrong and where each version stands; writes nothing
+./catalog.py fingerprint CATALOG [--jobs N]   # computes the fingerprints (long), writes CATALOG/cache/fingerprints.json
 ./catalog.py index  CATALOG     # opens every session (read-only), writes CATALOG/cache/index.json
 ./catalog.py serve  CATALOG     # http://127.0.0.1:8080/ ; --bind and --port to change
 ```
@@ -76,7 +110,11 @@ real site, which will ask for LDAP passwords.
 
 | address | what |
 |---|---|
-| `/` | the page (`static/catalog.html`, `static/catalog/`) |
+| `/` | the page (`static/catalog.html`, `static/catalog/`): the list of the datasets |
+| `/d/<dataset>` | the page of a dataset: the address to cite. A former id leads to the present one (301) |
+| `/d/<dataset>/v<n>` | one of its versions: date, note, fingerprints, what changed since |
+| `/d/<dataset>/<session>?g=<frame>` | the viewer of a session |
+| `/h/<fingerprint>` | leads (302) to what has this fingerprint: a session, a dataset, a version; 12 hex characters at least |
 | `/api/catalog` | the public datasets, their events and campaigns |
 | `/api/dataset?id=` | one dataset: description, sessions, how to read its files |
 | `/api/session?d=&s=` | one session: frames, recording bands, ground truth, FMDT detections |
@@ -89,7 +127,7 @@ The names of the annotators are sent only with `publish_annotators = true`.
 
 - **Nothing is written in the data.** The readers open files for reading only and compute nothing into the nights;
   the tracks shown are those the recording left (`tracks.txt`, saved trajectories). The only folder written is the
-  cache of the catalogue (`index.json`), refused inside the data.
+  cache of the catalog (`index.json`), refused inside the data.
 - **A request names ids, never a path.** The ids are looked up in the index. A session whose folder was replaced by
   a link since the index was built is not served; a session holding a link that leads out of its folder is refused
   by `index`. One folder belongs to one session.
@@ -125,6 +163,6 @@ A new format is a module of that folder with the same `Reader` and `Session` (se
 
 ## Tests
 
-`python3 dev/test_catalog.py` builds a small catalogue, indexes and serves it, and checks the descriptions, what
+`python3 dev/test_catalog.py` builds a small catalog, indexes and serves it, and checks the descriptions, what
 the site shows, what it refuses, and that the data folder is byte-identical (names, sizes, dates, contents) after
 the index and a walk through every address, with the data made read-only for the walk.

@@ -2,7 +2,7 @@
 
 review/ reads recorded nights: segments, frames, detections, ground truth. It does not know where the nights are,
 nor whether one is being written, nor what a demo night is: the application says so by giving a Host. MeteorLink
-Campaign gives one that looks at the disks and at the running acquisition (campaign/reviewhost.py); a catalogue
+Campaign gives one that looks at the disks and at the running acquisition (campaign/reviewhost.py); a catalog
 gives one that reads its index. Without a host, review/ sees no night at all.
 """
 

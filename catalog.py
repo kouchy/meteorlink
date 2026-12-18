@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """MeteorLink Catalog: browse and replay recorded datasets, read-only.
 
-    catalog.py check  CATALOG          read the description files and say what is wrong (nothing is written)
-    catalog.py index  CATALOG          open every session, write the index in the cache folder of the catalogue
-    catalog.py serve  CATALOG          serve the site (run `index` first, and again when data are added)
+    catalog.py check        CATALOG    read the descriptions and the sessions, say what is wrong and where each dataset
+                                       stands against its declared versions (nothing is written)
+    catalog.py fingerprint  CATALOG    compute the fingerprint of every recording (long: it reads every frame once;
+                                       what is done is kept in the cache, an interrupted run goes on where it stopped)
+    catalog.py index        CATALOG    open every session, write the index in the cache folder of the catalog
+    catalog.py serve        CATALOG    serve the site (run `index` first, and again when data are added)
 
 CATALOG is the folder holding catalog.toml, datasets/, events/ and campaigns/ (docs/catalog.md). The data
 themselves are never written: the index, the cache and the descriptions live elsewhere.
@@ -13,6 +16,7 @@ import argparse
 import sys
 from http.server import ThreadingHTTPServer
 
+from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index
 from meteorlink.catalog import model
 from meteorlink.catalog import web
@@ -21,9 +25,11 @@ from meteorlink.catalog import web
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "index", "serve"):
+    for name in ("check", "fingerprint", "index", "serve"):
         p = sub.add_parser(name)
         p.add_argument("catalog")
+        if name == "fingerprint":
+            p.add_argument("--jobs", type=int, default=None, help="processes that read at the same time (default: every core)")
         if name == "serve":
             p.add_argument("--port", type=int, default=8080)
             p.add_argument("--bind", default="127.0.0.1", help="address to listen on (default: this machine only; "
@@ -32,10 +38,28 @@ def main():
     a = ap.parse_args()
     try:
         if a.cmd == "check":
-            m = model.load(a.catalog)
+            m = index.build(a.catalog)   # reads only: the index is not written
             print("%d dataset(s), %d event(s), %d campaign(s): the descriptions are valid"
                   % (len(m["datasets"]), len(m["events"]), len(m["campaigns"])))
-            return 0
+            bad = 0
+            for oid, d in sorted(m["datasets"].items()):
+                for s in d["sessions"]:
+                    if s.get("error"):
+                        bad += 1
+                        print("  %s/%s cannot be read: %s" % (oid, s["id"], s["error"]))
+                print("  %s: %s" % (oid, index.status(d)))
+                if d["fingerprint"] and not d["version_now"]:
+                    print("\n" + "\n".join("      " + x for x in index.suggest(d).splitlines()) + "\n")
+            return 1 if bad else 0
+        if a.cmd == "fingerprint":
+            m = model.load(a.catalog)
+            todo = [("%s/%s" % (oid, s["id"]), s["folder"], d["format"]) for oid, d in sorted(m["datasets"].items())
+                    for s in d["sessions"]]
+            _, bad = fingerprint.compute(todo, m["catalog"]["cache"], jobs=a.jobs, say=print)
+            if bad:
+                print("%d session(s) without a fingerprint: %s" % (len(bad), ", ".join(bad)))
+            print("done: `catalog.py check` says where each dataset stands, `catalog.py index` shows it on the site")
+            return 1 if bad else 0
         if a.cmd == "index":
             idx = index.build(a.catalog, say=print)
             bad = sum(1 for d in idx["datasets"].values() for s in d["sessions"] if s.get("error"))

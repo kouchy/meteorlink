@@ -15,6 +15,7 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler
 
+from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model
 from meteorlink.core import HERE
@@ -36,9 +37,13 @@ BODIES = {}                                # (dataset, session, index time) -> e
 BODIES_MAX = 8
 BODIES_LOCK = threading.Lock()
 PUBLIC_DATASET = ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "cite", "owner",
-                  "sensor", "optics", "settings", "position")
+                  "sensor", "optics", "settings", "position", "former_ids", "fingerprint", "version_now")
 PUBLIC_SESSION = ("id", "title", "frames", "width", "height", "pixel_format", "bit_depth", "fps", "start_utc", "end_utc",
-                  "files", "bytes", "labels", "kind")
+                  "files", "bytes", "labels", "kind", "fingerprint")
+# The addresses of the page (the server answers them with the page, which shows what they name):
+#   /d/<dataset>   /d/<dataset>/<session>   /d/<dataset>/v<n>   and /h/<fingerprint> which leads to one of them
+PAGE_RE = re.compile(r"/d/([a-z0-9][a-z0-9-]{0,63})(/(?:v\d{1,4}|[a-z0-9][a-z0-9-]{0,63}))?/?")
+HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
 
@@ -54,17 +59,29 @@ class Catalog:
     def __init__(self, folder):
         self.folder, self.lock, self.mtime, self.checked = folder, threading.Lock(), 0, 0.0
         self.datasets, self.events, self.campaigns, self.info = {}, {}, {}, {}
+        self.former, self.prints = {}, []
         self.load()
 
     def load(self):
         idx, mtime = cindex.read(self.folder)
         ds = {i: d for i, d in idx["datasets"].items() if d.get("visibility") == "public"}
-        for d in ds.values():
+        former, prints = {}, []
+        for i, d in ds.items():
             d["sessions"] = [s for s in d["sessions"] if not s.get("error")]
+            former.update((f, i) for f in d.get("former_ids", []))
+            # what an address /h/<fingerprint> may lead to, the first found wins: what is served now (in every
+            # dataset), then the versions
+            prints += [(s["fingerprint"], "/d/%s/%s" % (i, s["id"])) for s in d["sessions"] if s.get("fingerprint")]
+            if d.get("fingerprint"):
+                prints.append((d["fingerprint"], "/d/" + i))
+        for i, d in ds.items():
+            for v in d.get("versions", []):
+                prints.append((v["fingerprint"], "/d/%s/v%d" % (i, v["version"])))
+                prints += [(fp, "/d/%s/v%d" % (i, v["version"])) for fp in v["sessions"].values()]
         used_e = {d.get("event") for d in ds.values()}
         used_c = {d.get("campaign") for d in ds.values()}
         with self.lock:
-            self.datasets = ds
+            self.datasets, self.former, self.prints = ds, former, prints
             self.events = {i: e for i, e in idx["events"].items() if i in used_e}
             self.campaigns = {i: c for i, c in idx["campaigns"].items() if i in used_c}
             c = idx["catalog"]
@@ -82,9 +99,17 @@ class Catalog:
                 pass   # an index being rewritten or broken: the one in memory keeps serving
         return self
 
+    def dataset(self, did):
+        """The dataset with this id, or with this former id; None when there is none (or it is not public)."""
+        return self.datasets.get(did) or self.datasets.get(self.former.get(did, ""))
+
+    def resolve(self, hexa):
+        """The address a fingerprint (or its first 12+ hex characters) leads to, None when it is not known."""
+        return next((to for fp, to in self.prints if fp[len("sha256:"):].startswith(hexa)), None)
+
     def session(self, q):
         """(dataset, session) named by d= and s=, None when either does not exist (or is not public)."""
-        d = self.datasets.get(q.get("d", [""])[0])
+        d = self.dataset(q.get("d", [""])[0])
         s = next((s for s in d["sessions"] if s["id"] == q.get("s", [""])[0]), None) if d else None
         if not s or os.path.realpath(s["folder"]) != s["folder"]:   # replaced by a link since the index: not served
             return None
@@ -92,7 +117,7 @@ class Catalog:
 
 
 class CatalogHost(host.Host):
-    """What the catalogue answers to review/: the nights are the sessions of its index, none is being written."""
+    """What the catalog answers to review/: the nights are the sessions of its index, none is being written."""
 
     def __init__(self, catalog):
         self.catalog = catalog
@@ -103,7 +128,8 @@ class CatalogHost(host.Host):
 
 def _summary(d):
     ss = d["sessions"]
-    out = {k: d[k] for k in ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi") if k in d}
+    out = {k: d[k] for k in ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "version_now") if k in d}
+    out["fingerprint"] = fingerprint.short(d.get("fingerprint"))
     out.update(sessions=len(ss), frames=sum(s["frames"] for s in ss), bytes=sum(s["bytes"] for s in ss),
                start_utc=min((s["start_utc"] for s in ss), default=None), end_utc=max((s["end_utc"] for s in ss), default=None),
                labels=sum(s["labels"] for s in ss))
@@ -159,9 +185,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     # ---- routes: every one only reads ---- #
-    def get_page(self, q):
+    def get_page(self, q, code=200):
         with open(os.path.join(STATIC, "catalog.html"), "rb") as f:
-            self._send(200, f.read(), "text/html; charset=utf-8")
+            self._send(code, f.read(), "text/html; charset=utf-8")
+
+    def redirect(self, to, code=302):
+        self.send_response(code)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+
+    def page_at(self, u):
+        """/d/... and /h/...: the page when the address names something public, else the page with 404 (it says so).
+        A former id leads to the present one (301: for good); a fingerprint to what has it (302: it may change)."""
+        c = self.catalog.fresh()
+        m = PAGE_RE.fullmatch(u.path)
+        if m:
+            did, rest = m.group(1), m.group(2) or ""
+            if did not in c.datasets and did in c.former:
+                return self.redirect("/d/" + c.former[did] + rest + ("?" + u.query if u.query else ""), 301)
+            d = c.datasets.get(did)
+            ok = d and (not rest or any(rest == "/" + s["id"] for s in d["sessions"])
+                        or any(rest == "/v%d" % v["version"] for v in d.get("versions", [])))
+            return self.get_page({}, 200 if ok else 404)
+        m = HASH_RE.fullmatch(u.path)
+        to = c.resolve(m.group(1)) if m else None
+        return self.redirect(to) if to else self.get_page({}, 404)
 
     def get_catalog(self, q):
         c = self.catalog.fresh()
@@ -170,10 +220,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_dataset(self, q):
         c = self.catalog.fresh()
-        d = c.datasets.get(q.get("id", [""])[0])
+        d = c.dataset(q.get("id", [""])[0])
         if not d:
             return self.not_found()
         out = {k: d[k] for k in PUBLIC_DATASET if k in d}
+        out["versions"] = [{"version": v["version"], "date": v["date"], "note": v.get("note", ""), "fingerprint": v["fingerprint"],
+                            "current": v["current"], "sessions": [{"id": sid, "fingerprint": fp, "still": v["still"][sid]}
+                                                                  for sid, fp in v["sessions"].items()]}
+                           for v in d.get("versions", [])]
         out["sessions"] = [{k: s[k] for k in PUBLIC_SESSION if k in s} for s in d["sessions"]]
         out["event_info"], out["campaign_info"] = c.events.get(d.get("event")), c.campaigns.get(d.get("campaign"))
         r = formats.reader(d["format"])
@@ -254,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
             u = urllib.parse.urlsplit(self.path)
             if len(self.path) > 2000:
                 return self.send_json(414, {"error": "address too long"})
+            if u.path.startswith(("/d/", "/h/")):
+                return self.page_at(u)
             fn = self.GET.get(u.path)
             if fn:
                 try:
@@ -284,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def prepare(folder):
-    """Load the index of the catalogue folder and tell review/ where the nights are. Returns the Catalog."""
+    """Load the index of the catalog folder and tell review/ where the nights are. Returns the Catalog."""
     c = Catalog(folder)
     host.set_host(CatalogHost(c))
     replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:

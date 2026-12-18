@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of MeteorLink Catalog (standard library only): python3 dev/test_catalog.py
 
-A small catalogue is made in a temporary folder (two public datasets, one that is not public, an event, a campaign),
+A small catalog is made in a temporary folder (two public datasets, one that is not public, an event, a campaign),
 indexed and served on this machine. The tests check the descriptions, what the site shows, what it refuses, and the
 rule the whole design rests on: NOTHING IS WRITTEN IN THE DATA. The data folder is fingerprinted (names, sizes, dates,
 contents) before and after a walk through every address of the site, and it is made read-only for the walk.
@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -72,7 +73,7 @@ def make(tmp):
     for d in ("datasets", "events", "campaigns"):
         os.makedirs(os.path.join(cat, d))
     w = lambda rel, text: open(os.path.join(cat, rel), "w").write(text)
-    w("catalog.toml", 'title = "Test catalogue"\ndata_root = "../data"\nsummary = "For the tests."\n')
+    w("catalog.toml", 'title = "Test catalog"\ndata_root = "../data"\nsummary = "For the tests."\n')
     w("events/geminids-2026.toml", 'title = "Geminids 2026"\nkind = "shower"\nstart = 2026-12-12\n')
     w("campaigns/ground-2026.toml", 'title = "Ground campaign 2026"\nplace = "Somewhere dark"\nteam = ["A", "B"]\n')
     w("datasets/cam-a.toml", 'title = "Camera A"\nformat = "meteorlink-segments"\npath = "2026_gem/ground/cam_a"\n'
@@ -82,6 +83,17 @@ def make(tmp):
       '[[sessions]]\nid = "n1"\npath = "n1"\n')
     w("datasets/cam-b.toml", 'title = "Camera B, under embargo"\nformat = "meteorlink-segments"\npath = "2026_gem/ground/cam_b"\n'
       'event = "geminids-2026"\nvisibility = ["team"]\n[[sessions]]\nid = "12"\npath = "12"\n')
+    # cam_b (not public) holds other recordings: one byte of one frame differs, so that its fingerprint is its own
+    seg = os.path.join(data, "2026_gem/ground/cam_b/12/seg_20261213_200000.250000.bin")
+    with open(seg, "r+b") as f:
+        f.seek(7)
+        b = f.read(1)
+        f.seek(7)
+        f.write(bytes([b[0] ^ 1]))
+    old = time.time() - 3600   # recordings finished an hour ago: settled
+    for root, dirs, files in os.walk(data):
+        for n in files:
+            os.utime(os.path.join(root, n), (old, old))
     return data, cat
 
 
@@ -122,6 +134,17 @@ def test_descriptions(tmp, data, cat):
     refused("two datasets on the same folder (one could publish what the other keeps)", base, word="share a folder")
     refused("a dataset inside the session of another", base.replace('path = "isolated/cam_c"', 'path = "isolated/cam_c/n1"').replace('path = "n1"', 'path = "fmdt"'),
             word="share a folder") if os.path.isdir(os.path.join(data, "isolated/cam_c/n1/fmdt")) else None
+    fp = '"sha256:' + "a" * 64 + '"'
+    v1 = '\n[[versions]]\nversion = 1\ndate = 2026-12-19\nsessions = { "n1" = %s }\n' % fp
+    refused("a former id that another dataset has", base.replace('format', 'former_ids = ["cam-a"]\nformat'), word="used by datasets/cam-a.toml")
+    refused("a former id equal to its own id", base.replace('format', 'former_ids = ["zz"]\nformat'), word="its own")
+    refused("a former id that is not an id", base.replace('format', 'former_ids = ["Old Name"]\nformat'), word="former_ids")
+    refused("a session called like a version (v1)", base.replace('id = "n1"', 'id = "v1"'), word="not v1, v2")
+    refused("versions not numbered from 1", base + v1.replace("version = 1", "version = 2"), word="numbered 1, 2, 3")
+    refused("a version without the fingerprints of its sessions", base + v1.replace(fp, '"abc"'), word="sha256:<64 hex>")
+    refused("a version dated before the one before", base + v1 + v1.replace("version = 1", "version = 2").replace("2026-12-19", "2026-12-01"),
+            word="not before the date")
+    refused("an unknown key in a version", base + v1.replace("version = 1", "version = 1\ndoi = \"x\""), word="unknown key 'doi'")
     os.symlink("/etc", os.path.join(data, "isolated/cam_c/link"))
     refused("a link pointing out of the data", base.replace('path = "n1"', 'path = "link"'), word="leaves")
     os.remove(os.path.join(data, "isolated/cam_c/link"))
@@ -133,7 +156,67 @@ def test_descriptions(tmp, data, cat):
     except model.DescriptionError as e:
         check("a cache inside the data is refused", "inside the data" in str(e), e)
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "Test catalogue"\ndata_root = "../data"\nsummary = "For the tests."\n')
+        f.write('title = "Test catalog"\ndata_root = "../data"\nsummary = "For the tests."\n')
+
+
+def test_fingerprint(tmp, data):
+    print("fingerprint of the recordings")
+    from meteorlink.catalog import fingerprint as fpm
+    from meteorlink.review import formats, segz
+    fmt, src = "meteorlink-segments", os.path.join(data, "2026_gem/ground/cam_a/12")
+    before = fingerprint(data)
+    comp = os.path.join(tmp, "compressed_12")   # the same night with every raw segment compressed without loss
+    shutil.copytree(src, comp)
+    s = formats.open_session(comp, fmt)
+    codec = "zstd" if segz.codec_available("zstd")[0] else "none"
+    for x in list(s.night.segs):
+        if x.path.endswith(".bin"):
+            frames = [d for _, d in s.chunk_frames(os.path.basename(x.path))]
+            if os.path.exists(x.path + "z"):
+                os.remove(x.path + "z")
+            w = segz.Writer(x.path + "z", x.w, x.h, x.fmt, x.fb, codec)
+            for f in frames:
+                w.write(f)
+            w.close()
+            os.remove(x.path)
+    check("the copy has compressed segments only", not [n for n in os.listdir(comp) if n.endswith(".bin")])
+    cache, said = os.path.join(tmp, "fp_cache"), []
+    _, bad = fpm.compute([("raw", src, fmt), ("compressed", comp, fmt)], cache, jobs=2, say=said.append)
+    check("files written less than 5 min ago are not fingerprinted (they may still be written)", bad == ["compressed"], (bad, said))
+    said.clear()
+    r, bad = fpm.compute([("raw", src, fmt), ("compressed", comp, fmt)], cache, jobs=2, say=said.append, settled=0)
+    check("a fingerprint is sha256:<64 hex>", all(fpm.FP_RE.fullmatch(x or "") for x in r.values()), r)
+    check("raw and compressed without loss: the same fingerprint", r[src] == r[comp], r)
+    said.clear()
+    r2, _ = fpm.compute([("raw", src, fmt), ("compressed", comp, fmt)], cache, jobs=2, say=said.append, settled=0)
+    check("a second run reads nothing: everything comes from the cache", r2 == r and all("already known" in x for x in said), said)
+    seg = sorted(n for n in os.listdir(comp) if n.endswith(".binz"))[0]
+    shutil.copy(os.path.join(src, seg.replace(".binz", ".bin")) if os.path.exists(os.path.join(src, seg.replace(".binz", ".bin"))) else os.path.join(src, seg),
+                os.path.join(tmp, "spare"))
+    s = formats.open_session(comp, fmt)
+    x = next(x for x in s.night.segs if os.path.basename(x.path) == seg)
+    frames = [bytearray(d) for _, d in s.chunk_frames(seg)]
+    frames[1][5] ^= 1   # one bit of one frame
+    os.remove(x.path)
+    w = segz.Writer(x.path, x.w, x.h, x.fmt, x.fb, codec)
+    for f in frames:
+        w.write(bytes(f))
+    w.close()
+    r3, _ = fpm.compute([("compressed", comp, fmt)], cache, jobs=1, settled=0)
+    check("one bit of one frame changed: another fingerprint", r3[comp] != r[comp] and fpm.FP_RE.fullmatch(r3[comp] or ""), r3)
+    csv = os.path.join(comp, seg.replace(".binz", ".csv"))
+    lines = open(csv).read().splitlines(True)
+    k = next(i for i, l in enumerate(lines) if l[:1].isdigit())
+    f0 = lines[k].split(",")
+    f0[0] = f0[0][:-6] + "%06d" % ((int(f0[0][-6:]) + 1000) % 1000000)   # Local_UT one millisecond later
+    lines[k] = ",".join(f0)
+    with open(csv, "w") as f:
+        f.writelines(lines)
+    r4, _ = fpm.compute([("compressed", comp, fmt)], cache, jobs=1, settled=0)
+    check("the time of one frame changed (its .csv rewritten): the cache is not used, another fingerprint", r4[comp] not in (r3[comp], None), (r4, lines[k]))
+    check("the set of a dataset does not depend on the order of its sessions",
+          fpm.combine([r[src], r3[comp]]) == fpm.combine([r3[comp], r[src]]) != fpm.combine([r[src]]))
+    check("computing the fingerprints wrote nothing in the data", before == fingerprint(data))
 
 
 def get(base, path, method="GET", data=None):
@@ -259,11 +342,103 @@ def test_site(tmp, data, cat):
         r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
         check("the index is good again once the link is gone", r.returncode == 0, r.stdout + r.stderr)
         srv.shutdown()
-        check("the walk used the cache folder of the catalogue, outside the data", os.path.isfile(os.path.join(cat, "cache", "index.json")))
+        check("the walk used the cache folder of the catalog, outside the data", os.path.isfile(os.path.join(cat, "cache", "index.json")))
     finally:
         chmod_tree(data, True)
     state = os.path.join(tmp, "home")
     check("nothing was written in the home of the user either", not os.path.exists(state) or not os.listdir(state), os.listdir(state) if os.path.exists(state) else "")
+
+
+def test_addresses(tmp, data, cat):
+    print("fingerprints, versions and stable addresses")
+    run = lambda *a: subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py")] + list(a), capture_output=True, text=True)
+    before = fingerprint(data)
+    chmod_tree(data, False)
+    try:
+        r = run("fingerprint", cat, "--jobs", "2")
+        check("catalog.py fingerprint runs on read-only data", r.returncode == 0, r.stdout + r.stderr)
+        r = run("check", cat)
+        check("check: no version declared yet, and the block to add is given", "no version declared yet" in r.stdout
+              and "[[versions]]" in r.stdout and 'sessions = { "12" = "sha256:' in r.stdout, r.stdout + r.stderr)
+        block = r.stdout.split("cam-a:", 1)[1].split("[[versions]]", 1)[1].split("\n\n", 1)[0]
+        block = "[[versions]]" + "\n".join(line.strip() for line in block.splitlines())
+        p = os.path.join(cat, "datasets/cam-a.toml")
+        text = open(p).read()
+        os.rename(p, os.path.join(cat, "datasets/gem26-a.toml"))   # renamed, its former id kept
+        with open(os.path.join(cat, "datasets/gem26-a.toml"), "w") as f:
+            f.write(text.replace("[sensor]", 'former_ids = ["cam-a"]\n[sensor]') + "\n" + block.replace("What changed.", "First release.") + "\n")
+        r = run("check", cat)
+        check("check: the recordings are version 1", "gem26-a: " in r.stdout and "= version 1" in r.stdout.split("gem26-a: ")[1].split("\n")[0], r.stdout + r.stderr)
+        from meteorlink.catalog import fingerprint as fpm
+        cache = fpm.load_cache(os.path.join(cat, "cache"))
+        pb = os.path.join(cat, "datasets/cam-b.toml")   # the dataset that is not public: a former id and a version too
+        from meteorlink.review import formats
+        fpb, _ = fpm.known(formats.open_session(os.path.join(data, "2026_gem/ground/cam_b/12"), "meteorlink-segments"),
+                           os.path.join(data, "2026_gem/ground/cam_b/12"), cache)
+        with open(pb, "a") as f:
+            f.write('\n[[versions]]\nversion = 1\ndate = 2026-12-19\nsessions = { "12" = "%s" }\n' % fpb)
+        text = open(pb).read()
+        with open(pb, "w") as f:
+            f.write(text.replace('visibility', 'former_ids = ["cam-b-old"]\nvisibility'))
+        r = run("index", cat)
+        check("index with the fingerprints and the version", r.returncode == 0, r.stdout + r.stderr)
+        from meteorlink.catalog import web
+        web.prepare(cat)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        d = json.loads(get(base, "/api/dataset?id=gem26-a")[2])
+        check("the dataset gives its fingerprint, its version now and its former ids", (d["fingerprint"] or "").startswith("sha256:")
+              and d["version_now"] == 1 and d["former_ids"] == ["cam-a"] and d["versions"][0]["current"]
+              and all(x["still"] for x in d["versions"][0]["sessions"]), d)
+        check("every session gives its fingerprint", all((x.get("fingerprint") or "").startswith("sha256:") for x in d["sessions"]))
+        for path in ("/d/gem26-a", "/d/gem26-a/", "/d/gem26-a/12", "/d/gem26-a/v1"):
+            code, hdr, body = get(base, path)
+            check("the page at %s" % path, code == 200 and b"<title>" in body and "default-src 'self'" in hdr.get("Content-Security-Policy", ""), code)
+        for path in ("/d/nope", "/d/gem26-a/v2", "/d/gem26-a/99", "/d/cam-b", "/d/../catalog.py", "/d/gem26-a/12/x", "/d/GEM"):
+            code, _, body = get(base, path)
+            check("404 with the page: %s" % path, code == 404 and tmp.encode() not in body, code)
+
+        class NoFollow(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
+        opener = urllib.request.build_opener(NoFollow)
+
+        def where(path):
+            try:
+                r = opener.open(base + path, timeout=10)
+                return r.status, r.headers.get("Location")
+            except urllib.error.HTTPError as e:
+                return e.code, e.headers.get("Location")
+        check("a former id leads to the present one, for good (301), with the rest of the address",
+              where("/d/cam-a/12?g=3") == (301, "/d/gem26-a/12?g=3"), where("/d/cam-a/12?g=3"))
+        fpd, fps = d["fingerprint"][7:], d["sessions"][0]["fingerprint"][7:]
+        check("/h/<12 hex> of the dataset leads to it", where("/h/" + fpd[:12]) == (302, "/d/gem26-a"), where("/h/" + fpd[:12]))
+        # every session of the test catalog is a copy of the same night: the same recordings, the same fingerprint
+        check("/h/<64 hex> of a session leads to the viewer of a session that has it",
+              where("/h/" + fps) in ((302, "/d/gem26-a/12"), (302, "/d/gem26-a/13"), (302, "/d/cam-c/n1")), where("/h/" + fps))
+        check("/h/sha256:<hex> works too", where("/h/sha256:" + fpd[:16]) == (302, "/d/gem26-a"))
+        check("/h/ with fewer than 12 hex characters, or unknown: 404", where("/h/" + fpd[:8])[0] == 404 and where("/h/" + "0" * 12)[0] == 404)
+        cl = json.loads(get(base, "/api/catalog")[2])
+        check("the list gives the short fingerprint and the version", any(x["id"] == "gem26-a" and len(x["fingerprint"]) == 12
+                                                                           and x["version_now"] == 1 for x in cl["datasets"]), cl["datasets"])
+        idx = json.load(open(os.path.join(cat, "cache", "index.json")))
+        fpb_set = idx["datasets"]["cam-b"]["fingerprint"][7:]
+        check("the dataset that is not public has recordings of its own", fpb and fpb[7:] not in (fpd, fps) and fpb_set != fpd, (fpb, fpd))
+        for what, path in [("its address", "/d/cam-b"), ("its former id", "/d/cam-b-old"), ("its version", "/d/cam-b/v1"),
+                           ("the fingerprint of its session", "/h/" + fpb[7:]), ("its fingerprint", "/h/" + fpb_set[:12]),
+                           ("its former id in the API", "/api/dataset?id=cam-b-old")]:
+            check("not public, 404 like what does not exist: " + what, where(path) == (404, None), where(path))
+        js = open(os.path.join(ROOT, "static/catalog/main.js")).read()
+        check("the page asks the API at absolute addresses only (its own address is /d/...)",
+              "fetch('/' + path" in js and not any(x in js for x in ("fetch(`api", "fetch('api", 'fetch("api')), "")
+        hidden = json.dumps(cl) + get(base, "/api/dataset?id=gem26-a")[2].decode()
+        check("no path of this machine in the answers", tmp not in hidden and '"folder"' not in hidden)
+        srv.shutdown()
+    finally:
+        chmod_tree(data, True)
+    check("fingerprints, versions and addresses wrote nothing in the data", before == fingerprint(data))
 
 
 def main():
@@ -274,7 +449,9 @@ def main():
     try:
         data, cat = make(tmp)
         test_descriptions(tmp, data, cat)
+        test_fingerprint(tmp, data)
         test_site(tmp, data, cat)
+        test_addresses(tmp, data, cat)
     finally:
         chmod_tree(tmp, True)
         shutil.rmtree(tmp, ignore_errors=True)
