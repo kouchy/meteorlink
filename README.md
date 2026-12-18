@@ -316,6 +316,23 @@ python3 segz.py bench                                             # speed of thi
 - The acquisition program does not write `.binz` yet: today the files come from `segz.py compress`.
 - Tests: `python3 dev/test_segz.py`.
 
+## Per-frame logs of FMDT in one file
+
+FMDT writes one text file per frame (a million files a night), which a removable disk in exFAT cannot hold: they
+stay on the internal disk, away from the night. `logz.py` puts them, without loss, in one file per run inside the
+night (`fmdt/<run>/frame_logs.logz`, blocks of 250 frames compressed with zstd, about 0.5 GB a night, any frame read
+in a millisecond). The format is specified in [`docs/fmdt-log-format.md`](docs/fmdt-log-format.md):
+
+```bash
+python3 logz.py pack-night /path/to/night --jobs 8     # every run: its log folder -> fmdt/<run>/frame_logs.logz, verified
+python3 logz.py verify FILE.logz --against LOG_FOLDER  # byte for byte
+python3 logz.py unpack FILE.logz --out NEW_FOLDER      # the NNNNN.txt files back
+```
+
+- Nothing is deleted nor overwritten; the log folders are only read.
+- Today the files are made after the night; the Replay does not read them yet (it still follows `log_path.txt`).
+- Tests: `python3 dev/test_logz.py`.
+
 ## Ground truth (tab Camera / Replay)
 
 The **Source** list groups the running night ("Current night"), the recorded nights, the recorded demo
@@ -423,6 +440,7 @@ these links.
 ```
 server.py            starts the dashboard (the systemd unit runs this file)
 segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
+logz.py              the command line of the per-frame logs of FMDT in one file (meteorlink/review/logz.py)
 catalog.py           MeteorLink Catalog: the read-only site of the recorded datasets (docs/catalog.md)
 install.sh           sets up a machine            deploy.sh    sends the working tree to the machine
 meteorlink/          the Python code
@@ -476,6 +494,7 @@ through `review/host.py`; MeteorLink Campaign gives its answers in `campaign/rev
 | file | what |
 |---|---|
 | `segz.py` | compressed segments: reader, writer, command line (standard library only) |
+| `logz.py` | per-frame logs of FMDT in one compressed file: reader, writer, command line |
 | `replay.py` | index of a night, frames, detections |
 | `groundtruth.py` | store of the labels, undo and redo, backups |
 | `frames.py` | pixel formats, display image, PNG, latest frame of a folder |

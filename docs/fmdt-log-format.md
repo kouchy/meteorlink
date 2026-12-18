@@ -1,0 +1,191 @@
+# Per-frame logs of FMDT in one file: the `.logz` format (version 1)
+
+FMDT, when asked (`--log-path`), writes one small text file per frame: `00000.txt`, `00001.txt`, ... (the frame
+number on five digits at least), each about 12 kB: the regions of interest of the frame, their matches with the
+previous frame, the tracks. A night is about **a million files and 11 to 13 GB**.
+
+Such a folder cannot live with the night on a removable disk: on exFAT every file takes a whole cluster (1 MiB on a
+4 TB disk) and a folder has no index. A `.logz` file holds the same texts, **without any loss**, in one file per run
+of FMDT: about 0.5 GB a night, and any frame is read in about a millisecond.
+
+It sits in the folder of its run, in the night:
+
+```
+<night>/fmdt/<run>/frame_logs.logz
+```
+
+This document is the reference. `logz.py` (reader, writer, command line; the code is in
+`meteorlink/review/logz.py`) is one implementation of it. The compressed segments of frames (`.binz`) are described
+the same way in [segment-format.md](segment-format.md).
+
+Design in one paragraph: consecutive frames are put together in **blocks** (250 frames by default) and every block
+is compressed **on its own**: the texts of neighbouring frames are much alike, so a block compresses about 20
+times where a single file compresses 5 times, and reading a frame costs one block. Blocks are appended one after the
+other, which is all a writer does (no seek, no rewrite). When the file is closed an **index** of the blocks and a
+**footer** are appended. A file without footer (run in progress, or stopped by a crash) is still readable: its
+blocks are walked from the start, and only the block being written is lost.
+
+Conventions: all integers are **little endian**, unsigned, fixed width. Offsets are absolute, from the start of the
+file, on 64 bits. `CRC-32` is the CRC of zlib / PNG / IEEE 802.3 (`crc32("123456789") = 0xCBF43926`).
+
+## 1. Layout of a file
+
+```
++--------------------+  offset 0
+| file header        |  32 bytes
++--------------------+
+| block 0            |  24 bytes + payload_size
+| block 1            |
+| ...                |
+| block B-1          |
++--------------------+  index_offset           \
+| index              |  8 + 16 * B bytes        |  written when the file is closed;
++--------------------+                          |  absent while the file is being written
+| footer             |  32 bytes, end of file  /   and after a crash
++--------------------+
+```
+
+### 1.1 File header (32 bytes)
+
+| Offset | Size | Type  | Field          | Value / meaning |
+|-------:|-----:|-------|----------------|-----------------|
+| 0      | 8    | bytes | `magic`        | `4D 4C 4C 4F 47 5A 1A 0A` (`"MLLOGZ"`, `0x1A`, `0x0A`) |
+| 8      | 2    | u16   | `version`      | 1 |
+| 10     | 1    | u8    | `codec`        | 0 = none (the payload is the block as it is), 1 = zstd |
+| 11     | 1    | u8    | `level`        | compression level used by the writer (information only) |
+| 12     | 4    | u32   | `block_frames` | frames per block the writer aimed at (information only: a block says how many it holds) |
+| 16     | 16   | bytes | reserved       | zero |
+
+A reader refuses a version or a codec it does not know.
+
+### 1.2 Block (24 bytes + payload)
+
+| Offset | Size | Type  | Field          | Value / meaning |
+|-------:|-----:|-------|----------------|-----------------|
+| 0      | 4    | bytes | `magic`        | `4D 4C 4C 42` (`"MLLB"`) |
+| 4      | 4    | u32   | `payload_size` | bytes that follow this header |
+| 8      | 4    | u32   | `first_frame`  | number of the first frame of the block |
+| 12     | 4    | u32   | `frames`       | frames in the block, at least 1 |
+| 16     | 4    | u32   | `raw_size`     | size of the block once decoded |
+| 20     | 4    | u32   | `crc`          | CRC-32 of the block once decoded |
+| 24     | `payload_size` | bytes | payload | the block, compressed with `codec` as one zstd frame |
+
+Once decoded, a block is:
+
+```
+frames x ( u32 frame number, u32 size of its text )      the table, 8 bytes per frame
+then the texts, one after the other, in the same order   byte for byte what FMDT wrote
+```
+
+- The frame numbers grow strictly, inside a block and from a block to the next. They need not be consecutive: a
+  frame that has no log is simply absent.
+- The first number of the table is `first_frame`; the sizes of the table add up to `raw_size - 8 * frames`.
+- A text may be empty. Texts are bytes: nothing is decoded, converted nor normalised.
+- A decoded block is at most 2^30 bytes.
+
+### 1.3 Index and footer
+
+Index: the 8 bytes `4D 4C 4C 4F 47 49 44 58` (`"MLLOGIDX"`), then one entry of 16 bytes per block, in order:
+
+| Offset | Size | Type | Field         |
+|-------:|-----:|------|---------------|
+| 0      | 8    | u64  | `offset` of the block header |
+| 8      | 4    | u32  | `first_frame` |
+| 12     | 4    | u32  | `frames`      |
+
+Footer, the last 32 bytes of a closed file:
+
+| Offset | Size | Type  | Field          | Value / meaning |
+|-------:|-----:|-------|----------------|-----------------|
+| 0      | 8    | u64   | `index_offset` | offset of `"MLLOGIDX"` |
+| 8      | 4    | u32   | `blocks`       | number of blocks |
+| 12     | 8    | u64   | `frames`       | number of frames of the file |
+| 20     | 4    | u32   | `index_crc`    | CRC-32 of the index entries (without the 8 bytes of the magic) |
+| 24     | 8    | bytes | `magic`        | `4D 4C 4C 4F 47 45 4E 44` (`"MLLOGEND"`) |
+
+## 2. Reading
+
+**A closed file.** Read the last 32 bytes. The footer is good when its magic is right,
+`index_offset + 8 + 16 * blocks + 32` is the size of the file, the index starts with its magic, its CRC is right and
+its `frames` add up to the footer's. Then, to read frame `n`: find by bisection the last block whose `first_frame`
+is not above `n`, decode it, check its CRC, look for `n` in its table. A frame that is not there has no log.
+
+**A file without a good footer.** Walk the blocks from offset 32: a block is taken when its magic is right, its
+`frames` is not zero and its payload is whole in the file; the walk stops at the first one that is not. A reader that
+follows a file being written starts again from where it stopped.
+
+A block whose CRC is wrong is refused; the others are still read.
+
+## 3. Writing
+
+Append the header, then a block every `block_frames` frames (and one last, shorter, at the end), then the index and
+the footer. A writer that follows FMDT while it runs may also close a shorter block after some time, so that readers
+see the last frames; the format allows it.
+
+Chosen values, measured on the Geminids 2026 night of 13 December (24 000 files, zstd, one core of the field
+machine):
+
+| Frames per block | Ratio (level 9) | One block decoded in |
+|-----------------:|----------------:|---------------------:|
+| 1                | 5.5             | 0.01 ms              |
+| 25               | 15 to 17        | 0.08 ms              |
+| 100              | 17 to 21        | 0.3 ms               |
+| **250**          | **19 to 22**    | **0.8 ms**           |
+| 1000             | 20 to 23        | 4.5 ms               |
+
+Level 9 compresses about 19 000 frames a second, for 25 to write; level 19 would gain a third more at 600 frames a
+second.
+
+## 4. The command line
+
+`logz.py` needs Python 3.14 (module `compression.zstd`), or an older Python with the `zstandard` package. It never
+deletes nor overwrites anything: an existing destination is refused, the result is written as `<name>.part` and
+renamed at the end. The folders of logs are only read.
+
+**One folder of logs into one file, and the proof that nothing was lost:**
+
+```bash
+python3 logz.py pack /path/to/run/log --out /path/to/night/fmdt/<run>/frame_logs.logz
+python3 logz.py verify /path/to/night/fmdt/<run>/frame_logs.logz --against /path/to/run/log
+```
+
+`pack` refuses a folder that holds anything but `NNNNN.txt` files (it could not give it back). `verify` reads every
+file of the folder and compares it, byte for byte, with the frame of the same number; it fails at the first
+difference, on a file that is missing on either side, and on a file without footer.
+
+**A whole night** whose runs name their log folder in `fmdt/<run>/log_path.txt`:
+
+```bash
+python3 logz.py pack-night /path/to/night --dry-run
+python3 logz.py pack-night /path/to/night --jobs 8
+```
+
+Every run gets its `fmdt/<run>/frame_logs.logz`, verified against its folder right after it is written. A run whose
+file is already there is verified again and not rewritten, so the command can be run again after an interruption. A
+run whose log folder is gone is skipped. `--out OTHER_NIGHT` writes in another copy of the night (same `fmdt/<run>/`
+folders). The exit status is 1 when a run failed.
+
+**Getting the text files back, or one frame:**
+
+```bash
+python3 logz.py unpack frame_logs.logz --out /path/to/new_folder
+python3 logz.py cat frame_logs.logz 1998
+python3 logz.py info frame_logs.logz
+```
+
+`unpack` creates the folder (refused when it exists) and writes `NNNNN.txt` exactly as FMDT did.
+
+## 5. From Python
+
+```python
+from meteorlink.review import logz
+
+r = logz.Reader("night/fmdt/20261213_174951_run_1/frame_logs.logz")
+print(r.frames, r.complete)          # frames held; False while the file has no footer
+text = r.read(1998)                  # bytes of 01998.txt, or None when this frame has no log
+for frame, text in r:                # every frame, in order
+    ...
+
+with logz.Writer("frame_logs.logz") as w:     # refused when the file exists
+    w.write(0, b"...")                        # frame numbers in increasing order
+```

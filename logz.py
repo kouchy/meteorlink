@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Per-frame logs of FMDT in one compressed file (.logz): pack, unpack, verify. Run with --help for the commands.
+
+The code is in meteorlink/review/logz.py; the format is in docs/fmdt-log-format.md.
+"""
+
+import sys
+
+from meteorlink.review.logz import main
+
+if __name__ == "__main__":
+    sys.exit(main())
