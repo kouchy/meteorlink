@@ -15,7 +15,7 @@ BinningVerticalMode	Sum
 BinningVertical	1
 ReverseX	0
 ReverseY	0
-PixelFormat	Mono12
+PixelFormat	Mono12p
 TestImageSelector	Off
 Gain	{GainSelector=All}	24.00000
 GainSelector	All
