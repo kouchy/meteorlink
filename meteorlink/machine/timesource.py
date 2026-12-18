@@ -7,19 +7,22 @@ or addresses given by the operator, which take their place). The source that is 
 program installed once as root (install step timesource) and run through pkexec.
 """
 
+import ipaddress
 import json
 import os
 import re
 import subprocess
+import threading
+import time
 
 ETC = "/etc/chrony"
 GPS_CONF = "conf.d/gps.conf"
 UBUNTU = "sources.d/ubuntu-ntp-pools.sources"
 CUSTOM = "sources.d/meteorlink.sources"
 HELPER = "/usr/local/sbin/meteorlink-timesource"
-ACQUISITION = "basler_meteor"
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
-IPV6 = re.compile(r"[0-9A-Fa-f:]{2,39}")
+MIN_INTERVAL_S = 10                     # two changes (two restarts of chrony) at least this far apart
+CHANGE = {"lock": threading.Lock(), "last": 0.0}
 MAX_SERVERS = 8
 STATES = {"*": "followed", "+": "combined", "-": "not combined", "?": "not usable", "x": "false ticker", "~": "too variable"}
 
@@ -32,6 +35,8 @@ def _run(cmd, timeout=10):
         return 127, "%s: not found" % cmd[0]
     except subprocess.TimeoutExpired:
         return 124, "timeout after %ss" % timeout
+    except OSError as e:   # e.g. a program that became root through pkexec cannot be killed at the timeout
+        return 126, "%s: %s" % (type(e).__name__, e)
 
 
 def _lines(etc, rel, kinds):
@@ -90,11 +95,12 @@ def state(etc=ETC, running=None):
     ntp = [s for s in src if s["kind"] == "ntp"]
     followed = next((s for s in src if s["state"] == "*"), None)
     if running is None:
-        running = _run(["pgrep", "-x", ACQUISITION], timeout=5)[0] == 0
+        from meteorlink.machine import machine   # here: machine imports this module
+        running = machine.night_running()        # set by server.py from the processes of the night
     helper = os.access(HELPER, os.X_OK)
     why = None if helper else "the program that changes the source is not installed (install/install.sh --only timesource)"
     if running:
-        why = "an acquisition is running: the time source is not changed during a night"
+        why = "a night is running: the time source is not changed during a night"
     c.update(chrony=rc == 0, helper=helper, can_change=helper and not running, why_not=why,
              gps={"configured": c.pop("gps_configured"), "reachable": any(s["reachable"] for s in gps),
                   "offset_s": gps[0]["offset_s"] if gps else None, "error_s": gps[0]["error_s"] if gps else None,
@@ -120,8 +126,18 @@ def check_servers(servers):
         raise ValueError("1 to %d servers" % MAX_SERVERS)
     out = []
     for a in servers:
-        if not isinstance(a, str) or len(a) > 253 or not (HOST.fullmatch(a) or (":" in a and IPV6.fullmatch(a))):
+        if not isinstance(a, str) or not a or len(a) > 253:
             raise ValueError("not a server address: %r (a host name or an IP address)" % str(a)[:80])
+        if ":" in a or a.replace(".", "").isdigit():   # same rules as the root program
+            try:
+                ip = ipaddress.ip_address(a)
+            except ValueError:
+                raise ValueError("not an IP address: %r" % a[:80])
+            if ip.is_unspecified or ip.is_multicast:
+                raise ValueError("not the address of a server: %s" % a)
+            a = str(ip)
+        elif not HOST.fullmatch(a) or a.lower() in ("noselect", "iburst", "prefer", "nts", "key", "offline"):
+            raise ValueError("not a server address: %r (a host name or an IP address)" % a[:80])
         if a.lower() in (x.lower() for x in out):
             raise ValueError("server given twice: %s" % a)
         out.append(a)
@@ -137,9 +153,22 @@ def change(p):
         servers = check_servers(p.get("servers"))
     except ValueError as e:
         return 400, {"error": str(e)}
-    st = state()
-    if not st["can_change"]:
-        return 409, {"error": st["why_not"]}
+    if not CHANGE["lock"].acquire(blocking=False):
+        return 409, {"error": "another change of the time source is in progress"}
+    try:
+        wait = CHANGE["last"] + MIN_INTERVAL_S - time.time()
+        if wait > 0:
+            return 429, {"error": "the time source was changed a moment ago: wait %d s (chrony restarts at every change)" % (wait + 1)}
+        st = state()
+        if not st["can_change"]:
+            return 409, {"error": st["why_not"]}
+        CHANGE["last"] = time.time()
+        return _change(mode, servers)
+    finally:
+        CHANGE["lock"].release()
+
+
+def _change(mode, servers):
     what = "%s, %s" % (mode, "servers of Ubuntu" if servers is None else ", ".join(servers))
     print("time source: asked for %s" % what, flush=True)   # the journal of the service keeps every change
     rc, out = _run(["pkexec", HELPER, "set", mode, "ubuntu" if servers is None else ",".join(servers)], timeout=40)

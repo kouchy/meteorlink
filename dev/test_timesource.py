@@ -33,12 +33,25 @@ def tree(tmp, gps=GPS, ubuntu=UBUNTU):
     return os.path.join(tmp, "etc", "chrony")
 
 
+def load_helper():
+    """The root program as a module (it has no .py suffix): its main() is called with a folder standing for /."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("meteorlink_timesource", HELPER)
+    spec = importlib.util.spec_from_loader("meteorlink_timesource", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+H = load_helper()
+
+
 def helper(tmp, *args):
-    r = subprocess.run([sys.executable, "-I", HELPER, "--root", tmp] + list(args), capture_output=True, text=True)
     try:
-        return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        return r.returncode, {"error": r.stdout + r.stderr}
+        return 0, H.main(list(args), root=tmp)
+    except H.Refused as e:
+        return 1, {"ok": False, "error": str(e)}
 
 
 def read(tmp, rel):
@@ -61,7 +74,11 @@ def test_helper():
               read(tmp, "sources.d/ubuntu-ntp-pools.sources") == UBUNTU.replace(" noselect", ""))
         check("the files as they were are kept once (.meteorlink-orig)", read(tmp, "conf.d/gps.conf.meteorlink-orig") == GPS
               and read(tmp, "sources.d/ubuntu-ntp-pools.sources.meteorlink-orig") == UBUNTU)
+        old = os.umask(0)
         rc, res = helper(tmp, "set", "internet", "ntp.lip6.fr,192.168.1.10,2001:db8::1")
+        os.umask(old)
+        modes = {f: oct(os.stat(os.path.join(d, f)).st_mode & 0o777) for d, _, fs in os.walk(etc) for f in fs if "meteorlink" in f}
+        check("files written with mode 644 whatever the umask of the caller", set(modes.values()) == {"0o644"}, modes)
         c = timesource.config(etc)
         check("internet, own servers: they take the place of Ubuntu's", rc == 0 and c["mode"] == "internet" and not c["ubuntu"]
               and c["servers"] == ["ntp.lip6.fr", "192.168.1.10", "2001:db8::1"], (res, c))
@@ -74,10 +91,17 @@ def test_helper():
         check("reset to the servers of Ubuntu: our file is removed, the two others are as at the start",
               rc == 0 and not os.path.exists(os.path.join(etc, "sources.d/meteorlink.sources"))
               and read(tmp, "conf.d/gps.conf") == GPS and read(tmp, "sources.d/ubuntu-ntp-pools.sources") == UBUNTU, res)
+        victim = os.path.join(tmp, "victim")
+        open(victim, "w").write("untouched\n")
+        os.symlink(victim, os.path.join(etc, "conf.d", "gps.conf.meteorlink-tmp"))
+        rc, res = helper(tmp, "set", "internet", "ubuntu")
+        check("a link left in place of the temporary file is not followed", rc == 0 and open(victim).read() == "untouched\n"
+              and not os.path.islink(os.path.join(etc, "conf.d", "gps.conf")), res)
+        helper(tmp, "set", "gps", "ubuntu")
         check("no temporary file left", not [f for _, _, fs in os.walk(tmp) for f in fs if f.endswith("-tmp")])
         before = {r: read(tmp, r) for r in ("conf.d/gps.conf", "sources.d/ubuntu-ntp-pools.sources")}
         for bad in ("", "a b", "a;rm -rf /", "-x", "a,,b", "a,a", "srv noselect", "a\nserver evil", "x" * 300, ",".join("s%d" % i for i in range(9)),
-                    "$(id)", "a/b", "ntp.lip6.fr.", "::::::::::::::::::::::::::::::::::::::::::"):
+                    "$(id)", "a/b", "ntp.lip6.fr.", "::::::::::::::::::::::::::::::::::::::::::", "::", "999.999.999.999", "noselect", "prefer"):
             rc, res = helper(tmp, "set", "internet", bad)
             check("refused: %r" % bad[:24], rc == 1 and not res.get("ok"), res)
         for args in (["set", "auto", "ubuntu"], ["set", "gps"], ["reset"], ["set", "gps", "ubuntu", "more"], []):
@@ -98,8 +122,34 @@ def test_helper():
         tree(tmp, ubuntu=None)
         rc, res = helper(tmp, "set", "internet", "ubuntu")
         check("no server of Ubuntu on this system: an address is asked for", rc == 1 and "address" in res.get("error", ""), res)
-    r = subprocess.run([sys.executable, "-I", HELPER, "set", "gps", "ubuntu"], capture_output=True, text=True)
-    check("without --root and without being root: refused", r.returncode == 1 and "root" in r.stdout) if os.geteuid() else None
+    if os.geteuid():
+        for args in (["set", "gps", "ubuntu"], ["--root", "/tmp/x", "set", "gps", "ubuntu"], ["check"]):
+            r = subprocess.run([sys.executable, "-I", HELPER] + args, capture_output=True, text=True)
+            check("from the command line, not root: refused, whatever the arguments (%s)" % " ".join(args),
+                  r.returncode == 1 and "must run as root" in r.stdout, r.stdout + r.stderr)
+    src = open(HELPER).read()
+    check("no option of the command line changes where it writes", "--root" not in src.split("def main")[1])
+    check("umask 022, files created with O_EXCL and O_NOFOLLOW", "os.umask(0o022)" in src and "O_EXCL | os.O_NOFOLLOW" in src)
+
+
+def test_night():
+    print("a night is seen by its command line")
+    with tempfile.TemporaryDirectory() as proc:
+        def p(pid, *argv):
+            os.makedirs(os.path.join(proc, pid))
+            with open(os.path.join(proc, pid, "cmdline"), "wb") as f:
+                f.write(b"\0".join(a.encode() for a in argv) + b"\0")
+        p("1", "/sbin/init")
+        p("20", "/home/u/workspace/basleracq/basler_meteor_night", "--configure-only", "x.pfs")
+        os.makedirs(os.path.join(proc, "self"))
+        check("no night: a camera configured only is not a night", not H.night_running(proc))
+        p("30", "./basler_meteor_night", "--out", "/run/media/u/SSD/n")
+        check("the acquisition program (its kernel name is cut to basler_meteor_n) is seen", H.night_running(proc))
+    with tempfile.TemporaryDirectory() as proc:
+        os.makedirs(os.path.join(proc, "40"))
+        with open(os.path.join(proc, "40", "cmdline"), "wb") as f:
+            f.write(b"/bin/bash\0/home/u/workspace/basleracq/run_night.sh\0")
+        check("the script of a night is seen", H.night_running(proc))
 
 
 def test_reader():
@@ -139,6 +189,7 @@ def test_reader():
 
 def main():
     test_helper()
+    test_night()
     test_reader()
     print("%d checks, %d failed" % tuple(CHECKS))
     return 1 if CHECKS[1] else 0

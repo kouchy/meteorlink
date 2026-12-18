@@ -290,6 +290,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        # Another site opened in a browser on the same network must not act here (cross-site request): a form or a
+        # simple fetch() of another page cannot send Content-Type application/json, and a browser always says where
+        # a POST comes from (Origin). In open mode (no operator password) this is the only protection of the POSTs.
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        origin = self.headers.get("Origin")
+        if ctype != "application/json":
+            return self.send_json(415, {"error": "a request to the dashboard is sent as application/json"})
+        if origin is not None and urlparse(origin).netloc != (self.headers.get("Host") or ""):
+            return self.send_json(403, {"error": "this request comes from another site: refused"})
         try:
             n = int(self.headers.get("Content-Length", "0"))
             p = json.loads(self.rfile.read(n) or b"{}")

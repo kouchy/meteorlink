@@ -23,6 +23,7 @@ import re
 import threading
 import time
 
+from meteorlink.review import host
 from meteorlink.review import segz
 
 SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
@@ -701,15 +702,12 @@ UPGRADE = {"queue": [], "seen": set(), "thread": None, "done": 0, "lock": thread
 
 
 def night_running():
-    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
-        if d.isdigit():
-            try:
-                with open("/proc/%s/comm" % d) as f:
-                    if f.read().strip() == "basler_meteor":
-                        return True
-            except OSError:
-                pass
-    return False
+    """A night is being recorded, as the application says (review/host.py). It used to look for the process name
+    basler_meteor, which never matched: the kernel cuts basler_meteor_night to basler_meteor_n."""
+    try:
+        return bool(host.host().running_night().get("running"))
+    except (OSError, AttributeError):
+        return False
 
 
 def upgrade_measures(run_dir):

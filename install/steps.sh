@@ -550,7 +550,10 @@ check_chrony_gps() {
     if pools="$(read_file "$CHRONY_POOLS")"; then sel="$(printf '%s\n' "$pools" | grep -E '^(pool|server) ' | grep -vc noselect || true)"; fi
     ref="$(probe chronyc -n tracking 2> /dev/null | sed -n 's/^Reference ID *: *//p' || true)"   # what the Machine tab shows
     want="$(answer_get GPS_OFFSET || true)"
-    if [ "${sel:-0}" != 0 ]; then st differs "$sel NTP source(s) of $CHRONY_POOLS can still be selected instead of the GPS"
+    if printf '%s\n' "$cur" | grep -qE '^refclock .* noselect( |$)'; then
+        # the Machine tab chose the Internet servers (install step timesource): the GPS is set up, only watched now
+        st installed "GPS offset $off set up; the Machine tab has chosen Internet as the time source (section Chrony); chrony reference now: ${ref:-unknown}"
+    elif [ "${sel:-0}" != 0 ]; then st differs "$sel NTP source(s) of $CHRONY_POOLS can still be selected instead of the GPS"
     elif [ -n "$want" ] && [ "$want" != "$off" ]; then st differs "GPS offset $off, the saved answer is $want"
     else st installed "GPS offset $off, NTP sources noselect; chrony reference now: ${ref:-unknown}"; fi
 }
@@ -604,6 +607,7 @@ gen_ts_rule() {
 polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.policykit.exec" &&
         action.lookup("program") == "$TS_PROG" &&
+        action.lookup("user") == "root" &&
         subject.user == "$ME") {
         return polkit.Result.YES;
     }
@@ -615,7 +619,12 @@ check_timesource() {
     pkg_installed pkexec || { st missing "package pkexec missing"; return; }
     [ -e "$TS_HELPER" ] || { st missing "no $TS_HELPER"; return; }
     if ! cmp -s "$TS_HELPER" "$HERE/system/meteorlink-timesource"; then st differs "$TS_HELPER is not the one of this copy of MeteorLink"; return; fi
-    if [ -z "$R" ] && [ -w "$TS_HELPER" ]; then st differs "$TS_HELPER can be changed by $ME: it must belong to root"; return; fi
+    if [ -z "$R" ]; then   # on the real system only (the tests have no root): the program and its folder belong to root
+        local own
+        own="$(probe stat -c '%U:%a' "$TS_HELPER" 2> /dev/null || true)"
+        if [ "$own" != root:755 ]; then st differs "$TS_HELPER is ${own:-?} (owner:mode), not root:755"; return; fi
+        if [ -w "$TS_HELPER" ] || [ -w "$(dirname "$TS_HELPER")" ]; then st differs "$TS_HELPER or its folder can be changed by $ME"; return; fi
+    fi
     cur="$(read_file "$TS_RULE")" || rc=$?
     case "$rc" in
         1) st missing "no $TS_RULE" ;;
@@ -635,7 +644,26 @@ apply_timesource() {
     info "(answers {\"ok\": true, \"root\": true} without asking for a password)"
 }
 preview_timesource() { show_diff "$TS_RULE" "$(gen_ts_rule)"; }
-remove_timesource() { rm_files timesource; rm_pkgs timesource; }
+remove_timesource() {
+    local f
+    # Before the program goes: chrony as the install step chrony-gps left it (GPS, servers of Ubuntu), and the copies
+    # the program kept of the files as they were before its first change.
+    if [ -e "$TS_HELPER" ] && [ -e "$ETC/chrony/sources.d/meteorlink.sources" -o -n "$(ls "$ETC"/chrony/*/*.meteorlink-orig 2> /dev/null)" ]; then
+        info "the time source was chosen from the Machine tab: without this program the page cannot change it any more"
+        if confirm_danger "    Put chrony back on the GPS with the servers of Ubuntu (chrony is restarted; not during a night)?"; then
+            if [ -n "$R" ]; then run "$TS_HELPER" set gps ubuntu || true   # the tests: no root, no chrony
+            else run --root "$TS_PROG" set gps ubuntu || true; fi
+        fi
+    fi
+    for f in "$ETC"/chrony/conf.d/*.meteorlink-orig "$ETC"/chrony/sources.d/*.meteorlink-orig; do
+        [ -e "$f" ] || continue
+        if confirm "    Remove $f (the file as it was before the Machine tab first changed it, kept by the program)?" n; then
+            run --root rm -f "$f" && did "removed $f"
+        else kept "$f"; fi
+    done
+    rm_files timesource
+    rm_pkgs timesource
+}
 
 # ================================================================================================================ #
 # linger, dashboard service

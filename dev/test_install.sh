@@ -296,7 +296,7 @@ is "chrony-gps: the two pools are noselect, as done by hand" "$(grep -c -e 'nts 
 is "chrony-gps: the original pools file was backed up" "$(grep -c ' prefer$' "$S"/root/etc/chrony/sources.d/ubuntu-ntp-pools.sources.meteorlink-bak-*)" 1
 TS="$S/root/usr/local/sbin/meteorlink-timesource"; TSR="$S/root/etc/polkit-1/rules.d/50-meteorlink-timesource.rules"
 is "timesource (--yes): the program installed is the one of the repository, executable" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && [ -x "$TS" ] && echo yes)" yes
-is "timesource: polkit lets this user run this program, and only it" "$(grep -c -e 'action.lookup("program") == "/usr/local/sbin/meteorlink-timesource"' -e "subject.user == \"$(id -un)\"" "$TSR")" 2
+is "timesource: polkit lets this user run this program, as root only, and only it" "$(grep -c -e 'action.lookup("program") == "/usr/local/sbin/meteorlink-timesource"' -e 'action.lookup("user") == "root"' -e "subject.user == \"$(id -un)\"" "$TSR")" 3
 go "" -- install/install.sh --check --profile campaign --only timesource
 has "timesource: --check sees it installed" '^timesource +required +installed'
 echo '# changed by hand' >> "$TS"
@@ -305,12 +305,22 @@ has "timesource: a program changed since is seen ('differs')" '^timesource +requ
 go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only timesource
 has "timesource: the change made by hand is shown before it is replaced" '^ +-# changed by hand'
 is "timesource: reinstalled after two confirmations, the program is the repository's again" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
-go "$(printf 'y\ny\ny\n')" -- install/uninstall.sh --only timesource
+echo "# Written by meteorlink-timesource" > "$S/root/etc/chrony/sources.d/meteorlink.sources"   # as if Internet servers were chosen from the page
+cp "$S/root/etc/chrony/conf.d/gps.conf" "$S/root/etc/chrony/conf.d/gps.conf.meteorlink-orig"
+go "$(printf 'no\ny\ny\ny\ny\n')" -- install/uninstall.sh --only timesource
+has "uninstall timesource: it offers to put chrony back on the GPS first (dangerous: the word yes)" 'Put chrony back on the GPS with the servers of Ubuntu'
+no_f "uninstall timesource: the copy kept by the program is removed when asked" "$S/root/etc/chrony/conf.d/gps.conf.meteorlink-orig"
+yes_f "uninstall timesource: without the word yes, chrony is left as it is" "$S/root/etc/chrony/sources.d/meteorlink.sources"
+rm -f "$S/root/etc/chrony/sources.d/meteorlink.sources"
 no_f "uninstall --only timesource: the rule is removed" "$TSR"
 no_f "uninstall --only timesource: the program it created is removed" "$TS"
 yes_f "uninstall --only timesource: chrony untouched" "$S/root/etc/chrony/conf.d/gps.conf"
 go "" -- install/install.sh --yes --profile campaign --only timesource
 is "timesource: installed again by --yes" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
+sed -i.x 's/delay 0.2$/delay 0.2 noselect/' "$S/root/etc/chrony/conf.d/gps.conf"; rm -f "$S/root/etc/chrony/conf.d/gps.conf.x"   # Internet chosen from the page
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+has "chrony-gps: Internet chosen from the Machine tab is not seen as a broken installation" '^chrony-gps +required +installed +.*has chosen Internet'
+sed -i.x 's/ noselect$//' "$S/root/etc/chrony/conf.d/gps.conf"; rm -f "$S/root/etc/chrony/conf.d/gps.conf.x"
 PSK='s3cret Pass*phrase'
 go "$(printf 'yes\n\n\n\n\n%s\n%s\nno\n' "$PSK" "$PSK")" -- install/install.sh --profile campaign --only wifi-ap
 is "wifi-ap: exit code 0" "$RC" 0
