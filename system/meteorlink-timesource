@@ -1,0 +1,172 @@
+#!/usr/bin/python3 -I
+"""Choose the time source of chrony: the GPS, or NTP servers. Run as root by MeteorLink through pkexec.
+
+    meteorlink-timesource set gps      ubuntu|ADDRESS[,ADDRESS...]
+    meteorlink-timesource set internet ubuntu|ADDRESS[,ADDRESS...]
+
+The source that is not chosen stays watched (noselect): chrony shows its offset but never follows it.
+"ubuntu": the NTP servers that came with the system. Addresses: these servers take their place.
+
+This program is the only thing MeteorLink runs as root, so it takes nothing on trust: two words and a list of
+addresses checked letter by letter, three files it knows by name, no shell, no environment (python3 -I, pkexec).
+It refuses to act while an acquisition is running: chrony is restarted, which may step the clock.
+
+Installed by `install.sh --only timesource` as /usr/local/sbin/meteorlink-timesource, with the polkit rule that lets
+one user run it. Standard library only; it imports nothing of MeteorLink.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+GPS_CONF = "etc/chrony/conf.d/gps.conf"                           # written by the install step chrony-gps
+UBUNTU = "etc/chrony/sources.d/ubuntu-ntp-pools.sources"          # comes with the chrony package
+CUSTOM = "etc/chrony/sources.d/meteorlink.sources"                # ours: the servers given by the operator
+MARK = "# Written by meteorlink-timesource (Machine tab of MeteorLink): do not edit, it is rewritten.\n"
+HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
+IPV6 = re.compile(r"[0-9A-Fa-f:]{2,39}")
+MAX_SERVERS = 8
+ACQUISITION = "basler_meteor"   # the acquisition program: no change of clock while it runs
+
+
+class Refused(Exception):
+    pass
+
+
+def addresses(text):
+    """'ubuntu' -> None; 'a,b' -> ['a', 'b'], every one a host name or an IP address and nothing else."""
+    if text == "ubuntu":
+        return None
+    out = []
+    for a in text.split(","):
+        ok = len(a) <= 253 and (HOST.fullmatch(a) or (":" in a and IPV6.fullmatch(a)))
+        if not ok:
+            raise Refused("not a server address: %r (a host name or an IP address)" % a[:80])
+        if a.lower() in (x.lower() for x in out):
+            raise Refused("server given twice: %s" % a)
+        out.append(a)
+    if not 1 <= len(out) <= MAX_SERVERS:
+        raise Refused("1 to %d servers" % MAX_SERVERS)
+    return out
+
+
+def select(line, on):
+    """A source line of chrony with or without 'noselect' (the rest of the line is kept as it is)."""
+    words = [w for w in line.split() if w != "noselect"]
+    return " ".join(words + ([] if on else ["noselect"]))
+
+
+def is_source(line, kinds):
+    return line.split()[:1] and line.split()[0] in kinds
+
+
+def rewrite(text, kinds, on):
+    """Every source line of these kinds gets or loses noselect. Returns (new text, number of source lines)."""
+    out, n = [], 0
+    for line in text.splitlines():
+        if is_source(line, kinds):
+            line, n = select(line, on), n + 1
+        out.append(line)
+    return "\n".join(out) + "\n", n
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, text):
+    """Through a temporary file; the file as it was before our first change is kept next to it (.meteorlink-orig,
+    a suffix chrony does not read)."""
+    old = read(path)
+    if old == text:
+        return False
+    if old is not None and not os.path.exists(path + ".meteorlink-orig"):
+        with open(path + ".meteorlink-orig", "x") as f:
+            f.write(old)
+    tmp = path + ".meteorlink-tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    return True
+
+
+def plan(root, mode, servers):
+    """What the three files must hold: {path: text, or None to remove our own file}. Nothing is written here."""
+    gps_path, ubuntu_path, custom_path = (os.path.join(root, p) for p in (GPS_CONF, UBUNTU, CUSTOM))
+    out = {}
+    gps = read(gps_path)
+    gps_text, gps_n = rewrite(gps, ("refclock",), mode == "gps") if gps is not None else (None, 0)
+    if mode == "gps" and not gps_n:
+        raise Refused("no GPS is set up for chrony (%s has no refclock line): run the install step chrony-gps first" % ("/" + GPS_CONF))
+    if gps_n:
+        out[gps_path] = gps_text
+    ubuntu = read(ubuntu_path)
+    ubuntu_text, ubuntu_n = rewrite(ubuntu, ("pool", "server"), mode == "internet" and servers is None) if ubuntu is not None else (None, 0)
+    if ubuntu_n:
+        out[ubuntu_path] = ubuntu_text
+    if mode == "internet" and servers is None and not ubuntu_n:
+        raise Refused("the NTP servers of Ubuntu are not there (%s): give the address of a server" % ("/" + UBUNTU))
+    custom = read(custom_path)
+    if custom is not None and not custom.startswith(MARK):
+        raise Refused("%s was not written by this program: it is left alone, nothing done" % ("/" + CUSTOM))
+    if servers is None:
+        if custom is not None:
+            out[custom_path] = None
+    else:
+        out[custom_path] = MARK + "".join(select("server %s iburst" % a, mode == "internet") + "\n" for a in servers)
+    return out
+
+
+def acquisition_running():
+    try:
+        return subprocess.run(["/usr/bin/pgrep", "-x", ACQUISITION], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
+def main(argv):
+    root = "/"
+    if os.geteuid() != 0 and len(argv) >= 2 and argv[0] == "--root":   # the tests, never root: another tree, chrony not touched
+        root, argv = argv[1], argv[2:]
+    elif os.geteuid() != 0:
+        raise Refused("must run as root (MeteorLink runs it through pkexec)")
+    if len(argv) != 3 or argv[0] != "set" or argv[1] not in ("gps", "internet"):
+        raise Refused("usage: meteorlink-timesource set gps|internet ubuntu|ADDRESS[,ADDRESS...]")
+    mode, servers = argv[1], addresses(argv[2])
+    if root == "/" and acquisition_running():
+        raise Refused("an acquisition is running: the time source is not changed during a night")
+    files = plan(root, mode, servers)
+    changed = []
+    for path, text in files.items():
+        if text is None:
+            os.remove(path)   # our own file (it starts with MARK, checked in plan)
+            changed.append(path)
+        elif write(path, text):
+            changed.append(path)
+    restarted = False
+    if changed and root == "/":
+        r = subprocess.run(["/usr/bin/systemctl", "restart", "chrony.service"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if r.returncode:
+            raise Refused("the files are written but chrony did not restart: %s" % r.stdout.strip()[-300:])
+        restarted = True
+    return {"ok": True, "mode": mode, "servers": servers, "changed": [os.path.relpath(p, root) for p in changed], "restarted": restarted}
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(sys.argv[1:])))
+    except Refused as e:
+        print(json.dumps({"ok": False, "error": str(e)}))
+        sys.exit(1)
+    except OSError as e:
+        print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))
+        sys.exit(1)
