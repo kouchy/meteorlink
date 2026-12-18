@@ -75,14 +75,15 @@ def make(tmp):
     w = lambda rel, text: open(os.path.join(cat, rel), "w").write(text)
     w("catalog.toml", 'title = "Test catalog"\ndata_root = "../data"\nsummary = "For the tests."\n')
     w("events/geminids-2026.toml", 'title = "Geminids 2026"\nkind = "shower"\nstart = 2026-12-12\n')
-    w("campaigns/ground-2026.toml", 'title = "Ground campaign 2026"\nplace = "Somewhere dark"\nteam = ["A", "B"]\n')
+    w("campaigns/ground-2026.toml", 'title = "Ground campaign 2026"\nplace = "Somewhere dark"\nteam = ["A", "B"]\nstart = 2026-12-12\nend = 2026-12-14\n')
+    w("campaigns/secret-2026.toml", 'title = "A campaign under embargo"\n')   # its only dataset is not public
     w("datasets/cam-a.toml", 'title = "Camera A"\nformat = "meteorlink-segments"\npath = "2026_gem/ground/cam_a"\n'
       'event = "geminids-2026"\ncampaign = "ground-2026"\nplatform = "ground"\nlicense = "CC-BY-4.0"\ndoi = "10.0000/test.a"\n'
       '[sensor]\nmodel = "Test sensor"\n[[sessions]]\nid = "12"\npath = "12"\n[[sessions]]\nid = "13"\npath = "13"\ntitle = "Second night"\n')
     w("datasets/cam-c.toml", 'title = "Isolated meteors"\nformat = "meteorlink-segments"\npath = "isolated/cam_c"\n'
       '[[sessions]]\nid = "n1"\npath = "n1"\n')
     w("datasets/cam-b.toml", 'title = "Camera B, under embargo"\nformat = "meteorlink-segments"\npath = "2026_gem/ground/cam_b"\n'
-      'event = "geminids-2026"\nvisibility = ["team"]\n[[sessions]]\nid = "12"\npath = "12"\n')
+      'event = "geminids-2026"\ncampaign = "secret-2026"\nvisibility = ["team"]\n[[sessions]]\nid = "12"\npath = "12"\n')
     # cam_b (not public) holds other recordings: one byte of one frame differs, so that its fingerprint is its own
     seg = os.path.join(data, "2026_gem/ground/cam_b/12/seg_20261213_200000.250000.bin")
     with open(seg, "r+b") as f:
@@ -100,7 +101,7 @@ def make(tmp):
 def test_descriptions(tmp, data, cat):
     print("descriptions")
     m = model.load(cat)
-    check("three datasets, one event, one campaign are read", (len(m["datasets"]), len(m["events"]), len(m["campaigns"])) == (3, 1, 1))
+    check("three datasets, one event, two campaigns are read", (len(m["datasets"]), len(m["events"]), len(m["campaigns"])) == (3, 1, 2))
     check("a dataset without event nor campaign is valid", "event" not in m["datasets"]["cam-c"])
     check("visibility is public unless said", m["datasets"]["cam-c"]["visibility"] == "public" and m["datasets"]["cam-b"]["visibility"] == ["team"])
     base = open(os.path.join(cat, "datasets/cam-c.toml")).read()
@@ -118,6 +119,8 @@ def test_descriptions(tmp, data, cat):
         os.remove(p)
 
     refused("unknown key", base.replace('title = ', 'licence = "x"\ntitle = '), word="unknown key 'licence'")
+    refused("a campaign date in free text", 'title = "C"\nstart = "Dec 2026"\n', name="campaigns/zz.toml", word="start: a date")
+    refused("an event ending before it starts", 'title = "E"\nstart = 2026-12-14\nend = 2026-12-12\n', name="events/zz.toml", word="end comes before start")
     refused("missing title", base.replace('title = "Isolated meteors"\n', ""), word="'title' is required")
     refused("path leaving the data with ..", base.replace('path = "isolated/cam_c"', 'path = "../catalog"'), word="leaves")
     refused("absolute path", base.replace('path = "isolated/cam_c"', 'path = "/etc"'), word="must be relative")
@@ -260,7 +263,21 @@ def test_site(tmp, data, cat):
         cl = J("/api/catalog")
         ids = [d["id"] for d in cl["datasets"]]
         check("the list holds the public datasets only", ids == ["cam-a", "cam-c"], ids)
-        check("the event and the campaign of a public dataset are listed", list(cl["events"]) == ["geminids-2026"] and list(cl["campaigns"]) == ["ground-2026"])
+        check("the event and the campaign of a public dataset are listed (not the campaign of a dataset under embargo)",
+              list(cl["events"]) == ["geminids-2026"] and list(cl["campaigns"]) == ["ground-2026"])
+        code, _, body = get(base, "/c/ground-2026")
+        check("the page of a campaign is served at /c/<id>", code == 200 and b"<title>" in body)
+        for what, path in [("unknown campaign", "/c/nope"), ("campaign of a dataset under embargo", "/c/secret-2026"), ("a path", "/c/../d/cam-a"),
+                           ("a campaign address that goes on", "/c/ground-2026/more")]:
+            check("campaign page 404: " + what, get(base, path)[0] == 404)
+        camp = J("/api/campaign?id=ground-2026")
+        check("a campaign: its description and its public datasets with their nights",
+              camp["title"] == "Ground campaign 2026" and [d["id"] for d in camp["datasets"]] == ["cam-a"] and len(camp["datasets"][0]["nights"]) == 2
+              and camp["datasets"][0]["nights"][0]["start_utc"] > 0 and list(camp["events"]) == ["geminids-2026"], camp)
+        check("a campaign tells no path", tmp not in json.dumps(camp) and '"folder"' not in json.dumps(camp))
+        for what, q in [("unknown", "nope"), ("under embargo", "secret-2026"), ("missing", "")]:
+            check("api/campaign 404: " + what, get(base, "/api/campaign?id=" + q)[0] == 404)
+        check("the timeline module is served as JavaScript", get(base, "/catalog/timeline.js")[1].get("Content-Type", "").startswith("text/javascript"))
         check("a dataset is summed up (sessions, frames, licence, DOI)", cl["datasets"][0]["sessions"] == 2 and cl["datasets"][0]["frames"] == 38
               and cl["datasets"][0]["doi"] == "10.0000/test.a", cl["datasets"][0])
         d = J("/api/dataset?id=cam-a")

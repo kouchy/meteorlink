@@ -32,7 +32,7 @@ from meteorlink.review import review
 STATIC = os.path.join(HERE, "static")
 # What is served besides the page: its own files, and the two style sheets it shares with MeteorLink Campaign.
 # Nothing else of static/ (the script of the campaign application is not the business of a visitor).
-STATIC_FILES = {"/catalog/main.js": "text/javascript; charset=utf-8", "/catalog/catalog.css": "text/css; charset=utf-8",
+STATIC_FILES = {"/catalog/main.js": "text/javascript; charset=utf-8", "/catalog/timeline.js": "text/javascript; charset=utf-8", "/catalog/catalog.css": "text/css; charset=utf-8",
                 "/ui/tokens.css": "text/css; charset=utf-8", "/ui/base.css": "text/css; charset=utf-8",
                 "/ui/icons.js": "text/javascript; charset=utf-8", "/ui/settings.js": "text/javascript; charset=utf-8",
                 "/catalog/theme.js": "text/javascript; charset=utf-8", "/catalog/favicon.svg": "image/svg+xml"}
@@ -55,6 +55,7 @@ PUBLIC_SESSION = ("id", "title", "frames", "width", "height", "pixel_format", "b
 # The addresses of the page (the server answers them with the page, which shows what they name):
 #   /d/<dataset>   /d/<dataset>/<session>   /d/<dataset>/v<n>   and /h/<fingerprint> which leads to one of them
 PAGE_RE = re.compile(r"/d/([a-z0-9][a-z0-9-]{0,63})(/(?:v\d{1,4}|[a-z0-9][a-z0-9-]{0,63}))?/?")
+CAMPAIGN_RE = re.compile(r"/c/([a-z0-9][a-z0-9-]{0,63})/?")
 HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
@@ -215,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def page_at(self, u):
-        """/d/... and /h/...: the page when the address names something public, else the page with 404 (it says so).
+        """/d/..., /c/... and /h/...: the page when the address names something public, else the page with 404 (it says so).
         A former id leads to the present one (301: for good); a fingerprint to what has it (302: it may change)."""
         c = self.catalog.fresh()
         m = PAGE_RE.fullmatch(u.path)
@@ -227,6 +228,9 @@ class Handler(BaseHTTPRequestHandler):
             ok = d and (not rest or any(rest == "/" + s["id"] for s in d["sessions"])
                         or any(rest == "/v%d" % v["version"] for v in d.get("versions", [])))
             return self.get_page({}, 200 if ok else 404)
+        m = CAMPAIGN_RE.fullmatch(u.path)
+        if m:   # a campaign is shown when it has a public dataset (the others are not in the tables)
+            return self.get_page({}, 200 if m.group(1) in c.campaigns else 404)
         m = HASH_RE.fullmatch(u.path)
         to = c.resolve(m.group(1)) if m else None
         return self.redirect(to) if to else self.get_page({}, 404)
@@ -254,6 +258,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.is_admin():
             out["thumbnail"] = thumbnail.read(c.folder, d)
         self.send_json(200, out)
+
+    def get_campaign(self, q):
+        """One campaign: its description and its public datasets, with the times of their sessions (its timeline)."""
+        c = self.catalog.fresh()
+        cid = q.get("id", [""])[0]
+        camp = c.campaigns.get(cid)
+        if not camp:
+            return self.not_found()
+        ds = []
+        for _, d in sorted(c.datasets.items()):
+            if d.get("campaign") != cid:
+                continue
+            out = _summary(d)
+            out["nights"] = [{k: s.get(k) for k in ("id", "title", "start_utc", "end_utc", "frames", "fps", "labels")} for s in d["sessions"]]
+            ds.append(out)
+        self.send_json(200, dict(camp, datasets=ds, events={e: c.events[e] for e in {d.get("event") for d in ds} if e in c.events}))
 
     def get_session(self, q):
         c = self.catalog.fresh()
@@ -442,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(os.path.join(STATIC, *path.strip("/").split("/")), "rb") as f:
             self._send(200, f.read(), ctype)
 
-    GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/session": get_session,
+    GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/campaign": get_campaign, "/api/session": get_session,
            "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite}
 
     def do_GET(self):
@@ -450,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
             u = urllib.parse.urlsplit(self.path)
             if len(self.path) > 2000:
                 return self.send_json(414, {"error": "address too long"})
-            if u.path.startswith(("/d/", "/h/")):
+            if u.path.startswith(("/d/", "/c/", "/h/")):
                 return self.page_at(u)
             fn = self.GET.get(u.path)
             if fn:

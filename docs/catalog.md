@@ -108,6 +108,20 @@ To try it on the field machine next to MeteorLink Campaign: `./catalog.py serve 
 `http://NAME.local:8080/` from its Wi-Fi (Campaign keeps port 80 and 8765). Port 443 stays for the HTTPS of the
 real site, which will ask for LDAP passwords.
 
+## Timelines
+
+The home page shows the datasets in time, over whole years: a campaign is a band of its colour, from its `start` to
+its `end` stretched to its recordings (the same period on its page), holding its datasets; a dataset of no campaign stands alone, in
+orange; the events (showers) are shaded behind, from their `start` to their `end`. The pointer or the focus on one of
+them shows a bubble (the thumbnail and the figures of a dataset; the place, the team and the datasets of a campaign;
+the dates of an event); a click opens the page of the dataset or of the campaign, a click on an event shows its
+datasets in the list. On a touch screen, a first touch shows the bubble (never over the item) and a second one opens.
+The `start` and `end` of an event or a campaign are dates (`2026-12-13`, without quotes): `check` refuses others. The filters of the
+list fade what they leave out. Zoom with the buttons or ⌘/Ctrl + wheel, from the whole period to the hours of a night.
+
+The page of a campaign has its own timeline: one line per dataset, its nights on it, a click opening the viewer of
+that night. A campaign is shown only if one of its datasets is public.
+
 ## Thumbnails
 
 The card and the page of a dataset show its thumbnail, by order of preference:
@@ -139,13 +153,15 @@ so when it starts). Without `--dev-roles`, no route of an admin exists.
 
 | address | what |
 |---|---|
-| `/` | the page (`static/catalog.html`, `static/catalog/`): the list of the datasets |
+| `/` | the page (`static/catalog.html`, `static/catalog/`): the timeline and the list of the datasets |
+| `/c/<campaign>` | the page of a campaign: its description, its nights dataset by dataset, its datasets |
 | `/d/<dataset>` | the page of a dataset: the address to cite. A former id leads to the present one (301) |
 | `/d/<dataset>/v<n>` | one of its versions: date, note, fingerprints, what changed since |
 | `/d/<dataset>/<session>?g=<frame>` | the viewer of a session |
 | `/h/<fingerprint>` | leads (302) to what has this fingerprint: a session, a dataset, a version; 12 hex characters at least |
 | `/api/catalog` | the public datasets, their events and campaigns |
 | `/api/dataset?id=` | one dataset: description, sessions, how to read its files |
+| `/api/campaign?id=` | one campaign: description, its public datasets and the times of their sessions, their events |
 | `/api/session?d=&s=` | one session: frames, recording bands, ground truth, FMDT detections |
 | `/api/thumb.png?d=` | the thumbnail of a dataset (see *Thumbnails*), made once, checked again by the browser (`ETag`) |
 | `/api/frame.png?d=&s=&g=` | one frame as a PNG (`gain`, `scale`, `black`, `white`, `auto`, `stretch`) |

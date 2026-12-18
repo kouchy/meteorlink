@@ -129,6 +129,11 @@ def _folder(catalog, sub, keys):
             raise DescriptionError("%s: the name of the file is the id: lower-case letters, digits and '-', 64 at most" % path)
         doc = _load(path)
         _check(doc, keys, path)
+        for k in ("start", "end"):   # the timelines place them: a date, not a free text
+            if k in doc and not _is_date(str(doc[k])):
+                raise DescriptionError("%s: %s: a date, such as 2026-12-13 (without quotes)" % (path, k))
+        if "start" in doc and "end" in doc and str(doc["end"]) < str(doc["start"]):
+            raise DescriptionError("%s: end comes before start" % path)
         try:
             out[oid] = dict(_plain(doc), id=oid)
         except DescriptionError as e:

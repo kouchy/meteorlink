@@ -1,6 +1,7 @@
 // MeteorLink Catalog: the page of the site. It only reads: every request is a GET, nothing is sent to the server.
-// Four views, chosen by the address (stable: a publication may cite it):   /   the datasets;   /d/<dataset>   one
-// dataset;   /d/<dataset>/v<n>   one of its versions;   /d/<dataset>/<session>?g=<frame>   the viewer of one session.
+// Five views, chosen by the address (stable: a publication may cite it):   /   the datasets and their timeline;
+// /c/<campaign>   one campaign;   /d/<dataset>   one dataset;   /d/<dataset>/v<n>   one of its versions;
+// /d/<dataset>/<session>?g=<frame>   the viewer of one session. The timelines are in timeline.js.
 // /h/<fingerprint> is answered by the server, which leads to what has it. The old addresses #/d/... still work.
 // Everything shown comes from the server as data and is written with esc(): no text of a description is ever HTML.
 // The look is that of MeteorLink Campaign: ui/base.css (header, buttons, tiles, tables, bubbles), ui/icons.js, and
@@ -8,6 +9,7 @@
 
 import { icon } from '/ui/icons.js';
 import { uiSettings } from '/ui/settings.js';
+import { overview, lanes, period, campaignSpan, hide as hideTip } from '/catalog/timeline.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -124,7 +126,7 @@ function listView() {
   view().innerHTML = `<section class="hero"><div><span class="kicker">${icon('meteor', 'sm')}Meteor camera datasets</span>
       <h1 class="title">${esc(CAT.title)}</h1>${CAT.summary ? `<p class="lead">${esc(CAT.summary)}</p>` : ''}</div>
       <div class="stats">${tile('Datasets', num(ds.length))}${tile('Sessions', num(ds.reduce((a, d) => a + d.sessions, 0)))}
-        ${tile('Recorded', hours >= 1 ? hours.toFixed(1) + ' h' : Math.round(hours * 60) + ' min')}${tile('Frames', num(ds.reduce((a, d) => a + d.frames, 0)), '', 'small')}
+        ${tile('Recorded', dur(hours * 3600))}${tile('Frames', num(ds.reduce((a, d) => a + d.frames, 0)), '', 'small')}
         ${tile('Volume', size(ds.reduce((a, d) => a + d.bytes, 0)), '', 'small')}</div></section>
     <div class="filters" role="search">
       <label class="search">${icon('search')}<input id="f_text" type="search" placeholder="Search: camera, place, format…" aria-label="Search the datasets"></label>
@@ -132,6 +134,15 @@ function listView() {
       ${Object.keys(CAT.campaigns).length ? `<select id="f_campaign" aria-label="Campaign">${opts(CAT.campaigns, 'All campaigns')}</select>` : ''}
       <span class="count" id="f_count"></span>
     </div><div class="cards" id="cards"></div>`;
+  // the timeline between the figures and the list: what was observed when, the campaigns and the datasets alone
+  $('.hero').insertAdjacentHTML('afterend', '<section class="tlh panel" id="tlh" aria-label="Timeline of the datasets"></section>');
+  listView.tl = overview($('#tlh'), CAT, {onEvent: id => {
+    f.event = f.event === id ? '' : id;
+    const sel = $('#f_event');
+    if (sel) sel.value = f.event;
+    cards();
+    $('.filters').scrollIntoView({behavior: 'smooth', block: 'start'});
+  }});
   for (const [id, k] of [['f_event', 'event'], ['f_campaign', 'campaign'], ['f_text', 'text']]) {
     const el = $('#' + id);
     if (!el) continue;
@@ -145,9 +156,16 @@ listView.filter = {event: '', campaign: '', text: ''};
 function cards() {
   const f = listView.filter, words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
   const hay = d => [d.id, d.title, d.summary, d.format, d.platform, d.license, evTitle(d.event), caTitle(d.campaign)].join(' ').toLowerCase();
-  const ds = CAT.datasets.filter(d => (!f.event || d.event === f.event) && (!f.campaign || d.campaign === f.campaign) && words.every(w => hay(d).includes(w)));
+  const keep = d => (!f.event || d.event === f.event) && (!f.campaign || d.campaign === f.campaign) && words.every(w => hay(d).includes(w));
+  const ds = CAT.datasets.filter(keep);
+  if (listView.tl) listView.tl.dim(keep);   // the timeline fades what the filters leave out
   $('#f_count').textContent = ds.length === CAT.datasets.length ? plural(ds.length, 'dataset') : `${ds.length} of ${plural(CAT.datasets.length, 'dataset')}`;
-  $('#cards').innerHTML = ds.map(d => `<a class="card" href="/d/${esc(d.id)}">${thumb(d)}
+  $('#cards').innerHTML = ds.map(card).join('')
+    || `<div class="empty">${icon('search')}<b>No dataset matches.</b><span>Try fewer words, or all the events and campaigns.</span></div>`;
+}
+
+function card(d) {
+  return `<a class="card" href="/d/${esc(d.id)}">${thumb(d)}
     <div class="body"><h3>${esc(d.title)}</h3>${d.summary ? `<p class="sum">${esc(d.summary)}</p>` : ''}
       <p class="meta"><span>${icon('calendar', 'sm')}${days(d.start_utc, d.end_utc)}</span><span>${icon('film', 'sm')}${plural(d.sessions, 'session')}</span>
         <span>${icon('clock', 'sm')}${dur(hoursOf(d) * 3600)}</span><span>${icon('hard-drive', 'sm')}${size(d.bytes)}</span>
@@ -155,8 +173,30 @@ function cards() {
         ${d.labels ? `<span>${icon('tag', 'sm')}${plural(d.labels, 'labelled object')}</span>` : ''}</p>
       <div class="chips">${chip(evTitle(d.event), 'ev', 'sparkles')}${chip(caTitle(d.campaign), '', 'map-pin')}${chip(d.platform, '', 'telescope')}${chip(d.license, '', 'file-text')}</div>
       <div class="foot2"><span class="mono">/d/${esc(d.id)}</span><span class="spacer"></span>${d.version_now ? chip('v' + d.version_now, 'ok', 'shield-check') : ''}
-        ${d.fingerprint ? `<span class="mono" title="Fingerprint of the recordings">${esc(d.fingerprint)}</span>` : ''}</div></div></a>`).join('')
-    || `<div class="empty">${icon('search')}<b>No dataset matches.</b><span>Try fewer words, or all the events and campaigns.</span></div>`;
+        ${d.fingerprint ? `<span class="mono" title="Fingerprint of the recordings">${esc(d.fingerprint)}</span>` : ''}</div></div></a>`;
+}
+
+// ---- one campaign ----
+async function campaignView(id) {
+  const c = await api('api/campaign?id=' + encodeURIComponent(id)), ds = c.datasets;
+  crumbs([['Datasets', '/'], [c.title]]);
+  const [a, b] = campaignSpan(c, ds);   // as on the timelines: its dates, stretched to its recordings
+  const hours = ds.reduce((x, d) => x + hoursOf(d), 0), addr = location.origin + '/c/' + c.id;
+  const evs = Object.values(c.events || {});
+  const list = (ic, title, xs) => xs && xs.length ? `<div class="panel"><h3>${icon(ic)}${esc(title)}</h3><ul class="plain">${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  view().innerHTML = `<section class="dhead"><div>
+      <span class="kicker">${icon('map-pin', 'sm')}Campaign</span><h1 class="title">${esc(c.title)}</h1>
+      ${c.summary ? `<p class="lead">${esc(c.summary)}</p>` : ''}
+      <div class="chips">${chip(period(a, b), '', 'calendar')}${chip(c.place, '', 'map-pin')}${evs.map(e => chip(e.title, 'ev', 'sparkles')).join('')}</div>
+      <div class="actions"><button class="btn" type="button" data-copy="${esc(addr)}">${icon('link')}Copy the address</button></div>
+    </div></section>
+    <div class="grid kpis">${tile('Datasets', num(ds.length))}${tile('Sessions', num(ds.reduce((x, d) => x + d.sessions, 0)))}
+      ${tile('Recorded', dur(hours * 3600))}${tile('Frames', num(ds.reduce((x, d) => x + d.frames, 0)))}
+      ${tile('Size', size(ds.reduce((x, d) => x + d.bytes, 0)))}${tile('Labelled objects', num(ds.reduce((x, d) => x + d.labels, 0)))}</div>
+    <section class="tlh panel" id="tlc" aria-label="Nights of the campaign"></section>
+    ${[list('users', 'Team', c.team), list('file-text', 'Publications', c.publications)].join('').replace(/^(.+)$/s, '<div class="panels">$1</div>')}
+    <h2>${icon('database', 'sm')}Datasets</h2><div class="cards">${ds.map(card).join('')}</div>`;
+  lanes($('#tlc'), c);
 }
 
 // ---- one dataset ----
@@ -180,7 +220,7 @@ async function datasetView(id) {
     : vs.length ? `changed since version ${vs.length}: not a declared version` : 'no version declared yet';
   const doi = d.doi ? `<a href="https://doi.org/${esc(encodeURI(d.doi))}" rel="noopener">${esc(d.doi)}</a>` : '<span class="muted">none yet</span>';
   const panel = (ic, title, o) => o && Object.keys(o).length ? `<div class="panel"><h3>${icon(ic)}${esc(title)}</h3><dl class="facts">${facts(o)}</dl></div>` : '';
-  const about = (ic, kind, o) => o ? `<div class="panel"><h3>${icon(ic)}${kind}: ${esc(o.title)}</h3>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}
+  const about = (ic, kind, o) => o ? `<div class="panel"><h3>${icon(ic)}${kind}: ${kind === 'Campaign' ? `<a href="/c/${esc(o.id)}">${esc(o.title)}</a>` : esc(o.title)}</h3>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}
     <dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl></div>` : '';
   const cite = citation(d), first = d.sessions[0], T = d.thumbnail;
   const thumbPanel = !admin() ? '' : `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
@@ -192,7 +232,7 @@ async function datasetView(id) {
   view().innerHTML = `<section class="dhead"><div>
       <span class="kicker">${icon('database', 'sm')}Dataset</span><h1 class="title">${esc(d.title)}</h1>
       ${d.summary ? `<p class="lead">${esc(d.summary)}</p>` : ''}
-      <div class="chips">${chip(evTitle(d.event) || (d.event_info || {}).title, 'ev', 'sparkles')}${chip(caTitle(d.campaign) || (d.campaign_info || {}).title, '', 'map-pin')}
+      <div class="chips">${chip(evTitle(d.event) || (d.event_info || {}).title, 'ev', 'sparkles')}${d.campaign_info ? `<a class="chip link" href="/c/${esc(d.campaign)}" title="The page of the campaign">${icon('map-pin', 'sm')}${esc(d.campaign_info.title)}</a>` : ''}
         ${chip(d.platform, '', 'telescope')}${chip(d.license || 'licence not stated', '', 'file-text')}${verChip(d, vs.length)}</div>
       <div class="actions">${first ? `<a class="btn primary" href="/d/${esc(d.id)}/${esc(first.id)}">${icon('play')}Open the viewer</a>` : ''}
         <button class="btn" type="button" data-copy="${esc(addr)}">${icon('link')}Copy the address</button>
@@ -470,7 +510,7 @@ async function play() {
 }
 
 addEventListener('keydown', e => {
-  const t = e.target;
+  const t = e.target instanceof Element ? e.target : document.body;
   // [ and ]: the start and the end of the thumbnail; before the test of the modifiers (AltGr or Option on an AZERTY keyboard)
   if (V && V.t && CAT.composites && (e.key === '[' || e.key === ']') && !e.metaKey && !t.closest('header, .pop') && !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) {
     e.preventDefault(); $(e.key === '[' ? '#t_seta' : '#t_setb').click(); return;
@@ -519,6 +559,8 @@ const OLD_RE = /^\/(d\/[a-z0-9][a-z0-9-]{0,63}(\/[a-z0-9][a-z0-9-]{0,63})?)?$/; 
 async function route() {
   if (V) V.playing = false;
   V = null;
+  listView.tl = null;
+  hideTip(0);   // a bubble of the timeline left by the view before
   pops(null);
   if (location.hash.startsWith('#/')) {   // an address of the first version of the site: the same page, at its address
     const [h, q] = location.hash.slice(1).split('?');   // now (asked to the server, which knows the former ids). Only
@@ -539,6 +581,7 @@ async function route() {
     if (p[0] === 'd' && /^v[1-9]\d{0,3}$/.test(p[2] || '')) await versionView(p[1], +p[2].slice(1));
     else if (p[0] === 'd' && p[2]) await sessionView(p[1], p[2], +new URLSearchParams(location.search).get('g') || 0);
     else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
+    else if (p[0] === 'c' && p[1] && !p[2]) await campaignView(p[1]);
     else if (p.length) throw new Error('not found');
     else listView();
   } catch (e) {
