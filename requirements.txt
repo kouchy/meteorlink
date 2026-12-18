@@ -1,0 +1,7 @@
+# Python packages of MeteorLink besides the standard library. Python 3.11 or newer (3.14 or newer: zstd built in).
+# On the field machine, install/install.sh puts the Ubuntu packages instead (python3-numpy, ...): nothing to do there.
+# Anywhere else (a laptop, the Catalog server, the tests), in a virtual environment: see README.md, "Python packages".
+
+numpy>=1.24                                 # sounds of the dashboard, composite thumbnails of the Catalog, fast frame reading
+zstandard>=0.22; python_version < "3.14"    # zstd segments (.binz): built in from Python 3.14 (compression.zstd)
+lz4>=4.0                                    # optional: write lz4 segments (reading them works without it, slowly)

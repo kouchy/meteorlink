@@ -2,7 +2,8 @@
 
 Web dashboard to start, monitor, control and stop the whole-night acquisition on `meteor`
 (`../basleracq/run_night.sh`: Basler camera → raw segments on the SSD + real-time FMDT).
-Python standard library only (no numpy, no pip), one page, no external resources.
+Python 3.11 or newer with numpy (the only package beyond the standard library: [requirements.txt](requirements.txt)),
+one page, no external resources.
 
 ## Install on a new machine
 
@@ -20,6 +21,20 @@ install/uninstall.sh --list                 # what was installed; install/uninst
 Run as the normal user (sudo is called on precise, printed commands). Nothing that exists is replaced without a
 confirmation; the Pylon SDK is only checked (Basler licence); FMDT and basleracq are cloned from addresses given by
 `--fmdt-repo` / `--basleracq-repo`. Tests without root or Ubuntu: `dev/test_install.sh`.
+
+## Python packages
+
+On the field machine `install/install.sh` installs them from Ubuntu (`python3-numpy`). Anywhere else (a laptop for the
+tests, the server of the Catalog), in a virtual environment of its own, which changes nothing in the Python of the system:
+
+```bash
+python3 -m venv ~/.venvs/meteorlink                       # once
+~/.venvs/meteorlink/bin/pip install -r requirements.txt   # once, and again when requirements.txt changes
+~/.venvs/meteorlink/bin/python dev/test_catalog.py        # then run everything with this Python
+```
+
+or `source ~/.venvs/meteorlink/bin/activate` to have `python3` be that one in the shell. Without numpy the Campaign
+dashboard does not start (sounds), and the Catalog shows plain frames instead of composite thumbnails.
 
 ## Update the machine
 
