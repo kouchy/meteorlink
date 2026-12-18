@@ -1295,7 +1295,7 @@ RN_VARS = [
     ("OUT", "$BASE/$NIGHT", BASE + "/<night>"), ("ACQ_BIN", "$HERE/basler_meteor_night", ACQ_DIR + "/basler_meteor_night"),
     ("FMDT_BIN", "$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail", FMDT_BIN),
     ("CAM_PFS", "$HERE/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA1920-40um_meteor.pfs"),
-    ("CAM_OPTS", "--exposure-us 40000 --gain max --gamma 1 --fps 25", None), ("PIXEL_FORMAT", "Mono12p", None),
+    ("CAM_OPTS", "--gain max --gamma 1 --fps 25", None), ("PIXEL_FORMAT", "Mono12p", None),
     ("SEGMENT_S", "120", None), ("FMDT_SHIFT", "auto", None), ("FMDT_BLACK", "auto", None), ("FMDT_HYST_LO", "12", None),
     ("FMDT_HYST_HI", "22", None), ("FMDT_KNN_D", "40", None), ("FMDT_TRK_DDEV", "7", None), ("FMDT_EXT_MARGIN", "15", None),
     ("FMDT_LIVE", "$HOME/.local/state/meteor_dashboard/fmdt_live.env", STATE_DIR + "/fmdt_live.env"),

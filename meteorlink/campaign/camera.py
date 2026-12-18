@@ -16,7 +16,7 @@ from meteorlink.campaign.checks import NO_CAMERA, check_camera_usb
 from meteorlink.core import CFG, DEMO, PFS_DIR, STATE_DIR, disk_free_gb, iso, run, utc_now
 from meteorlink.campaign.night import current_night
 from meteorlink.campaign.procs import arg_value, scan_procs
-from meteorlink.campaign.runnight import DEFAULT_CAM_OPTS, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
+from meteorlink.campaign.runnight import DEFAULT_CAM_OPTS, DEFAULT_EXPOSURE_US, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
 
 
 def configure_camera(p):
@@ -196,6 +196,8 @@ def start_preview(p):
     pfs = (p.get("cam_pfs") or "").strip()
     if pfs:
         cmd += ["--config", pfs]
+    elif "--exposure-us" not in opts:  # as run_night.sh: the exposure comes from the .pfs, else this one
+        cmd += ["--exposure-us", str(DEFAULT_EXPOSURE_US)]
     if "--pixel-format" not in opts:  # run_night.sh no longer puts it in CAM_OPTS
         opts += " --pixel-format " + ("Mono8" if p.get("emulator") else (p.get("pixel_format") or "Mono12p"))
     cmd += emulator_args(shlex.split(opts), p.get("emulator")) + ["--out-dir", folder, "--segment-s", "2", "--duration-min", str(minutes),
