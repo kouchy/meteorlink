@@ -19,6 +19,7 @@ ETC = "/etc/chrony"
 GPS_CONF = "conf.d/gps.conf"
 UBUNTU = "sources.d/ubuntu-ntp-pools.sources"
 CUSTOM = "sources.d/meteorlink.sources"
+DHCP_DIR = "/run/chrony-dhcp"   # servers given by a network through DHCP: only watched (install step timesource)
 HELPER = "/usr/local/sbin/meteorlink-timesource"
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
 MIN_INTERVAL_S = 10                     # two changes (two restarts of chrony) at least this far apart
@@ -49,21 +50,35 @@ def _lines(etc, rel, kinds):
     out = []
     for line in text.splitlines():
         w = line.split()
-        if w and w[0] in kinds and len(w) > 1:
+        if w and w[0].lower() in kinds and len(w) > 1:   # chrony reads Server as server
             out.append((w[1], "noselect" not in w))
     return True, out
 
 
-def config(etc=ETC):
-    """What the files of chrony say: which source may be followed, and the servers given by the operator."""
+def dhcp(folder=DHCP_DIR):
+    """[(name, selectable)] of the servers that networks gave through DHCP (one file per interface)."""
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".sources") and not n.startswith(".")
+                       and not os.path.islink(os.path.join(folder, n)))   # the files the root program manages
+    except OSError:
+        return []
+    return [x for n in names for x in _lines(folder, n, ("pool", "server", "peer"))[1]]
+
+
+def config(etc=ETC, dhcp_dir=DHCP_DIR):
+    """What the files of chrony say: which source may be followed, and the servers given by the operator. The
+    servers given by DHCP do not count in the mode: they are listed apart, and dhcp_selectable says that one of them
+    could be followed (written before the install step timesource, or by a DHCP client other than NetworkManager)."""
     _, gps = _lines(etc, GPS_CONF, ("refclock",))
     _, ubuntu = _lines(etc, UBUNTU, ("pool", "server"))
     custom_there, custom = _lines(etc, CUSTOM, ("pool", "server"))
     gps_on = any(sel for _, sel in gps)
     ntp_on = any(sel for _, sel in ubuntu + custom)
     mode = "gps" if gps_on and not ntp_on else "internet" if ntp_on and not gps_on else "both" if gps_on else "none"
+    net = dhcp(dhcp_dir)
     return {"mode": mode, "gps_configured": bool(gps), "ubuntu": not custom_there, "ubuntu_there": bool(ubuntu),
-            "servers": [n for n, _ in custom], "ubuntu_servers": [n for n, _ in ubuntu]}
+            "servers": [n for n, _ in custom], "ubuntu_servers": [n for n, _ in ubuntu],
+            "dhcp": [{"name": n, "selectable": sel} for n, sel in net], "dhcp_selectable": any(sel for _, sel in net)}
 
 
 def sources(text):
@@ -92,7 +107,8 @@ def state(etc=ETC, running=None):
     rc, text = _run(["chronyc", "-n", "-c", "sources"], timeout=5)
     src = sources(text) if rc == 0 else []
     gps = [s for s in src if s["kind"] == "gps"]
-    ntp = [s for s in src if s["kind"] == "ntp"]
+    from_dhcp = {d["name"] for d in c["dhcp"]}   # only watched: they are not the Internet servers one can choose
+    ntp = [s for s in src if s["kind"] == "ntp" and s["name"] not in from_dhcp]
     followed = next((s for s in src if s["state"] == "*"), None)
     if running is None:
         running = night_running()

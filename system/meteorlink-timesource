@@ -7,6 +7,9 @@
 
 The source that is not chosen stays watched (noselect): chrony shows its offset but never follows it.
 "ubuntu": the NTP servers that came with the system. Addresses: these servers take their place.
+The servers that a network gives through DHCP (/run/chrony-dhcp, a phone sharing its connection...) are only
+watched, whatever the choice: the network plugged in never chooses the time source. The install step timesource
+also replaces the script of NetworkManager that writes them, so that the next ones are written that way.
 
 This program is the only thing MeteorLink runs as root, so it takes nothing on trust:
 - it runs as root only (euid 0) and has no option that changes where it writes (the tests call main() with a
@@ -32,6 +35,7 @@ import sys
 GPS_CONF = "etc/chrony/conf.d/gps.conf"                           # written by the install step chrony-gps
 UBUNTU = "etc/chrony/sources.d/ubuntu-ntp-pools.sources"          # comes with the chrony package
 CUSTOM = "etc/chrony/sources.d/meteorlink.sources"                # ours: the servers given by the operator
+DHCP_DIR = "run/chrony-dhcp"                                      # the servers given by DHCP, one file per interface
 ORIG = ".meteorlink-orig"                                         # the file as it was before our first change
 MARK = "# Written by meteorlink-timesource (Machine tab of MeteorLink): do not edit, it is rewritten.\n"
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
@@ -91,7 +95,7 @@ def rewrite(text, kinds, on):
     out, n = [], 0
     for line in text.splitlines():
         w = line.split()
-        if w and w[0] in kinds:
+        if w and w[0].lower() in kinds:   # chrony reads Server as server
             line, n = select(line, on), n + 1
         out.append(line)
     return "\n".join(out) + "\n", n
@@ -118,13 +122,13 @@ def create(path, text):
         os.fsync(f.fileno())
 
 
-def write(path, text):
+def write(path, text, keep=True):
     """Through a temporary file; the file as it was before our first change is kept next to it (ORIG, a suffix
-    chrony does not read: confdir reads *.conf, sourcedir *.sources)."""
+    chrony does not read: confdir reads *.conf, sourcedir *.sources), unless keep is False (the files of /run)."""
     old = read(path)
     if old == text:
         return False
-    if old is not None and not os.path.lexists(path + ORIG):
+    if keep and old is not None and not os.path.lexists(path + ORIG):
         create(path + ORIG, old)
     create(path + ".meteorlink-tmp", text)
     os.replace(path + ".meteorlink-tmp", path)
@@ -155,7 +159,22 @@ def plan(root, mode, servers):
             out[custom_path] = None
     else:   # built here, never through select(): an address is the second word and nothing else
         out[custom_path] = MARK + "".join("server %s iburst%s\n" % (a, "" if mode == "internet" else " noselect") for a in servers)
+    for path in dhcp_files(root):   # only watched, in both modes
+        text, n = rewrite(read(path) or "", ("server", "pool", "peer"), False)
+        if n:
+            out[path] = text
     return out
+
+
+def dhcp_files(root):
+    """The *.sources files written for chrony from DHCP: regular files only (a link is not ours to follow)."""
+    d = os.path.join(root, DHCP_DIR)
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    return [os.path.join(d, n) for n in names if n.endswith(".sources") and not n.startswith(".")
+            and os.path.isfile(os.path.join(d, n)) and not os.path.islink(os.path.join(d, n))]
 
 
 def night_running(proc="/proc"):
@@ -192,10 +211,12 @@ def apply(files, restart):
     before = {p: read(p) for p in files}
     changed = []
     for path, text in files.items():
+        if before[path] is None and os.path.basename(os.path.dirname(path)) == "chrony-dhcp":
+            continue   # gone since plan(): the network went down, nothing to write back
         if text is None:
             os.unlink(path)   # our own file (it starts with MARK, checked in plan)
             changed.append(path)
-        elif write(path, text):
+        elif write(path, text, keep=os.path.basename(os.path.dirname(path)) != "chrony-dhcp"):   # /run: no copy kept
             changed.append(path)
     if not changed or not restart:
         return changed, False

@@ -133,6 +133,64 @@ def test_helper():
     check("umask 022, files created with O_EXCL and O_NOFOLLOW", "os.umask(0o022)" in src and "O_EXCL | os.O_NOFOLLOW" in src)
 
 
+def test_dhcp():
+    print("servers given by a network (DHCP): only watched")
+    with tempfile.TemporaryDirectory() as tmp:
+        etc = tree(tmp)
+        run = os.path.join(tmp, "run", "chrony-dhcp")
+        os.makedirs(run)
+        with open(os.path.join(run, "usb0.sources"), "w") as f:   # as the script of the chrony package writes it
+            f.write("server 172.20.10.1 iburst\n")
+        victim = os.path.join(tmp, "victim.sources")
+        with open(victim, "w") as f:
+            f.write("server 9.9.9.9 iburst\n")
+        os.symlink(victim, os.path.join(run, "evil.sources"))
+        c = timesource.config(etc, dhcp_dir=run)
+        check("the page sees it, and that it could be followed", c["dhcp"] == [{"name": "172.20.10.1", "selectable": True}]
+              and c["dhcp_selectable"] and c["mode"] == "gps", c)
+        rc, res = helper(tmp, "set", "gps", "ubuntu")
+        c = timesource.config(etc, dhcp_dir=run)
+        check("choosing again puts it in noselect (GPS)", rc == 0 and not c["dhcp_selectable"] and "run/chrony-dhcp/usb0.sources" in res["changed"], (res, c))
+        check("no copy kept of a file of /run", not os.path.exists(os.path.join(run, "usb0.sources.meteorlink-orig")))
+        check("a link in that folder is not followed", open(victim).read() == "server 9.9.9.9 iburst\n")
+        rc, res = helper(tmp, "set", "internet", "ubuntu")
+        c = timesource.config(etc, dhcp_dir=run)
+        check("Internet chosen: still only watched (the network does not choose)", rc == 0 and c["mode"] == "internet" and not c["dhcp_selectable"], c)
+        rc, res = helper(tmp, "set", "internet", "ubuntu")
+        check("nothing to change: nothing changed", rc == 0 and res["changed"] == [], res)
+        with open(os.path.join(run, "eth1.sources"), "w") as f:
+            f.write("# a comment\nServer 10.0.0.1 iburst\npeer 10.0.0.2\n")
+        rc, res = helper(tmp, "set", "internet", "ubuntu")
+        check("Server (capital) and peer lines too, comments kept", open(os.path.join(run, "eth1.sources")).read()
+              == "# a comment\nServer 10.0.0.1 iburst noselect\npeer 10.0.0.2 noselect\n")
+        files = H.plan(tmp, "gps", None)
+        os.unlink(os.path.join(run, "eth1.sources"))   # the network went down between plan() and apply()
+        H.apply(files, restart=False)
+        check("a file of /run gone meanwhile is not written back", not os.path.exists(os.path.join(run, "eth1.sources")))
+    script = os.path.join(os.path.dirname(HELPER), "20-chrony-dhcp")
+    with tempfile.TemporaryDirectory() as tmp:
+        bin_ = os.path.join(tmp, "bin")
+        os.makedirs(bin_)
+        txt = open(script).read().replace("server_dir=/run/chrony-dhcp", "server_dir=" + os.path.join(tmp, "dhcp")) \
+                                 .replace("chronyc=/usr/bin/chronyc", "chronyc=/usr/bin/true")
+        fake = os.path.join(tmp, "20-chrony-dhcp")
+        open(fake, "w").write(txt)
+        env = dict(os.environ, DHCP4_NTP_SERVERS="172.20.10.1 bad;name", DHCP6_DHCP6_NTP_SERVERS="")
+        subprocess.run(["sh", fake, "usb0", "up"], env=env, check=True)
+        out = open(os.path.join(tmp, "dhcp", "usb0.sources")).read()
+        check("the dispatcher script writes the DHCP servers noselect (and still skips bad names)",
+              out == "server 172.20.10.1 iburst noselect\n", out)
+        subprocess.run(["sh", fake, "usb0", "down"], env=env, check=True)
+        check("... and removes them when the network goes", not os.path.exists(os.path.join(tmp, "dhcp", "usb0.sources")))
+    pkg = "/usr/lib/NetworkManager/dispatcher.d/20-chrony-dhcp"
+    if os.path.exists(pkg):   # on the machine: ours is the script of the package with one word changed
+        a = open(pkg).read().split("\n")
+        b = [l for l in open(script).read().split("\n") if not l.startswith("# ") and l != "#"]
+        a = [l for l in a if not l.startswith("# ") and l != "#"]
+        check("same as the script of the chrony package but for 'noselect'",
+              [l.replace('server_options=iburst', 'server_options="iburst noselect"') for l in a] == b)
+
+
 def test_night():
     print("a night is seen by its command line")
     with tempfile.TemporaryDirectory() as proc:
@@ -213,6 +271,7 @@ def test_host():
 
 def main():
     test_helper()
+    test_dhcp()
     test_host()
     test_night()
     test_reader()

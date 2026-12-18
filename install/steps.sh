@@ -68,6 +68,7 @@ CHRONY_POOLS="$ETC/chrony/sources.d/ubuntu-ntp-pools.sources"
 TS_PROG=/usr/local/sbin/meteorlink-timesource            # the path polkit sees (without the test prefix)
 TS_HELPER="$R$TS_PROG"
 TS_RULE="$ETC/polkit-1/rules.d/50-meteorlink-timesource.rules"
+TS_DHCP="$ETC/NetworkManager/dispatcher.d/20-chrony-dhcp"   # takes the place of the one of /usr/lib (chrony package)
 RFKILL_RULE="$ETC/udev/rules.d/71-rfkill-plugdev.rules"
 WP_USER_CONF="$HOME/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
 IDX_UNITS="localsearch-3.service localsearch-control-3.service localsearch-writeback-3.service"
@@ -251,7 +252,11 @@ write_file() {
         esac
         if ! confirm "    Replace it (a backup is made next to it first)?" n; then WF=kept; info "kept: $dest"; return 10; fi
         bak="$dest.meteorlink-bak-$STAMP"
+        case "$(dirname "$dest")" in   # a folder whose every file is run: the backup hidden (dot) and not executable
+            */dispatcher.d|*/dispatcher.d/*) bak="$(dirname "$dest")/.$(basename "$dest").meteorlink-bak-$STAMP" ;;
+        esac
         run $rootopt cp -p "$dest" "$bak" || return 1
+        case "$bak" in */.*) run $rootopt chmod a-x "$bak" || return 1 ;; esac
     fi
     if [ ! -d "$(dirname "$dest")" ]; then run $rootopt install -d "$(dirname "$dest")" || return 1; fi
     if [ -n "$owner" ]; then run $rootopt install -m "$mode" -o "${owner%:*}" -g "${owner#*:}" "$src" "$dest" || return 1
@@ -625,11 +630,16 @@ check_timesource() {
         if [ "$own" != root:755 ]; then st differs "$TS_HELPER is ${own:-?} (owner:mode), not root:755"; return; fi
         if [ -w "$TS_HELPER" ] || [ -w "$(dirname "$TS_HELPER")" ]; then st differs "$TS_HELPER or its folder can be changed by $ME"; return; fi
     fi
+    [ -e "$TS_DHCP" ] || { st missing "no $TS_DHCP (the NTP servers given by a network could be followed)"; return; }
+    if ! cmp -s "$TS_DHCP" "$HERE/system/20-chrony-dhcp"; then st differs "$TS_DHCP is not the one of this copy of MeteorLink"; return; fi
+    if [ -z "$R" ] && [ "$(probe stat -c '%U:%a' "$TS_DHCP" 2> /dev/null || true)" != root:755 ]; then
+        st differs "$TS_DHCP must be root:755, or NetworkManager does not run it"; return
+    fi
     cur="$(read_file "$TS_RULE")" || rc=$?
     case "$rc" in
         1) st missing "no $TS_RULE" ;;
         2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
-        *) if [ "$cur" = "$(gen_ts_rule)" ]; then st installed "$TS_PROG, run through pkexec by $ME"
+        *) if [ "$cur" = "$(gen_ts_rule)" ]; then st installed "$TS_PROG, run through pkexec by $ME; NTP servers from DHCP only watched"
            else st differs "$TS_RULE differs from what this script writes"; fi ;;
     esac
 }
@@ -640,6 +650,10 @@ apply_timesource() {
     write_file --root timesource "$src" "$TS_HELPER" 755 || return $?
     src="$(tmpf timesource_rule)"; gen_ts_rule > "$src"
     write_file --root timesource "$src" "$TS_RULE" 644 || return $?
+    src="$(tmpf timesource_dhcp)"; cp "$HERE/system/20-chrony-dhcp" "$src"
+    write_file --root timesource "$src" "$TS_DHCP" 755 || return $?
+    info "NTP servers given by a network (DHCP) are now written 'noselect': only watched. Those written before stay"
+    info "selectable until the network comes back, or until a choice is made again in the Machine tab (section Chrony)."
     info "polkit reloads its rules by itself. Test, from SSH, changing nothing: pkexec $TS_PROG check"
     info "(answers {\"ok\": true, \"root\": true} without asking for a password)"
 }

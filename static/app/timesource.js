@@ -32,8 +32,9 @@ function tsRender() {
     : g.reachable ? 'gives the time, offset ' + ms(g.offset_s) + pm(g.error_s) + ' (NMEA without PPS: about 0.1 s)'
     : 'gives no time now (no reception)';
   const best = n.sources.filter(x => x.reachable).sort((a, b) => a.error_s - b.error_s)[0];
-  const netTxt = n.reachable ? `${n.reachable} server(s) answer; the best: ${esc(best.name)}, offset ${ms(best.offset_s)}${pm(best.error_s)}`
-    : 'no server answers (no Internet?)';
+  const netTxt = (n.reachable ? `${n.reachable} server(s) answer; the best: ${esc(best.name)}, offset ${ms(best.offset_s)}${pm(best.error_s)}`
+    : 'no server answers (no Internet?)')
+    + (s.dhcp.length ? `<br><span class="note">Given by the network (DHCP), ${s.dhcp_selectable ? 'could be followed' : 'only watched'}: <span class="mono">${esc(s.dhcp.map(d => d.name).join(', '))}</span></span>` : '');
   const row = (cls, icon, name, txt, kind, label) => `<tr class="${cls}"><td class="ic"><ui-icon name="${icon}"></ui-icon></td>
     <td class="nm">${name}${tag(kind, label)}</td><td class="dt">${txt}</td></tr>`;
   $('#tsSources').innerHTML = row(g.reachable ? 'ok' : s.mode === 'gps' ? 'warn' : 'unk', 'satellite', 'GPS', gpsTxt, 'gps', '')
@@ -47,6 +48,7 @@ function tsRender() {
   if (!s.chrony) warn = 'chronyc does not answer: is chrony running?';
   else if (s.mode === 'both') warn = 'The GPS and the Internet servers can both be followed: chrony chooses by itself. Choose one.';
   else if (s.mode === 'none') warn = 'No source can be followed: the clock is not corrected. Choose one.';
+  else if (s.dhcp_selectable) warn = `Servers given by the network (DHCP) could be followed: ${esc(s.dhcp.filter(d => d.selectable).map(d => d.name).join(', '))}. Click ${s.mode === 'internet' ? 'Internet' : 'GPS'} again to keep them watched only (install step timesource up to date).`;
   else if (s.mode === 'gps' && !g.reachable) warn = 'The GPS gives no time: the clock is not corrected until it does (the Internet servers are only watched).';
   else if (s.mode === 'internet' && !n.reachable) warn = 'No Internet server answers: the clock is not corrected until one does (the GPS is only watched).';
   else if (!fol) warn = 'chrony follows no source yet (it takes up to a minute after a change).';
@@ -94,12 +96,16 @@ async function tsChronyText() {   // the raw output of chronyc, below (also fill
 
 async function tsChoose(mode) {
   const s = TS.st;
-  if (!s || mode === s.mode) return;
+  if (!s || (mode === s.mode && !s.dhcp_selectable)) return;   // the same choice again: only to put the DHCP servers back in their place
   const src = mode === 'gps' ? s.gps.reachable : s.internet.reachable;
   const html = `The clock of meteor will follow <b>${LBL[mode]}</b>; ${mode === 'gps' ? 'the Internet servers' : 'the GPS'} will only be watched.
     chrony is restarted and the clock may jump to the new source. Nothing switches back by itself.`
     + (src ? '' : `<br><br><b>${LBL[mode]} gives no time now</b>: until it does, the clock is not corrected.`);
-  if (!await ask({title: `Follow ${LBL[mode]}?`, html, yes: `Follow ${LBL[mode]}`, danger: !src})) return;
+  const same = mode === s.mode;   // chosen again: only the servers given by the network go back to watched
+  const htmlSame = `The servers given by the network (DHCP) will only be watched; the clock keeps following <b>${LBL[mode]}</b>.
+    chrony is restarted.`;
+  if (!await ask({title: same ? 'Watch only the servers of the network?' : `Follow ${LBL[mode]}?`, html: same ? htmlSame : html,
+                  yes: same ? 'Watch only' : `Follow ${LBL[mode]}`, danger: !same && !src})) return;
   await tsSend({mode, servers: s.ubuntu ? null : s.servers}, 'Time source: ' + LBL[mode]);
 }
 

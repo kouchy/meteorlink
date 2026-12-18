@@ -33,7 +33,7 @@ echo "sudo $*" >> "$STUB_LOG"
 [ "$1" != -v ] || exit 0
 cmd="$1"; shift
 case "$cmd" in
-    install|cp|rm|cat|test|ls)   # real commands: only inside the test folder, and without the owner (no such user here)
+    install|cp|rm|cat|test|ls|chmod)   # real commands: only inside the test folder, and without the owner (no such user here)
         args=(); skip=0
         for a in "$@"; do
             if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -297,8 +297,18 @@ is "chrony-gps: the original pools file was backed up" "$(grep -c ' prefer$' "$S
 TS="$S/root/usr/local/sbin/meteorlink-timesource"; TSR="$S/root/etc/polkit-1/rules.d/50-meteorlink-timesource.rules"
 is "timesource (--yes): the program installed is the one of the repository, executable" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && [ -x "$TS" ] && echo yes)" yes
 is "timesource: polkit lets this user run this program, as root only, and only it" "$(grep -c -e 'action.lookup("program") == "/usr/local/sbin/meteorlink-timesource"' -e 'action.lookup("user") == "root"' -e "subject.user == \"$(id -un)\"" "$TSR")" 3
+TSD="$S/root/etc/NetworkManager/dispatcher.d/20-chrony-dhcp"
+is "timesource: the DHCP script of NetworkManager is installed, executable (servers from DHCP only watched)" "$(cmp -s "$TSD" "$HERE/system/20-chrony-dhcp" && [ -x "$TSD" ] && echo yes)" yes
 go "" -- install/install.sh --check --profile campaign --only timesource
 has "timesource: --check sees it installed" '^timesource +required +installed'
+echo "# older copy" >> "$TSD"
+go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only timesource
+is "timesource: the backup of a DHCP script replaced is hidden and not executable (NetworkManager would run it)" \
+   "$(ls -A "$(dirname "$TSD")" | grep -c '^\.20-chrony-dhcp\.meteorlink-bak-')/$(ls "$(dirname "$TSD")" | wc -l | tr -d ' ')/$(find "$(dirname "$TSD")" -name '.20-chrony-dhcp.meteorlink-bak-*' -perm -u+x | wc -l | tr -d ' ')" 1/1/0
+mv "$TSD" "$TSD.aside"
+go "" -- install/install.sh --check --profile campaign --only timesource
+has "timesource: without the DHCP script it is not installed" '^timesource +required +missing +.*20-chrony-dhcp'
+mv "$TSD.aside" "$TSD"
 echo '# changed by hand' >> "$TS"
 go "" -- install/install.sh --check --profile campaign --only timesource
 has "timesource: a program changed since is seen ('differs')" '^timesource +required +differs'
@@ -313,6 +323,7 @@ no_f "uninstall timesource: the copy kept by the program is removed when asked" 
 yes_f "uninstall timesource: without the word yes, chrony is left as it is" "$S/root/etc/chrony/sources.d/meteorlink.sources"
 rm -f "$S/root/etc/chrony/sources.d/meteorlink.sources"
 no_f "uninstall --only timesource: the rule is removed" "$TSR"
+no_f "uninstall --only timesource: the DHCP script is removed (the one of the chrony package applies again)" "$TSD"
 no_f "uninstall --only timesource: the program it created is removed" "$TS"
 yes_f "uninstall --only timesource: chrony untouched" "$S/root/etc/chrony/conf.d/gps.conf"
 go "" -- install/install.sh --yes --profile campaign --only timesource

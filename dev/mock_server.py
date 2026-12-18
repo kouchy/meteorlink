@@ -832,8 +832,8 @@ def timesource_state(w, now):
                     "reachable": True, "last_rx_s": 40 + 7 * i, "offset_s": -0.00191 - 0.0003 * i, "error_s": 0.0054 + 0.002 * i})
     running = bool(w.run)
     return {"mode": ts["mode"], "ubuntu": ts["servers"] is None, "ubuntu_there": True, "servers": ts["servers"] or [],
-            "ubuntu_servers": UBUNTU_NTP, "chrony": True, "helper": True, "can_change": not running,
-            "why_not": "an acquisition is running: the time source is not changed during a night" if running else None,
+            "ubuntu_servers": UBUNTU_NTP, "dhcp": [{"name": "172.20.10.1", "selectable": not ts.get("dhcp_watched")}], "dhcp_selectable": not ts.get("dhcp_watched"), "chrony": True, "helper": True, "can_change": not running,
+            "why_not": "a night is running: the time source is not changed during a night" if running else None,
             "gps": {"configured": True, "reachable": not bad, "offset_s": None if bad else 0.000012, "error_s": None if bad else 0.1,
                     "state": "?" if bad or ts["mode"] == "internet" else "*"},
             "internet": {"reachable": len(ntp), "sources": ntp, "best_error_s": min(s["error_s"] for s in ntp)},
@@ -848,8 +848,8 @@ def timesource_change(w, now, p):
     except ValueError as e:
         return 400, {"error": str(e)}
     if w.run:
-        return 409, {"error": "an acquisition is running: the time source is not changed during a night"}
-    w.machine["timesource"] = {"mode": p["mode"], "servers": servers}
+        return 409, {"error": "a night is running: the time source is not changed during a night"}
+    w.machine["timesource"] = {"mode": p["mode"], "servers": servers, "dhcp_watched": True}   # (written before the install step: selectable)
     return 200, dict(timesource_state(w, now), changed=["etc/chrony/conf.d/gps.conf"], restarted=True)
 
 
