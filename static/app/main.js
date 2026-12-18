@@ -27,6 +27,7 @@ import {init as replayNavigate} from './replay/navigate.js';
 
 // ---- the campaign ----
 import {init as machine} from './machine.js';
+import {init as timesource} from './timesource.js';
 import {init as shell} from './shell.js';
 import {init as roles, roleDenied, setClose} from './roles.js';
 import {init as monitorStatus} from './monitor/status.js';
@@ -60,6 +61,7 @@ up.fpValues = fpValues;
 core();
 datetime();
 machine();
+timesource();
 shell();
 roles();
 monitorStatus();

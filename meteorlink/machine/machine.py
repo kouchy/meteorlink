@@ -26,6 +26,8 @@ import threading
 import time
 import wave
 
+from meteorlink.machine import timesource
+
 STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 PREFS_FILE = os.path.join(STATE_DIR, "machine.json")
 TEST_WAV = os.path.join(STATE_DIR, "machine_test.wav")
@@ -473,8 +475,11 @@ def checks():
         "systemctl --user enable meteor-dashboard")
     rc, o = run(["chronyc", "-n", "tracking"], timeout=5)
     ref = (re.search(r"Reference ID\s*:\s*(.*)", o) or [None, o.strip()[:60]])[1]
-    add("Clock on the GPS", "(GPS)" in (ref or ""), "chrony reference: %s" % ref,
-        "see config_machine_meteor.md 7.14 (chrony GPS only)")
+    chosen = timesource.config()["mode"]
+    on_gps = "(GPS)" in (ref or "")
+    ok = on_gps if chosen == "gps" else (rc == 0 and not on_gps and "0.0.0.0" not in (ref or "")) if chosen == "internet" else False
+    add("Clock on the chosen source", ok, "chosen: %s; chrony reference: %s" % ({"gps": "GPS", "internet": "Internet"}.get(chosen, chosen), ref),
+        "choose the source in the section Chrony of this tab (install step timesource for the button to work)")
     if os.access("/etc/polkit-1/rules.d", os.R_OK):
         rules = glob.glob("/etc/polkit-1/rules.d/*meteor*")
         ok, det = bool(rules), ", ".join(rules) or "no polkit rule"

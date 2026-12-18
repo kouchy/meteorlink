@@ -44,6 +44,7 @@ sys.path.insert(0, ROOT)
 from meteorlink import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
 from meteorlink.review import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
+from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
 sys.path.insert(0, HERE)
 import net_samples  # noqa: E402
 
@@ -558,6 +559,7 @@ class World:
                                         "reminder": {"on": True, "sound": "bell", "volume": 0.6}}}
         self.sound_events, self.sound_acked, self.sound_playing_until = [], set(), 0
         self.machine = {
+            "timesource": {"mode": "gps", "servers": None},   # what the root program of the real machine would have set
             "prefs": {"bt_preferred": "AA:BB:CC:11:22:33", "auto_reconnect": True, "auto_output": True,
                       "order": ["bluetooth", "jack", "hdmi"], "keep_awake": True, "keep_awake_min": 5},
             "sinks": [
@@ -811,8 +813,48 @@ def disks(w, now, acq=None):
     return out, cur
 
 
+UBUNTU_NTP = ["1.ntp.ubuntu.com", "2.ntp.ubuntu.com", "3.ntp.ubuntu.com", "4.ntp.ubuntu.com", "ntp-bootstrap.ubuntu.com"]
+UBUNTU_NTP_IP = ["185.125.190.122", "185.125.190.123", "91.189.91.112"]
+
+
+def timesource_state(w, now):
+    """Same answer as meteorlink.machine.timesource.state(); in the problem scenario the GPS is lost."""
+    ts, bad = w.machine["timesource"], w.problems
+    names = ts["servers"] or UBUNTU_NTP_IP
+    if ts["mode"] == "internet":
+        followed = {"kind": "ntp", "name": names[0]}
+    else:
+        followed = {"kind": "ntp", "name": "10.42.0.1"} if bad else {"kind": "gps", "name": "GPS"}
+    ntp = []
+    for i, n in enumerate(names):
+        st = "*" if followed["name"] == n else "+" if ts["mode"] == "internet" else "?"
+        ntp.append({"kind": "ntp", "name": n, "state": st, "state_text": timesource.STATES[st], "stratum": 2, "reach": 255,
+                    "reachable": True, "last_rx_s": 40 + 7 * i, "offset_s": -0.00191 - 0.0003 * i, "error_s": 0.0054 + 0.002 * i})
+    running = bool(w.run)
+    return {"mode": ts["mode"], "ubuntu": ts["servers"] is None, "ubuntu_there": True, "servers": ts["servers"] or [],
+            "ubuntu_servers": UBUNTU_NTP, "chrony": True, "helper": True, "can_change": not running,
+            "why_not": "an acquisition is running: the time source is not changed during a night" if running else None,
+            "gps": {"configured": True, "reachable": not bad, "offset_s": None if bad else 0.000012, "error_s": None if bad else 0.1,
+                    "state": "?" if bad or ts["mode"] == "internet" else "*"},
+            "internet": {"reachable": len(ntp), "sources": ntp, "best_error_s": min(s["error_s"] for s in ntp)},
+            "followed": followed}
+
+
+def timesource_change(w, now, p):
+    if p.get("mode") not in ("gps", "internet"):
+        return 400, {"error": "mode: gps or internet"}
+    try:
+        servers = timesource.check_servers(p.get("servers"))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    if w.run:
+        return 409, {"error": "an acquisition is running: the time source is not changed during a night"}
+    w.machine["timesource"] = {"mode": p["mode"], "servers": servers}
+    return 200, dict(timesource_state(w, now), changed=["etc/chrony/conf.d/gps.conf"], restarted=True)
+
+
 def clock_state(w):
-    bad = w.problems
+    bad = w.problems or w.machine["timesource"]["mode"] == "internet"
     tracking = ("Reference ID    : %s\nStratum         : %d\nRef time (UTC)  : %s\nSystem time     : 0.000012431 seconds fast of NTP time\n"
                 "Last offset     : +0.000003112 seconds\nRMS offset      : 0.000021874 seconds\nFrequency       : 4.217 ppm slow\n"
                 "Residual freq   : +0.001 ppm\nSkew            : 0.021 ppm\nRoot delay      : 0.000000001 seconds\n"
@@ -825,7 +867,8 @@ def clock_state(w):
                % ("?" if bad else "*", "0" if bad else "377", "-" if bad else "13", "*" if bad else "-"))
     return {"ok": True, "available": True, "leap": "Normal", "reference": "0A2A0001 (10.42.0.1)" if bad else "47505300 (GPS)",
             "stratum": "3" if bad else "1", "offset_s": 0.000012431, "selected_source": "10.42.0.1" if bad else "GPS",
-            "gps_selected": not bad, "tracking": tracking, "sources": sources}
+            "gps_selected": not bad, "tracking": tracking, "sources": sources,
+            "chosen": w.machine["timesource"]["mode"], "follows_choice": not w.problems}
 
 
 def gps_state(w, now):
@@ -1060,8 +1103,11 @@ def build_status(w, now):
                       % (fmt_left(rem / 3600) if rem >= 60 else "%d s" % rem, ut(night["end"], "%H:%M"),
                          "moved earlier from the dashboard" if night.get("end_override") else "--until given at the start"),
                       key="end-soon|%d" % step)
-    if not clock["gps_selected"]:
-        alert("warn", "chrony is not locked on GPS (selected: %s)" % clock["selected_source"], key="clock|src")
+    if clock["follows_choice"] is False:
+        alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
+              % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
+    elif w.run and clock["chosen"] == "internet":
+        alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
     if not gps["ok"]:
         ls = (w.psince or now) - 180
         alert("warn", "GPS LOST since %s UTC (%s): %s; chrony keeps the clock on its last fix (it drifts slowly)"
@@ -1306,8 +1352,9 @@ def preflight(w, now, q):
     if nf:
         add("Night folder %s" % night, "warn", "%s already contains %d raw segments (a new launch appends)" % (nf.folder, nf.nseg(nf.total(now))))
     c, g = clock_state(w), gps_state(w, now)
-    add("Clock (chrony)", "ok" if c["gps_selected"] else "warn", "leap=%s, selected source=%s, reference=%s, offset=%.1f ms"
-        % (c["leap"], c["selected_source"], c["reference"], c["offset_s"] * 1000))
+    add("Clock (chrony)", "ok" if c["follows_choice"] and c["chosen"] == "gps" else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"
+        % ("" if c["chosen"] == "gps" or c["follows_choice"] is False else "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
+           c["leap"], c["selected_source"], c["reference"], c["offset_s"] * 1000))
     add("GPS", "ok" if g["mode"] == 3 else "error", g["fix"] + (", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g["alt"]) if g["lat"] else "")
         + ", %s/%s satellites used/seen" % (g["sats_used"], g["sats_seen"]))
     add("Camera USB", "ok", "Bus 002 Device 003: ID 2676:ba02 Basler AG ace")
@@ -2460,7 +2507,7 @@ POST_ROUTES = {
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True),
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
-    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set,
+    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
 }
 
@@ -2591,6 +2638,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, machine_net(w, now))
                 if path == "/api/sounds":
                     return self.send_json(200, sounds_get(w, now))
+                if path == "/api/machine/timesource":
+                    return self.send_json(200, timesource_state(w, now))
                 if path == "/api/clock":
                     return self.send_json(200, clock_state(w))
                 if path == "/api/log":

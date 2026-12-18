@@ -140,6 +140,8 @@ def change(p):
     st = state()
     if not st["can_change"]:
         return 409, {"error": st["why_not"]}
+    what = "%s, %s" % (mode, "servers of Ubuntu" if servers is None else ", ".join(servers))
+    print("time source: asked for %s" % what, flush=True)   # the journal of the service keeps every change
     rc, out = _run(["pkexec", HELPER, "set", mode, "ubuntu" if servers is None else ",".join(servers)], timeout=40)
     last = out.strip().splitlines()[-1] if out.strip() else ""
     try:
@@ -148,5 +150,8 @@ def change(p):
         res = {"ok": False, "error": last[-300:] or "no answer (exit %d)" % rc}
     if rc != 0 or not res.get("ok"):
         hint = " (the polkit rule of the install step timesource lets this user run it)" if rc in (126, 127) else ""
+        print("time source: NOT changed: %s" % (res.get("error") or "exit %d" % rc), flush=True)
         return 500, {"error": "the time source was not changed: %s%s" % (res.get("error") or "exit %d" % rc, hint)}
+    print("time source: now %s (files changed: %s; chrony restarted: %s)" % (what, ", ".join(res.get("changed", [])) or "none",
+                                                                            "yes" if res.get("restarted") else "no"), flush=True)
     return 200, dict(state(), changed=res.get("changed", []), restarted=res.get("restarted", False))

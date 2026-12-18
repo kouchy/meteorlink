@@ -27,7 +27,7 @@ import urllib.request
 
 FIXED = [
     "/", "/app/main.js", "/api/status", "/api/defaults", "/api/preflight", "/api/preflight?pixfmt=Mono8&hours=3",
-    "/api/machine", "/api/machine/checks", "/api/machine/net", "/api/sounds", "/api/clock",
+    "/api/machine", "/api/machine/checks", "/api/machine/net", "/api/machine/timesource", "/api/sounds", "/api/clock",
     "/api/black/measure", "/api/compress/estimate", "/api/fmdt/presets", "/api/demo/info",
     "/api/log?which=acq&n=50", "/api/log?which=console&n=50", "/api/log?which=preview&n=50", "/api/log?which=fmdt&n=50",
     "/api/replay/sources", "/api/replay/info", "/api/replay/progress", "/api/gt", "/api/gt?src=demo",

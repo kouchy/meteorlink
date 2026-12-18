@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from meteorlink.machine import machine
 from meteorlink.machine import sounds
+from meteorlink.machine import timesource
 from meteorlink.review import replay
 from meteorlink import roles
 
@@ -155,6 +156,9 @@ class Handler(BaseHTTPRequestHandler):
     def get_machine(self, q):
         return self.send_json(200, machine.status())
 
+    def get_timesource(self, q):
+        return self.send_json(200, timesource.state())
+
     def get_sounds(self, q):
         return self.send_json(200, sounds.api_get())
 
@@ -256,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         "/": get_page, "/index.html": get_page,
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/preflight": get_preflight, "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
+        "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
@@ -314,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/preview/stop": lambda p: stop_preview(),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
-                  "/api/machine/audio": machine.audio_set,
+                  "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,
                   "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": sounds.acknowledge}
         fn = routes.get(u.path)
         if not fn:

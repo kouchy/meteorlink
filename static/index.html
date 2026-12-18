@@ -245,7 +245,7 @@
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
   <p class="intro">The machine meteor: <b>pre-flight checks</b> to pass before a night (chosen disk mounted with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), <b>Mount disks</b> after a reboot if no desktop session did it, then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>Wi-Fi</b> access point and the <b>remote desktop</b> (both read-only), and the <b>configuration</b> of the machine.</p>
-  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Clock</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
+  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
   <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
   <div class="row"><button class="btn" id="pfBtn">Refresh</button><button class="btn" id="mountBtn" data-op>Mount disks</button>
@@ -253,7 +253,26 @@
   <table id="pf"></table>
   </div>
   <div class="msec" id="mc-clock">
-  <h2><ui-icon name="clock"></ui-icon>chronyc tracking / sources</h2>
+  <h2><ui-icon name="clock"></ui-icon>Chrony</h2>
+  <p class="note">The clock of meteor follows <b>one</b> time source, chosen here before the night: the <b>GPS</b> (in the field)
+    or <b>Internet</b> time servers. The other one stays watched (its offset is shown) but is never followed, and nothing switches
+    by itself: plugging a phone in does not take the clock off the GPS. A change restarts chrony; it is refused during a night.</p>
+  <h3>Available sources</h3>
+  <table class="chk" id="tsSources"><tr><td class="muted">—</td></tr></table>
+  <div class="row"><span>Follow</span>
+    <span class="seg" role="group" aria-label="Time source" id="tsMode"><button type="button" data-ts="gps" data-op><ui-icon name="satellite" size="sm"></ui-icon>GPS</button><button type="button" data-ts="internet" data-op><ui-icon name="server" size="sm"></ui-icon>Internet</button></span>
+    <span class="note" id="tsWhy"></span></div>
+  <p class="note warnc" id="tsWarn" hidden></p>
+  <h3>Internet servers</h3>
+  <p class="note" id="tsSrvNow"></p>
+  <ul id="tsServers"></ul>
+  <div class="row"><input id="tsAdd" type="text" size="28" placeholder="ntp.example.org or 192.0.2.10" aria-label="Address of a time server" data-op>
+    <button type="button" class="btn" id="tsAddBtn" data-op><ui-icon name="plus" size="sm"></ui-icon>Add</button>
+    <button type="button" class="btn primary" id="tsApply" data-op>Apply</button>
+    <button type="button" class="btn" id="tsCancel">Cancel</button>
+    <button type="button" class="btn" id="tsReset" data-op><ui-icon name="rotate-ccw" size="sm"></ui-icon>Reset to the Ubuntu servers</button></div>
+  <p class="note">Your servers take the place of those of Ubuntu (they are not added to them). A host name or an IP address, up to 8.</p>
+  <h3>tracking / sources</h3>
   <pre id="chrony">—</pre>
   </div>
   <div class="msec" id="mc-audio">

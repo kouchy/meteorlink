@@ -6,11 +6,17 @@ import re
 import shutil
 
 from meteorlink.review import segz
+from meteorlink.machine import timesource
 
 from meteorlink.core import CFG, Cached, GB_PER_HOUR, run
 from meteorlink.campaign.disks import mounted_disks, night_dir
 from meteorlink.campaign.procs import scan_procs
 from meteorlink.campaign.runnight import default_night
+
+
+CHOSEN_NOTE = {"internet": "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
+               "both": "no single time source chosen (GPS and Internet both possible): choose one (Machine tab, Chrony); ",
+               "none": "no time source can be followed: choose one (Machine tab, Chrony); "}
 
 
 def check_clock():
@@ -30,6 +36,10 @@ def check_clock():
     if m:
         offset = float(m.group(1)) * (1 if m.group(2) == "fast" else -1)
     leap = tr.get("Leap status", "?")
+    chosen = timesource.config()["mode"]   # gps | internet | both | none (Machine tab, section Chrony)
+    follows = None
+    if rc2 == 0 and chosen in ("gps", "internet"):
+        follows = (selected == "GPS") if chosen == "gps" else (selected not in (None, "GPS"))
     return {
         "ok": rc == 0 and leap == "Normal",
         "available": rc == 0,
@@ -39,6 +49,8 @@ def check_clock():
         "offset_s": offset,
         "selected_source": selected,
         "gps_selected": selected == "GPS",
+        "chosen": chosen,                 # the source chosen on the Machine tab
+        "follows_choice": follows,        # chrony follows it now (None: no single source chosen, or chronyc failed)
         "tracking": out.strip(),
         "sources": src.strip(),
     }
@@ -119,9 +131,11 @@ def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
     if not c["available"]:
         add("Clock (chrony)", "error", "chronyc not available")
     else:
-        lvl = "ok" if c["ok"] and c["gps_selected"] else ("warn" if c["ok"] else "error")
-        add("Clock (chrony)", lvl, "leap=%s, selected source=%s, reference=%s, offset=%s ms"
-            % (c["leap"], c["selected_source"], c["reference"],
+        lvl = "ok" if c["ok"] and c["follows_choice"] and c["chosen"] == "gps" else ("warn" if c["ok"] else "error")
+        add("Clock (chrony)", lvl, "%sleap=%s, selected source=%s, reference=%s, offset=%s ms"
+            % (CHOSEN_NOTE.get(c["chosen"], "") if c["follows_choice"] is not False else
+               "chrony does not follow the chosen source (%s); " % c["chosen"],
+               c["leap"], c["selected_source"], c["reference"],
                "?" if c["offset_s"] is None else "%.1f" % (c["offset_s"] * 1000)))
     g = check_gps()
     add("GPS", "ok" if g.get("mode", 0) == 3 else ("warn" if g.get("mode", 0) == 2 else "error"),

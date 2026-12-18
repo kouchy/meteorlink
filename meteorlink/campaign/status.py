@@ -510,8 +510,13 @@ def build_status():
     if clock.get("available"):
         if clock["leap"] != "Normal":
             alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")
-        elif not clock["gps_selected"]:
-            alert("warn", "chrony is not locked on GPS (selected: %s)" % clock["selected_source"], key="clock|src")
+        elif clock.get("chosen") in ("both", "none"):
+            alert("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", key="clock|choice")
+        elif clock.get("follows_choice") is False:
+            alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
+                  % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
+        elif running and clock.get("chosen") == "internet":
+            alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
         elif clock.get("offset_s") is not None and abs(clock["offset_s"]) > 0.1:
             alert("warn", "clock offset %.0f ms" % (clock["offset_s"] * 1000), key="clock|off")
     else:
