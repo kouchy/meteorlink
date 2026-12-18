@@ -20,7 +20,10 @@ LAUNCH="$(date -u +%Y%m%d_%H%M%S)"                          # unique id: the scr
 ACQ_BIN="${ACQ_BIN:-$HERE/basler_meteor_night}"
 FMDT_BIN="${FMDT_BIN:-$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail}"
 CAM_PFS="${CAM_PFS:-$HERE/acA1920-40um_meteor.pfs}"                                      # optional .pfs loaded before the settings below
-CAM_OPTS="${CAM_OPTS:---exposure-us 40000 --gain max --gamma 1 --fps 25}"
+# the exposure comes from the .pfs, as each camera needs its own to keep 25 fps: acA1920-40um 40000 us, acA2040-55um
+# 39800 us (at 40000 us it gives 24.90 fps: the camera adds ~157 us per frame). Without a .pfs: 40000 us.
+# An --exposure-us in CAM_OPTS overrides it.
+CAM_OPTS="${CAM_OPTS:---gain max --gamma 1 --fps 25}"
 # raw pixel format: Mono12p (12 bits, default, 311 GB/h at 1920x1200 x 25 fps) or Mono8 (8 bits, 207 GB/h, when the
 # disk is short). A --pixel-format in CAM_OPTS overrides it.
 PIXEL_FORMAT="${PIXEL_FORMAT:-Mono12p}"
@@ -108,6 +111,8 @@ fi
 # --- acquisition ---------------------------------------------------------------------------------------------------
 PFS_OPT=()
 [ -n "$CAM_PFS" ] && PFS_OPT=(--config "$CAM_PFS")
+EXPO_OPT=()   # given first: an --exposure-us of CAM_OPTS or of the arguments comes after it and wins
+[ -z "$CAM_PFS" ] && EXPO_OPT=(--exposure-us 40000)
 # background jobs of a non-interactive script ignore SIGINT: Ctrl+C is handled by the trap below only
 # shellcheck disable=SC2086
 # Mono12 under a dark sky (12/12/2026, 24 dB, 40 ms): background ~0-20 raw, noise ~3-4 raw, most stars peak at a few
@@ -119,7 +124,7 @@ fi
 SHIFT_OPT=()
 [ "$FMDT_SHIFT" != auto ] && SHIFT_OPT=(--fmdt-shift "$FMDT_SHIFT")
 echo "(II) FMDT input: gray8 = (raw - black[$FMDT_BLACK]) >> ${FMDT_SHIFT}"
-"$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} --pixel-format "$PIXEL_FORMAT" $CAM_OPTS --segment-s "$SEGMENT_S" \
+"$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} ${EXPO_OPT[@]+"${EXPO_OPT[@]}"} --pixel-format "$PIXEL_FORMAT" $CAM_OPTS --segment-s "$SEGMENT_S" \
     --out-dir "$OUT" --fmdt-fifo "$FIFO" ${SHIFT_OPT[@]+"${SHIFT_OPT[@]}"} \
     --fmdt-black "$FMDT_BLACK" "$@" \
     >> "$OUT/acquisition.log" 2>&1 &

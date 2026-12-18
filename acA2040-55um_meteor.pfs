@@ -28,7 +28,7 @@ RemoveParameterLimitSelector	Gain
 PgiMode	Off
 ShutterMode	Global
 ExposureMode	Timed
-ExposureTime	40000.0
+ExposureTime	39800.0
 AcquisitionBurstFrameCount	1
 TriggerMode	{TriggerSelector=FrameBurstStart}	Off
 TriggerMode	{TriggerSelector=FrameStart}	Off
