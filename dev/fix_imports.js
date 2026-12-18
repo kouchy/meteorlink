@@ -90,6 +90,23 @@ for (const f of files) {
     ts.forEachChild(n, walk);
   })(sf);
 }
+// MeteorLink Catalog uses the viewer too (static/catalog/viewer.js imports base/ and replay/ by absolute paths): what it
+// imports stays exported, as for main.js
+{
+  const other = path.join(app, '..', 'catalog', 'viewer.js');
+  if (fs.existsSync(other)) {
+    const sf = ts.createSourceFile(other, fs.readFileSync(other, 'utf8'), ts.ScriptTarget.ES2022, true);
+    for (const st of sf.statements) if (ts.isImportDeclaration(st) && st.moduleSpecifier.text.startsWith('/app/') && st.importClause && st.importClause.namedBindings && ts.isNamedImports(st.importClause.namedBindings)) {
+      const o = path.join(app, st.moduleSpecifier.text.slice('/app/'.length));
+      if (!tops[o]) { fail('catalog/viewer.js imports ' + st.moduleSpecifier.text + ', which does not exist'); continue; }
+      for (const e of st.importClause.namedBindings.elements) {
+        const n = (e.propertyName || e.name).text;
+        if (!tops[o].has(n)) fail('catalog/viewer.js imports ' + n + ' from ' + rel(o) + ', which does not declare it');
+        else (used[o] ||= new Set()).add(n);
+      }
+    }
+  }
+}
 if (process.exitCode) process.exit();
 
 // ---- 4. write the files that change ------------------------------------------------------------------------------- //

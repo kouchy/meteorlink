@@ -4,17 +4,17 @@ import {rDrawImage, rDrawTimeline} from './draw.js';
 import {GT, gtBar, gtKey, gtLoad, rActions, rNightTxt} from './groundtruth.js';
 import {rList, rWantOthers} from './list.js';
 import {rFetch} from './overlays.js';
-import {R, rFps} from './source.js';
+import {R, rFps, rQuery, rRecorded} from './source.js';
 
 // The loading bar of a night being opened: shown only if the answer takes more than 0.4 s (the first opening since the
 // dashboard started reads the times of every frame); the server tells how far it is. Returns the function that ends it.
-function rLoadBar(folder) {
+function rLoadBar() {
   const el = $('#r_load'), fill = el.querySelector('i'), txt = el.querySelector('span');
   let on = true, busy = false;
   const show = setTimeout(() => { if (on) { fill.style.width = '0'; el.classList.add('wait'); txt.textContent = 'Opening the night…'; el.style.display = ''; } }, 400);
   const poll = setInterval(async () => {
     if (busy) return; busy = true;
-    const p = await fetch('/api/replay/progress?folder=' + encodeURIComponent(folder)).then(r => r.json()).catch(() => null);
+    const p = await fetch('/api/replay/progress?' + rQuery()).then(r => r.json()).catch(() => null);
     busy = false;
     if (!on || !p || p.frac == null) return;
     el.classList.remove('wait'); fill.style.width = Math.round(p.frac * 100) + '%';
@@ -24,6 +24,7 @@ function rLoadBar(folder) {
 }
 export async function rLoadInfo(reset) {
   if (!R.src) return;
+  const src = R.src;   // the source asked: another one may be opened before the answer comes
   let I;
   if (R.src.kind === 'demo') {
     const dp = up.demoParams(), dq = dp ? '?' + new URLSearchParams(dp) : '';
@@ -32,11 +33,12 @@ export async function rLoadInfo(reset) {
   } else {
     // stars & noise are loaded when the image / timeline shows them ("other objects") OR when the list asks for them
     const all = rWantOthers();
-    const bar = reset ? rLoadBar(R.src.folder) : null;   // opening a night: several seconds the first time
-    try { I = await api(`/api/replay/info?folder=${encodeURIComponent(R.src.folder)}&all=${all ? 1 : 0}`); }
+    const bar = reset ? rLoadBar() : null;   // opening a night: several seconds the first time
+    try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}`); }
     finally { if (bar) bar(); }
     if (!I.error) I.allLoaded = all;
   }
+  if (R.src !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
   if (I.error) { $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
   const grew = R.info && I.total > R.info.total;
   R.info = I;
@@ -62,7 +64,7 @@ export async function rLoadInfo(reset) {
   $('#r_srcbar').className = 'srcbar ' + (R.src.kind === 'demo' || I.demo ? 'demo' : 'night');
   // a night, real or demo: everything is in the Source list (kept up to date for the running night); the bar stays
   // for the demo videos (and the camera preview), which no list describes
-  $('#r_srcbar').style.display = R.src.kind === 'night' ? 'none' : '';
+  $('#r_srcbar').style.display = rRecorded() ? 'none' : '';
   if (R.src.kind === 'night' && R.sources) {
     const n = R.sources.nights.find(x => x.folder === R.src.folder), o = $('#r_src').selectedOptions[0];
     if (n && o) o.textContent = (n.running ? `● ${I.live ? 'RUNNING ' : ''}${I.demo ? 'DEMO night' : 'Night'} ` : (I.demo ? 'Demo night ' : 'Night ')) + rNightTxt(n, I.total);

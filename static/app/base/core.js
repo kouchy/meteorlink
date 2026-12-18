@@ -8,7 +8,7 @@ export function setDEF(v) { return DEF = v; }   // an imported name cannot be as
 export function setPHASE(v) { return PHASE = v; }   // an imported name cannot be assigned
 export function setDEMOI(v) { return DEMOI = v; }   // an imported name cannot be assigned
 export const OV = {hide: false};   // replay: overlays hidden for a moment (key h)
-export const NET = {down: false};
+export const NET = {down: false, server: 'the dashboard'};   // server: what the messages call the server (the Catalog: 'the site')
 
 // ---------------- notifications, confirmation dialog, disabled buttons ----------------
 // One notification center (🔔 in the header) for everything:
@@ -22,11 +22,12 @@ const NTF_IC = {info: 'ℹ', ok: '✔', warn: '⚠', error: '⛔'};
 function ntfTime(t) { return new Date(t + (CLK.ok ? CLK.off : 0)).toISOString().slice(11, 19); }
 function ntfLog(level, msg) {
   NTF.hist.unshift({t: Date.now(), level, msg}); if (NTF.hist.length > 150) NTF.hist.length = 150;
-  if ($('#ntfPop').hidden) NTF.unread++;
+  if (!$('#ntfPop') || $('#ntfPop').hidden) NTF.unread++;
   ntfRender();
 }
 function ntfRender() {
   const A = NTF.cur, ne = A.filter(x => x.level === 'error').length, b = $('#ntfBtn'), n = $('#ntfN');
+  if (!b) return;   // a page without the notification center (MeteorLink Catalog): the toasts only
   const cnt = A.length || NTF.unread;
   n.hidden = !cnt; n.textContent = cnt > 99 ? '99+' : cnt;
   n.className = A.length ? (ne ? 'error' : 'warn') : 'unread';
@@ -62,8 +63,8 @@ export function renderAlerts() {
   NTF.cur = A;
   ntfRender();
   if (fresh.size) {
-    const b = $('#ntfBtn'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
-    clearTimeout(NTF.flashT); NTF.flashT = setTimeout(() => b.classList.remove('flash'), 4000);
+    const b = $('#ntfBtn');
+    if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); clearTimeout(NTF.flashT); NTF.flashT = setTimeout(() => b.classList.remove('flash'), 4000); }
     const lv = [...fresh].map(k => k.startsWith('end-soon') ? 'reminder' : ({error: 'error', warn: 'warning'})[cur.get(k).level]);
     const row = ['error', 'warning', 'reminder'].find(r => lv.includes(r));   // one sound: the most serious
     if (row) up.mixPlayB(row);
@@ -116,7 +117,7 @@ export async function busy(btn, fn) {   // one request at a time per button
 
 export function setNet(down) {
   if (down === NET.down) return;
-  NET.down = down; $('#net').hidden = !down;
+  NET.down = down; if ($('#net')) $('#net').hidden = !down;
   if (down) NET.since = Date.now();
   renderAlerts();   // the "no answer" alert (an error under the header), "Resolved" in 🔔 when it is back
   up.updActions();
@@ -127,7 +128,7 @@ const DENIED_MSG = 'reserved to the operators';
 export async function api(path, body, opt) {   // never throws: {error} when the dashboard cannot be reached or refuses. opt.quiet: no dialog when an observer is refused
   const req = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   let r;
-  try { r = await fetch(path, req); } catch (e) { setNet(true); return {error: 'no answer from the dashboard', offline: true}; }
+  try { r = await fetch(path, req); } catch (e) { setNet(true); return {error: 'no answer from ' + NET.server, offline: true}; }
   setNet(false);
   let j = null; try { j = await r.json(); } catch (e) { j = {error: 'bad response ' + r.status}; }
   if (j === null || typeof j !== 'object') j = {error: 'bad response ' + r.status};
@@ -167,11 +168,23 @@ export let CUR_TAB = 'mon';   // the tab shown
 export function setCUR_TAB(v) { return CUR_TAB = v; }   // an imported name cannot be assigned
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+// the toasts and the dialog of every page that uses this module: one copy, made here
+const CHROME = `<div id="toasts"></div>
+<div id="askModal" class="modal" hidden>
+  <div class="modalBox" style="width:min(820px, 94vw); padding:14px">
+    <h2 id="askTitle" style="margin:0; color:var(--text)"></h2>
+    <div id="askBody" style="overflow:auto"></div>
+    <div class="row" style="justify-content:flex-end; margin:0"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askYes">OK</button></div>
+  </div>
+</div>`;
 export function init() {
-  $('#ntfBtn').onclick = e => { e.stopPropagation(); up.setClose(); ntfOpen($('#ntfPop').hidden); };
-  $('#ntfClear').onclick = e => { e.stopPropagation(); NTF.hist = []; ntfRender(); };
-  document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.target.closest('#ntfW')) ntfOpen(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ntfPop').hidden) ntfOpen(false); });
+  if (!$('#askModal')) document.querySelector('main').insertAdjacentHTML('afterend', CHROME);
+  if ($('#ntfBtn')) {   // the notification center of the header (MeteorLink Campaign)
+    $('#ntfBtn').onclick = e => { e.stopPropagation(); up.setClose(); ntfOpen($('#ntfPop').hidden); };
+    $('#ntfClear').onclick = e => { e.stopPropagation(); NTF.hist = []; ntfRender(); };
+    document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.target.closest('#ntfW')) ntfOpen(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ntfPop').hidden) ntfOpen(false); });
+  }
   window.addEventListener('keydown', e => {   // while the dialog is open no other key handler of the page runs
     if (!ASK) return;
     if (e.key === 'Escape') { e.preventDefault(); ASK(false); }

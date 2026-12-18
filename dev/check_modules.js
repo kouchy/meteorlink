@@ -138,7 +138,10 @@ else {
   if (hooksSf) {
     const declared = [];
     (function walk(n) { if (ts.isVariableDeclaration(n) && n.name.getText() === 'up' && n.initializer && ts.isObjectLiteralExpression(n.initializer)) n.initializer.properties.forEach(p => declared.push(p.name.getText())); ts.forEachChild(n, walk); })(hooksSf);
-    for (const h of declared) if (!given.includes(h)) problems.push('main.js: the hook up.' + h + ' of base/hooks.js is never given');
+    // a hook only another page needs (MeteorLink Catalog reuses base/ and replay/) is given by that page
+    const other = path.join(app, '..', 'catalog', 'viewer.js');
+    const elsewhere = fs.existsSync(other) ? [...fs.readFileSync(other, 'utf8').matchAll(/\bup\.(\w+)\s*=[^=]/g)].map(m => m[1]) : [];
+    for (const h of declared) if (!given.includes(h) && !elsewhere.includes(h)) problems.push('main.js: the hook up.' + h + ' of base/hooks.js is never given (nor by catalog/viewer.js)');
     for (const h of given) if (!declared.includes(h)) problems.push('main.js: up.' + h + ' is given but base/hooks.js does not declare it');
     // a hook used somewhere must be declared (a call of an undeclared one would fail when its line runs)
     for (const f of files) (function walk(n) {

@@ -362,167 +362,14 @@
     timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
     Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, b back to the first frame, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
-  <div class="row" id="r_srcRow" style="align-items:center">
-    <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Source<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
-    <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>
-    <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
-  </div>
-  <div id="r_view">
-  <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
-  <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
-  <div id="r_pvBox">
-  <div class="tb pvhead">
-    <b class="pvtitle">Preview</b>
-    <span class="setw">
-      <button class="btn" type="button" id="r_imgSetBtn" title="How the image is shown: resolution, gain, curve, levels (display only, the data are not changed)">Image ▾</button>
-      <div id="r_imgPop" class="pop" hidden style="right:auto; left:0; min-width:17rem">
-        <div class="setgrp">
-          <span class="t">Image display <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400">· the data are not changed</span></span>
-          <div class="setrow" title="Resolution sent to this page: 1 = every pixel, 2 = half (faster)"><span class="l">Resolution 1/</span><select id="r_scale"><option>1</option><option selected>2</option><option>4</option></select></div>
-          <div class="setrow" title="Digital gain, for display only"><span class="l">Gain</span><select id="r_gain"><option value="0">×1</option><option value="1">×2</option><option value="2">×4</option><option value="3">×8</option><option value="4">×16</option></select></div>
-          <div class="setrow" title="Display curve"><span class="l">Curve</span><select id="r_stretch"><option>linear</option><option>sqrt</option><option>log</option></select></div>
-          <label class="cb setrow" title="Levels adjusted to each image"><span class="l">Auto levels</span><input type="checkbox" id="r_auto" checked></label>
-        </div>
-      </div>
-    </span>
-    <span class="tbg rnav" id="r_ovrow" title="What is drawn over the image. Key h hides everything while you look at the object, h again shows it back.">
-      <span class="sep"></span>
-      <span class="setw">
-        <button class="btn" type="button" id="r_drawBtn" title="What is drawn over the image: FMDT tracks, labels, names, other objects, style, opacity (global and by type)">Draw ▾</button>
-        <div id="r_drawPop" class="pop movable" hidden style="right:auto; left:0">
-          <div class="pophead" id="r_drawHead" title="Drag to move this panel anywhere; its bottom-right corner resizes it">
-            <span class="gt-grip">⠿</span><b>Drawn over the image</b>
-            <button class="btn" type="button" id="r_drawReset" title="Back under the Draw button, at its normal size">⟲</button>
-          </div>
-          <div class="setgrp">
-            <span class="t">Shown</span>
-            <div class="chkgrid">
-              <label class="cb" title="What FMDT detected"><input type="checkbox" id="r_tracks" checked> FMDT tracks</label>
-              <label class="cb" title="Your ground truth labels"><input type="checkbox" id="r_ovgt" checked> Ground truth</label>
-              <label class="cb" title="Names next to the objects"><input type="checkbox" id="r_ovtxt" checked> Names</label>
-              <label class="cb" title="Also the other tracks of FMDT: stars, noise (planes, satellites... are among them until labelled) — timeline lane and image"><input type="checkbox" id="r_stars"> Stars &amp; noise</label>
-              <label class="cb" style="grid-column: 1 / -1" title="Timeline only: the detections and labels of class “false positive” are not drawn, to see the real objects better, and ⏮ ⏭ (p, n) skip them. The one selected stays visible; the image and the list of objects still show them all"><input type="checkbox" id="r_hidefp"> Hide false positives <span class="muted">(timeline)</span></label>
-            </div>
-          </div>
-          <div class="setgrp">
-            <span class="t">Style</span>
-            <div class="setrow" title="Line on the object, or a box around it that does not cover it"><span class="l">Marker</span><select id="r_ovstyle"><option value="line">line</option><option value="box">box</option></select></div>
-            <div class="setrow" title="How visible the drawings are: lower it to see the object through them. Moving it sets every type of object to this value"><span class="l">Opacity</span>
-              <input type="range" id="r_ovalpha" min="10" max="100" step="5" value="45"><span id="r_ovalphaV" class="v"></span></div>
-            <div class="setrow" title="Size of the names written next to the objects, in pixels of the camera image (34 by default)"><span class="l">Text size</span>
-              <input type="range" id="r_ovtxtsz" min="12" max="90" step="2" value="34"><span id="r_ovtxtszV" class="v"></span></div>
-          </div>
-          <div class="setgrp">
-            <span class="t">Opacity by type of object <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400">· 0 % hides a type</span></span>
-            <div id="r_ovRows"></div>
-            <button class="btn" type="button" id="r_ovSame" title="Every type back to the value of the global opacity slider" style="align-self:flex-start; height:var(--ctl-h-sm); font-size:var(--fs-sm)">All at the global level</button>
-          </div>
-        </div>
-      </span>
-      <button class="btn" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
-      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
-    </span>
-    <div id="r_srcbar" class="srcbar">Source: —</div>
-  </div>
+  <div id="r_mount"></div>
+  <div id="r_slots" hidden>
   <div class="row" id="r_prevRow" style="display:none">
     <button class="btn primary" id="prevStart" data-op title="Opens the camera (settings of the Camera panel below) into RAM only">▶ Start preview</button>
     <button class="btn danger" id="prevStop" data-op>■ Stop preview</button>
     <label>Stops by itself after (min)<input id="p_min" type="number" value="10" min="0.5" max="30" size="4"></label>
     <span class="lvl warn" id="prevMsg" style="align-self:center"></span>
   </div>
-  <div id="r_load" class="loadbar" style="display:none"><div class="track"><i></i></div><span></span></div>
-  <div id="r_imgBox" style="position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#000; border:1px solid var(--line); border-radius:4px">
-    <canvas id="r_img" style="display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#000"></canvas>
-    <span style="position:absolute; right:.4rem; bottom:.4rem; display:flex; gap:4px; z-index:2">
-      <button class="btn" type="button" id="r_imgFs" title="The image alone in full screen (Esc or this button to come back; the keys still work: space, ← →, n / p, h...)" style="padding:1px 8px; opacity:.75">⛶</button>
-    </span>
-  </div>
-  <div id="r_transport">
-  <div class="transport">
-    <span class="tside">
-      <span class="gt-grip" id="r_tpGrip" title="Drag the playback bar above the image (at the right of the toolbar, compact) or back under it">⠿</span>
-      <button class="btn" id="r_live" title="follow the newest frame of the running night (l)" style="display:none">● Live</button>
-      <label id="r_periodL" style="display:none" title="How often the newest frame is shown while following the running night (or the camera preview). Faster = more CPU on meteor (one PNG per image) and more Wi-Fi traffic. The camera makes 25 images per second: 1/25 s shows them all, nothing faster exists. The real rate is limited by the loading time of an image, shown in ms under the timeline (about 30 ms at scale 1/2, 60 to 130 ms at 1/1).">refresh<select id="r_period"><option value="0.04" title="every frame of the camera (25 per second): use Image ▾ Resolution 1/2 or 1/4, at 1/1 an image takes longer than that to load">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
-    </span>
-    <span class="tgrp rnav" role="group" aria-label="Playback">
-      <button class="btn rnav" id="r_prevm" title="previous meteor (p)">⏮</button>
-      <button class="btn rnav" id="r_back" title="back one step (←): 1 frame at ×1, 2 at ×2, 10 at ×10 (Speed); 25 steps with Shift"><ui-icon name="chevron-left"></ui-icon></button>
-      <button class="btn primary rnav" id="r_play" title="play / pause (space)">▶ Play</button>
-      <button class="btn rnav" id="r_fwd" title="forward one step (→): 1 frame at ×1, 2 at ×2, 10 at ×10 (Speed); 25 steps with Shift"><ui-icon name="chevron-right"></ui-icon></button>
-      <button class="btn rnav" id="r_nextm" title="next meteor (n)">⏭</button>
-    </span>
-    <span class="tside end">
-      <label class="rnav" title="Playback speed">Speed<select id="r_speed"><option value="0.25">×0.25</option><option value="0.5">×0.5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="10">×10</option></select></label>
-    </span>
-  </div>
-  </div>
-  </div>
-  <div class="vsplit" id="r_splitR" style="display:none" title="Drag: width of the panels at the right (double-click: default width)"></div>
-  <div id="gt_dockR" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
-  <div id="gt_dropHint"></div>
-  </div>
-  <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
-  <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
-  <div class="note" id="r_legend" style="display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px">
-    <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected by FMDT during the night</span>
-    <span class="lg-live"><span style="display:inline-block;width:12px;height:7px;border:1.5px solid var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected, approximate (only its clip is known yet)</span>
-    <span class="lg-demo"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> meteor found by FMDT (offline analysis of the demo videos)</span>
-    <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-meteor);vertical-align:middle"></span> ground truth: meteor</span>
-    <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-false);vertical-align:middle"></span> ground truth: false positive</span>
-    <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-plane);vertical-align:middle"></span> plane</span>
-    <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-satellite);vertical-align:middle"></span> satellite</span>
-    <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-star);vertical-align:middle"></span> star (label or FMDT)</span>
-    <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-other);vertical-align:middle"></span> other</span>
-    <span class="lg-stars"><span style="display:inline-block;width:14px;height:8px;background:var(--c-star);vertical-align:middle"></span> star <span style="display:inline-block;width:14px;height:8px;background:var(--c-noise);vertical-align:middle"></span> noise (bottom lane, click one to label it)</span>
-    <span><span style="display:inline-block;width:2px;height:12px;background:var(--tl-playhead);vertical-align:middle"></span> current frame</span>
-    <span class="lg-live"><span style="display:inline-block;width:2px;height:12px;background:var(--tl-live);vertical-align:middle"></span> newest frame (running night)</span>
-  </div>
-  <p class="note mono" id="r_info">—</p>
-  <div id="gt_dockB">
-  <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
-    <div class="row gt-head" style="align-items:center; margin-bottom:6px">
-      <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
-      <b>Ground truth</b>
-      <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
-      <button class="btn" id="gt_add" data-op title="Add an object FMDT did not detect, starting at the current frame (a)">＋ Add object here</button>
-      <button class="btn" id="gt_undo" data-op title="Undo the last change of the ground truth (Ctrl+Z: the last 10 changes made in this page)" aria-label="Undo"><ui-icon name="undo-2"></ui-icon></button>
-      <button class="btn" id="gt_redo" data-op title="Redo the change just undone (Ctrl+Shift+Z)" aria-label="Redo"><ui-icon name="redo-2"></ui-icon></button>
-      <button class="btn" id="gt_export" title="Download the ground truth as an fmdt-check / fmdt-visu --gt-path file">⤓ fmdt-check file</button>
-    </div>
-    <div class="gt-body">
-    <div id="gt_review"></div>
-    <div id="gt_edit"></div>
-    <div class="note" id="gt_hint"></div>
-    <details class="gtmore"><summary>Files</summary><div class="note mono" id="gt_file"></div></details>
-    </div>
-  </div>
-  </div>
-  <div>
-    <div id="r_left">
-      <div id="ol_dockB">
-      <div id="ol_bar">
-        <div class="ol-head">
-          <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
-          <b>Objects on this timeline</b>
-          <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
-            <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
-          <span class="setw"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>
-            <div id="ol_colsPop" class="pop" hidden style="right:auto; left:0"></div></span>
-          <span class="setw"><button class="btn" type="button" id="ol_statsBtn" title="Precision, recall, tracking rate, number of objects of each kind">Stats ▾</button>
-            <div id="ol_statsPop" class="pop" hidden style="right:auto; left:0; white-space:normal; max-width:min(640px, 90vw)"><div id="r_sum" class="sumbox"></div></div></span>
-          <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the preview">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the preview">◨</button></span>
-        </div>
-        <p class="note" id="r_listNote"></p>
-        <div id="r_listBox"><table id="r_list"></table></div>
-      </div>
-      </div>
-      <div id="r_demoPanel" style="display:none">
-        <h2>FMDT tuning on the demo videos</h2>
-        <div id="d_fmdt"></div>
-        <div class="row"><button class="btn" id="d_analyze" data-op>Analyze the videos with FMDT</button><span class="note" id="d_anaMsg"></span></div>
-        <p class="note mono" id="d_cmd"></p>
-      </div>
-    </div>
     <div id="r_right" style="display:none">
       <h2>Camera settings</h2>
       <p class="note">Used by <b>▶ Start preview</b>. <b>Apply &amp; read back</b> writes them into the camera
@@ -547,14 +394,6 @@
 </section>
 </main>
 
-<div id="toasts"></div>
-<div id="askModal" class="modal" hidden>
-  <div class="modalBox" style="width:min(820px, 94vw); padding:14px">
-    <h2 id="askTitle" style="margin:0; color:var(--text)"></h2>
-    <div id="askBody" style="overflow:auto"></div>
-    <div class="row" style="justify-content:flex-end; margin:0"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askYes">OK</button></div>
-  </div>
-</div>
 <div id="clipModal" class="modal" hidden>
   <div class="modalBox" id="clipBox">
     <div class="row" style="margin:0">

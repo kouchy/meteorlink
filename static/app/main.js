@@ -16,6 +16,7 @@ import {init as core} from './base/core.js';
 import {formData, init as datetime} from './base/datetime.js';
 
 // ---- replay ----
+import {init as replayMarkup} from './replay/markup.js';
 import {R} from './replay/source.js';
 import {init as replayPanels} from './replay/panels.js';
 import {init as replayGroundtruth} from './replay/groundtruth.js';
@@ -58,6 +59,7 @@ up.markDemoUse = markDemoUse;
 up.demoParams = demoParams;
 up.fpValues = fpValues;
 
+replayMarkup();   // first: the other init() look up its elements
 core();
 datetime();
 machine();

@@ -1,9 +1,9 @@
-import {$, ask, esc, fmtDur, notify, OV, placePop, setNet, sleep} from '../base/core.js';
+import {$, ask, esc, fmtDur, NET, notify, OV, placePop, setNet, sleep} from '../base/core.js';
 import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
 import {gtEntries, gtName, gtOf, rActions} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
-import {R, rDetected, rExpected, rFps, rTotal, utcStr} from './source.js';
+import {R, rDetected, rExpected, rFps, rQuery, rReadOnly, rTotal, utcStr} from './source.js';
 
 // what is drawn over the image: kept from one visit to the next
 export function ovHide(v) { OV.hide = v; const b = $('#r_ovhide'); b.textContent = v ? 'Show (h)' : 'Hide (h)'; b.classList.toggle('primary', v); rDrawImage(); }
@@ -32,7 +32,10 @@ export function keysHelp() {
   const kb = k => k.split(' ').map(x => '+/…'.includes(x) ? `<span class="sep">${x}</span>` : `<kbd>${esc(x)}</kbd>`).join(' ');
   const DEV = {k: ['keyboard', 'Keyboard'], m: ['mouse', 'Mouse']};
   const dv = d => [...(d || 'k')].map(c => `<ui-icon name="${DEV[c][0]}" size="sm" title="${DEV[c][1]}"></ui-icon>`).join('');
-  return ask({title: 'Shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + KEYS.map(([g, L]) =>
+  // a ground truth read only (MeteorLink Catalog): no key that changes it
+  const keys = !rReadOnly() ? KEYS : KEYS.map(([g, L]) => g !== 'Objects and ground truth' ? [g, L] : ['Objects', [['u', 'next FMDT meteor without a label'],
+    ['left\u00a0click', 'on an object of the image: select it (what it is: the ground truth panel)', 'm'], ['q / Esc', 'unselect (Esc leaves the full screen first)']]]);
+  return ask({title: rReadOnly() ? 'Shortcuts · viewer' : 'Shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + keys.map(([g, L]) =>
     `<section><h3>${g}</h3><table>${L.map(([k, t, d]) => `<tr><td class="dev">${dv(d)}</td><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>' +
     '<p class="keysnote">On a Mac, <kbd>Ctrl</kbd> is the <kbd>⌘</kbd> Command key (Ctrl works too).</p>'});
 }
@@ -92,11 +95,11 @@ export async function rFetch(g) {
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   const id = ++R.req; R.loading = true;
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
-  const url = R.src.kind === 'demo' ? '/api/demo/frame.png?' + q : `/api/replay/frame.png?folder=${encodeURIComponent(R.src.folder)}&` + q;
+  const url = R.src.kind === 'demo' ? '/api/demo/frame.png?' + q : `/api/replay/frame.png?${rQuery()}&` + q;
   const t0 = performance.now();
   try {
     const r = await fetch(url).catch(() => null);
-    if (!r) { setNet(true); $('#r_info').textContent = 'no answer from the dashboard'; rPause(); return; }
+    if (!r) { setNet(true); $('#r_info').textContent = 'no answer from ' + NET.server; rPause(); return; }
     if (!r.ok) { $('#r_info').textContent = 'error: ' + ((await r.json().catch(() => ({}))).error || r.status); rPause(); return; }
     const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}');
     const bmp = await createImageBitmap(await r.blob());

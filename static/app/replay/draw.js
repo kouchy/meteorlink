@@ -1,4 +1,5 @@
 import {$, fmtDur, OV} from '../base/core.js';
+import {up} from '../base/hooks.js';
 import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
@@ -111,6 +112,7 @@ function rDrawTimelineNow() {
     else if (sn) { const O = rOthers(); if (O.includes(t)) mark(t, PAL.select, snY, snH, true, rRowsM(O)(t)); }
   });
   if (I.live) { x.fillStyle = PAL.live; x.fillRect(X(I.total) - 1, 0, 2, h); }
+  up.timelineOver(x, X, h);
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 1, 0, 2, h);   // playhead
   if (span < I.total) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(span / rFps())} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
 }
@@ -119,7 +121,7 @@ export function rDrawImage() {
   const m = R.meta;
   if (c.width !== m.w || c.height !== m.h) { c.width = m.w; c.height = m.h; rFitCanvas(); }
   const x = c.getContext('2d'); x.drawImage(R.img, 0, 0, m.w, m.h);
-  if (OV.hide) return;   // key h: the bare image
+  if (OV.hide) return up.imageOver(x, c);   // key h: the bare image (and what the page draws)
   const box = $('#r_ovstyle').value === 'box', txt = $('#r_ovtxt').checked, pad = Math.max(28, c.width / 50);
   const thin = Math.max(1.5, c.width / 900);   // the opacity: per type of object (ovAlphaOf), light: the object stays visible   // light drawings: the object stays visible through them
   const frame = (pts, on) => {   // dashed rectangle around the points, with a margin: nothing is drawn on the object itself
@@ -218,4 +220,5 @@ export function rDrawImage() {
     if (lx != null && txt) putName(gtName(E) + ' ' + E.class, tx, ty, [[E.xbeg, E.ybeg], [E.xend, E.yend]].filter(q => q[0] != null), col, Math.min(1, x.globalAlpha + 0.25));
     x.globalAlpha = 1;
   });
+  up.imageOver(x, c);
 }

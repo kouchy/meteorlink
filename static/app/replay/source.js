@@ -2,9 +2,18 @@ import {$} from '../base/core.js';
 import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
 
 // ---------------- replay: running night / recorded nights / demo videos ----------------
+// R.src, the source shown: {kind: 'night', folder} (MeteorLink Campaign: a night of this machine), {kind: 'catalog',
+// d, s, readonly} (MeteorLink Catalog: a session of a dataset, named by ids, never by a path), {kind: 'demo'} (the
+// demo videos), {kind: 'preview'} (the camera).
 export const R = {src: null, info: null, g: 0, playing: false, loading: false, meta: null, img: null, t0: 0, g0: 0, req: 0,
            v0: 0, v1: 1, follow: false, sources: null, wantDemo: false};
 export const utcStr = t => t == null ? '—' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 23) + 'Z';
+export const rRecorded = () => !!R.src && (R.src.kind === 'night' || R.src.kind === 'catalog');   // a recorded night
+export const rReadOnly = () => !!(R.src && R.src.readonly);   // its ground truth is shown, not changed
+// what names the source in a request (the server finds the night from it)
+export const rWhere = () => !R.src ? {} : R.src.kind === 'demo' ? {src: 'demo'} : R.src.kind === 'catalog' ? {d: R.src.d, s: R.src.s} : {folder: R.src.folder};
+export const rQuery = (o = rWhere()) => Object.entries(o).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+export const rSrcKey = () => R.src ? R.src.kind + ':' + (R.src.kind === 'catalog' ? R.src.d + '/' + R.src.s : R.src.folder || '') : '';
 export const rIsDemo = () => !!(R.src && (R.src.kind === 'demo' || (R.info && R.info.demo)));
 export function rTotal() { return R.info ? R.info.total : 0; }
 export function rFps() { return (R.info && R.info.fps) || 25; }

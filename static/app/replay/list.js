@@ -5,7 +5,7 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {rSeek} from './overlays.js';
-import {R, rFps, rUtcOf, utcStr} from './source.js';
+import {R, rFps, rRecorded, rUtcOf, utcStr} from './source.js';
 
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);
@@ -49,7 +49,7 @@ export function rList() {
     `<label class="cb" title="${esc(tip)}"><input type="checkbox" data-f="${k}" ${on(k) ? 'checked' : ''}><span style="color:${col}">■</span> ${l} (${!oth && ['star', 'noise'].includes(k) ? (on(k) ? '…' : '?') : cnt[k] || 0})</label>`).join('') +
     '<span><a href="#" id="r_fAll" title="Every category">all</a> · <a href="#" id="r_fMet" title="Only the meteors (true, not reviewed, missed)">meteors only</a></span>';
   // stars / noise asked by the list but not loaded yet: load them (the image and the timeline still follow "other objects")
-  const refresh = () => { if (rWantOthers() && R.info && !R.info.allLoaded && R.src.kind === 'night') rLoadInfo(false); else rList(); };
+  const refresh = () => { if (rWantOthers() && R.info && !R.info.allLoaded && rRecorded()) rLoadInfo(false); else rList(); };
   $('#r_filt').querySelectorAll('[data-f]').forEach(cb => cb.onchange = () => { const f = rFilt(); f[cb.dataset.f] = cb.checked; store('r_filt', JSON.stringify(f)); refresh(); });
   $('#r_fAll').onclick = ev => { ev.preventDefault(); store('r_filt', '{}'); refresh(); };
   $('#r_fMet').onclick = ev => { ev.preventDefault(); const f = {}; RCATS.forEach(([k]) => f[k] = ['meteor', 'unrev', 'missed'].includes(k)); store('r_filt', JSON.stringify(f)); refresh(); };
@@ -102,7 +102,7 @@ export function rList() {
     ['smax', 'max S', 'largest surface of the FMDT track, in pixels (on the frame where the object is the biggest)', (t, c) => c === 'gt' ? '' : num(t.smax), (t, c) => c === 'gt' ? null : t.smax, 'mono'],
     ['smin', 'min S', 'smallest surface of the FMDT track, in pixels', (t, c) => c === 'gt' ? '' : num(t.smin), (t, c) => c === 'gt' ? null : t.smin, 'mono'],
     ...(all.some(r => r.c === 'det' && r.t.mag != null) ? [['mag', 'magnitude', 'largest magnitude computed by FMDT over the track', (t, c) => c === 'gt' ? '' : num(t.mag), (t, c) => c === 'gt' ? null : t.mag, 'mono']] : []),
-    ['clip', 'clip', '', t => t.clip ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc(R.src.folder + '/meteors/' + t.clip)}">clip</a>` : '', t => t.clip ? 1 : null, '']];
+    ['clip', 'clip', '', t => t.clip && R.src.folder ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc(R.src.folder + '/meteors/' + t.clip)}">clip</a>` : '', t => t.clip ? 1 : null, '']];
   // columns shown: one choice for the panel under the timeline (default: all), another one at a side (default: a few)
   const side = $('#ol_bar').classList.contains('side'), ck = side ? 'ol_cols_side' : 'ol_cols_below';
   let sel = null; try { sel = JSON.parse(store(ck) || 'null'); } catch (e) {}

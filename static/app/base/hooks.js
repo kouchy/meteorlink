@@ -13,4 +13,8 @@ export const up = {
   markDemoUse() {},       // start/kind.js: the demo was used by this browser
   demoParams() {},        // start/presets.js: FMDT values of the demo set, or nothing when not loaded yet
   fpValues() {},          // start/presets.js: FMDT values of a set, as the server takes them
+  imageOver() {},         // a page draws its own marks over the image (ctx, canvas in camera pixels): Catalog, the crop of a thumbnail
+  timelineOver() {},      // ... and over the timeline (ctx, X: frame -> x, height): Catalog, the frames of a thumbnail
+  gtApi() { return null; },     // a page keeps the ground truth itself (path, body) -> Promise of the server's answer; null: the server. Catalog: the visitor's own labels
+  gtExport() { return false; }, // ... and downloads it itself (true: done). Catalog: the visitor's own labels
 };

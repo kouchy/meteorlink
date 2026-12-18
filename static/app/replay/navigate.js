@@ -8,7 +8,7 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {keysHelp, ovHide, rFetch, rPause, rSeek} from './overlays.js';
-import {R, rDetected, rExpected, rMeteors, rRowsM, rTotal, tlList} from './source.js';
+import {R, rDetected, rExpected, rMeteors, rReadOnly, rRowsM, rTotal, tlList} from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
 const rStep = sh => Math.max(1, Math.round(parseFloat($('#r_speed').value) || 1)) * (sh ? 25 : 1);
@@ -142,7 +142,7 @@ export function init() {
       };
       const onSel = s => { const [r, n] = rRows(tlList('gt'))(s); return n === 1 || Math.floor(ly * n) === r; };
       if (lane === 'gt') {
-        const s = GT.sel;
+        const s = rReadOnly() ? null : GT.sel;   // read only: the ends of a label are not dragged
         if (s && g >= s.gbeg - 6 * fpp && g <= s.gend + 1 + 6 * fpp && onSel(s)) {   // an end of the selected label: resize it
           edge = g < (s.gbeg + s.gend + 1) / 2 ? 'beg' : 'end'; rPause(); R.follow = false; e.preventDefault(); return;
         }
@@ -150,7 +150,7 @@ export function init() {
         if (en) { const arm = GT.arm === 'link' && gtSame(en, GT.sel); gtSelect(en, true); if (arm) { GT.arm = 'link'; gtBar(); } return; }
       } else if (lane) {
         const t = lane === 'sn' ? hit(rOthers()) : hit(tlList('dm'));
-        if (t && GT.arm === 'link' && GT.sel) { gtToggleLink(t); return; }
+        if (t && GT.arm === 'link' && GT.sel && !rReadOnly()) { gtToggleLink(t); return; }
         if (t) { gtSelectTrack(t); if (lane === 'sn') { drag = true; rSeek(Math.max(t.gbeg, Math.min(t.gend, Math.round(g)))); return; }
           drag = true; rSeek(rLead(t)); return; }   // the marker clicked: a few frames before the start of the object
       }
@@ -209,7 +209,7 @@ export function init() {
       // (6 per host), which would leave none for the frames (Play stuck)
       if (!R.infoBusy) { R.infoBusy = true; rLoadInfo(false).finally(() => { R.infoBusy = false; }); }
     }
-    else if ($('#tab-replay').classList.contains('active') && R.info && GT.data) gtLoad();   // labels made from another screen
+    else if ($('#tab-replay').classList.contains('active') && R.info && GT.data && !rReadOnly()) gtLoad();   // labels made from another screen (a published one does not change)
   }, 5000);
   (async function rLiveLoop() {   // following the running night: newest frame every "Live refresh" seconds
     for (;;) {
