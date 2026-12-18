@@ -889,6 +889,24 @@ def test_session_files(tmp):
     check("a session file given away keeps the image and the camera only, each value checked",
           download.session_json(second) == {"width": "64", "height": "48", "pixel_format": "Mono8", "frame_bytes": "3072"}, download.session_json(second))
     check("every start of the acquisition is served", [n for n, _ in download.files(two)] == sorted(os.listdir(two)))
+    with open(os.path.join(two, "session_20261213_220000.000000.json"), "w") as f:   # a restart that wrote a damaged file
+        f.write("[]")
+    check("a session file the reader does not take describes nothing, and breaks nothing",
+          download.session_for(two, 1797192000.0 + 7200 + 60).endswith("210000.000000.json") and len(download.files(two)) == 2)
+    check("the time of a frame is rounded to the microsecond before its name", download.utc_name(1797192000.9999997) == "20261213_200001.000000")
+    from meteorlink.review.frames import frame_to_hi_lo
+    w8 = bytes(range(6)) * 2   # a Mono8 frame of 4 x 3
+    rows = download.fits_frame(w8, 4, 3, "Mono8")
+    import array as _array
+    v = _array.array("h", rows)
+    if sys.byteorder == "little":
+        v.byteswap()
+    check("a Mono8 frame as FITS: one 16-bit value a pixel, bottom row first", list(v) == list(w8[8:12]) + list(w8[4:8]) + list(w8[0:4]), list(v))
+    cards = download.fits_header(4, 3, 1, [download.fits_card("EXPTIME", 5e-05), download.fits_card("COMMENT", comment="x" * 90),
+                                           download.fits_card("LICENSE", "a" * 67 + "'")])
+    check("a FITS header: one block, a real with a point and E, a comment of 72 characters, quotes never cut",
+          len(cards) == 2880 and b"5.000000000E-05" in cards and cards.count(b"x") == 72 and cards[7 * 80:8 * 80] == b"COMMENT " + b"x" * 72
+          and cards[8 * 80:9 * 80].count(b"'") % 2 == 0, cards[6 * 80:9 * 80])
 
 
 def test_admin(tmp, data, cat):

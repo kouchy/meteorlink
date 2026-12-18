@@ -18,6 +18,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -34,7 +35,8 @@ EXTRACT_MAX_BYTES = 2 * 10 ** 9      # frames of one extract, as the camera gave
 EXTRACTS = threading.BoundedSemaphore(2)   # extracts being made at the same time: each one reads and writes as fast as it can
 SENDING = threading.BoundedSemaphore(4)    # extracts made or being sent: each one holds a temporary file until it is sent
 FILES = threading.BoundedSemaphore(16)     # files of sessions sent at the same time (a slow reader holds one)
-SLOW_AFTER, SLOW_RATE = 300, 32 * 1024     # a download still under 32 KB/s on average after 5 min is cut (wget -c resumes it)
+SLOW_AFTER, SLOW_RATE = 300, 32 * 1024     # a download still under 32 KB/s on average after 5 min is cut (wget -c resumes a file of /f/)
+SEND_BLOCK = 64 * 1024                     # bytes written at a time: a reader that takes none for the socket timeout is let go
 LOG_MAX = 10 * 2 ** 20                     # a log of the catalog is renamed .1 past this size (one old copy kept)
 CHUNK = 1 << 20
 FILE_RE = re.compile(r"seg_\d{8}_\d{6}\.\d+\.(binz?|csv)")   # what /f/ serves: the segments and their times
@@ -109,10 +111,16 @@ class Log:
 LOG = Log()
 
 
+def _split_us(t):
+    """(whole seconds, microseconds) of a time, rounded to the microsecond first: 59.9999997 is 60.000000."""
+    us = round(t * 1e6)
+    return us // 1000000, us % 1000000
+
+
 def utc_name(t):
     """Seconds since 1970 -> 20261213_200000.250000, as the acquisition names its files."""
-    s = int(t // 1)
-    return time.strftime("%Y%m%d_%H%M%S", time.gmtime(s)) + ".%06d" % round((t - s) * 1e6)
+    s, us = _split_us(t)
+    return time.strftime("%Y%m%d_%H%M%S", time.gmtime(s)) + ".%06d" % us
 
 
 def _csv_rows(seg):
@@ -152,6 +160,9 @@ def session_json(path):
     """What an extract or /f/ gives of a session_*.json: the image and the camera, each value checked, nothing of
     the machine. DownloadError when it does not describe the frames."""
     j = replay.read_json(path)
+    if not isinstance(j, dict):
+        raise DownloadError("this session has no description of its frames")
+    j = dict({"pixel_format": "Mono8"}, **j)   # as replay.Night reads it
     out = {k: str(j.get(k)).strip() for k in SESSION_KEYS if j.get(k) is not None}
     out = {k: v for k, v in out.items() if (FORMAT_RE if k == "pixel_format" else NUM_RE).fullmatch(v)}
     if not {"width", "height", "pixel_format", "frame_bytes"} <= set(out):
@@ -164,6 +175,10 @@ def session_for(folder, utc0):
     replay.Night reads them), None when there is none."""
     best = None
     for n in session_files(folder):
+        try:   # a file the reader does not take (damaged, of something else) describes nothing, as for the reader
+            session_json(os.path.join(folder, n))
+        except (DownloadError, OSError):
+            continue
         m = replay.SESSION_RE.fullmatch(n)
         if replay.ut_to_ts("%s_%s.%s" % m.groups()) <= utc0 + 5:
             best = n
@@ -196,16 +211,24 @@ FITS_BLOCK = 2880
 
 def fits_card(key, value=None, comment=""):
     """One card of a FITS header, 80 ASCII characters."""
-    if value is None:
-        text = key.ljust(8) + "  " + comment if key in ("COMMENT", "HISTORY") else key.ljust(80)
-        return text[:80].ljust(80)
+    ascii_ = lambda t: "".join(c if 32 <= ord(c) < 127 else "?" for c in str(t))
+    comment = ascii_(comment)
+    if value is None:   # COMMENT: its text in columns 9 to 80
+        return ((key.ljust(8) + comment[:72]) if key in ("COMMENT", "HISTORY") else key).ljust(80)
     if isinstance(value, bool):
         v = ("T" if value else "F").rjust(20)
-    elif isinstance(value, (int, float)):
-        v = (repr(value) if isinstance(value, float) else str(value)).rjust(20)
+    elif isinstance(value, int):
+        v = str(value).rjust(20)
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("a FITS value must be finite")
+        r = repr(value)
+        v = (r if value == 0 or (1e-4 <= abs(value) < 1e15 and "e" not in r) else "%.9E" % value).rjust(20)   # always a point, E upper case
     else:
-        txt = "".join(c if 32 <= ord(c) < 127 else "?" for c in str(value)).replace("'", "''")[:68]
-        v = ("'" + txt.ljust(8) + "'").ljust(20)
+        txt = ascii_(value)[:68]
+        while len(txt.replace("'", "''")) > 68:   # the quotes are doubled: never cut a pair
+            txt = txt[:-1]
+        v = ("'" + txt.replace("'", "''").ljust(8) + "'").ljust(20)
     return (key.ljust(8) + "= " + v + (" / " + comment if comment else ""))[:80].ljust(80)
 
 
@@ -233,25 +256,26 @@ def fits_frame(data, w, h, fmt):
         return v.reshape(h, w)[::-1].astype(">i2").tobytes()   # big-endian at the end: an operation gives the native order
     import array
     import sys
-    v = array.array("h", hi) if lo is None else array.array("h", ((x << 4) | y for x, y in zip(hi, lo)))
+    v = array.array("h", list(hi)) if lo is None else array.array("h", ((x << 4) | y for x, y in zip(hi, lo)))
     if sys.byteorder == "little":
         v.byteswap()
     rows = [v[r * w:(r + 1) * w].tobytes() for r in range(h)]
     return b"".join(reversed(rows))
 
 
+FITS_FORMATS = ("Mono8", "Mono12p", "Mono12", "Mono16")   # what frame_to_hi_lo reads (Mono16: its top 12 bits)
+FITS_HEAD = FITS_BLOCK   # the header written by extract: 6 + 15 cards at most, one block
+
+
 def fits_bytes(w, h, n):
-    """The size of the FITS cube of n frames (header of 3 blocks at most)."""
+    """The size of the FITS cube of n frames."""
     data = 2 * w * h * n
-    return 3 * FITS_BLOCK + data + (-data % FITS_BLOCK)
+    return FITS_HEAD + data + (-data % FITS_BLOCK)
 
 
-def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
-    """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin' (raw) or 'binz'
-    (compressed without loss, zstd when the server has it). labels: the published labels of the session (frames of
-    its timeline). about: {dataset, session, title, citation, license, url}. tmpdir: where the compressed pieces are
-    made (the cache of the catalog). fmt 'fits': the frames as one FITS cube (frames.fits) and their times
-    (frames.csv) instead of a session folder. Returns (name, frames, bytes of frames)."""
+def prepare(night, a, b, fmt):
+    """What an extract of the frames a..b would be, refused (DownloadError) before anything is made when it cannot:
+    (first, last, pieces, bytes of frames, the description of its frames)."""
     a, b, pieces, size = plan(night, a, b)
     if len({(s.w, s.h, s.fmt, s.fb) for s, _, _ in pieces}) > 1:   # one extract, one description of its frames
         raise DownloadError("these frames were recorded with two settings of the camera: extract them apart")
@@ -261,7 +285,20 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
     desc = session_json(desc)
     s0 = pieces[0][0]
     if fmt == "fits":
+        if s0.fmt not in FITS_FORMATS:
+            raise DownloadError("frames in %s cannot be written as FITS yet: take the .bin or .binz extract" % s0.fmt)
         size = fits_bytes(s0.w, s0.h, b - a + 1)
+    return a, b, pieces, size, desc
+
+
+def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
+    """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin' (raw) or 'binz'
+    (compressed without loss, zstd when the server has it). labels: the published labels of the session (frames of
+    its timeline). about: {dataset, session, title, citation, license, url}. tmpdir: where the compressed pieces are
+    made (the cache of the catalog). fmt 'fits': the frames as one FITS cube (frames.fits) and their times
+    (frames.csv) instead of a session folder. Returns (name, frames, bytes of frames)."""
+    a, b, pieces, size, desc = prepare(night, a, b, fmt)
+    s0 = pieces[0][0]
     if size > EXTRACT_MAX_BYTES:
         raise DownloadError("%d frames weigh %.1f GB: at most %.1f GB in one extract" % (b - a + 1, size / 1e9, EXTRACT_MAX_BYTES / 1e9))
     top = "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
@@ -288,8 +325,9 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
                 pieces_ = []   # one cube: the loop below writes nothing more
                 t0 = night.frame_utc(s0, pieces[0][1])
                 exp = desc.get("exposure_us")
-                cards = [fits_card("BUNIT", "ADU", "as the camera gave them"),
-                         fits_card("DATE-OBS", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t0)) + (".%06d" % round((t0 % 1) * 1e6))[:7], "UTC of the first frame"),
+                sec, us = _split_us(t0)
+                cards = [fits_card("BUNIT", "ADU", "on 12 bits (or 8), as MeteorLink reads them"),
+                         fits_card("DATE-OBS", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(sec)) + ".%06d" % us, "UTC of the first frame"),
                          fits_card("PIXFMT", s0.fmt, "pixel format of the camera"),
                          fits_card("FPS", float(s0.fps or 25.0), "frames per second"),
                          fits_card("FRAME0", a, "first frame, in the session"),
@@ -305,6 +343,7 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
                 h = hashlib.sha256()
                 with z.open(top + "/frames.fits", "w", force_zip64=True) as w:
                     head = fits_header(s0.w, s0.h, b - a + 1, cards)
+                    assert len(head) == FITS_HEAD, "the header must weigh what fits_bytes says"
                     h.update(head)
                     w.write(head)
                     total = 0

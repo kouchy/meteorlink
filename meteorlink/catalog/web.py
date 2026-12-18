@@ -486,16 +486,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "HEAD":
             return
         left, t0 = size, time.monotonic()
-        while left > 0:
-            blk = f.read(min(download.CHUNK, left))
-            if not blk:
-                break
-            self.wfile.write(blk)
-            left -= len(blk)
-            spent = time.monotonic() - t0   # a reader too slow keeps a place others wait for: it is let go
-            if spent > download.SLOW_AFTER and (size - left) / spent < download.SLOW_RATE:
-                self.close_connection = True
-                return
+        try:
+            while left > 0:
+                blk = f.read(min(download.SEND_BLOCK, left))   # small blocks: the timeout of the socket counts per block
+                if not blk:
+                    break
+                self.wfile.write(blk)
+                left -= len(blk)
+                spent = time.monotonic() - t0   # a reader too slow keeps a place others wait for: it is let go
+                if spent > download.SLOW_AFTER and (size - left) / spent < download.SLOW_RATE:
+                    break
+        except OSError:   # the reader went away, or read nothing for the timeout of the socket
+            pass
+        if left > 0:
+            self.close_connection = True   # the answer was cut: nothing more is written on this connection
 
     def get_extract(self, q):
         """/api/extract?d=&s=&a=&b=&fmt=bin|binz|fits: the frames a..b of a session, as a session folder in a ZIP
@@ -512,9 +516,7 @@ class Handler(BaseHTTPRequestHandler):
         d, s = ds
         night = review.get_night(s["folder"])
         try:
-            a0, b0, pieces, size = download.plan(night, int(a), int(b))
-            if fmt == "fits":   # 16 bits a pixel, whatever the camera gave
-                size = download.fits_bytes(pieces[0][0].w, pieces[0][0].h, b0 - a0 + 1)
+            a0, b0, _, size, _ = download.prepare(night, int(a), int(b), fmt)   # what extract() would refuse, refused now
         except download.DownloadError as e:
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent
@@ -535,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_busy(429, "one extract at a time: wait until the one being made or sent is done")
             try:
                 if not L.allow(who):
-                    return self.send_busy(429, "too many extracts from this address: try again in a few minutes")
+                    return self.send_busy(429, "too many extracts from this address: try again in a few minutes", download.EXTRACT_LIMIT.s)
                 got = self.read_session(c, d, s)
                 if got is None:
                     return
@@ -585,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path:
             return self.not_found()
         if not download.FILE_LIMIT.allow(self.visitor()):
-            return self.send_busy(429, "too many downloads from this address: try again in a few minutes")
+            return self.send_busy(429, "too many downloads from this address: try again in a few minutes", download.FILE_LIMIT.s)
         if not download.FILES.acquire(timeout=5):
             return self.send_busy(503, "busy, try again")
         try:

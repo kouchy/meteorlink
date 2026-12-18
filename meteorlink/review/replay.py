@@ -247,12 +247,13 @@ class Night:
         self.refresh()
         try:
             k = int(k)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):   # missing, written wrong, infinite
             k = -1
+        seg = seg if isinstance(seg, str) else ""
         for i, s in enumerate(self.segs):
-            if segz.stem(s.path) == segz.stem(seg or "") and 0 <= k < s.n:
+            if segz.stem(s.path) == segz.stem(seg) and 0 <= k < s.n:
                 return self.starts[i] + k
-        if not utc:
+        if not isinstance(utc, (int, float)) or not utc or utc != utc or utc in (float("inf"), float("-inf")):
             return None
         for s in self.segs:
             if s.utc0 - 0.5 <= utc <= s.utc0 + s.n / (s.fps or 25.0) + 0.5:
