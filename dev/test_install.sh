@@ -355,6 +355,12 @@ has "wifi-ap: it is masked in the printed command" 'wifi-sec.psk \*{8}'
 is "wifi-ap: the passphrase is in no file of the home (manifest, answers)" "$(grep -rl 's3cret' "$S/home" | wc -l | tr -d ' ')" 0
 is "wifi-ap: nmcli was not run through sudo" "$(grep -c '^sudo nmcli' "$LOG")" 0
 is "wifi-ap: not started without the word yes" "$(grep -c 'nmcli connection up' "$LOG")" 0
+cp "$S/root/etc/hosts" "$S/hosts.before"; sed -i.x 's/^127.0.1.1	/127.0.1.1 /' "$S/root/etc/hosts"; rm -f "$S/root/etc/hosts.x"
+go "$(printf 'yes\ntesthost\n')" -- install/install.sh --profile campaign --only hostname
+is "hostname: the name kept as it is: /etc/hosts not rewritten for a space, nothing asked, the name saved" \
+   "$RC/$(grep -c '^127.0.1.1 testhost$' "$S/root/etc/hosts")/$(grep -c 'Replace it' "$OUT")/$(grep -c '^hostnamectl' "$LOG")" 0/1/0/0
+has "hostname: then installed" '^ +installed$|^hostname|done:'
+cp "$S/hosts.before" "$S/root/etc/hosts"; sed -i.x '/^MACHINE_NAME=/d' "$S/home/.local/state/meteor_dashboard/install-answers"; rm -f "$S/home/.local/state/meteor_dashboard/install-answers.x"
 go "$(printf 'yes\nMy Box\nMeteorLink\ny\n')" -- install/install.sh --profile campaign --only hostname
 is "hostname: exit code 0" "$RC" 0
 has "hostname: it says what the name is for (dashboard, SSH, Wi-Fi)" 'the dashboard: http://NAME.local +SSH: ssh .*@NAME.local +the Wi-Fi network takes this name'

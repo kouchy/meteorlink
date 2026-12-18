@@ -1022,7 +1022,7 @@ check_hostname() {
     elif ! hosts_has "$want"; then st differs "$HOSTS_FILE gives 127.0.1.1 to ${hosts:-no name}, not to $want"
     else st installed "$want: dashboard http://$want.local, ssh $ME@$want.local (from the Wi-Fi of this machine)"; fi
 }
-preview_hostname() { local w; w="$(answer_get MACHINE_NAME || true)"; [ -z "$w" ] || show_diff "$HOSTS_FILE" "$(gen_hosts "$w" "$(machine_name)")"; }
+preview_hostname() { local w; w="$(answer_get MACHINE_NAME || true)"; [ -z "$w" ] || hosts_has "$w" || show_diff "$HOSTS_FILE" "$(gen_hosts "$w" "$(machine_name)")"; }
 apply_hostname() {
     local cur name src n ssid def ans tries=0 rc=0
     cur="$(machine_name)"
@@ -1039,9 +1039,13 @@ apply_hostname() {
         info "not a name: '$ans' (letters a-z, digits, dashes; not localhost)"; tries=$((tries + 1))
         if [ "$YES" = 1 ] || [ "$tries" -ge 3 ]; then return 1; fi
     done
-    # /etc/hosts first: sudo looks the name of the machine up there
-    src="$(tmpf hosts)"; gen_hosts "$name" "${cur:-$(hosts_name)}" > "$src" || return 1
-    write_file --root hostname "$src" "$HOSTS_FILE" 644 || rc=$?
+    # /etc/hosts first: sudo looks the name of the machine up there. Left as it is when it already gives 127.0.1.1
+    # to this name (whatever the spaces, the domain or the aliases).
+    if hosts_has "$name"; then info "/etc/hosts already gives 127.0.1.1 to $name: not rewritten"
+    else
+        src="$(tmpf hosts)"; gen_hosts "$name" "${cur:-$(hosts_name)}" > "$src" || return 1
+        write_file --root hostname "$src" "$HOSTS_FILE" 644 || rc=$?
+    fi
     if [ "$rc" = 10 ]; then info "/etc/hosts kept: the name of the machine is not changed"; return 10; fi
     [ "$rc" = 0 ] || return "$rc"
     answer_set MACHINE_NAME "$name"
