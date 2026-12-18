@@ -37,7 +37,7 @@ From the development copy, one command copies the files, restarts the dashboard 
 On meteor the dashboard is a systemd **user** service started at boot (linger is enabled):
 
 ```bash
-cd ~/workspace/dashboard
+cd ~/workspace/meteorlink
 scripts/start_dashboard.sh install     # once: install + enable meteor-dashboard.service (done on 2026-12-10)
 scripts/start_dashboard.sh             # restart it (e.g. after an update); never stops a running night
 scripts/start_dashboard.sh stop        # stop the dashboard only
@@ -90,7 +90,7 @@ lists the operators by name and counts the observers.
   `udisksctl mount` (also the "Mount SSD" button in Pre-flight), but polkit refuses it without a desktop session
   unless this rule is installed once:
   ```bash
-  sudo cp ~/workspace/dashboard/system/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
+  sudo cp ~/workspace/meteorlink/system/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
   ```
   (it allows `cassagnea` to mount the partition labelled `ExtremePro`, at the usual `/run/media/cassagnea/ExtremePro`).
 

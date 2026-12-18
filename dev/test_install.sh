@@ -415,7 +415,7 @@ no_f "by hand first: a package installed by install.sh is removed" "$S/stub/dpkg
 
 echo "7. a machine set up by hand as the first one was: seen as installed, nothing to do"
 new_scn first
-D="$S/home/workspace/dashboard"; mkdir -p "$D" "$S/home/.config/systemd/user" "$S/root/etc/polkit-1/rules.d" "$S/stub/systemd/user" "$S/stub/systemd/system" "$S/root/var/lib/systemd/linger"
+D="$S/home/workspace/meteorlink"; mkdir -p "$D" "$S/home/.config/systemd/user" "$S/root/etc/polkit-1/rules.d" "$S/stub/systemd/user" "$S/stub/systemd/system" "$S/root/var/lib/systemd/linger"
 cp -R "$HERE/install.sh" "$HERE/scripts" "$HERE/system" "$D/"
 cp "$HERE/system/meteor-dashboard.service" "$S/home/.config/systemd/user/"                     # scripts/start_dashboard.sh install
 echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"

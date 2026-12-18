@@ -612,7 +612,7 @@ EOF
 }
 
 # The unit is the one of the repository; only its ExecStart line follows where this copy really is (and the
-# arguments asked for), so that a machine installed by hand from ~/workspace/dashboard is seen as already installed.
+# arguments asked for), so that a machine installed by hand from ~/workspace/meteorlink is seen as already installed.
 gen_dashboard_unit() {
     local p="$HERE/server.py" args
     args="$(answer_get SERVER_ARGS || true)"

@@ -4,12 +4,12 @@
 #   ./deploy.sh -n              dry run: only list what would be copied, nothing is changed on the machine
 #   ./deploy.sh --force         also when an acquisition is running (restarting the dashboard never stops a night)
 # The machine, its folder and the address of the dashboard can be given in the environment:
-#   HOST=meteor  DEST=workspace/dashboard  URL=http://10.42.0.1:8765  ./deploy.sh
+#   HOST=meteor  DEST=workspace/meteorlink  URL=http://10.42.0.1:8765  ./deploy.sh
 # What is copied is the working tree as it is now (not a commit): the branch and its state are shown first.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOST="${HOST:-meteor}"
-DEST="${DEST:-workspace/dashboard}"
+DEST="${DEST:-workspace/meteorlink}"
 URL="${URL:-http://10.42.0.1:8765}"
 DRY=0; FORCE=0
 for a in "$@"; do

@@ -1,6 +1,6 @@
 // Allow user cassagnea to mount the "ExtremePro" SSD through udisks without a desktop session
 // (so the dashboard can mount it at boot or from SSH). Install once:
-//   sudo cp ~/workspace/dashboard/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
+//   sudo cp ~/workspace/meteorlink/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
 polkit.addRule(function(action, subject) {
     if (subject.user == "cassagnea" &&
         action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 &&
