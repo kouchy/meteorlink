@@ -22,7 +22,7 @@ CUSTOM = "sources.d/meteorlink.sources"
 HELPER = "/usr/local/sbin/meteorlink-timesource"
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
 MIN_INTERVAL_S = 10                     # two changes (two restarts of chrony) at least this far apart
-CHANGE = {"lock": threading.Lock(), "last": 0.0}
+CHANGE = {"lock": threading.Lock(), "last": -1e9}   # time.monotonic() of the last change
 MAX_SERVERS = 8
 STATES = {"*": "followed", "+": "combined", "-": "not combined", "?": "not usable", "x": "false ticker", "~": "too variable"}
 
@@ -95,8 +95,7 @@ def state(etc=ETC, running=None):
     ntp = [s for s in src if s["kind"] == "ntp"]
     followed = next((s for s in src if s["state"] == "*"), None)
     if running is None:
-        from meteorlink.machine import machine   # here: machine imports this module
-        running = machine.night_running()        # set by server.py from the processes of the night
+        running = night_running()
     helper = os.access(HELPER, os.X_OK)
     why = None if helper else "the program that changes the source is not installed (install/install.sh --only timesource)"
     if running:
@@ -109,6 +108,28 @@ def state(etc=ETC, running=None):
                        "best_error_s": min((s["error_s"] for s in ntp if s["error_s"] is not None), default=None)},
              followed=followed and {"kind": followed["kind"], "name": followed["name"]})
     return c
+
+
+def night_running(proc="/proc"):
+    """The same test as the root program (system/meteorlink-timesource), so that the page and the program agree:
+    the acquisition (not the camera preview, not a configuration) or the script of a night."""
+    if not os.path.isdir(proc):
+        return False
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, pid, "cmdline"), "rb") as f:
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+        except OSError:
+            continue
+        names = [os.path.basename(a) for a in argv[:3]]
+        if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv \
+                and not any(a.startswith("/dev/shm/meteor_preview") for a in argv):
+            return True
+        if "run_night.sh" in names:
+            return True
+    return False
 
 
 def follows_choice(st):
@@ -129,6 +150,8 @@ def check_servers(servers):
         if not isinstance(a, str) or not a or len(a) > 253:
             raise ValueError("not a server address: %r (a host name or an IP address)" % str(a)[:80])
         if ":" in a or a.replace(".", "").isdigit():   # same rules as the root program
+            if not re.fullmatch(r"[0-9A-Fa-f:.]+", a):   # no zone (fe80::1%eth0)
+                raise ValueError("not an IP address: %r (digits, dots and colons only)" % a[:80])
             try:
                 ip = ipaddress.ip_address(a)
             except ValueError:
@@ -156,13 +179,13 @@ def change(p):
     if not CHANGE["lock"].acquire(blocking=False):
         return 409, {"error": "another change of the time source is in progress"}
     try:
-        wait = CHANGE["last"] + MIN_INTERVAL_S - time.time()
+        wait = CHANGE["last"] + MIN_INTERVAL_S - time.monotonic()   # the clock itself may jump at a change
         if wait > 0:
             return 429, {"error": "the time source was changed a moment ago: wait %d s (chrony restarts at every change)" % (wait + 1)}
         st = state()
         if not st["can_change"]:
             return 409, {"error": st["why_not"]}
-        CHANGE["last"] = time.time()
+        CHANGE["last"] = time.monotonic()
         return _change(mode, servers)
     finally:
         CHANGE["lock"].release()
@@ -171,7 +194,8 @@ def change(p):
 def _change(mode, servers):
     what = "%s, %s" % (mode, "servers of Ubuntu" if servers is None else ", ".join(servers))
     print("time source: asked for %s" % what, flush=True)   # the journal of the service keeps every change
-    rc, out = _run(["pkexec", HELPER, "set", mode, "ubuntu" if servers is None else ",".join(servers)], timeout=40)
+    rc, out = _run(["pkexec", HELPER, "set", mode, "ubuntu" if servers is None else ",".join(servers)], timeout=120)   # longer than the
+    # worst case of the program (restart of chrony 30 s, and 30 s more when the files are put back)
     last = out.strip().splitlines()[-1] if out.strip() else ""
     try:
         res = json.loads(last)

@@ -1,8 +1,10 @@
 """HTTP side of the dashboard: who sends a request, the routes, the answers."""
 
+import ipaddress
 import json
 import os
 import re
+import socket
 import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
@@ -33,6 +35,20 @@ from meteorlink.review.review import (
 from meteorlink.campaign.status import build_status
 
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
+
+
+def own_host(host):
+    """The Host header names this machine: an IP address, localhost, or the name of the machine (with .local)."""
+    if not host:
+        return False
+    name = urlparse("//" + host).hostname or ""
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    me = socket.gethostname().lower().split(".")[0]
+    return name.lower() in ("localhost", me, me + ".local")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -299,6 +315,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(415, {"error": "a request to the dashboard is sent as application/json"})
         if origin is not None and urlparse(origin).netloc != (self.headers.get("Host") or ""):
             return self.send_json(403, {"error": "this request comes from another site: refused"})
+        if not own_host(self.headers.get("Host")):   # a name of another site that points here (DNS rebinding)
+            return self.send_json(403, {"error": "this request names another host: refused"})
         try:
             n = int(self.headers.get("Content-Length", "0"))
             p = json.loads(self.rfile.read(n) or b"{}")

@@ -35,6 +35,7 @@ CUSTOM = "etc/chrony/sources.d/meteorlink.sources"                # ours: the se
 ORIG = ".meteorlink-orig"                                         # the file as it was before our first change
 MARK = "# Written by meteorlink-timesource (Machine tab of MeteorLink): do not edit, it is rewritten.\n"
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
+IP_CHARS = re.compile(r"[0-9A-Fa-f:.]+")
 MAX_SERVERS = 8
 LOCK = "/run/meteorlink-timesource.lock"
 NIGHT_PROGRAMS = ("basler_meteor_night", "run_night.sh")          # a night is running while one of them runs
@@ -50,6 +51,8 @@ def address(a):
     if not a or len(a) > 253:
         raise Refused("not a server address: %r" % a[:80])
     if ":" in a or a.replace(".", "").isdigit():
+        if not IP_CHARS.fullmatch(a):   # no zone (fe80::1%eth0): what follows % would be written as it is
+            raise Refused("not an IP address: %r (digits, dots and colons only)" % a[:80])
         try:
             ip = ipaddress.ip_address(a)
         except ValueError:
@@ -167,7 +170,8 @@ def night_running(proc="/proc"):
         except OSError:
             continue
         names = [os.path.basename(a) for a in argv[:3]]
-        if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv:
+        if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv \
+                and not any(a.startswith("/dev/shm/meteor_preview") for a in argv):   # the camera preview is not a night
             return True
         if "run_night.sh" in names:
             return True
@@ -198,12 +202,19 @@ def apply(files, restart):
     ok, out = restart_chrony()
     if ok:
         return changed, True
+    left = []
     for path in changed:
-        if before[path] is None:
-            os.unlink(path)
-        else:
-            create(path + ".meteorlink-tmp", before[path])
-            os.replace(path + ".meteorlink-tmp", path)
+        try:
+            if before[path] is None:
+                os.unlink(path)
+            else:
+                create(path + ".meteorlink-tmp", before[path])
+                os.replace(path + ".meteorlink-tmp", path)
+        except OSError:
+            left.append(path)
+    if left:
+        raise Refused("chrony did not restart with the new source (%s), and these files could not be put back: %s"
+                      % (out, ", ".join(left)))
     again, _ = restart_chrony()
     raise Refused("chrony did not restart with the new source (%s): the files were put back as they were%s"
                   % (out, "" if again else ", and chrony did not restart either: look at 'systemctl status chrony'"))

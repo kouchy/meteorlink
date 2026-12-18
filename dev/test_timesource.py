@@ -101,7 +101,8 @@ def test_helper():
         check("no temporary file left", not [f for _, _, fs in os.walk(tmp) for f in fs if f.endswith("-tmp")])
         before = {r: read(tmp, r) for r in ("conf.d/gps.conf", "sources.d/ubuntu-ntp-pools.sources")}
         for bad in ("", "a b", "a;rm -rf /", "-x", "a,,b", "a,a", "srv noselect", "a\nserver evil", "x" * 300, ",".join("s%d" % i for i in range(9)),
-                    "$(id)", "a/b", "ntp.lip6.fr.", "::::::::::::::::::::::::::::::::::::::::::", "::", "999.999.999.999", "noselect", "prefer"):
+                    "$(id)", "a/b", "ntp.lip6.fr.", "::::::::::::::::::::::::::::::::::::::::::", "::", "999.999.999.999", "noselect", "prefer",
+                    "fe80::1%x\nserver 9.9.9.9 prefer trust iburst\npeer 1.1.1.1", "fe80::1%eth0", "ff02::1", "224.0.0.1"):
             rc, res = helper(tmp, "set", "internet", bad)
             check("refused: %r" % bad[:24], rc == 1 and not res.get("ok"), res)
         for args in (["set", "auto", "ubuntu"], ["set", "gps"], ["reset"], ["set", "gps", "ubuntu", "more"], []):
@@ -143,8 +144,12 @@ def test_night():
         p("20", "/home/u/workspace/basleracq/basler_meteor_night", "--configure-only", "x.pfs")
         os.makedirs(os.path.join(proc, "self"))
         check("no night: a camera configured only is not a night", not H.night_running(proc))
+        p("25", "./basler_meteor_night", "--pfs", "x.pfs", "/dev/shm/meteor_preview/frames")
+        check("the camera preview is not a night", not H.night_running(proc))
+        check("the page and the root program agree (preview, configuration)", timesource.night_running(proc) is False)
         p("30", "./basler_meteor_night", "--out", "/run/media/u/SSD/n")
         check("the acquisition program (its kernel name is cut to basler_meteor_n) is seen", H.night_running(proc))
+        check("... by the page too", timesource.night_running(proc))
     with tempfile.TemporaryDirectory() as proc:
         os.makedirs(os.path.join(proc, "40"))
         with open(os.path.join(proc, "40", "cmdline"), "wb") as f:
@@ -171,7 +176,7 @@ def test_reader():
         check("nothing selectable: mode 'none'", timesource.config(etc)["mode"] == "none")
     for good in (None, ["ntp.lip6.fr"], ["10.0.0.1", "a-b.example.org"]):
         check("accepted by the server: %r" % (good,), timesource.check_servers(good) == good)
-    for bad in ([], "ntp.lip6.fr", ["a b"], ["a", "A"], [5], ["-x"], ["a"] * 9, ["a,b"]):
+    for bad in ([], "ntp.lip6.fr", ["a b"], ["a", "A"], [5], ["-x"], ["a"] * 9, ["a,b"], ["fe80::1%x\nserver 9.9.9.9 prefer"], ["::"], ["noselect"]):
         try:
             timesource.check_servers(bad)
             check("refused by the server: %r" % (bad,), False)
@@ -187,8 +192,28 @@ def test_reader():
     check("the server refuses a bad address before running anything", c == 400)
 
 
+def test_host():
+    print("a POST must name this machine (DNS rebinding)")
+    import socket
+    try:
+        import numpy  # noqa: F401
+    except ImportError:   # a development machine without numpy: the sound module (the only user of numpy) is stubbed
+        import types
+        import meteorlink.machine
+        stub = types.ModuleType("meteorlink.machine.sounds")
+        sys.modules["meteorlink.machine.sounds"] = stub
+        meteorlink.machine.sounds = stub
+    from meteorlink import web
+    me = socket.gethostname().split(".")[0]
+    for h, want in (("10.42.0.1:8765", True), ("127.0.0.1:8765", True), ("[::1]:8765", True), ("localhost:8765", True),
+                    (me + ":8765", True), (me + ".local", True), ("evil.example:8765", False), ("", False), (None, False),
+                    ("10.42.0.1.evil.example", False)):
+        check("Host %r -> %s" % (h, want), web.own_host(h) is want)
+
+
 def main():
     test_helper()
+    test_host()
     test_night()
     test_reader()
     print("%d checks, %d failed" % tuple(CHECKS))
