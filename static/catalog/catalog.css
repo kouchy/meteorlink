@@ -113,35 +113,17 @@ table.data a.open:hover { text-decoration: underline; }
 .codebox pre { white-space: pre; overflow-x: auto; padding-right: 4rem; border: 1px solid var(--border); border-radius: var(--r-lg); font: var(--fs-sm)/1.5 var(--mono); }
 .codebox .copy { position: absolute; top: var(--sp-2); right: var(--sp-2); }
 
-/* ---- the viewer of a session ------------------------------------------------------------------------------------- */
-.viewer { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--sp-4); align-items: start; }
-@media (max-width: 62rem) { .viewer { grid-template-columns: 1fr; } }
+/* ---- the viewer of a session: the one of MeteorLink Campaign (ui/replay.css), in a page of its own ------------------ */
+#tab-replay { max-width: 120rem; margin: 0 auto; padding: var(--sp-4) var(--sp-5) var(--sp-5); background: none; border: 0; border-radius: 0; }
+#tab-replay[hidden] { display: none; }
+#tab-replay #r_srcRow, #tab-replay #r_demoPanel { display: none !important; }   /* the address says the source */
+#gt_bar.ro #gt_add, #gt_bar.ro #gt_undo, #gt_bar.ro #gt_redo { display: none; }   /* a published ground truth: read only */
 .vhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-3); }
 .vhead .title { font-size: var(--fs-xl); }
-.stagebox { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-2); box-shadow: var(--glass-hi); }
-.stage { position: relative; background: #000; border-radius: var(--r-md); overflow: hidden; line-height: 0; }
-.stage canvas { width: 100%; height: auto; display: block; }
-.transport { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1) var(--sp-1); }
-.transport .btn { height: var(--ctl-h-sm); }
-.transport .btn.hicon { width: var(--ctl-h-sm); min-width: var(--ctl-h-sm); }
-.transport .grow { flex: 1; min-width: 12rem; display: flex; }
-.transport input[type=range] { width: 100%; }
-.transport .where { color: var(--text-strong); font: var(--fs-sm) var(--mono); }
-#tl { width: 100%; height: 3rem; display: block; margin-top: var(--sp-2); background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: var(--r-md); cursor: pointer; }
-.stagebox .tb { margin: var(--sp-2) 0 0; }
-.side { display: flex; flex-direction: column; gap: var(--sp-3); }
-.side .panel h2:first-child { margin-top: 0; }
-.objs { max-height: 28rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
-.objs li button { width: 100%; display: flex; align-items: center; gap: var(--sp-2); text-align: left; background: none; border: 0;
-  border-radius: var(--r-sm); color: var(--text); padding: var(--sp-1) var(--sp-2); cursor: pointer; font: inherit; font-size: var(--fs-sm); }
-.objs li button:hover, .objs li button[aria-current=true] { background: var(--sel-bg); color: var(--text-strong); }
-.objs li button .muted { margin-left: auto; }
+.vhead .sessnav { display: inline-flex; gap: var(--sp-2); }
+.thumbtool { margin-top: var(--sp-4); max-width: 40rem; }
+.thumbtool .trows { display: grid; gap: var(--sp-1); margin-bottom: var(--sp-2); }
 .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; flex: none; }
-.layers { display: flex; flex-direction: column; gap: var(--sp-1); }
-.layers label { flex-direction: row; align-items: center; gap: var(--sp-2); color: var(--text); font-size: var(--fs-sm); cursor: pointer; }
-.keys { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3);
-  font-size: var(--fs-sm); color: var(--text-muted); }
 /* ---- a phone ---------------------------------------------------------------------------------------------------- */
 .back { display: none; }
 @media (max-width: 40rem) {
@@ -166,11 +148,8 @@ table.data a.open:hover { text-decoration: underline; }
   .actions .btn { flex: 1 1 auto; justify-content: center; }
   .ids { grid-template-columns: max-content minmax(0, 1fr) auto; gap: var(--sp-2); }
   .panels { grid-template-columns: minmax(0, 1fr); }
-  .transport .grow { order: 9; flex-basis: 100%; }
-  .transport .where { order: 10; }
   .tile .v { font-size: var(--fs-lg); }
 }
-@media (hover: none) { .keys-panel { display: none; } }   /* a touch screen has no keyboard to tell about */
 /* ---- the timelines (timeline.js): the home page and the page of a campaign ------------------------------------------ */
 .tlh { margin: 0 0 var(--sp-5); padding: var(--sp-3) var(--sp-4) var(--sp-2); }
 .tl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-2); }
@@ -282,3 +261,39 @@ kbd { font: var(--fs-xs) var(--mono); padding: 0 var(--sp-1); border: 1px solid 
   .tl-names { width: 7.5rem; }
   .tl-name { font-size: var(--fs-xs); gap: var(--sp-1); }
 }
+/* ---- downloads (viewer.js) ------------------------------------------------------------------------------------- */
+.pop.dlpop { width: min(30rem, 92vw); white-space: normal; align-items: stretch; }
+.dlrow { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.dlrow label { flex-direction: row; align-items: center; gap: var(--sp-2); }
+.dlrow input[type=number] { width: 8rem; }
+.dlpop .btn.disabled { opacity: .5; pointer-events: none; }
+.dlpop .note { margin: 0; }
+/* ---- whose labels are shown (viewer.js, layer.js) ----------------------------------------------------------------- */
+.layerbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); }
+.layerbar .l { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; }
+.layerbar .spacer { flex: 1; }
+.layerbar .note { margin: 0; }
+/* ---- administration (main.js, adminView) ---------------------------------------------------------------------- */
+.adminform { display: flex; flex-direction: column; gap: var(--sp-3); }
+.adminform label.wide { display: flex; flex-direction: column; gap: var(--sp-1); }
+.adminform label.wide input, .adminform label.wide select, .adminform label.wide textarea { width: 100%; }
+.afield { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: end; }
+.afield label { grid-column: 1 / -1; }
+.afield .note { margin: 0; }
+.afield [data-said] { grid-column: 1 / -1; }
+table.audit td.wrap { white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+#rolePop #adminLink { align-self: flex-start; text-decoration: none; }
+/* ---- the list as a table (main.js, listTable) ---------------------------------------------------------------------- */
+.filters .seg { margin-left: var(--sp-2); }
+table.data.list th { padding: 0; }
+table.data.list .sorth { display: inline-flex; align-items: center; gap: var(--sp-1); width: 100%; padding: var(--sp-2) var(--sp-3); background: none; border: 0;
+  color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; text-align: left; }
+table.data.list th.num .sorth { justify-content: flex-end; }
+table.data.list th[aria-sort=ascending], table.data.list th[aria-sort=descending] { color: var(--text-strong); }
+table.data.list td .muted { font-size: var(--fs-xs); }
+table.data.list td > .mono:only-child { white-space: nowrap; }
+table.data.list td:first-child { min-width: 12rem; }
+/* ---- the search of the labelled objects (main.js, objectsView) ------------------------------------------------- */
+.filters label.dur { flex-direction: row; align-items: center; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
+.filters label.dur input { width: 5.5rem; }
+td.wrap { white-space: normal; }

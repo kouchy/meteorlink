@@ -1,0 +1,317 @@
+"""What a visitor of the catalog takes away (docs/catalog.md, "Downloads").
+
+A night weighs terabytes: it is never made into an archive on demand. Instead:
+
+- an extract: the frames of a range of a session (an object and its margin, or a range chosen), at most
+  EXTRACT_MAX_BYTES, as a ZIP holding a session folder that formats.open_session reads like the original: the
+  segments (raw .bin, or .binz compressed without loss), their times (.csv), a session_*.json with the image size and
+  format only, the labels of the range, a README and the SHA-256 of every file;
+- the files of a session one by one, at their own address (/f/<dataset>/<session>/<file>), with byte ranges so that
+  a download tool resumes where it stopped, and a manifest that lists them for such a tool;
+- the small files: FMDT detections (CSV), published ground truth (JSON), the fmdt-check file.
+
+Nothing here names a path of the server: a file is asked by its dataset, its session and its own name, and the name
+is looked up among the files of that session, never joined to a folder.
+"""
+
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+import zipfile
+
+from meteorlink.review import replay
+from meteorlink.review import segz
+
+EXTRACT_MAX_BYTES = 2 * 10 ** 9      # frames of one extract, as the camera gave them
+EXTRACTS = threading.BoundedSemaphore(2)   # extracts being made at the same time: each one reads and writes as fast as it can
+SENDING = threading.BoundedSemaphore(4)    # extracts made or being sent: each one holds a temporary file until it is sent
+FILES = threading.BoundedSemaphore(16)     # files of sessions sent at the same time (a slow reader holds one)
+LOG_MAX = 10 * 2 ** 20                     # a log of the catalog is renamed .1 past this size (one old copy kept)
+CHUNK = 1 << 20
+FILE_RE = re.compile(r"seg_\d{8}_\d{6}\.\d+\.(binz?|csv)")   # what /f/ serves: the segments and their times
+SESSION_KEYS = ("width", "height", "pixel_format", "frame_bytes", "resulting_frame_rate", "exposure_us")   # what an extract tells of the camera
+LABEL_KEYS = ("id", "num", "class", "note", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend", "utc")
+CSV_HEAD = "Local_UT,Camera_Timestamp,BlockID,Frame_Index,Status"
+
+
+class DownloadError(ValueError):
+    """What the visitor asked cannot be made (a range out of the session, too heavy...): its message is for them. Any
+    other error of the readers may name a path of the server: it is never sent."""
+
+
+class Limits:
+    """At most n requests per address in a window of s seconds (extracts, files): a crawler does not get a night
+    decoded. Kept in memory only, forgotten when the server stops; at most ADDRESSES addresses, the oldest go."""
+    ADDRESSES = 10000
+
+    def __init__(self, n, s):
+        self.n, self.s, self.seen, self.lock = n, s, {}, threading.Lock()
+        self.busy = set()   # addresses with an extract being made or sent: one at a time each
+
+    def allow(self, who):
+        now = time.monotonic()
+        with self.lock:
+            if len(self.seen) > self.ADDRESSES:   # many addresses: the expired ones go, then the oldest half
+                self.seen = {k: v for k, v in self.seen.items() if v and now - v[-1] < self.s}
+                if len(self.seen) > self.ADDRESSES // 2:
+                    keep = sorted(self.seen, key=lambda k: self.seen[k][-1])[-(self.ADDRESSES // 2):]
+                    self.seen = {k: self.seen[k] for k in keep}
+            t = [x for x in self.seen.get(who, []) if now - x < self.s]
+            if len(t) >= self.n:
+                self.seen[who] = t
+                return False
+            t.append(now)
+            self.seen[who] = t
+            return True
+
+
+EXTRACT_LIMIT = Limits(20, 600)
+FILE_LIMIT = Limits(600, 600)
+
+
+def append(path, line, lock):
+    """One line at the end of a log of the catalog; past LOG_MAX the log becomes <name>.1 (the one before goes)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with lock:
+        try:
+            if os.path.getsize(path) > LOG_MAX:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+
+class Log:
+    """What was taken away, one JSON line per download, in the folder of the catalog (logs/downloads.jsonl): what
+    is used. No address and no name of a visitor in it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+
+    def add(self, catalog_dir, **what):
+        try:
+            line = json.dumps(dict(utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **what), separators=(",", ":"))
+            append(os.path.join(catalog_dir, "logs", "downloads.jsonl"), line, self.lock)
+        except OSError:
+            pass   # a log that cannot be written does not stop a download
+
+
+LOG = Log()
+
+
+def utc_name(t):
+    """Seconds since 1970 -> 20261213_200000.250000, as the acquisition names its files."""
+    s = int(t // 1)
+    return time.strftime("%Y%m%d_%H%M%S", time.gmtime(s)) + ".%06d" % round((t - s) * 1e6)
+
+
+def _csv_rows(seg):
+    """The lines of the times of a segment, one per frame (as replay.Night reads them), or None without the file."""
+    try:
+        with open(segz.csv_path(seg.path), errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    rows = []
+    for line in text.split("\n")[1:-1]:   # the lines replay.Night reads, and only those: one per frame
+        p = line.split(",")
+        if len(p) < 5 or not p[4].strip():
+            continue
+        try:
+            replay.ut_to_ts(p[0]), int(p[3])
+        except (ValueError, IndexError):
+            continue
+        rows.append(line)
+    return rows
+
+
+NUM_RE = re.compile(r"[0-9]{1,9}(\.[0-9]{1,6})?")
+FORMAT_RE = re.compile(r"[A-Za-z0-9]{1,16}")
+
+
+def session_json(folder):
+    """The session_*.json of an extract or of a manifest: the image and the camera (from the first one the acquisition
+    wrote), each value checked, nothing of the machine."""
+    for p in sorted(os.listdir(folder)):
+        if replay.SESSION_RE.search(p):
+            j = replay.read_json(os.path.join(folder, p))
+            out = {k: str(j.get(k)) for k in SESSION_KEYS if j.get(k) is not None}
+            out = {k: v for k, v in out.items() if (FORMAT_RE if k == "pixel_format" else NUM_RE).fullmatch(v.split()[0] if v.strip() else "-")}
+            out = {k: v.split()[0] for k, v in out.items()}
+            if {"width", "height", "pixel_format", "frame_bytes"} <= set(out):
+                return out
+    raise DownloadError("this session has no description of its frames")
+
+
+def plan(night, a, b):
+    """The pieces of the frames a..b (included): [(segment, first frame in it, number of frames)], and the bytes."""
+    night.refresh()
+    if not night.total:
+        raise DownloadError("no frame in this session")
+    a, b = max(0, int(a)), min(night.total - 1, int(b))
+    if b < a:
+        raise DownloadError("the range is empty")
+    out, g, size = [], a, 0
+    while g <= b:
+        i, s, k = night.locate(g)
+        n = min(s.n - k, b - g + 1)
+        out.append((s, k, n))
+        size += n * s.fb
+        g += n
+    return a, b, out, size
+
+
+def extract(night, a, b, fmt, labels, about, out):
+    """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin' (raw) or 'binz'
+    (compressed without loss, zstd when the server has it). labels: the published labels of the session (frames of
+    its timeline). about: {dataset, session, title, citation, license, url}. Returns (name, frames, bytes of frames)."""
+    a, b, pieces, size = plan(night, a, b)
+    if size > EXTRACT_MAX_BYTES:
+        raise DownloadError("%d frames weigh %.1f GB: at most %.1f GB in one extract" % (b - a + 1, size / 1e9, EXTRACT_MAX_BYTES / 1e9))
+    top = "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
+    sums = []
+    codec = "zstd" if segz.codec_available("zstd") else "none"
+    tmp = tempfile.mkdtemp(prefix="catalog_extract_")
+    try:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            def put(name, data):
+                z.writestr(top + "/" + name, data)
+                sums.append((hashlib.sha256(data).hexdigest(), name))
+
+            def put_file(name, path):
+                h = hashlib.sha256()
+                with open(path, "rb") as f, z.open(top + "/" + name, "w", force_zip64=True) as w:
+                    for blk in iter(lambda: f.read(CHUNK), b""):
+                        h.update(blk)
+                        w.write(blk)
+                sums.append((h.hexdigest(), name))
+
+            first = None
+            g = a
+            for s, k, n in pieces:
+                rows = _csv_rows(s)
+                t0 = night.frame_utc(s, k)
+                first_ut = rows[k].split(",")[0] if rows and k < len(rows) else ""
+                stem = "seg_" + (first_ut if re.fullmatch(r"\d{8}_\d{6}\.\d{1,9}", first_ut) else utc_name(t0))
+                first = first or stem[4:]
+                if fmt == "binz":
+                    p = os.path.join(tmp, stem + ".binz")
+                    with segz.Writer(p, s.w, s.h, s.fmt, s.fb, codec=codec) as w:
+                        for j in range(n):
+                            w.write(night.frame(g + j)[0])
+                    put_file(stem + ".binz", p)
+                    os.remove(p)
+                else:
+                    h = hashlib.sha256()
+                    with z.open(top + "/" + stem + ".bin", "w", force_zip64=True) as w:
+                        for j in range(n):
+                            data = night.frame(g + j)[0]
+                            h.update(data)
+                            w.write(data)
+                    sums.append((h.hexdigest(), stem + ".bin"))
+                lines = rows[k:k + n] if rows and len(rows) >= k + n else \
+                    ["%s,0,%d,%d,ok" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
+                put(stem + ".csv", (CSV_HEAD + "\n" + "\n".join(lines) + "\n").encode())
+                g += n
+            put("session_%s.json" % first, json.dumps(session_json(night.folder), indent=1).encode())
+            mine = [dict({k: m.get(k) for k in LABEL_KEYS if k in m}, gbeg=m["gbeg"] - a, gend=m["gend"] - a)
+                    for m in labels if m.get("gend", -1) >= a and m.get("gbeg", 1 << 60) <= b]
+            put("labels.json", json.dumps({"note": "labels of the published ground truth that overlap these frames; "
+                                                   "gbeg and gend count from the first frame of this extract (frame %d of the session)" % a,
+                                           "labels": mine}, indent=1).encode())
+            put("README.txt", readme(about, a, b, fmt, codec).encode())
+            z.writestr(top + "/SHA256SUMS", "".join("%s  %s\n" % x for x in sums))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return top + ".zip", b - a + 1, size
+
+
+def readme(about, a, b, fmt, codec):
+    return """%(title)s
+%(line)s
+
+Frames %(a)d to %(b)d of the session %(session)s of the dataset %(dataset)s (%(n)d frames),
+taken from %(url)s
+
+Licence: %(license)s
+How to cite: %(citation)s
+
+This folder is a session as MeteorLink writes them: the frames as the camera gave them (%(what)s), the UTC time of
+every frame (.csv), the image size and format (session_*.json). labels.json holds the labels of the published ground
+truth that overlap these frames. SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
+
+To read it with the MeteorLink Python package:
+
+    from meteorlink.review import formats
+    s = formats.open_session("<this folder>", "meteorlink-segments")
+    pixels = s.pixels(0)        # first frame of the extract, one value per pixel
+    utc = s.time_of(0)          # its UTC time, seconds since 1970
+""" % dict(about, a=a, b=b, n=b - a + 1, line="=" * len(about["title"]),
+           what="raw .bin files" if fmt == "bin" else ".binz files, compressed without loss (%s)" % codec)
+
+
+def files(folder):
+    """The files of a session that /f/ serves: [(name, bytes)], its segments (the raw one when a segment is there
+    twice, as the readers do) and their times, in time order. Listed from the folder: no night is opened."""
+    out = []
+    for p in segz.list_segments(folder):
+        for q in (p, segz.csv_path(p)):
+            try:
+                out.append((os.path.basename(q), os.path.getsize(q)))
+            except OSError:
+                pass
+    return out
+
+
+def session_name(folder):
+    """The name of the session_*.json that /f/ makes for this session: that of its first segment."""
+    segs = segz.list_segments(folder)
+    return "session_%s.json" % segz.stem(segs[0])[4:] if segs else None
+
+
+def file_path(folder, name):
+    """The path of the file of this session called name, None when it has none: the name is compared, never joined."""
+    if not FILE_RE.fullmatch(name or ""):
+        return None
+    for p in segz.list_segments(folder):
+        for q in (p, segz.csv_path(p)):
+            if os.path.basename(q) == name and os.path.isfile(q):
+                return q
+    return None
+
+
+def detections_csv(tracks, fps):
+    """The FMDT tracks of a session as CSV: what FMDT saw, where and when (frames of the session timeline)."""
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(["type", "track", "first_frame", "last_frame", "duration_s", "x_first", "y_first", "x_last", "y_last", "launch", "run"])
+    for t in sorted(tracks, key=lambda t: (t.get("gbeg", 0), t.get("tid", 0))):
+        w.writerow([t.get("type"), t.get("tid"), t.get("gbeg"), t.get("gend"), round((t.get("gend", 0) - t.get("gbeg", 0) + 1) / (fps or 25), 3),
+                    t.get("xbeg"), t.get("ybeg"), t.get("xend"), t.get("yend"), t.get("launch"), t.get("run")])
+    return out.getvalue()
+
+
+def parse_range(header, size):
+    """'bytes=a-b' (one range) -> (start, end included); None: the whole file (no range, or one this server does not
+    read: several ranges, a range written wrong; RFC 7233 says to ignore it); False: a range past the end (416)."""
+    if not header:
+        return None
+    m = re.fullmatch(r"bytes=(\d{0,19})-(\d{0,19})", header.strip())
+    if not m or not (m.group(1) or m.group(2)) or (m.group(1) and m.group(2) and int(m.group(2)) < int(m.group(1))):
+        return None
+    if m.group(1):
+        a = int(m.group(1))
+        b = min(size - 1, int(m.group(2))) if m.group(2) else size - 1
+    else:   # the last n bytes
+        if not int(m.group(2)):
+            return False
+        a, b = max(0, size - int(m.group(2))), size - 1
+    return (a, b) if a < size else False

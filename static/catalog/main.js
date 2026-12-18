@@ -8,12 +8,11 @@
 // ui/settings.js for the theme and the interface size.
 
 import { icon } from '/ui/icons.js';
-import { uiSettings } from '/ui/settings.js';
 import { overview, lanes, period, campaignSpan, hide as hideTip } from '/catalog/timeline.js';
+import * as viewer from '/catalog/viewer.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const utc = (t, ms) => t == null || !isFinite(t) ? '' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, ms ? 23 : 19) + ' UTC';
 const day = t => t == null || !isFinite(t) ? '' : new Date(t * 1000).toISOString().slice(0, 10);
 const days = (a, b) => day(a) + (day(b) && day(b) !== day(a) ? ' → ' + day(b) : '');
@@ -21,7 +20,6 @@ const size = b => b >= 1e12 ? (b / 1e12).toFixed(2) + ' TB' : b >= 1e9 ? (b / 1e
 const dur = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s';
 const num = n => (n || 0).toLocaleString('en');
 const plural = (n, w) => num(n) + ' ' + w + (n === 1 ? '' : 's');
-const GT_COLOR = {'meteor': '--c-meteor', 'false positive': '--c-false', 'plane': '--c-plane', 'satellite': '--c-satellite', 'star': '--c-star', 'other': '--c-other'};
 const fpShort = fp => fp ? fp.slice(7, 19) : '';
 
 // the role of the page: chosen in the header while the server runs with --dev-roles (development, before LDAP)
@@ -49,6 +47,7 @@ function roleUi() {
   $('#roleI').setAttribute('name', ROLE === 'admin' ? 'shield-check' : 'user');
   $('#roleW [data-pop]').classList.toggle('adminrole', ROLE === 'admin');
   for (const b of document.querySelectorAll('[data-role]')) b.setAttribute('aria-pressed', String(b.dataset.role === ROLE));
+  $('#adminLink').hidden = ROLE !== 'admin';
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-role]');
@@ -57,7 +56,6 @@ document.addEventListener('click', e => {
 });
 
 let CAT = null;          // the list of datasets, events and campaigns
-let V = null;            // the viewer of the session shown, null on the other views
 const view = () => $('#view');
 
 function crumbs(parts) {   // [[text, address]], the last one without address
@@ -124,7 +122,8 @@ function listView() {
   const hours = ds.reduce((a, d) => a + hoursOf(d), 0);
   crumbs([]);
   view().innerHTML = `<section class="hero"><div><span class="kicker">${icon('meteor', 'sm')}Meteor camera datasets</span>
-      <h1 class="title">${esc(CAT.title)}</h1>${CAT.summary ? `<p class="lead">${esc(CAT.summary)}</p>` : ''}</div>
+      <h1 class="title">${esc(CAT.title)}</h1>${CAT.summary ? `<p class="lead">${esc(CAT.summary)}</p>` : ''}
+      <div class="actions"><a class="btn" href="/objects">${icon('search')}Search the labelled objects</a></div></div>
       <div class="stats">${tile('Datasets', num(ds.length))}${tile('Sessions', num(ds.reduce((a, d) => a + d.sessions, 0)))}
         ${tile('Recorded', dur(hours * 3600))}${tile('Frames', num(ds.reduce((a, d) => a + d.frames, 0)), '', 'small')}
         ${tile('Volume', size(ds.reduce((a, d) => a + d.bytes, 0)), '', 'small')}</div></section>
@@ -133,7 +132,9 @@ function listView() {
       ${Object.keys(CAT.events).length ? `<select id="f_event" aria-label="Event">${opts(CAT.events, 'All events')}</select>` : ''}
       ${Object.keys(CAT.campaigns).length ? `<select id="f_campaign" aria-label="Campaign">${opts(CAT.campaigns, 'All campaigns')}</select>` : ''}
       <span class="count" id="f_count"></span>
-    </div><div class="cards" id="cards"></div>`;
+      <span class="seg" role="group" aria-label="Show as"><button type="button" data-lview="cards" title="Cards with their thumbnails">${icon('layout-grid', 'sm')}Cards</button><button type="button" data-lview="table" title="A table: click a column to sort by it">${icon('table', 'sm')}Table</button></span>
+    </div><div id="cards"></div>`;
+  for (const b of document.querySelectorAll('[data-lview]')) b.onclick = () => { localStorage.setItem('catalog_list', b.dataset.lview); cards(); };
   // the timeline between the figures and the list: what was observed when, the campaigns and the datasets alone
   $('.hero').insertAdjacentHTML('afterend', '<section class="tlh panel" id="tlh" aria-label="Timeline of the datasets"></section>');
   listView.tl = overview($('#tlh'), CAT, {onEvent: id => {
@@ -152,6 +153,7 @@ function listView() {
   cards();
 }
 listView.filter = {event: '', campaign: '', text: ''};
+listView.sort = {k: 'start', dir: -1};   // the table: the newest first
 
 function cards() {
   const f = listView.filter, words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -160,8 +162,37 @@ function cards() {
   const ds = CAT.datasets.filter(keep);
   if (listView.tl) listView.tl.dim(keep);   // the timeline fades what the filters leave out
   $('#f_count').textContent = ds.length === CAT.datasets.length ? plural(ds.length, 'dataset') : `${ds.length} of ${plural(CAT.datasets.length, 'dataset')}`;
-  $('#cards').innerHTML = ds.map(card).join('')
-    || `<div class="empty">${icon('search')}<b>No dataset matches.</b><span>Try fewer words, or all the events and campaigns.</span></div>`;
+  const table = localStorage.getItem('catalog_list') === 'table';
+  for (const b of document.querySelectorAll('[data-lview]')) b.setAttribute('aria-pressed', String((b.dataset.lview === 'table') === table));
+  $('#cards').className = table ? 'scroll' : 'cards';
+  $('#cards').innerHTML = !ds.length ? `<div class="empty">${icon('search')}<b>No dataset matches.</b><span>Try fewer words, or all the events and campaigns.</span></div>`
+    : table ? listTable(ds) : ds.map(card).join('');
+  for (const b of document.querySelectorAll('[data-sort]')) b.onclick = () => {
+    const S = listView.sort;
+    S.dir = S.k === b.dataset.sort ? -S.dir : (COLS.find(c => c[0] === b.dataset.sort)[3] ? -1 : 1); S.k = b.dataset.sort;
+    cards(); const again = document.querySelector(`[data-sort="${S.k}"]`); if (again) again.focus();
+  };
+}
+
+// the list as a table: a column per figure, sorted by a click on its head (again: the other way)
+const COLS = [   // key, head, value to sort by, a number (sorted from the largest first), cell
+  ['title', 'dataset', d => d.title.toLowerCase(), false, d => `<a class="open" href="/d/${esc(d.id)}">${esc(d.title)}</a><div class="mono muted">/d/${esc(d.id)}</div>`],
+  ['event', 'event', d => (evTitle(d.event) || '~').toLowerCase(), false, d => esc(evTitle(d.event) || '—')],
+  ['campaign', 'campaign', d => (caTitle(d.campaign) || '~').toLowerCase(), false, d => esc(caTitle(d.campaign) || '—'), 'opt'],
+  ['platform', 'platform', d => d.platform || '~', false, d => esc(d.platform || '—'), 'opt'],
+  ['start', 'start', d => d.start_utc || 0, true, d => `<span class="mono">${day(d.start_utc)}</span>`],
+  ['sessions', 'sessions', d => d.sessions, true, d => num(d.sessions), 'num opt'],
+  ['hours', 'recorded', d => hoursOf(d), true, d => dur(hoursOf(d) * 3600), 'num'],
+  ['frames', 'frames', d => d.frames, true, d => num(d.frames), 'num opt'],
+  ['bytes', 'size', d => d.bytes, true, d => size(d.bytes), 'num opt'],
+  ['labels', 'labelled', d => d.labels, true, d => num(d.labels), 'num'],
+];
+function listTable(ds) {
+  const S = listView.sort, col = COLS.find(c => c[0] === S.k) || COLS[4];
+  const rows = ds.slice().sort((a, b) => { const x = col[2](a), y = col[2](b); return (x < y ? -1 : x > y ? 1 : 0) * S.dir || a.title.localeCompare(b.title); });
+  return `<table class="data list"><thead><tr>${COLS.map(([k, h, , , , cls]) => `<th class="${cls || ''}" aria-sort="${k === col[0] ? (S.dir > 0 ? 'ascending' : 'descending') : 'none'}">
+      <button type="button" class="sorth" data-sort="${k}" title="Sort by ${h}">${h}${k === col[0] ? icon(S.dir > 0 ? 'arrow-up' : 'arrow-down', 'sm') : ''}</button></th>`).join('')}</tr></thead>
+    <tbody>${rows.map(d => `<tr>${COLS.map(c => `<td class="${c[5] || ''}">${c[4](d)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
 function card(d) {
@@ -177,26 +208,30 @@ function card(d) {
 }
 
 // ---- one campaign ----
-async function campaignView(id) {
-  const c = await api('api/campaign?id=' + encodeURIComponent(id)), ds = c.datasets;
+// a campaign (who observed, where) or an event (what was observed: a shower, a fireball): the same page, its datasets
+// on a timeline, one line each, their nights on it
+async function groupView(kind, id) {
+  const ev = kind === 'event', c = await api(`api/${kind}?id=` + encodeURIComponent(id)), ds = c.datasets;
   crumbs([['Datasets', '/'], [c.title]]);
   const [a, b] = campaignSpan(c, ds);   // as on the timelines: its dates, stretched to its recordings
-  const hours = ds.reduce((x, d) => x + hoursOf(d), 0), addr = location.origin + '/c/' + c.id;
-  const evs = Object.values(c.events || {});
+  const hours = ds.reduce((x, d) => x + hoursOf(d), 0), addr = location.origin + (ev ? '/e/' : '/c/') + c.id;
+  const evs = ev ? [] : Object.values(c.events || {}), camps = ev ? Object.values(c.campaigns || {}) : [];
+  const link = (href, cls, ic, text) => `<a class="chip link ${cls}" href="${href}">${icon(ic, 'sm')}${esc(text)}</a>`;
   const list = (ic, title, xs) => xs && xs.length ? `<div class="panel"><h3>${icon(ic)}${esc(title)}</h3><ul class="plain">${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   view().innerHTML = `<section class="dhead"><div>
-      <span class="kicker">${icon('map-pin', 'sm')}Campaign</span><h1 class="title">${esc(c.title)}</h1>
+      <span class="kicker">${icon(ev ? 'sparkles' : 'map-pin', 'sm')}${ev ? 'Event' + (c.kind ? ' · ' + esc(c.kind) : '') : 'Campaign'}</span><h1 class="title">${esc(c.title)}</h1>
       ${c.summary ? `<p class="lead">${esc(c.summary)}</p>` : ''}
-      <div class="chips">${chip(period(a, b), '', 'calendar')}${chip(c.place, '', 'map-pin')}${evs.map(e => chip(e.title, 'ev', 'sparkles')).join('')}</div>
+      <div class="chips">${chip(period(a, b), '', 'calendar')}${chip(c.place, '', 'map-pin')}${evs.map(e => link('/e/' + esc(e.id), 'ev', 'sparkles', e.title)).join('')}
+        ${camps.map(x => link('/c/' + esc(x.id), '', 'map-pin', x.title)).join('')}</div>
       <div class="actions"><button class="btn" type="button" data-copy="${esc(addr)}">${icon('link')}Copy the address</button></div>
     </div></section>
     <div class="grid kpis">${tile('Datasets', num(ds.length))}${tile('Sessions', num(ds.reduce((x, d) => x + d.sessions, 0)))}
       ${tile('Recorded', dur(hours * 3600))}${tile('Frames', num(ds.reduce((x, d) => x + d.frames, 0)))}
       ${tile('Size', size(ds.reduce((x, d) => x + d.bytes, 0)))}${tile('Labelled objects', num(ds.reduce((x, d) => x + d.labels, 0)))}</div>
-    <section class="tlh panel" id="tlc" aria-label="Nights of the campaign"></section>
+    <section class="tlh panel" id="tlc" aria-label="${ev ? 'Nights recorded during the event' : 'Nights of the campaign'}"></section>
     ${[list('users', 'Team', c.team), list('file-text', 'Publications', c.publications)].join('').replace(/^(.+)$/s, '<div class="panels">$1</div>')}
     <h2>${icon('database', 'sm')}Datasets</h2><div class="cards">${ds.map(card).join('')}</div>`;
-  lanes($('#tlc'), c);
+  lanes($('#tlc'), c, ev ? 'Nights recorded during the event' : 'Nights of the campaign');
 }
 
 // ---- one dataset ----
@@ -223,6 +258,7 @@ async function datasetView(id) {
   const about = (ic, kind, o) => o ? `<div class="panel"><h3>${icon(ic)}${kind}: ${kind === 'Campaign' ? `<a href="/c/${esc(o.id)}">${esc(o.title)}</a>` : esc(o.title)}</h3>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}
     <dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl></div>` : '';
   const cite = citation(d), first = d.sessions[0], T = d.thumbnail;
+  const wget = `wget -x -nH --cut-dirs=1 -c -i "${location.origin}/api/manifest?d=${d.id}"`;   // puts every file in <dataset>/<session>/
   const thumbPanel = !admin() ? '' : `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
       <p class="note">${T ? `Chosen on ${esc((T.utc || '').slice(0, 10))}: session ${esc(T.session)}, frames ${T.first + 1} to ${T.last + 1}, ${esc(T.mode)}${T.crop ? ', cropped' : ''}.`
         : CAT.composites ? 'The default one: the first meteor labelled in the ground truth with its whole trail, else the middle frame of the first session.'
@@ -232,7 +268,7 @@ async function datasetView(id) {
   view().innerHTML = `<section class="dhead"><div>
       <span class="kicker">${icon('database', 'sm')}Dataset</span><h1 class="title">${esc(d.title)}</h1>
       ${d.summary ? `<p class="lead">${esc(d.summary)}</p>` : ''}
-      <div class="chips">${chip(evTitle(d.event) || (d.event_info || {}).title, 'ev', 'sparkles')}${d.campaign_info ? `<a class="chip link" href="/c/${esc(d.campaign)}" title="The page of the campaign">${icon('map-pin', 'sm')}${esc(d.campaign_info.title)}</a>` : ''}
+      <div class="chips">${d.event_info ? `<a class="chip link ev" href="/e/${esc(d.event)}" title="The page of the event">${icon('sparkles', 'sm')}${esc(d.event_info.title)}</a>` : ''}${d.campaign_info ? `<a class="chip link" href="/c/${esc(d.campaign)}" title="The page of the campaign">${icon('map-pin', 'sm')}${esc(d.campaign_info.title)}</a>` : ''}
         ${chip(d.platform, '', 'telescope')}${chip(d.license || 'licence not stated', '', 'file-text')}${verChip(d, vs.length)}</div>
       <div class="actions">${first ? `<a class="btn primary" href="/d/${esc(d.id)}/${esc(first.id)}">${icon('play')}Open the viewer</a>` : ''}
         <button class="btn" type="button" data-copy="${esc(addr)}">${icon('link')}Copy the address</button>
@@ -263,7 +299,14 @@ async function datasetView(id) {
           <dt>${icon('external-link', 'sm')}DOI</dt><dd>${doi}</dd><dd>${d.doi ? copyBtn(d.doi) : ''}</dd>
           <dt>${icon('file-text', 'sm')}licence</dt><dd class="wrap" style="grid-column: span 2">${esc(d.license || 'not stated')}</dd>
           ${d.owner ? `<dt>${icon('user', 'sm')}owner</dt><dd class="wrap" style="grid-column: span 2">${esc(d.owner)}</dd>` : ''}
-        </dl></div>${thumbPanel}
+        </dl></div>
+      <h2>${icon('download', 'sm')}Download</h2><div class="panel">
+        <p class="note">${esc(size(d.sessions.reduce((a, s) => a + s.bytes, 0)))} in ${plural(d.sessions.reduce((a, s) => a + s.files, 0), 'file')}: too heavy for one
+          archive. An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer; the files themselves, one by one, with a
+          download tool that resumes where it stopped:</p>
+        <div class="codebox"><pre class="code">${esc(wget)}</pre>${copyBtn(wget, 'Copy the command')}</div>
+        <div class="actions"><a class="btn small" href="/api/manifest?d=${esc(d.id)}" download>${icon('file-text', 'sm')}Manifest</a>
+          <a class="btn small" href="/api/manifest?d=${esc(d.id)}&amp;fmt=json" download>${icon('file-text', 'sm')}Manifest (JSON)</a></div></div>${thumbPanel}
     </div></div>
     ${[panel('camera', 'Sensor', d.sensor), panel('telescope', 'Optics', d.optics), panel('sliders-horizontal', 'Settings', d.settings),
        panel('map-pin', 'Position', d.position), about('sparkles', 'Event', d.event_info), about('map-pin', 'Campaign', d.campaign_info)].join('')
@@ -277,255 +320,141 @@ async function datasetView(id) {
   });
 }
 
-// ---- one session: image, timeline, objects ----
-async function sessionView(did, sid, g0) {
-  const [d, s] = await Promise.all([api('api/dataset?id=' + encodeURIComponent(did)), api(`api/session?d=${encodeURIComponent(did)}&s=${encodeURIComponent(sid)}`)]);
-  crumbs([['Datasets', '/'], [d.title, '/d/' + d.id], [s.title]]);
-  const nDet = s.detected.filter(t => t.type === 'meteor').length, nAll = s.detected.length - nDet;
-  view().innerHTML = `<div class="vhead"><h1 class="title">${esc(s.title)}</h1><span class="note">${esc(d.title)} · ${utc(s.start_utc)} · ${dur(s.end_utc - s.start_utc)}
-      · ${s.w}×${s.h} ${esc(s.fmt)} · ${s.fps} fps</span></div>
-    <div class="viewer"><div class="stagebox">
-      <div class="stage"><canvas id="img" width="${s.w}" height="${s.h}" role="img" aria-label="Frame of the session"></canvas></div>
-      <div class="transport">
-        <button class="btn hicon" id="b_first" title="First frame (Home)">${icon('skip-back')}</button>
-        <button class="btn hicon" id="b_prev" title="Previous frame (←, Shift+← 1 s)">${icon('step-back')}</button>
-        <button class="btn primary" id="b_play" title="Play / pause (space)">${icon('play')}<span>Play</span></button>
-        <button class="btn hicon" id="b_next" title="Next frame (→, Shift+→ 1 s)">${icon('step-forward')}</button>
-        <button class="btn hicon" id="b_last" title="Last frame (End)">${icon('skip-forward')}</button>
-        <span class="grow"><input type="range" id="pos" min="0" max="${Math.max(0, s.total - 1)}" value="0" aria-label="Frame"></span>
-        <span class="where" id="where"></span></div>
-      <canvas id="tl" height="48" title="The whole session: recording bands, labelled objects (top), FMDT detections (bottom). Click to go there."></canvas>
-      <div class="tb"><label>${icon('sun', 'sm')}Gain <select id="gain"><option value="0">×1</option><option value="1">×2</option><option value="2">×4</option><option value="3">×8</option><option value="4">×16</option></select></label>
-        <label>${icon('zoom-in', 'sm')}Size <select id="scale"><option value="1">full</option><option value="2" selected>1/2</option><option value="4">1/4</option></select></label>
-        <span class="sep"></span><span class="note" id="meta"></span></div>
-    </div><aside class="side">${admin() ? thumbTool() : ''}
-      <div class="panel"><h2>${icon('layers', 'sm')}Layers</h2><div class="layers">
-        <label><input type="checkbox" id="l_gt" checked><span class="dot" style="background:var(--c-meteor)"></span>Ground truth (${s.ground_truth.length})</label>
-        <label><input type="checkbox" id="l_det"><span class="dot" style="background:var(--c-fmdt-meteor)"></span>FMDT meteors (${nDet})</label>
-        <label><input type="checkbox" id="l_all"><span class="dot" style="background:var(--c-star)"></span>FMDT stars and noise (${nAll})</label></div></div>
-      <div class="panel"><h2>${icon('list', 'sm')}Objects</h2><ul class="objs" id="objs"></ul></div>
-      <div class="panel keys-panel"><h2>${icon('keyboard', 'sm')}Keys</h2><ul class="keys"><li><kbd>space</kbd></li><li>play / pause</li>
-        <li><kbd>←</kbd> <kbd>→</kbd></li><li>one frame</li><li><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></li><li>one second</li>
-        <li><kbd>Home</kbd> <kbd>End</kbd></li><li>first / last frame</li>${admin() && CAT.composites ? '<li><kbd>[</kbd> <kbd>]</kbd></li><li>thumbnail from / to</li>' : ''}</ul></div>
-    </aside></div>`;
-  V = {did: d.id, sid, s, g: Math.max(0, Math.min(s.total - 1, g0 | 0)), playing: false, img: null, seq: 0};
-  if (admin()) {
-    const T0 = d.thumbnail && d.thumbnail.session === sid ? d.thumbnail : null;
-    V.t = {a: T0 ? T0.first : V.g, b: T0 ? T0.last : Math.min(s.total - 1, V.g + 24), crop: T0 ? T0.crop : null, mode: T0 ? T0.mode : 'trail', drawing: false};
-    wireThumbTool();
+// ---- one session: the viewer of MeteorLink Campaign (viewer.js), on the session named by the address ----
+async function sessionView(did, sid, g0, me) {
+  const d = await api('api/dataset?id=' + encodeURIComponent(did));
+  if (me !== route.seq) return;   // another page was asked meanwhile
+  const s = d.sessions.find(x => x.id === sid);
+  if (!s) throw new Error('not found');
+  if (d.id !== did) history.replaceState(null, '', `/d/${d.id}/${sid}` + location.search);   // a former id: the address it has now
+  crumbs([['Datasets', '/'], [d.title, '/d/' + d.id], [s.title || s.id]]);
+  const i = d.sessions.indexOf(s), prev = d.sessions[i - 1], next = d.sessions[i + 1];
+  const go = (x, ic, t) => x ? `<a class="btn small" href="/d/${esc(d.id)}/${esc(x.id)}" title="${t}: ${esc(x.title || x.id)}">${icon(ic, 'sm')}${esc(x.title || x.id)}</a>` : '';
+  const head = `<div class="vhead"><h1 class="title">${esc(s.title || s.id)}</h1><span class="note"><a href="/d/${esc(d.id)}">${esc(d.title)}</a> · ${utc(s.start_utc)}
+      · ${dur(s.end_utc - s.start_utc)} · ${s.width}×${s.height} ${esc(s.pixel_format)} · ${s.fps} fps</span>
+    <span class="spacer"></span>${d.sessions.length > 1 ? `<span class="sessnav">${go(prev, 'chevron-left', 'Previous session')}${go(next, 'chevron-right', 'Next session')}</span>` : ''}
+    <span class="setw"><button class="btn small" type="button" data-pop="v_dlPop" title="An extract of frames, the files of the session, its detections and labels" aria-haspopup="true" aria-expanded="false">${icon('download', 'sm')}Download</button>
+      <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
+  view().hidden = true; view().innerHTML = '';
+  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, thumbnail: d.thumbnail, fps: s.fps,
+                     onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
+}
+
+// ---- the labelled objects of every dataset: a search across the catalog (/api/objects) ----
+async function objectsView() {
+  crumbs([['Datasets', '/'], ['Labelled objects']]);
+  const p = new URLSearchParams(location.search), f = k => p.get(k) || '';
+  const opts = (o, all, v) => `<option value="">${all}</option>` + Object.values(o).map(x => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.title)}</option>`).join('');
+  view().innerHTML = `<div class="vhead"><h1 class="title">${icon('search')}Labelled objects</h1><span class="note">every object labelled by hand in the public datasets, the longest first</span></div>
+    <form class="filters" id="o_form" role="search">
+      <select id="o_class" aria-label="Class"><option value="">Every class</option></select>
+      <label class="dur">longer than <input type="number" id="o_min" min="0" step="0.1" value="${esc(f('min'))}" aria-label="Shortest, in seconds"> s</label>
+      <label class="dur">shorter than <input type="number" id="o_max" min="0" step="0.1" value="${esc(f('max'))}" aria-label="Longest, in seconds"> s</label>
+      ${Object.keys(CAT.events).length ? `<select id="o_event" aria-label="Event">${opts(CAT.events, 'All events', f('event'))}</select>` : ''}
+      ${Object.keys(CAT.campaigns).length ? `<select id="o_campaign" aria-label="Campaign">${opts(CAT.campaigns, 'All campaigns', f('campaign'))}</select>` : ''}
+      <label class="search">${icon('search')}<input id="o_text" type="search" placeholder="Words of the note or of the dataset" value="${esc(f('text'))}" aria-label="Words"></label>
+      <span class="seg" role="group" aria-label="Order"><button type="button" data-osort="duration">Longest first</button><button type="button" data-osort="time">Newest first</button></span>
+      <span class="count" id="o_count"></span></form>
+    <div class="scroll" id="o_list"></div>`;
+  let sort = f('sort') || 'duration', seq = 0;
+  const query = () => {
+    const q = new URLSearchParams();
+    for (const [k, id] of [['class', 'o_class'], ['min', 'o_min'], ['max', 'o_max'], ['event', 'o_event'], ['campaign', 'o_campaign'], ['text', 'o_text']]) {
+      const el = $('#' + id); if (el && el.value.trim()) q.set(k, el.value.trim());
+    }
+    if (sort !== 'duration') q.set('sort', sort);
+    return q.toString();
+  };
+  const run = async (first) => {
+    const q = query(), my = ++seq;
+    if (!first) history.replaceState(null, '', '/objects' + (q ? '?' + q : ''));   // the address of this search, to keep or to send
+    for (const b of document.querySelectorAll('[data-osort]')) b.setAttribute('aria-pressed', String(b.dataset.osort === sort));
+    let r;
+    try { r = await api('api/objects?' + q); } catch (e) { $('#o_list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    if (my !== seq) return;
+    if (first) $('#o_class').innerHTML = '<option value="">Every class</option>' + r.classes.map(c => `<option${c === f('class') ? ' selected' : ''}>${esc(c)}</option>`).join('');
+    $('#o_count').textContent = r.total > r.objects.length ? `the first ${num(r.objects.length)} of ${plural(r.total, 'object')}` : plural(r.total, 'object');
+    $('#o_list').innerHTML = !r.objects.length ? `<div class="empty">${icon('search')}<b>No labelled object matches.</b><span>Try another class, or no duration.</span></div>`
+      : `<table class="data list"><thead><tr><th>object</th><th>class</th><th class="num">duration</th><th>when (UTC)</th><th class="opt">dataset · session</th><th class="opt">note</th></tr></thead><tbody>
+        ${r.objects.map(o => `<tr><td><a class="open" href="/d/${esc(o.dataset)}/${esc(o.session)}?g=${Math.max(0, o.g - 5)}" title="Open the viewer at this object">${icon('circle-play', 'sm')}G${esc(o.num ?? '?')}</a></td>
+          <td><span class="dot" style="background:var(${GT_VAR[o.class] || '--c-other'})"></span> ${esc(o.class)}</td><td class="num mono">${o.s.toFixed(2)} s</td>
+          <td class="mono">${utc(o.utc, true)}</td><td class="opt"><a href="/d/${esc(o.dataset)}">${esc(o.title)}</a> · ${esc(o.session_title)}</td><td class="opt wrap">${esc(o.note)}</td></tr>`).join('')}</tbody></table>`;
+  };
+  let t = 0;
+  for (const el of document.querySelectorAll('#o_form select, #o_form input')) el.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => run(), 250); });
+  for (const b of document.querySelectorAll('[data-osort]')) b.onclick = () => { sort = b.dataset.osort; run(); };
+  $('#o_form').onsubmit = e => { e.preventDefault(); run(); };
+  await run(true);
+}
+const GT_VAR = {'meteor': '--c-meteor', 'false positive': '--c-false', 'plane': '--c-plane', 'satellite': '--c-satellite', 'star': '--c-star', 'other': '--c-other'};
+
+// ---- administration (admin.py): descriptions, requests of computation, downloads, the audit log ----
+async function adminView() {
+  crumbs([['Datasets', '/'], ['Administration']]);
+  if (!admin()) {
+    view().innerHTML = `<div class="empty">${icon('shield-check')}<b>For an admin only.</b><span>${CAT.dev_roles ? 'Choose <b>Admin</b> in the header (development roles).' : 'Sign in as an admin.'}</span>
+      <a class="btn" href="/">${icon('arrow-left')}Back to the datasets</a></div>`;
+    return;
   }
-  $('#pos').addEventListener('input', e => show(+e.target.value));
-  $('#b_first').addEventListener('click', () => show(0));
-  $('#b_prev').addEventListener('click', () => show(V.g - 1));
-  $('#b_next').addEventListener('click', () => show(V.g + 1));
-  $('#b_last').addEventListener('click', () => show(s.total - 1));
-  $('#b_play').addEventListener('click', play);
-  for (const id of ['gain', 'scale']) $('#' + id).addEventListener('change', () => show(V.g));
-  for (const id of ['l_gt', 'l_det', 'l_all']) $('#' + id).addEventListener('change', () => { objects(); paint(); timeline(); });
-  swipe($('#img'));
-  $('#tl').addEventListener('click', e => { const r = e.target.getBoundingClientRect(); show(Math.round((e.clientX - r.left) / r.width * (s.total - 1))); });
-  objects(); timeline(); await show(V.g);
+  const A = await api('api/admin'), waiting = A.requests.filter(r => r.state === 'waiting').length;
+  const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
+  const dsel = id => A.datasets.map(d => opt(d.id, d.title + ' · ' + d.id, d.id === id)).join('');
+  const what = x => Object.entries(x).filter(([k]) => !['utc', 'who', 'action'].includes(k))
+    .map(([k, v]) => `<span class="muted">${esc(k)}</span> ${esc(typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '—'))}`).join(' · ');
+  view().innerHTML = `<div class="vhead"><h1 class="title">${icon('shield-check')}Administration</h1><span class="note">as ${esc(A.who)} · every action is written in the audit log below</span></div>
+    <div class="grid kpis">${tile('Datasets', num(A.datasets.length))}${tile('Requests waiting', num(waiting), `at most ${A.queue_max}`)}
+      ${tile('Downloaded', size(A.downloads.reduce((a, o) => a + o.bytes, 0)), plural(A.downloads.reduce((a, o) => a + o.extracts, 0), 'extract'))}${tile('Actions logged', num(A.audit.length))}</div>
+    <div class="two"><div>
+      <h2>${icon('file-text', 'sm')}Description of a dataset</h2><div class="panel adminform">
+        <label class="wide">Dataset <select id="a_ds">${dsel()}</select></label>
+        <div id="a_fields"></div>
+        <p class="note">Written in <span class="mono">datasets/&lt;id&gt;.toml</span>, the rest of the file as it was (comments too). The other fields (sessions, versions, sensor…) are edited in the file.</p></div>
+      <h2>${icon('cpu', 'sm')}Request a computation</h2><div class="panel adminform">
+        <p class="note">FMDT again on a session, with other settings. The site never runs a command: the request waits in a queue for a separate runner (not part of this demonstration).</p>
+        <div class="dlrow"><label>Dataset <select id="r_ds">${dsel()}</select></label><label>Session <select id="r_ss"></select></label></div>
+        <div class="dlrow">${A.fmdt.map(p => `<label title="${esc(p.option)}: ${p.min} to ${p.max}${p.integer ? ', an integer' : ''}"><span class="mono">${esc(p.option)}</span>
+          <input type="number" data-fmdt="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.integer ? 1 : 0.1}" required></label>`).join('')}</div>
+        <label class="wide">Note <input type="text" id="r_note" maxlength="300" placeholder="why (shown in the queue)"></label>
+        <div class="actions"><button class="btn primary" type="button" id="r_send">${icon('plus', 'sm')}Put in the queue</button><span class="note" id="r_msg"></span></div></div>
+    </div><div>
+      <h2>${icon('list', 'sm')}Queue of requests</h2><div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
+        ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(r.utc.slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
+          <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono">${esc(r.options)}</td>
+          <td>${chip(r.state, r.state === 'waiting' ? 'warn' : '')}</td><td>${r.state === 'waiting' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="note">No request yet.</td></tr>'}</tbody></table></div>
+      <h2>${icon('download', 'sm')}Downloads</h2><div class="scroll"><table class="data"><thead><tr><th>dataset</th><th class="num">extracts</th><th class="num">files</th><th class="num">bytes</th><th>last</th></tr></thead><tbody>
+        ${A.downloads.map(o => `<tr><td>${esc(o.dataset)}</td><td class="num mono">${num(o.extracts)}</td><td class="num mono">${num(o.files)}</td><td class="num mono">${size(o.bytes)}</td><td class="mono">${esc((o.last || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="note">Nothing downloaded yet.</td></tr>'}</tbody></table></div>
+    </div></div>
+    <h2>${icon('history', 'sm')}Audit log</h2><div class="scroll"><table class="data audit"><thead><tr><th>when (UTC)</th><th>who</th><th>action</th><th>what</th></tr></thead><tbody>
+      ${A.audit.map(x => `<tr><td class="mono">${esc((x.utc || '').replace('T', ' ').replace('Z', ''))}</td><td>${esc(x.who)}</td><td class="mono">${esc(x.action)}</td><td class="wrap">${what(x)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="note">Nothing yet.</td></tr>'}</tbody></table></div>`;
+  const fields = () => {
+    const d = A.datasets.find(x => x.id === $('#a_ds').value);
+    $('#a_fields').innerHTML = Object.entries(A.fields).map(([k, f]) => `<div class="afield"><label class="wide">${esc(k)}${f.required ? ' *' : ''}
+        ${k === 'summary' || k === 'cite' ? `<textarea data-field="${k}" maxlength="${f.max}" rows="3">${esc(d[k])}</textarea>` : `<input type="text" data-field="${k}" maxlength="${f.max}" value="${esc(d[k])}">`}</label>
+        <span class="note">${esc(f.help)}</span><button class="btn small" type="button" data-save="${k}">${icon('check', 'sm')}Save</button><span class="note" data-said="${k}"></span></div>`).join('');
+    for (const b of document.querySelectorAll('[data-save]')) b.onclick = async () => {
+      const k = b.dataset.save, said = document.querySelector(`[data-said="${k}"]`), v = document.querySelector(`[data-field="${k}"]`).value;
+      b.classList.add('busy');
+      try {
+        const r = await post('api/admin/dataset', {d: d.id, field: k, value: v});
+        d[k] = r.after || ''; said.textContent = r.before === r.after ? 'unchanged' : 'saved'; said.classList.remove('err');
+        CAT = await api('api/catalog');   // the list and the pages show the new text (the role stays: CAT is never empty)
+      } catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
+    };
+  };
+  const sessions = () => { const d = A.datasets.find(x => x.id === $('#r_ds').value); $('#r_ss').innerHTML = d.sessions.map(s => opt(s, s)).join(''); };
+  $('#a_ds').onchange = fields; $('#r_ds').onchange = sessions; fields(); sessions();
+  $('#r_send').onclick = async () => {
+    const fm = Object.fromEntries([...document.querySelectorAll('[data-fmdt]')].map(i => [i.dataset.fmdt, i.value]));
+    try { await post('api/admin/request', {d: $('#r_ds').value, session: $('#r_ss').value, fmdt: fm, note: $('#r_note').value}); route(); }
+    catch (e) { $('#r_msg').textContent = e.message; $('#r_msg').classList.add('err'); }
+  };
+  for (const b of document.querySelectorAll('[data-cancel]')) b.onclick = async () => {
+    try { await post('api/admin/request/cancel', {id: b.dataset.cancel}); route(); } catch (e) { b.title = e.message; b.classList.add('danger'); }
+  };
 }
-
-// ---- the thumbnail of the dataset, chosen by an admin: a stretch of frames, a crop, a composite ----
-const TMODES = {max: 'Max', trail: 'Trail', time: 'Time colours'};
-const TMODE_HELP = {max: 'every pixel at its brightest: the classic stack', trail: 'the sky, with what got brighter on top: the trail stands out',
-                    time: 'the colour of the trail tells when it passed (blue first, red last)'};
-
-function thumbTool() {
-  return `<div class="panel thumbtool"><h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2>
-    ${CAT.composites ? `<div class="trow"><span class="l">From</span><span class="mono" id="t_a"></span><button class="btn small" type="button" id="t_seta" title="The frame shown ([)">${icon('arrow-down', 'sm')}Here</button></div>
-    <div class="trow"><span class="l">To</span><span class="mono" id="t_b"></span><button class="btn small" type="button" id="t_setb" title="The frame shown (])">${icon('arrow-down', 'sm')}Here</button></div>
-    <div class="trow"><span class="l">Crop</span><span class="mono" id="t_c"></span><button class="btn small" type="button" id="t_draw" title="Draw a frame on the image (4:3)">${icon('crosshair', 'sm')}Draw</button>
-      <button class="btn small" type="button" id="t_whole" title="The whole image">${icon('maximize', 'sm')}Whole</button></div>
-    <span class="seg" role="group" aria-label="Composite">${Object.entries(TMODES).map(([m, t]) => `<button type="button" data-tmode="${m}" title="${esc(TMODE_HELP[m])}">${t}</button>`).join('')}</span>
-    <div class="tprev" id="t_box" hidden><canvas id="t_prev"></canvas></div><p class="note" id="t_note"></p>
-    <div class="actions"><button class="btn" type="button" id="t_show">${icon('eye')}Preview</button><button class="btn primary" type="button" id="t_save">${icon('check')}Use as thumbnail</button></div>`
-    : '<p class="note">Composite images need numpy on the server (requirements.txt): the thumbnail is the middle frame of the first session.</p>'}</div>`;
-}
-
-function thumbState() {
-  const t = V.t, s = V.s;
-  $('#t_a').textContent = num(t.a + 1); $('#t_b').textContent = num(t.b + 1);
-  $('#t_c').textContent = t.crop ? `${t.crop[2]}×${t.crop[3]}` : 'whole';
-  $('#t_c').title = t.crop ? `${t.crop[2]}×${t.crop[3]} pixels from ${t.crop[0]}, ${t.crop[1]}` : `the whole image, ${s.w}×${s.h}`;
-  $('#t_draw').classList.toggle('primary', t.drawing);
-  for (const b of document.querySelectorAll('[data-tmode]')) b.setAttribute('aria-pressed', String(b.dataset.tmode === t.mode));
-  const n = t.b - t.a + 1;
-  $('#t_note').textContent = n < 1 ? 'The end comes before the start.' : `${num(n)} frames (${dur(n / (s.fps || 25))}): ${TMODE_HELP[t.mode]}.`;
-  $('#t_note').classList.toggle('err', n < 1);
-  paint(); timeline();
-}
-
-function wireThumbTool() {
-  if (!CAT.composites) return;
-  const t = V.t;
-  $('#t_seta').addEventListener('click', () => { t.a = V.g; if (t.b < t.a) t.b = t.a; thumbState(); });
-  $('#t_setb').addEventListener('click', () => { t.b = V.g; if (t.a > t.b) t.a = t.b; thumbState(); });
-  $('#t_draw').addEventListener('click', () => { t.drawing = !t.drawing; $('#img').style.touchAction = t.drawing ? 'none' : 'pan-y'; thumbState(); });
-  $('#t_whole').addEventListener('click', () => { t.crop = null; t.drawing = false; $('#img').style.touchAction = 'pan-y'; thumbState(); });
-  for (const b of document.querySelectorAll('[data-tmode]')) b.addEventListener('click', () => { t.mode = b.dataset.tmode; thumbState(); });
-  let seq = 0;   // the last preview asked is the one shown
-  const q = () => `d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&a=${t.a}&b=${t.b}&m=${t.mode}` + (t.crop ? `&x=${t.crop[0]}&y=${t.crop[1]}&w=${t.crop[2]}&h=${t.crop[3]}` : '');
-  $('#t_show').addEventListener('click', async () => {
-    const btn = $('#t_show'), me = V, t0 = performance.now(), my = ++seq;
-    btn.classList.add('busy'); $('#t_note').textContent = 'Reading the frames…';
-    try {
-      const r = await fetch('/api/composite.png?' + q(), {headers: roleHeaders()});
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'error ' + r.status);
-      const img = await createImageBitmap(await r.blob());
-      if (V !== me || my !== seq) return;
-      const c = $('#t_prev'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
-      $('#t_box').hidden = false;
-      $('#t_note').classList.remove('err');
-      $('#t_note').textContent = `The thumbnail would be this one: ${img.width}×${img.height}, made in ${((performance.now() - t0) / 1000).toFixed(1)} s.`;
-    } catch (e) { if (V === me && my === seq) { $('#t_note').textContent = e.message; $('#t_note').classList.add('err'); } }
-    finally { if (my === seq) btn.classList.remove('busy'); }
-  });
-  $('#t_save').addEventListener('click', async () => {
-    const btn = $('#t_save'), me = V;
-    if (btn.classList.contains('busy')) return;   // a double click keeps it once
-    btn.classList.add('busy');
-    try {
-      await post('api/thumbnail', {d: V.did, session: V.sid, first: t.a, last: t.b, crop: t.crop, mode: t.mode});
-      THUMBV = Date.now();
-      if (V !== me) return;
-      $('#t_note').classList.remove('err'); $('#t_note').textContent = 'Kept: the card and the page of the dataset show it now.';
-    } catch (e) { if (V === me) { $('#t_note').textContent = e.message; $('#t_note').classList.add('err'); } }
-    finally { btn.classList.remove('busy'); }
-  });
-  // a frame drawn on the image, 4:3, from the point pressed to the point released
-  const c = $('#img');
-  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-  let p0 = null, before = null;
-  c.addEventListener('pointerdown', e => { if (!t.drawing) return; p0 = at(e); before = t.crop; c.setPointerCapture(e.pointerId); e.preventDefault(); });
-  c.addEventListener('pointermove', e => {
-    if (!t.drawing || !p0) return;
-    const [x1, y1] = at(e);
-    if (Math.hypot(x1 - p0[0], y1 - p0[1]) * c.clientWidth / c.width < 24) { t.crop = before; paint(); return; }   // a click, not a frame
-    let w = Math.abs(x1 - p0[0]), h = Math.abs(y1 - p0[1]);
-    if (w > h * 4 / 3) h = w * 3 / 4; else w = h * 4 / 3;
-    w = Math.min(w, c.width, c.height * 4 / 3); h = w * 3 / 4;
-    const x = Math.max(0, Math.min(c.width - w, x1 < p0[0] ? p0[0] - w : p0[0])), y = Math.max(0, Math.min(c.height - h, y1 < p0[1] ? p0[1] - h : p0[1]));
-    t.crop = [Math.round(x), Math.round(y), Math.max(16, Math.round(w)), Math.max(16, Math.round(h))];
-    paint();
-  });
-  c.addEventListener('pointerup', () => { if (!p0) return; p0 = null; t.drawing = false; c.style.touchAction = 'pan-y'; thumbState(); });
-  thumbState();
-}
-
-// on a phone: a horizontal swipe on the image moves through the frames (a short one: one frame)
-function swipe(el) {
-  let x0 = null, g0 = 0;
-  el.style.touchAction = 'pan-y';   // the page still scrolls up and down
-  el.addEventListener('pointerdown', e => { if (V.t && V.t.drawing) return; x0 = e.clientX; g0 = V.g; });
-  el.addEventListener('pointermove', e => {
-    if (x0 === null || !V || (V.t && V.t.drawing)) return;
-    const n = Math.round((x0 - e.clientX) / 12);
-    if (n && V.g !== g0 + n) show(g0 + n);
-  });
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, () => { x0 = null; });
-}
-
-function shown() {   // the objects of the layers that are ticked: [{g0, g1, x0, y0, x1, y1, color, text, pts}]
-  const s = V.s, out = [];
-  if ($('#l_gt').checked) for (const m of s.ground_truth) out.push({g0: m.gbeg, g1: m.gend, x0: m.xbeg, y0: m.ybeg, x1: m.xend, y1: m.yend,
-    tk: GT_COLOR[m.class] || '--c-other', text: 'G' + m.num + ' ' + m.class + (m.note ? ' · ' + m.note : ''), gt: true});
-  for (const t of s.detected) if (t.type === 'meteor' ? $('#l_det').checked : $('#l_all').checked) out.push({g0: t.gbeg, g1: t.gend, x0: t.xbeg, y0: t.ybeg,
-    x1: t.xend, y1: t.yend, pts: t.pts, tk: t.type === 'meteor' ? '--c-fmdt-meteor' : t.type === 'star' ? '--c-star' : '--c-noise', text: 'FMDT ' + t.type + ' #' + t.tid});
-  for (const o of out) o.color = tok(o.tk);   // the canvases need the value, in the theme of now
-  return out.sort((a, b) => a.g0 - b.g0);
-}
-
-function objects() {
-  const o = shown().filter(x => x.gt || x.text.startsWith('FMDT meteor'));
-  $('#objs').innerHTML = o.map(x => `<li><button data-g="${x.g0}" aria-current="false"><span class="dot" style="background:var(${esc(x.tk)})"></span>${esc(x.text)} <span class="muted mono">${x.g1 - x.g0 + 1} fr</span></button></li>`).join('')
-    || '<li class="note">Nothing in the layers that are ticked.</li>';
-  $('#objs').onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.g); };
-}
-
-function timeline() {
-  const c = $('#tl'), s = V.s, w = c.width = c.clientWidth * devicePixelRatio, h = c.height = c.clientHeight * devicePixelRatio, x = c.getContext('2d');
-  const px = g => g / Math.max(1, s.total - 1) * w;
-  x.clearRect(0, 0, w, h);
-  s.bands.forEach(([g, n], i) => { x.fillStyle = tok(i % 2 ? '--tl-band-b' : '--tl-band-a'); x.fillRect(px(g), 0, Math.max(1, px(g + n) - px(g)), h); });
-  for (const o of shown()) { x.fillStyle = o.color; x.fillRect(px(o.g0), o.gt ? 2 : h / 2 + 2, Math.max(2 * devicePixelRatio, px(o.g1) - px(o.g0)), h / 2 - 4); }
-  if (V.t && CAT.composites) {   // the stretch of the thumbnail
-    x.globalAlpha = .3; x.fillStyle = tok('--warn'); x.fillRect(px(V.t.a), 0, Math.max(2 * devicePixelRatio, px(V.t.b) - px(V.t.a)), h); x.globalAlpha = 1;
-  }
-  x.fillStyle = tok('--tl-playhead'); x.fillRect(px(V.g) - devicePixelRatio, 0, 2 * devicePixelRatio, h);
-}
-
-function paint() {
-  if (!V || !V.img) return;
-  const c = $('#img'), x = c.getContext('2d');
-  x.drawImage(V.img, 0, 0, c.width, c.height);
-  const k = c.width / Math.max(1, c.clientWidth);   // canvas pixels per pixel on the screen: lines and text the same size whatever the camera
-  x.lineWidth = 2 * k; x.font = `600 ${uiSettings.px(12) * k}px system-ui, sans-serif`;
-  for (const o of shown()) {
-    if (V.g < o.g0 || V.g > o.g1 || o.x0 == null) continue;
-    x.strokeStyle = x.fillStyle = o.color; x.beginPath();
-    const p = o.pts && o.pts.length > 1 ? o.pts.map(q => [q[1], q[2]]) : [[o.x0, o.y0], [o.x1 ?? o.x0, o.y1 ?? o.y0]];
-    p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.stroke();
-    x.fillText(o.text, Math.min(c.width - x.measureText(o.text).width - 4 * k, p[0][0] + 6 * k), Math.max(14 * k, p[0][1] - 6 * k));
-  }
-  const cr = V.t && V.t.crop;
-  if (cr) {   // the crop of the thumbnail: the rest dimmed
-    x.fillStyle = 'rgba(0, 0, 0, .5)';
-    x.fillRect(0, 0, c.width, cr[1]); x.fillRect(0, cr[1] + cr[3], c.width, c.height - cr[1] - cr[3]);
-    x.fillRect(0, cr[1], cr[0], cr[3]); x.fillRect(cr[0] + cr[2], cr[1], c.width - cr[0] - cr[2], cr[3]);
-    x.setLineDash([6 * k, 4 * k]); x.strokeStyle = tok('--warn'); x.lineWidth = 2 * k; x.strokeRect(cr[0], cr[1], cr[2], cr[3]); x.setLineDash([]);
-  }
-}
-
-async function show(g) {
-  if (!V) return;
-  const me = V, s = V.s, seq = ++V.seq;
-  V.g = g = Math.max(0, Math.min(s.total - 1, g | 0));
-  $('#pos').value = g;
-  const r = await fetch(`/api/frame.png?d=${encodeURIComponent(V.did)}&s=${encodeURIComponent(V.sid)}&g=${g}&gain=${$('#gain').value}&scale=${$('#scale').value}`);
-  if (V !== me || seq !== V.seq) return null;   // a newer frame was asked meanwhile, or another session opened
-  if (!r.ok) { $('#meta').innerHTML = '<span class="err">This frame cannot be shown now.</span>'; return false; }
-  const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), img = await createImageBitmap(await r.blob());
-  if (V !== me || seq !== V.seq) return null;
-  V.img = img;
-  $('#where').textContent = `${utc(meta.utc, true)} · ${num(g + 1)} / ${num(s.total)}`;
-  $('#meta').textContent = `shown from ${meta.black} to ${meta.white} (of 255)`;
-  for (const b of document.querySelectorAll('#objs button')) b.setAttribute('aria-current', String(+b.dataset.g === g));
-  history.replaceState(null, '', `/d/${V.did}/${V.sid}?g=${g}`);
-  paint(); timeline();
-  return true;
-}
-
-function playButton() { $('#b_play').innerHTML = V.playing ? icon('pause') + '<span>Pause</span>' : icon('play') + '<span>Play</span>'; }
-
-async function play() {
-  V.playing = !V.playing; playButton();
-  if (!V.playing) return;
-  const me = V, token = V.playTok = {};   // a newer play (pause then play at once) takes over: this loop leaves quietly
-  while (V === me && me.playTok === token && V.playing && V.g < V.s.total - 1) {
-    if (await show(V.g + 1) === false) break;   // a frame that fails stops the play (null: another one was asked, go on)
-  }
-  if (V === me && me.playTok === token) { V.playing = false; playButton(); }
-}
-
-addEventListener('keydown', e => {
-  const t = e.target instanceof Element ? e.target : document.body;
-  // [ and ]: the start and the end of the thumbnail; before the test of the modifiers (AltGr or Option on an AZERTY keyboard)
-  if (V && V.t && CAT.composites && (e.key === '[' || e.key === ']') && !e.metaKey && !t.closest('header, .pop') && !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) {
-    e.preventDefault(); $(e.key === '[' ? '#t_seta' : '#t_setb').click(); return;
-  }
-  if (!V || e.ctrlKey || e.metaKey || e.altKey || t.closest('header, .pop') || (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && t.id !== 'pos')) return;
-  if (e.key === ' ' && /^(BUTTON|A)$/.test(t.tagName)) return;   // space on a button presses it
-  const step = e.shiftKey ? Math.max(1, Math.round(V.s.fps || 25)) : 1;
-  if (e.key === 'ArrowLeft') { e.preventDefault(); show(V.g - step); }
-  else if (e.key === 'ArrowRight') { e.preventDefault(); show(V.g + step); }
-  else if (e.key === 'Home') { e.preventDefault(); show(0); }
-  else if (e.key === 'End') { e.preventDefault(); show(V.s.total - 1); }
-  else if (e.key === ' ') { e.preventDefault(); play(); }
-});
-addEventListener('resize', () => { if (V) { paint(); timeline(); } });
-uiSettings.subscribe(() => { if (V) { paint(); timeline(); } });   // the colours of the canvases follow the theme
 
 // ---- one version ----
 async function versionView(did, n) {
@@ -557,8 +486,9 @@ async function versionView(did, n) {
 const OLD_RE = /^\/(d\/[a-z0-9][a-z0-9-]{0,63}(\/[a-z0-9][a-z0-9-]{0,63})?)?$/;   // #/  #/d/<id>  #/d/<id>/<session>
 
 async function route() {
-  if (V) V.playing = false;
-  V = null;
+  const me = route.seq = (route.seq || 0) + 1;   // the page asked last: an older one that answers late shows nothing
+  viewer.hide();   // the viewer of a session is kept, hidden, for the next one
+  view().hidden = false;
   listView.tl = null;
   hideTip(0);   // a bubble of the timeline left by the view before
   pops(null);
@@ -579,9 +509,12 @@ async function route() {
     }
     if (p.length > 3) throw new Error('not found');   // the server answers these 404 too
     if (p[0] === 'd' && /^v[1-9]\d{0,3}$/.test(p[2] || '')) await versionView(p[1], +p[2].slice(1));
-    else if (p[0] === 'd' && p[2]) await sessionView(p[1], p[2], +new URLSearchParams(location.search).get('g') || 0);
+    else if (p[0] === 'd' && p[2]) { const g = new URLSearchParams(location.search).get('g'); await sessionView(p[1], p[2], g === null ? null : +g || 0, me); }
     else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
-    else if (p[0] === 'c' && p[1] && !p[2]) await campaignView(p[1]);
+    else if (p[0] === 'c' && p[1] && !p[2]) await groupView('campaign', p[1]);
+    else if (p[0] === 'e' && p[1] && !p[2]) await groupView('event', p[1]);
+    else if (p[0] === 'admin' && p.length === 1 && CAT.dev_roles) await adminView();
+    else if (p[0] === 'objects' && p.length === 1) await objectsView();
     else if (p.length) throw new Error('not found');
     else listView();
   } catch (e) {

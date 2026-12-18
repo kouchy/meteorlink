@@ -6,11 +6,14 @@
 <title>MeteorLink Catalog</title>
 <link rel="icon" type="image/svg+xml" href="/catalog/favicon.svg">
 <link rel="stylesheet" href="/ui/tokens.css">
+<link rel="stylesheet" href="/ui/dashboard.css">
 <link rel="stylesheet" href="/ui/base.css">
+<link rel="stylesheet" href="/ui/replay.css">
 <link rel="stylesheet" href="/catalog/catalog.css">
 <script src="/catalog/theme.js"></script>
 <script type="module" src="/ui/settings.js"></script>
 <script type="module" src="/ui/icons.js"></script>
+<script type="module" src="/ui/glyphs.js"></script>
 <script type="module" src="/catalog/main.js"></script>
 </head>
 <body>
@@ -25,6 +28,7 @@
         <span class="seg" role="group" aria-label="Role"><button type="button" data-role="visitor"><ui-icon name="eye" size="sm"></ui-icon>Visitor</button><button type="button" data-role="admin"><ui-icon name="shield-check" size="sm"></ui-icon>Admin</button></span>
         <p>To try the interface: here anyone may be admin. An admin chooses the thumbnail of a dataset, in its viewer. On the
         real site the role will come from the LDAP login, and this choice will disappear.</p></div>
+      <a class="btn" href="/admin" id="adminLink" hidden><ui-icon name="shield-check" size="sm"></ui-icon>Administration</a>
     </div>
   </span>
   <span class="setw">
@@ -56,6 +60,12 @@
 </header>
 <div class="back" id="back"></div>
 <main id="view" aria-live="polite"><p class="note">Loading…</p></main>
+<section class="tab" id="tab-replay" hidden aria-label="Viewer of the session">
+  <div id="v_head"></div>
+  <div id="v_layer" class="layerbar"></div>
+  <div id="r_mount"></div>
+  <div id="v_thumb" class="panel thumbtool" hidden></div>
+</section>
 <footer class="foot" id="foot"></footer>
 <noscript><p class="note">This site needs JavaScript to show the datasets.</p></noscript>
 </body>

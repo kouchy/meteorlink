@@ -12,6 +12,7 @@
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -20,34 +21,47 @@ from http.server import BaseHTTPRequestHandler
 
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index as cindex
+from meteorlink.catalog import admin
 from meteorlink.catalog import composite
+from meteorlink.catalog import download
 from meteorlink.catalog import model
 from meteorlink.catalog import thumbnail
 from meteorlink.core import HERE
 from meteorlink.review import formats
+from meteorlink.review import groundtruth
 from meteorlink.review import host
+from meteorlink.review import segz
 from meteorlink.review import replay
 from meteorlink.review import review
 
 STATIC = os.path.join(HERE, "static")
-# What is served besides the page: its own files, and the two style sheets it shares with MeteorLink Campaign.
-# Nothing else of static/ (the script of the campaign application is not the business of a visitor).
-STATIC_FILES = {"/catalog/main.js": "text/javascript; charset=utf-8", "/catalog/timeline.js": "text/javascript; charset=utf-8", "/catalog/catalog.css": "text/css; charset=utf-8",
-                "/ui/tokens.css": "text/css; charset=utf-8", "/ui/base.css": "text/css; charset=utf-8",
-                "/ui/icons.js": "text/javascript; charset=utf-8", "/ui/settings.js": "text/javascript; charset=utf-8",
-                "/catalog/theme.js": "text/javascript; charset=utf-8", "/catalog/favicon.svg": "image/svg+xml"}
+# What is served besides the page: its own files, and what it shares with MeteorLink Campaign: the style sheets, the
+# icons, the settings, and the viewer of a recorded night (app/base/, app/replay/). Nothing else of static/ (the
+# modules that drive a campaign are not the business of a visitor).
+JS, CSS = "text/javascript; charset=utf-8", "text/css; charset=utf-8"
+STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catalog/viewer.js": JS, "/catalog/layer.js": JS, "/catalog/catalog.css": CSS,
+                     "/ui/tokens.css": CSS, "/ui/dashboard.css": CSS, "/ui/base.css": CSS, "/ui/replay.css": CSS,
+                     "/ui/icons.js": JS, "/ui/glyphs.js": JS, "/ui/settings.js": JS,
+                     "/catalog/theme.js": JS, "/catalog/favicon.svg": "image/svg+xml"},
+                    **{"/app/base/%s.js" % n: JS for n in ("core", "hooks", "theme")},
+                    **{"/app/replay/%s.js" % n: JS for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup")})
+OBJECTS_MAX = 500                          # labelled objects in one answer of the search
 THUMB_W = 640                              # width of a thumbnail of a dataset, at most (px)
 THUMBS = {}                                # dataset -> (what it shows, PNG, or None and the time of a failure)
 THUMBS_LOCK = threading.Lock()
 THUMB_MAKING = {}                          # dataset -> lock held while its thumbnail is made: made once, not by every visitor
 THUMB_RETRY_S = 300                        # a thumbnail that could not be made is not tried again before this
-CSP = ("default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+# img-src data:: the cursor of the viewer while a label is placed is an SVG made in the page (an image cannot run code)
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 DECODERS = threading.BoundedSemaphore(4)   # frames decoded at the same time: a crawler cannot take every core
 SESSIONS = threading.BoundedSemaphore(2)   # sessions whose tracks and labels are being read at the same time
 BODIES = {}                                # (dataset, session, index time) -> encoded answer of /api/session
 BODIES_MAX = 8
 BODIES_LOCK = threading.Lock()
+READ = {}                                  # (dataset, session, index time) -> what the reader found: (tracks..., labels)
+READ_MAX = 6
+TRACK_HIDE = ("clip",)                     # what a track does not tell a visitor: the clip is a file of the night, not served
 PUBLIC_DATASET = ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "cite", "owner",
                   "sensor", "optics", "settings", "position", "former_ids", "fingerprint", "version_now")
 PUBLIC_SESSION = ("id", "title", "frames", "width", "height", "pixel_format", "bit_depth", "fps", "start_utc", "end_utc",
@@ -56,8 +70,10 @@ PUBLIC_SESSION = ("id", "title", "frames", "width", "height", "pixel_format", "b
 #   /d/<dataset>   /d/<dataset>/<session>   /d/<dataset>/v<n>   and /h/<fingerprint> which leads to one of them
 PAGE_RE = re.compile(r"/d/([a-z0-9][a-z0-9-]{0,63})(/(?:v\d{1,4}|[a-z0-9][a-z0-9-]{0,63}))?/?")
 CAMPAIGN_RE = re.compile(r"/c/([a-z0-9][a-z0-9-]{0,63})/?")
+EVENT_RE = re.compile(r"/e/([a-z0-9][a-z0-9-]{0,63})/?")
 HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
+FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.]{1,80})")
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
 
 
@@ -72,7 +88,7 @@ class Catalog:
     def __init__(self, folder):
         self.folder, self.lock, self.mtime, self.checked = folder, threading.Lock(), 0, 0.0
         self.datasets, self.events, self.campaigns, self.info = {}, {}, {}, {}
-        self.former, self.prints = {}, []
+        self.former, self.prints, self.url = {}, [], ""
         self.load()
 
     def load(self):
@@ -95,6 +111,7 @@ class Catalog:
         used_c = {d.get("campaign") for d in ds.values()}
         with self.lock:
             self.data_root = idx["catalog"]["data_root"]
+            self.url = (idx["catalog"].get("url") or "").rstrip("/")
             self.datasets, self.former, self.prints = ds, former, prints
             self.events = {i: e for i, e in idx["events"].items() if i in used_e}
             self.campaigns = {i: c for i, c in idx["campaigns"].items() if i in used_c}
@@ -231,6 +248,9 @@ class Handler(BaseHTTPRequestHandler):
         m = CAMPAIGN_RE.fullmatch(u.path)
         if m:   # a campaign is shown when it has a public dataset (the others are not in the tables)
             return self.get_page({}, 200 if m.group(1) in c.campaigns else 404)
+        m = EVENT_RE.fullmatch(u.path)
+        if m:   # the same for an event
+            return self.get_page({}, 200 if m.group(1) in c.events else 404)
         m = HASH_RE.fullmatch(u.path)
         to = c.resolve(m.group(1)) if m else None
         return self.redirect(to) if to else self.get_page({}, 404)
@@ -259,21 +279,95 @@ class Handler(BaseHTTPRequestHandler):
             out["thumbnail"] = thumbnail.read(c.folder, d)
         self.send_json(200, out)
 
-    def get_campaign(self, q):
-        """One campaign: its description and its public datasets, with the times of their sessions (its timeline)."""
+    def get_group(self, q, kind):
+        """One campaign or one event: its description and its public datasets, with the times of their sessions (its
+        timeline), and the events (of a campaign) or the campaigns (of an event) these datasets have."""
         c = self.catalog.fresh()
-        cid = q.get("id", [""])[0]
-        camp = c.campaigns.get(cid)
-        if not camp:
+        gid = q.get("id", [""])[0]
+        g = (c.campaigns if kind == "campaign" else c.events).get(gid)
+        if not g:
             return self.not_found()
         ds = []
         for _, d in sorted(c.datasets.items()):
-            if d.get("campaign") != cid:
+            if d.get(kind) != gid:
                 continue
             out = _summary(d)
             out["nights"] = [{k: s.get(k) for k in ("id", "title", "start_utc", "end_utc", "frames", "fps", "labels")} for s in d["sessions"]]
             ds.append(out)
-        self.send_json(200, dict(camp, datasets=ds, events={e: c.events[e] for e in {d.get("event") for d in ds} if e in c.events}))
+        if kind == "campaign":
+            return self.send_json(200, dict(g, datasets=ds, events={e: c.events[e] for e in {d.get("event") for d in ds} if e in c.events}))
+        self.send_json(200, dict(g, datasets=ds, events={gid: g}, campaigns={k: c.campaigns[k] for k in {d.get("campaign") for d in ds} if k in c.campaigns}))
+
+    def get_objects(self, q):
+        """/api/objects: the labelled objects of every public session (the search across the catalog): class=,
+        min= and max= (duration, seconds), event=, campaign=, text= (words of the note or of the dataset), sort=
+        duration|time. At most OBJECTS_MAX, the longest (or the newest) first, and how many there are in all."""
+        c = self.catalog.fresh()
+        one = lambda k: q.get(k, [""])[0].strip()
+        cls, ev, camp, sort = one("class"), one("event"), one("campaign"), one("sort") or "duration"
+        words = one("text").lower().split()[:8]
+        try:
+            lo = float(one("min")) if one("min") else None
+            hi = float(one("max")) if one("max") else None
+        except ValueError:
+            return self.send_json(400, {"error": "min and max are durations in seconds"})
+        if sort not in ("duration", "time") or any(x is not None and not (0 <= x < 1e7) for x in (lo, hi)):
+            return self.send_json(400, {"error": "bad parameter"})
+        out = []
+        for _, d in sorted(c.datasets.items()):
+            if (ev and d.get("event") != ev) or (camp and d.get("campaign") != camp):
+                continue
+            for s in d["sessions"]:
+                for o in s.get("objects", []):
+                    if (cls and o["class"] != cls) or (lo is not None and o["s"] < lo) or (hi is not None and o["s"] > hi):
+                        continue
+                    if words and not all(w in (o["note"] + " " + d["title"] + " " + d["id"]).lower() for w in words):
+                        continue
+                    out.append(dict(o, dataset=d["id"], session=s["id"], title=d["title"], session_title=s.get("title") or s["id"]))
+        out.sort(key=(lambda o: -o["s"]) if sort == "duration" else (lambda o: -o["utc"]))
+        classes = sorted({o["class"] for d in c.datasets.values() for s in d["sessions"] for o in s.get("objects", [])})
+        self.send_json(200, {"total": len(out), "objects": out[:OBJECTS_MAX], "max": OBJECTS_MAX, "classes": classes})
+
+    def get_campaign(self, q):
+        return self.get_group(q, "campaign")
+
+    def get_event(self, q):
+        return self.get_group(q, "event")
+
+    def read_session(self, c, d, s):
+        """What the readers find in a session: its replay info (every track) and its labels, as visitors may see them.
+        Read once per index (the data do not change between two indexes), for the session answer and for the viewer.
+        None when it cannot be read now (an answer has been sent)."""
+        key = (d["id"], s["id"], c.mtime)
+        with BODIES_LOCK:
+            hit = READ.get(key)
+        if hit:
+            return hit
+        if not SESSIONS.acquire(timeout=20):
+            return self.send_json(503, {"error": "busy, try again"})
+        try:
+            info = review.replay_info({"folder": [s["folder"]], "all": ["1"]})
+            gc = review.GtContext({"folder": s["folder"]})
+            marks = gc.markers()
+            absent = getattr(gc, "absent", 0)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
+            return self.send_json(503, {"error": "this session cannot be read now"})
+        finally:
+            SESSIONS.release()
+        hide = ("author", "created_by") if not c.info["publish_annotators"] else ()
+        labels = []
+        for m in marks:   # the origin of a label says which FMDT track it was made from (pairing), not which night
+            m = {k: v for k, v in m.items() if k not in hide}
+            o = m.get("origin")
+            m["origin"] = {k: o[k] for k in ("kind", "launch", "run", "tid") if k in o} if isinstance(o, dict) else None
+            labels.append(m)
+        tracks = [{k: v for k, v in t.items() if k not in TRACK_HIDE} for t in info["detected"]]
+        hit = (dict({k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands")}, detected=tracks), labels, absent)
+        with BODIES_LOCK:
+            for k in [k for k in READ if k[2] != c.mtime] + list(READ)[:max(0, len(READ) - READ_MAX + 1)]:
+                READ.pop(k, None)
+            READ[key] = hit
+        return hit
 
     def get_session(self, q):
         c = self.catalog.fresh()
@@ -286,19 +380,13 @@ class Handler(BaseHTTPRequestHandler):
             hit = BODIES.get(key)
         if hit:   # the data do not change between two indexes: the answer is made once
             return self.send_body(200, *hit)
-        if not SESSIONS.acquire(timeout=20):
-            return self.send_json(503, {"error": "busy, try again"})
-        try:
-            info = review.replay_info({"folder": [s["folder"]], "all": ["1"]})
-            gt = review.GtContext({"folder": s["folder"]}).markers()
-        except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
-            return self.send_json(503, {"error": "this session cannot be read now"})
-        finally:
-            SESSIONS.release()
-        hide = ("origin",) if c.info["publish_annotators"] else ("origin", "author", "created_by")
-        out = {k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands", "detected")}
+        got = self.read_session(c, d, s)
+        if got is None:
+            return
+        info, labels, _ = got
+        out = dict(info)
         out.update(dataset=d["id"], session=s["id"], title=s.get("title") or s["id"], start_utc=s["start_utc"], end_utc=s["end_utc"],
-                   ground_truth=[{k: v for k, v in m.items() if k not in hide} for m in gt])
+                   ground_truth=[{k: v for k, v in m.items() if k != "origin"} for m in labels])
         body = json.dumps(out, separators=(",", ":"), allow_nan=False).encode()
         hit = (body, gzip_bytes(body) if len(body) > 65536 else None)
         with BODIES_LOCK:
@@ -306,6 +394,269 @@ class Handler(BaseHTTPRequestHandler):
                 BODIES.pop(k, None)
             BODIES[key] = hit
         self.send_body(200, *hit)
+
+    # ---- the viewer of MeteorLink Campaign (app/replay/), on a session named by ids: the same answers as its server,
+    # without what a visitor must not see (paths, files, history) ----
+    def get_replay_info(self, q):
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        got = self.read_session(c, *ds)
+        if got is None:
+            return
+        info, _, _ = got
+        d, s = ds
+        det = info["detected"] if q.get("all", ["0"])[0] == "1" else [t for t in info["detected"] if t.get("type") == "meteor"]
+        self.send_json(200, dict(info, kind="night", name=s.get("title") or s["id"], live=False, detected=det, expected=[],
+                                 expected_note=None, demo=False, dataset=d["id"], session=s["id"]))
+
+    def get_replay_progress(self, q):
+        ds = self.catalog.fresh().session(q)
+        if not ds:
+            return self.not_found()
+        p = replay.progress(ds[1]["folder"])
+        self.send_json(200, {"frac": p["frac"], "what": "reading the times of the frames"} if p else {"frac": None})
+
+    def get_gt(self, q):
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        got = self.read_session(c, *ds)
+        if got is None:
+            return
+        info, labels, absent = got
+        self.send_json(200, {"kind": "night", "entries": labels, "absent": absent, "file": None, "backup": None, "history": None,
+                             "note": "the ground truth published with these recordings (read only)", "classes": groundtruth.CLASSES,
+                             "can_undo": False, "can_redo": False, "shared": False, "w": info["w"], "h": info["h"]})
+
+    def get_gt_export(self, q):
+        """The published ground truth of a session as an fmdt-check / fmdt-visu --gt-path file (frames of its timeline)."""
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        got = self.read_session(c, *ds)
+        if got is None:
+            return
+        text = groundtruth.fmdt_lines([dict(m, fbeg=m["gbeg"], fend=m["gend"]) for m in got[1]])
+        name = "%s_%s_gt.txt" % (ds[0]["id"], ds[1]["id"])
+        self._send(200, text.encode(), "text/plain; charset=utf-8", cache="private, max-age=600",
+                   extra={"Content-Disposition": 'attachment; filename="%s"' % name})
+
+    # ---- downloads (download.py): an extract, the files of a session one by one, the small files ---- #
+    def visitor(self):
+        """Who asks, for the limits per address: the address of the connection; behind a front server on this machine
+        (a connection from 127.0.0.1 or ::1), the one it gives in X-Real-IP, which it must set itself (never pass on
+        the visitor's)."""
+        peer = self.client_address[0]
+        if peer in ("127.0.0.1", "::1") and self.headers.get("X-Real-IP"):
+            return self.headers.get("X-Real-IP")[:64]
+        return peer
+
+    def base_url(self):
+        """http(s)://host of this site, for the links of a manifest: url = of catalog.toml when it is given, else the
+        Host the visitor used, when it is a host name."""
+        if self.catalog.url:
+            return self.catalog.url
+        h = self.headers.get("Host") or ""
+        if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}(:\d{1,5})?|\[[0-9A-Fa-f:.]{2,45}\](:\d{1,5})?", h):
+            return ""
+        return ("https" if self.headers.get("X-Forwarded-Proto") == "https" else "http") + "://" + h
+
+    def send_stream(self, f, size, ctype, name, code=200, extra=None):
+        """A file object of size bytes, sent by blocks (an extract or a segment may weigh gigabytes)."""
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        left = size
+        while left > 0:
+            blk = f.read(min(download.CHUNK, left))
+            if not blk:
+                break
+            self.wfile.write(blk)
+            left -= len(blk)
+
+    def get_extract(self, q):
+        """/api/extract?d=&s=&a=&b=&fmt=bin|binz: the frames a..b of a session, as a session folder in a ZIP.
+        &check=1: only what it would be (frames, bytes), without making it. Two are made at a time, four made or
+        being sent, one per address; the ZIP waits in the cache of the catalog (cache/tmp/) until it is sent."""
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        a, b, fmt = q.get("a", [""])[0], q.get("b", [""])[0], q.get("fmt", ["bin"])[0]
+        if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10) or fmt not in ("bin", "binz"):
+            return self.send_json(400, {"error": "bad parameter"})
+        d, s = ds
+        night = review.get_night(s["folder"])
+        try:
+            a0, b0, _, size = download.plan(night, int(a), int(b))
+        except download.DownloadError as e:
+            return self.send_json(400, {"error": str(e)})
+        except (ValueError, OSError):   # a message of the readers may name a path: never sent
+            return self.send_json(503, {"error": "these frames cannot be read now"})
+        if size > download.EXTRACT_MAX_BYTES:
+            return self.send_json(413, {"error": "%d frames weigh %.1f GB: at most %.1f GB in one extract"
+                                                 % (b0 - a0 + 1, size / 1e9, download.EXTRACT_MAX_BYTES / 1e9)})
+        if q.get("check") == ["1"] or self.command == "HEAD":   # what it would be, without making it
+            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "bytes": size, "max_bytes": download.EXTRACT_MAX_BYTES})
+        who, L = self.visitor(), download.EXTRACT_LIMIT
+        if not download.SENDING.acquire(blocking=False):
+            return self.send_json(503, {"error": "other extracts are being made: try again in a minute"})
+        try:
+            with L.lock:
+                if who in L.busy:
+                    return self.send_json(429, {"error": "one extract at a time: wait until the one being made or sent is done"})
+                L.busy.add(who)
+            try:
+                if not L.allow(who):
+                    return self.send_json(429, {"error": "too many extracts from this address: try again in a few minutes"})
+                got = self.read_session(c, d, s)
+                if got is None:
+                    return
+                about = {"dataset": d["id"], "session": s["id"], "title": "%s, %s" % (d["title"], s.get("title") or s["id"]),
+                         "license": d.get("license") or "not stated", "citation": d.get("cite") or d["title"],
+                         "url": self.base_url() + "/d/%s/%s" % (d["id"], s["id"])}
+                tmp = os.path.join(c.cache, "tmp")   # in the cache: never inside the data, not in a /tmp held in memory
+                os.makedirs(tmp, exist_ok=True)
+                with tempfile.TemporaryFile(dir=tmp) as f:
+                    if not download.EXTRACTS.acquire(timeout=10):
+                        return self.send_json(503, {"error": "other extracts are being made: try again in a minute"})
+                    try:   # made, then the place is free for another while this one is sent
+                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f)
+                    except download.DownloadError as e:
+                        return self.send_json(400, {"error": str(e)})
+                    except (ValueError, OSError):
+                        return self.send_json(503, {"error": "these frames cannot be read now"})
+                    finally:
+                        download.EXTRACTS.release()
+                    total = f.tell()
+                    f.seek(0)
+                    download.LOG.add(c.folder, what="extract", dataset=d["id"], session=s["id"], first=a0, last=b0, fmt=fmt, bytes=total)
+                    self.send_stream(f, total, "application/zip", name)
+            finally:
+                with L.lock:
+                    L.busy.discard(who)
+        finally:
+            download.SENDING.release()
+
+    def get_file(self, u):
+        """/f/<dataset>/<session>/<file>: a segment of a session or the times of one, by byte ranges when asked; and
+        session_<time>.json, the image size and format of the session (made here: nothing of the machine)."""
+        c = self.catalog.fresh()
+        m = FILE_PATH_RE.fullmatch(u.path)
+        ds = c.session({"d": [m.group(1)], "s": [m.group(2)]}) if m else None
+        if not ds:
+            return self.not_found()
+        folder, name = ds[1]["folder"], m.group(3)   # listed from the folder: no night is opened (their cache is the viewer's)
+        if name == download.session_name(folder):
+            try:
+                body = json.dumps(download.session_json(folder), indent=1).encode()
+            except (download.DownloadError, OSError):
+                return self.not_found()
+            return self._send(200, body, "application/json", cache="private, max-age=3600",
+                              extra={"Content-Disposition": 'attachment; filename="%s"' % name})
+        path = download.file_path(folder, name)
+        if not path:
+            return self.not_found()
+        if not download.FILE_LIMIT.allow(self.visitor()):
+            return self.send_json(429, {"error": "too many downloads from this address: try again in a few minutes"})
+        if not download.FILES.acquire(timeout=5):
+            return self.send_json(503, {"error": "busy, try again"})
+        try:
+            with open(path, "rb") as f:
+                st = os.fstat(f.fileno())
+                tag = '"%x-%x"' % (st.st_size, st.st_mtime_ns)
+                rng = download.parse_range(self.headers.get("Range"), st.st_size)
+                if rng is not None and self.headers.get("If-Range") not in (None, tag):
+                    rng = None   # the file changed since the first part: all of it
+                ctype = "text/csv; charset=utf-8" if name.endswith(".csv") else "application/octet-stream"
+                extra = {"Accept-Ranges": "bytes", "ETag": tag}
+                if rng is False:
+                    self.send_response(416)
+                    self.send_header("Content-Range", "bytes */%d" % st.st_size)
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                if rng:
+                    f.seek(rng[0])
+                    extra["Content-Range"] = "bytes %d-%d/%d" % (rng[0], rng[1], st.st_size)
+                    if self.command != "HEAD":   # a download resumed: logged with what it sends
+                        download.LOG.add(c.folder, what="file", dataset=ds[0]["id"], session=ds[1]["id"], file=name,
+                                         bytes=rng[1] - rng[0] + 1, range=True)
+                    self.send_stream(f, rng[1] - rng[0] + 1, ctype, name, 206, extra)
+                else:
+                    if self.command != "HEAD":
+                        download.LOG.add(c.folder, what="file", dataset=ds[0]["id"], session=ds[1]["id"], file=name, bytes=st.st_size)
+                    self.send_stream(f, st.st_size, ctype, name, 200, extra)
+        finally:
+            download.FILES.release()
+
+    def get_manifest(self, q):
+        """/api/manifest?d=[&s=][&fmt=txt|json]: the addresses of every file of a session (or of every session of a
+        dataset), for a download tool: wget -x -nH --cut-dirs=1 -i manifest.txt puts them in <dataset>/<session>/."""
+        c = self.catalog.fresh()
+        d = c.dataset(q.get("d", [""])[0])
+        sid = q.get("s", [None])[0]
+        fmt = q.get("fmt", ["txt"])[0]
+        if not d or fmt not in ("txt", "json") or (sid is not None and not any(x["id"] == sid for x in d["sessions"])):
+            return self.not_found()
+        base, out = self.base_url(), []
+        for s in d["sessions"]:
+            if sid is not None and s["id"] != sid:
+                continue
+            if not c.session({"d": [d["id"]], "s": [s["id"]]}):
+                continue
+            fl = download.files(s["folder"])   # from the folder: no night is opened
+            first = download.session_name(s["folder"])
+            if first:
+                fl.insert(0, (first, None))
+            out += [{"url": base + "/f/%s/%s/%s" % (d["id"], s["id"], n), "path": "%s/%s/%s" % (d["id"], s["id"], n), "bytes": b} for n, b in fl]
+        name = "%s%s_manifest.%s" % (d["id"], "_" + sid if sid else "", fmt)
+        if fmt == "json":
+            body = json.dumps({"dataset": d["id"], "title": d["title"], "license": d.get("license"), "files": out,
+                               "bytes": sum(x["bytes"] or 0 for x in out)}, indent=1).encode()
+            ctype = "application/json"
+        else:
+            body = "".join(x["url"] + "\n" for x in out).encode()
+            ctype = "text/plain; charset=utf-8"
+        self._send(200, body, ctype, extra={"Content-Disposition": 'attachment; filename="%s"' % name})
+
+    def get_export(self, q, what):
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        got = self.read_session(c, *ds)
+        if got is None:
+            return
+        info, labels, _ = got
+        d, s = ds
+        if what == "detections":
+            body, ctype, ext = download.detections_csv(info["detected"], info["fps"]).encode(), "text/csv; charset=utf-8", "detections.csv"
+        else:
+            body = json.dumps({"dataset": d["id"], "session": s["id"], "classes": groundtruth.CLASSES,
+                               "note": "frames count from the first frame of the session (0); utc in seconds since 1970",
+                               "labels": [{k: m[k] for k in download.LABEL_KEYS if k in m} for m in labels]}, indent=1).encode()
+            ctype, ext = "application/json", "ground_truth.json"
+        self._send(200, body, ctype, cache="private, max-age=600",
+                   extra={"Content-Disposition": 'attachment; filename="%s_%s_%s"' % (d["id"], s["id"], ext)})
+
+    def get_detections(self, q):
+        return self.get_export(q, "detections")
+
+    def get_labels(self, q):
+        return self.get_export(q, "labels")
 
     def get_frame(self, q):
         ds = self.catalog.fresh().session(q)
@@ -329,7 +680,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(503, {"error": "this frame cannot be read now"})
         finally:
             DECODERS.release()
-        meta = {k: meta[k] for k in ("g", "w", "h", "fmt", "utc", "total", "scale", "segment", "frame", "p01", "p50", "p99", "p999",
+        meta = {k: meta[k] for k in ("g", "w", "h", "fmt", "utc", "total", "scale", "segment", "frame", "frames", "p01", "p50", "p99", "p999",
                                         "max", "saturated_pct", "black", "white") if k in meta}
         # kept by the browser only, and not for long: a dataset that stops being public stops being shown
         self._send(200, png, "image/png", cache="private, max-age=600", extra={"X-Frame-Meta": json.dumps(meta)})
@@ -414,9 +765,8 @@ class Handler(BaseHTTPRequestHandler):
             DECODERS.release()
         self._send(200, png, "image/png", cache="no-store", extra={"X-Composite": json.dumps(info)})
 
-    def post_thumbnail(self):
-        """The thumbnail chosen by an admin for a dataset ({"d", "session", "first", "last", "crop", "mode"}), or the
-        default again ({"d", "reset": true}). Kept in the catalog folder; the card shows it at once."""
+    def admin_body(self, most=4096):
+        """The JSON object of a request that writes, from an admin of this site; None when refused (answered)."""
         if not self.dev_roles:
             return self.refuse()   # no role, no route: as before roles existed
         if not self.is_admin():
@@ -430,12 +780,24 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if not 0 < n <= 4096:
+        if not 0 < n <= most:
             return self.send_json(400, {"error": "bad length"})
         try:
             body = json.loads(self.rfile.read(n))
         except ValueError:
             return self.send_json(400, {"error": "not JSON"})
+        if not isinstance(body, dict):
+            return self.send_json(400, {"error": "a JSON object expected"})
+        return body
+
+    WHO = "admin (dev roles)"   # LDAP will give the login name
+
+    def post_thumbnail(self):
+        """The thumbnail chosen by an admin for a dataset ({"d", "session", "first", "last", "crop", "mode"}), or the
+        default again ({"d", "reset": true}). Kept in the catalog folder; the card shows it at once."""
+        body = self.admin_body()
+        if body is None:
+            return
         c = self.catalog.fresh()
         did = body.get("d") if isinstance(body, dict) else None
         d = c.dataset(did) if isinstance(did, str) else None
@@ -446,7 +808,9 @@ class Handler(BaseHTTPRequestHandler):
                 thumbnail.forget(c.folder, c.data_root, d)
                 kept = None
             else:
-                kept = thumbnail.write(c.folder, c.data_root, d, {k: body.get(k) for k in thumbnail.KEYS}, by="admin (dev roles)")
+                kept = thumbnail.write(c.folder, c.data_root, d, {k: body.get(k) for k in thumbnail.KEYS}, by=self.WHO)
+            admin.audit(c.folder, self.WHO, "thumbnail.reset" if kept is None else "thumbnail.choose", dataset=d["id"],
+                        **({"choice": {k: kept.get(k) for k in thumbnail.KEYS}} if kept else {}))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         except OSError as e:
@@ -455,6 +819,48 @@ class Handler(BaseHTTPRequestHandler):
             THUMBS.pop(d["id"], None)
         self.send_json(200, {"ok": True, "thumbnail": kept})
 
+    # ---- administration (admin.py): with --dev-roles, for an admin; none of it exists otherwise ---- #
+    def get_admin(self, q):
+        if not self.dev_roles or not self.is_admin():
+            return self.not_found()
+        c = self.catalog.fresh()
+        self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": admin.requests(c.folder),
+                             "downloads": admin.downloads(c.folder), "queue_max": admin.QUEUE_MAX,
+                             "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
+                             "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
+                             "datasets": [dict({k: d.get(k) or "" for k in admin.FIELDS}, id=d["id"], sessions=[s["id"] for s in d["sessions"]])
+                                          for _, d in sorted(c.datasets.items())],
+                             "who": self.WHO})
+
+    def post_admin(self, path):
+        body = self.admin_body()
+        if body is None:
+            return
+        c = self.catalog.fresh()
+        try:
+            if path == "/api/admin/dataset":
+                d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
+                if not d:
+                    return self.not_found()
+                before, after = admin.set_field(c.folder, d["id"], body.get("field"), body.get("value"), self.WHO)
+                c.load()   # the index just changed: every page shows it at once, not in 5 s
+                return self.send_json(200, {"ok": True, "before": before, "after": after})
+            if path == "/api/admin/request":
+                d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
+                if not d:
+                    return self.not_found()
+                return self.send_json(200, {"ok": True, "request": admin.add_request(c.folder, d, body.get("session"), body.get("fmdt"),
+                                                                                       body.get("note"), self.WHO)})
+            if path == "/api/admin/request/cancel":
+                return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.WHO)})
+        except KeyError as e:
+            return self.send_json(404, {"error": str(e.args[0])})
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        except OSError as e:
+            return self.send_json(500, {"error": "cannot be written: %s" % type(e).__name__})
+        return self.refuse()
+
     def get_static(self, path):
         ctype = STATIC_FILES.get(path)   # a fixed list: the address is never turned into a path
         if not ctype:
@@ -462,16 +868,25 @@ class Handler(BaseHTTPRequestHandler):
         with open(os.path.join(STATIC, *path.strip("/").split("/")), "rb") as f:
             self._send(200, f.read(), ctype)
 
-    GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/campaign": get_campaign, "/api/session": get_session,
-           "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite}
+    GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/campaign": get_campaign, "/api/event": get_event, "/api/objects": get_objects, "/api/session": get_session,
+           "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite,
+           "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
+           "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
+           "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin}
 
     def do_GET(self):
         try:
             u = urllib.parse.urlsplit(self.path)
             if len(self.path) > 2000:
                 return self.send_json(414, {"error": "address too long"})
-            if u.path.startswith(("/d/", "/c/", "/h/")):
+            if u.path.startswith(("/d/", "/c/", "/e/", "/h/")):
                 return self.page_at(u)
+            if u.path.startswith("/f/"):
+                return self.get_file(u)
+            if u.path in ("/objects", "/objects/"):   # the page of the search across the catalog
+                return self.get_page({})
+            if u.path in ("/admin", "/admin/"):   # the page of the admins: only where roles exist
+                return self.get_page({}, 200 if self.dev_roles else 404)
             fn = self.GET.get(u.path)
             if fn:
                 try:
@@ -500,8 +915,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            if urllib.parse.urlsplit(self.path).path == "/api/thumbnail":
+            path = urllib.parse.urlsplit(self.path).path
+            if path == "/api/thumbnail":
                 return self.post_thumbnail()
+            if path in ("/api/admin/dataset", "/api/admin/request", "/api/admin/request/cancel"):
+                return self.post_admin(path)
             return self.refuse()
         except (BrokenPipeError, ConnectionResetError):
             pass

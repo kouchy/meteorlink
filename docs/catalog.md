@@ -15,6 +15,9 @@ events/<id>.toml        optional: what was observed (a shower and its year, a cl
 campaigns/<id>.toml     optional: who observed and how
 cache/                  made by the commands; can be deleted, `index` makes it again
 thumbnails/<id>.json    written by the site: the thumbnail an admin chose for a dataset (delete it: the default again)
+requests/r<time>-<x>.json  written by the site: a request of computation an admin made (see Administration)
+logs/audit.jsonl        written by the site: every action of an admin, appended only
+logs/downloads.jsonl    written by the site: every download (what, how many bytes; no address, no name)
 ```
 
 The id of an object is the name of its file: lower-case letters, digits and `-`. It is its address on the site.
@@ -29,6 +32,7 @@ title = "Meteor datasets"
 summary = "One line shown above the list."
 data_root = "/mnt/raid1/meteors"     # every path below is relative to it and cannot leave it
 cache = "cache"                      # optional; never inside data_root
+url = "https://meteors.example.org"  # optional: the public address of the site, for the links of the manifests
 publish_annotators = false           # optional: show who made each label
 ```
 
@@ -122,6 +126,63 @@ list fade what they leave out. Zoom with the buttons or ⌘/Ctrl + wheel, from t
 The page of a campaign has its own timeline: one line per dataset, its nights on it, a click opening the viewer of
 that night. A campaign is shown only if one of its datasets is public.
 
+## The viewer of a session
+
+The viewer is the one of MeteorLink Campaign (Camera / Replay): the same image and its settings, the same timeline,
+the same list of objects and statistics, the same ground truth panel, the same keys (`?` lists them). The files are
+shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages, the markup of the viewer is in
+`static/app/replay/markup.js`, and `static/catalog/viewer.js` mounts it in the Catalog. What differs:
+
+- the source is named by ids, `{kind: 'catalog', d, s}`, and the server finds the folder: the viewer asks
+  `/api/replay/info`, `/api/replay/frame.png`, `/api/replay/progress` and `/api/gt` with `d=` and `s=` where
+  MeteorLink Campaign sends `folder=`;
+- the ground truth is **read only**: no button that changes it, no key, no drag of a label; a click selects. Its panel
+  shows what the label is, where it starts and ends, and which FMDT tracks are the same object;
+- the address follows the frame shown (`?g=`), so that a publication can cite it;
+- two hooks of `static/app/base/hooks.js` let the Catalog draw over the image and the timeline (`imageOver`,
+  `timelineOver`): the crop and the frames of the thumbnail being chosen.
+
+`dev/check_page.py` checks the modules of both pages: a hook that only the Catalog gives, an export that only it
+imports, are known to it (`static/catalog/viewer.js`).
+
+## Downloads
+
+A night weighs terabytes: nothing makes it into an archive on demand. The *Download* menu of the viewer offers:
+
+- **an extract**: the frames of the object selected with a second on each side (or two seconds around the frame
+  shown, or the range typed), at most 2 GB of frames (`download.EXTRACT_MAX_BYTES`). It is a ZIP holding a session
+  folder that `formats.open_session` reads like the original: the segments, raw (`.bin`) or compressed without loss
+  (`.binz`), their times (`.csv`), a `session_*.json` with the image size and format only, the labels of these frames
+  (`labels.json`, frames counted from the first frame of the extract, negative when a label starts before it), a
+  `README.txt` (licence, citation, how to read) and `SHA256SUMS`. Its weight is asked first (`&check=1`), and the
+  server refuses (413) what is too heavy. Two extracts are made at a time and four made or being sent, one per address
+  at a time and twenty per address in ten minutes. An extract waits in `cache/tmp/` (never in the data, nor in a
+  `/tmp` held in memory) until it is sent;
+- **the whole session**, file by file, for a download tool that resumes: a manifest of their addresses
+  (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
+  `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
+  `<dataset>/<session>/`. The page of a dataset gives the manifest of all its sessions;
+- **the small files**: FMDT detections (CSV), the published ground truth (JSON), the fmdt-check file.
+
+Every download is written in `CATALOG/logs/downloads.jsonl` (what, which frames or file, how many bytes; no address,
+no name of a visitor): what is used.
+
+## Administration
+
+`/admin`, for an admin (until LDAP: `serve --dev-roles`, *Admin* in the header; the menu of the role leads there):
+
+- **the description of a dataset**: title, summary, licence, DOI, citation, owner, changed one at a time in
+  `datasets/<id>.toml`. The rest of the file stays as written, comments included: the file read back must be the old
+  one with that field only changed, else nothing is written (then edit it by hand). The index changes at once, as
+  `catalog.py index` would make it. The other fields (sessions, versions, sensor, visibility) are edited in the file;
+- **requests of computation**: FMDT again on a session with other settings. A request is the dataset, the session and
+  the four settings of FMDT, checked against the bounds MeteorLink Campaign uses (`review/fmdtparams.py`), and a note
+  of one line. It waits in `requests/`, fifty at most, for a separate runner that reads it (design, section 14.4: the
+  site never runs a command). The runner is not written yet;
+- **downloads**: what was taken away, per dataset;
+- **the audit log**: every action above and every thumbnail chosen, who, when, what it changed, written once the
+  action is done; when the log cannot be written, the admin sees an error.
+
 ## Thumbnails
 
 The card and the page of a dataset show its thumbnail, by order of preference:
@@ -155,6 +216,7 @@ so when it starts). Without `--dev-roles`, no route of an admin exists.
 |---|---|
 | `/` | the page (`static/catalog.html`, `static/catalog/`): the timeline and the list of the datasets |
 | `/c/<campaign>` | the page of a campaign: its description, its nights dataset by dataset, its datasets |
+| `/e/<event>` | the page of an event (a shower, a fireball): the same, for the datasets that recorded it, and their campaigns |
 | `/d/<dataset>` | the page of a dataset: the address to cite. A former id leads to the present one (301) |
 | `/d/<dataset>/v<n>` | one of its versions: date, note, fingerprints, what changed since |
 | `/d/<dataset>/<session>?g=<frame>` | the viewer of a session |
@@ -162,9 +224,22 @@ so when it starts). Without `--dev-roles`, no route of an admin exists.
 | `/api/catalog` | the public datasets, their events and campaigns |
 | `/api/dataset?id=` | one dataset: description, sessions, how to read its files |
 | `/api/campaign?id=` | one campaign: description, its public datasets and the times of their sessions, their events |
+| `/objects` | the search of the labelled objects (see *The search of the labelled objects*) |
+| `/api/objects?class=&min=&max=&event=&campaign=&text=&sort=duration\|time` | the labelled objects of the public sessions, 500 at most and how many in all |
+| `/api/event?id=` | one event: description, its public datasets and the times of their sessions, their campaigns |
 | `/api/session?d=&s=` | one session: frames, recording bands, ground truth, FMDT detections |
 | `/api/thumb.png?d=` | the thumbnail of a dataset (see *Thumbnails*), made once, checked again by the browser (`ETag`) |
 | `/api/frame.png?d=&s=&g=` | one frame as a PNG (`gain`, `scale`, `black`, `white`, `auto`, `stretch`) |
+| `/api/replay/info?d=&s=&all=` | the viewer: what MeteorLink Campaign's `/api/replay/info` gives for a night, without folder |
+| `/api/replay/frame.png?d=&s=&g=` | the viewer: the same as `/api/frame.png` |
+| `/api/replay/progress?d=&s=` | the viewer: how far the first opening of a session is |
+| `/api/gt?d=&s=` | the viewer: the published ground truth, read only (no file, no history) |
+| `/api/gt/export?d=&s=` | the published ground truth as an fmdt-check / fmdt-visu `--gt-path` file |
+| `/api/ground_truth.json?d=&s=` | the published ground truth as JSON |
+| `/api/detections.csv?d=&s=` | the FMDT detections of a session as CSV |
+| `/api/extract?d=&s=&a=&b=&fmt=` | an extract: frames `a` to `b`, `fmt` `bin` or `binz`, as a ZIP; `&check=1`: its weight only |
+| `/api/manifest?d=[&s=][&fmt=json]` | the addresses of the files of a session, or of every session of a dataset |
+| `/f/<dataset>/<session>/<file>` | one file of a session: a segment, its times, `session_<time>.json` (made, not copied). Byte ranges |
 
 Only `GET` and `HEAD`. A dataset that is not public is in none of these answers and its address answers 404.
 
@@ -174,24 +249,49 @@ With `--dev-roles`, for an admin (header `X-Catalog-Role: admin`, sent by the pa
 |---|---|
 | `/api/composite.png?d=&s=&a=&b=&m=` | the preview of a composite: frames `a` to `b`, mode `max`, `trail` or `time`, crop `x y w h` |
 | `POST /api/thumbnail` | JSON `{"d", "session", "first", "last", "crop", "mode"}` keeps a choice; `{"d", "reset": true}` forgets it. JSON only, from the site itself |
+| `/admin` | the page of the admins (see *Administration*); 404 without `--dev-roles` |
+| `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the downloads, the audit log |
+| `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
+| `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`: a request of computation |
+| `POST /api/admin/request/cancel` | `{"id"}`: a waiting request cancelled |
 | `/api/dataset?id=` | also gives the choice kept, as `thumbnail` |
 The names of the annotators are sent only with `publish_annotators = true`.
+
+## The search of the labelled objects
+
+`/objects` lists every object labelled by hand in the public datasets: its class, its duration, its time, its
+dataset and session, its note; the longest first, or the newest. Filters: the class, a duration (longer than, shorter
+than), the event, the campaign, words of the note or of the dataset. Its address keeps the search
+(`/objects?class=meteor&min=0.5`: every meteor of more than half a second), to keep or to send. A line opens the
+viewer on the object. The objects are listed by `catalog.py index` (index version 3): the search reads no night.
 
 ## What protects the data and the site
 
 - **Nothing is written in the data.** The readers open files for reading only and compute nothing into the nights;
   the tracks shown are those the recording left (`tracks.txt`, saved trajectories). The only folder written is the
-  cache of the catalog (`index.json`) and the thumbnails chosen (`thumbnails/`), both refused inside the data.
+  cache of the catalog (`index.json`, the extracts being sent in `tmp/`) and the folder of the catalog: thumbnails
+  chosen (`thumbnails/`), descriptions edited by an admin (`datasets/`), requests (`requests/`), logs (`logs/`). Both
+  are refused inside the data.
 - **A request names ids, never a path.** The ids are looked up in the index. A session whose folder was replaced by
   a link since the index was built is not served; a session holding a link that leads out of its folder is refused
   by `index`. One folder belongs to one session.
 - **What is not public does not exist** for a visitor: no list, no address, no error tells it apart from nothing.
+- **A file is asked by its name, never by a path**: `/f/` compares the name with the files of the session (segments
+  and their times only) and never joins it to a folder. The name of a segment is its start time: it is public, as
+  in the manifest; the folders are not.
 - **Bounded work**: four frames decoded and two sessions read at a time, the answer of a session is made once and
   kept, the caches are bounded. An image is kept by the browser only (ten minutes).
 
 What the Python server does not do, and **the front server must**: HTTPS, a limit of connections and of requests
 per address, a time limit to receive a request (a slow client otherwise keeps a thread), buffering of the
 requests. Without a front server, listen on this machine only (the default).
+
+The limits per address (extracts, files) use the address of the connection. Behind a front server on the same
+machine (a connection from 127.0.0.1 or ::1) they use `X-Real-IP`, which the front server must **set itself**, never
+pass on: with nginx, `proxy_set_header X-Real-IP $remote_addr;`. An extract may take minutes to make before its
+first byte: `proxy_read_timeout 600s;` on `/api/extract`, and `proxy_max_temp_file_size 0;` so that nginx does not
+copy 2 GB a second time. Set `url` in `catalog.toml`: the links of a manifest are then never made from the `Host`
+a visitor sent.
 
 Known limits, to settle before the site is opened: the free text of a label (`note`) is published as written;
 `groundtruth.STORES` keeps one small object per session visited; the first visit of a session reads the `.csv` of
@@ -220,3 +320,10 @@ A new format is a module of that folder with the same `Reader` and `Session` (se
 `python3 dev/test_catalog.py` (in the virtual environment of the README, for the composite images) builds a small catalog, indexes and serves it, and checks the descriptions, what
 the site shows, what it refuses, and that the data folder is byte-identical (names, sizes, dates, contents) after
 the index and a walk through every address, with the data made read-only for the walk.
+The same goes for the downloads (an extract read back by `formats.open_session`, frame by frame) and the
+administration (a field changed in a description file, its comments kept).
+
+`node dev/test_layer.mjs` checks the visitor's own labels (`static/catalog/layer.js`): its answers must be those the
+viewer expects from the server (save, delete, undo, redo), and an imported file keeps only what fits the session.
+The viewer itself is checked by the regression bench of MeteorLink Campaign (`dev/regress/`), which operates every
+control of Camera / Replay, and by `dev/check_page.py`, which knows the modules the Catalog shares.

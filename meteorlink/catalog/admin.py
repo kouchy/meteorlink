@@ -1,0 +1,256 @@
+"""What an admin of the catalog does from the site (design, section 14), with the development roles until LDAP exists:
+
+- the **audit log**: who did what and when, one JSON line per action, appended only (logs/audit.jsonl in the catalog
+  folder). The admin pages read it; nothing rewrites it;
+- the **description of a dataset**: the fields a person writes (title, summary, licence, DOI, citation, owner),
+  changed in its datasets/<id>.toml without touching the rest of the file (its comments, its tables, the order of
+  its keys). The file read back must be the old one with that field only changed, else nothing is written. The
+  index is changed the same way at once (`catalog.py index` would give the same);
+- the **requests of computation** (14.4): a dataset, a session and the four settings of FMDT, checked against their
+  bounds, put in a queue (requests/ in the catalog folder) for a separate runner. The site itself never runs a
+  command; the runner is not part of this demonstration: the requests wait.
+"""
+
+import json
+import os
+import re
+import secrets
+import tempfile
+import threading
+import time
+import tomllib
+
+from meteorlink.catalog import index as cindex
+from meteorlink.catalog import model
+from meteorlink.review.fmdtparams import FMDT_PARAMS, check_fmdt_params
+
+LOCK = threading.Lock()
+# field -> (longest, what it is): a string written by a person; empty removes an optional field
+FIELDS = {"title": (200, "the title, on the cards and the page"), "summary": (2000, "a paragraph that says what these recordings are"),
+          "license": (100, "the licence, e.g. CC-BY-4.0"), "doi": (250, "the DOI, once one is given (10.xxxx/...)"),
+          "cite": (1000, "how to cite, as the owner writes it (else one is made from the description)"),
+          "owner": (200, "who answers for these recordings")}
+REQUIRED = ("title",)
+DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>]{1,200}")
+QUEUE_MAX = 50          # requests waiting at most
+AUDIT_READ = 500        # lines shown
+
+
+def _now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+# ---- the audit log ----
+def audit(folder, who, action, **what):
+    """Append one action, once done. Raises OSError when it cannot be written: the admin sees an error."""
+    os.makedirs(os.path.join(folder, "logs"), exist_ok=True)
+    line = json.dumps(dict(utc=_now(), who=who, action=action, **what), ensure_ascii=False, separators=(",", ":"))
+    with LOCK, open(os.path.join(folder, "logs", "audit.jsonl"), "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def read_log(folder, name, n=AUDIT_READ):
+    """The last n lines of logs/<name>.jsonl, newest first (a damaged line is skipped)."""
+    try:   # only the end of the file is read, however long the log grew (downloads.jsonl and its .1 are bounded, the audit is not)
+        with open(os.path.join(folder, "logs", name + ".jsonl"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            at = f.tell()
+            f.seek(max(0, at - n * 1024))
+            lines = f.read().decode("utf-8", "replace").split("\n")
+            if at > n * 1024:
+                lines = lines[1:]   # the first one is cut
+            lines = [x for x in lines if x.strip()][-n:]
+    except OSError:
+        return []
+    out = []
+    for x in reversed(lines):
+        try:
+            out.append(json.loads(x))
+        except ValueError:
+            pass
+    return out
+
+
+# ---- a field of a description file, changed in place ----
+def _toml_string(v):
+    """A TOML basic string: JSON's escapes are TOML's (\\n, \\", \\\\, \\uXXXX)."""
+    return json.dumps(v, ensure_ascii=False)
+
+
+def toml_set(text, key, value):
+    """The text of a TOML file with the top-level key set to the string value (None: removed), the rest as it was.
+    Raises ValueError when the key cannot be found or changed safely (a value over several lines that is not a
+    plain multi-line string)."""
+    lines = text.split("\n")
+    first_table = next((i for i, x in enumerate(lines) if re.match(r"\s*\[", x)), len(lines))
+    at = next((i for i in range(first_table) if re.match(r"\s*%s\s*=" % re.escape(key), lines[i])), None)
+    new = None if value is None else "%s = %s" % (key, _toml_string(value))
+    if at is None:
+        if new is None:
+            return text
+        # after the last top-level line that is not blank (before the first table and its blank lines)
+        j = first_table
+        while j > 0 and not lines[j - 1].strip():
+            j -= 1
+        lines.insert(j, new)
+        return "\n".join(lines)
+    end = at
+    rest = lines[at].split("=", 1)[1].lstrip()
+    for q in ('"""', "'''"):
+        if rest.startswith(q) and rest.count(q) < 2:   # a multi-line string: up to its closing quotes
+            end = next((i for i in range(at + 1, first_table) if q in lines[i]), None)
+            if end is None:
+                raise ValueError("%s: a multi-line value without its end" % key)
+    lines[at:end + 1] = [] if new is None else [new]
+    return "\n".join(lines)
+
+
+def check_field(key, value):
+    """The value to write (None: remove), or ValueError."""
+    if key not in FIELDS:
+        raise ValueError("this field cannot be changed here: %s" % key)
+    if not isinstance(value, str):
+        raise ValueError("%s: text expected" % key)
+    value = value.strip().replace("\r\n", "\n")
+    if len(value) > FIELDS[key][0]:
+        raise ValueError("%s: %d characters at most" % (key, FIELDS[key][0]))
+    if key != "summary" and key != "cite" and "\n" in value:
+        raise ValueError("%s: one line only" % key)
+    if any(ord(c) < 32 and c != "\n" for c in value):
+        raise ValueError("%s: no control character" % key)
+    if not value:
+        if key in REQUIRED:
+            raise ValueError("%s cannot be empty" % key)
+        return None
+    if key == "doi" and not DOI_RE.fullmatch(value):
+        raise ValueError("doi: a DOI looks like 10.1234/abc (without https://doi.org/)")
+    return value
+
+
+def set_field(folder, did, key, value, who):
+    """Change one field of datasets/<did>.toml and of the index. Returns (before, after)."""
+    if not model.ID_RE.match(did or ""):
+        raise ValueError("bad dataset id")
+    value = check_field(key, value)
+    path = os.path.join(folder, "datasets", did + ".toml")
+    with LOCK:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        old = tomllib.loads(text)
+        new_text = toml_set(text, key, value)
+        try:
+            new = tomllib.loads(new_text)
+        except tomllib.TOMLDecodeError as e:
+            raise ValueError("the file would not be valid: %s" % e)
+        want = dict(old)
+        if value is None:
+            want.pop(key, None)
+        else:
+            want[key] = value
+        if new != want:   # anything else changed: nothing is written
+            raise ValueError("the file could not be changed safely: edit datasets/%s.toml by hand" % did)
+        before = old.get(key)
+        if before == value:
+            return before, value
+        try:   # the index first: when it cannot be read (not made yet, of another version), nothing is written
+            idx, _ = cindex.read(folder)
+        except (model.DescriptionError, OSError, ValueError):
+            raise ValueError("the index of the catalog cannot be read: run catalog.py index, then try again")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + did + ".", suffix=".toml")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(new_text)
+            os.chmod(tmp, os.stat(path).st_mode & 0o777)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+        d = idx["datasets"].get(did)
+        if d is not None:
+            if value is None:
+                d.pop(key, None)
+            else:
+                d[key] = value
+            cindex.write(idx)
+    audit(folder, who, "dataset.%s" % key, dataset=did, before=before, after=value)
+    return before, value
+
+
+# ---- the requests of computation ----
+def _qdir(folder):
+    return os.path.join(folder, "requests")
+
+
+def requests(folder):
+    out = []
+    try:
+        names = sorted(os.listdir(_qdir(folder)), reverse=True)
+    except OSError:
+        return out
+    for n in names:
+        if not re.fullmatch(r"r\d{8}T\d{6}Z-[0-9a-f]{8}\.json", n):
+            continue
+        try:
+            with open(os.path.join(_qdir(folder), n), encoding="utf-8") as f:
+                out.append(json.load(f))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def add_request(folder, d, sid, params, note, who):
+    """Put a request in the queue: the dataset and the session (ids from the index), the four settings checked."""
+    if not any(s["id"] == sid for s in d["sessions"]):
+        raise ValueError("no such session")
+    vals, err = check_fmdt_params(params if isinstance(params, dict) else {})
+    if err:
+        raise ValueError(err)
+    note = (note or "").strip() if isinstance(note, str) else ""
+    if len(note) > 300 or any(ord(c) < 32 for c in note):
+        raise ValueError("note: one line of 300 characters at most")
+    with LOCK:
+        if sum(r.get("state") == "waiting" for r in requests(folder)) >= QUEUE_MAX:
+            raise ValueError("%d requests are waiting already: cancel some first" % QUEUE_MAX)
+        os.makedirs(_qdir(folder), exist_ok=True)
+        rid = "r%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), secrets.token_hex(4))
+        r = {"id": rid, "utc": _now(), "who": who, "dataset": d["id"], "session": sid, "fmdt": vals, "note": note,
+             "state": "waiting", "options": " ".join("%s %s" % (opt, vals[k]) for k, _, opt, _, _ in FMDT_PARAMS)}
+        with open(os.path.join(_qdir(folder), rid + ".json"), "x", encoding="utf-8") as f:
+            json.dump(r, f, indent=1)
+    audit(folder, who, "request.add", request=rid, dataset=d["id"], session=sid, fmdt=vals)
+    return r
+
+
+def cancel_request(folder, rid, who):
+    if not re.fullmatch(r"r\d{8}T\d{6}Z-[0-9a-f]{8}", rid or ""):
+        raise ValueError("bad request id")
+    path = os.path.join(_qdir(folder), rid + ".json")
+    with LOCK:
+        try:
+            with open(path, encoding="utf-8") as f:
+                r = json.load(f)
+        except (OSError, ValueError):
+            raise KeyError("no such request")
+        if r.get("state") != "waiting":
+            raise ValueError("only a waiting request can be cancelled (this one is %s)" % r.get("state"))
+        r.update(state="cancelled", cancelled_utc=_now(), cancelled_by=who)
+        fd, tmp = tempfile.mkstemp(dir=_qdir(folder), prefix=".", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(r, f, indent=1)
+        os.replace(tmp, path)
+    audit(folder, who, "request.cancel", request=rid)
+    return r
+
+
+def downloads(folder):
+    """What was taken away, summed per dataset: extracts, files, bytes (logs/downloads.jsonl)."""
+    out = {}
+    for x in read_log(folder, "downloads", 100000):
+        o = out.setdefault(x.get("dataset", "?"), {"dataset": x.get("dataset"), "extracts": 0, "files": 0, "bytes": 0, "last": None})
+        o["extracts" if x.get("what") == "extract" else "files"] += 1
+        o["bytes"] += int(x.get("bytes") or 0)
+        o["last"] = max(o["last"] or "", x.get("utc") or "")
+    return sorted(out.values(), key=lambda o: -o["bytes"])

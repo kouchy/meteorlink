@@ -88,6 +88,29 @@ class Session:
         entries = j.get("entries") if isinstance(j, dict) else None
         return [e for e in entries if isinstance(e, dict) and e.get("id")] if isinstance(entries, list) else []
 
+    def objects(self):
+        """The labelled objects, placed on the frames of the session, for the search of the catalog: [{num, class,
+        g (first frame), frames, utc, s (duration, seconds), note}]. Who labelled them is not in it. A label on frames
+        that are not in the folder any more is left out."""
+        starts = {segz.stem(x.path): self.night.starts[i] for i, x in enumerate(self.night.segs)}
+        out = []
+        for e in self.ground_truth():
+            a, b = starts.get(segz.stem(str(e.get("seg_beg") or ""))), starts.get(segz.stem(str(e.get("seg_end") or "")))
+            try:
+                gb, ge = a + int(e.get("k_beg") or 0), b + int(e.get("k_end") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= gb <= ge < self.frames:
+                continue
+            ub, ue = (x if isinstance(x, (int, float)) and x > 0 else None for x in (e.get("utc_beg"), e.get("utc_end")))   # 0: not written
+            dur = ue - ub if ub and ue and ue > ub else self.time_of(ge) - self.time_of(gb)
+            if not dur > 0:   # times not known (a recording without its .csv): from the frame rate
+                dur = (ge - gb) / self.fps
+            out.append({"num": e.get("num"), "class": str(e.get("class") or ""), "g": gb, "frames": ge - gb + 1,
+                        "utc": round(ub or self.time_of(gb), 3), "s": round(dur, 3),
+                        "note": str(e.get("note") or "")[:200]})
+        return out
+
     def chunks(self):
         """The recording cut in independent pieces, for work that goes through every frame (the fingerprint of the
         catalog): [(name, first frame, frames, [files it is read from])], one per segment, in order."""

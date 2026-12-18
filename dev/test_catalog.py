@@ -158,6 +158,13 @@ def test_descriptions(tmp, data, cat):
         check("a cache inside the data is refused", False)
     except model.DescriptionError as e:
         check("a cache inside the data is refused", "inside the data" in str(e), e)
+    with open(os.path.join(cat, "catalog.toml"), "w") as f:   # data_root above the catalog folder: the site would write in the data
+        f.write('title = "Test catalog"\ndata_root = ".."\n')
+    try:
+        model.load(cat)
+        check("a catalog folder inside the data is refused", False)
+    except model.DescriptionError as e:
+        check("a catalog folder inside the data is refused", "inside data_root" in str(e), e)
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "Test catalog"\ndata_root = "../data"\nsummary = "For the tests."\n')
 
@@ -277,6 +284,27 @@ def test_site(tmp, data, cat):
         check("a campaign tells no path", tmp not in json.dumps(camp) and '"folder"' not in json.dumps(camp))
         for what, q in [("unknown", "nope"), ("under embargo", "secret-2026"), ("missing", "")]:
             check("api/campaign 404: " + what, get(base, "/api/campaign?id=" + q)[0] == 404)
+        check("the page of an event is served at /e/<id>", get(base, "/e/geminids-2026")[0] == 200)
+        for what, path in [("unknown event", "/e/nope"), ("a path", "/e/../d/cam-a"), ("an event address that goes on", "/e/geminids-2026/more")]:
+            check("event page 404: " + what, get(base, path)[0] == 404)
+        ev = J("/api/event?id=geminids-2026")
+        check("an event: its public datasets with their nights, their campaigns (not the one under embargo)",
+              ev["title"] == "Geminids 2026" and [d["id"] for d in ev["datasets"]] == ["cam-a"] and len(ev["datasets"][0]["nights"]) == 2
+              and list(ev["campaigns"]) == ["ground-2026"] and list(ev["events"]) == ["geminids-2026"], ev)
+        check("an event tells no path, nor the dataset under embargo", tmp not in json.dumps(ev) and "cam-b" not in json.dumps(ev) and "secret" not in json.dumps(ev))
+        check("api/event 404: unknown", get(base, "/api/event?id=nope")[0] == 404 and get(base, "/api/event")[0] == 404)
+        ob = J("/api/objects")
+        o = ob["objects"][0] if ob["objects"] else {}
+        check("search: the labelled objects of the public datasets, placed on their session (frame, duration, time), no annotator",
+              ob["total"] == 1 and o.get("dataset") == "cam-a" and o.get("session") == "12" and o.get("g") == 1 and o.get("frames") == 3
+              and abs(o.get("s", 0) - 0.08) < 1e-6 and o.get("class") == "meteor" and "Jane" not in json.dumps(ob) and ob["classes"] == ["meteor"], ob)
+        for what, q, n in [("by class", "class=meteor", 1), ("another class", "class=plane", 0), ("longer than", "min=0.05", 1), ("longer than (none)", "min=0.5", 0),
+                           ("shorter than", "max=0.05", 0), ("words of the note", "text=bright", 1), ("words of the dataset", "text=camera+a", 1),
+                           ("words found nowhere", "text=dim", 0), ("by event", "event=geminids-2026", 1), ("another campaign", "campaign=secret-2026", 0)]:
+            check("search %s: %d" % (what, n), J("/api/objects?" + q)["total"] == n)
+        for q in ("min=abc", "max=-1", "sort=size"):
+            check("search refused: " + q, get(base, "/api/objects?" + q)[0] == 400)
+        check("the page of the search is served at /objects", get(base, "/objects")[0] == 200)
         check("the timeline module is served as JavaScript", get(base, "/catalog/timeline.js")[1].get("Content-Type", "").startswith("text/javascript"))
         check("a dataset is summed up (sessions, frames, licence, DOI)", cl["datasets"][0]["sessions"] == 2 and cl["datasets"][0]["frames"] == 38
               and cl["datasets"][0]["doi"] == "10.0000/test.a", cl["datasets"][0])
@@ -294,6 +322,30 @@ def test_site(tmp, data, cat):
         check("a frame past the end is the last one, not an error", code == 200 and json.loads(hdr["X-Frame-Meta"])["g"] == 18)
         code, hdr, body = get(base, "/api/catalog", method="HEAD")
         check("HEAD answers without a body", code == 200 and body == b"")
+
+        print("the viewer shared with MeteorLink Campaign: its routes, by ids")
+        ri = J("/api/replay/info?d=cam-a&s=12&all=1")
+        check("replay info: the session, by its ids, as MeteorLink Campaign reads a night", ri["total"] == 19 and ri["kind"] == "night" and ri["live"] is False
+              and ri["expected"] == [] and ri["name"] and len(ri["bands"]) == 4 and "folder" not in ri, ri)
+        gt = J("/api/gt?d=cam-a&s=12")
+        check("ground truth: the published labels, read only, no file", len(gt["entries"]) == 1 and gt["file"] is None and gt["backup"] is None
+              and gt["history"] is None and gt["can_undo"] is False and "meteor" in gt["classes"], gt)
+        check("ground truth: the names of the annotators are not published by default", all("author" not in e and "created_by" not in e for e in gt["entries"]))
+        code, hdr, body = get(base, "/api/replay/frame.png?d=cam-a&s=12&g=3&scale=1&gain=0&stretch=linear&auto=1")
+        check("replay frame: a PNG with its time, as /api/frame.png", code == 200 and body[:4] == b"\x89PNG" and json.loads(hdr["X-Frame-Meta"])["g"] == 3)
+        pr = J("/api/replay/progress?d=cam-a&s=12")
+        check("replay progress: a fraction, never a path", set(pr) <= {"frac", "what"} and tmp not in json.dumps(pr), pr)
+        code, hdr, body = get(base, "/api/gt/export?d=cam-a&s=12")
+        check("ground truth export: an fmdt-check file named after the ids", code == 200 and "attachment" in hdr.get("Content-Disposition", "")
+              and "cam-a_12_gt.txt" in hdr["Content-Disposition"] and body.strip(), (code, hdr))
+        text = json.dumps([ri, gt, pr]) + body.decode()
+        check("the viewer routes hold no path of this machine", tmp not in text and "2026_gem" not in text and ".bin" not in text.replace('"segment"', ""), text[:300])
+        for path in ("/api/replay/info?d=cam-b&s=12", "/api/gt?d=cam-b&s=12", "/api/replay/frame.png?d=cam-b&s=12&g=0", "/api/gt/export?d=cam-b&s=12",
+                     "/api/replay/progress?d=cam-b&s=12", "/api/replay/info?folder=" + data + "/2026_gem/ground/cam_b/12", "/api/gt?d=cam-a&s=../13"):
+            check("404: " + path.split("?")[0] + " of what is not public, or by folder", get(base, path)[0] == 404, path)
+        for path in ("/api/gt/save", "/api/gt/delete", "/api/gt/undo"):
+            code = get(base, path, method="POST", data=b"{}", headers={"Content-Type": "application/json"})[0]
+            check("the ground truth cannot be changed: POST %s refused" % path, code in (404, 405), code)
 
         print("what the site refuses")
         text = json.dumps([cl, d, s]) + str(get(base, "/api/session?d=cam-a&s=12")[1])
@@ -322,10 +374,30 @@ def test_site(tmp, data, cat):
         check("an address too long is refused", get(base, "/api/catalog?" + "a" * 3000)[0] == 414)
         check("too many parameters: 400", get(base, "/api/catalog?" + "&".join("a%d=1" % i for i in range(30)))[0] == 400)
         check("a NUL in an address: 404", get(base, "/catalog/main.js%00")[0] == 404)
-        for path in ("/app/main.js", "/app/shell.js", "/ui/glyphs.js", "/ui/dashboard.css", "/catalog/", "/catalog/main.js/"):
+        for path in ("/app/main.js", "/app/shell.js", "/app/roles.js", "/app/start/form.js", "/ui/monitor.css", "/catalog/", "/catalog/main.js/",
+                     "/app/replay/", "/app/replay/../main.js"):
             check("404: %s (the script of the campaign application is not served)" % path, get(base, path)[0] == 404)
         check("the files of the page are served, with the shared icons and settings",
               all(get(base, p)[0] == 200 for p in ("/catalog/main.js", "/catalog/catalog.css", "/ui/tokens.css", "/ui/base.css", "/ui/icons.js", "/ui/settings.js")))
+        shared = ["/catalog/viewer.js", "/ui/replay.css", "/ui/dashboard.css", "/ui/glyphs.js", "/app/base/core.js", "/app/base/hooks.js", "/app/base/theme.js"] + \
+                 ["/app/replay/%s.js" % n for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup")]
+        check("the viewer shared with MeteorLink Campaign is served (app/base, app/replay)", all(get(base, p)[0] == 200 for p in shared),
+              [p for p in shared if get(base, p)[0] != 200])
+        # every module the viewer loads is served: an import of a file left out of STATIC_FILES would break the page
+        import re as _re
+        need, seen = ["/catalog/viewer.js"], set()
+        while need:
+            p = need.pop()
+            if p in seen:
+                continue
+            seen.add(p)
+            code, _, body = get(base, p)
+            if code != 200:
+                break
+            for m in _re.finditer(r"""^import\s+(?:[^;']*?\sfrom\s+)?'([^']+)'""", body.decode(), _re.M):   # import statements, not comments
+                q = m.group(1)
+                need.append(q if q.startswith("/") else os.path.normpath(os.path.join(os.path.dirname(p), q)))
+        check("every module the viewer imports is served", code == 200 and len(seen) >= 14, (p, code, len(seen)))
         code, hdr, body = get(base, "/api/thumb.png?d=cam-a")
         check("a dataset has a thumbnail: a PNG kept by the browser only", code == 200 and body[:4] == b"\x89PNG" and "private" in hdr.get("Cache-Control", ""), (code, hdr))
         from meteorlink.catalog import web as webm
@@ -653,6 +725,204 @@ def test_thumbnails(tmp, data, cat):
     check("choosing thumbnails wrote nothing in the data", before == fingerprint(data))
 
 
+def test_downloads(tmp, data, cat):
+    print("downloads: extracts, files of a session, manifest, small files")
+    import io
+    import zipfile
+    from meteorlink.catalog import download, web
+    from meteorlink.review import formats, replay
+    before = fingerprint(data)
+    chmod_tree(data, False)
+    try:
+        subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+        web.prepare(cat)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        night = replay.Night(os.path.join(data, "2026_gem/ground/cam_a/12"))
+        night.refresh(max_age=0)
+        orig = [night.frame(g)[0] for g in range(night.total)]
+        J = lambda p: json.loads(get(base, p)[2])
+
+        ck = J("/api/extract?d=gem26-a&s=12&a=2&b=12&check=1")
+        check("an extract says first what it weighs", ck["frames"] == 11 and ck["bytes"] == 11 * len(orig[0]), ck)
+        for fmt in ("bin", "binz"):
+            code, hdr, body = get(base, "/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=" + fmt)
+            check("extract (%s): a ZIP named after the ids and the frames" % fmt, code == 200 and body[:2] == b"PK"
+                  and "gem26-a_12_2-12.zip" in hdr.get("Content-Disposition", ""), (code, hdr.get("Content-Disposition"), body[:60]))
+            out = os.path.join(tmp, "x_" + fmt)
+            zipfile.ZipFile(io.BytesIO(body)).extractall(out)
+            top = os.path.join(out, "gem26-a_12_2-12")
+            names = sorted(os.listdir(top))
+            check("extract (%s): segments of several files, their times, session, labels, README, sums" % fmt,
+                  sum(n.endswith("." + fmt) for n in names) >= 2 and sum(n.endswith(".csv") for n in names) >= 2
+                  and any(n.startswith("session_") for n in names) and {"labels.json", "README.txt", "SHA256SUMS"} <= set(names), names)
+            ok = True
+            for line in open(os.path.join(top, "SHA256SUMS")):
+                h, n = line.split()
+                ok = ok and hashlib.sha256(open(os.path.join(top, n), "rb").read()).hexdigest() == h
+            check("extract (%s): every file has its SHA-256 right" % fmt, ok)
+            ss = formats.open_session(top, "meteorlink-segments")
+            check("extract (%s): read by formats.open_session, the same frames as the session" % fmt,
+                  ss.frames == 11 and all(ss.frame(i) == orig[2 + i] for i in range(11)), ss.frames)
+            check("extract (%s): the same times" % fmt, abs(ss.time_of(0) - night.frame_utc(*night.locate(2)[1:])) < 1e-6)
+            lab = json.load(open(os.path.join(top, "labels.json")))["labels"]
+            check("extract (%s): the labels of the range, counted from its first frame" % fmt, len(lab) == 1 and lab[0]["gbeg"] == -1 and lab[0]["gend"] == 1
+                  and "author" not in lab[0], lab)
+            js = json.load(open(os.path.join(top, [n for n in names if n.startswith("session_")][0])))
+            check("extract (%s): session_*.json tells the image, nothing of the machine" % fmt, set(js) <= set(download.SESSION_KEYS) and js["pixel_format"], js)
+            text = "".join(open(os.path.join(top, n), errors="replace").read() for n in names if n.endswith((".json", ".txt", ".csv")) or n == "SHA256SUMS")
+            check("extract (%s): no path of the server in it" % fmt, tmp not in text and "2026_gem" not in text)
+        code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=15&b=900")
+        check("an extract past the end stops at the last frame", code == 200 and "gem26-a_12_15-18.zip" in _.get("Content-Disposition", ""))
+        for what, path, want in [("not public", "/api/extract?d=cam-b&s=12&a=0&b=3", 404), ("unknown session", "/api/extract?d=gem26-a&s=99&a=0&b=3", 404),
+                                 ("empty range", "/api/extract?d=gem26-a&s=12&a=5&b=2", 400), ("bad format", "/api/extract?d=gem26-a&s=12&a=0&b=3&fmt=tar", 400),
+                                 ("not a number", "/api/extract?d=gem26-a&s=12&a=x&b=3", 400), ("huge number", "/api/extract?d=gem26-a&s=12&a=0&b=" + "9" * 30, 400)]:
+            check("extract refused: " + what, get(base, path)[0] == want, get(base, path)[:2])
+        keep = download.EXTRACT_MAX_BYTES
+        download.EXTRACT_MAX_BYTES = 3 * len(orig[0])
+        code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=0&b=10")
+        check("an extract too heavy is refused, with its weight (413)", code == 413 and b"GB" in body, (code, body))
+        download.EXTRACT_MAX_BYTES = keep
+        lim = download.EXTRACT_LIMIT
+        download.EXTRACT_LIMIT = download.Limits(2, 600)
+        codes = [get(base, "/api/extract?d=gem26-a&s=12&a=0&b=1")[0] for _ in range(3)]
+        check("extracts are limited per address (429)", codes == [200, 200, 429], codes)
+        check("asking what an extract weighs is not counted", get(base, "/api/extract?d=gem26-a&s=12&a=0&b=1&check=1")[0] == 200)
+        download.EXTRACT_LIMIT = lim
+
+        m = J("/api/manifest?d=gem26-a&s=12&fmt=json")
+        files = m["files"]
+        check("manifest of a session: its segments, their times and its session file, at addresses by ids", len(files) >= 8
+              and all(f["url"].startswith(base + "/f/gem26-a/12/") for f in files) and files[0]["path"].startswith("gem26-a/12/session_"), files[:3])
+        good = True
+        for f in files:
+            code, hdr, body = get(base, f["url"][len(base):])
+            src = os.path.join(data, "2026_gem/ground/cam_a/12", f["url"].rsplit("/", 1)[1])
+            good = good and code == 200 and (f["bytes"] is None or (len(body) == f["bytes"] and body == open(src, "rb").read()))
+        check("every file of the manifest is served, as it is on the disk", good)
+        txt = get(base, "/api/manifest?d=gem26-a")[2].decode().split()
+        check("manifest of a dataset: every session, one address per line (wget -i)", any("/f/gem26-a/13/" in x for x in txt) and any("/f/gem26-a/12/" in x for x in txt))
+        check("manifest of what is not public: 404", get(base, "/api/manifest?d=cam-b")[0] == 404 and get(base, "/api/manifest?d=gem26-a&s=99")[0] == 404)
+        check("no manifest holds a path of the server", tmp not in json.dumps(m) and "2026_gem" not in json.dumps(m))
+        seg = next(f for f in files if f["url"].endswith(".bin"))
+        u, raw = seg["url"][len(base):], open(os.path.join(data, "2026_gem/ground/cam_a/12", seg["url"].rsplit("/", 1)[1]), "rb").read()
+        code, hdr, body = get(base, u, headers={"Range": "bytes=10-19"})
+        check("a range of a file: 206 and those bytes (a download resumes)", code == 206 and body == raw[10:20]
+              and hdr.get("Content-Range") == "bytes 10-19/%d" % len(raw), (code, hdr.get("Content-Range")))
+        code, hdr, body = get(base, u, headers={"Range": "bytes=-5"})
+        check("the last bytes of a file", code == 206 and body == raw[-5:])
+        code, hdr, body = get(base, u, headers={"Range": "bytes=%d-" % (len(raw) + 5)})
+        check("a range past the end: 416", code == 416)
+        for bad in ("bytes=5-3", "bytes=-", "bytes=0-1,4-5", "lines=1-2"):
+            code, hdr, body = get(base, u, headers={"Range": bad})
+            check("a range this server does not read (%s): ignored, the whole file" % bad, code == 200 and body == raw)
+        code, hdr, body = get(base, u, headers={"Range": "bytes=-0"})
+        check("the last 0 bytes: 416", code == 416)
+        code, hdr, body = get(base, u, headers={"Range": "bytes=10-19", "If-Range": '"other"'})
+        check("a range of a file that changed since: the whole file", code == 200 and body == raw)
+        for what, path in [("the ground truth file", "/f/gem26-a/12/ground_truth.json"), ("a file of the data", "/f/gem26-a/12/..%2F..%2F..%2Fsecret.txt"),
+                           ("a made-up segment", "/f/gem26-a/12/seg_20000101_000000.000000.bin"), ("a session that is not public", "/f/cam-b/12/" + u.rsplit("/", 1)[1]),
+                           ("a former session file of another session", "/f/gem26-a/99/" + u.rsplit("/", 1)[1]), ("no file", "/f/gem26-a/12/")]:
+            check("404: " + what, get(base, path)[0] == 404, path)
+        code, hdr, body = get(base, "/api/detections.csv?d=gem26-a&s=12")
+        check("FMDT detections as CSV, to download", code == 200 and body.startswith(b"type,track,first_frame") and "attachment" in hdr.get("Content-Disposition", ""))
+        code, hdr, body = get(base, "/api/ground_truth.json?d=gem26-a&s=12")
+        j = json.loads(body) if code == 200 else {}
+        check("the published ground truth as JSON, to download, without the names of the annotators", code == 200 and len(j["labels"]) == 1
+              and "author" not in j["labels"][0] and "meteor" in j["classes"], j)
+        check("small files of what is not public: 404", get(base, "/api/detections.csv?d=cam-b&s=12")[0] == 404 and get(base, "/api/ground_truth.json?d=cam-b&s=12")[0] == 404)
+        log = [json.loads(x) for x in open(os.path.join(cat, "logs", "downloads.jsonl"))]
+        check("the downloads are written in the log of the catalog, without the address of the visitor",
+              any(x["what"] == "extract" for x in log) and any(x["what"] == "file" for x in log) and "127.0.0.1" not in json.dumps(log), log[:2])
+        srv.shutdown()
+    finally:
+        chmod_tree(data, True)
+    check("the downloads wrote nothing in the data", fingerprint(data) == before)
+
+
+def test_admin(tmp, data, cat):
+    print("administration: descriptions, requests of computation, audit log")
+    from meteorlink.catalog import admin, web
+    t = '# the description\ntitle = "Old"  \nsummary = """two\nlines"""\n\n[sensor]\nmodel = "x"\n'
+    check("toml_set: a key changed, the rest as written", admin.toml_set(t, "title", 'New "one"') == t.replace('title = "Old"  ', 'title = "New \\"one\\""'))
+    check("toml_set: a multi-line value replaced whole", admin.toml_set(t, "summary", "one") == t.replace('summary = """two\nlines"""', 'summary = "one"'))
+    check("toml_set: a missing key added before the tables", admin.toml_set(t, "doi", "10.1/x").split("\n")[4] == 'doi = "10.1/x"', admin.toml_set(t, "doi", "10.1/x"))
+    check("toml_set: a key removed", "summary" not in admin.toml_set(t, "summary", None) and "[sensor]" in admin.toml_set(t, "summary", None))
+    check("toml_set: a key of a table is not a top-level key", 'model = "x"' in admin.toml_set(t, "model", "y") and admin.toml_set(t, "model", "y").count("model") == 2)
+    before = fingerprint(data)
+    chmod_tree(data, False)
+    try:
+        subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+        web.prepare(cat)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        A = {"X-Catalog-Role": "admin"}
+        AJ = dict(A, **{"Content-Type": "application/json"})
+        body = json.dumps({"d": "gem26-a", "field": "title", "value": "x"}).encode()
+        check("without --dev-roles: no admin page, no admin route", get(base, "/admin")[0] == 404 and get(base, "/api/admin", headers=A)[0] == 404
+              and get(base, "/api/admin/dataset", "POST", body, AJ)[0] == 405)
+        srv.shutdown()
+
+        web.prepare(cat, dev_roles=True)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        J = lambda p, h=A: json.loads(get(base, p, headers=h)[2])
+        P = lambda p, o, h=AJ: get(base, p, "POST", json.dumps(o).encode(), h)
+        check("the admin page exists with the development roles", get(base, "/admin")[0] == 200)
+        check("a visitor gets no admin data (404) and cannot write (403)", get(base, "/api/admin")[0] == 404
+              and P("/api/admin/dataset", {"d": "gem26-a", "field": "title", "value": "x"}, {"Content-Type": "application/json"})[0] == 403)
+        a = J("/api/admin")
+        check("admin data: datasets with their fields, the FMDT bounds, the queue", any(d["id"] == "gem26-a" for d in a["datasets"])
+              and len(a["fmdt"]) == 4 and a["requests"] == [] and "title" in a["fields"], a)
+        path = os.path.join(cat, "datasets", "gem26-a.toml")
+        with open(path, "a") as f:
+            f.write("# a comment the admin page must keep\n")
+        text0 = open(path).read()
+        code, _, b = P("/api/admin/dataset", {"d": "gem26-a", "field": "title", "value": "Camera A, renamed"})
+        text1 = open(path).read()
+        check("a field changed: 200, the file holds it, the comment and the other lines are kept", code == 200 and 'title = "Camera A, renamed"' in text1
+              and "# a comment the admin page must keep" in text1 and len(text1.split("\n")) == len(text0.split("\n")), (code, b, text1))
+        check("the site shows it at once (the index too)", J("/api/dataset?id=gem26-a", {})["title"] == "Camera A, renamed")
+        code, _, b = P("/api/admin/dataset", {"d": "gem26-a", "field": "summary", "value": "Line one\nline two"})
+        check("a summary over two lines", code == 200 and J("/api/dataset?id=gem26-a", {})["summary"] == "Line one\nline two", b)
+        code, _, b = P("/api/admin/dataset", {"d": "gem26-a", "field": "doi", "value": ""})
+        check("an optional field emptied is removed from the file", code == 200 and "\ndoi =" not in open(path).read() and "doi" not in J("/api/dataset?id=gem26-a", {}), b)
+        for what, o in [("an empty title", {"d": "gem26-a", "field": "title", "value": "  "}), ("a DOI that is not one", {"d": "gem26-a", "field": "doi", "value": "https://x"}),
+                        ("a field of the recordings (path)", {"d": "gem26-a", "field": "path", "value": "/etc"}), ("the sessions", {"d": "gem26-a", "field": "sessions", "value": "x"}),
+                        ("a title over two lines", {"d": "gem26-a", "field": "title", "value": "a\nb"}), ("not text", {"d": "gem26-a", "field": "title", "value": 3}),
+                        ("a control character", {"d": "gem26-a", "field": "owner", "value": "a\x01"}), ("too long", {"d": "gem26-a", "field": "license", "value": "x" * 101})]:
+            check("refused (400): " + what, P("/api/admin/dataset", o)[0] == 400)
+        check("a dataset that is not public cannot be changed (404)", P("/api/admin/dataset", {"d": "cam-b", "field": "title", "value": "x"})[0] == 404)
+        check("a request from another site is refused", P("/api/admin/dataset", {"d": "gem26-a", "field": "title", "value": "x"}, dict(AJ, Origin="http://evil.example"))[0] == 403)
+        good = {"hyst_lo": 12, "hyst_hi": 22, "knn_d": 40, "trk_ddev": 7}
+        code, _, b = P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": good, "note": "lower thresholds"})
+        r = json.loads(b).get("request", {}) if code == 200 else {}
+        check("a request of computation is put in the queue, its settings checked", code == 200 and r["state"] == "waiting"
+              and r["options"] == "--ccl-hyst-lo 12 --ccl-hyst-hi 22 --knn-d 40 --trk-ddev 7" and os.path.isfile(os.path.join(cat, "requests", r["id"] + ".json")), b)
+        for what, o in [("hyst_lo above hyst_hi", dict(good, hyst_lo=30)), ("out of bounds", dict(good, knn_d=5000)), ("not a number", dict(good, trk_ddev="1; rm -rf /")),
+                        ("a setting missing", {"hyst_lo": 1})]:
+            check("request refused (400): " + what, P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": o})[0] == 400)
+        check("request refused: a session that does not exist", P("/api/admin/request", {"d": "gem26-a", "session": "../12", "fmdt": good})[0] == 400)
+        code, _, b = P("/api/admin/request/cancel", {"id": r.get("id")})
+        check("a waiting request is cancelled", code == 200 and json.loads(b)["request"]["state"] == "cancelled")
+        check("a cancelled request is not cancelled again", P("/api/admin/request/cancel", {"id": r.get("id")})[0] == 400)
+        check("cancel: a bad id is refused", P("/api/admin/request/cancel", {"id": "../../x"})[0] == 400 and P("/api/admin/request/cancel", {"id": "r20260101T000000Z-00000000"})[0] == 404)
+        log = J("/api/admin")["audit"]
+        acts = [x["action"] for x in log]
+        check("every action is in the audit log, newest first, with what it changed", acts[:2] == ["request.cancel", "request.add"]
+              and "dataset.title" in acts and any(x.get("before") == "Camera A" and x.get("after") == "Camera A, renamed" for x in log), acts)
+        srv.shutdown()
+    finally:
+        chmod_tree(data, True)
+    check("the administration wrote nothing in the data", fingerprint(data) == before)
+
+
 def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="catalog_test_"))
     os.makedirs(os.path.join(tmp, "home"))
@@ -666,6 +936,8 @@ def main():
         test_addresses(tmp, data, cat)
         test_composite()
         test_thumbnails(tmp, data, cat)
+        test_downloads(tmp, data, cat)
+        test_admin(tmp, data, cat)
     finally:
         chmod_tree(tmp, True)
         shutil.rmtree(tmp, ignore_errors=True)

@@ -15,7 +15,7 @@ from meteorlink.catalog import model
 from meteorlink.review import formats
 
 INDEX_FILE = "index.json"
-VERSION = 2
+VERSION = 3   # 3: the labelled objects of every session (search)
 
 
 def measure(folder, fmt, fcache=None):
@@ -30,7 +30,8 @@ def measure(folder, fmt, fcache=None):
         return {"fingerprint": fp, "fingerprint_todo": len(todo), "frames": s.frames, "width": s.width, "height": s.height, "pixel_format": s.pixel_format,
                 "bit_depth": s.bit_depth, "fps": round(s.fps, 5), "start_utc": round(s.start_utc, 3),
                 "end_utc": round(s.end_utc, 3), "files": len(files), "bytes": sum(n for _, n in files),
-                "labels": len(s.ground_truth()), "kind": s.kind}
+                "labels": len(s.ground_truth()), "kind": s.kind,
+                "objects": s.objects() if hasattr(s, "objects") else []}   # the search of the catalog (web.py, /api/objects)
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:   # FormatError is a ValueError
         return {"error": "%s: %s" % (type(e).__name__, e)}
 

@@ -26,7 +26,7 @@ FP_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 PLATFORMS = ("ground", "aircraft", "balloon", "satellite")
 
 # key -> (type, required); a table is free: its content is shown as written
-CATALOG_KEYS = {"title": (str, True), "data_root": (str, True), "cache": (str, False), "summary": (str, False),
+CATALOG_KEYS = {"title": (str, True), "data_root": (str, True), "cache": (str, False), "summary": (str, False), "url": (str, False),
                 "publish_annotators": (bool, False)}
 DATASET_KEYS = {"title": (str, True), "format": (str, True), "path": (str, True), "summary": (str, False),
                 "event": (str, False), "campaign": (str, False), "platform": (str, False), "license": (str, False),
@@ -181,6 +181,9 @@ def load(catalog):
         raise DescriptionError("%s: data_root %s is not a folder" % (cpath, data_root))
     if data_root == os.sep:
         raise DescriptionError("%s: data_root cannot be the whole machine" % cpath)
+    here = os.path.realpath(catalog)
+    if here == data_root or here.startswith(data_root + os.sep):   # the site writes in the catalog folder (thumbnails, logs...)
+        raise DescriptionError("%s: the catalog folder is inside data_root: the site writes in it, and nothing is ever written in the data" % cpath)
     cat = dict(_plain(cat), data_root=data_root,
                cache=os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache")))))
     if cat["cache"] == data_root or cat["cache"].startswith(data_root + os.sep):

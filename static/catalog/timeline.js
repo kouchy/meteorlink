@@ -337,13 +337,13 @@ export function overview(host, cat, {onEvent} = {}) {
 }
 
 // ---- the page of a campaign: one line per dataset, its nights on it ----
-export function lanes(host, camp) {
+export function lanes(host, camp, title = 'Nights of the campaign') {
   const ds = camp.datasets.filter(d => d.start_utc != null);
   if (!ds.length) { host.hidden = true; return; }
   const [a, b] = campaignSpan(camp, ds);
   const pad = Math.max(DAY / 2, (b - a) * .06);
   const t0 = Math.floor((a - pad) / DAY) * DAY, t1 = Math.ceil((b + pad) / DAY) * DAY;
-  const st = frame(host, {t0, t1, events: Object.values(camp.events || {}), title: 'Nights of the campaign', names: true,
+  const st = frame(host, {t0, t1, events: Object.values(camp.events || {}), title, names: true,
                           legend: `<span><i class="sw pill"></i>night (session)</span><span><i class="sw ev"></i>event</span>`});
   const LH = 34, AX = 46, EV = 26, top = AX + EV + 8;
   const color = i => PALETTE[i % PALETTE.length];
