@@ -129,9 +129,17 @@ label.cb { flex-direction: row; align-items: center; gap: var(--sp-2); font-size
 input, select, textarea { min-width: 0; height: var(--ctl-h); padding: 0 var(--sp-2); background: var(--surface-2);
   color: var(--text-strong); border: 1px solid var(--border-strong); border-radius: var(--r-md); font: var(--fs-md) var(--mono);
   transition: border-color var(--t-fast), box-shadow var(--t-fast); }
-:root[data-theme="outdoor"] input, :root[data-theme="outdoor"] select { background: var(--page); }
+:root[data-theme="outdoor"] input, :root[data-theme="outdoor"] select { background-color: var(--page); }
 input:hover, select:hover { border-color: var(--accent-border); }
 input:focus, select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-bg); }
+/* drop-down lists: our own arrow, away from the edge (the one of the browser touches it). Drawn with two gradients:
+   no image file, nothing the policy of a page could refuse. */
+select { appearance: none; -webkit-appearance: none; padding-right: 2rem; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+  background-position: calc(100% - .95rem) 55%, calc(100% - .6rem) 55%; background-size: .36rem .36rem; background-repeat: no-repeat; }
+select:hover { background-image: linear-gradient(45deg, transparent 50%, var(--text) 50%), linear-gradient(135deg, var(--text) 50%, transparent 50%); }
+select[multiple], select[size]:not([size="1"]) { padding-right: var(--sp-2); background-image: none; }
+.tb select { padding-right: 1.8rem; }
 input::placeholder { color: var(--text-faint); }
 input[type=checkbox], input[type=radio] { width: 1.143rem; height: 1.143rem; padding: 0; accent-color: var(--accent); cursor: pointer; }
 input[type=range] { height: 1.143rem; padding: 0; border: none; background: none; accent-color: var(--accent); cursor: pointer; }
