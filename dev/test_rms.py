@@ -48,7 +48,8 @@ def get(base, path):
 
 
 def site(tmp, folder, made, before):
-    """An RMS dataset in a catalog: listed, its files served, its thumbnail its summary; no viewer, no extract."""
+    """An RMS dataset in a catalog: listed, its files served, its thumbnail its summary; the viewer shows its frames
+    and the meteors of RMS (review/rmsnight.py); no extract (its files are the data)."""
     import json
     import threading
     from http.server import ThreadingHTTPServer
@@ -73,7 +74,7 @@ def site(tmp, folder, made, before):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     try:
         d = json.loads(get(base, "/api/dataset?id=rms-a")[2])
-        check("site: the RMS dataset, its sessions, no viewer", d["viewer"] is False and d["reader"]["name"] == "rms-ff"
+        check("site: the RMS dataset, its sessions, a viewer, no extract", d["viewer"] is True and d["extract"] is False and d["reader"]["name"] == "rms-ff"
               and d["sessions"][0]["frames"] == 1280 and d["sessions"][0]["pixel_format"] == "Mono8", d)
         m = json.loads(get(base, "/api/manifest?d=rms-a&fmt=json")[2])
         check("site: the manifest lists its FF and FTPdetectinfo files", len(m["files"]) == 6 and all(x["bytes"] for x in m["files"]), m)
@@ -84,9 +85,38 @@ def site(tmp, folder, made, before):
               and get(base, "/f/rms-a/n13/README.txt")[0] == 404)
         code, hdr, body = get(base, "/api/thumb.png?d=rms-a")
         check("site: its thumbnail is the summary image of the reader", code == 200 and body[:8] == b"\x89PNG\r\n\x1a\n", (code, body[:60]))
-        check("site: no viewer, no extract, no video for it (404)", all(get(base, p)[0] == 404 for p in
-              ("/api/session?d=rms-a&s=n13", "/api/replay/info?d=rms-a&s=n13", "/api/extract?d=rms-a&s=n13&a=0&b=3&check=1",
-               "/api/video.mp4?d=rms-a&s=n13&a=0&b=3&check=1", "/api/replay/frame.png?d=rms-a&s=n13&g=0")))
+        code, _, body = get(base, "/api/session?d=rms-a&s=n13")
+        ses = json.loads(body) if code == 200 else {}
+        n_met = sum(1 for x in made if x[1])   # a meteor in every other FF file
+        check("viewer: the session of RMS, its frames, its FF files as segments, the meteors of RMS as its tracks",
+              code == 200 and ses["total"] == 1280 and ses["fmt"] == "Mono8" and len(ses["bands"]) == 5
+              and len(ses["detected"]) == n_met and all(t["type"] == "meteor" for t in ses["detected"]) and ses["ground_truth"] == [], (code, body[:300]))
+        info = json.loads(get(base, "/api/replay/info?d=rms-a&s=n13")[2])
+        check("viewer: the replay info of the page", info["total"] == 1280 and info["fmt"] == "Mono8" and len(info["detected"]) == n_met, info.get("total"))
+        code, hdr, body = get(base, "/api/replay/frame.png?d=rms-a&s=n13&g=300")
+        check("viewer: a frame rebuilt from its FF file, as a PNG", code == 200 and body[:8] == b"\x89PNG\r\n\x1a\n", (code, body[:80]))
+        from meteorlink.review.formats import rms as rmsf
+        sess = rmsf.Session(folder)
+        from meteorlink.review import review as rv
+        n = rv.get_night(folder)
+        check("viewer: the frame the page gets is the one of the reader of RMS", n.frame(300)[0] == sess.frame(300)
+              and abs(n.frame(300)[1]["utc"] - sess.time_of(300)) < 1e-6)
+        import urllib.request
+        rq = urllib.request.Request(base + "/api/admin/runs?d=rms-a&s=n13", headers={"X-Catalog-Role": "admin"})
+        web.Handler.dev_roles = True
+        try:
+            runs = json.loads(urllib.request.urlopen(rq, timeout=10).read())
+        except Exception as e:   # noqa: BLE001 (said by the check)
+            runs = str(e)
+        finally:
+            web.Handler.dev_roles = False
+        check("viewer: an admin sees no run of the runner for it (none can be made), not an error", runs == {"runs": []}, runs)
+        code, _, body = get(base, "/api/extract?d=rms-a&s=n13&a=0&b=3&check=1")
+        check("site: no extract of its frames (400, said): its files are the data", code == 400 and b"its files" in body, (code, body))
+        from meteorlink.review import video as vd
+        if vd.available():
+            code, _, body = get(base, "/api/video.mp4?d=rms-a&s=n13&a=0&b=30&check=1")
+            check("viewer: a video of its frames can be made", code == 200 and json.loads(body)["frames"] == 31, (code, body))
         # files put in the folder since the index: a link is not followed, a named pipe does not block, a "-" is served
         extra = [os.path.join(folder, n) for n in ("FTPdetectinfo_link.txt", "FTPdetectinfo_pipe.txt", "FTPdetectinfo_FR0001_a-b.txt")]
         try:
@@ -108,11 +138,11 @@ def site(tmp, folder, made, before):
         hc = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
         hc.request("GET", "/h/" + (fp or "0" * 16).split(":")[-1])
         r = hc.getresponse()
-        check("site: the fingerprint of an RMS session leads to its dataset (its sessions have no page)",
-              fp and r.status == 302 and r.getheader("Location", "").endswith("/d/rms-a"), (fp, r.status, r.getheader("Location")))
+        check("site: the fingerprint of an RMS session leads to its page in the viewer",
+              fp and r.status == 302 and r.getheader("Location", "").endswith("/d/rms-a/n13"), (fp, r.status, r.getheader("Location")))
         hc.close()
         s0 = json.loads(get(base, "/api/catalog")[2])
-        check("site: the list says it has no viewer (its nights on the timeline lead to it)", [x["viewer"] for x in s0["datasets"]] == [False], s0["datasets"])
+        check("site: the list says it has a viewer, no extract", [(x["viewer"], x["extract"]) for x in s0["datasets"]] == [(True, False)], s0["datasets"])
         from meteorlink.catalog import admin
         try:
             admin.add_request(cat, {"id": "rms-a", "format": "rms-ff", "sessions": [{"id": "n13"}]}, "n13", {}, "", "tests")

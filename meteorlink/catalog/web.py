@@ -80,7 +80,8 @@ CAMPAIGN_RE = re.compile(r"/c/([a-z0-9][a-z0-9-]{0,63})/?")
 EVENT_RE = re.compile(r"/e/([a-z0-9][a-z0-9-]{0,63})/?")
 HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
-VIEWER_FORMATS = ("meteorlink-segments",)   # what the viewer, the extracts and the videos read; the others: their files
+VIEWER_FORMATS = ("meteorlink-segments", "rms-ff")   # what the viewer and the videos read (review/rmsnight.py for RMS); the others: their files
+EXTRACT_FORMATS = ("meteorlink-segments",)   # what the extracts and the runner read (the frames as the camera gave them)
 FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.-]{1,80})")   # names compared, never joined
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
 
@@ -148,11 +149,11 @@ class Catalog:
         """The address a fingerprint (or its first 12+ hex characters) leads to, None when it is not known."""
         return next((to for fp, to in self.prints if fp[len("sha256:"):].startswith(hexa)), None)
 
-    def session(self, q, any_format=False):
+    def session(self, q, any_format=False, formats=VIEWER_FORMATS):
         """(dataset, session) named by d= and s=, None when either does not exist (or is not public), or when its
-        format is not one the viewer reads (any_format: its files only)."""
+        format is not one of formats (the viewer's; any_format: its files only)."""
         d = self.dataset(q.get("d", [""])[0])
-        if d and not any_format and d["format"] not in VIEWER_FORMATS:
+        if d and not any_format and d["format"] not in formats:
             return None
         s = next((s for s in d["sessions"] if s["id"] == q.get("s", [""])[0]), None) if d else None
         if not s or os.path.realpath(s["folder"]) != s["folder"]:   # replaced by a link since the index: not served
@@ -175,6 +176,7 @@ def _summary(d):
     out = {k: d[k] for k in ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "version_now") if k in d}
     out["fingerprint"] = fingerprint.short(d.get("fingerprint"))
     out["viewer"] = d.get("format", VIEWER_FORMATS[0]) in VIEWER_FORMATS   # its sessions open in the viewer (else: their files)
+    out["extract"] = d.get("format", EXTRACT_FORMATS[0]) in EXTRACT_FORMATS   # extracts of frames (else: its files only)
     out.update(sessions=len(ss), frames=sum(s["frames"] for s in ss), bytes=sum(s["bytes"] for s in ss),
                start_utc=min((s["start_utc"] for s in ss), default=None), end_utc=max((s["end_utc"] for s in ss), default=None),
                labels=sum(s["labels"] for s in ss))
@@ -299,6 +301,7 @@ class Handler(BaseHTTPRequestHandler):
         r = formats.reader(d["format"])
         out["reader"] = {"name": r.name, "description": r.description, "example": READ_EXAMPLE % r.name}
         out["viewer"] = d["format"] in VIEWER_FORMATS
+        out["extract"] = d["format"] in EXTRACT_FORMATS
         if self.is_admin():
             out["thumbnail"] = thumbnail.read(c.folder, d)
         self.send_json(200, out)
@@ -386,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
             m["origin"] = {k: o[k] for k in ("kind", "launch", "run", "tid") if k in o} if isinstance(o, dict) else None
             labels.append(m)
         tracks = [{k: v for k, v in t.items() if k not in TRACK_HIDE} for t in info["detected"]]
-        hit = (dict({k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands")}, detected=tracks), labels, absent)
+        hit = (dict({k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands", "detector")}, detected=tracks), labels, absent)
         with BODIES_LOCK:
             for k in [k for k in READ if k[2] != c.mtime] + list(READ)[:max(0, len(READ) - READ_MAX + 1)]:
                 READ.pop(k, None)
@@ -538,6 +541,8 @@ class Handler(BaseHTTPRequestHandler):
         ds = c.session(q)
         if not ds:
             return self.not_found()
+        if ds[0]["format"] not in EXTRACT_FORMATS:   # RMS: its files are the data, served one by one (/f/)
+            return self.send_json(400, {"error": "no extract of frames for this format: download its files"})
         a, b, fmt = q.get("a", [""])[0], q.get("b", [""])[0], q.get("fmt", ["bin"])[0]
         if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10) or fmt not in ("bin", "binz", "fits", "rms"):
             return self.send_json(400, {"error": "bad parameter"})
@@ -827,7 +832,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not DECODERS.acquire(timeout=20):
                     return self.send_busy(503, "busy, try again")
                 try:
-                    if d["format"] not in VIEWER_FORMATS:   # a format of its own: the summary its reader gives
+                    if d["format"] not in EXTRACT_FORMATS:   # a format of its own: the summary its reader gives (RMS: a maxpixel)
                         png = thumbnail.summary(s, d["format"], THUMB_W)
                     else:
                         try:
@@ -969,6 +974,8 @@ class Handler(BaseHTTPRequestHandler):
         ds = c.session(q)
         if not ds:
             return self.not_found()
+        if ds[0]["format"] not in EXTRACT_FORMATS:   # the runner reads the frames of MeteorLink only: no run of it
+            return self.send_json(200, {"runs": []})
         self.send_json(200, {"runs": runner.session_runs(c.folder, ds[0]["id"], ds[1]["id"])})
 
     def get_admin_run(self, q):

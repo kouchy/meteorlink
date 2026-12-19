@@ -5,7 +5,7 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {rSeek} from './overlays.js';
-import {R, rFps, rRecorded, rUtcOf, utcStr} from './source.js';
+import {R, rDet, rFps, rRecorded, rUtcOf, utcStr} from './source.js';
 
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);
@@ -40,7 +40,7 @@ export function rList() {
   const minr = det.length ? Math.min(...det.map(e => TR.get(e).rate)) : null;
   const pc = v => v == null ? '—' : Math.round(100 * v) + ' %';
   const lab = c => gtEntries().filter(e => e.class === c).length;
-  $('#r_sum').innerHTML = `<div><b>Meteors</b> · FMDT ${S.tp + S.fp + S.un + S.pieces} · <span style="color:var(--c-meteor)">✔ ${S.tp} true</span> · <span style="color:var(--c-false)">✖ ${S.fp} false positive${S.fp === 1 ? '' : 's'}</span> · ${S.un} not reviewed · ${S.missed} missed by FMDT${S.pieces ? ` · ${S.pieces} extra piece${S.pieces > 1 ? 's' : ''}` : ''} · precision <b>${S.precision}</b> · recall <b>${S.recall}</b></div>` +
+  $('#r_sum').innerHTML = `<div><b>Meteors</b> · ${rDet()} ${S.tp + S.fp + S.un + S.pieces} · <span style="color:var(--c-meteor)">✔ ${S.tp} true</span> · <span style="color:var(--c-false)">✖ ${S.fp} false positive${S.fp === 1 ? '' : 's'}</span> · ${S.un} not reviewed · ${S.missed} missed by ${rDet()}${S.pieces ? ` · ${S.pieces} extra piece${S.pieces > 1 ? 's' : ''}` : ''} · precision <b>${S.precision}</b> · recall <b>${S.recall}</b></div>` +
     `<div title="Tracking rate of a meteor = frames of its ground truth label covered by its FMDT track(s) / frames of the label. Mean over the ${det.length} labelled meteors FMDT detected (the missed ones are counted in the recall).">` +
     `<b>Tracking rate</b> · mean <b>${pc(mean)}</b>${det.length ? ` over ${det.length} meteor${det.length === 1 ? '' : 's'} · lowest ${pc(minr)}` : ''}</div>` +
     `<div><b>Other objects</b> · labels: ${lab('plane')} plane${lab('plane') === 1 ? '' : 's'} · ${lab('satellite')} satellite${lab('satellite') === 1 ? '' : 's'} · ${lab('star')} star${lab('star') === 1 ? '' : 's'} · ${lab('other')} other` +
@@ -88,7 +88,7 @@ export function rList() {
     ['dur', 'frames', 'duration in number of frames: from the ground truth label when the object has one, else from the FMDT track', (t, c) => `<span title="${gtE(t, c) ? 'from the ground truth label' : 'from the FMDT track'}">${dur(t, c)}</span>`, dur, 'mono'],
     ['durs', 'duration', 'duration in seconds (number of frames / frames per second): from the ground truth label when the object has one, else from the FMDT track', (t, c) => (dur(t, c) / rFps()).toFixed(2) + ' s', dur, 'mono'],
     ['track', 'track', '', (t, c) => c === 'gt' ? '' : (t.launch ? esc(t.launch) + ' run ' + (t.run || '') + ' ' : '') + '#' + t.tid, (t, c) => c === 'gt' ? null : `${t.launch || ''} ${String(t.run || 0).padStart(6, '0')} ${String(t.tid).padStart(8, '0')}`, 'mono'],
-    ['fmdt', 'FMDT', 'What FMDT says the object is', (t, c) => c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || FKC.noise}">${esc(t.type)}</span>`, (t, c) => c === 'gt' ? null : t.type, ''],
+    ['fmdt', rDet(), `What ${rDet()} says the object is`, (t, c) => c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || FKC.noise}">${esc(t.type)}</span>`, (t, c) => c === 'gt' ? null : t.type, ''],
     ['gt', 'GT', 'Ground truth: what the object really is', truth, (t, c) => { const e = gtE(t, c); return e ? e.class + ' ' + gtName(e) : null; }, ''],
     ['note', 'note', 'note of the ground truth label', (t, c) => { const e = gtE(t, c); return e && e.note ? `<span title="${esc(e.note)}">${esc(e.note.length > 40 ? e.note.slice(0, 39) + '…' : e.note)}</span>` : ''; }, (t, c) => { const e = gtE(t, c); return e && e.note ? e.note.toLowerCase() : null; }, ''],
     ['by', 'by', 'who made the ground truth label or changed it last: the name of the operator (empty: not signed)', (t, c) => { const e = gtE(t, c); return e && e.author ? `<span title="${esc(gtByTip(e))}">${esc(e.author)}</span>` : ''; }, (t, c) => { const e = gtE(t, c); return e && e.author ? e.author.toLowerCase() : null; }, ''],

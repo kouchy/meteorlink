@@ -312,7 +312,7 @@ async function datasetView(id) {
         </dl></div>
       <h2>${icon('download', 'sm')}Download</h2><div class="panel">
         <p class="note">${esc(size(d.sessions.reduce((a, s) => a + s.bytes, 0)))} in ${plural(d.sessions.reduce((a, s) => a + s.files, 0), 'file')}: too heavy for one
-          archive.${d.viewer ? ' An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer;' : ''} The files themselves, one by one, with a
+          archive.${d.extract ? ' An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer;' : d.viewer ? ' A video of a range is in the <b>Download</b> menu of the viewer;' : ''} The files themselves, one by one, with a
           download tool that resumes where it stopped:</p>
         <div class="codebox"><pre class="code">${esc(wget)}</pre>${copyBtn(wget, 'Copy the command')}</div>
         <div class="actions"><a class="btn small" href="/api/manifest?d=${esc(d.id)}" download>${icon('file-text', 'sm')}Manifest</a>
@@ -350,7 +350,7 @@ async function sessionView(did, sid, g0, me) {
     <span class="setw"><button class="btn small" type="button" data-pop="v_dlPop" title="An extract of frames, the files of the session, its detections and labels" aria-haspopup="true" aria-expanded="false">${icon('download', 'sm')}Download</button>
       <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
   view().hidden = true; view().innerHTML = '';
-  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, thumbnail: d.thumbnail, fps: s.fps,
+  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, extract: d.extract !== false, thumbnail: d.thumbnail, fps: s.fps,
                      onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
 }
 

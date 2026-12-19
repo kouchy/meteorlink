@@ -12,6 +12,7 @@ from meteorlink.review import groundtruth
 from meteorlink.review import host
 from meteorlink.review import proposal
 from meteorlink.review import replay
+from meteorlink.review import rmsnight
 from meteorlink.review import video
 
 from meteorlink.core import DEMO, STATE_DIR, read_json, run
@@ -40,7 +41,7 @@ def get_night(folder):
         if folder not in NIGHTS:
             if len(NIGHTS) > 6:
                 NIGHTS.clear()
-            NIGHTS[folder] = replay.Night(folder)
+            NIGHTS[folder] = rmsnight.RmsNight(folder) if rmsnight.is_rms(folder) else replay.Night(folder)   # RMS: its FF files
         return NIGHTS[folder]
 
 
@@ -80,7 +81,7 @@ def replay_info(q):
         with DET_LOCK:
             c = DET_CACHE.get(folder)
             if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by a request we waited for
-                c = (sig, replay.detections(n, host.host().ext_margin()))
+                c = (sig, n.tracks() if isinstance(n, rmsnight.RmsNight) else replay.detections(n, host.host().ext_margin()))
                 DET_CACHE.pop(folder, None)
                 while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
                     DET_CACHE.pop(next(iter(DET_CACHE)))
@@ -100,7 +101,8 @@ def replay_info(q):
     return {"kind": "night", "folder": folder, "name": os.path.basename(folder), "total": n.total,
             "fps": seg0.fps if seg0 else 25.0, "w": seg0.w if seg0 else 0, "h": seg0.h if seg0 else 0,
             "fmt": seg0.fmt if seg0 else None, "bands": n.bands(), "live": live, "detected": det, "expected": exp,
-            "expected_note": exp_note, "demo": bool(exp) or host.host().is_demo_folder(folder)}
+            "expected_note": exp_note, "demo": bool(exp) or host.host().is_demo_folder(folder),
+            "detector": "RMS" if isinstance(n, rmsnight.RmsNight) else "FMDT"}   # what found the tracks (the page names it)
 
 
 def display_png(hi, lo, meta, q):

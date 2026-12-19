@@ -17,6 +17,8 @@ export const rSrcKey = () => R.src ? R.src.kind + ':' + (R.src.kind === 'catalog
 export const rIsDemo = () => !!(R.src && (R.src.kind === 'demo' || (R.info && R.info.demo)));
 export function rTotal() { return R.info ? R.info.total : 0; }
 export function rFps() { return (R.info && R.info.fps) || 25; }
+// what found the tracks of the night: FMDT, or the software of another recording (RMS: its FTPdetectinfo)
+export function rDet() { return (R.info && R.info.detector) || 'FMDT'; }
 // UTC of a frame of the timeline, from the start time of its segment (null: unknown)
 export function rUtcOf(g) {
   const B = (R.info && R.info.bands) || []; let lo = 0, hi = B.length - 1;

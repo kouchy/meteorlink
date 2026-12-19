@@ -454,7 +454,12 @@ The readers:
 | `format` | what | in the site |
 |---|---|---|
 | `meteorlink-segments` | the frames of MeteorLink: `seg_*.bin` or `.binz`, their `.csv` times, `session_*.json` | everything: viewer, extracts, videos, files |
-| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; no viewer yet. Written too: the extract for RMS of a MeteorLink session |
+| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; the viewer and its videos (one FF file a segment of the timeline, the meteors of RMS its tracks: `review/rmsnight.py`); no extract (its files are the data), no run of FMDT. Written too: the extract for RMS of a MeteorLink session |
+
+The viewer reads a night of RMS through `review/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
+(`replay.Night`: its segments, its times, `locate`, `frame`...) on the FF files of the folder, read with `rms.py`; the
+page says "RMS" where it says "FMDT" for our nights (`detector` of the replay info). MeteorLink Campaign opens such a
+folder the same way (`review.get_night`).
 
 An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of
 each pixel, the frame where it came, the mean without it, the standard deviation. `rms.py` reads the layout of

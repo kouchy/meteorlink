@@ -377,12 +377,13 @@ function dlFill() {
   const wget = `wget -x -nH --cut-dirs=1 -c -i "${origin}/api/manifest?${q}"`;
   $('#v_dlPop').innerHTML = `<div class="setgrp"><span class="t">Frames</span>
       <p class="note">${o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.'}
-        A ZIP: a session folder as the camera gave the frames (read by <span class="mono">formats.open_session</span>), a FITS cube, or the FF files and FTPdetectinfo of RMS.</p>
+        ${CTX.extract === false ? 'The frames of this recording are its own files (below): no extract is made of them; the range is the one of the video.'
+          : 'A ZIP: a session folder as the camera gave the frames (read by <span class="mono">formats.open_session</span>), a FITS cube, or the FF files and FTPdetectinfo of RMS.'}</p>
       <div class="dlrow"><label>From <input type="number" id="dl_a" min="1" max="${R.info.total}" value="${a + 1}"></label>
         <label>to <input type="number" id="dl_b" min="1" max="${R.info.total}" value="${b + 1}"></label></div>
-      <span class="seg" role="group" aria-label="Format"><button type="button" data-dlfmt="bin" title="The frames as the camera gave them, one after the other">Raw .bin</button><button type="button" data-dlfmt="binz" title="The same, compressed without loss (docs/segment-format.md)">Compressed .binz</button><button type="button" data-dlfmt="fits" title="One FITS cube (16 bits a pixel) and the times of its frames, for astropy, ds9...">FITS cube</button><button type="button" data-dlfmt="rms" title="FF files (256 frames each, 8 bits) and the published meteors as an FTPdetectinfo: the formats of RMS (Global Meteor Network)">RMS</button></span>
+      ${CTX.extract === false ? '' : `<span class="seg" role="group" aria-label="Format"><button type="button" data-dlfmt="bin" title="The frames as the camera gave them, one after the other">Raw .bin</button><button type="button" data-dlfmt="binz" title="The same, compressed without loss (docs/segment-format.md)">Compressed .binz</button><button type="button" data-dlfmt="fits" title="One FITS cube (16 bits a pixel) and the times of its frames, for astropy, ds9...">FITS cube</button><button type="button" data-dlfmt="rms" title="FF files (256 frames each, 8 bits) and the published meteors as an FTPdetectinfo: the formats of RMS (Global Meteor Network)">RMS</button></span>
       <p class="note" id="dl_note">…</p>
-      <a class="btn primary" id="dl_go" download>${icon('download')}Download the extract</a></div>
+      <a class="btn primary" id="dl_go" download>${icon('download')}Download the extract</a>`}</div>
     ${CTX.video ? `<div class="setgrp"><span class="t">Video</span>
       <p class="note">The same frames as the viewer shows them (gain, levels and curve of <b>Image</b>), in MP4 (${esc(CTX.video)}): to look at
         and to show, not to measure.</p>
@@ -395,7 +396,7 @@ function dlFill() {
       <div class="dlrow">${link(`/api/manifest?${q}`, 'file-text', 'Manifest', 'The addresses of every file of the session, one per line')}${link(`/api/manifest?${q}&fmt=json`, 'file-text', 'Manifest (JSON)', 'The same, with the size of every file')}
         <button class="btn small" type="button" data-copy="${esc(wget)}" title="${esc(wget)}">${icon('terminal', 'sm')}Copy the wget command</button></div></div>
     <div class="setgrp"><span class="t">Detections and labels</span>
-      <div class="dlrow">${link(`/api/detections.csv?${q}`, 'table', 'FMDT detections (CSV)', 'Every track FMDT found: kind, frames, positions')}
+      <div class="dlrow">${link(`/api/detections.csv?${q}`, 'table', CTX.extract === false ? 'Detections (CSV)' : 'FMDT detections (CSV)', 'Every track found during the night (FMDT, or the meteors of RMS): kind, frames, positions')}
         ${link(`/api/ground_truth.json?${q}`, 'tag', 'Ground truth (JSON)', 'The published labels, frames of the session')}
         ${link(`/api/gt/export?${q}`, 'file-text', 'fmdt-check file', 'The ground truth as fmdt-check / fmdt-visu --gt-path read it')}</div></div>`;
   for (const b of document.querySelectorAll('[data-dlfmt]')) b.onclick = () => { DL.fmt = b.dataset.dlfmt; dlCheck(); };
@@ -427,6 +428,7 @@ async function vidCheck() {
 
 async function dlCheck() {   // what the extract weighs, asked to the server (which also says when it is too heavy)
   const a = (+$('#dl_a').value | 0) - 1, b = (+$('#dl_b').value | 0) - 1, go = $('#dl_go'), note = $('#dl_note'), my = ++DL.seq;
+  if (!go) return;   // a recording whose frames are its own files: no extract
   for (const x of document.querySelectorAll('[data-dlfmt]')) x.setAttribute('aria-pressed', String(x.dataset.dlfmt === DL.fmt));
   const q = `d=${encodeURIComponent(CTX.d)}&s=${encodeURIComponent(CTX.s)}&a=${a}&b=${b}&fmt=${DL.fmt}`;
   go.removeAttribute('href'); go.classList.add('disabled');

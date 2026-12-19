@@ -6,7 +6,7 @@ import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
 import {rPause, rSeek} from './overlays.js';
-import {R, rDetected, rExpected, rFps, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
+import {R, rDet, rDetected, rExpected, rFps, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
@@ -259,7 +259,7 @@ export function gtBar() {
       `<div class="gtsec"><div class="gtk">Class</div>${cls(e.class, 'data-set')}</div>` +
       `<div class="gtsec"><div class="gtk">Start and end</div><div class="gtends">` +
         endRow('first', 'Start', e.gbeg, e.xbeg, e.ybeg, 'gt_go0', 'gt_f0', '[', 'gt_p0', 'start', 's') + endRow('last', 'End', e.gend, e.xend, e.yend, 'gt_go1', 'gt_f1', ']', 'gt_p1', 'end', 'e') + `</div></div>` +
-      `<div class="gtsec"><div class="gtk">Same object for FMDT</div><div class="gttracks">` +
+      `<div class="gtsec"><div class="gtk">Same object for ${rDet()}</div><div class="gttracks">` +
         (T.length ? T.map((t, i) => `<span class="trk" style="--c:${FKC[t.type] || FKC.noise}" title="${H.has(t) ? 'linked by hand' : 'paired automatically'}"><span class="dot"></span><span class="mono">${esc(t.type)} #${t.tid}</span>${H.has(t) ? I('link') : ''}<a href="#" data-unl="${i}" title="This track is not this object">${X}</a></span>`).join('')
           : '<span class="lvl warn none">no track: FMDT did not see it, or its track is not linked yet</span>') +
         `<button class="btn ${GT.arm === 'link' ? 'primary' : ''}" id="gt_link" title="Then click the FMDT markers (timeline or image) that are this same object: a meteor cut in pieces, a plane seen as several stars... Click one again to take it away. q (or Esc) to finish (k)">${I('link')}Link tracks<kbd>k</kbd></button></div></div>` +
@@ -295,8 +295,8 @@ function gtBarRO(D) {
   const ed = $('#gt_edit'), e = GT.sel, t = GT.trk, I = n => `<ui-icon name="${n}" size="sm"></ui-icon>`, X = I('x');
   $('#gt_file').textContent = D.note || 'the ground truth published with these recordings';
   const RS = gtStats(), rvAll = RS.tp + RS.fp + RS.pieces + RS.un, rvDone = rvAll - RS.un;
-  $('#gt_review').innerHTML = !rvAll ? '' : `<div class="rvline"><div class="rvbar${RS.un ? '' : ' done'}" title="${rvDone} of the ${rvAll} meteors detected by FMDT have a label"><i style="width:${(100 * rvDone / rvAll).toFixed(1)}%"></i></div>
-    <span class="rvtxt"><b>${rvDone}</b> / ${rvAll} FMDT meteors labelled · ${RS.labels} label${RS.labels === 1 ? '' : 's'}</span></div>`;
+  $('#gt_review').innerHTML = !rvAll ? '' : `<div class="rvline"><div class="rvbar${RS.un ? '' : ' done'}" title="${rvDone} of the ${rvAll} meteors detected by ${rDet()} have a label"><i style="width:${(100 * rvDone / rvAll).toFixed(1)}%"></i></div>
+    <span class="rvtxt"><b>${rvDone}</b> / ${rvAll} ${rDet()} meteors labelled · ${RS.labels} label${RS.labels === 1 ? '' : 's'}</span></div>`;
   if (e) {
     const n = e.gend - e.gbeg + 1, pos = v => v == null ? '?' : Math.round(v), T = gtTracksOf(e);
     const end = (lbl, g, x, y, go, k) => `<span class="k">${lbl}</span><span class="mono f">${g}</span><span class="mono xy">${pos(x)}, ${pos(y)}</span><span class="acts">` +
@@ -305,16 +305,16 @@ function gtBarRO(D) {
       `<div class="gthd" style="--c:${GTC[e.class] || GTC.plane}"><span class="dot"></span><b class="mono">${gtName(e)}</b><span class="what">${esc(e.class)}</span>` +
         `<span class="len mono">${n} frame${n > 1 ? 's' : ''} · ${(n / rFps()).toFixed(2)} s</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
       `<div class="gtsec"><div class="gtk">Start and end</div><div class="gtends">${end('Start', e.gbeg, e.xbeg, e.ybeg, 'gt_go0', 'first')}${end('End', e.gend, e.xend, e.yend, 'gt_go1', 'last')}</div></div>` +
-      `<div class="gtsec"><div class="gtk">Same object for FMDT</div><div class="gttracks">` +
+      `<div class="gtsec"><div class="gtk">Same object for ${rDet()}</div><div class="gttracks">` +
         (T.length ? T.map(t => `<span class="trk" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><span class="mono">${esc(t.type)} #${t.tid}</span></span>`).join('')
-          : '<span class="lvl warn none">no track: FMDT did not see it</span>') + `</div></div>` +
+          : `<span class="lvl warn none">no track: ${rDet()} did not see it</span>`) + `</div></div>` +
       (e.note ? `<div class="gtsec"><div class="gtk">Note</div><span>${esc(e.note)}</span></div>` : '') +
       (e.author || e.created_by ? `<div class="gtfoot"><span class="muted" style="margin-right:auto;font-size:var(--fs-sm)" title="${esc(gtByTip(e))}">by ${esc(e.author || e.created_by)}</span></div>` : '') + `</div>`;
     $('#gt_go0').onclick = () => rSeek(e.gbeg); $('#gt_go1').onclick = () => rSeek(e.gend); $('#gt_close').onclick = () => gtSelect(null);
   } else if (t) {
     ed.innerHTML = `<div class="gtcard"><div class="gthd" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><b class="mono">${esc(t.type)} #${t.tid}</b><span class="what">FMDT track, no label</span>` +
       `<span class="len mono">frames ${t.gbeg} → ${t.gend} · ${t.gend - t.gbeg + 1}</span><button class="btn x" id="gt_close" title="Unselect (q)">${X}</button></div>` +
-      `<div class="gtsec note">FMDT detected this ${esc(t.type)}; the ground truth has no label for it.</div></div>`;
+      `<div class="gtsec note">${rDet()} detected this ${esc(t.type)}; the ground truth has no label for it.</div></div>`;
     $('#gt_close').onclick = () => { GT.trk = null; gtBar(); };
   } else ed.innerHTML = '<div class="gtempty"><ui-icon name="crosshair"></ui-icon><span>Click a marker of the timeline, or an object in the image, to see what it is.</span></div>';
   $('#gt_hint').innerHTML = '';
@@ -360,7 +360,9 @@ export function rActions() {   // buttons of the player and of the ground truth 
   lg('lg-stars', $('#r_stars').checked);
   // the tracks of another run of FMDT on this night (Catalog: a run of the runner, info.run), not those of the night
   const lgn = $('#r_lgNight');
-  if (lgn) lgn.textContent = I && I.run ? `meteor detected by FMDT in the run ${I.run.id}` : 'meteor detected by FMDT during the night';
+  if (lgn) lgn.textContent = I && I.run ? `meteor detected by FMDT in the run ${I.run.id}` : `meteor detected by ${rDet()} during the night`;
+  const lgt = $('#r_tracksName');
+  if (lgt) lgt.textContent = `${rDet()} tracks`;
 }
 export async function rLoadSources(keep) {
   const S0 = await api('/api/replay/sources');
