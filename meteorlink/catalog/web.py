@@ -1,9 +1,15 @@
-"""HTTP side of MeteorLink Catalog. Read-only for a visitor by construction:
+"""HTTP side of MeteorLink Catalog. No request ever writes in the data (the recordings and their files):
 
-  - only GET and HEAD are answered; the one route that writes (POST /api/thumbnail: the thumbnail chosen for a
-    dataset, kept in the catalog folder, never in the data) is for an admin only;
-  - roles: none yet (LDAP later). For the development, `catalog.py serve --dev-roles` lets the page choose its role
-    in its header (anyone may then be admin: never on a public site);
+  - GET and HEAD read. POST is answered on a short list of routes only (do_POST), each checked against the role of
+    the request: anyone may ask a video (made in the cache of the catalog, videojobs.py); where roles exist, a
+    visitor proposes labels, a signed-in account gives itself a name (people.py), the team (validators) changes
+    descriptions and thumbnails, asks FMDT again and decides proposals, and an admin also declares versions and
+    changes the settings and the roles (POST_NEEDS, accounts.CAN). What they write is kept in the catalog folder or
+    its cache;
+  - roles: the login set by the front server and the groups read from the LDAP ([accounts] of catalog.toml,
+    accounts.py). For the development, `catalog.py serve --dev-roles` lets the page choose its role in its header
+    (anyone may then be admin: never on a public site). With neither, the only routes that write are those of the
+    videos;
   - a request never carries a path: a visitor names a dataset and a session by their ids, looked up in the index;
   - what is not public is not in the tables of this server at all (no list, no search, no guessed address shows it);
   - an error never tells a path of this machine.
@@ -173,8 +179,9 @@ def gzip_bytes(body):
 
 
 def _visible(d, groups):
-    """THE rule of what is seen (design 15.3): a public dataset by everyone; one with a list of groups by the accounts
-    of one of them (groups: their set, "all" for an admin, None for a visitor). What is not seen does not exist."""
+    """THE rule of what is seen (docs/users/security.md, "What is not public does not exist"): a public dataset by
+    everyone; one with a list of groups by the accounts of one of them (groups: their set, "all" for an admin, None
+    for a visitor). What is not seen does not exist."""
     vis = d.get("visibility", "public")
     if vis == "public" or groups == "all":
         return True
@@ -337,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     timeout = 30            # a connection that sends nothing is closed
     catalog = None          # set by serve()
-    dev_roles = False       # serve --dev-roles: the page says its role (development only, before LDAP)
+    dev_roles = False       # serve --dev-roles: the page says its role (development only, never with [accounts])
     jobs = None             # the queue of the videos (videojobs.Jobs)
     dev_acc = None          # with it: (accounts.Accounts, accounts.SimDirectory): the accounts of the simulated directory
     accounts = None         # accounts.Accounts of [accounts] in catalog.toml: the login from the front server, its role
@@ -416,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         return accounts.at_least(self.role(), need)
 
     def may(self, what):
-        """May do this (accounts.CAN: propose_signed, review, describe, fmdt, admin)."""
+        """May do this (accounts.CAN: propose, propose_signed, review, describe, fmdt, version, admin)."""
         need = accounts.CAN[what][0]
         return need == "visitor" or self.can(need)
 
@@ -1325,8 +1332,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, hit[1], "image/png", cache="private, no-cache", extra={"ETag": tag})
 
     def get_composite(self, q):
-        """A composite image of a stretch of a session, for an admin who chooses a thumbnail (it costs a few seconds
-        of the machine: not for a visitor). d, s, a (first frame), b (last), m (mode), x y w h (crop, all or none)."""
+        """A composite image of a stretch of a session, for the team (is_admin) choosing a thumbnail (it costs a few
+        seconds of the machine: not for a visitor). d, s, a (first frame), b (last), m (mode), x y w h (crop, all or
+        none)."""
         if not self.is_admin():
             return self.not_found()
         if not composite.available():
@@ -1428,8 +1436,9 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def post_thumbnail(self):
-        """The thumbnail chosen by an admin for a dataset ({"d", "session", "first", "last", "crop", "mode"}), or the
-        default again ({"d", "reset": true}). Kept in the catalog folder; the card shows it at once."""
+        """The thumbnail chosen by the team (a validator or an admin) for a dataset ({"d", "session", "first", "last",
+        "crop", "mode"}), or the default again ({"d", "reset": true}). Kept in the catalog folder; the card shows it at
+        once."""
         body = self.admin_body()
         if body is None:
             return
@@ -1454,7 +1463,7 @@ class Handler(BaseHTTPRequestHandler):
             THUMBS.pop(d["id"], None)
         self.send_json(200, {"ok": True, "thumbnail": kept})
 
-    # ---- administration (admin.py): with --dev-roles, for an admin; none of it exists otherwise ---- #
+    # ---- administration (admin.py): where roles exist (accounts or --dev-roles), for the team; else none of it ---- #
     def get_admin(self, q):
         """The administration, as the role of who asks sees it: a validator the proposals and the computations; an
         admin also the settings, the roles, the downloads and the audit log."""
@@ -1625,7 +1634,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True, "proposal": r, "left": max(0, most - self.quota.used("proposals", key))})
 
     def _proposal(self, q):
-        """(catalog, proposal, (dataset, session) or None) for an admin; None when refused (answered)."""
+        """(catalog, proposal, (dataset, session) or None) for the team (is_admin); None when refused (answered)."""
         if not self.roles_on() or not self.is_admin():
             return self.not_found()
         c = self.cat()

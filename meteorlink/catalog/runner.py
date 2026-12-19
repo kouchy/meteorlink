@@ -1,7 +1,7 @@
-"""The runner of the requests of computation (design, section 14.4): FMDT again on a session of a dataset, with the
-four settings an admin chose on the site. The site never runs a command: it only puts requests in requests/ of the
-catalog folder. This program, started apart (`catalog.py run-requests`), runs them one at a time, one runner at a
-time (a lock in runs/).
+"""The runner of the requests of computation (docs/catalog.md, "The runner of the requests"): FMDT again on a session
+of a dataset, with the four settings the team (a validator or an admin) chose on the site. The site never runs a
+command: it only puts requests in requests/ of the catalog folder. This program, started apart (`catalog.py
+run-requests`), runs them one at a time, one runner at a time (a lock in runs/).
 
 On a public site it runs under an account of its own, which reads the data and writes only in runs/ and requests/ of
 the catalog folder: a compromised site gets no more than the right to put valid requests in the queue. For that, the
@@ -13,8 +13,9 @@ What a run is. The frames of the session, every one, in their order, converted t
 them for FMDT during the night (basler_meteor_night.cpp, to_gray8: value minus the black level, shifted right, kept
 within 0..255), sent to FMDT through a named pipe in its RAW-STREAM format; FMDT writes its tracks on its output.
   - the shift is the one the acquisition wrote in the session_*.json in force for each segment (fmdt_shift; run_night.sh
-    gives 2 for Mono12 and Mono12p since 12 December 2026); -1 or nothing written: the table of the acquisition (Mono8
-    0, Mono10 2, Mono12 and Mono12p 4), and run.json says it was assumed;
+    gives 2 for Mono12 and Mono12p since 12 December 2026); -1: the table of the acquisition (AUTO_SHIFT:
+    Mono8 0, Mono12 and Mono12p 4; a session in another format is refused); nothing written: the same table, and
+    run.json says it was assumed;
   - the black level of each frame is the one the acquisition used (fmdt_index.csv, column FMDT_Black, found by the
     time of the frame); a frame FMDT did not get during the night takes the level of the frame before it, a frame
     before the first level the first one (run.json counts each case). Without those levels: the fixed level of the

@@ -104,11 +104,8 @@ lists the operators by name and counts the observers.
 - **Not** back: a night that was running (restart it from the dashboard: same night folder, new launch id).
 - **The SSD**: it is automounted by GNOME only when a desktop session is opened (RDP). At startup the dashboard tries
   `udisksctl mount` (also the "Mount SSD" button in Pre-flight), but polkit refuses it without a desktop session
-  unless this rule is installed once:
-  ```bash
-  sudo cp ~/workspace/meteorlink/system/polkit-meteor-ssd.rules /etc/polkit-1/rules.d/50-meteor-ssd.rules
-  ```
-  (it allows `cassagnea` to mount the partition labelled `ExtremePro`, at the usual `/run/media/cassagnea/ExtremePro`).
+  unless the polkit rule of the install step `polkit-disks` is there (`install/install.sh --only polkit-disks`): it
+  lets the user of the dashboard mount the disks whose labels it was given, at the usual `/run/media/<user>/<label>`.
 
 ## Why the acquisition survives the dashboard
 
@@ -119,7 +116,7 @@ lists the operators by name and counts the observers.
   `~/.local/state/meteor_dashboard/run_night_<UTC>.log`.
 - The dashboard keeps no state of its own: it finds the running night by scanning `/proc` (`run_night.sh`,
   `basler_meteor_night`, `fmdt-detect*`), so it also monitors a night started by hand from a terminal.
-- Linger is enabled for `cassagnea` (`loginctl enable-linger cassagnea`, done on 2026-12-10): the user's processes
+- Linger is enabled for the user of the dashboard (`loginctl enable-linger $USER`, install step `linger`): its processes
   survive even if every RDP/SSH session is logged out. The Pre-flight tab warns if it is ever off again.
 
 ## Tabs
@@ -419,7 +416,7 @@ Labels made before the names existed have none and stay valid.
 Tick "Pylon camera emulator": the dashboard sets `PYLON_CAMEMU=1` **and** `--serial 0815-0000`. Without the serial,
 Pylon opens the real camera, which is listed first. The emulator does not accept the real camera's `.pfs`: create
 one in Camera → Configuration (emulator ticked, options `--fps 25 --pixel-format Mono12`, save as `emu_test`),
-then use it as the `.pfs` in Start, with a custom output folder (e.g. `/run/media/cassagnea/ExtremePro/dashboard_test`)
+then use it as the `.pfs` in Start, with a custom output folder (e.g. `/run/media/<user>/<disk>/dashboard_test`)
 and `FORCE=1` if needed. `POST /api/start` also accepts `"fifo": "/run/user/1000/other.fifo"` to run a test next to
 another acquisition.
 

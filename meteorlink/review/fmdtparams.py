@@ -1,6 +1,6 @@
 """The four detection settings of FMDT that an operator may change, their bounds, and their check: one copy for
-MeteorLink Campaign (presets, launch of a night, demo) and MeteorLink Catalog (requests of computation, section 14.4
-of the design: numbers checked against known bounds, never free text on a command line). The other options a request
+MeteorLink Campaign (presets, launch of a night, demo) and MeteorLink Catalog (requests of computation: numbers
+checked against known bounds, never free text on a command line). The other options a request
 of the Catalog may give (FMDT_MORE, FMDT_EXTRA) are checked here too, FMDT_EXTRA against the --help of the FMDT
 that will run."""
 

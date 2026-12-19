@@ -521,7 +521,16 @@ D="$S/home/workspace/meteorlink"; mkdir -p "$D" "$S/home/.config/systemd/user" "
 cp -R "$HERE/install" "$HERE/scripts" "$HERE/system" "$D/"
 cp "$HERE/system/meteor-dashboard.service" "$S/home/.config/systemd/user/"                     # scripts/start_dashboard.sh install
 echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
-sed "s/cassagnea/$(id -un)/" "$HERE/system/polkit-meteor-disks.rules" > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"   # sudo cp, for this user
+cat > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" << EOF    # the rule the first machine had, copied by hand
+polkit.addRule(function(action, subject) {
+    var labels = ["ExtremePro", "HDD Backup"];
+    if (subject.user == "$(id -un)" &&
+        action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 &&
+        labels.indexOf(action.lookup("id.label")) >= 0) {
+        return polkit.Result.YES;
+    }
+});
+EOF
 touch "$S/root/var/lib/systemd/linger/$(id -un)"
 for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd/system/$t.target"; done
 before="$(snap)"

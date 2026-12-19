@@ -48,14 +48,14 @@ roles:
 
 
 def mock_directory():
-    """A directory like the laboratory's: groups under ou=Groups,dc=dalek, posixGroup, memberUid = the login."""
+    """A directory like the laboratory's: groups under ou=Groups,dc=example,dc=org, posixGroup, memberUid = the login."""
     import ldap3
     srv = ldap3.Server("mock")
     conn = ldap3.Connection(srv, client_strategy=ldap3.MOCK_SYNC)
     for cn, members in (("meteor", ["alice", "bob"]), ("interns", ["carol", "bob"]), ("admins", ["alice", "eve"])):
-        conn.strategy.add_entry("cn=%s,ou=Groups,dc=dalek" % cn, {"objectClass": ["posixGroup"], "cn": cn, "memberUid": members,
+        conn.strategy.add_entry("cn=%s,ou=Groups,dc=example,dc=org" % cn, {"objectClass": ["posixGroup"], "cn": cn, "memberUid": members,
                                                                   "gidNumber": 1000})
-    conn.strategy.add_entry("uid=alice,ou=Users,dc=dalek", {"objectClass": ["posixAccount"], "uid": "alice", "cn": "Alice"})
+    conn.strategy.add_entry("uid=alice,ou=Users,dc=example,dc=org", {"objectClass": ["posixAccount"], "uid": "alice", "cn": "Alice"})
     conn.bind()
     return conn
 
@@ -73,10 +73,10 @@ def test_parse():
 
 def test_ldap():
     conn = mock_directory()
-    g = accounts.ldap_groups("ldap://front.dalek", "ou=Groups,dc=dalek", "bob", connection=conn)
+    g = accounts.ldap_groups("ldap://ldap.example.org", "ou=Groups,dc=example,dc=org", "bob", connection=conn)
     check("LDAP: the groups of a login by memberUid (no memberOf)", g == {"meteor", "interns"}, g)
-    check("LDAP: a login in no group", accounts.ldap_groups("", "ou=Groups,dc=dalek", "zed", connection=conn) == set())
-    check("LDAP: a login with filter characters is escaped, finds nothing", accounts.ldap_groups("", "ou=Groups,dc=dalek", "*", connection=conn) == set())
+    check("LDAP: a login in no group", accounts.ldap_groups("", "ou=Groups,dc=example,dc=org", "zed", connection=conn) == set())
+    check("LDAP: a login with filter characters is escaped, finds nothing", accounts.ldap_groups("", "ou=Groups,dc=example,dc=org", "*", connection=conn) == set())
 
 
 def test_roles(tmp):
@@ -90,9 +90,9 @@ def test_roles(tmp):
         calls.append(login)
         if login == "down":
             raise OSError("the directory cannot be reached")
-        return accounts.ldap_groups("", "ou=Groups,dc=dalek", login, connection=conn)
+        return accounts.ldap_groups("", "ou=Groups,dc=example,dc=org", login, connection=conn)
 
-    a = accounts.Accounts(folder, {"header": "X-Remote-User", "ldap": "ldap://front.dalek", "groups_base": "ou=Groups,dc=dalek",
+    a = accounts.Accounts(folder, {"header": "X-Remote-User", "ldap": "ldap://ldap.example.org", "groups_base": "ou=Groups,dc=example,dc=org",
                                    "rescue_admin": "rescue"}, groups_of)
     want = {"boss": "admin", "alice": "validator", "bob": "validator", "carol": "annotator", "solo": "annotator", "eve": "reader",
             "zed": "reader", "rescue": "admin", None: "visitor"}
@@ -220,8 +220,8 @@ def test_site(tmp):
             f.write('title = "Dataset %s"\nformat = "rms-ff"\npath = "."\nvisibility = %s\nlicense = "CC-BY-4.0"\nowner = "tests"\n'
                     '[[sessions]]\nid = "n1"\npath = "%s"\n' % (oid, vis, st))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://front.dalek"\n'
-                'groups_base = "ou=Groups,dc=dalek"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n'
+        f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://ldap.example.org"\n'
+                'groups_base = "ou=Groups,dc=example,dc=org"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n'
                 'no_proxy_secret = "%s"\n' % (data, accounts.NO_SECRET))
     with open(os.path.join(cat, "catalog.toml")) as f:
         t = f.read()
@@ -234,7 +234,7 @@ def test_site(tmp):
     subprocess.run([sys.executable, os.path.join(root, "catalog.py"), "fingerprint", cat], capture_output=True)
     index.write(index.build(cat))
     conn = mock_directory()
-    acc = accounts.from_catalog(cat, lambda login: accounts.ldap_groups("", "ou=Groups,dc=dalek", login, connection=conn))
+    acc = accounts.from_catalog(cat, lambda login: accounts.ldap_groups("", "ou=Groups,dc=example,dc=org", login, connection=conn))
     check("prepare: --dev-roles and [accounts] together are refused", refused(lambda: web.prepare(cat, dev_roles=True, accounts_=acc)))
     web.prepare(cat, accounts_=acc)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)

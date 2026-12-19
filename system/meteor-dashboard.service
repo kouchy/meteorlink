@@ -1,4 +1,4 @@
-# systemd user unit: starts the meteor dashboard at boot (needs `loginctl enable-linger cassagnea`).
+# systemd user unit: starts the meteor dashboard at boot (needs `loginctl enable-linger $USER`).
 # Installed by `scripts/start_dashboard.sh install`.
 [Unit]
 Description=Geminids 2026 meteor night dashboard (http://0.0.0.0:8765/)

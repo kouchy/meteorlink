@@ -1,8 +1,9 @@
-"""What one place has used today (a UTC day): bytes downloaded, proposals of labels sent. The limits are the
-settings of the catalog (settings.py); here only the counting.
+"""What one place has used today (a UTC day): bytes downloaded, proposals of labels sent, videos asked (KINDS). The
+limits are the settings of the catalog (settings.py); here only the counting.
 
 - A place is what proposals.place_of makes of an address (IPv4; the /56 of an IPv6), kept as a keyed hash
-  (the secret of the proposals): the file never holds an address.
+  (the secret of the proposals): the file never holds an address. The proposals and the videos of a signed-in
+  account are counted by account instead (web.py, prop_key), the same way.
 - Kept in cache/quota.json of the catalog folder, written at most every WRITE_S seconds and when the day changes:
   a restart of the server does not give the day again. Forgotten at 00:00 UTC.
 - At most PLACES places a day (the most used are kept when there are more: a crawler of many addresses cannot fill

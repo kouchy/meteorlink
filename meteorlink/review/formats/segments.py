@@ -13,6 +13,8 @@ from meteorlink.review import replay
 from meteorlink.review import segz
 from meteorlink.review.frames import frame_to_hi_lo
 
+# The pixel formats this reader knows (frames.frame_to_hi_lo reads no other: a Mono10 or Mono10p session is not read).
+# Mono16 is 16 bits as recorded, but pixels() gives its top 12 bits only.
 BIT_DEPTH = {"Mono8": 8, "Mono12p": 12, "Mono12": 12, "Mono16": 16}
 
 
@@ -38,8 +40,9 @@ class Session:
         return self.night.frame(i)[0]
 
     def pixels(self, i):
-        """Frame i as one value per pixel, row after row, on bit_depth bits: a numpy uint16 array of shape
-        (height, width) when numpy is installed, else an array.array('H') of width * height values."""
+        """Frame i as one value per pixel, row after row: a numpy uint16 array of shape (height, width) when numpy is
+        installed, else an array.array('H') of width * height values. The values are on 8 bits (Mono8) or 12 bits
+        (Mono12, Mono12p, and Mono16, of which only the top 12 bits are kept: frame_to_hi_lo)."""
         hi, lo = frame_to_hi_lo(self.frame(i), self.width, self.height, self.pixel_format)
         try:
             import numpy as np

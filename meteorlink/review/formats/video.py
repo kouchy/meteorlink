@@ -1,5 +1,5 @@
-"""Videos: a folder of video files (H.264, H.265, MPEG-1/4, MJPEG, FFV1, AVI Y800, ...), read through ffmpeg. Most
-of the datasets of the inventory of the laboratory are in such files (design, section 15.1).
+"""Videos: a folder of video files (H.264, H.265, MPEG-1/4, MJPEG, FFV1, AVI Y800, ...), read through ffmpeg. Many
+recorded meteor datasets are in such files.
 
 One file is one piece of the session (a segment of the timeline of the viewer); its frames follow those of the file
 before. What is known of each file comes from ffprobe (size, frame rate, number of frames, pixel format, the time

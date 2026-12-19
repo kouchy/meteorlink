@@ -2,7 +2,9 @@
 and place FMDT detections on the night timeline.
 
 A night folder (written by basler_meteor_night through run_night.sh) holds:
-  seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame (Local_UT, BlockID, Frame_Index...)
+  seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame, with the columns
+                            Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp; only Local_UT (column 0)
+                            and Frame_Index (column 3) are read, a row without its fifth column is not complete yet
   seg_<UTC>.binz            the same frames compressed without loss (segz.py, docs/segment-format.md), read the same way
   session_<UTC>.json        width, height, pixel format, frame_bytes (one per acquisition start)
   fmdt/<launch>_run_<N>/    tracks.txt (written when the FMDT run ends), fmdt_params.txt

@@ -11,6 +11,8 @@ scanning its records.
     python3 segz.py compress NIGHT_FOLDER --codec zstd --jobs 8
     python3 segz.py verify NIGHT_FOLDER --against NIGHT_FOLDER
     python3 segz.py decompress FILE.binz --out DIR
+    python3 segz.py recover FILE.binz --out DIR     (a segment left without index and footer by a crash)
+    python3 segz.py bench                           (speed of this implementation on synthetic frames)
 
 Nothing is ever deleted or overwritten by this tool: an existing destination is refused, the result is written under
 a temporary name and renamed at the end. Standard library only (zstd: compression.zstd of Python >= 3.14, else the

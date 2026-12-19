@@ -1,8 +1,9 @@
 # MeteorLink Catalog
 
-A site to browse, replay and (later) download recorded datasets. It only reads: there is no route that writes, a
-request never carries a path, and the data folders can be mounted read-only. The design, the decisions and what
-is still to do are in the design document of the project; this page says how to run what exists.
+A site to browse, replay and download recorded datasets. It never writes in the data: what the site writes (the
+labels proposed, the descriptions, the thumbnails, the settings, the videos made on request) goes in the catalog
+folder or its cache, a request never carries a path, and the data folders can be mounted read-only. This page says
+how to run it.
 
 ## The catalog folder
 
@@ -232,7 +233,7 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   format and the frame rate in its header), `frames.csv` (the UTC time of every frame: they are not evenly spaced
   when the camera lost some), the labels, a README and the sums. Same limits; 16 bits a pixel weigh more than the
   12 of the camera;
-- **an extract for RMS** (the Global Meteor Network, design 15.7, writing): FF files of 256 frames (the last one
+- **an extract for RMS** (the Global Meteor Network): FF files of 256 frames (the last one
   fewer), each the four 8-bit images RMS makes (the largest value of each pixel, the frame where it came, the mean
   and the standard deviation of the others), of the 8-bit frames FMDT got during the night (the black level and the
   shift of the acquisition: `runner.frame8`, the same as the runner of requests); an FTPdetectinfo of the meteors of
@@ -286,7 +287,7 @@ no name of a visitor): what is used.
 
 ## Accounts
 
-The catalog never sees a password (design, section 14). The front server that carries HTTPS signs the team in against
+The catalog never sees a password. The front server that carries HTTPS signs the team in against
 the LDAP of the laboratory and passes the login in a header it sets itself, after removing any header of that name the
 visitor sent; the catalog listens on this machine only and takes that header only from a connection of this machine.
 `meteorlink/catalog/accounts.py` does the rest, from the table `[accounts]` of `catalog.toml` (which the site never
@@ -294,15 +295,15 @@ writes):
 
 ```toml
 [accounts]
-header = "X-Remote-User"            # the header the front server sets
-ldap = "ldap://front.dalek"         # the groups of a login: posixGroup entries with memberUid = the login
-groups_base = "ou=Groups,dc=dalek"  # (the directory gives no memberOf; an anonymous search is enough)
-rescue_admin = "acassagne"          # always an admin, whatever roles.yaml says: nobody is ever locked out
-proxy_secret_file = "proxy.secret"  # a secret (16+ characters, chmod 600) the front server sends in X-Catalog-Proxy
-ldap_ca = "/etc/ssl/certs/lab-ca.pem"   # with ldaps://: the directory is checked (else its answers are not authenticated)
-login_url = "/login"                # where the front server signs in and out (links in the header of the page)
+header = "X-Remote-User"                        # the header the front server sets
+ldap = "ldap://ldap.example.org"                # the groups of a login: posixGroup entries with memberUid = the login
+groups_base = "ou=Groups,dc=example,dc=org"     # (the directory gives no memberOf; an anonymous search is enough)
+rescue_admin = "jdoe"                           # always an admin, whatever roles.yaml says: nobody is ever locked out
+proxy_secret_file = "proxy.secret"              # a secret (16+ characters, chmod 600) the front server sends in X-Catalog-Proxy
+ldap_ca = "/etc/ssl/certs/lab-ca.pem"           # with ldaps://: the directory is checked (else its answers are not authenticated)
+login_url = "/login"                            # where the front server signs in and out (links in the header of the page)
 logout_url = "/logout"
-users_base = "ou=Users,dc=dalek"    # optional: the names of the members (posixAccount uid=<login>, cn or displayName)
+users_base = "ou=Users,dc=example,dc=org"       # optional: the names of the members (posixAccount uid=<login>, cn or displayName)
 ```
 
 **The name of an account.** The LDAP gives a login, not the name a person wants to be known by: an account gives
@@ -328,11 +329,11 @@ as on the real site; the audit log names the login. Without the file, the menu o
 ```yaml
 # directory.dev.yaml
 users:                               # login: name
-  acassagne: Adrien C.
   jdoe: Jane Doe
+  asmith: Alice Smith
 groups:                              # cn: [logins]
-  meteorlink_admin: [acassagne]
-  meteorlink_annotator: [jdoe]
+  meteorlink_admin: [jdoe]
+  meteorlink_annotator: [asmith]
 ```
 
 `roles.yaml`, in the catalog folder, gives the roles to logins and to groups (comments allowed); a login takes the
@@ -343,7 +344,7 @@ changes the file there (the file before kept as `roles.yaml.bak`, comments kept)
 
 ```yaml
 roles:
-  admin:     {users: [acassagne], groups: [meteorlink_admin]}   # the settings of the site, the roles, the downloads, the audit log
+  admin:     {users: [jdoe], groups: [meteorlink_admin]}        # the settings of the site, the roles, the downloads, the audit log
   validator: {groups: [meteorlink_validator]}                   # descriptions, thumbnails, proposals, FMDT again on a session
   annotator: {groups: [meteorlink_annotator]}                   # proposes labels under the login, with the limits of an account
 ```
@@ -405,7 +406,7 @@ LimitRequestBody 8388608                            # a proposal of labels: 6 MB
   AuthType form
   AuthName team
   AuthFormProvider ldap
-  AuthLDAPURL "ldaps://front.dalek/ou=Users,dc=dalek?uid"
+  AuthLDAPURL "ldaps://ldap.example.org/ou=Users,dc=example,dc=org?uid"
   AuthLDAPRemoteUserAttribute uid           # the uid of the entry, whatever case was typed
   Session On
   SessionCookieName session path=/;Secure;HttpOnly;SameSite=Strict
@@ -444,7 +445,7 @@ As much as possible is administered where a visitor looks, in the colour of the 
   (`/api/admin/fmdt/preview`, built by `runner.command` as the runner builds it), or what is wrong. *Draw its tracks
   live* (checked by default for a session of an hour or less): FMDT then writes a log per frame, slower on a long
   session. The same form is on *Administration > Computations*, for any session. The request waits in `requests/`, fifty at most (the site refuses more, the runner looks at no
-  more), for the runner (below): the site never runs a command (design, section 14.4). Both panels are placed like
+  more), for the runner (below): the site never runs a command. Both panels are placed like
   those of the viewer: under the timeline, or left or right of the image; panels stacked at one side are parted by
   bars to drag (the share of the height of the two panels around each bar; double-click: equal shares), kept by the
   browser;
@@ -498,7 +499,7 @@ of the objects: all go through one function, `web.Handler.read_session`); the da
 
 ### Proposals of labels
 
-The only thing the public writes (design, section 15.5), and only where admins exist to read it (with `--dev-roles`
+The only thing the public writes, and only where admins exist to read it (with `--dev-roles`
 until LDAP; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
 the visitor with a name or pseudonym (1 to 40 characters, one line; an annotator proposes under the login), and
 two things the visitor may add: an e-mail address, so that the team can thank them (never shown nor shared: it is

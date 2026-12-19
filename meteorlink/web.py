@@ -159,16 +159,24 @@ class Handler(BaseHTTPRequestHandler):
     # ---- GET routes: one method per path, listed in GET below. They only read: open to the observers. ---- #
 
     def get_page(self, q):
+        """/ and /index.html: the page of the dashboard (static/index.html; its modules come from /ui/ and /app/)."""
         with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
             return self.send_bytes(f.read(), "text/html; charset=utf-8")
 
-    def get_status(self, q):   # also the heartbeat of the page: who is connected is counted from it
+    def get_status(self, q):
+        """/api/status: the state of the night, the processes and the disks (status.build_status), with who is
+        connected. Also the heartbeat of the page: the people connected are counted from it."""
         return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
 
     def get_defaults(self, q):
+        """/api/defaults: what the form of a new night starts with (launch.defaults: night, end time, options of the
+        camera and of FMDT, pixel format, .pfs files)."""
         return self.send_json(200, defaults())
 
     def get_preflight(self, q):
+        """/api/preflight?pixfmt=&hours=&disk=&night=: the checks before a night (checks.preflight: disks and free
+        space for that pixel format and duration, camera, USB memory, clock and GPS, night folder). A bad hours is
+        ignored, not refused."""
         hours = q.get("hours", [None])[0]
         try:
             float(hours or 0)
@@ -180,67 +188,92 @@ class Handler(BaseHTTPRequestHandler):
                                                         q.get("night", [None])[0] or None)})
 
     def get_machine(self, q):
+        """/api/machine: the Machine tab (machine.status: file indexer, audio outputs, Bluetooth, preferences)."""
         return self.send_json(200, machine.status())
 
     def get_timesource(self, q):
+        """/api/machine/timesource: the time source chosen (GPS or Internet) and what chrony uses (timesource.state)."""
         return self.send_json(200, timesource.state())
 
     def get_sounds(self, q):
+        """/api/sounds: the settings of the sound mixer, the bank of sounds, the player and the recent events
+        (sounds.api_get)."""
         return self.send_json(200, sounds.api_get())
 
     def get_sound_wav(self, name):
+        """/api/sounds/<name>.wav: one sound of the bank, the same file the machine plays (404 for an unknown name)."""
         b = sounds.wav_bytes(name)
         if b is None:
             return self.send_json(404, {"error": "no such sound"})
         return self.send_bytes(b, "audio/wav")
 
     def get_machine_checks(self, q):
+        """/api/machine/checks: the configuration checklist of the machine, read-only (machine.checks)."""
         return self.send_json(200, {"checks": machine.checks()})
 
-    def get_black_measure(self, q):   # dark end of the frames being acquired (black level calibration)
+    def get_black_measure(self, q):
+        """/api/black/measure: the dark end of the frames being acquired, to choose the black level of FMDT."""
         return self.send_json(*black_measure())
 
-    def get_compress_estimate(self, q):   # ratio and speed of the lossless codecs on the frames being acquired
+    def get_compress_estimate(self, q):
+        """/api/compress/estimate: ratio and speed of the lossless codecs on the frames being acquired."""
         return self.send_json(*compress_estimate())
 
-    def get_machine_net(self, q):   # Wi-Fi access point and RDP server, read-only
+    def get_machine_net(self, q):
+        """/api/machine/net: the Wi-Fi access point and the RDP server, read-only, as seen from this browser's
+        address."""
         return self.send_json(200, machine.net_status(self.client_address[0], self.headers.get("Host")))
 
     def get_clock(self, q):
+        """/api/clock: the state of the clock as chrony tells it (checks.check_clock: source, offset)."""
         return self.send_json(200, check_clock())
 
     def get_log(self, q):
+        """/api/log?which=acq|console|preview|fmdt...&n=&run=: the last n lines (5000 at most) of a log of the
+        running night (logs.log_view)."""
         return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
                                             q.get("run", [""])[0]))
 
     def get_fmdt_presets(self, q):
+        """/api/fmdt/presets: the presets of the four settings of FMDT, the values of run_night.sh, the campaign and
+        demo presets, and the bounds of each setting (fmdtparams.FMDT_PARAMS)."""
         return self.send_json(200, {"presets": load_presets(), "run_night": rn_fmdt_params(),
                                     "campaign": CAMPAIGN_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
                                     "params": [{"key": k, "var": v, "opt": o, "min": r[0], "max": r[1]}
                                                for k, v, o, r, _ in FMDT_PARAMS]})
 
     def get_demo_info(self, q):
+        """/api/demo/info: the demo videos and how far FMDT went on them with the settings of the query
+        (demomode.demo_info)."""
         return self.send_json(200, demo_info(q))
 
     def get_replay_sources(self, q):
+        """/api/replay/sources: the nights that can be replayed (recorded or running) and the demo videos
+        (review.replay_sources)."""
         return self.send_json(200, replay_sources(q))
 
-    def get_replay_progress(self, q):   # how far the opening of a night is (asked while info is awaited)
+    def get_replay_progress(self, q):
+        """/api/replay/progress?folder=: how far the opening of a night is (asked while /api/replay/info is awaited)."""
         return self.send_json(200, replay.progress(q.get("folder", [""])[0]) or {"frac": None})
 
     def get_replay_info(self, q):
+        """/api/replay/info?folder=: the timeline of a night, its frames and what FMDT detected (review.replay_info);
+        404 for a folder that is not a night."""
         try:
             return self.send_json(200, replay_info(q))
         except ValueError as e:
             return self.send_json(404, {"error": str(e)})
 
     def get_gt(self, q):
+        """/api/gt: the labels of a night or of the demo videos, their history and whether undo / redo is possible
+        (review.gt_list)."""
         try:
             return self.send_json(200, gt_list(q))
         except ValueError as e:
             return self.send_json(404, {"error": str(e)})
 
     def get_gt_export(self, q):
+        """/api/gt/export: the labels as a ground-truth file of fmdt-check / fmdt-visu (--gt-path), as an attachment."""
         try:
             text, name = gt_export(q)
         except ValueError as e:
@@ -249,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                                {"Content-Disposition": 'attachment; filename="%s"' % name})
 
     def get_replay_frame(self, q):
+        """/api/replay/frame.png?folder=&g=: one frame of a night as the page shows it (g < 0: the newest one), its
+        facts in the X-Frame-Meta header."""
         try:
             png, meta = replay_frame(q)
         except (ValueError, OSError) as e:
@@ -256,6 +291,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
 
     def get_demo_frame(self, q):
+        """/api/demo/frame.png?g=: one frame of the demo videos as the page shows it, its facts in X-Frame-Meta."""
         try:
             png, meta = demo_frame(q)
         except (ValueError, OSError) as e:
@@ -263,6 +299,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
 
     def get_live_frame(self, q):
+        """/api/frame.png: the newest frame of the acquisition running (night or preview), its facts in X-Frame-Meta;
+        404 when nothing runs."""
         try:
             png, meta = live_frame(q)
         except (ValueError, KeyError, OSError) as e:
@@ -303,6 +341,8 @@ class Handler(BaseHTTPRequestHandler):
                     os.remove(path)
 
     def get_clip(self, q):
+        """/api/clip?path=&fmt=web|orig: a meteor clip written by FMDT, only under the folders of the nights
+        (review.clip_allowed). web: a copy the browsers can play (review.web_clip); orig: the file as FMDT wrote it."""
         path = q.get("path", [""])[0]
         if not clip_allowed(path):
             return self.send_json(403, {"error": "not allowed"})

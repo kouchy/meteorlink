@@ -5,7 +5,7 @@
     s = formats.open_session(path, "meteorlink-segments")  # or named
     s.frames, s.width, s.height, s.fps, s.start_utc
     raw = s.frame(0)             # the bytes of one frame, as the camera gave them
-    pix = s.pixels(0)            # the same frame as 16-bit values, one per pixel (numpy array when numpy is installed)
+    pix = s.pixels(0)            # the same frame, one uint16 per pixel holding 8 or 12 bits (numpy array if installed)
     s.time_of(0), s.index_at(s.start_utc + 60)
 
 A reader never writes: every file is opened for reading only. What a reader does not have (tracks, ground truth) is an

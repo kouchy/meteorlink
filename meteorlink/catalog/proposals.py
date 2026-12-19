@@ -2,10 +2,11 @@
 
 A visitor makes their own labels in the viewer (kept in their browser, static/catalog/layer.js) and proposes them to
 the team, under a name or pseudonym they choose. A proposal waits in a queue of the catalog folder (proposals/), seen
-by the admins only: nothing of it is shown on the site. An admin looks at the differences with the published ground
-truth (the comparison of MeteorLink Campaign, review/proposal.py), downloads the file, and accepts it where the ground
-truth is written (Proposal... of the Replay of MeteorLink Campaign: the catalog never writes the data; a new object
-accepted there keeps the name of who proposed it in its note), then marks it accepted or refused here, or removes it.
+by the team only (validators and admins): nothing of it is shown on the site. The team looks at the differences
+with the published ground truth (the comparison of MeteorLink Campaign, review/proposal.py), downloads the file, and
+accepts it where the ground truth is written (Proposal... of the Replay of MeteorLink Campaign: the catalog never
+writes the data; a new object accepted there keeps the name of who proposed it in its note), then marks it accepted
+or refused here, or removes it.
 
 What is kept is checked and small: the dataset and the session (ids of the index), a name of NAME_MAX characters, and
 at most ENTRIES_MAX objects, each a class of the list, its first and last frames (in the session), its two points,

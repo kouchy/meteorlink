@@ -1,12 +1,13 @@
-"""Sounds of the dashboard: one bank of sounds, played by meteor itself (its audio output: Bluetooth speaker, jack...)
-and/or by the browsers, as set in the sound mixer (Machine tab).
+"""Sounds of the dashboard: one bank of sounds, played by the acquisition machine itself (its audio output: Bluetooth
+speaker, jack...) and/or by the browsers, as set in the sound mixer (Machine tab).
 
 - Bank: every sound is rendered once to a WAV file (48 kHz mono) in STATE_DIR/sounds; the browsers load the same
-  files (/api/sounds/<id>.wav), so meteor and the page play exactly the same sound.
-- Player (meteor): an on-demand PipeWire stream (pw-cat reading stdin). It opens with 450 ms of silence (an A2DP
-  link that went idle needs ~0.1-0.25 s to wake up, and the speaker then loses the start of the sound: test T1,
-  15 Dec), mixes the sounds asked for, and closes after 25 s without sound (the speaker battery: no permanent stream).
-- Events (meteor): a thread reads the dashboard status every 5 s (alerts: new error / warning / reminder before the
+  files (/api/sounds/<id>.wav), so the machine and the page play exactly the same sound.
+- Player (the machine): an on-demand PipeWire stream (pw-cat reading stdin). It opens with 450 ms of silence (an
+  A2DP link that went idle needs ~0.1-0.25 s to wake up, and the speaker then loses the start of the sound, as
+  measured with a Bluetooth speaker), mixes the sounds asked for, and closes after 25 s without sound (the speaker
+  battery: no permanent stream).
+- Events (the machine): a thread reads the dashboard status every 5 s (alerts: new error / warning / reminder before the
   end, error repeated while active and not acknowledged) and the meteors/ folder of the running night every 0.25 s:
   FMDT creates a clip file as soon as it classifies a track as a meteor, so the sound comes a few tenths of a second
   after FMDT's decision (the page used to see it at its next status poll, 1 to 6 s).
@@ -365,7 +366,7 @@ class Player:
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
-# Settings (the "meteor" column of the mixer; the browser columns are stored in each browser)
+# Settings (the column of the mixer played by the machine; the browser columns are stored in each browser)
 # ------------------------------------------------------------------------------------------------------------------ #
 
 SET_LOCK = threading.Lock()
@@ -414,7 +415,7 @@ def save_settings(p):
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
-# Events played by meteor
+# Events played by the machine
 # ------------------------------------------------------------------------------------------------------------------ #
 
 PLAYER = None
@@ -439,7 +440,7 @@ FIRE_LOCK = threading.Lock()
 
 
 def fire(row, n=1, why=""):
-    """Play the sound of a mixer row on meteor, if its settings say so."""
+    """Play the sound of a mixer row on the machine, if its settings say so."""
     s = load_settings()
     m, r = s["master"], s["rows"][row]
     if not (m["on"] and r["on"]) or (m["night_only"] and not EV["running"]):
@@ -554,7 +555,7 @@ def api_set(p):
 
 
 def api_test(p):
-    """Play a sound on meteor now, whatever the settings (the ▶ buttons of the mixer)."""
+    """Play a sound on the machine now, whatever the settings (the ▶ buttons of the mixer)."""
     sid = p.get("sound")
     vol = max(0.0, min(1.0, float(p.get("volume", 1.0))))
     m = load_settings()["master"]

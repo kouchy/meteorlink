@@ -1668,7 +1668,7 @@ def test_names_directory(tmp, cat):
     from meteorlink.catalog import people as cpeople, proposals
     check("names: parentheses must close, one level", _refused(lambda: proposals.clean_name("Bob :)")) and _refused(lambda: proposals.clean_name("A ((B))"))
           and proposals.clean_name("Jane (FR)") == "Jane (FR)")
-    check("names compared as written: full-width letters, soft hyphens, spaces, case", cpeople.name_key("\uff41\uff43a\u00adssagne") == "acassagne"
+    check("names compared as written: full-width letters, soft hyphens, spaces, case", cpeople.name_key("\uff2a\uff44o\u00ade") == "jdoe"
           and cpeople.name_key("  Jane   DOE ") == "jane doe")
     # settings: yes / no, and lists of names
     folder = os.path.join(tmp, "names_settings")

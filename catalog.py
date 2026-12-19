@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MeteorLink Catalog: browse and replay recorded datasets, read-only.
+"""MeteorLink Catalog: browse and replay recorded datasets; the data are only read.
 
     catalog.py check        CATALOG    read the descriptions and the sessions, say what is wrong and where each dataset
                                        stands against its declared versions (nothing is written)

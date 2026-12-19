@@ -142,7 +142,7 @@ text carries numbers that change (the page flashes, the speaker sounds, only for
 | A new option `run_night.sh` or the acquisition accepts | `runnight.py`, `options.py` (which options the form may type, which the script sets itself) | `/api/start/check` of `dev/mock_server.py` |
 | A new value of `/api/status` | `status.build_status`; its reader in `static/app/monitor/status.js` | `dev/mock_server.py`; `dev/snapshot_api.py` compares it before and after |
 | Something FMDT does during the night | `fmdt.py` (presets, live changes); the settings and their bounds are in `review/fmdtparams.py` | `dev/mock_server.py` |
-| Disks and night folders | `disks.py`: `SUBDIR` and `DISK_LABELS` are still constants (an exception to [Generic code](../structure.md#conventions)); `system/polkit-meteor-disks.rules` | [Installation](../../users/install.md), [Night layout](../../users/night-layout.md) |
+| Disks and night folders | `disks.py`: `SUBDIR` and `DISK_LABELS` are still constants (an exception to [Generic code](../structure.md#conventions)); the install step `polkit-disks` (`install/steps.sh`) | [Installation](../../users/install.md), [Night layout](../../users/night-layout.md) |
 | What `review` asks of Campaign | `reviewhost.py` | `python3 dev/check_names.py` |
 
 Campaign has no test suite of its own: it needs the machine. Its routes are exercised against the simulated

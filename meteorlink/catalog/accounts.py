@@ -1,4 +1,4 @@
-"""Who asks, and what they may do: the accounts of the catalog (design, section 14; docs/catalog.md, "Accounts").
+"""Who asks, and what they may do: the accounts of the catalog (docs/catalog.md, "Accounts").
 
 The catalog never sees a password. The front server (Apache or nginx, the one with HTTPS) signs the visitor in
 against the LDAP of the laboratory and passes the login in a header it sets itself (header = of [accounts], e.g.
@@ -15,16 +15,16 @@ and not changeable from the site) is always an admin, so that nobody is ever loc
 
     # roles.yaml
     roles:
-      admin:     {users: [acassagne]}             # FMDT requests, and everything below
+      admin:     {users: [jdoe]}                  # FMDT requests, and everything below
       validator: {groups: [meteor]}               # publishes: descriptions, thumbnails, proposals of labels
       annotator: {groups: [interns], users: [x]}  # proposes labels
 
     # catalog.toml
     [accounts]
     header = "X-Remote-User"
-    ldap = "ldap://front.dalek"
-    groups_base = "ou=Groups,dc=dalek"
-    rescue_admin = "acassagne"
+    ldap = "ldap://ldap.example.org"
+    groups_base = "ou=Groups,dc=example,dc=org"
+    rescue_admin = "jdoe"
     login_url = "/login"      # where the front server signs in (optional)
     logout_url = "/logout"    # where it signs out (optional)
 
@@ -591,7 +591,7 @@ def _set_role(path, role, users, groups):
 
 
 SIM_FILE = "directory.dev.yaml"
-SIM_BASE, SIM_USERS = "ou=Groups,dc=dalek", "ou=Users,dc=dalek"
+SIM_BASE, SIM_USERS = "ou=Groups,dc=example,dc=org", "ou=Users,dc=example,dc=org"
 SIM_MAX = 64 * 1024
 
 
@@ -603,11 +603,11 @@ class SimDirectory:
 
         # directory.dev.yaml
         users:                         # login: name
-          acassagne: Adrien Cassagne
           jdoe: Jane Doe
+          asmith: Alice Smith
         groups:                        # cn: [logins]
-          meteorlink_admin: [acassagne]
-          meteorlink_annotator: [jdoe]
+          meteorlink_admin: [jdoe]
+          meteorlink_annotator: [asmith]
     """
 
     def __init__(self, folder):

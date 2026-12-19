@@ -1,12 +1,15 @@
-"""What an admin of the catalog does from the site (design, section 14), with the development roles until LDAP exists:
+"""What the team of the catalog (validators and admins, accounts.CAN) does from the site, written in the catalog
+folder, never in the data (docs/catalog.md, "Administration"):
 
 - the **audit log**: who did what and when, one JSON line per action, appended only (logs/audit.jsonl in the catalog
   folder). The admin pages read it; nothing rewrites it;
 - the **description of a dataset**: the fields a person writes (title, summary, licence, DOI, citation, owner),
   changed in its datasets/<id>.toml without touching the rest of the file (its comments, its tables, the order of
   its keys). The file read back must be the old one with that field only changed, else nothing is written. The
-  index is changed the same way at once (`catalog.py index` would give the same);
-- the **requests of computation** (14.4): a dataset, a session and the four settings of FMDT, checked against their
+  index is changed the same way at once (`catalog.py index` would give the same). The free tables (sensor,
+  optics, settings, position) are changed key by key the same way, and a version of the recordings is declared
+  (an admin only) by adding its [[versions]] block;
+- the **requests of computation**: a dataset, a session and the four settings of FMDT, checked against their
   bounds, put in a queue (requests/ in the catalog folder) for a separate runner (runner.py, `catalog.py
   run-requests`). The site itself never runs a command.
 """

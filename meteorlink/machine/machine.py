@@ -1,11 +1,12 @@
-"""Machine tab: meteor's own settings that the dashboard can change without sudo.
+"""Machine tab: the settings of the acquisition machine that the dashboard can change without sudo.
 
 - GNOME file indexer (localsearch-3): status, enable / disable (masked user units + autostart override), flush cache.
-- Audio output of meteor: PipeWire sinks (Bluetooth, jack, HDMI), default sink, volume, test sound, output order
+- Audio output of the machine: PipeWire sinks (Bluetooth, jack, HDMI), default sink, volume, test sound, output order
   with automatic fallback; Bluetooth speakers: scan, pair, connect, disconnect, forget, preferred speaker with
   automatic reconnection (a closed RDP session restarts PipeWire and drops the speaker).
-- Configuration checklist: the settings of config_machine_meteor.md, checked read-only; what needs sudo is shown as
-  a command for the operator, never run.
+- Configuration checklist: the settings the install steps put in place (install/install.sh: sleep-off, linger,
+  polkit-disks, bt-audio-user...), checked read-only; what needs sudo is shown as a command for the operator, never
+  run.
 - Network: the Wi-Fi access point (NetworkManager + iw) and the RDP server (GNOME Remote Desktop), read-only. No
   password or credential is ever read: nmcli is asked for named fields only, grdctl never gets --show-credentials.
 
@@ -17,6 +18,7 @@ import ipaddress
 import json
 import math
 import os
+import pwd
 import re
 import shlex
 import shutil
@@ -31,7 +33,7 @@ from meteorlink.machine import timesource
 STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 PREFS_FILE = os.path.join(STATE_DIR, "machine.json")
 TEST_WAV = os.path.join(STATE_DIR, "machine_test.wav")
-USER = os.environ.get("USER") or os.environ.get("LOGNAME") or "cassagnea"
+USER = os.environ.get("USER") or os.environ.get("LOGNAME") or pwd.getpwuid(os.getuid()).pw_name   # the account that runs it
 HOME = os.path.expanduser("~")
 
 IDX_UNITS = ["localsearch-3.service", "localsearch-control-3.service", "localsearch-writeback-3.service"]
@@ -315,8 +317,8 @@ def bt_action(p):
 
 
 def make_test_wav():
-    """400 ms of silence (wakes an A2DP link that went idle: without it the start of the sound is lost, test T1),
-    then three rising beeps."""
+    """400 ms of silence (wakes an A2DP link that went idle: without it a Bluetooth speaker loses the start of the
+    sound), then three rising beeps."""
     if os.path.exists(TEST_WAV):
         return
     os.makedirs(STATE_DIR, exist_ok=True)
@@ -424,9 +426,9 @@ def enforce_output():
 
 
 def watcher():
-    """Every 30 s: reconnect the preferred speaker (backing off to 2 min after 10 failures), then apply the output
-    order. A dashboard restart, a closed RDP session (PipeWire restarts) or a speaker switched off and on again all
-    end up here."""
+    """Every 10 s: reconnect the preferred speaker (one try every 30 s at most, every 2 min after 10 failures in a
+    row), then apply the output order. A dashboard restart, a closed RDP session (PipeWire restarts) or a speaker
+    switched off and on again all end up here."""
     make_test_wav()
     while True:
         try:
@@ -491,7 +493,7 @@ def checks():
             media = []
         ok, det = None, "rule not readable without sudo; mounted now: " + (", ".join(media) or "none")
     add("Disk mounting without a desktop session", ok, det,
-        "sudo cp ~/workspace/meteorlink/system/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules")
+        "install/install.sh --only polkit-disks (from the folder of MeteorLink)")
     try:
         import grp
         g = grp.getgrgid(os.stat("/dev/rfkill").st_gid).gr_name
@@ -502,18 +504,18 @@ def checks():
         "/etc/udev/rules.d/71-rfkill-plugdev.rules && sudo udevadm control --reload && "
         "sudo udevadm trigger --action=change /sys/class/misc/rfkill")
     add("Bluetooth audio without a local seat", os.path.exists(WP_USER_CONF), WP_USER_CONF,
-        "see config_machine_meteor.md 7.16 (user WirePlumber config)")
+        "install/install.sh --only bt-audio-user (from the folder of MeteorLink)")
     rc, o = run(["journalctl", "--user", "-b", "-u", "wireplumber", "--no-pager", "-n", "300"], timeout=8)
     tail = o[o.rfind("Started wireplumber"):] if "Started wireplumber" in o else o
     grab = "RegisterProfile() failed" in tail
     add("Bluetooth audio not held by the login screen", not grab,
         "the login screen's WirePlumber holds the Bluetooth audio" if grab else "no profile conflict since WirePlumber started",
-        "see config_machine_meteor.md 7.16 (greeter WirePlumber: monitor.bluez = disabled)")
+        "install/install.sh --only audio-greeter (from the folder of MeteorLink)")
     rc, o = run(["id", "-nG"])
     aud = "audio" in o.split()
     add("Jack / HDMI usable (group audio)", aud, "groups: " + o.strip(),
         "sudo usermod -aG audio %s ; then add 'monitor.alsa = disabled' to "
-        "/var/lib/gdm3/seat0/config/wireplumber/wireplumber.conf.d/51-no-bluez.conf and reboot meteor (not during a night)"
+        "/var/lib/gdm3/seat0/config/wireplumber/wireplumber.conf.d/51-no-bluez.conf and reboot the machine (not during a night)"
         % USER)
     idx = indexer_status()
     add("File indexer disabled", not idx["enabled"], "localsearch-3: " + idx["unit_state"], "Indexer section above")

@@ -2372,7 +2372,7 @@ def machine_checks(w):
     add("Clock on the GPS", gps, "chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
         "see config_machine_meteor.md 7.14 (chrony GPS only)")
     add("Disk mounting without a desktop session", None, "rule not readable without sudo; mounted now: %s, %s" % (DISK, DISK2),
-        "sudo cp ~/workspace/meteorlink/system/polkit-meteor-disks.rules /etc/polkit-1/rules.d/50-meteor-disks.rules")
+        "install/install.sh --only polkit-disks (from the folder of MeteorLink)")
     add("Bluetooth panel in remote sessions (rfkill)", True, "/dev/rfkill group: plugdev",
         "echo 'KERNEL==\"rfkill\", SUBSYSTEM==\"misc\", GROUP=\"plugdev\", MODE=\"0664\"' | sudo tee /etc/udev/rules.d/71-rfkill-plugdev.rules")
     add("Bluetooth audio without a local seat", True, HOME + "/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf",
