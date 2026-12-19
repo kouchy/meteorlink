@@ -56,7 +56,7 @@ import net_samples  # noqa: E402
 # ------------------------------------------------------------------------------------------------------------------ #
 
 HOME = "/demo/home"
-STATE_DIR = HOME + "/.local/state/meteor_dashboard"
+STATE_DIR = HOME + "/.local/state/meteorlink"
 ACQ_DIR = HOME + "/workspace/basleracq"
 FMDT_BIN = HOME + "/workspace/fmdt/build/bin/fmdt-detect-opt-no-fail"
 DISK = "/demo/media/ExtremePro"
@@ -64,9 +64,9 @@ DISK2 = "/demo/media/HDD Backup"
 SUBDIR = "meteors/demo_mission/ground/camera_1920_12mm"
 BASE = DISK + "/" + SUBDIR
 DEMO_DIRNAME = "dashboard_demo"
-DEMO_VIDEOS_DIR = HOME + "/Videos/meteors/demo_camera"
+DEMO_VIDEOS_DIR = HOME + "/Videos/meteorlink-demo"
 PRESETS_FILE = STATE_DIR + "/fmdt_presets.json"
-TMUX_CMD = "tmux -L geminids attach -t night"
+TMUX_CMD = "tmux -L meteorlink attach -t night"
 FPS = 24.77578            # campaign camera (resulting frame rate)
 DEMO_FPS = 25.0
 W, H = 1920, 1200
@@ -1536,7 +1536,7 @@ RN_VARS = [
     ("CAM_OPTS", "--gain max --gamma 1 --fps 25", None), ("PIXEL_FORMAT", "Mono12p", None),
     ("SEGMENT_S", "120", None), ("FMDT_SHIFT", "auto", None), ("FMDT_BLACK", "auto", None), ("FMDT_HYST_LO", "12", None),
     ("FMDT_HYST_HI", "22", None), ("FMDT_KNN_D", "40", None), ("FMDT_TRK_DDEV", "7", None), ("FMDT_EXT_MARGIN", "15", None),
-    ("FMDT_LIVE", "$HOME/.local/state/meteor_dashboard/fmdt_live.env", STATE_DIR + "/fmdt_live.env"),
+    ("FMDT_LIVE", "$HOME/.local/state/meteor_dashboard/fmdt_live.env", HOME + "/.local/state/meteor_dashboard/fmdt_live.env"),   # a default of run_night.sh (basleracq)
     ("ACQ_PIDFILE", "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meteor_acq.pid", "/run/user/1000/meteor_acq.pid"),
     ("FMDT_OPTS", "--mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend --trk-angle 10 --mrp-s-min 6", None),
     ("FMDT_EXTRA", "", None), ("FMDT_LIVE_OPTS", "", None), ("LOGS", "$HOME/workspace/mission/output/$NIGHT",
@@ -1992,7 +1992,7 @@ def demo_info(w, now, q):
     gb = sum(n.total(now) * n.frame_bytes() for n in dn) / 1e9
     return {"folder": lib.folder, "error": None, "fps": DEMO_FPS, "videos": lib.summary(), "total": lib.total,
             "tracks": lib.tracks(params, done), "analysis": state, "analyzed": done, "analyzable": nv, "fmdt_cmd": demo_cmd(params),
-            "frames_ready": prep["state"] != "running", "prep": prep, "frames_dir": HOME + "/.local/share/meteor_dashboard/demo_frames",
+            "frames_ready": prep["state"] != "running", "prep": prep, "frames_dir": HOME + "/.local/share/meteorlink/demo_frames",
             "night_out": ", ".join(roots[:1] if dn else []) or roots[0], "night_outs": roots[:1] if dn else [], "night_data_gb": gb,
             "night_files": sum(2 * n.nseg(n.total(now)) + 40 for n in dn), "max_min": 30.0, "params": params}
 
@@ -2611,7 +2611,7 @@ def machine_checks(w):
     add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked",
         "sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target")
     add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", "sudo loginctl enable-linger user")
-    add("Dashboard service enabled", True, "meteor-dashboard: enabled", "systemctl --user enable meteor-dashboard")
+    add("Dashboard service enabled", True, "meteorlink-campaign: enabled", "systemctl --user enable meteorlink-campaign")
     gps = not w.problems
     add("Clock on the GPS", gps, "chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
         "see config_machine_meteor.md 7.14 (chrony GPS only)")

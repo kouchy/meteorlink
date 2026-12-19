@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Deploy this copy of the dashboard to the observing machine and restart it, with the checks done by hand until now.
+# Deploy this copy of MeteorLink Campaign to the field machine and restart it, with the checks done by hand until now.
 #   ./deploy.sh                 copy the files, restart the dashboard, check that it answers
 #   ./deploy.sh -n              dry run: only list what would be copied, nothing is changed on the machine
 #   ./deploy.sh --force         also when an acquisition is running (restarting the dashboard never stops a night)
-# The machine, its folder and the address of the dashboard can be given in the environment:
-#   HOST=meteor  DEST=workspace/meteorlink  URL=http://10.42.0.1:8765  ./deploy.sh
+# The machine, its folder and the address of the dashboard can be given in the environment, or in deploy.local next
+# to this script (not in git: one VAR=value per line):
+#   HOST=meteorlink.local  DEST=workspace/meteorlink  URL=http://10.42.0.1:8765  ./deploy.sh
 # What is copied is the working tree as it is now (not a commit): the branch and its state are shown first.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-HOST="${HOST:-meteor}"
+# shellcheck disable=SC1091
+[ -f "$(dirname "$0")/deploy.local" ] && . "$(dirname "$0")/deploy.local"
+HOST="${HOST:-meteorlink.local}"   # the name install.sh proposes for the machine
 DEST="${DEST:-workspace/meteorlink}"
 URL="${URL:-http://10.42.0.1:8765}"
 DRY=0; FORCE=0
@@ -38,7 +41,7 @@ ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" true 2> /dev/null || die "$HOST
 # remove (it would start the old file with the new package): its unit is updated after the copy, once, when it is the
 # unit of this repository as start_dashboard.sh installed it; any other unit is left to the person who deploys.
 OLD_UNIT=0
-UNIT_LINE="$(ssh "$HOST" 'grep -s "^ExecStart=" ~/.config/systemd/user/meteor-dashboard.service' 2> /dev/null)"
+UNIT_LINE="$(ssh "$HOST" 'grep -sh "^ExecStart=" ~/.config/systemd/user/meteorlink-campaign.service ~/.config/systemd/user/meteor-dashboard.service | head -1' 2> /dev/null)"
 case "$UNIT_LINE" in
     *server.py*)
         [ "$UNIT_LINE" = "ExecStart=/usr/bin/python3 %h/workspace/meteorlink/server.py" ] && [ "$DEST" = workspace/meteorlink ] || die "the service of $HOST runs server.py with its own

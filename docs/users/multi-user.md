@@ -58,7 +58,7 @@ other operators then log in again.
 - The sessions live in the **memory** of the dashboard. After a restart, the operators are observers again and the
   page says so. An operator not seen for 24 hours logs in again.
 - The password is stored as a salted hash (scrypt, else PBKDF2) in
-  `~/.local/state/meteor_dashboard/operator_password.json`, mode `0600`. It is never logged nor returned.
+  `~/.local/state/meteorlink/operator_password.json`, mode `0600`. It is never logged nor returned.
 - Five wrong passwords from one address within a minute, sent one after the other or all at once: that address is
   refused until a minute has passed since the first of them. Each wrong password also waits half a second.
 
@@ -94,7 +94,7 @@ The server side is `meteorlink/review/groundtruth.py` (class `Store`) and `meteo
 |---|---|
 | `<night folder>/ground_truth.json` | the labels of the night (one entry per object) |
 | `<night folder>/ground_truth.history.jsonl` | every change, one JSON line each, never rewritten |
-| `~/.local/state/meteor_dashboard/ground_truth/night_<name>.json` | a copy on the internal disk, with its own history |
+| `~/.local/state/meteorlink/ground_truth/night_<name>.json` | a copy on the internal disk, with its own history |
 
 A label carries `author` (who saved it last) and `created_by` (who made it). Every history line carries `seq` (its
 number), `time_utc`, `action` (`add`, `update`, `delete`, `undo`, `redo`); an add, update or delete carries the label

@@ -28,9 +28,9 @@ import threading
 import time
 import wave
 
+from meteorlink.core import STATE_DIR
 from meteorlink.machine import timesource
 
-STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 PREFS_FILE = os.path.join(STATE_DIR, "machine.json")
 TEST_WAV = os.path.join(STATE_DIR, "machine_test.wav")
 USER = os.environ.get("USER") or os.environ.get("LOGNAME") or pwd.getpwuid(os.getuid()).pw_name   # the account that runs it
@@ -472,9 +472,13 @@ def checks():
         "sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target")
     add("Linger (user services at boot)", os.path.exists("/var/lib/systemd/linger/" + USER),
         "/var/lib/systemd/linger/" + USER, "sudo loginctl enable-linger " + USER)
-    rc, o = run(["systemctl", "--user", "is-enabled", "meteor-dashboard"])
-    add("Dashboard service enabled", o.strip() == "enabled", "meteor-dashboard: " + o.strip(),
-        "systemctl --user enable meteor-dashboard")
+    # meteorlink-campaign, or meteor-dashboard on a machine installed by the first versions (2026)
+    units = ["meteorlink-campaign", "meteor-dashboard"]
+    rc, o = run(["systemctl", "--user", "is-enabled"] + units)
+    st = dict(zip(units, o.split()))
+    unit = next((u for u in units if st.get(u) == "enabled"), units[0])
+    add("Dashboard service enabled", st.get(unit) == "enabled", "%s: %s" % (unit, st.get(unit, o.strip())),
+        "systemctl --user enable " + unit)
     rc, o = run(["chronyc", "-n", "tracking"], timeout=5)
     ref = (re.search(r"Reference ID\s*:\s*(.*)", o) or [None, o.strip()[:60]])[1]
     chosen = timesource.config()["mode"]

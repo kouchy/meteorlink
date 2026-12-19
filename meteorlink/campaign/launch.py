@@ -18,7 +18,7 @@ from meteorlink.campaign.fmdt import (
 )
 from meteorlink.campaign.night import current_night
 from meteorlink.campaign.options import check_options
-from meteorlink.campaign.procs import TMUX, TMUX_SESSION, scan_procs, tmux_has_session
+from meteorlink.campaign.procs import TMUX, TMUX_SESSION, scan_procs, tmux_attach, tmux_server
 from meteorlink.campaign.runnight import (
     DEFAULT_CAM_OPTS, DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, acq_codecs, default_day, emulator_args, emulator_params,
     expand_rn, run_night_defaults,
@@ -166,6 +166,11 @@ def _start_night(p):
             env["CAM_PFS"] = pfs
     if p.get("force"):
         env["FORCE"] = "1"
+    # the live settings of FMDT live in the state folder of MeteorLink (run_night.sh's own default is the folder of the
+    # first versions, which a machine installed since does not have)
+    live = os.path.join(STATE_DIR, "fmdt_live.env")
+    if live != expand_rn(rnd.get("FMDT_LIVE", "")):
+        env["FMDT_LIVE"] = live
     wrapper = fmdt_live_wrapper(expand_rn(rnd.get("FMDT_BIN", "")) or CFG["fmdt_bin"])
     if wrapper:
         env["FMDT_BIN"] = wrapper
@@ -192,8 +197,9 @@ def _start_night(p):
     again = scan_procs()
     if again["run_night"] or again["acq"]:
         return 409, {"error": "a night is already running"}
-    if tmux_has_session():
-        run(TMUX + ["kill-session", "-t", TMUX_SESSION], timeout=5)
+    old = tmux_server()
+    if old:
+        run(old + ["kill-session", "-t", TMUX_SESSION], timeout=5)
     envs = " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in env.items())
     script = ("cd %s && env %s ./run_night.sh %s 2>&1 | tee -i -a %s; "
               "echo; echo '=== run_night.sh finished (this tmux window can be closed) ==='; exec bash"
@@ -204,8 +210,8 @@ def _start_night(p):
     # own systemd scope: the night does not live in the dashboard service's cgroup (stop/restart can't touch it)
     rc, outp = 1, ""
     if shutil.which("systemd-run"):
-        rc, outp = run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit", "geminids-night-" + tag,
-                        "--description", "Geminids night %s -> %s" % (tag, out)] + tmux_cmd, timeout=10)
+        rc, outp = run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit", "meteorlink-night-" + tag,
+                        "--description", "MeteorLink night %s -> %s" % (tag, out)] + tmux_cmd, timeout=10)
     if rc != 0:
         rc, outp = run(tmux_cmd, timeout=10)
     if rc != 0:
@@ -215,7 +221,7 @@ def _start_night(p):
              "emulator": bool(p.get("emulator")), "end": end, "fmdt_preset": preset, "fmdt_params": fp}
     write_json(STATE_FILE, state)
     return 200, {"ok": True, "out": out, "console_log": console,
-                 "tmux": "tmux -L geminids attach -t %s" % TMUX_SESSION}
+                 "tmux": tmux_attach()}
 
 
 def set_night_end(p):
@@ -307,4 +313,4 @@ def defaults():
             "run_night_vars": [{"name": k, "default": v, "value": expand_rn(v)} for k, v in rnd.items()],
             "logs_base": expand_rn(rnd.get("LOGS", "$HOME/workspace/mission/output/$NIGHT")),
             "state_dir": STATE_DIR, "acq_dir": CFG["acq_dir"],
-            "pfs_dir": PFS_DIR, "folders": folders(), "tmux": "tmux -L geminids attach -t %s" % TMUX_SESSION}
+            "pfs_dir": PFS_DIR, "folders": folders(), "tmux": tmux_attach()}

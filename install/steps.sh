@@ -49,7 +49,11 @@ indexer-off|GNOME file indexer disabled|opt|opt||
 R="${METEORLINK_ROOT:-}"; R="${R%/}"
 ETC="$R/etc"
 ME="$(id -un)"
-STATE_DIR="$HOME/.local/state/meteor_dashboard"        # the state directory of campaign.py
+# a new name, unless only its old name is there: a machine installed by the first versions (2026, when the dashboard
+# was "meteor_dashboard") keeps its folders and its service under their names. Nothing is ever moved or renamed.
+first_install() { if [ -e "$2" ] && [ ! -e "$1" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+STATE_DIR="$(first_install "$HOME/.local/state/meteorlink" "$HOME/.local/state/meteor_dashboard")"   # the state directory of campaign.py
+SHARE_DIR="$(first_install "$HOME/.local/share/meteorlink" "$HOME/.local/share/meteor_dashboard")"   # frames prepared for the demo
 MANIFEST="$STATE_DIR/install-manifest"
 ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (device names, labels...), reused as defaults
 WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../basleracq and ../fmdt by default
@@ -61,7 +65,11 @@ BASLERACQ_REPO="${BASLERACQ_REPO:-https://gitlab.com/kouchy/basleracq.git}"
 BASLERACQ_REF="${BASLERACQ_REF-}"
 PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of basleracq
 # the service of the profile (step dashboard-service): known once the profile is, so asked through functions
-dash_unit() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service; else echo meteor-dashboard.service; fi; }
+dash_unit() {
+    if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service
+    else basename "$(first_install "$HOME/.config/systemd/user/meteorlink-campaign.service" "$HOME/.config/systemd/user/meteor-dashboard.service")"; fi
+}
+dash_template() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service; else echo meteorlink-campaign.service; fi; }
 dash_unit_file() { printf '%s' "$HOME/.config/systemd/user/$(dash_unit)"; }
 POLKIT_FILE="$ETC/polkit-1/rules.d/50-meteor-disks.rules"
 USBFS_UNIT="$ETC/systemd/system/usbfs-memory.service"
@@ -715,7 +723,7 @@ $(mf_lines linger linger)
 EOF
 }
 
-# The unit is the one of the repository (system/): meteor-dashboard.service for Campaign, meteorlink-catalog.service
+# The unit is the one of the repository (system/): meteorlink-campaign.service for Campaign, meteorlink-catalog.service
 # for the Catalog. Only its ExecStart line follows where this copy really is (and, for the Catalog, the catalog
 # folder), with the arguments asked for, so that a machine installed by hand is seen as already installed.
 home_rel() { case "$1" in "$HOME"/*) printf '%%h/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
@@ -724,12 +732,12 @@ gen_dashboard_unit() {
     local p args
     if [ "$PROFILE" = catalog ]; then
         p="$(home_rel "$HERE/catalog.py")"; args="$(answer_get CATALOG_ARGS || true)"
-        sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve $(home_rel "$(catalog_dir)")${args:+ $args}|" "$HERE/system/$(dash_unit)"
+        sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve $(home_rel "$(catalog_dir)")${args:+ $args}|" "$HERE/system/$(dash_template)"
         return
     fi
     p="$(home_rel "$HERE/campaign.py")"; args="$(answer_get SERVER_ARGS || true)"
     if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
-    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_unit)"
+    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_template)"
 }
 check_dashboard_service() {
     local rc=0 en u uf
@@ -766,7 +774,12 @@ apply_dashboard_service() {
     write_file dashboard-service "$src" "$uf" 644 || rc=$?
     [ "$rc" = 0 ] || return "$rc"
     # a dashboard started by hand in tmux (start_dashboard.sh without the service) holds the port: stop that one only
-    if [ "$PROFILE" != catalog ] && probe tmux -L geminids has-session -t dashboard 2> /dev/null; then run tmux -L geminids kill-session -t dashboard || true; fi
+    local srv
+    if [ "$PROFILE" != catalog ]; then
+        for srv in meteorlink geminids; do   # geminids: the tmux server of the first versions (2026)
+            if probe tmux -L "$srv" has-session -t dashboard 2> /dev/null; then run tmux -L "$srv" kill-session -t dashboard || true; fi
+        done
+    fi
     run systemctl --user daemon-reload || return 1
     enable_units dashboard-service user $now "$u" || return 1
     # KillMode=process (Campaign): restarting the web server never stops a running night

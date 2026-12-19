@@ -13,14 +13,14 @@ To install it, see [Installation](install.md); for the cameras and programs it d
 On the field machine the dashboard is a systemd **user** service, started at boot:
 
 ```bash
-scripts/start_dashboard.sh install     # once: installs and enables meteor-dashboard.service
+scripts/start_dashboard.sh install     # once: installs and enables meteorlink-campaign.service
 scripts/start_dashboard.sh             # restarts it (after an update); never stops a running night
 scripts/start_dashboard.sh stop        # stops the dashboard only
-scripts/start_dashboard.sh status      # or: journalctl --user -u meteor-dashboard -f
+scripts/start_dashboard.sh status      # or: journalctl --user -u meteorlink-campaign -f
 ```
 
 Anywhere else, start it by hand: `python3 campaign.py serve`. One runs per user: a second one is refused, and names
-the process of the first (stop the service first, `systemctl --user stop meteor-dashboard`). Then open it from a browser:
+the process of the first (stop the service first, `systemctl --user stop meteorlink-campaign`). Then open it from a browser:
 
 | From | Address |
 |---|---|
@@ -37,12 +37,15 @@ the process of the first (stop the service first, `systemctl --user stop meteor-
 | `--acq-dir` | folder of the acquisition program | `../basleracq` |
 | `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the acquisition folder |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
-| `--demo-videos` | the videos of the demo mode | `~/Videos/meteors/basler_acA2040-55um` |
+| `--demo-videos` | the videos of the demo mode | `~/Videos/meteorlink-demo` |
 | `-v` | one line per request | off |
 
 Everybody who opens the page is an **observer** (read only). With an operator password defined
 (`python3 campaign.py set-operator-password`, on the machine), one becomes **operator** from the role button of
 the header. Without a password everybody can do everything (open mode). See [Several people at once](multi-user.md).
+
+!!! note "Machines installed in 2026"
+    On a machine installed by the first versions (2026), the older names stay: `meteor-dashboard.service`, `~/.local/state/meteor_dashboard`, the tmux server `geminids`. Nothing is renamed or moved.
 
 ### After a reboot
 
@@ -53,13 +56,13 @@ the header. Without a password everybody can do everything (open mode). See [Sev
   session this needs the polkit rule of the install step `polkit-disks`.
 
 !!! info "The night does not depend on the page"
-    `run_night.sh` runs in its own tmux server (`tmux -L geminids`, session `night`) and its own systemd scope, not
+    `run_night.sh` runs in its own tmux server (`tmux -L meteorlink`, session `night`) and its own systemd scope, not
     as a child of the web server. Closing the browser, restarting the dashboard or losing the RDP / SSH link does
     not stop it. The dashboard keeps no state of its own: it finds the night by scanning the processes, so it also
     shows a night started by hand. The service stops only the web server (`KillMode=process`), and linger keeps
     the processes of the user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is
-    off). Console of the night: `tmux -L geminids attach -t night` (detach with ++ctrl+b++ then ++d++); its output is
-    also in `~/.local/state/meteor_dashboard/run_night_<UTC>.log`.
+    off). Console of the night: `tmux -L meteorlink attach -t night` (detach with ++ctrl+b++ then ++d++); its output is
+    also in `~/.local/state/meteorlink/run_night_<UTC>.log`.
 
 ## The page
 
@@ -283,8 +286,8 @@ see [Several people at once](multi-user.md).
 
 | Source | File |
 |---|---|
-| a night | `<night>/ground_truth.json` and `ground_truth.history.jsonl`; a copy in `~/.local/state/meteor_dashboard/ground_truth/` |
-| the demo videos and the demo nights | `~/.local/state/meteor_dashboard/ground_truth/demo_videos.json`: shared by every demo night |
+| a night | `<night>/ground_truth.json` and `ground_truth.history.jsonl`; a copy in `~/.local/state/meteorlink/ground_truth/` |
+| the demo videos and the demo nights | `~/.local/state/meteorlink/ground_truth/demo_videos.json`: shared by every demo night |
 
 Other buttons of the Ground truth panel:
 

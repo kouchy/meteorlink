@@ -6,7 +6,7 @@
 #   install/uninstall.sh --dry-run     print the commands, run none
 #   install/uninstall.sh --purge-data  afterwards, also offer to delete MeteorLink's own data, one item at a time
 #                                (the word yes is wanted for each). Without this option no data is ever touched.
-# Only the manifest (~/.local/state/meteor_dashboard/install-manifest) is followed: something that was already there
+# Only the manifest (~/.local/state/meteorlink/install-manifest; meteor_dashboard on a machine of the first versions) is followed: something that was already there
 # before install.sh ran (installed by hand, or skipped as "already installed") is not in it and is left alone.
 # A file that install.sh replaced is put back from the backup made at that time; a file it created is deleted.
 # The recorded nights on the data disks are never touched, with or without --purge-data.
@@ -61,7 +61,7 @@ if [ "$PURGE" = 1 ]; then
         if confirm_danger "    Delete $1 for good?"; then run rm -rf "$1" && did "deleted $1"; else kept "$1"; fi
     }
     purge "$STATE_DIR/clip_cache" "clips converted for the browser, rebuilt on demand"
-    purge "$HOME/.local/share/meteor_dashboard" "frames prepared for the demo nights, rebuilt on demand"
+    purge "$SHARE_DIR" "frames prepared for the demo nights, rebuilt on demand"
     purge "$STATE_DIR/demo" "analysis of the demo videos, rebuilt on demand"
     if [ -s "$MANIFEST" ]; then
         info "$STATE_DIR is kept: the manifest still lists things that were not removed"

@@ -25,8 +25,9 @@ import wave
 
 import numpy as np
 
+from meteorlink.core import STATE_DIR
+
 SR = 48000
-STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
 BANK_DIR = os.path.join(STATE_DIR, "sounds")
 SETTINGS_FILE = os.path.join(STATE_DIR, "sounds.json")
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the folder of the dashboard

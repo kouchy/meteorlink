@@ -41,9 +41,10 @@ or `review` that does the work and returns `(code, answer)` → `send_json`. The
   preparation of frames). Both are dicts updated in place by `campaign.py` (`CFG.update(...)`): a module that
   imported them sees the values. **Never re-bind them** (`CFG = {...}` would leave every other module with the old
   dict).
-- **`STATE_DIR`** (`~/.local/state/meteor_dashboard`) holds what the dashboard keeps between two starts: the night
+- **`STATE_DIR`** (`~/.local/state/meteorlink`) holds what the dashboard keeps between two starts: the night
   started from the page (`current.json`, `STATE_FILE`), the camera files (`PFS_DIR`), the FMDT presets, the operator
-  password, the copies of the ground truth, the cache of the clips.
+  password, the copies of the ground truth, the cache of the clips. `first_install(new, old)` keeps the folder of a
+  machine installed by the first versions (`~/.local/state/meteor_dashboard`) where it is: nothing is ever moved.
 - **Helpers that never raise for an ordinary failure**: `run(cmd, timeout)` returns `(rc, output)` (127 when the
   program is missing, 124 on timeout); `read_json(path, default)` returns the default for a missing or damaged
   file.
@@ -151,7 +152,7 @@ def set_night_end(p):                                       # campaign/launch.py
 | A new POST route | `fn(p) -> (code, answer)` in its package; its line in `routes` (`web.py`, `do_POST`) | `POST_ROUTES` of `dev/mock_server.py`; the page shows the `error` it may answer |
 | A POST that observers may call | only if it changes nothing: add it to `roles.OPEN_POST` | try it in the demo with `--operator-password` |
 | A rule of the roles (names, sessions, password) | `roles.py` (used by `web.py` and `dev/mock_server.py`) | no test suite of its own yet: the demo and the [regression bench](../testing.md#the-regression-bench-of-the-interface); [Multi-user](../../users/multi-user.md), [Security](../../users/security.md) |
-| A new option of `campaign.py serve` | `campaign.py` (argparse, then `CFG.update`), read as `CFG["..."]` | `system/meteor-dashboard.service` if the service must pass it; [Installation](../../users/install.md) |
+| A new option of `campaign.py serve` | `campaign.py` (argparse, then `CFG.update`), read as `CFG["..."]` | `system/meteorlink-campaign.service` if the service must pass it; [Installation](../../users/install.md) |
 | A new file kept between two starts | under `STATE_DIR`, with `write_json` / `read_json` | say it in [Campaign](../../users/campaign.md) if a user may need to find it |
 | A new helper used by several packages | `core.py`, standard library only | `python3 dev/check_names.py` |
 

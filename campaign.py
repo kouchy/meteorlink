@@ -6,7 +6,7 @@
 
 Python 3.11 or newer and numpy. Serves a single page (static/index.html) and a small JSON API:
   - pre-flight checks (disks, clock/chrony, GPS, camera, Pylon Viewer, binaries, usbfs)
-  - start a night: run_night.sh is launched inside a dedicated tmux server (`tmux -L geminids`), so closing the
+  - start a night: run_night.sh is launched inside a dedicated tmux server (`tmux -L meteorlink`), so closing the
     dashboard, the browser, the RDP or SSH link never stops the acquisition; the dashboard is stateless and
     re-attaches to a running night by scanning /proc
   - monitor: parses acquisition.log status lines, FMDT runs, meteor clips, disk autonomy, clock and GPS
@@ -29,7 +29,7 @@ from meteorlink.machine import sounds
 from meteorlink.review import replay
 from meteorlink import roles
 
-from meteorlink.core import CFG, DEMO, HERE, STATE_DIR, hold_lock
+from meteorlink.core import CFG, DEMO, HERE, SHARE_DIR, STATE_DIR, first_install, hold_lock
 from meteorlink.campaign.disks import automount_loop, load as config_error, night_bases
 from meteorlink.campaign.launch import end_watch
 from meteorlink.campaign.procs import scan_procs
@@ -52,8 +52,9 @@ def main(argv=None):
                     help="basleracq folder holding run_night.sh (default: ../basleracq)")
     ap.add_argument("--fmdt-bin", default=None)
     ap.add_argument("--preview-root", default="/dev/shm/meteor_preview")
-    ap.add_argument("--demo-videos", default=os.path.expanduser("~/Videos/meteors/basler_acA2040-55um"),
-                    help="folder of the demo videos (uncompressed gray8 AVI)")
+    ap.add_argument("--demo-videos", default=first_install("~/Videos/meteorlink-demo", "~/Videos/meteors/basler_acA2040-55um"),
+                    help="folder of the demo videos (uncompressed gray8 AVI); default ~/Videos/meteorlink-demo "
+                         "(on a machine installed by the first versions: the folder they used, when it is there)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = top.parse_args(argv)
     if a.cmd == "set-operator-password":
@@ -67,7 +68,7 @@ def main(argv=None):
     reviewhost.install()   # review/ asks the campaign where the nights are and which one is running
     lib = demo.Library(a.demo_videos)
     DEMO.update(lib=lib, analyzer=demo.Analyzer(lib, os.path.join(STATE_DIR, "demo", "fmdt")),
-                prep=demo.FramePrep(lib, os.path.expanduser("~/.local/share/meteor_dashboard/demo_frames"),
+                prep=demo.FramePrep(lib, os.path.join(SHARE_DIR, "demo_frames"),
                                     os.path.join(STATE_DIR, "demo", "demo_emulator.pfs")),
                 fp=replay.DemoFingerprints(lib, os.path.join(STATE_DIR, "demo", "fingerprints.json")),
                 logs_root=os.path.join(STATE_DIR, "demo", "demo_night_logs"))

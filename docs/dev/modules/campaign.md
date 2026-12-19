@@ -52,7 +52,7 @@ flowchart LR
 ```
 
 **What the package must never do.** Hold the night in the dashboard process: a night started from the page lives in
-`tmux -L geminids`, inside its own `systemd-run --user --scope`, so a restart of the service cannot touch it. Keep
+`tmux -L meteorlink`, inside its own `systemd-run --user --scope`, so a restart of the service cannot touch it. Keep
 state that `/proc` and the files can give: `current_night()` is rebuilt at every call, whoever started the night
 (the page, or `run_night.sh` by hand). Put a value of the page on a command line unchecked: every option passes
 `SAFE_OPTS_RE` and `shlex.quote`, every FMDT setting `check_fmdt_params`. Open the camera while a night runs. Write

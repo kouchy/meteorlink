@@ -1,0 +1,16 @@
+# systemd user unit: starts MeteorLink Campaign at boot (needs `loginctl enable-linger $USER`).
+# Installed by `install/install.sh` (step dashboard-service) or `scripts/start_dashboard.sh install`; on a machine
+# installed by the first versions (2026) it keeps the name it had there, meteor-dashboard.service.
+[Unit]
+Description=MeteorLink Campaign, the dashboard of the night (http://0.0.0.0:8765/)
+After=default.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/workspace/meteorlink/campaign.py serve
+Restart=on-failure
+RestartSec=5
+# Only the web server is stopped on stop/restart: the night (tmux server "meteorlink", preview) must never be killed
+KillMode=process
+
+[Install]
+WantedBy=default.target

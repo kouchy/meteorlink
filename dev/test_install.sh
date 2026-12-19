@@ -259,7 +259,7 @@ new_scn catalog
 go "" -- install/install.sh --yes --profile catalog
 is "catalog --yes: exit code 0" "$RC" 0
 yes_f "catalog: the unit of the Catalog is installed" "$S/home/.config/systemd/user/meteorlink-catalog.service"
-no_f "catalog: not the one of Campaign" "$S/home/.config/systemd/user/meteor-dashboard.service"
+no_f "catalog: not the one of Campaign" "$S/home/.config/systemd/user/meteorlink-campaign.service"
 is "catalog: the unit serves the catalog folder" "$(grep -c '^ExecStart=/usr/bin/python3 .*/catalog.py serve %h/catalog$' "$S/home/.config/systemd/user/meteorlink-catalog.service")" 1
 yes_f "catalog: linger is on" "$S/root/var/lib/systemd/linger/$(id -un)"
 is "catalog: the service is enabled" "$(cat "$S/stub/systemd/user/meteorlink-catalog.service")" enabled
@@ -301,7 +301,7 @@ is "campaign: polkit rule for the user, any external disk, never an internal one
 is "campaign: the rule does not allow the internal disks" "$(grep -v '^//' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" | grep -c 'filesystem-mount-system\|indexOf')" 0
 is "campaign: sleep targets masked" "$(cat "$S/stub/systemd/system/suspend.target")" masked
 is "campaign: optional steps not installed by --yes" "$(ls "$S/root/etc/udev/rules.d" 2> /dev/null | wc -l | tr -d ' ')" 0
-grep -q -- "--acq-dir $S/ws/basleracq" "$S/home/.config/systemd/user/meteor-dashboard.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
+grep -q -- "--acq-dir $S/ws/basleracq" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
 # the SDK is now installed by the operator
 mkdir -p "$S/root/opt/pylon/bin"; printf '#!/bin/sh\necho 9.9.9\n' > "$S/root/opt/pylon/bin/pylon-config"; chmod +x "$S/root/opt/pylon/bin/pylon-config"
 go "$(printf 'y\n\n\ny\n')" -- install/install.sh --profile campaign --only gps
@@ -367,7 +367,7 @@ go "$(printf 'yes\ntesthost\n')" -- install/install.sh --profile campaign --only
 is "hostname: the name kept as it is: /etc/hosts not rewritten for a space, nothing asked, the name saved" \
    "$RC/$(grep -c '^127.0.1.1 testhost$' "$S/root/etc/hosts")/$(grep -c 'Replace it' "$OUT")/$(grep -c '^hostnamectl' "$LOG")" 0/1/0/0
 has "hostname: then installed" '^ +installed$|^hostname|done:'
-cp "$S/hosts.before" "$S/root/etc/hosts"; sed -i.x '/^MACHINE_NAME=/d' "$S/home/.local/state/meteor_dashboard/install-answers"; rm -f "$S/home/.local/state/meteor_dashboard/install-answers.x"
+cp "$S/hosts.before" "$S/root/etc/hosts"; sed -i.x '/^MACHINE_NAME=/d' "$S/home/.local/state/meteorlink/install-answers"; rm -f "$S/home/.local/state/meteorlink/install-answers.x"
 go "$(printf 'yes\nMy Box\nMeteorLink\ny\n')" -- install/install.sh --profile campaign --only hostname
 is "hostname: exit code 0" "$RC" 0
 has "hostname: it says what the name is for (dashboard, SSH, Wi-Fi)" 'the dashboard: http://NAME.local +SSH: ssh .*@NAME.local +the Wi-Fi network takes this name'
@@ -403,9 +403,9 @@ has "hostname: localhost is refused" "not a name: 'localhost'"
 is "hostname: the domain and the other aliases of 127.0.1.1 are kept" "$(grep '^127.0.1.1' "$S/root/etc/hosts")" "$(printf '127.0.1.1\tmeteorlink.lab.example meteorlink loghost')"
 go "$(printf 'y\nyes\nsecond\ny\n')" -- install/install.sh --profile campaign --only hostname
 is "hostname: renamed a second time" "$(cat "$S/root/etc/hostname")" second
-is "hostname: renamed twice, the manifest keeps the very first name only" "$(grep -c '^hostname|name|' "$S/home/.local/state/meteor_dashboard/install-manifest")/$(grep '^hostname|name|' "$S/home/.local/state/meteor_dashboard/install-manifest")" "1/hostname|name|testhost"
+is "hostname: renamed twice, the manifest keeps the very first name only" "$(grep -c '^hostname|name|' "$S/home/.local/state/meteorlink/install-manifest")/$(grep '^hostname|name|' "$S/home/.local/state/meteorlink/install-manifest")" "1/hostname|name|testhost"
 go "$(printf 'y\nyes\nmeteorlink\n\n')" -- install/install.sh --profile campaign --only hostname
-is "hostname: /etc/hosts not replaced (default answer): the name is not changed either, nor saved" "$(cat "$S/root/etc/hostname")/$(grep '^MACHINE_NAME=' "$S/home/.local/state/meteor_dashboard/install-answers")" "second/MACHINE_NAME=second"
+is "hostname: /etc/hosts not replaced (default answer): the name is not changed either, nor saved" "$(cat "$S/root/etc/hostname")/$(grep '^MACHINE_NAME=' "$S/home/.local/state/meteorlink/install-answers")" "second/MACHINE_NAME=second"
 go "$(printf 'y\nyes\nmeteorlink\ny\n')" -- install/install.sh --profile campaign --only hostname
 go "" -- install/install.sh --yes --profile campaign --only mdns
 has "mdns: --yes never replaces the configuration of Avahi (it shows the difference and keeps it)" '^ +kept: .*avahi-daemon.conf'
@@ -443,7 +443,7 @@ is "an existing clone is never cloned again" "$(grep -c 'git clone' "$LOG")" 0
 
 echo "4. a file edited by hand is not overwritten"
 sed -i.orig 's/echo 1000/echo 2000/' "$S/root/etc/systemd/system/usbfs-memory.service"; rm -f "$S/root/etc/systemd/system/usbfs-memory.service.orig"
-echo "# my own note" >> "$S/home/.config/systemd/user/meteor-dashboard.service"
+echo "# my own note" >> "$S/home/.config/systemd/user/meteorlink-campaign.service"
 before="$(snap)"; : > "$LOG"
 go "" -- install/install.sh --check --profile campaign
 is "--check sees the two edited files" "$(grep -cE '^(usbfs|dashboard-service) +required +differs' "$OUT")" 2
@@ -458,16 +458,16 @@ is "interactive, replacement refused: still the hand-made file" "$(grep -c 'echo
 go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only usbfs
 is "interactive, replacement confirmed: the file is rewritten" "$(grep -c 'echo 1000' "$S/root/etc/systemd/system/usbfs-memory.service")" 1
 is "interactive, replacement confirmed: the hand-made file is in a backup" "$(grep -c 'echo 2000' "$S"/root/etc/systemd/system/usbfs-memory.service.meteorlink-bak-*)" 1
-sed -i.orig '/# my own note/d' "$S/home/.config/systemd/user/meteor-dashboard.service"; rm -f "$S/home/.config/systemd/user/meteor-dashboard.service.orig"
+sed -i.orig '/# my own note/d' "$S/home/.config/systemd/user/meteorlink-campaign.service"; rm -f "$S/home/.config/systemd/user/meteorlink-campaign.service.orig"
 
 echo "5. uninstall: only what the manifest lists, the data stay"
-mkdir -p "$S/home/.local/state/meteor_dashboard/ground_truth" "$S/home/.local/state/meteor_dashboard/clip_cache" "$S/root/run/media/me/SSD1/meteors/12"
-echo '{"labels": 1}' > "$S/home/.local/state/meteor_dashboard/ground_truth/night_12.json"
-echo clip > "$S/home/.local/state/meteor_dashboard/clip_cache/c.mp4"
+mkdir -p "$S/home/.local/state/meteorlink/ground_truth" "$S/home/.local/state/meteorlink/clip_cache" "$S/root/run/media/me/SSD1/meteors/12"
+echo '{"labels": 1}' > "$S/home/.local/state/meteorlink/ground_truth/night_12.json"
+echo clip > "$S/home/.local/state/meteorlink/clip_cache/c.mp4"
 echo '{"labels": 1}' > "$S/root/run/media/me/SSD1/meteors/12/ground_truth.json"
 echo raw > "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 echo "by hand" > "$S/root/etc/polkit-1/rules.d/49-other.rules"
-MF="$S/home/.local/state/meteor_dashboard/install-manifest"
+MF="$S/home/.local/state/meteorlink/install-manifest"
 before="$(snap)"; : > "$LOG"
 go "" -- install/uninstall.sh --list
 is "--list: byte-identical" "$(snap)" "$before"
@@ -476,7 +476,7 @@ is "uninstall with no answer (every default): exit code 0" "$RC" 0
 is "uninstall with no answer: nothing removed, byte-identical" "$(snap)" "$before"
 is "uninstall with no answer: nothing run" "$(mutations)" 0
 go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- install/uninstall.sh --only linger,dashboard-service,usbfs
-no_f "uninstall --only: the unit is removed" "$S/home/.config/systemd/user/meteor-dashboard.service"
+no_f "uninstall --only: the unit is removed" "$S/home/.config/systemd/user/meteorlink-campaign.service"
 no_f "uninstall --only: linger is off" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "uninstall --only: the other steps are untouched" "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"
 yes_f "uninstall with 'y': a clone needs the word yes, it is still there" "$S/ws/fmdt/.git"
@@ -493,14 +493,14 @@ no_f "sleep targets unmasked" "$S/stub/systemd/system/suspend.target"
 no_f "clone of FMDT deleted (it was cloned by install.sh)" "$S/ws/fmdt"
 no_f "packages installed by install.sh removed" "$S/stub/dpkg/gpsd"
 yes_f "the Pylon SDK is not touched" "$S/root/opt/pylon/bin/pylon-config"
-yes_f "ground truth copies kept (no --purge-data)" "$S/home/.local/state/meteor_dashboard/ground_truth/night_12.json"
-yes_f "clip cache kept (no --purge-data)" "$S/home/.local/state/meteor_dashboard/clip_cache/c.mp4"
+yes_f "ground truth copies kept (no --purge-data)" "$S/home/.local/state/meteorlink/ground_truth/night_12.json"
+yes_f "clip cache kept (no --purge-data)" "$S/home/.local/state/meteorlink/clip_cache/c.mp4"
 yes_f "the night on the disk is kept" "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 yes_f "its ground truth is kept" "$S/root/run/media/me/SSD1/meteors/12/ground_truth.json"
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 go "$(printf 'yes\nno\nno\nno\n')" -- install/uninstall.sh --purge-data
-no_f "--purge-data: the item confirmed with yes is deleted" "$S/home/.local/state/meteor_dashboard/clip_cache"
-yes_f "--purge-data: the state directory refused stays, with the ground truth" "$S/home/.local/state/meteor_dashboard/ground_truth/night_12.json"
+no_f "--purge-data: the item confirmed with yes is deleted" "$S/home/.local/state/meteorlink/clip_cache"
+yes_f "--purge-data: the state directory refused stays, with the ground truth" "$S/home/.local/state/meteorlink/ground_truth/night_12.json"
 yes_f "--purge-data never lists the nights of the disks" "$S/root/run/media/me/SSD1/meteors/12/segment_000.raw"
 
 echo "6. what was there before the installation is not recorded, so never removed"
@@ -514,7 +514,7 @@ touch "$S/root/var/lib/systemd/linger/$(id -un)" "$S/stub/dpkg/python3" "$S/stub
 echo enabled > "$S/stub/systemd/user/meteorlink-catalog.service"
 go "" -- install/install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
-MF="$S/home/.local/state/meteor_dashboard/install-manifest"
+MF="$S/home/.local/state/meteorlink/install-manifest"
 is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|ffmpeg packages|pkg|tmux packages|pkg|python3-ldap3 packages|pkg|python3-ruamel.yaml '
 go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteorlink-catalog.service"
@@ -526,8 +526,9 @@ echo "7. a machine set up by hand as the first one was: seen as installed, nothi
 new_scn first
 D="$S/home/workspace/meteorlink"; mkdir -p "$D" "$S/home/.config/systemd/user" "$S/root/etc/polkit-1/rules.d" "$S/stub/systemd/user" "$S/stub/systemd/system" "$S/root/var/lib/systemd/linger"
 cp -R "$HERE/install" "$HERE/scripts" "$HERE/system" "$D/"
-cp "$HERE/system/meteor-dashboard.service" "$S/home/.config/systemd/user/"                     # scripts/start_dashboard.sh install
+cp "$HERE/system/meteorlink-campaign.service" "$S/home/.config/systemd/user/meteor-dashboard.service"   # start_dashboard.sh install, first versions: their names are kept
 echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
+mkdir -p "$S/home/.local/state/meteor_dashboard/ground_truth"                                     # its state folder
 cat > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" << EOF    # the rule the first machine had, copied by hand
 polkit.addRule(function(action, subject) {
     var labels = ["ExtremePro", "HDD Backup"];
@@ -548,6 +549,8 @@ has "by hand: the older rule of the labels differs, and says which disks it allo
 go "" -- install/install.sh --yes --profile campaign --only linger,dashboard-service,sleep-off
 is "by hand: --yes runs no command" "$(cmds)" 0
 no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteor_dashboard/install-manifest"
+no_f "by hand: its folders keep their names, no new one is made" "$S/home/.local/state/meteorlink"
+no_f "by hand: its service keeps its name, no second one" "$S/home/.config/systemd/user/meteorlink-campaign.service"
 FROM=""; WS=""
 
 echo "8. optional steps of the campaign profile (Bluetooth, audio, indexer, firewall), then their removal"
@@ -573,7 +576,7 @@ is "firewall: never with --yes" "$(grep -c 'ufw allow' "$LOG")" 0
 go "$(printf 'yes\ny\n')" -- install/install.sh --profile campaign --only firewall
 is "firewall, interactive: the dashboard port is opened" "$(grep -c '^sudo ufw allow 8765/tcp' "$LOG")" 1
 go "$(i=0; while [ $i -lt 30 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
-is "optional steps: the manifest is empty after uninstall" "$(wc -l < "$S/home/.local/state/meteor_dashboard/install-manifest" | tr -d ' ')" 0
+is "optional steps: the manifest is empty after uninstall" "$(wc -l < "$S/home/.local/state/meteorlink/install-manifest" | tr -d ' ')" 0
 no_f "rfkill rule removed" "$S/root/etc/udev/rules.d/71-rfkill-plugdev.rules"
 no_f "greeter file removed" "$S/root/var/lib/gdm3/seat0/config/wireplumber/wireplumber.conf.d/51-no-bluez.conf"
 is "firewall rule closed again" "$(grep -c '^sudo ufw delete allow 8765/tcp' "$LOG")" 1

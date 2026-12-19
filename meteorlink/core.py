@@ -9,7 +9,17 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the folder of the dashboard: campaign.py, static/
-STATE_DIR = os.path.expanduser("~/.local/state/meteor_dashboard")
+
+
+def first_install(new, old):
+    """The new name of a folder, unless only its old name is there: a machine installed by the first versions (2026,
+    when the dashboard was "meteor_dashboard") keeps its folders where they are. Nothing is ever moved."""
+    new, old = os.path.expanduser(new), os.path.expanduser(old)
+    return old if os.path.exists(old) and not os.path.exists(new) else new
+
+
+STATE_DIR = first_install("~/.local/state/meteorlink", "~/.local/state/meteor_dashboard")   # labels, presets, password...
+SHARE_DIR = first_install("~/.local/share/meteorlink", "~/.local/share/meteor_dashboard")   # frames prepared for the demo
 STATE_FILE = os.path.join(STATE_DIR, "current.json")
 PFS_DIR = os.path.join(STATE_DIR, "pfs")
 STATUS_PERIOD_S = 10
@@ -53,7 +63,8 @@ def hold_lock(path):
             other = "?"
         os.close(fd)
         raise SystemExit("MeteorLink Campaign already runs for this user (pid %s, lock %s): two would write the same "
-                         "nights. Stop it first (systemctl --user stop meteor-dashboard), or use another user." % (other, path))
+                         "nights. Stop it first (systemctl --user stop meteorlink-campaign, or meteor-dashboard on a machine installed in "
+                         "2026), or use another user." % (other, path))
     os.ftruncate(fd, 0)
     os.pwrite(fd, b"%d\n" % os.getpid(), 0)
     return fd

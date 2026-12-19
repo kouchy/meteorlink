@@ -4,7 +4,8 @@ import os
 
 from meteorlink.core import CFG, run
 
-TMUX = ["tmux", "-L", "geminids"]
+TMUX = ["tmux", "-L", "meteorlink"]
+TMUX_LEGACY = ["tmux", "-L", "geminids"]   # the server of a night started by the first versions (2026)
 TMUX_SESSION = "night"
 
 
@@ -97,6 +98,15 @@ def arg_value(argv, name):
     return None
 
 
-def tmux_has_session():
-    rc, _ = run(TMUX + ["has-session", "-t", TMUX_SESSION], timeout=5)
-    return rc == 0
+def tmux_server():
+    """The tmux server that holds the session of the night (ours, or that of a night started by a first version),
+    or None."""
+    for t in (TMUX, TMUX_LEGACY):
+        if run(t + ["has-session", "-t", TMUX_SESSION], timeout=5)[0] == 0:
+            return t
+    return None
+
+
+def tmux_attach():
+    """The command that opens the console of the night."""
+    return " ".join((tmux_server() or TMUX) + ["attach", "-t", TMUX_SESSION])

@@ -67,7 +67,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `chrony-gps` | req | - | yes | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. |
 | `timesource` | req | - | yes | `/usr/local/sbin/meteorlink-timesource` (from `system/`, owned by root) and `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through `pkexec` without a password, as root and as nobody else (the rule checks the target user too). It is how the Machine tab chooses the time source (GPS or NTP servers); the program accepts nothing else. Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. |
 | `linger` | req | req | no | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
-| `dashboard-service` | req | req | no | The service of the profile, a systemd user unit from `system/` with `ExecStart` following where this copy is. Campaign: `meteor-dashboard.service` (`campaign.py serve`), enabled and started. Catalog: `meteorlink-catalog.service` (`catalog.py serve` on the catalog folder asked for, `~/catalog` by default), enabled, and started once the folder has its `catalog.toml`. |
+| `dashboard-service` | req | req | no | The service of the profile, a systemd user unit from `system/` with `ExecStart` following where this copy is. Campaign: `meteorlink-campaign.service` (`campaign.py serve`; `meteor-dashboard.service` on a machine installed by the first versions, which keeps its name), enabled and started. Catalog: `meteorlink-catalog.service` (`catalog.py serve` on the catalog folder asked for, `~/catalog` by default), enabled, and started once the folder has its `catalog.toml`. |
 | `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount any external disk (never an internal one) without a desktop session: at boot, from SSH, from the Machine tab. |
 | `sleep-off` | req | opt | yes | Masks `sleep`, `suspend`, `hibernate`, `hybrid-sleep`: nothing inhibits sleep during a night. |
 | `hostname` | req | - | yes | **Dangerous.** The name of the machine (proposed: `meteorlink`; lower case letters, digits, dashes), set with `hostnamectl` and given to `127.0.1.1` in `/etc/hosts`. It is how a computer or a phone on its Wi-Fi reaches it: `http://NAME.local` for the dashboard, `ssh USER@NAME.local`; the Wi-Fi network of `wifi-ap` takes this name by default. An existing Wi-Fi network is not renamed: the step prints the `nmcli` command that does it. Uninstalling gives the former name back. |
@@ -132,11 +132,11 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
   The Wi-Fi passphrase is given to `nmcli` without sudo (the arguments of a sudo command go to the system journal);
   the RDP password is given to `grdctl` on its standard input.
 - **Answers that are not secret** (device of the GPS, interface, SSID...) are saved in
-  `~/.local/state/meteor_dashboard/install-answers` and proposed again. They can be given in advance:
+  `~/.local/state/meteorlink/install-answers` and proposed again. They can be given in advance:
   `METEORLINK_GPS_DEVICE`, `METEORLINK_GPS_OPTIONS`, `METEORLINK_GPS_OFFSET`,
   `METEORLINK_SERVER_ARGS`, `METEORLINK_AP_IFACE`, `METEORLINK_AP_SSID`, `METEORLINK_AP_NAME`, `METEORLINK_AP_ADDRESS`,
   `METEORLINK_RDP_USER`, `METEORLINK_GREETER_CONFIG`. No machine, user, disk, network or interface name is built in.
-- **What was put in place is recorded** in `~/.local/state/meteor_dashboard/install-manifest` (one line per file,
+- **What was put in place is recorded** in `~/.local/state/meteorlink/install-manifest` (one line per file,
   enabled unit, package, clone...). Something that was already there is not recorded.
 - The end of a run lists what was done, skipped, failed, left to do by hand, and what to do next (reboot, log out...).
   Exit code: 0 done, 1 a step failed, 3 a required step is still not installed, 2 refused.
@@ -169,7 +169,7 @@ sources wants the word `yes`.
 
 Never removed: anything that is not in the manifest (installed by hand, or already there), the Pylon SDK, the backups,
 `~/workspace/mission`, and the **data**: the nights and their `ground_truth.json` on the disks are never touched by
-either script. MeteorLink's own state (`~/.local/state/meteor_dashboard`: copies of the ground truth, presets, logs)
+either script. MeteorLink's own state (`~/.local/state/meteorlink`, `meteor_dashboard` on a machine of the first versions: copies of the ground truth, presets, logs)
 is kept too, unless `--purge-data` is given: then each item is offered separately and wants the word `yes`.
 
 ## What was tested

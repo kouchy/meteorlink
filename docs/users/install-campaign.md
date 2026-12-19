@@ -196,8 +196,9 @@ install/install.sh --check       # a new version may bring a new step
 
 From a development copy on another computer, `./deploy.sh` sends the working tree to the machine over SSH, restarts
 the dashboard and checks that it answers; `./deploy.sh -n` lists what it would send. It refuses while a night runs
-(`--force`: a restart never stops a night). The machine, its folder and the address of the dashboard are given by
-`HOST`, `DEST` and `URL` (`./deploy.sh --help`).
+(`--force`: a restart never stops a night). The machine (`meteorlink.local` by default), its folder and the address
+of the dashboard are given by `HOST`, `DEST` and `URL`, in the environment or in a file `deploy.local` next to the
+script, which git ignores (`./deploy.sh --help`).
 
 ## When something goes wrong
 
@@ -210,7 +211,7 @@ the dashboard and checks that it answers; `./deploy.sh -n` lists what it would s
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |
 | `http://NAME.local` does not open | the device does not resolve `.local` names (some Android versions), or it is not on the machine's Wi-Fi | use `http://10.42.0.1:8765/` |
 | mounting a disk says *NotAuthorized* | no desktop session, and the polkit rule is missing | `install/install.sh --only polkit-disks` |
-| the dashboard does not answer after a reboot | the user service is off | `install/install.sh --check --only linger,dashboard-service`, then `systemctl --user status meteor-dashboard` |
+| the dashboard does not answer after a reboot | the user service is off | `install/install.sh --check --only linger,dashboard-service`, then `systemctl --user status meteorlink-campaign` |
 
 ## Undo
 
