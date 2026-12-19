@@ -94,7 +94,7 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
     draw();
   }
   function zoomAt(dz, mx = W() / 2, my = H() / 2) {
-    if (view === 'globe') { gs.zoom = Math.max(1, Math.min(40, gs.zoom * (dz > 0 ? 1.5 : 1 / 1.5))); draw(); return; }
+    if (view === 'globe') { gs.zoom = Math.max(1, Math.min(40, gs.zoom * (dz > 0 ? 1.4 : 1 / 1.4) ** Math.abs(dz))); draw(); return; }
     const z = Math.max(1, Math.min(maxZ, st.z + dz));
     if (z === st.z) return;
     const ax = st.cx + (mx - W() / 2) / world(), ay = st.cy + (my - H() / 2) / world();   // the point under the mouse stays
@@ -194,11 +194,32 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
     if (b.dataset.mv === 'globe' && !globe()) { b.disabled = true; b.title = 'This browser cannot draw in 3D (no WebGL)'; return; }
     view = b.dataset.mv; localStorage.setItem('catalog_map_view', view); fit();
   };
+  // the wheel and the pinch of a trackpad (many small steps): the zoom follows the size of the gesture, summed and
+  // drawn once a frame. The globe zooms smoothly (a notch of a wheel, about x1.2); the flat map changes level every
+  // notch (its tiles have levels).
+  let wheelSum = 0, wheelAt = [0, 0], wheelFrame = 0, flatSum = 0;
   box.addEventListener('wheel', e => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     const r = box.getBoundingClientRect();
-    zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
+    wheelSum += Math.max(-100, Math.min(100, e.deltaMode ? e.deltaY * 33 : e.deltaY));   // lines -> pixels; one step bounded
+    wheelAt = [e.clientX - r.left, e.clientY - r.top];
+    if (wheelFrame) return;
+    wheelFrame = requestAnimationFrame(() => {
+      wheelFrame = 0;
+      const d = wheelSum;
+      wheelSum = 0;
+      if (view === 'globe') {
+        gs.zoom = Math.max(1, Math.min(40, gs.zoom * Math.exp(-d * .002)));
+        draw();
+        return;
+      }
+      flatSum += d;
+      const steps = Math.trunc(flatSum / 100);   // a notch of a wheel (about 100) or a whole pinch: one level
+      if (!steps) return;
+      flatSum -= steps * 100;
+      zoomAt(-steps, wheelAt[0], wheelAt[1]);
+    });
   }, {passive: false});
   box.addEventListener('keydown', e => {
     const k = {'+': 1, '=': 1, '-': -1, '_': -1}[e.key], mv = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
