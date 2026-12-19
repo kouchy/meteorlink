@@ -31,10 +31,12 @@ import sys
 import time
 import zlib
 
+from meteorlink.review import layout
+
 from meteorlink.review import segz
 
 EXT = ".logz"
-NAME = "frame_logs" + EXT          # in the folder of a run: fmdt/<run>/frame_logs.logz
+NAME = "frame_logs" + EXT          # in the folder of a run: fmdt/live/<run>/frame_logs.logz
 MAGIC = b"MLLOGZ\x1a\n"            # start of file
 BLOCK_MAGIC = b"MLLB"              # start of every block
 IDX_MAGIC = b"MLLOGIDX"            # start of the index
@@ -319,15 +321,16 @@ def unpack(path, out):
 
 
 def night_jobs(night, out=None):
-    """(log folder, destination) for every run of a night whose logs are kept elsewhere (fmdt/<run>/log_path.txt)."""
-    jobs, base = [], os.path.join(night, "fmdt")
+    """(log folder, destination) for every run of a night whose logs are kept elsewhere (fmdt/live/<run>/log_path.txt;
+    fmdt/<run>/ in a night of layout 1). With out, the destinations are under out, at the same place as in the night."""
+    jobs, base = [], layout.Paths(night).runs
     for run in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         ref = os.path.join(base, run, "log_path.txt")
         if not os.path.isfile(ref):
             continue
         with open(ref) as f:
             folder = f.read().strip()
-        jobs.append((run, folder, os.path.join(out or night, "fmdt", run, NAME)))
+        jobs.append((run, folder, os.path.join(out or night, os.path.relpath(os.path.join(base, run), night), NAME)))
     return jobs
 
 
@@ -393,7 +396,7 @@ def cmd_pack_night(a):
     import multiprocessing
     jobs = [j + (a.frames, a.level, a.dry_run) for j in night_jobs(a.night, a.out)]
     if not jobs:
-        raise LogzError("%s: no run with a log_path.txt under fmdt/" % a.night)
+        raise LogzError("%s: no run with a log_path.txt under fmdt/live/" % a.night)
     print("%d run(s)%s" % (len(jobs), ", dry run: nothing is written" if a.dry_run else ""), flush=True)
     bad = 0
     with multiprocessing.Pool(max(1, a.jobs)) as pool:
@@ -412,10 +415,10 @@ def main(argv=None):
     p.set_defaults(fn=cmd_info)
     for name in ("pack", "pack-night"):
         p = sub.add_parser(name, help="a folder of NNNNN.txt -> one .logz" if name == "pack" else
-                           "every run of a night: the folder named by fmdt/<run>/log_path.txt -> fmdt/<run>/%s, then verified" % NAME)
+                           "every run of a night: the folder named by fmdt/live/<run>/log_path.txt -> fmdt/live/<run>/%s, then verified" % NAME)
         p.add_argument("folder" if name == "pack" else "night")
         p.add_argument("--out", required=name == "pack", help="the .logz to write (refused when it exists)" if name == "pack" else
-                       "another copy of the night to write in (its fmdt/<run>/ folders must exist); default: the night itself")
+                       "another copy of the night to write in (its fmdt/live/<run>/ folders must exist); default: the night itself")
         p.add_argument("--frames", type=int, default=BLOCK_FRAMES, help="frames per block (default %d)" % BLOCK_FRAMES)
         p.add_argument("--level", type=int, default=LEVEL, help="zstd level (default %d)" % LEVEL)
         if name == "pack-night":

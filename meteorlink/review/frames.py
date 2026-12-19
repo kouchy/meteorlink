@@ -1,11 +1,11 @@
 """Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0."""
 
-import glob
 import math
 import os
 import struct
 import zlib
 
+from meteorlink.review import layout
 from meteorlink.review import segz
 
 from meteorlink.core import iso, read_json
@@ -105,7 +105,7 @@ def downscale(img, w, h, f):
 
 def session_info(out):
     """Latest session_*.json of the night folder (frame size, pixel format)."""
-    files = glob.glob(os.path.join(out, "session_*.json"))
+    files = layout.Paths(out).sessions()
     return read_json(max(files, key=os.path.getmtime), {}) if files else {}
 
 
@@ -117,7 +117,7 @@ def latest_frame(folder):
     w, h = int(sess["width"]), int(sess["height"])
     fb = int(sess["frame_bytes"])
     fmt = sess.get("pixel_format", "Mono8")
-    segs = segz.list_segments(folder)
+    segs = segz.list_segments(layout.Paths(folder).recording)
     for seg in reversed(segs[-3:]):
         if segz.is_compressed(seg):   # the newest record that is entirely written and whose CRC is right
             try:

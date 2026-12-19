@@ -47,14 +47,18 @@ The format MeteorLink Campaign records. The full specification of the compressed
 
 ### Files of a session
 
+In a night of layout 2 ([The folder of a night](night-layout.md)) the segments are in `recording/`, the session files
+in `acquisition/`, the FMDT runs and their index in `fmdt/live/`, the labels in `ground_truth/`; in a flat folder (an
+extract of the Catalog) they are all at its root.
+
 | File | What |
 |---|---|
 | `seg_<UTC>.bin` | the frames as the camera gave them, back to back, `frame_bytes` each, no header |
 | `seg_<UTC>.binz` | the same frames, compressed without loss: decoding gives the `.bin` back byte for byte |
 | `seg_<UTC>.csv` | one row per frame; the reader uses the first column, `Local_UT` (UTC, `YYYYMMDD_HHMMSS.ffffff`), and the fourth, `Frame_Index` |
 | `session_<UTC>.json` | one per start of the acquisition: `width`, `height`, `pixel_format`, `frame_bytes`, `resulting_frame_rate` |
-| `fmdt/<launch>_run_<N>/tracks.txt`, `fmdt_index.csv` | what FMDT detected, and the frames it got: read by `tracks()` |
-| `ground_truth.json` | the labels made by hand: read by `ground_truth()` |
+| `fmdt/live/<launch>_run_<N>/tracks.txt`, `fmdt/live/fmdt_index.csv` | what FMDT detected, and the frames it got: read by `tracks()` |
+| `ground_truth/ground_truth.json` | the labels made by hand: read by `ground_truth()` |
 
 When `seg_X.bin` and `seg_X.binz` both exist, the `.bin` is read and the frames are counted once. A
 `seg_X.binz.part` (a compression in progress) is not a segment. Each segment takes the geometry of the last
@@ -96,7 +100,7 @@ nearest.
 ### Tracks and ground truth
 
 `tracks()` places on the frames of the session the tracks of every FMDT run of the folder that has ended
-(`fmdt/<launch>_run_<N>/tracks.txt`), through `fmdt_index.csv` (FMDT frame to acquisition frame). Each track gives
+(`fmdt/live/<launch>_run_<N>/tracks.txt`), through `fmdt/live/fmdt_index.csv` (FMDT frame to acquisition frame). Each track gives
 `tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the session),
 `xbeg`, `ybeg`, `xend`, `yend`, `launch`, `run`, `approx`. `pts` (one `[frame, x, y]` per frame) is there only when
 the trajectories of the run were saved (`trajectories.json` in the run folder); otherwise a track is its two ends.
@@ -241,7 +245,7 @@ There are no tracks and no ground truth in a folder of videos.
 
 FMDT, when asked (`--log-path`), writes one text file per frame (`00000.txt`, `00001.txt`...): about a million files a
 night. A `.logz` file holds the same texts, without any loss, in one file per run of FMDT:
-`fmdt/<run>/frame_logs.logz`. The layout is in [the specification](../fmdt-log-format.md); reading and writing it
+`fmdt/live/<run>/frame_logs.logz`. The layout is in [the specification](../fmdt-log-format.md); reading and writing it
 from Python is in [the Python package](python.md#fmdt-per-frame-logs).
 
 ## Adding a reader

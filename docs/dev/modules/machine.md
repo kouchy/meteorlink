@@ -115,7 +115,7 @@ Every sound is rendered once to a WAV file (numpy) in `STATE_DIR/sounds`; the br
 (`/api/sounds/<id>.wav`), so the machine and the pages play the same sound. On the machine, a PipeWire stream
 (`pw-cat`) opens on demand, starts with a short silence (a Bluetooth speaker that was idle loses the start of a
 sound), and closes after 25 s without sound. Two threads decide what to play: one reads the status of the dashboard
-(`status_fn`) every 5 s for new alerts, the other the `meteors/` folder of the running night every 0.25 s, so a
+(`status_fn`) every 5 s for new alerts, the other the `fmdt/meteor_clips/` folder of the running night every 0.25 s, so a
 meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds.json`) is set from the Machine tab.
 
 ## Where to change what

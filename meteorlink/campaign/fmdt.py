@@ -10,6 +10,7 @@ import signal
 import threading
 import time
 
+from meteorlink.review import layout
 from meteorlink.core import STATE_DIR, STATE_FILE, iso, read_json, tail_lines, write_json
 from meteorlink.campaign.night import current_night
 from meteorlink.campaign.options import FMDT_SCRIPT_OPTS, check_options
@@ -168,7 +169,7 @@ class TermFile:
 def fmdt_info(out, started, procs):
     remember_fmdt_cmd(procs)
     runs = []
-    for d in glob.glob(os.path.join(out, "fmdt", "*_run_*")):
+    for d in layout.Paths(out).run_dirs():
         m = re.match(r"(\d{8}_\d{6})_run_(\d+)$", os.path.basename(d))
         if not m:
             continue
@@ -323,7 +324,7 @@ def terminal_lines(lines):
 def fmdt_runs(out):
     """FMDT run folders of a night, oldest first: [(name, path)]."""
     runs = []
-    for d in glob.glob(os.path.join(out, "fmdt", "*_run_*")):
+    for d in layout.Paths(out).run_dirs():
         m = re.match(r"(\d{8}_\d{6})_run_(\d+)$", os.path.basename(d))
         if m:
             runs.append((m.group(1), int(m.group(2)), d))

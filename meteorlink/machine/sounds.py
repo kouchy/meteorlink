@@ -25,6 +25,7 @@ import wave
 
 import numpy as np
 
+from meteorlink.review import layout
 from meteorlink.core import STATE_DIR
 
 SR = 48000
@@ -525,7 +526,7 @@ def _clip_loop():
             if not out:
                 EV["clips"] = None
             else:
-                d = os.path.join(out, "meteors")
+                d = layout.Paths(out).clips
                 try:
                     names = {e.name for e in os.scandir(d) if e.name.endswith(".mp4")}
                 except OSError:

@@ -92,7 +92,7 @@ The server side is `meteorlink/review/groundtruth.py` (class `Store`) and `meteo
 
 | File | What |
 |---|---|
-| `<night folder>/ground_truth.json` | the labels of the night (one entry per object) |
+| `<night folder>/ground_truth/ground_truth.json` | the labels of the night (one entry per object) |
 | `<night folder>/ground_truth.history.jsonl` | every change, one JSON line each, never rewritten |
 | `~/.local/state/meteorlink/ground_truth/night_<name>.json` | a copy on the internal disk, with its own history |
 

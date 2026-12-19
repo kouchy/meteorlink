@@ -12,6 +12,7 @@ fps, frames): RmsNight for RMS, VideoNight for a folder of videos (formats/video
 import os
 import time
 
+from meteorlink.review import layout
 from meteorlink.review import replay
 from meteorlink.review.formats import rms
 from meteorlink.review.formats import video
@@ -21,7 +22,8 @@ def is_rms(folder):
     """True when the folder is a night of RMS: FF files and no session file of MeteorLink (a night of ours has one; a
     stray seg_*.bin among FF files does not make it ours)."""
     try:
-        return rms.Reader.probe(folder) and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder))
+        return (rms.Reader.probe(folder) and not layout.is_layout2(folder)
+                and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder)))
     except OSError:
         return False
 
@@ -29,7 +31,7 @@ def is_rms(folder):
 def is_video(folder):
     """True when the folder is a folder of videos (formats/video.py) and no night of ours or of RMS."""
     try:
-        return (video.Reader.probe(folder) and not rms.Reader.probe(folder)
+        return (video.Reader.probe(folder) and not rms.Reader.probe(folder) and not layout.is_layout2(folder)
                 and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder)))
     except OSError:
         return False

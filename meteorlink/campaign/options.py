@@ -28,6 +28,7 @@ FMDT_WARN_OPTS = {
 }
 ACQ_FORM_OPTS = {  # basler_meteor_night option -> where it is really set
     "--out-dir": "use the Output folder field",
+    "--night-dir": "use the Output folder field",
     "--config": "use the Camera .pfs field",
     "--pixel-format": "use the Raw format selector",
     "--segment-s": "set by run_night.sh (SEGMENT_S, 120 s by default)",
@@ -108,7 +109,7 @@ def check_options(p):
     fmdt_known = help_options(expand_rn(rnd.get("FMDT_BIN", "")) or CFG["fmdt_bin"], "fmdt")
     acq_known = help_options(expand_rn(rnd.get("ACQ_BIN", "")), "acq")
     if acq_known is not None:
-        acq_known = dict(acq_known, **{"--out-dir": True, "--config": True, "--configure-only": False, "--help": False})
+        acq_known = dict(acq_known, **{"--out-dir": True, "--night-dir": True, "--config": True, "--configure-only": False, "--help": False})
     preset = {o: "set it in the FMDT settings of this page (it can then be changed during the night with Apply now)"
               for o in FMDT_PRESET_OPTS}
     fmdt_forbidden = dict(FMDT_SCRIPT_OPTS, **preset)

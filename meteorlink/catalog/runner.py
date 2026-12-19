@@ -57,6 +57,7 @@ import time
 from meteorlink.catalog import admin
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model
+from meteorlink.review import layout
 from meteorlink.review import replay
 from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options, parse_fmdt_help
 from meteorlink.review.frames import frame_to_hi_lo
@@ -94,7 +95,7 @@ def black_levels(folder):
     by time. Empty when the night has no index, or an index written before the level was logged."""
     pts = []
     try:
-        f = open(os.path.join(folder, "fmdt_index.csv"), errors="replace")
+        f = open(layout.Paths(folder).fmdt_index, errors="replace")
     except OSError:
         return [], []
     with f:
@@ -131,7 +132,7 @@ def black_at(levels, utc, since=float("-inf"), until=float("inf")):
 def session_files(folder):
     """[(utc, the session_*.json as written)] of a night, sorted: one per start of the acquisition."""
     out = []
-    for p in glob.glob(os.path.join(folder, "session_*.json")):
+    for p in layout.Paths(folder).sessions():
         m = replay.SESSION_RE.search(p)
         if not m:
             continue

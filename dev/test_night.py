@@ -255,6 +255,26 @@ def test_left_alone(tmp):
     assert os.path.isfile(os.path.join(n, "notes.txt")) and os.path.isdir(os.path.join(n, "fmdt", "offline_x"))
 
 
+def test_paths(tmp):
+    """layout.Paths, what every reader asks: the same files found in the night before (flat) and after migration."""
+    n, runs, _ = make_night(tmp)
+
+    def seen(p):
+        import glob
+        return (p.layout, len(p.sessions()), len(p.run_dirs()), len(p.clip_files()), os.path.isfile(p.gt_file),
+                os.path.isfile(p.fmdt_index), len(glob.glob(os.path.join(p.recording, "seg_*.binz"))),
+                os.path.isfile(os.path.join(p.acquisition, "acquisition.log")),
+                len(glob.glob(os.path.join(p.time, "chrony_*.txt"))), os.path.isfile(os.path.join(p.config, "camera_config.pfs")))
+    before = seen(layout.Paths(n))
+    rc, out = run("migrate", "--keep-name", n)
+    assert rc == 0, out
+    after = seen(layout.Paths(n))
+    assert before == (1, 4, runs, 5, True, True, 12, True, 8, True), before
+    assert after == (2,) + before[1:], after
+    assert layout.acquisition_of(os.path.join(n, "recording", "seg_x.binz")) == os.path.join(n, "acquisition")
+    assert layout.Paths(os.path.join(tmp, "new"), layout.LAYOUT).recording == os.path.join(tmp, "new", "recording")
+
+
 def test_cli(tmp):
     """night.py as it is run on the field machine."""
     n, _runs, _ = make_night(tmp)
@@ -264,7 +284,8 @@ def test_cli(tmp):
 
 
 def main():
-    tests = [test_dry_run, test_migrate_and_undo, test_interrupted, test_refused, test_names, test_left_alone, test_cli]
+    tests = [test_dry_run, test_migrate_and_undo, test_interrupted, test_refused, test_names, test_left_alone, test_paths,
+             test_cli]
     print("python %s" % sys.version.split()[0])
     failed = 0
     for t in tests:

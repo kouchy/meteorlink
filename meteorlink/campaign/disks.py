@@ -3,6 +3,8 @@
 Both are chosen in the Machine tab (Disks and folders) and kept in a TOML file, campaign.toml, so that they stay
 the same from one start of `campaign.py serve` to the next (`--config`; default `~/.config/meteorlink/`):
 
+    site_time_zone = "Europe/Paris"   # names the nights (YYYY-MM-DD of the evening, local time); empty: the machine's
+
     [[folders]]                 # a folder that holds night folders: <folder>/<night>
     disk = "5E2C-91A0"          # on this external disk (UUID of its file system): path is inside it, so that the
     path = "meteors/2026/cam1"  #   folder is found again wherever the disk is mounted next time; no disk: absolute
@@ -31,6 +33,7 @@ import time
 
 from meteorlink.core import CFG, Cached, disk_free_gb, run
 from meteorlink.campaign.runnight import default_night
+from meteorlink.review import layout
 
 try:
     import tomllib
@@ -80,7 +83,28 @@ def _clean(raw):
         if isinstance(d, dict) and isinstance(d.get("uuid"), str) and UUID_RE.match(d["uuid"]) \
                 and d["uuid"] not in {x["uuid"] for x in disks}:
             disks.append({"uuid": d["uuid"], "label": str(d.get("label") or ""), "automount": d.get("automount") is True})
-    return {"folders": folders[:MAX_FOLDERS], "disks": disks}
+    tz = raw.get("site_time_zone")
+    return {"folders": folders[:MAX_FOLDERS], "disks": disks, "site_time_zone": tz if isinstance(tz, str) and valid_zone(tz) else ""}
+
+
+def valid_zone(name):
+    """True for a name of the tz database this machine knows (Europe/Paris, America/Santiago, UTC...)."""
+    try:
+        layout.zone(name)
+        return bool(name)
+    except layout.LayoutError:
+        return False
+
+
+def site_zone():
+    """(tzinfo, name) of the site: the time zone of campaign.toml, else the one of this machine. It names the nights."""
+    conf, _ = load()
+    name = conf.get("site_time_zone") or ""
+    try:
+        tz = layout.zone(name or None)
+    except layout.LayoutError:
+        tz = layout.zone(None)
+    return tz, name or "%s (this machine)" % tz
 
 
 def load():
@@ -94,7 +118,7 @@ def load():
         sig = (path, None)
     with LOCK:
         if sig != _CONF["sig"]:
-            conf, err = {"folders": [], "disks": []}, None
+            conf, err = {"folders": [], "disks": [], "site_time_zone": ""}, None
             if sig[1] is not None:
                 try:
                     if tomllib is None:
@@ -115,6 +139,8 @@ def _q(s):
 def dumps(conf):
     out = ["# MeteorLink Campaign: the folders of the nights and the disks it mounts (Machine tab, Disks and folders).",
            "# Written by Campaign; edit it by hand only while Campaign is stopped. Documented in docs/users/campaign.md.", ""]
+    if conf.get("site_time_zone"):
+        out += ["site_time_zone = %s" % _q(conf["site_time_zone"]), ""]
     for f in conf["folders"]:
         out += ["[[folders]]"] + (["disk = %s" % _q(f["disk"])] if f["disk"] else []) + \
                ["path = %s" % _q(f["path"]), "write = %s" % ("true" if f["write"] else "false"),
@@ -315,13 +341,16 @@ def is_demo_folder(folder):
     return any(rp.startswith(os.path.realpath(r) + os.sep) for r in demo_roots())
 
 
+NIGHT_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}")   # the folder of a night: the date of its evening
+
+
 def campaign_nights():
-    """Night numbers offered by Start: the night folders already in any folder of the nights, and the night of today."""
+    """Night names offered by Start: the night folders already in any folder of the nights, and the night of today."""
     found = set()
     for b in night_bases():
         for d in glob.glob(os.path.join(glob.escape(b), "*")):
-            if os.path.isdir(d) and re.fullmatch(r"\d{1,2}", os.path.basename(d)):
-                found.add(os.path.basename(d).zfill(2))
+            if os.path.isdir(d) and NIGHT_NAME_RE.fullmatch(os.path.basename(d)):
+                found.add(os.path.basename(d))
     found.add(default_night())
     return sorted(found)
 
@@ -528,9 +557,23 @@ def make_dir(p):
 
 def storage(q=None):
     """GET /api/storage: the disks, the folders of the nights, and where they are kept."""
-    _, err = load()
+    conf, err = load()
+    _, used = site_zone()
     return {"disks": disks_view(), "folders": folders(), "config": config_path(), "config_error": err,
-            "cli": CFG.get("base") or None, "lsblk": bool(external_disks()) or _has_lsblk()}
+            "cli": CFG.get("base") or None, "lsblk": bool(external_disks()) or _has_lsblk(),
+            "time_zone": conf.get("site_time_zone") or "", "time_zone_used": used, "night_today": default_night()}
+
+
+def set_time_zone(p):
+    """POST /api/storage/timezone {tz}: the time zone of the site (a name of the tz database), "" for the one of this
+    machine. Only MeteorLink uses it (the names of the nights): the clock and the time zone of the system are left."""
+    tz = str(p.get("tz") or "").strip()
+    if tz and not valid_zone(tz):
+        return 400, {"error": "unknown time zone: %s (a name such as Europe/Paris, America/Santiago, UTC)" % tz}
+    conf, _ = load()
+    conf["site_time_zone"] = tz
+    save(conf)
+    return 200, {"ok": True, "night_today": default_night()}
 
 
 def _has_lsblk():

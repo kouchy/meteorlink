@@ -9,6 +9,7 @@ import json
 import math
 import os
 
+from meteorlink.review import layout
 from meteorlink.review import replay
 from meteorlink.review import segz
 from meteorlink.review.frames import frame_to_hi_lo
@@ -79,13 +80,13 @@ class Session:
         return [(self.night.starts[i], s.n, s.utc0, os.path.basename(s.path)) for i, s in enumerate(self.night.segs)]
 
     def tracks(self, ext_margin=15):
-        """What FMDT detected during the recording, when its results are in the folder (fmdt/, meteors/)."""
+        """What FMDT detected during the recording, when its results are in the folder (fmdt/live/, fmdt/meteor_clips/)."""
         return replay.detections(self.night, ext_margin)
 
     def ground_truth(self):
         """The objects labelled by hand (ground_truth.json of the folder), [] when there is none."""
         try:
-            with open(os.path.join(self.path, "ground_truth.json")) as f:
+            with open(self.night.paths.gt_file) as f:
                 j = json.load(f)
         except (OSError, ValueError):
             return []
@@ -146,14 +147,15 @@ class Session:
                     yield self.night.frame_utc(x, k), data
 
     def files(self):
-        """[(name relative to the folder, bytes)] of the recording itself: segments, their .csv, the session files."""
+        """[(path relative to the folder, bytes)] of the recording itself: segments, their .csv, the session files
+        (recording/ and acquisition/ of a night of layout 2; the root of a flat folder)."""
         out = []
-        for p in segz.list_segments(self.path, both=True):
+        for p in segz.list_segments(self.night.paths.recording, both=True):
             out.append(p)
             if os.path.exists(segz.csv_path(p)) and segz.csv_path(p) not in out:
                 out.append(segz.csv_path(p))
-        out += [os.path.join(self.path, n) for n in sorted(os.listdir(self.path)) if n.startswith("session_") and n.endswith(".json")]
-        return [(os.path.basename(p), os.path.getsize(p)) for p in sorted(set(out))]
+        out += self.night.paths.sessions()
+        return [(os.path.relpath(p, self.path).replace(os.sep, "/"), os.path.getsize(p)) for p in sorted(set(out))]
 
     def _check(self, i):
         if not 0 <= i < self.frames:
@@ -166,8 +168,10 @@ class Reader:
 
     @staticmethod
     def probe(path):
-        return os.path.isdir(path) and bool(segz.list_segments(path)) and any(
-            n.startswith("session_") and n.endswith(".json") for n in os.listdir(path))
+        if not os.path.isdir(path):
+            return False
+        p = layout.Paths(path)
+        return bool(segz.list_segments(p.recording)) and bool(p.sessions())
 
     @staticmethod
     def open(path):

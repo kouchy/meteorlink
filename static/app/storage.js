@@ -26,6 +26,8 @@ async function act(path, body, what) {   // a change: said when it fails, then e
 function stRender() {
   const s = STG.st;
   $('#stConf').textContent = s.config;
+  if (document.activeElement !== $('#stTz')) $('#stTz').value = s.time_zone || '';
+  $('#stTzNote').innerHTML = `used: <span class="mono">${esc(s.time_zone_used)}</span>; tonight: <span class="mono">${esc(s.night_today)}</span>`;
   $('#stErr').hidden = !s.config_error; $('#stErr').textContent = s.config_error ? s.config_error + ' (kept as .bak at the next change)' : '';
   // the folders of the nights: one line each, the default one starred
   const F = s.folders;
@@ -116,6 +118,11 @@ async function stAdd() {
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   $('#stAdd').onclick = stAdd;
+  try { $('#stTzList').innerHTML = Intl.supportedValuesOf('timeZone').map(z => `<option value="${esc(z)}">`).join(''); } catch (e) {}
+  $('#stTzSave').onclick = () => busy($('#stTzSave'), async () => {
+    const r = await act('/api/storage/timezone', {tz: $('#stTz').value.trim()}, 'Time zone');
+    if (!r.error) notify('ok', 'Time zone of the site saved: tonight is ' + r.night_today);
+  });
   $('#stRefresh').onclick = () => busy($('#stRefresh'), stLoad);
   $('#mountBtn').onclick = () => busy($('#mountBtn'), async () => {
     const t = notify('info', 'Mounting the known disks…', 60000);

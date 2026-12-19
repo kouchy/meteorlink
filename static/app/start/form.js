@@ -93,9 +93,9 @@ export function init() {
   $('#startForm').elements.duration_min.oninput = () => { updUntil(); updMode(); };
   $('#f_out').oninput = updDest;
   $('#f_night').onchange = () => {
-    const n = parseInt($('#f_night').value, 10);
-    const d = new Date(), end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), n + 1));   // the morning after the night n of this month
-    if (n) $('#f_until').value = end.toISOString().slice(0, 10) + 'T05:45:00'; updUntil(); updDest();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#f_night').value);   // the night: the date of its evening
+    if (m) $('#f_until').value = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString().slice(0, 10) + 'T05:45:00';   // the morning after
+    updUntil(); updDest();
   };
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);
   $('#startBtn').onclick = () => busy($('#startBtn'), async () => {

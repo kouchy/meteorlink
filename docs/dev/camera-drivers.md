@@ -230,8 +230,8 @@ order from its first second, even when everything stops in the middle:
 | `time/clock_sync.csv` | optional: pairs of the camera clock and the host clock (`basler_meteor_night` writes it) |
 
 The driver creates the folders it writes in; the rest of the night (`night.json`, `README.md`, `time/` of the GPS and
-chrony, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's. The readers of MeteorLink read one folder today
-(layout 1): they must learn layout 2 before Campaign uses the drivers (see [What Campaign will change](#what-campaign-will-change)).
+chrony, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's. The readers of MeteorLink read layout 2
+(`meteorlink/review/layout.py`).
 
 `<UTC>` is `YYYYmmdd_HHMMSS.uuuuuu`, the time of the first frame of the segment (of the start, for the session file).
 A file is written to a hidden temporary name and renamed when it is a state file (session, summary); segments grow
@@ -496,7 +496,6 @@ acquisition today, and what it will call:
 | Demo mode: `demo.py`, `demomode.py`, `DEMO`, `DEMO_PRESET`, the emulator (`emulator_params`, `EMULATOR_PFS`, `PYLON_CAMEMU`), `/api/demo/*`, `DASHBOARD_DEMO` | `demo.py`, `demomode.py`, `launch.py`, `camera.py`, `web.py`, `static/` | removed, with the ground truth of the demo videos (`demo_videos.json`): the demo is a camera of the demo driver. Its nights are marked `simulated`; the clock and GPS checks are warnings for a simulated camera |
 | FMDT presets per Basler model (`CAMPAIGN_PRESET`, `DEMO_PRESET`) | `fmdt.py` | a preset per camera model (from `probe`), chosen in the Start tab |
 | Compression of the segments: the choice of the Start form and of the preview, from `acq_codecs()` | `launch.py`, `camera.py`, `static/` | the same choice (none, zstd, lz4), its options from the `codecs` of `check`; passed as `--compress` |
-| One folder per night read for everything: segments and `session_*.json` side by side, `acquisition.log`, `fmdt_index.csv` at its root | `review/frames.py`, `review/replay.py`, `review/formats/segments.py`, `campaign/live.py`, `campaign/status.py`, `campaign/fmdt.py` | the folders of layout 2: `recording/`, `acquisition/`, `config/`, `fmdt/live/` (with the migration of the older nights, `night.py migrate`) |
 
 ## Open questions
 

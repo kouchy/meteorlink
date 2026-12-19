@@ -117,9 +117,14 @@ def fmt_left(h):
     return "%d h %02d min" % (m // 60, m % 60) if m >= 60 else "%d min" % m
 
 
+SITE_TZ = "Europe/Paris"   # the time zone of the site of the simulation (Machine > Disks and folders)
+
+
 def default_day(now=None):
-    n = dt.datetime.fromtimestamp(now or time.time(), dt.timezone.utc)
-    return n - dt.timedelta(days=1) if (n.hour, n.minute) < (5, 45) else n
+    """The evening of the night, local time of the site: before 08:00, the evening before (runnight.default_day)."""
+    from zoneinfo import ZoneInfo
+    n = dt.datetime.fromtimestamp(now or time.time(), ZoneInfo(SITE_TZ))
+    return n - dt.timedelta(days=1) if n.hour < 8 else n
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -337,7 +342,7 @@ class SimNight:
         return [o for o in cand if o["gbeg"] <= g <= o["gend"]]
 
     def clip_path(self, t):
-        return "%s/meteors/%s" % (self.folder, t["clip"])
+        return "%s/fmdt/meteor_clips/%s" % (self.folder, t["clip"])
 
 
 class DemoLibrary:
@@ -587,9 +592,9 @@ class World:
 
     # --- recorded nights ------------------------------------------------------------------------------------------ #
     def build_nights(self):
-        n13 = SimNight("13", BASE + "/13", 1797184193.501646, total=1120914, seg_frames=2958, seed=SEED)
+        n13 = SimNight("2026-12-13", BASE + "/2026-12-13", 1797184193.501646, total=1120914, seg_frames=2958, seed=SEED)
         n13.generate(402, 1500, 2300, split=3)
-        n12 = SimNight("12", DISK2 + "/" + SUBDIR + "/12", epoch(2026, 12, 12, 18, 15, 42.218904), total=731406, seed=SEED + 1, disk=DISK2)
+        n12 = SimNight("2026-12-12", DISK2 + "/" + SUBDIR + "/2026-12-12", epoch(2026, 12, 12, 18, 15, 42.218904), total=731406, seed=SEED + 1, disk=DISK2)
         n12.generate(188, 500, 700)
         n12.ratio = 3.9            # compressed afterwards with segz.py: the size shown is the one on disk
         nd = SimNight("20261211_203000", DISK + "/" + DEMO_DIRNAME + "/20261211_203000", epoch(2026, 12, 11, 20, 30, 2.004417),
@@ -650,7 +655,7 @@ class World:
                 self.scenario = name
 
     def start_run(self, started, until, duration_min, name=None, emulator=False, demo=False, disk=DISK, free0=3620.0, pixfmt="Mono12p", base=None):
-        name = name or default_day(started).strftime("%d")
+        name = name or default_day(started).strftime("%Y-%m-%d")
         if demo:
             folder = "%s/%s/%s" % (disk, DEMO_DIRNAME, ut(started, "%Y%m%d_%H%M%S"))
             n = SimNight(os.path.basename(folder), folder, started + 3, kind="demo night", seg_frames=3000, fps=DEMO_FPS, w=DW, h=DH,
@@ -919,7 +924,21 @@ def stor_disks(w, now):
 
 def storage_get(w, now):
     return {"disks": stor_disks(w, now), "folders": stor_folders(w, now), "config": CONFIG_FILE, "config_error": None,
-            "cli": None, "lsblk": True}
+            "cli": None, "lsblk": True, "time_zone": STOR.get("tz", SITE_TZ), "time_zone_used": STOR.get("tz") or SITE_TZ,
+            "night_today": default_day(now).strftime("%Y-%m-%d")}
+
+
+def stor_timezone(w, now, p):
+    """The time zone of the site: only the name is kept (the simulation names its nights in Europe/Paris)."""
+    tz = str(p.get("tz") or "").strip()
+    if tz:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            return 400, {"error": "unknown time zone: %s" % tz}
+    STOR["tz"] = tz
+    return 200, {"ok": True, "night_today": default_day(now).strftime("%Y-%m-%d")}
 
 
 def stor_mount(w, now, p):
@@ -1151,7 +1170,7 @@ def fmdt_cmd_opts(w):
 
 
 def fmdt_run_dir(n, w=None):
-    return "%s/fmdt/%s_run_%d" % (n.folder, n.launch, 1 + (len(w.fmdt_applied) if w and n.live else 0))
+    return "%s/fmdt/live/%s_run_%d" % (n.folder, n.launch, 1 + (len(w.fmdt_applied) if w and n.live else 0))
 
 
 def progress_line(n, now, tracks):
@@ -1219,7 +1238,7 @@ def build_status(w, now):
     acq, a, last = {}, None, None
     if out:
         a = Acq(n, run, now, w.psince if running else None, w.fmdt_paused if running else None)
-        acq["log"] = out + "/acquisition.log"
+        acq["log"] = out + "/acquisition/acquisition.log"
         if a.count:
             last = a.line(a.count - 1)
             acq["last"] = last
@@ -1363,31 +1382,31 @@ def build_status(w, now):
 def paths_info(w, n, run, fmdt, now):
     planned = n is None
     df = stor_default(w, now)
-    out = n.folder if n else "%s/%s" % (df["path"] if df else "(no folder of the nights)", default_day(now).strftime("%d"))
+    out = n.folder if n else "%s/%s" % (df["path"] if df else "(no folder of the nights)", default_day(now).strftime("%Y-%m-%d"))
     nightn = os.path.basename(out)
     wr = [("Night folder (%s)" % os.path.basename(n.disk if n else DISK), out, "")]
     if n:
         tot, mets = n.total(now), n.meteors(now)
-        wr.append(("Raw video segments", out + "/seg_<UTC>.bin + .csv", "%d files, %.1f GB" % (2 * n.nseg(tot), tot * n.frame_bytes() / 1e9)))
-        wr.append(("Meteor clips (mp4)", out + "/meteors", "%d clips, %.1f MB" % (len(mets), len(mets) * 0.62)))
+        wr.append(("Raw video segments", out + "/recording/seg_<UTC>.bin + .csv", "%d files, %.1f GB" % (2 * n.nseg(tot), tot * n.frame_bytes() / 1e9)))
+        wr.append(("Meteor clips (mp4)", out + "/fmdt/meteor_clips", "%d clips, %.1f MB" % (len(mets), len(mets) * 0.62)))
     else:
-        wr.append(("Raw video segments", out + "/seg_<UTC>.bin + .csv", "0 files, 0.0 GB"))
-        wr.append(("Meteor clips (mp4)", out + "/meteors", "0 clips, 0.0 MB"))
+        wr.append(("Raw video segments", out + "/recording/seg_<UTC>.bin + .csv", "0 files, 0.0 GB"))
+        wr.append(("Meteor clips (mp4)", out + "/fmdt/meteor_clips", "0 clips, 0.0 MB"))
     if fmdt and fmdt.get("current_dir"):
         wr.append(("FMDT tracks (current run)", fmdt["current_dir"] + "/tracks.txt", ""))
         wr.append(("FMDT per-frame logs (internal disk)", "%s/workspace/mission/output/%s/%s/log"
                    % (HOME, nightn, os.path.basename(fmdt["current_dir"])), ""))
     else:
-        wr.append(("FMDT tracks", out + "/fmdt/<launch>_run_<N>/tracks.txt", ""))
+        wr.append(("FMDT tracks", out + "/fmdt/live/<launch>_run_<N>/tracks.txt", ""))
         wr.append(("FMDT per-frame logs (internal disk)", "%s/workspace/mission/output/%s/<launch>_run_<N>/log" % (HOME, nightn), ""))
-    wr.append(("FMDT frame -> UTC index", out + "/fmdt_index.csv", ""))
+    wr.append(("FMDT frame -> UTC index", out + "/fmdt/live/fmdt_index.csv", ""))
     ngt = gt_count_folder(out) if n else 0
-    wr.append(("Ground truth (labels made by hand in Camera / Replay)", out + "/ground_truth.json",
+    wr.append(("Ground truth (labels made by hand in Camera / Replay)", out + "/ground_truth/ground_truth.json",
                "%d labels" % ngt if ngt else "created with the first label"))
-    wr.append(("Acquisition log", out + "/acquisition.log", ""))
-    wr.append(("Final summaries", out + "/summary_<UTC>.txt", ""))
-    wr.append(("Camera settings applied", out + "/session_<UTC>.json, camera_config*.pfs", ""))
-    wr.append(("Clock / GPS", out + "/clock_sync.csv, gps_<launch>.json, chrony_*.txt", ""))
+    wr.append(("Acquisition log", out + "/acquisition/acquisition.log", ""))
+    wr.append(("Final summaries", out + "/acquisition/summary_<UTC>.txt", ""))
+    wr.append(("Camera settings applied", out + "/acquisition/session_<UTC>.json, " + out + "/config/camera_config*.pfs", ""))
+    wr.append(("Clock / GPS", out + "/time/clock_sync.csv, gps_<launch>.json, chrony_*.txt", ""))
     if run and run.get("console_log"):
         wr.append(("run_night.sh console (internal disk)", run["console_log"], ""))
     p = fmdt["params"] if fmdt and fmdt.get("params") else preset_values(w, "acA1920-40um")
@@ -1481,7 +1500,7 @@ def log_view(w, now, which, n_lines, run_name=""):
     out = n.folder if n else None
     if which == "acq" and out:
         a = Acq(n, run, now, w.psince if w.run is run else None, w.fmdt_paused if w.run is run else None)
-        res["path"] = out + "/acquisition.log"
+        res["path"] = out + "/acquisition/acquisition.log"
         lines = ["[%s] %s" % (iso(t), m) for t, m in a.messages() if t <= now and not m.startswith("(II) stopping")]
         lines += [a.text(k) for k in range(max(0, a.count - n_lines), a.count)]
         if a.end and now >= a.end:
@@ -1548,9 +1567,9 @@ RND = {k: v for k, v, _ in RN_VARS}
 
 def defaults(w, now):
     day = default_day(now)
-    nights = sorted({os.path.basename(n.folder).zfill(2) for n in w.nights.values() if n.kind == "night"} | {day.strftime("%d")})
+    nights = sorted({os.path.basename(n.folder) for n in w.nights.values() if n.kind == "night"} | {day.strftime("%Y-%m-%d")})
     df = stor_default(w, now)
-    return {"night": day.strftime("%d"), "nights": nights, "base": df["path"] if df else None, "until": (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
+    return {"night": day.strftime("%Y-%m-%d"), "nights": nights, "base": df["path"] if df else None, "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cam_opts": RND["CAM_OPTS"], "fmdt_opts": RND["FMDT_OPTS"], "fmdt_extra": "", "fmdt_shift": "auto",
             "pixel_format": "Mono12p", "raw_formats": RAW_FORMATS, "fmdt_black": "auto", "demo_dirname": DEMO_DIRNAME,
             "demo_format": "%dx%d Mono8" % (DW, DH), "cam_pfs": ACQ_DIR + "/acA1920-40um_meteor.pfs",
@@ -1558,7 +1577,7 @@ def defaults(w, now):
                           STATE_DIR + "/pfs/saved_20261212.pfs"],
             "compress_codecs": ["none", "zstd", "lz4"],
             "pfs_black": {ACQ_DIR + "/acA1920-40um_meteor.pfs": 0.0, ACQ_DIR + "/acA2040-55um_meteor.pfs": 0.0},
-            "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%d") if k == "NIGHT" else (x if x is not None else v)}
+            "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%Y-%m-%d") if k == "NIGHT" else (x if x is not None else v)}
                                for k, v, x in RN_VARS],
             "logs_base": HOME + "/workspace/mission/output/<night>", "state_dir": STATE_DIR, "acq_dir": ACQ_DIR,
             "pfs_dir": STATE_DIR + "/pfs", "folders": stor_folders(w, now), "tmux": TMUX_CMD}
@@ -1573,7 +1592,7 @@ def preflight(w, now, q):
     except ValueError:
         hours = None
     want = q.get("folder", [""])[0]
-    night = q.get("night", [""])[0] or default_day(now).strftime("%d")
+    night = q.get("night", [""])[0] or default_day(now).strftime("%Y-%m-%d")
     rate = GB_PER_HOUR.get(pixfmt, 308)
     a = Acq(w.live, w.run, now, w.psince) if w.run else None
     fl = [f for f in stor_folders(w, now, a) if f["write"]]
@@ -1685,15 +1704,15 @@ def start_night(w, now, p):
         w.preview = None
     demo = bool(p.get("demo"))
     until, dur = str(p.get("until") or "").strip(), p.get("duration_min")
-    night = str(p.get("night") or default_day(now).strftime("%d")).strip()
+    night = str(p.get("night") or default_day(now).strftime("%Y-%m-%d")).strip()
     want = str(p.get("folder") or "").strip()
     fold = next((f for f in stor_folders(w, now) if f["write"] and f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)
     if not fold:
         return 400, {"error": "no folder of the nights yet: choose one in Machine > Disks and folders" if not STOR["folders"] else
                      "the chosen folder of the nights cannot be written now (Machine > Disks and folders)"}
     disk = fold["at"] if fold["disk"] else HOME
-    if not demo and not re.fullmatch(r"\d{1,2}", night):
-        return 400, {"error": "night must be a day number (e.g. 12)"}
+    if not demo and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", night):
+        return 400, {"error": "night must be the date of its evening, YYYY-MM-DD (e.g. 2026-12-13)"}
     if until:
         try:
             end = calendar.timegm(time.strptime(until, "%Y-%m-%dT%H:%M:%S"))
@@ -2809,6 +2828,7 @@ POST_ROUTES = {
     "/api/configure": configure_camera, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview, "/api/mount": stor_mount_known,
     "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
+    "/api/storage/timezone": stor_timezone,
     "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end,
     "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),

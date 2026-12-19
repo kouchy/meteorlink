@@ -5,6 +5,7 @@ import glob
 import os
 import time
 
+from meteorlink.review import layout
 from meteorlink.core import STATE_FILE, iso, read_json
 from meteorlink.campaign.procs import arg_value, scan_procs
 
@@ -33,7 +34,7 @@ def current_night():
         night["emulator"] = env.get("PYLON_CAMEMU") is not None
         night["demo"] = env.get("DASHBOARD_DEMO") == "1"
     if acq:
-        out = out or arg_value(acq["argv"], "--out-dir")
+        out = out or arg_value(acq["argv"], "--night-dir") or arg_value(acq["argv"], "--out-dir")
         night["acq_pid"] = acq["pid"]
         night["acq_started"] = acq["start"]
         night.setdefault("started", acq["start"])
@@ -77,7 +78,7 @@ def current_night():
 
 
 def meteors_info(out, launch, n=12):
-    files = glob.glob(os.path.join(out, "meteors", "*.mp4"))
+    files = layout.Paths(out).clip_files()
     items = []
     for p in files:
         try:

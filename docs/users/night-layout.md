@@ -4,10 +4,14 @@ A night is one folder that holds **everything** about it: what the sensor produc
 references, what FMDT detected and the ground truth. It can be copied, archived or published as it is: no file of
 a night names a path outside of it.
 
-!!! warning "Layout 2, being put in place"
-    This page describes **layout 2**, the one MeteorLink keeps from now on. It is being implemented: the nights of
-    December 2026 were recorded in the first layout and are migrated to this one (`night.py migrate`). Only one
-    layout is supported: MeteorLink is in beta.
+!!! note "Layout 2"
+    This page describes **layout 2**, the one MeteorLink writes: Campaign (through `run_night.sh` and
+    `basler_meteor_night --night-dir`) and the camera drivers record every new night in it, and every reader of
+    MeteorLink (Replay, the Catalog, `segz.py`, `logz.py`) reads it. The nights of December 2026 were recorded in the
+    first layout, every file at the root: `night.py migrate` moves them into this one (below). A folder that is not
+    in layout 2 (an extract downloaded from the Catalog, a night not migrated yet) is still read as one flat folder.
+
+    `meteorlink/review/layout.py` is the one place that knows the folders: every reader and writer asks it.
 
 ## The tree
 
@@ -40,8 +44,13 @@ a night names a path outside of it.
   `fmdt/index.csv` never change after the night: they are frozen, and their fingerprints are in the manifest.
   `fmdt/offline/`, `fmdt/meteor_clips/` and `ground_truth/` evolve.
 - **Paths**: every path written in a file of the night is relative to its root.
-- **Name**: the folder of a new night is named by its date (`2026-12-13`). Nothing depends on it: the identity of the
-  night is in `night.json`.
+- **Name**: the folder of a new night is named after the date of its evening, local time of the site
+  (`2026-12-13`): until 08:00 a night is still the one of the evening before. The time zone of the site is chosen in
+  **Machine → Disks and folders** (empty: the one of the machine); only the names of the nights use it. Nothing
+  depends on the name: the identity of the night is in `night.json`.
+- **During the night**, each `fmdt/live/<run>/` holds a `log_path.txt`: the folder of the FMDT per-frame logs on the
+  internal disk (one file per frame is too much for the data disk), read while the run goes on. `logz.py pack-night`
+  packs them in `frame_logs.logz` afterwards; the migration removes `log_path.txt` from the nights whose logs are packed.
 
 ## `night.json`
 

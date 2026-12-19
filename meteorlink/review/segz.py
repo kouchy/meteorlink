@@ -31,6 +31,8 @@ import threading
 import time
 import zlib
 
+from meteorlink.review import layout
+
 EXT = ".binz"
 MAGIC = b"MLSEGZ\x1a\n"       # start of file
 REC_MAGIC = b"MLFR"           # start of every frame record
@@ -657,7 +659,7 @@ def session_for(path):
     m = SEG_NAME_RE.search(stem(path))
     t_seg = when(*m.groups()) if m else None
     best = None
-    for p in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(path)), "session_*.json"))):
+    for p in sorted(glob.glob(os.path.join(layout.acquisition_of(path), "session_*.json"))):
         ms = re.search(r"session_(\d{8})_(\d{6})\.(\d+)\.json$", p)
         try:
             with open(p) as f:
@@ -853,7 +855,7 @@ def _sources(srcs, ext):
     out = []
     for s in srcs:
         if os.path.isdir(s):
-            out.extend((p, False) for p in list_segments(s, both=True) if p.endswith(ext))
+            out.extend((p, False) for p in list_segments(layout.Paths(s).recording, both=True) if p.endswith(ext))
         else:
             out.append((s, True))
     return out

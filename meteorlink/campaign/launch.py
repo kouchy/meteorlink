@@ -71,8 +71,10 @@ def _start_night(p):
     nightn = str(p.get("night", "")).strip()
     out = (p.get("out") or "").strip()
     if not out:
-        if not re.fullmatch(r"\d{1,2}", nightn):
-            return 400, {"error": "night must be a day number (e.g. 12)"}
+        try:
+            dt.datetime.strptime(nightn, "%Y-%m-%d")
+        except ValueError:
+            return 400, {"error": "night must be the date of its evening, YYYY-MM-DD (e.g. 2026-12-13)"}
         fold = _chosen_folder(p)
         if not fold:
             return 400, {"error": NO_FOLDER if not (p.get("folder") or "").strip() and not folders() else
@@ -295,8 +297,8 @@ def _chosen_folder(p):
 
 def defaults():
     day = default_day()
-    nightn = day.strftime("%d")
-    end = (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00")
+    nightn = day.strftime("%Y-%m-%d")
+    end = (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00")
     rnd = run_night_defaults()
     df = default_folder()
     return {"night": nightn, "nights": campaign_nights(), "base": df["path"] if df else None, "until": end,

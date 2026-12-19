@@ -4,6 +4,7 @@ import datetime as dt
 import os
 import re
 
+from meteorlink.review import layout
 from meteorlink.core import CFG, STATE_DIR, run, utc_now
 from meteorlink.review.fmdtparams import parse_fmdt_help
 
@@ -124,11 +125,13 @@ def emulator_params(p):
 
 
 def default_day():
-    """Day of the evening (UTC) of the night to propose: until the end of a night (05:45 UTC) it is the night that
-    started the day before, after that the coming one."""
-    now = utc_now()
-    return now - dt.timedelta(days=1) if (now.hour, now.minute) < (5, 45) else now
+    """The evening of the night to propose, local time of the site (Machine > Disks and folders): before 08:00 it is
+    the night that started the evening before, after that the coming one (layout.night_name, the same rule)."""
+    from meteorlink.campaign.disks import site_zone   # disks.py imports this module
+    local = utc_now().astimezone(site_zone()[0])
+    return local - dt.timedelta(days=1) if local.hour < layout.NIGHT_STARTS_HOUR else local
 
 
 def default_night():
-    return default_day().strftime("%d")
+    """The name of the folder of the night to propose: the date of its evening, YYYY-MM-DD."""
+    return default_day().strftime("%Y-%m-%d")

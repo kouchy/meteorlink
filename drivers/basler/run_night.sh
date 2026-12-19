@@ -83,12 +83,15 @@ case "$OUT_MNT" in
     ""|/|/home|/run|/run/media|/run/media/*/|/run/user/*|/dev/shm|/tmp|/var|/boot*)
         [ "${ALLOW_INTERNAL_OUT:-0}" = 1 ] || die "$OUT is not on an external disk (file system '${OUT_MNT:-?}'): is the disk mounted?";;
 esac
-mkdir -p "$OUT/fmdt" "$OUT/meteors" || die "cannot create $OUT"
+# the folders of a night, layout 2 (docs/users/night-layout.md of MeteorLink); basler_meteor_night --night-dir writes
+# recording/, acquisition/, config/, time/clock_sync.csv and fmdt/live/fmdt_index.csv, this script the rest
+mkdir -p "$OUT/recording" "$OUT/acquisition" "$OUT/config" "$OUT/time" "$OUT/fmdt/live" "$OUT/fmdt/meteor_clips" \
+    || die "cannot create $OUT"
 mkdir -p "$LOGS" || die "cannot create $LOGS"
 [ -n "$CAM_PFS" ] && [ ! -f "$CAM_PFS" ] && die "$CAM_PFS not found"
 if command -v chronyc >/dev/null; then
-    chronyc tracking > "$OUT/chrony_start_$LAUNCH.txt" 2>&1
-    if ! grep -q "Leap status *: Normal" "$OUT/chrony_start_$LAUNCH.txt"; then
+    chronyc tracking > "$OUT/time/chrony_start_$LAUNCH.txt" 2>&1
+    if ! grep -q "Leap status *: Normal" "$OUT/time/chrony_start_$LAUNCH.txt"; then
         # chrony would step the clock during the night (wrong timestamps): wait for the GPS fix first
         [ "${FORCE:-0}" = 1 ] || die "clock not synchronized (no GPS fix?): check 'chronyc sources', or run with FORCE=1"
         echo "(WW) clock not synchronized, FORCE=1: timestamps may jump if chrony steps the clock"
@@ -103,9 +106,9 @@ GPS_PID=""
 if [ "$GPS_LOG" = 1 ]; then
     if command -v gpspipe >/dev/null; then
         # all gpsd reports (JSON, ~1 per second): position, time, satellites
-        gpspipe -w >> "$OUT/gps_$LAUNCH.json" 2>> "$OUT/gps.log" &
+        gpspipe -w >> "$OUT/time/gps_$LAUNCH.json" 2>> "$OUT/time/gps.log" &
     else
-        python3 "$HERE/log_gps.py" -i 10 -o "$OUT/gps.csv" >> "$OUT/gps.log" 2>&1 &
+        python3 "$HERE/log_gps.py" -i 10 -o "$OUT/time/gps.csv" >> "$OUT/time/gps.log" 2>&1 &
     fi
     GPS_PID=$!
 fi
@@ -127,12 +130,12 @@ SHIFT_OPT=()
 [ "$FMDT_SHIFT" != auto ] && SHIFT_OPT=(--fmdt-shift "$FMDT_SHIFT")
 echo "(II) FMDT input: gray8 = (raw - black[$FMDT_BLACK]) >> ${FMDT_SHIFT}"
 "$ACQ_BIN" ${PFS_OPT[@]+"${PFS_OPT[@]}"} ${EXPO_OPT[@]+"${EXPO_OPT[@]}"} --pixel-format "$PIXEL_FORMAT" $CAM_OPTS --segment-s "$SEGMENT_S" \
-    --out-dir "$OUT" --fmdt-fifo "$FIFO" ${SHIFT_OPT[@]+"${SHIFT_OPT[@]}"} \
+    --night-dir "$OUT" --fmdt-fifo "$FIFO" ${SHIFT_OPT[@]+"${SHIFT_OPT[@]}"} \
     --fmdt-black "$FMDT_BLACK" "$@" \
-    >> "$OUT/acquisition.log" 2>&1 &
+    >> "$OUT/acquisition/acquisition.log" 2>&1 &
 ACQ_PID=$!
 echo "$ACQ_PID" > "$ACQ_PIDFILE"
-echo "(II) acquisition running (pid $ACQ_PID), follow it with: tail -f $OUT/acquisition.log"
+echo "(II) acquisition running (pid $ACQ_PID), follow it with: tail -f $OUT/acquisition/acquisition.log"
 
 stop() {
     echo "(II) stopping acquisition (FMDT will finish the frames it has received)..."
@@ -158,7 +161,7 @@ load_fmdt_live() {
 run=0
 while kill -0 "$ACQ_PID" 2>/dev/null; do
     run=$((run + 1))
-    d="$OUT/fmdt/${LAUNCH}_run_$run"
+    d="$OUT/fmdt/live/${LAUNCH}_run_$run"
     l="$LOGS/${LAUNCH}_run_$run"
     mkdir -p "$d" "$l"
     load_fmdt_live
@@ -173,7 +176,7 @@ while kill -0 "$ACQ_PID" 2>/dev/null; do
         --ccl-hyst-lo "$FMDT_HYST_LO" --ccl-hyst-hi "$FMDT_HYST_HI" --knn-d "$FMDT_KNN_D" --trk-ddev "$FMDT_TRK_DDEV" \
         $FMDT_LIVE_OPTS $FMDT_OPTS $FMDT_EXTRA \
         --log-path "$l/log" --log-trk-end --trk-roi-path "$d/tracks_2_rois.txt" \
-        --vid-ext-path "$OUT/meteors/${LAUNCH}_run${run}_meteor_{mid}_track_{tid}.mp4" --vid-ext-margin "$FMDT_EXT_MARGIN" \
+        --vid-ext-path "$OUT/fmdt/meteor_clips/${LAUNCH}_run${run}_meteor_{mid}_track_{tid}.mp4" --vid-ext-margin "$FMDT_EXT_MARGIN" \
         > "$d/tracks.txt" 2> "$d/stderr.log" &
     FMDT_PID=$!
     # if the acquisition dies before writing to the FIFO, FMDT would block forever in open(): unblock it
@@ -188,9 +191,9 @@ while kill -0 "$ACQ_PID" 2>/dev/null; do
     kill -0 "$ACQ_PID" 2>/dev/null && sleep 2
 done
 while kill -0 "$ACQ_PID" 2>/dev/null; do wait "$ACQ_PID"; done
-tail -n 20 "$OUT/acquisition.log"
+tail -n 20 "$OUT/acquisition/acquisition.log"
 
 [ -n "$GPS_PID" ] && kill "$GPS_PID" 2>/dev/null
 rm -f "$FIFO" "$ACQ_PIDFILE"
-command -v chronyc >/dev/null && chronyc tracking > "$OUT/chrony_end_$LAUNCH.txt" 2>&1
+command -v chronyc >/dev/null && chronyc tracking > "$OUT/time/chrony_end_$LAUNCH.txt" 2>&1
 echo "(II) night finished: $OUT"

@@ -65,6 +65,67 @@ class LayoutError(Exception):
 
 
 # ---------------------------------------------------------------------------------------------------------------- #
+# Where each file of a night is: the one place that knows the folders (every reader and writer asks here)
+# ---------------------------------------------------------------------------------------------------------------- #
+
+class Paths:
+    """The folders of one night. A night of layout 2 has them; any other folder of segments (an extract of the
+    Catalog, a night of layout 1 not migrated yet) is read as one flat folder: everything at its root, the FMDT runs
+    in fmdt/, the clips in meteors/, as layout 1 had them.
+
+        p = layout.Paths(night)
+        p.recording, p.acquisition, p.config, p.time, p.runs, p.clips, p.ground_truth   (folders)
+        p.fmdt_index, p.gt_file                                                          (files)
+    """
+
+    def __init__(self, night, layout=None):
+        """layout: 2 for a night that is being written or will be (Campaign: its folders before they exist); default:
+        what the folder is."""
+        self.night = night
+        self.layout = layout or (LAYOUT if is_layout2(night) else 1)
+        if self.layout == LAYOUT:
+            j = lambda *a: os.path.join(night, *a)
+            self.recording, self.acquisition, self.config, self.time = j(RECORDING), j(ACQUISITION), j(CONFIG), j(TIME)
+            self.runs, self.clips, self.ground_truth = j(*FMDT_LIVE.split("/")), j(*METEOR_CLIPS.split("/")), j(GROUND_TRUTH)
+        else:
+            self.recording = self.acquisition = self.config = self.time = self.ground_truth = night
+            self.runs, self.clips = os.path.join(night, "fmdt"), os.path.join(night, "meteors")
+        self.fmdt_index = os.path.join(self.runs if self.layout == LAYOUT else night, "fmdt_index.csv")
+        self.gt_file = os.path.join(self.ground_truth, "ground_truth.json")
+
+    def sessions(self):
+        """The session_*.json of the night, sorted by name (time)."""
+        try:
+            return sorted(os.path.join(self.acquisition, n) for n in os.listdir(self.acquisition)
+                          if n.startswith("session_") and n.endswith(".json"))
+        except OSError:
+            return []
+
+    def run_dirs(self, launch="*"):
+        """The folders of the FMDT runs of the night (<launch>_run_<n>), sorted by name."""
+        import glob
+        return sorted(p for p in glob.glob(os.path.join(self.runs, launch + "_run_*")) if os.path.isdir(p))
+
+    def clip_files(self, pattern="*.mp4"):
+        import glob
+        return sorted(glob.glob(os.path.join(self.clips, pattern)))
+
+
+def is_layout2(path):
+    """True for the folder of a night in layout 2 (its recording/ folder, or the journal of its migration)."""
+    return os.path.isdir(os.path.join(path, RECORDING)) or os.path.isfile(os.path.join(path, JOURNAL))
+
+
+def acquisition_of(segment):
+    """The folder of the session_*.json that describe a segment: acquisition/ of its night in layout 2, else the
+    folder of the segment (a flat folder: an extract, layout 1)."""
+    d = os.path.dirname(os.path.abspath(segment))
+    if os.path.basename(d) == RECORDING and is_layout2(os.path.dirname(d)):
+        return os.path.join(os.path.dirname(d), ACQUISITION)
+    return d
+
+
+# ---------------------------------------------------------------------------------------------------------------- #
 # What a night is
 # ---------------------------------------------------------------------------------------------------------------- #
 

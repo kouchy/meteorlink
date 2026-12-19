@@ -5,6 +5,7 @@ import os
 import threading
 import time
 
+from meteorlink.review import layout
 from meteorlink.review import segz
 
 from meteorlink.campaign.acqlog import ACQ_LOG
@@ -22,7 +23,7 @@ from meteorlink.review.frames import recent_ratio, session_info
 from meteorlink.campaign.launch import START_GRACE_S
 from meteorlink.campaign.night import current_night, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
-from meteorlink.review.review import gt_count, gt_file
+from meteorlink.review.review import gt_count
 from meteorlink.campaign.runnight import default_night, expand_rn, run_night_defaults
 
 
@@ -51,14 +52,15 @@ def paths_info(night, procs, fmdt):
     get = lambda var: env.get(var) or expand_rn(rnd.get(var, ""), nightn)
     w, r = [], []
     if out:
-        n, size = dir_summary(os.path.join(out, "seg_*.bin"))
-        nz, zsize = dir_summary(os.path.join(out, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
+        p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
+        n, size = dir_summary(os.path.join(p.recording, "seg_*.bin"))
+        nz, zsize = dir_summary(os.path.join(p.recording, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
         w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
-        w.append(("Raw video segments", os.path.join(out, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
+        w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
         if nz:
-            w.append(("Compressed video segments", os.path.join(out, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
-        n, size = dir_summary(os.path.join(out, "meteors", "*.mp4"))
-        w.append(("Meteor clips (mp4)", os.path.join(out, "meteors"), "%d clips, %.1f MB" % (n, size / 1e6)))
+            w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
+        n, size = dir_summary(os.path.join(p.clips, "*.mp4"))
+        w.append(("Meteor clips (mp4)", p.clips, "%d clips, %.1f MB" % (n, size / 1e6)))
         if fmdt and fmdt.get("current_dir"):
             w.append(("FMDT tracks (current run)", os.path.join(fmdt["current_dir"], "tracks.txt"), ""))
             try:
@@ -67,17 +69,18 @@ def paths_info(night, procs, fmdt):
             except OSError:
                 pass
         else:
-            w.append(("FMDT tracks", os.path.join(out, "fmdt", "<launch>_run_<N>", "tracks.txt"), ""))
+            w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), ""))
             w.append(("FMDT per-frame logs (internal disk)", os.path.join(get("LOGS"), "<launch>_run_<N>", "log"), ""))
-        w.append(("FMDT frame -> UTC index", os.path.join(out, "fmdt_index.csv"), ""))
-        gtf = gt_file(out)
+        w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
+        gtf = p.gt_file
         ngt = "%d labels" % gt_count(gtf)
         w.append(("Ground truth (labels made by hand in Camera / Replay)", gtf,
                   ngt if os.path.exists(gtf) else "created with the first label"))
-        w.append(("Acquisition log", os.path.join(out, "acquisition.log"), ""))
-        w.append(("Final summaries", os.path.join(out, "summary_<UTC>.txt"), ""))
-        w.append(("Camera settings applied", os.path.join(out, "session_<UTC>.json, camera_config*.pfs"), ""))
-        w.append(("Clock / GPS", os.path.join(out, "clock_sync.csv, gps_<launch>.json, chrony_*.txt"), ""))
+        w.append(("Acquisition log", os.path.join(p.acquisition, "acquisition.log"), ""))
+        w.append(("Final summaries", os.path.join(p.acquisition, "summary_<UTC>.txt"), ""))
+        w.append(("Camera settings applied", os.path.join(p.acquisition, "session_<UTC>.json") + ", "
+                  + os.path.join(p.config, "camera_config*.pfs"), ""))
+        w.append(("Clock / GPS", os.path.join(p.time, "clock_sync.csv, gps_<launch>.json, chrony_*.txt"), ""))
     if night.get("console_log"):
         w.append(("run_night.sh console (internal disk)", night["console_log"], ""))
     if planned:
@@ -276,7 +279,7 @@ def newest_segment(out):
     """(path, mtime) of the newest seg_*.bin / .binz in the night folder, else (None, None). Names sort by time."""
     best = None
     try:
-        with os.scandir(out) as it:
+        with os.scandir(layout.Paths(out).recording) as it:
             for e in it:
                 if e.name.startswith("seg_") and e.name.endswith((".bin", segz.EXT)) and (best is None or e.name > best.name):
                     best = e
@@ -314,7 +317,7 @@ def build_status():
 
     acq = {}
     if out:
-        log = os.path.join(out, "acquisition.log")
+        log = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
         ACQ_LOG.update(log)
         status, msgs = ACQ_LOG.since(night.get("started"))
         acq["log"] = log
@@ -340,7 +343,7 @@ def build_status():
         acq["session"] = sess
         r["fmdt"] = fmdt_info(out, night.get("started"), procs)
         r["meteors"] = meteors_info(out, r["fmdt"]["launch"])
-        summ = newest(os.path.join(out, "summary_*.txt"))
+        summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
         if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
             with open(summ, errors="replace") as f:
                 r["summary"] = {"path": summ, "text": f.read()}

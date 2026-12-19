@@ -7,6 +7,7 @@ lsblk and udisksctl are simulated, the "disks" are folders of a temporary folder
 
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -71,7 +72,7 @@ FAIL_MOUNT = False
 RUNNING = [None]
 disks.run = fake_run
 disks._running_out = lambda: RUNNING[0]
-os.makedirs(os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1", "12"))
+os.makedirs(os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1", "2026-12-12"))
 os.makedirs(os.path.join(TMP, "internal", "nights"))
 ext = lambda: disks.external_disks(fresh=True)   # lsblk is read at most every 2 s: again now, the test changed the disks
 
@@ -83,7 +84,7 @@ check("an external disk says where it is mounted, or that it is not", {d["uuid"]
 
 # ---- no configuration yet
 check("no file: no folder, no default, no night folder, no error", disks.folders() == [] and disks.default_folder() is None
-      and disks.night_dir("12") is None and disks.load()[1] is None)
+      and disks.night_dir("2026-12-12") is None and disks.load()[1] is None)
 
 # ---- folders added from the browser
 ssd_f = os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1")
@@ -102,11 +103,12 @@ check("a relative path or a missing folder is refused", disks.set_folder({"actio
 F = disks.folders()
 check("the folders as they are now: path, name with the label, state, nights", [(f["path"], f["name"], f["state"], f["nights"]) for f in F] ==
       [(ssd_f, "SSD/meteors/cam1", "ok", 1), (os.path.realpath(os.path.join(TMP, "internal", "nights")), os.path.realpath(os.path.join(TMP, "internal", "nights")), "ok", 0)])
-check("default folder and night folder", disks.default_folder()["path"] == ssd_f and disks.night_dir("13") == os.path.join(ssd_f, "13"))
+check("default folder and night folder", disks.default_folder()["path"] == ssd_f and disks.night_dir("2026-12-13") == os.path.join(ssd_f, "2026-12-13"))
 check("Replay reads both, the default first", disks.night_bases() == [f["path"] for f in F])
 check("demo nights at the root of the external disk, or next to a folder off a disk",
       disks.demo_roots() == [os.path.join(MOUNTS["AAAA-1111"], "dashboard_demo"), os.path.join(F[1]["path"], "dashboard_demo")])
-check("nights offered by Start: those found and today's", "12" in disks.campaign_nights())
+check("nights offered by Start: those found and today's", "2026-12-12" in disks.campaign_nights()
+      and disks.default_night() in disks.campaign_nights())
 
 # ---- the file
 txt = open(CFG["config"]).read()
@@ -135,7 +137,7 @@ ext()
 f0 = disks.folders()[0]
 check("its disk not mounted: no path, said so, not the default any more", f0["path"] is None and f0["state"] == "not mounted"
       and disks.default_folder() is None)
-check("Start: no folder to write in", disks.night_dir("13") is None)
+check("Start: no folder to write in", disks.night_dir("2026-12-13") is None)
 PLUGGED.discard("AAAA-1111")
 ext()
 check("unplugged: said so, the label kept in the file", disks.folders()[0]["state"] == "not plugged in" and disks.folders()[0]["name"] == "SSD/meteors/cam1")
@@ -202,7 +204,17 @@ check("a broken file: no folder, the error said", conf["folders"] == [] and err 
 disks.set_folder({"action": "add", "path": os.path.join(TMP, "internal", "nights")})
 check("... kept as .bak before the next save", os.path.exists(CFG["config"] + ".bak") and disks.load()[1] is None)
 
-check("storage(): everything the Machine tab shows", set(disks.storage()) >= {"disks", "folders", "config", "config_error", "cli"})
+check("storage(): everything the Machine tab shows", set(disks.storage()) >= {"disks", "folders", "config", "config_error", "cli",
+                                                                              "time_zone", "time_zone_used", "night_today"})
+c, r = disks.set_time_zone({"tz": "Mars/Olympus"})
+check("time zone: an unknown name is refused", c == 400 and disks.load()[0]["site_time_zone"] == "")
+c, r = disks.set_time_zone({"tz": "America/Santiago"})
+check("time zone: kept in campaign.toml, names the nights", c == 200 and disks.load()[0]["site_time_zone"] == "America/Santiago"
+      and 'site_time_zone = "America/Santiago"' in open(disks.config_path()).read()
+      and disks.storage()["time_zone_used"] == "America/Santiago" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["night_today"]))
+c, r = disks.set_time_zone({"tz": ""})
+check("time zone: empty, the one of this machine again", c == 200 and disks.load()[0]["site_time_zone"] == ""
+      and disks.storage()["time_zone_used"].endswith("(this machine)"))
 
 import shutil  # noqa: E402
 shutil.rmtree(TMP)

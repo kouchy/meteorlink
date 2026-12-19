@@ -10,6 +10,7 @@ import time
 
 from meteorlink.review import groundtruth
 from meteorlink.review import host
+from meteorlink.review import layout
 from meteorlink.review import overlay
 from meteorlink.review import proposal
 from meteorlink.review import replay
@@ -73,9 +74,10 @@ def replay_info(q):
     night = host.host().running_night()
     live = bool(night["running"]) and os.path.realpath(folder) == os.path.realpath(night.get("out") or "")
     # recomputed as soon as a tracks.txt (end of an FMDT run) or a clip appears
-    sig = (tuple(sorted((p, os.path.getsize(p)) for p in glob.glob(os.path.join(folder, "fmdt", "*", "tracks.txt")))),
+    paths = layout.Paths(folder)
+    sig = (tuple(sorted((p, os.path.getsize(p)) for p in glob.glob(os.path.join(paths.runs, "*", "tracks.txt")))),
            # ... or trajectories have been read again from the frame logs (surfaces of the tracks)
-           (len(glob.glob(os.path.join(folder, "meteors", "*.mp4"))), replay.UPGRADE["done"]),
+           (len(paths.clip_files()), replay.UPGRADE["done"]),
            int(time.time() / 5) if live else 0,  # running night: tracks finish in the per-frame logs at any time
            getattr(n, "sig", None))   # a night of RMS: its FF and FTPdetectinfo files (rmsnight.py)
     c = DET_CACHE.get(folder)
@@ -188,7 +190,7 @@ def gt_count(path):
 
 def gt_file(folder):
     """Ground truth file used for a night folder (a demo night uses the ground truth of the demo videos)."""
-    return GT_DEMO_FILE if host.host().is_demo_folder(folder) else os.path.join(folder, "ground_truth.json")
+    return GT_DEMO_FILE if host.host().is_demo_folder(folder) else layout.Paths(folder).gt_file
 
 
 class GtContext:
@@ -207,7 +209,7 @@ class GtContext:
             self.kind = "demo night" if host.host().is_demo_folder(self.folder) else "night"
         if self.kind == "night":
             name = os.path.basename(os.path.normpath(self.folder))
-            self.store = groundtruth.store(os.path.join(self.folder, "ground_truth.json"),
+            self.store = groundtruth.store(layout.Paths(self.folder).gt_file,
                                            os.path.join(GT_DIR, "night_%s.json" % name),
                                            {"scope": "night", "night": name, "folder": self.folder})
             self.total = self.night.total

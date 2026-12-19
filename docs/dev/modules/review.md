@@ -57,7 +57,7 @@ Catalog.
 **What the package must never do.** Import anything but itself and `meteorlink.core` (`dev/check_names.py` refuses
 it): what it needs from an application comes through `host`. Read a folder the host did not give
 (`review.night_allowed`, `clip_allowed`). Write in a recording (apart from the command line tools `segz.py` / `logz.py`, run by a user), with two exceptions decided by the application: the
-ground truth store (`ground_truth.json` and its `.history.jsonl` in the night folder, saved by Campaign only), and
+ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in the night folder, saved by Campaign only), and
 `trajectories.json` next to an FMDT run when the application calls `replay.set_traj_dir(replay.TRAJ_IN_RUN)`
 (Campaign does, the Catalog never). A reader of `formats` writes nothing, ever.
 

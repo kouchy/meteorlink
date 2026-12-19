@@ -11,7 +11,7 @@ of FMDT: about 0.5 GB a night, and any frame is read in about a millisecond.
 It sits in the folder of its run, in the night:
 
 ```
-<night>/fmdt/<run>/frame_logs.logz
+<night>/fmdt/live/<run>/frame_logs.logz
 ```
 
 This document is the reference. `logz.py` (reader, writer, command line; the code is in
@@ -145,24 +145,24 @@ renamed at the end. The folders of logs are only read.
 **One folder of logs into one file, and the proof that nothing was lost:**
 
 ```bash
-python3 logz.py pack /path/to/run/log --out /path/to/night/fmdt/<run>/frame_logs.logz
-python3 logz.py verify /path/to/night/fmdt/<run>/frame_logs.logz --against /path/to/run/log
+python3 logz.py pack /path/to/run/log --out /path/to/night/fmdt/live/<run>/frame_logs.logz
+python3 logz.py verify /path/to/night/fmdt/live/<run>/frame_logs.logz --against /path/to/run/log
 ```
 
 `pack` refuses a folder that holds anything but `NNNNN.txt` files (it could not give it back). `verify` reads every
 file of the folder and compares it, byte for byte, with the frame of the same number; it fails at the first
 difference, on a file that is missing on either side, and on a file without footer.
 
-**A whole night** whose runs name their log folder in `fmdt/<run>/log_path.txt`:
+**A whole night** whose runs name their log folder in `fmdt/live/<run>/log_path.txt`:
 
 ```bash
 python3 logz.py pack-night /path/to/night --dry-run
 python3 logz.py pack-night /path/to/night --jobs 8
 ```
 
-Every run gets its `fmdt/<run>/frame_logs.logz`, verified against its folder right after it is written. A run whose
+Every run gets its `fmdt/live/<run>/frame_logs.logz`, verified against its folder right after it is written. A run whose
 file is already there is verified again and not rewritten, so the command can be run again after an interruption. A
-run whose log folder is gone is skipped. `--out OTHER_NIGHT` writes in another copy of the night (same `fmdt/<run>/`
+run whose log folder is gone is skipped. `--out OTHER_NIGHT` writes in another copy of the night (same `fmdt/live/<run>/`
 folders). The exit status is 1 when a run failed.
 
 **Getting the text files back, or one frame:**

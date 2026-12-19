@@ -110,12 +110,16 @@ USB memory, tmux, linger. The other blocks of the tab:
 Nothing about the disks or the folders is written in the code: they are chosen in **Machine → Disks and folders**
 and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the same at the next start.
 
-- **Folders of the nights.** Each one holds night folders (`<folder>/<night>`). Replay reads them all; Start records
+- **Folders of the nights.** Each one holds night folders (`<folder>/<night>`, a night being named after the date of
+  its evening: `2026-12-13`, [The folder of a night](night-layout.md)). Replay reads them all; Start records
   in the one marked ★ unless another one is chosen in its list, and only in those ticked *write*. **Add a folder…**
   opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
   made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
   wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
   the list deletes nothing; it is refused while the night records in it.
+- **Time zone of the site.** The nights are named after the date of their evening, local time of the site: until
+  08:00 a night is still the one of the evening before. Empty: the time zone of the machine. It is kept in
+  `campaign.toml` (`site_time_zone`); the clock and the time zone of the system are not changed.
 - **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one),
   and the known ones that are not. **Mount** / **Unmount** (before unplugging; refused while the night records on
   it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
@@ -156,7 +160,7 @@ reference: a setting is passed to the script only when it is changed.
 
 | Section | Fields |
 |---|---|
-| 1 Destination | folder of the nights, night folder, or a custom output folder (the resulting paths are shown) |
+| 1 Destination | folder of the nights, night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (the resulting paths are shown) |
 | 2 Duration | stop time in UTC (`--until`, default: next day 05:45 UTC), or a duration in minutes |
 | 3 Camera | `.pfs`, raw format, compression, black level, camera options (`CAM_OPTS`) |
 | 4 Detection | the 4 FMDT preset settings, `FMDT_OPTS`, `FMDT_SHIFT`, `FMDT_BLACK`, `FMDT_EXTRA` |

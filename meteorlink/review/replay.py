@@ -1,15 +1,15 @@
 """Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame,
 and place FMDT detections on the night timeline.
 
-A night folder (written by basler_meteor_night through run_night.sh) holds:
-  seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame, with the columns
+A night folder (layout 2: docs/users/night-layout.md; layout.Paths says where each file is) holds:
+  recording/seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame, with the columns
                             Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp; only Local_UT (column 0)
                             and Frame_Index (column 3) are read, a row without its fifth column is not complete yet
-  seg_<UTC>.binz            the same frames compressed without loss (segz.py, docs/segment-format.md), read the same way
-  session_<UTC>.json        width, height, pixel format, frame_bytes (one per acquisition start)
-  fmdt/<launch>_run_<N>/    tracks.txt (written when the FMDT run ends), fmdt_params.txt
-  fmdt_index.csv            FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
-  meteors/<launch>_run<N>_meteor_<mid>_track_<tid>.mp4   clips, written during the night
+  recording/seg_<UTC>.binz  the same frames compressed without loss (segz.py, docs/segment-format.md), read the same way
+  acquisition/session_<UTC>.json  width, height, pixel format, frame_bytes (one per acquisition start)
+  fmdt/live/<launch>_run_<N>/  tracks.txt (written when the FMDT run ends), fmdt_params.txt
+  fmdt/live/fmdt_index.csv  FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
+  fmdt/meteor_clips/<launch>_run<N>_meteor_<mid>_track_<tid>.mp4   clips, written during the night
 
 Global frame number g: the frames of all segments, end to end, in time order. Standard library only.
 """
@@ -26,6 +26,7 @@ import threading
 import time
 
 from meteorlink.review import host
+from meteorlink.review import layout
 from meteorlink.review import segz
 
 SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
@@ -94,11 +95,20 @@ class Night:
         self.lock = threading.Lock()
         self.segs, self.starts, self.total, self.t = [], [], 0, 0.0
         self.sessions = []  # (utc, info)
-        self.fidx = FmdtIndex(os.path.join(folder, "fmdt_index.csv"))
+        self.paths = layout.Paths(folder)
+        self.fidx = FmdtIndex(self.paths.fmdt_index)
+
+    def _paths(self):
+        """The folders of the night, looked at again: a night that starts gets its folders of layout 2 then."""
+        if not self.paths.layout == layout.LAYOUT:
+            self.paths = layout.Paths(self.folder)
+            if self.fidx.path != self.paths.fmdt_index:
+                self.fidx = FmdtIndex(self.paths.fmdt_index)
+        return self.paths
 
     def _sessions(self):   # [(utc, session_info)] of the session files of the night, in time order
         out = []
-        for p in glob.glob(os.path.join(self.folder, "session_*.json")):
+        for p in self._paths().sessions():
             m = SESSION_RE.search(p)
             if not m:
                 continue
@@ -117,7 +127,7 @@ class Night:
                 return
             known = {s.path: s for s in self.segs}
             segs = []
-            for p in segz.list_segments(self.folder):   # .bin or .binz, the raw one when both exist
+            for p in segz.list_segments(self.paths.recording):   # .bin or .binz, the raw one when both exist
                 m = SEG_RE.search(p)
                 if not m:
                     continue
@@ -284,7 +294,7 @@ class Night:
     def launches(self):
         """Launch ids of the night (from the FMDT run folders), sorted, with their UTC."""
         out = {}
-        for d in glob.glob(os.path.join(self.folder, "fmdt", "*_run_*")):
+        for d in self._paths().run_dirs():
             m = LAUNCH_RE.search(os.path.basename(d))
             if m:
                 out[m.group(1) + "_" + m.group(2)] = ts(m.group(1), m.group(2))
@@ -890,17 +900,17 @@ def _detections(night, ext_margin=15):
             _progress(night, 0.85 * i / len(todo), "frame times: segment %d / %d" % (i + 1, len(todo)))
         night._load_csv(s)
     launches = night.launches()
-    nruns = max(1, len(glob.glob(os.path.join(night.folder, "fmdt", "*_run_*"))))
+    nruns = max(1, len(night.paths.run_dirs()))
     kruns = 0
     out = []
     clip_of = {}   # (launch, run, tid) -> clip file name: one glob instead of one per meteor
-    for p in glob.glob(os.path.join(night.folder, "meteors", "*.mp4")):
+    for p in night.paths.clip_files():
         m = CLIP_RE.search(os.path.basename(p))
         if m:
             clip_of.setdefault((m.group(1), int(m.group(2)), int(m.group(4))), os.path.basename(p))
     for li, (launch, lutc) in enumerate(launches):
         nxt = launches[li + 1][1] if li + 1 < len(launches) else None
-        runs = sorted(glob.glob(os.path.join(night.folder, "fmdt", launch + "_run_*")),
+        runs = sorted(night.paths.run_dirs(launch),
                       key=lambda d: int(d.rsplit("_", 1)[1]))
         exact_runs = set()
         for d in runs:
@@ -915,7 +925,7 @@ def _detections(night, ext_margin=15):
             out.extend(dict(t) for t in ex)   # copies: the cached list is never modified
         # runs still going on: finished tracks from the per-frame logs (exact), else from the clips (approximate)
         clips = {}
-        for p in glob.glob(os.path.join(night.folder, "meteors", launch + "_run*_meteor_*.mp4")):
+        for p in night.paths.clip_files(launch + "_run*_meteor_*.mp4"):
             m = CLIP_RE.search(os.path.basename(p))
             if m:
                 clips.setdefault(int(m.group(2)), {})[int(m.group(4))] = (p, int(m.group(3)))
@@ -953,7 +963,7 @@ def _detections(night, ext_margin=15):
                     tr.update(clip=os.path.basename(c[0]), mid=c[1])
                     from_logs.add((run, t["tid"]))
                 out.append(tr)
-        for p in glob.glob(os.path.join(night.folder, "meteors", launch + "_run*_meteor_*.mp4")):
+        for p in night.paths.clip_files(launch + "_run*_meteor_*.mp4"):
             m = CLIP_RE.search(os.path.basename(p))
             if not m or int(m.group(2)) in exact_runs or (int(m.group(2)), int(m.group(4))) in from_logs:
                 continue
@@ -1105,11 +1115,12 @@ def demo_frame_to_g(night, passes, d, demo_total):
 
 def night_summary(folder):
     """Short description of a night folder for the source list."""
-    segs = segz.list_segments(folder)
+    paths = layout.Paths(folder)
+    segs = segz.list_segments(paths.recording)
     if not segs:
         return None
     size, raw, zraw, zdisk, nz = 0, 0, 0, 0, 0   # on disk (every file); of the frames once decoded; compressed ones only
-    for p in segz.list_segments(folder, both=True):
+    for p in segz.list_segments(paths.recording, both=True):
         try:
             size += os.path.getsize(p)
         except OSError:
@@ -1127,10 +1138,10 @@ def night_summary(folder):
     m0, m1 = SEG_RE.search(segs[0]), SEG_RE.search(segs[-1])
     out = {"folder": folder, "segments": len(segs), "gb": round(size / 1e9, 1),
            "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
-           "clips": len(glob.glob(os.path.join(folder, "meteors", "*.mp4"))), "compressed": nz}
+           "clips": len(paths.clip_files()), "compressed": nz, "layout": paths.layout}
     if nz and zdisk:   # what the compressed segments would take raw, for the ratio shown next to the size on disk
         out.update(ratio=round(zraw / zdisk, 2))
-    sess = sorted(glob.glob(os.path.join(folder, "session_*.json")))
+    sess = paths.sessions()
     j = read_json(sess[0]) if sess else None
     try:   # image size, raw format, number of frames and recorded duration (frames / fps)
         fb = int(j["frame_bytes"])

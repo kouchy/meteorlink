@@ -1140,7 +1140,7 @@ class Handler(BaseHTTPRequestHandler):
         folder, fmt = ds[1]["folder"], ds[0]["format"]   # listed from the folder: no night is opened
         if fmt == download.SEGMENTS and name in download.session_files(folder):
             try:
-                body = json.dumps(download.session_json(os.path.join(folder, name)), indent=1).encode()
+                body = json.dumps(download.session_json(download.session_path(folder, name)), indent=1).encode()
             except (download.DownloadError, OSError):
                 return self.not_found()
             return self._send(200, body, "application/json", cache="private, max-age=3600",

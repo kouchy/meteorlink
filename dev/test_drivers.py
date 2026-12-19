@@ -118,15 +118,9 @@ def segments(out):
 
 
 def open_night(out):
-    """The segments reader on a night of layout 2. The readers of MeteorLink still read one folder (layout 1): they
-    get a folder of links to recording/* and acquisition/session_*.json until they learn layout 2."""
-    flat = out.rstrip("/") + ".flat"
-    os.makedirs(flat, exist_ok=True)
-    for p in glob.glob(os.path.join(out, "recording", "*")) + glob.glob(os.path.join(out, "acquisition", "session_*")):
-        link = os.path.join(flat, os.path.basename(p))
-        if not os.path.exists(link):
-            os.symlink(p, link)
-    return formats.open_session(flat)
+    """The segments reader of MeteorLink on a night of layout 2, as Campaign and the Catalog read it."""
+    assert formats.probe(out) == "meteorlink-segments", os.listdir(out)
+    return formats.open_session(out)
 
 
 def make_video(path, source, w=W, h=H, frames=10, rate=25):

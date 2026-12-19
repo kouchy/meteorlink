@@ -147,7 +147,7 @@
     <div class="row">
       <label title="The folders Start may write, chosen in Machine &gt; Disks and folders">Folder of the nights (raw data, clips)
         <select name="folder" id="f_folder"></select></label>
-      <label>Night (folder)
+      <label title="The date of its evening, local time of the site (Machine &gt; Disks and folders): a night stays the one of the evening before until 08:00">Night (folder)
         <select name="night" id="f_night"></select></label>
       <label>Custom output folder (optional, overrides the night)
         <input name="out" id="f_out" class="wide" placeholder="(default: folder/night)"></label>
@@ -263,6 +263,13 @@
   <table id="stFolders"><tr><td class="muted">—</td></tr></table>
   <div class="row"><button type="button" class="btn" id="stAdd" data-op><ui-icon name="plus" size="sm"></ui-icon>Add a folder…</button>
     <span class="note">Start records <span class="mono">&lt;folder&gt;/&lt;night&gt;</span> in the folder marked ★ unless another one is chosen there.</span></div>
+  <h3>Time zone of the site</h3>
+  <div class="row"><label title="A name of the tz database (Europe/Paris, America/Santiago, UTC...); empty: the time zone of this machine. Only the names of the nights use it: the clock of the machine is not changed">Time zone
+    <input id="stTz" class="mono" list="stTzList" placeholder="(this machine)" autocomplete="off" spellcheck="false"></label>
+    <datalist id="stTzList"></datalist>
+    <button type="button" class="btn" id="stTzSave" data-op>Save</button>
+    <span class="note" id="stTzNote"></span></div>
+  <p class="note">A night is named after the date of its evening, local time of the site (<span class="mono">2026-12-13</span>): until 08:00 it is still the night of the evening before.</p>
   <h3>External disks</h3>
   <table id="stDisks"><tr><td class="muted">—</td></tr></table>
   <div class="row"><button type="button" class="btn" id="mountBtn" data-op><ui-icon name="hard-drive" size="sm"></ui-icon>Mount the known disks</button>

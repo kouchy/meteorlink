@@ -30,6 +30,7 @@ import time
 import zipfile
 
 from meteorlink.catalog import runner   # the 8-bit frames as FMDT got them (black level, shift): the RMS extract
+from meteorlink.review import layout
 from meteorlink.review import replay
 from meteorlink.review.formats import rms
 from meteorlink.review.formats import rms_write
@@ -165,11 +166,15 @@ FORMAT_RE = re.compile(r"[A-Za-z0-9]{1,16}")
 
 def session_files(folder):
     """The session_*.json of a session, in time order: one per start of the acquisition (each describes the segments
-    written after it, until the next one). Only their names: /f/ serves what session_json() keeps of them."""
-    try:
-        return sorted(n for n in os.listdir(folder) if replay.SESSION_RE.fullmatch(n))
-    except OSError:
-        return []
+    written after it, until the next one). Only their names: /f/ serves what session_json() keeps of them. They are
+    in acquisition/ of a night of layout 2 (session_path finds them again)."""
+    return [os.path.basename(p) for p in layout.Paths(folder).sessions()
+            if replay.SESSION_RE.fullmatch(os.path.basename(p))]
+
+
+def session_path(folder, name):
+    """The path of the session file called name (one of session_files: compared, never joined from outside)."""
+    return os.path.join(layout.Paths(folder).acquisition, name) if name in session_files(folder) else None
 
 
 def session_json(path):
@@ -192,7 +197,7 @@ def session_for(folder, utc0):
     best = None
     for n in session_files(folder):
         try:   # a file the reader does not take (damaged, of something else) describes nothing, as for the reader
-            session_json(os.path.join(folder, n))
+            session_json(session_path(folder, n))
         except (DownloadError, OSError):
             continue
         m = replay.SESSION_RE.fullmatch(n)
@@ -200,7 +205,7 @@ def session_for(folder, utc0):
             best = n
         elif best is None:
             best = n   # the reader falls back on the first one
-    return os.path.join(folder, best) if best else None
+    return session_path(folder, best) if best else None
 
 
 def plan(night, a, b):
@@ -586,11 +591,11 @@ def files(folder, fmt=SEGMENTS):
     out = []
     for n in session_files(folder):
         try:
-            session_json(os.path.join(folder, n))
+            session_json(session_path(folder, n))
         except (DownloadError, OSError):
             continue
         out.append((n, None))
-    for p in segz.list_segments(folder):
+    for p in segz.list_segments(layout.Paths(folder).recording):
         for q in (p, segz.csv_path(p)):
             if not FILE_RE.fullmatch(os.path.basename(q)):
                 continue
@@ -625,7 +630,7 @@ def file_path(folder, name, fmt=SEGMENTS):
         return p if os.path.isfile(p) and not os.path.islink(p) else None   # opened with open_plain() all the same
     if not FILE_RE.fullmatch(name or ""):
         return None
-    for p in segz.list_segments(folder):
+    for p in segz.list_segments(layout.Paths(folder).recording):
         for q in (p, segz.csv_path(p)):
             if os.path.basename(q) == name and os.path.isfile(q) and not os.path.islink(q):   # a link put there since the index: not served
                 return q

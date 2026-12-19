@@ -2,6 +2,7 @@
 
 import os
 
+from meteorlink.review import layout
 from meteorlink.campaign.camera import preview_folder
 from meteorlink.core import tail_lines
 from meteorlink.campaign.fmdt import FMDT_CMD_DIR, TermFile, fmdt_runs, remember_fmdt_cmd, terminal_lines
@@ -13,7 +14,7 @@ def log_view(which, n, run=""):
     res = {"path": None, "lines": [], "runs": []}
     out = night.get("out")
     if which == "acq" and out:
-        res["path"] = os.path.join(out, "acquisition.log")
+        res["path"] = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
     elif which == "console":
         res["path"] = night.get("console_log")
     elif which == "preview" and procs["preview"]:

@@ -124,7 +124,7 @@ store of the applications; `load()` only reads:
 ```python
 from meteorlink.review import groundtruth
 
-store = groundtruth.Store("/data/nights/2026-12-13/ground_truth.json")
+store = groundtruth.Store("/data/nights/2026-12-13/ground_truth/ground_truth.json")
 entries = store.load()
 ```
 
@@ -204,7 +204,7 @@ Two scripts at the root of the repository; they never delete nor overwrite a fil
 |---|---|
 | `logz.py info FILE.logz...` | what a `.logz` holds |
 | `logz.py pack LOG_FOLDER --out FILE.logz` | a folder of `NNNNN.txt` to one `.logz` |
-| `logz.py pack-night NIGHT [--jobs N] [--dry-run]` | every run of a night (`fmdt/<run>/log_path.txt`) to `fmdt/<run>/frame_logs.logz`, then verified |
+| `logz.py pack-night NIGHT [--jobs N] [--dry-run]` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified |
 | `logz.py verify FILE.logz --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
 | `logz.py unpack FILE.logz --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
 | `logz.py cat FILE.logz FRAME` | print the log of one frame |
