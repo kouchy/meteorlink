@@ -51,7 +51,7 @@ STATIC = os.path.join(HERE, "static")
 # icons, the settings, and the viewer of a recorded night (app/base/, app/replay/). Nothing else of static/ (the
 # modules that drive a campaign are not the business of a visitor).
 JS, CSS = "text/javascript; charset=utf-8", "text/css; charset=utf-8"
-STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catalog/viewer.js": JS, "/catalog/layer.js": JS, "/catalog/map.js": JS, "/catalog/catalog.css": CSS,
+STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catalog/viewer.js": JS, "/catalog/layer.js": JS, "/catalog/map.js": JS, "/catalog/world.js": JS, "/catalog/globe.js": JS, "/catalog/catalog.css": CSS,
                      "/ui/tokens.css": CSS, "/ui/dashboard.css": CSS, "/ui/base.css": CSS, "/ui/replay.css": CSS,
                      "/ui/icons.js": JS, "/ui/glyphs.js": JS, "/ui/settings.js": JS,
                      "/catalog/theme.js": JS, "/catalog/favicon.svg": "image/svg+xml"},

@@ -114,7 +114,9 @@ campaign has no coordinates; on the page of a campaign, its datasets: the statio
 closer than a few pixels at the zoom shown are one pin, which lists them. Dragged with the mouse or a finger, zoomed
 with its buttons, Ctrl / ⌘ + wheel or + and − (the wheel alone scrolls the page). With the tiles of `[map]` it is a
 map; without, a grid of latitudes and longitudes in the same projection (Mercator). *Places* frames the map on the
-places, *World* shows the whole world; the choice is kept for the next pages.
+places, *World* shows the whole world, *3D* the Earth as a globe (WebGL, drawn by the page: `globe.js`), turned with
+the mouse, the places on the side seen; the choice is kept for the next pages. Without tiles, the land under the grid
+and on the globe is Natural Earth 1:110m (public domain, `static/catalog/world.js`, made by `dev/world_map.py`).
 A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
 
 ## Fingerprints and versions

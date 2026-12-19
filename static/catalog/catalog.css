@@ -466,3 +466,8 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .licopt .note { margin: 0; }
 .plist .pdec { display: inline-flex; gap: var(--sp-1); align-items: center; margin-left: var(--sp-2); }
 .dltools { margin-bottom: var(--sp-2); }
+.map-grid .land { fill: color-mix(in srgb, var(--text-muted) 16%, transparent); stroke: color-mix(in srgb, var(--text-muted) 45%, transparent); stroke-width: .8; stroke-linejoin: round; }
+/* the globe (map.js, view 3D): the canvas fills the map, the grid and the tiles are not drawn under it */
+.map-globe { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mapv.g3 .map-grid, .mapv.g3 .map-tiles { display: none; }
+.mapv.g3 { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%); }

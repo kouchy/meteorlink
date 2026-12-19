@@ -2,8 +2,11 @@
 // recorded) are. A small map of its own (no library): Web Mercator, dragged with the mouse or a finger, zoomed with
 // its buttons or Ctrl / ⌘ + wheel (the wheel alone scrolls the page, as on the timelines).
 // The tiles come from the address [map] of catalog.toml gives (the only other source of images the site allows);
-// without one, a grid of latitudes and longitudes: the places are still where they are, relative to each other.
+// without one, the land of the world (Natural Earth 1:110m, public domain, embedded) under a grid of latitudes and
+// longitudes: coasts to see where the places are, not a map to read (it stays coarse when zoomed in).
 import { icon } from '/ui/icons.js';
+import { LAND } from '/catalog/world.js';   // the land of the world (Natural Earth 1:110m), under the grid
+import { makeGlobe } from '/catalog/globe.js';   // the view "3D": the Earth in WebGL
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
@@ -28,23 +31,37 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
       <span class="tl-legend">${esc(note || (points.length === 1 ? 'one place' : points.length + ' places'))}</span>
       <span class="spacer"></span><span class="seg" role="group" aria-label="What the map shows first">
       <button type="button" data-mv="places" title="Framed on the places">${icon('map-pin', 'sm')}Places</button>
-      <button type="button" data-mv="world" title="The whole world">${icon('orbit', 'sm')}World</button></span>
+      <button type="button" data-mv="world" title="The whole world">${icon('orbit', 'sm')}World</button>
+      <button type="button" data-mv="globe" title="The Earth in 3D: drag to turn it">${icon('circle', 'sm')}3D</button></span>
       <span class="tl-zoom" role="group" aria-label="Zoom">
       <button class="btn hicon small" type="button" data-mz="-1" title="Zoom out">${icon('zoom-out', 'sm')}</button>
       <button class="btn small" type="button" data-mz="0" title="Back to the view chosen (places or world)">${icon('maximize', 'sm')}All</button>
       <button class="btn hicon small" type="button" data-mz="1" title="Zoom in (or ⌘/Ctrl + wheel)">${icon('zoom-in', 'sm')}</button></span></div>
     <div class="mapv${tiles ? '' : ' grid'}" tabindex="0" aria-label="Map: drag to move, + and − to zoom">
-      <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><div class="map-pins"></div><div class="map-pop" hidden></div>
-      <span class="map-attr">${tiles ? esc(tiles.attribution) : 'Latitudes and longitudes, Mercator (no map tiles on this site)'}</span></div>`;
+      <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><canvas class="map-globe" hidden></canvas><div class="map-pins"></div><div class="map-pop" hidden></div>
+      <span class="map-attr">${tiles ? esc(tiles.attribution) : 'Land: Natural Earth (public domain) · Mercator'}</span></div>`;
   const box = host.querySelector('.mapv'), tl = host.querySelector('.map-tiles'), grid = host.querySelector('.map-grid'),
         pins = host.querySelector('.map-pins'), pop = host.querySelector('.map-pop');
   const st = {z: 2, cx: .5, cy: .5};   // zoom; the centre, in world units (0..1)
   let fitted = false;   // fitted to the places once the map has its width (it may have none yet when made)
-  let view = localStorage.getItem('catalog_map_view') === 'world' ? 'world' : 'places';   // what it shows first, kept for the next pages
+  let view = ['world', 'globe'].includes(localStorage.getItem('catalog_map_view')) ? localStorage.getItem('catalog_map_view') : 'places';   // what it shows first, kept
+  const gcv = host.querySelector('.map-globe'), gs = {lon: 0, lat: 20, zoom: 1};   // the globe: the point in the middle, its zoom
+  let G;   // made when first shown (null: no WebGL here, the button says so)
+  const globe = () => { if (G === undefined) G = makeGlobe(gcv); return G; };
+  const gst = () => Object.assign({W: W(), H: H()}, gs);
+  if (view === 'globe' && !globe()) view = 'world';
   const W = () => box.clientWidth, H = () => box.clientHeight, world = () => TILE * 2 ** st.z;
   const px = (x, y) => [(x - st.cx) * world() + W() / 2, (y - st.cy) * world() + H() / 2];
 
   function fit() {
+    if (view === 'globe') {   // the whole Earth, the places in the middle (their mean direction)
+      let x = 0, y = 0, z = 0;
+      for (const p of points) { const a = p.lat * Math.PI / 180, b = p.lon * Math.PI / 180; x += Math.cos(a) * Math.cos(b); y += Math.cos(a) * Math.sin(b); z += Math.sin(a); }
+      gs.lon = Math.atan2(y, x) * 180 / Math.PI; gs.lat = Math.max(-60, Math.min(60, Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI)); gs.zoom = 1;
+      fitted = true;
+      draw();
+      return;
+    }
     if (view === 'world') {   // the whole width of the world at the largest zoom where it fits, centred on the latitudes people live at
       st.z = Math.max(1, Math.floor(Math.log2(Math.max(1, W()) / TILE)));
       st.cx = .5; st.cy = wy(25);
@@ -61,6 +78,7 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
     draw();
   }
   function zoomAt(dz, mx = W() / 2, my = H() / 2) {
+    if (view === 'globe') { gs.zoom = Math.max(1, Math.min(40, gs.zoom * (dz > 0 ? 1.5 : 1 / 1.5))); draw(); return; }
     const z = Math.max(1, Math.min(maxZ, st.z + dz));
     if (z === st.z) return;
     const ax = st.cx + (mx - W() / 2) / world(), ay = st.cy + (my - H() / 2) / world();   // the point under the mouse stays
@@ -82,6 +100,19 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
     }
     tl.innerHTML = out.join('');
   }
+  function land() {   // the land, one path for each copy of the world in view (the map wraps east-west)
+    const [ox, oy] = px(0, 0), Wd = world(), out = [];
+    for (let k = Math.floor(-ox / Wd); k <= Math.floor((W() - ox) / Wd); k++) {
+      const x0 = ox + k * Wd;
+      let d = '';
+      for (const r of LAND) {
+        for (let i = 0; i < r.length; i += 2) d += (i ? 'L' : 'M') + (x0 + wx(r[i]) * Wd).toFixed(1) + ' ' + (oy + wy(r[i + 1]) * Wd).toFixed(1);
+        d += 'Z';
+      }
+      out.push(`<path class="land" d="${d}"/>`);
+    }
+    return out.join('');
+  }
   function drawGrid() {   // every 30, 10, 5, 2, 1, 0.5... degrees, as the zoom allows (about 80 px apart)
     const degPx = world() / 360, step = [30, 10, 5, 2, 1, .5, .2, .1, .05, .02, .01].find(s => s * degPx < 160) || 30;
     const lo0 = lonOf(st.cx - W() / 2 / world()), lo1 = lonOf(st.cx + W() / 2 / world());
@@ -96,13 +127,20 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
       out.push(`<line x1="0" y1="${y}" x2="${W()}" y2="${y}" class="${Math.abs(la) < 1e-9 ? 'g0' : ''}"/><text x="4" y="${y - 3}">${fmt(la, 'N', 'S')}</text>`);
     }
     grid.setAttribute('viewBox', `0 0 ${W()} ${H()}`);
-    grid.innerHTML = out.join('');
+    grid.innerHTML = land() + out.join('');
   }
   function drawPins() {   // the places closer than 18 px at this zoom are one pin: a list when clicked
     const groups = [];
     for (const p of points) {
-      let [x, y] = px(wx(p.lon), wy(p.lat));
-      x -= Math.round((x - W() / 2) / world()) * world();   // the copy of the world nearest the centre
+      let x, y;
+      if (view === 'globe') {   // on the globe: only the places on the side seen
+        const q = G.project(p.lat, p.lon, gst());
+        if (!q) continue;
+        [x, y] = q;
+      } else {
+        [x, y] = px(wx(p.lon), wy(p.lat));
+        x -= Math.round((x - W() / 2) / world()) * world();   // the copy of the world nearest the centre
+      }
       const g = groups.find(g => Math.hypot(g.x - x, g.y - y) < 18);
       if (g) g.ps.push(p); else groups.push({x, y, ps: [p]});
     }
@@ -124,15 +162,22 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   function draw() {
     if (!W()) return;
     if (!fitted) { fit(); return; }
-    clamp();
     pop.hidden = true;
-    if (tiles) drawTiles(); else drawGrid();
+    const g3 = view === 'globe' && globe();
+    box.classList.toggle('g3', !!g3); gcv.hidden = !g3;
+    if (!tiles || g3) host.querySelector('.map-attr').textContent = 'Land: Natural Earth (public domain) · ' + (g3 ? 'the globe seen from afar' : 'Mercator');
+    if (g3) G.draw(gst());
+    else { clamp(); if (tiles) drawTiles(); else drawGrid(); }
     drawPins();
     for (const b of host.querySelectorAll('[data-mv]')) b.setAttribute('aria-pressed', String(b.dataset.mv === view));
-    for (const b of host.querySelectorAll('[data-mz]')) b.disabled = +b.dataset.mz > 0 ? st.z >= maxZ : +b.dataset.mz < 0 ? st.z <= 1 : false;
+    for (const b of host.querySelectorAll('[data-mz]')) b.disabled = g3 ? (+b.dataset.mz > 0 ? gs.zoom >= 40 : +b.dataset.mz < 0 ? gs.zoom <= 1 : false)
+      : +b.dataset.mz > 0 ? st.z >= maxZ : +b.dataset.mz < 0 ? st.z <= 1 : false;
   }
   for (const b of host.querySelectorAll('[data-mz]')) b.onclick = () => +b.dataset.mz ? zoomAt(+b.dataset.mz) : fit();
-  for (const b of host.querySelectorAll('[data-mv]')) b.onclick = () => { view = b.dataset.mv; localStorage.setItem('catalog_map_view', view); fit(); };
+  for (const b of host.querySelectorAll('[data-mv]')) b.onclick = () => {
+    if (b.dataset.mv === 'globe' && !globe()) { b.disabled = true; b.title = 'This browser cannot draw in 3D (no WebGL)'; return; }
+    view = b.dataset.mv; localStorage.setItem('catalog_map_view', view); fit();
+  };
   box.addEventListener('wheel', e => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
@@ -142,19 +187,23 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   box.addEventListener('keydown', e => {
     const k = {'+': 1, '=': 1, '-': -1, '_': -1}[e.key], mv = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
     if (k) { zoomAt(k); e.preventDefault(); }
+    else if (mv && view === 'globe') { gs.lon += mv[0] * 10 / gs.zoom; gs.lat = Math.max(-85, Math.min(85, gs.lat - mv[1] * 10 / gs.zoom)); draw(); e.preventDefault(); }
     else if (mv) { st.cx += mv[0] * 80 / world(); st.cy += mv[1] * 80 / world(); draw(); e.preventDefault(); }
   });
   let drag = null;
   box.addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.target.closest('.map-pin, .map-pop')) return;
-    drag = {x: e.clientX, y: e.clientY, cx: st.cx, cy: st.cy, moved: false};
+    drag = {x: e.clientX, y: e.clientY, cx: st.cx, cy: st.cy, lon: gs.lon, lat: gs.lat, moved: false};
     box.setPointerCapture(e.pointerId);
   });
   box.addEventListener('pointermove', e => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    st.cx = drag.cx - dx / world(); st.cy = drag.cy - dy / world();
+    if (view === 'globe' && G) {   // the globe turns under the mouse: a point keeps about under it
+      const R = G.radius(gst());
+      gs.lon = drag.lon - dx / R * 180 / Math.PI; gs.lat = Math.max(-85, Math.min(85, drag.lat + dy / R * 180 / Math.PI));
+    } else { st.cx = drag.cx - dx / world(); st.cy = drag.cy - dy / world(); }
     draw();
   });
   const end = () => { drag = null; };
