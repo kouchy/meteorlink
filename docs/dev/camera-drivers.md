@@ -379,8 +379,9 @@ frame of the demo videos to PNG (`FramePrep`), writes a `.pfs` for the emulator,
 hand, `replay_video.sh` feeds FMDT only). The demo driver replaces all of this: no pylon, no PNG folder, no `.pfs`,
 the videos read as they are. With it, the **demo mode of Campaign can go**: the demo becomes one camera of the list,
 and Campaign drives it exactly as a real one (configure, preview, acquire, FMDT, Replay). What `demo.py` does besides
-acquiring, the offline FMDT markers of the demo videos (`Analyzer`) and their own ground truth, is no longer needed: a
-demo night is recorded, then replayed and labelled as any night.
+acquiring, the offline FMDT markers of the demo videos (`Analyzer`) and their own ground truth (`demo_videos.json`),
+goes with it, on purpose: nothing is kept that only a demo does. A demo night is recorded, then replayed and labelled
+as any night.
 
 ### The V4L2 driver
 
@@ -454,7 +455,7 @@ calls basleracq today, and what it will call:
 | SIGUSR1 to the pid in `ACQ_PIDFILE` | `fmdt.py` | SIGUSR1 to the driver Campaign started |
 | `GB_PER_HOUR`, `RAW_FORMATS` (Basler at 1920 × 1200) | `core.py`, `checks.py` | `rates` and `pixel_formats` of the manifest; the rate of a running night from `session_*.json` as today |
 | Camera tab: fields of the Basler (exposure, gain, gamma, fps, format, `.pfs`) | `static/` | fields built from `[[settings]]` |
-| Demo mode: `demo.py`, `demomode.py`, `DEMO`, `DEMO_PRESET`, the emulator (`emulator_params`, `EMULATOR_PFS`, `PYLON_CAMEMU`), `/api/demo/*`, `DASHBOARD_DEMO` | `demo.py`, `demomode.py`, `launch.py`, `camera.py`, `web.py`, `static/` | removed: the demo is a camera of the demo driver. Its nights are marked `simulated`; the clock and GPS checks are warnings for a simulated camera |
+| Demo mode: `demo.py`, `demomode.py`, `DEMO`, `DEMO_PRESET`, the emulator (`emulator_params`, `EMULATOR_PFS`, `PYLON_CAMEMU`), `/api/demo/*`, `DASHBOARD_DEMO` | `demo.py`, `demomode.py`, `launch.py`, `camera.py`, `web.py`, `static/` | removed, with the ground truth of the demo videos (`demo_videos.json`): the demo is a camera of the demo driver. Its nights are marked `simulated`; the clock and GPS checks are warnings for a simulated camera |
 | FMDT presets per Basler model (`CAMPAIGN_PRESET`, `DEMO_PRESET`) | `fmdt.py` | a preset per camera model (from `probe`), chosen in the Start tab |
 
 ## Open questions
@@ -468,8 +469,6 @@ calls basleracq today, and what it will call:
 - **Frame counter and time of the V4L2 driver.** Reading the device with V4L2 ioctls (Python's `fcntl` and `mmap` are
   enough) would give the sequence number (real `gaps`) and the kernel time stamp of each frame. Worth it only if a
   webcam is used for observation.
-- **Ground truth of the demo videos.** Labels made on the demo videos (`demo_videos.json` today) could go with the
-  playlist and be placed on the frames of a demo night through the `(II) demo: frame N is frame 0 of video k` lines.
 - **Compression in the Python drivers.** They write `.bin` only. `meteorlink/review/segz.py` has a writer; using it
   would make the drivers depend on the package, or the writer could be copied into `drivers/common/`.
 - **A driver in another language** must re-implement the generic part (segments, status lines, FMDT feed). If there
