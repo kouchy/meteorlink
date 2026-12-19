@@ -273,3 +273,23 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .transport .tgrp #r_play.kflash, #gt_bar .gt-head #gt_add.kflash { filter: brightness(1.15); }
 .gtcls.kflash { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
 .gtfoot .btn.danger.kflash { background: var(--err-bg); border-color: var(--err-border); color: var(--err); }
+
+/* ---- a proposal of labels (MeteorLink Campaign, app/proposal.js): one line per object to accept or refuse ----------- */
+.gtprop .gthd .what { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.gtprop .gtsec.note { font-size: var(--fs-sm); color: var(--text-muted); }
+.gtprows { max-height: 16rem; overflow: auto; border-top: 1px solid var(--border); }
+.gtprow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm);
+  box-shadow: inset 3px 0 0 transparent; }
+.gtprow + .gtprow { border-top: 1px solid var(--border); }
+.gtprow.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--c); }
+.gtprow.done { opacity: .6; }
+.gtprow .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--c); flex: none; }
+.gtprow .pfr { color: var(--text-strong); text-decoration: none; } .gtprow .pfr:hover { text-decoration: underline; }
+.gtprow .pwhat { flex: 1 1 12rem; color: var(--text); }
+.gtprow .pst { display: inline-block; padding: 0 .4em; border-radius: var(--r-pill); font: 600 var(--fs-xs) var(--mono); border: 1px solid var(--border-strong); }
+.gtprow .pst.new { color: var(--c-meteor); border-color: var(--c-meteor); }
+.gtprow .acts { display: inline-flex; gap: var(--sp-1); margin-left: auto; }
+.gtprow .acts .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); gap: var(--sp-1); font-size: var(--fs-sm); }
+.gtprow .pdone { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+.gtprow .pdone.accepted { color: var(--ok); }
+.gtprop .gtfoot .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); gap: var(--sp-1); font-size: var(--fs-sm); }

@@ -375,6 +375,16 @@ Nothing written by FMDT is modified.
   (`{otype} {fbeg} {xbeg} {ybeg} {fend} {xend} {yend}`; every class but `meteor` is written as `noise`; labels
   without their two points are left out). A night: frames of the night timeline (0 = first stored frame). The demo
   videos: the video under the playhead, frames of that video.
+- **Proposal…**: a file of labels made by somebody else, compared with the ground truth of a recorded night: the
+  labels a visitor of MeteorLink Catalog exported from *My labels* (`meteorlink-catalog-labels`), or a ground truth of
+  another machine. Its objects are placed on this night by their segment and frame, else by their time (never by the
+  frame numbers of the file); those outside the night are left out and counted. Each one is paired with a label (same
+  rule as above) and listed as **new** or **changed** (what changes: class, note, start, end, points; a frame of
+  rounding and two pixels are not a change); those already in the ground truth are only counted. The objects are drawn
+  dashed on the timeline and in the image; click the frames of a line to go there. **Accept** saves the object through
+  the usual save (signed, in the history, undoable), **Refuse** leaves the ground truth as it is, **Accept the N left**
+  does all the others after a confirmation. A proposal never removes a label and never writes by itself: the
+  comparison (`POST /api/gt/proposal`, `meteorlink/review/proposal.py`) only reads. Tests: `python3 dev/test_proposal.py`.
 
 Files (module `meteorlink/review/groundtruth.py`), written atomically at every change:
 
@@ -424,7 +434,9 @@ password, 409 name already used, 429 too many attempts), `/api/auth/logout`, `/a
 
 Ground truth: `GET /api/gt?folder=<night>` or `?src=demo`, `GET /api/gt/export?folder=<night>` or
 `?src=demo&video=<file>`; `POST /api/gt/save` (`{"folder"|"src", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend,
-yend, note}}`, frames of the timeline), `/api/gt/delete` (`{"id"}`), `/api/gt/undo`.
+yend, note}}`, frames of the timeline), `/api/gt/delete` (`{"id"}`), `/api/gt/undo`, `/api/gt/proposal`
+(`{"folder", "file": <the parsed JSON of a file of labels>}` → `{rows: [{status: new|changed|same, entry, id, num,
+changes, was}], missing, count, skipped, about}`, writes nothing).
 
 ## Options typed by hand (tab Start)
 

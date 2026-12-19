@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Tests of a proposal of labels compared with a ground truth (meteorlink/review/proposal.py). Plain python3, no
+pytest, no file written:
+
+    python3 dev/test_proposal.py
+
+The night is a fake one (two segments with a gap between them), with the placing of a label of the real one.
+"""
+
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from meteorlink.review import groundtruth   # noqa: E402
+from meteorlink.review import proposal      # noqa: E402
+from meteorlink.review import replay        # noqa: E402
+
+FAILS = []
+N = [0]
+
+
+def check(what, ok):
+    N[0] += 1
+    if not ok:
+        FAILS.append(what)
+        print("FAIL", what)
+
+
+class FakeNight:
+    """Two segments of 1000 frames at 25 frames/s, the second one 100 s after the end of the first (a restart)."""
+    label_g = replay.Night.label_g
+    g_from_utc = replay.Night.g_from_utc
+
+    def __init__(self):
+        mk = lambda p, u0: types.SimpleNamespace(path=p, utc0=u0, n=1000, fps=25.0)
+        self.segs = [mk("/n/seg_20261214_000000.binz", 1797206400.1234567), mk("/n/seg_20261214_000150.binz", 1797206540.0004)]
+        self.starts = [0, 1000]
+
+    def refresh(self, max_age=1.0):
+        pass
+
+
+def view_utc(night, g):
+    """The time of a frame as the viewer of the Catalog writes it into a file (replay/source.js rUtcOf, then the
+    rounding of catalog/viewer.js): start of the segment rounded to the millisecond + frame / rate, to the ms."""
+    i = 1 if g >= night.starts[1] else 0
+    s = night.segs[i]
+    return round(round(s.utc0, 3) + (g - night.starts[i]) / night.segs[0].fps, 3)
+
+
+def test_place():
+    n = FakeNight()
+    every = [0, 1, 2, 499, 998, 999, 1000, 1001, 1500, 1999]
+    check("g_of_utc: the exact frame back from the time the viewer writes, both segments", all(proposal.g_of_utc(n, view_utc(n, g)) == g for g in every))
+    check("g_of_utc: a time in the gap between two segments is in no segment", proposal.g_of_utc(n, n.segs[0].utc0 + 40 + 50) is None)
+    check("g_of_utc: before the night, after the night", proposal.g_of_utc(n, n.segs[0].utc0 - 5) is None and proposal.g_of_utc(n, n.segs[1].utc0 + 41) is None)
+    check("g_of_utc: missing, text, NaN, infinite, boolean", all(proposal.g_of_utc(n, v) is None for v in (None, "1797206400", float("nan"), float("inf"), True)))
+    e = {"utc_beg": view_utc(n, 1200), "utc_end": view_utc(n, 1210), "gbeg": 7, "gend": 9}
+    check("place: by the times, never by the frames of the file", proposal.place(e, n) == (1200, 1210))
+    check("place: an end missing or before the start becomes the start", proposal.place({"utc_beg": view_utc(n, 30)}, n) == (30, 30)
+          and proposal.place({"utc_beg": view_utc(n, 30), "utc_end": view_utc(n, 20)}, n) == (30, 30))
+    g = {"seg_beg": "seg_20261214_000150.bin", "k_beg": 5, "utc_beg": 0, "seg_end": "seg_20261214_000150.bin", "k_end": 9, "utc_end": 0}
+    check("place: a ground truth of MeteorLink by its segment and frame (.bin -> .binz)", proposal.place(g, n) == (1005, 1009))
+    check("place: its segment not here and no time: not in this night", proposal.place(dict(g, seg_beg="seg_x.bin", seg_end="seg_x.bin"), n) is None)
+
+
+def obj(cls, gb, ge, pts=None, note=""):
+    x0, y0, x1, y1 = pts if pts else (None, None, None, None)
+    return {"class": cls, "note": note, "gbeg": gb, "gend": ge, "xbeg": x0, "ybeg": y0, "xend": x1, "yend": y1}
+
+
+def test_compare():
+    cur = [dict(obj("meteor", 100, 120, (10, 10, 200, 200)), id="a", num=1),
+           dict(obj("plane", 300, 400, (500, 500, 600, 500)), id="b", num=2),
+           dict(obj("meteor", 600, 610, (50, 50, 60, 60), note="bright"), id="c", num=3)]
+    prop = [obj("meteor", 101, 119, (10.5, 10, 200, 201)),        # same (one frame, a pixel: rounding)
+            obj("satellite", 300, 400, (500, 500, 600, 500)),     # changed: the class
+            obj("meteor", 600, 640, (50, 50, 60, 60)),            # changed: the end; no note = keeps "bright"
+            obj("meteor", 800, 810, (1, 1, 2, 2))]                # new
+    rows, missing = proposal.compare(prop, cur)
+    st = [(r["status"], r["id"], r["changes"]) for r in rows]
+    check("compare: same within a frame and two pixels", st[0] == ("same", "a", []))
+    check("compare: the class changed", st[1] == ("changed", "b", ["class"]))
+    check("compare: the end changed, no note in the file is not a change", st[2] == ("changed", "c", ["gend"]))
+    check("compare: an object of no label is new", st[3][:2] == ("new", None))
+    check("compare: what the label was, for the operator", rows[1]["was"]["class"] == "plane")
+    check("compare: no label missing", missing == [])
+    # two meteors at the same time, far apart: each proposal goes with the label at its place, not the first one
+    cur2 = [dict(obj("meteor", 100, 120, (10, 10, 50, 50)), id="L", num=1), dict(obj("meteor", 100, 120, (900, 900, 950, 950)), id="R", num=2)]
+    rows, missing = proposal.compare([obj("meteor", 100, 120, (905, 900, 950, 950)), obj("meteor", 100, 120, (12, 10, 50, 50))], cur2)
+    check("compare: two objects at the same time are told apart by their place", sorted((r["id"], r["status"]) for r in rows) == [("L", "same"), ("R", "changed")])
+    rows, missing = proposal.compare([obj("meteor", 100, 120, (500, 500, 520, 520))], cur2[:1])
+    check("compare: at the same time but far away: another object", rows[0]["status"] == "new" and [m["id"] for m in missing] == ["L"])
+    rows, missing = proposal.compare([obj("meteor", 100, 120)], cur2[:1])
+    check("compare: without its points, paired by time only", rows[0]["id"] == "L" and rows[0]["status"] == "same")
+    rows, missing = proposal.compare([], cur)
+    check("compare: a proposal of nothing removes nothing (the labels are only listed)", rows == [] and [m["id"] for m in missing] == ["a", "b", "c"])
+    rows, _ = proposal.compare([obj("meteor", 100, 120, (10, 10, 200, 200)), obj("meteor", 100, 121, (10, 10, 200, 200))], cur[:1])
+    check("compare: one label pairs with one proposal only", sorted(r["status"] for r in rows) == ["new", "same"])
+    rows, _ = proposal.compare([obj("meteor", 100, 120, note="seen by eye")], cur[:1])
+    check("compare: a new note is a change; a point the file does not give is not", rows[0]["changes"] == ["note"])
+
+
+def test_proposal():
+    n = FakeNight()
+    cur = [dict(obj("meteor", 100, 120, (10, 10, 200, 200)), id="a", num=1)]
+    ent = lambda g0, g1, **k: dict({"class": "meteor", "utc_beg": view_utc(n, g0), "utc_end": view_utc(n, g1), "xbeg": 10, "ybeg": 10, "xend": 200, "yend": 200}, **k)
+    doc = {"format": proposal.CATALOG_FORMAT, "dataset": "gem26-d12", "session": "n13", "title": "Geminids", "exported_utc": "2026-12-19T01:00:00Z",
+           "entries": [ent(100, 120), ent(1500, 1510, **{"class": "plane"}), ent(5, 6, **{"class": "ufo"}), "x",
+                       {"class": "meteor", "utc_beg": n.segs[1].utc0 + 999}]}
+    r = proposal.proposal(doc, n, cur, (1920, 1200))
+    check("proposal: counts", r["count"] == {"new": 1, "changed": 0, "same": 1})
+    check("proposal: what was left out, and why", r["skipped"] == {"not an object": 1, "class unknown": 1, "not in this night": 1})
+    check("proposal: where it comes from", r["about"]["dataset"] == "gem26-d12" and r["about"]["session"] == "n13")
+    new = [x for x in r["rows"] if x["status"] == "new"][0]["entry"]
+    check("proposal: a new object keeps only what it may bring", sorted(new) == sorted(proposal.FIELDS) and new["gbeg"] == 1500)
+    big = dict(doc, entries=[ent(1, 2, xbeg=1e9, ybeg=-5, note="n" * 900)])
+    e = proposal.proposal(big, n, [], (1920, 1200))["rows"][0]["entry"]
+    check("proposal: points kept in the image, note cut at 500", e["xbeg"] == 1920.0 and e["ybeg"] == 0.0 and len(e["note"]) == 500)
+    gt = {"format": groundtruth.FORMAT, "night": "13", "entries": [{"class": "star", "seg_beg": "seg_20261214_000000.bin", "k_beg": 40, "seg_end": "seg_20261214_000000.bin", "k_end": 44}]}
+    r = proposal.proposal(gt, n, cur, (1920, 1200))
+    check("proposal: a ground truth of another machine", r["rows"][0]["entry"]["gbeg"] == 40 and r["about"]["night"] == "13")
+    for what, bad in (("not an object", []), ("no entries", {"format": proposal.CATALOG_FORMAT}), ("another format", {"format": "x", "entries": []}),
+                      ("too many", {"format": proposal.CATALOG_FORMAT, "entries": [{}] * (proposal.MAX_ENTRIES + 1)}),
+                      ("nothing of this night", dict(doc, entries=[{"class": "meteor", "utc_beg": 1.0}]))):
+        try:
+            proposal.proposal(bad, n, cur, (1920, 1200))
+            check("proposal: refused: " + what, False)
+        except proposal.ProposalError:
+            check("proposal: refused: " + what, True)
+    r = proposal.proposal({"format": proposal.CATALOG_FORMAT, "entries": []}, n, cur, (1920, 1200))
+    check("proposal: an empty file is not an error: nothing to decide", r["rows"] == [] and len(r["missing"]) == 1)
+
+
+if __name__ == "__main__":
+    test_place()
+    test_compare()
+    test_proposal()
+    print("%d checks, %d failed" % (N[0], len(FAILS)))
+    sys.exit(1 if FAILS else 0)

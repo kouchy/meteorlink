@@ -29,7 +29,7 @@ from meteorlink.campaign.launch import defaults, set_night_end, start_night, sto
 from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.review.review import (
-    clip_allowed, demo_frame, gt_delete, gt_export, gt_list, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
+    clip_allowed, demo_frame, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
     replay_sources, web_clip,
 )
 from meteorlink.campaign.status import build_status
@@ -343,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera,
                   "/api/preview/start": start_preview, "/api/mount": mount_ssd,
                   "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end, "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
-                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/preview/stop": lambda p: stop_preview(),
+                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,

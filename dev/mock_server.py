@@ -32,6 +32,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import wave
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,6 +44,7 @@ STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, ROOT)
 from meteorlink import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
 from meteorlink.review import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
+from meteorlink.review import proposal     # noqa: E402  (the real comparison of a proposal of labels with the ground truth)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
 sys.path.insert(0, HERE)
@@ -2036,6 +2038,31 @@ def gt_step(w, now, p, redo):
                  "gt": gt_list(w, p, now)}
 
 
+class PropNight:
+    """What proposal.py reads of a night (its segments: start, frames, rate), from the timeline of a simulated one.
+    Simplification: a label of another ground truth is placed by its time only."""
+    def __init__(self, n, now):
+        B = n.bands(now)
+        self.segs = [types.SimpleNamespace(path="seg_%d" % i, utc0=b[2], n=b[1], fps=n.fps) for i, b in enumerate(B)]
+        self.starts = [b[0] for b in B]
+
+    def refresh(self, max_age=1.0):
+        pass
+
+    def label_g(self, seg, k, utc):
+        return proposal.g_of_utc(self, utc)
+
+
+def gt_proposal(w, now, p):
+    c = GtContext(w, p, now)
+    if c.kind != "night":
+        return 400, {"error": "a proposal is compared with the ground truth of a recorded night, not of the demo videos"}
+    try:
+        return 200, proposal.proposal(p.get("file"), PropNight(c.night, now), c.markers(), c.size())
+    except proposal.ProposalError as ex:
+        return 400, {"error": str(ex)}
+
+
 def gt_export(w, now, q):
     c = GtContext(w, q, now)
     video = q.get("video", [""])[0]
@@ -2505,7 +2532,7 @@ POST_ROUTES = {
     "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end,
     "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
-    "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True),
+    "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
     "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,

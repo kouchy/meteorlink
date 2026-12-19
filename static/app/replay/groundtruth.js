@@ -392,6 +392,7 @@ export async function rOpen(src) {   // show this source (see R.src in source.js
   R.src = src;
   R.info = null; R.img = null; R.meta = null;
   GT.data = null; GT.raw = ''; GT.sel = null; GT.trk = null; GT.arm = null; GT.undo = []; GT.redo = []; gtBar();   // another ground truth file
+  up.srcChanged();
   const pv = R.src.kind === 'preview';
   document.querySelectorAll('#tab-replay .rnav').forEach(e => e.style.display = pv ? 'none' : '');
   $('#r_tl').style.display = pv ? 'none' : '';

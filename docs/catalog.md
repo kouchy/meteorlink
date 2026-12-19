@@ -139,8 +139,15 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
 - the ground truth is **read only**: no button that changes it, no key, no drag of a label; a click selects. Its panel
   shows what the label is, where it starts and ends, and which FMDT tracks are the same object;
 - the address follows the frame shown (`?g=`), so that a publication can cite it;
-- two hooks of `static/app/base/hooks.js` let the Catalog draw over the image and the timeline (`imageOver`,
-  `timelineOver`): the crop and the frames of the thumbnail being chosen.
+- *Labels: Published | Mine*: with *Mine* the visitor labels the session with every tool of MeteorLink Campaign, and
+  the labels stay in the browser (`static/catalog/layer.js`, IndexedDB, answering the requests of the ground truth
+  through the hook `gtApi`). **Export** writes them as a `meteorlink-catalog-labels` file, with the time of each
+  first and last frame. Sent to the team, this file is what MeteorLink Campaign takes as a **proposal** (Camera /
+  Replay, *Proposal…*): compared with the ground truth of the night, every object accepted or refused by an operator,
+  never written by itself;
+- two hooks of `static/app/base/hooks.js` let a page draw over the image and the timeline (`imageOver`,
+  `timelineOver`): in the Catalog the crop and the frames of the thumbnail being chosen, in MeteorLink Campaign the
+  objects of a proposal.
 
 `dev/check_page.py` checks the modules of both pages: a hook that only the Catalog gives, an export that only it
 imports, are known to it (`static/catalog/viewer.js`).

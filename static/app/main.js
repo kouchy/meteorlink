@@ -45,6 +45,7 @@ import {markDemoUse} from './start/kind.js';
 import './start/camera.js';
 import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
+import {init as proposal, propImage, propTimeline, srcChanged} from './proposal.js';
 
 // What base/ and replay/ ask of the campaign (see base/hooks.js): given before anything runs.
 up.updActions = updActions;
@@ -58,6 +59,9 @@ up.demoPanel = rDemoPanel;
 up.markDemoUse = markDemoUse;
 up.demoParams = demoParams;
 up.fpValues = fpValues;
+up.srcChanged = srcChanged;
+up.imageOver = propImage;
+up.timelineOver = propTimeline;
 
 replayMarkup();   // first: the other init() look up its elements
 core();
@@ -82,6 +86,7 @@ startPresets();
 monitorEnd();
 startOptions();
 clip();
+proposal();
 
 // For the console of the browser and the regression bench (dev/regress): the state of the Replay, the values of a form.
 window.__meteorlink = {R, formData};

@@ -10,6 +10,7 @@ import time
 
 from meteorlink.review import groundtruth
 from meteorlink.review import host
+from meteorlink.review import proposal
 from meteorlink.review import replay
 
 from meteorlink.core import DEMO, STATE_DIR, read_json, run
@@ -340,6 +341,19 @@ def gt_undo(p):
 
 def gt_redo(p):
     return _gt_step(p, True)
+
+
+def gt_proposal(p):
+    """The differences between a file of labels sent by the page (p["file"]: the labels of a visitor of MeteorLink
+    Catalog, or a ground truth of another machine) and the ground truth of this night. Writes nothing: the operator
+    accepts what they choose through /api/gt/save, one object at a time."""
+    c = GtContext(p)
+    if c.kind != "night":
+        return 400, {"error": "a proposal is compared with the ground truth of a recorded night, not of the demo videos"}
+    try:
+        return 200, proposal.proposal(p.get("file"), c.night, c.markers(), c.size())
+    except proposal.ProposalError as ex:
+        return 400, {"error": str(ex)}
 
 
 def gt_export(q):
