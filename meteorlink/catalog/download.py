@@ -48,7 +48,7 @@ CHUNK = 1 << 20
 FILE_RE = re.compile(r"seg_\d{8}_\d{6}\.\d+\.(binz?|csv)")   # what /f/ serves: the segments and their times
 SESSION_KEYS = ("width", "height", "pixel_format", "frame_bytes", "resulting_frame_rate", "exposure_us")   # what an extract tells of the camera
 LABEL_KEYS = ("id", "num", "class", "note", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend", "utc")
-CSV_HEAD = "Local_UT,Camera_Timestamp,BlockID,Frame_Index,Status"
+CSV_HEAD = "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp"   # as the acquisition writes it: its rows are copied as they are
 
 
 class DownloadError(ValueError):
@@ -486,7 +486,7 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
                             w.write(data)
                     sums.append((h.hexdigest(), stem + ".bin"))
                 lines = rows[k:k + n] if rows and len(rows) >= k + n else \
-                    ["%s,0,%d,%d,ok" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
+                    ["%s,%d,ok,%d,0" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
                 put(stem + ".csv", (CSV_HEAD + "\n" + "\n".join(lines) + "\n").encode())
                 g += n
             if first:

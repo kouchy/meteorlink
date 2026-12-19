@@ -27,6 +27,7 @@ any failed).
 | `$PY -B dev/test_segz.py`, `dev/test_logz.py` | the two formats: write, read, verify, damaged files |
 | `$PY -B dev/test_rms.py`, `dev/test_formats_video.py`, `dev/test_video.py` | the RMS and video readers, the mp4 extracts |
 | `$PY -B dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab |
+| `python3 -B dev/test_lock.py` | one Campaign per user: the lock `campaign.py serve` takes |
 | `dev/test_install.sh` | the installation scripts, in a fake root with stub commands |
 | `node dev/test_layer.mjs` | the visitor's own labels in the Catalog (IndexedDB in memory) |
 

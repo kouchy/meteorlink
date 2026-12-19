@@ -25,10 +25,19 @@ FORMAT = "meteor-dashboard-ground-truth"
 
 
 def now_utc():
+    """The current time as ISO 8601 UTC to the second, as written in the files and their history."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 class Store:
+    """The labels of one file (a night, or the demo videos) and their history: every change is written at once,
+    under a lock, and can be undone. backup: a second copy of the file and of its history (the internal disk);
+    header: keys written at the top of the file. Get one with store(), which gives the same object for the same path.
+
+    The lock holds within one process only (hence one MeteorLink Campaign per user: core.hold_lock). Two processes
+    that write the same file may lose a change: load() reads again what the other wrote, but a change made between
+    that read and this write is overwritten."""
+
     def __init__(self, path, backup=None, header=None):
         self.path, self.backup, self.header = path, backup, header or {}
         self.lock = threading.RLock()
@@ -38,6 +47,7 @@ class Store:
     # --- files ---------------------------------------------------------------------------------------------------- #
     @property
     def history(self):
+        """The path of the history: <name>.history.jsonl next to the file."""
         return os.path.splitext(self.path)[0] + ".history.jsonl"
 
     def _sig(self):
@@ -261,6 +271,7 @@ STORES_LOCK = threading.Lock()
 
 
 def store(path, backup=None, header=None):
+    """The one Store of path in this process (made at the first call), so that every request shares its lock."""
     with STORES_LOCK:
         s = STORES.get(path)
         if not s:

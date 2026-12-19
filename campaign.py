@@ -29,7 +29,7 @@ from meteorlink.machine import sounds
 from meteorlink.review import replay
 from meteorlink import roles
 
-from meteorlink.core import CFG, DEMO, HERE, STATE_DIR
+from meteorlink.core import CFG, DEMO, HERE, STATE_DIR, hold_lock
 from meteorlink.campaign.disks import DISK_LABELS, mount_ssd, mounted_disks
 from meteorlink.campaign.launch import end_watch
 from meteorlink.campaign.procs import scan_procs
@@ -62,6 +62,7 @@ def main(argv=None):
                fmdt_bin=a.fmdt_bin or os.path.normpath(os.path.join(os.path.abspath(a.acq_dir), "..", "fmdt", "build", "bin",
                                                                     "fmdt-detect-opt-no-fail")))
     os.makedirs(STATE_DIR, exist_ok=True)
+    lock = hold_lock(os.path.join(STATE_DIR, "campaign.lock"))   # one Campaign per user, held until the process ends
     reviewhost.install()   # review/ asks the campaign where the nights are and which one is running
     lib = demo.Library(a.demo_videos)
     DEMO.update(lib=lib, analyzer=demo.Analyzer(lib, os.path.join(STATE_DIR, "demo", "fmdt")),
@@ -91,6 +92,8 @@ def main(argv=None):
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        os.close(lock)
 
 
 if __name__ == "__main__":

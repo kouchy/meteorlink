@@ -12,7 +12,11 @@ import {R, rDet, rDetected, rExpected, rFps, rReadOnly, rRecorded, rSrcKey, rTot
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
 // labels (ground truth) by class; FMDT tracks by what FMDT says. A star is yellow, labelled or not; noise is grey;
 // a meteor FMDT found but nobody reviewed yet is orange (green once labelled meteor).
-export const GT = {data: null, raw: '', sel: null, trk: null, arm: null, busy: false, undo: [], redo: []};
+export const GT = {data: null, raw: '', sel: null, trk: null, arm: null, busy: false, undo: [], redo: [], draft: null};
+// The note being typed, {id: of its label, value}: kept when the editor is drawn again (the ground truth is read
+// again every 5 s, and a change from another screen redraws it) and put into any save of that label until it is saved,
+// so that a click on a class, Set here... while typing never brings the older note back.
+const gtDraft = e => GT.draft && e && GT.draft.id === e.id ? GT.draft.value : null;
 export const gtEntries = () => (GT.data && R.src && R.src.kind !== 'preview') ? GT.data.entries : [];
 const gtQ = () => rWhere();
 const gtW = () => ({...gtQ(), author: gtAuthor()});
@@ -139,10 +143,12 @@ const GT_WINDOW = 10;
 function gtDid(seq, g) { if (seq == null) return; GT.undo.push({seq, g}); if (GT.undo.length > GT_WINDOW) GT.undo.shift(); GT.redo = []; }
 export async function gtSave(e, near) {
   if (rReadOnly()) return null;   // a ground truth shown, not changed (MeteorLink Catalog)
+  const d = gtDraft(e); if (d != null) e = {...e, note: d};
   GT.busy = true;
   try {
     const r = await gtApi('/api/gt/save', {...gtW(), entry: e});
     if (r.error) { notify('error', 'Label not saved: ' + r.error); GT.raw = ''; gtLoad(); return null; }
+    if (d != null && gtDraft(e) === d) GT.draft = null;   // saved, and nothing typed since
     gtDid(r.seq, e.gbeg);
     GT.trk = null; gtSet(r.gt, r.id, near != null ? near : e.gbeg);
     return r.id;
@@ -235,6 +241,8 @@ export function gtBar() {
   if (ro) return gtBarRO(D);
   $('#gt_file').textContent = D.file + (D.backup ? '\ncopy: ' + D.backup : '') + (D.shared ? '\nthese labels belong to the demo videos: the same ones are shown at every pass of the loop and in every demo night' : '');
   const ed = $('#gt_edit'), e = GT.sel, t = GT.trk;
+  const ni = $('#gt_note'), typing = ni && document.activeElement === ni && e && ni.dataset.id === e.id ? [ni.selectionStart, ni.selectionEnd] : null;
+  if (!e || (GT.draft && GT.draft.id !== e.id)) GT.draft = null;   // another label: its draft was saved when the field lost the focus
   // progress of the review: detections of FMDT with a verdict / all of them, and the way to the next one
   const RS = gtStats(), rvAll = RS.tp + RS.fp + RS.pieces + RS.un, rvDone = rvAll - RS.un;
   $('#gt_review').innerHTML = !rvAll ? '' : `<div class="rvline"><div class="rvbar${RS.un ? '' : ' done'}" title="${rvDone} of the ${rvAll} meteors detected by FMDT have a verdict"><i style="width:${(100 * rvDone / rvAll).toFixed(1)}%"></i></div>
@@ -263,7 +271,7 @@ export function gtBar() {
         (T.length ? T.map((t, i) => `<span class="trk" style="--c:${FKC[t.type] || FKC.noise}" title="${H.has(t) ? 'linked by hand' : 'paired automatically'}"><span class="dot"></span><span class="mono">${esc(t.type)} #${t.tid}</span>${H.has(t) ? I('link') : ''}<a href="#" data-unl="${i}" title="This track is not this object">${X}</a></span>`).join('')
           : `<span class="lvl warn none">no track: ${rDet()} did not see it, or its track is not linked yet</span>`) +
         `<button class="btn ${GT.arm === 'link' ? 'primary' : ''}" id="gt_link" title="Then click the FMDT markers (timeline or image) that are this same object: a meteor cut in pieces, a plane seen as several stars... Click one again to take it away. q (or Esc) to finish (k)">${I('link')}Link tracks<kbd>k</kbd></button></div></div>` +
-      `<div class="gtsec"><div class="gtk">Note</div><input id="gt_note" placeholder="free text" value="${esc(e.note || '')}" maxlength="500"></div>` +
+      `<div class="gtsec"><div class="gtk">Note</div><input id="gt_note" data-id="${esc(e.id)}" placeholder="free text" value="${esc(gtDraft(e) ?? (e.note || ''))}" maxlength="500"></div>` +
       `<div class="gtfoot">${e.author || e.created_by ? `<span class="muted" style="margin-right:auto;align-self:center;font-size:var(--fs-sm)" title="${esc(gtByTip(e))}">by ${esc(e.author || e.created_by)}</span>` : ''}<button class="btn danger" id="gt_del" data-op title="Delete this label (Delete)">${I('trash-2')}Delete label</button></div></div>`;
     ed.querySelectorAll('[data-unl]').forEach(a => a.onclick = ev => { ev.preventDefault(); gtToggleLink(gtTracksOf(e)[+a.dataset.unl]); });
     $('#gt_link').onclick = () => gtArm('link');
@@ -271,7 +279,10 @@ export function gtBar() {
     $('#gt_go0').onclick = () => rSeek(e.gbeg); $('#gt_go1').onclick = () => rSeek(e.gend);
     $('#gt_f0').onclick = () => gtSetFrame('beg'); $('#gt_f1').onclick = () => gtSetFrame('end');
     $('#gt_p0').onclick = () => gtArm('start'); $('#gt_p1').onclick = () => gtArm('end');
-    $('#gt_note').onchange = ev => gtSave({...e, note: ev.target.value});
+    const note = $('#gt_note');
+    note.oninput = () => { GT.draft = {id: e.id, value: note.value}; };
+    note.onchange = () => { GT.draft = {id: e.id, value: note.value}; gtSave(e); };
+    if (typing) { note.focus(); note.setSelectionRange(...typing); }   // drawn again while typing: the caret stays
     $('#gt_del').onclick = gtDelete; $('#gt_close').onclick = () => gtSelect(null);
   } else if (t) {
     const tn = t.gend - t.gbeg + 1;

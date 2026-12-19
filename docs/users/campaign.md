@@ -19,7 +19,8 @@ scripts/start_dashboard.sh stop        # stops the dashboard only
 scripts/start_dashboard.sh status      # or: journalctl --user -u meteor-dashboard -f
 ```
 
-Anywhere else, start it by hand: `python3 campaign.py serve`. Then open it from a browser:
+Anywhere else, start it by hand: `python3 campaign.py serve`. One runs per user: a second one is refused, and names
+the process of the first (stop the service first, `systemctl --user stop meteor-dashboard`). Then open it from a browser:
 
 | From | Address |
 |---|---|

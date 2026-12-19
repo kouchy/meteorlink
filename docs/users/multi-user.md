@@ -161,8 +161,10 @@ in the file, whoever made it.
 | every change is in the history, with who made it and when | the labels of the others appear only when the page asks (about 5 s) |
 | an undo never undoes another change than the one the page meant | |
 | the numbers G1, G2... are given once and never reused, even after a delete | |
-| the file is never half-written, and never replaced by an empty one | the panel of the selected label is drawn again when the labels change: finish typing a note (leave the field) before somebody else saves |
-| the labels are signed by the server, not by the page | the lock is inside one dashboard: two dashboards writing the same night folder at the same moment are not supported |
+| the file is never half-written, and never replaced by an empty one | |
+| the labels are signed by the server, not by the page | |
+| a note being typed stays as it is (text and caret) when the labels of the others arrive, and goes into any save of its label made before it is saved | |
+| one MeteorLink Campaign per user: a second `campaign.py serve` is refused (it would write the same nights, and the lock of the labels holds inside one process) | two machines writing the same night folder (a shared network disk) are not supported |
 
 ### Labels proposed from the Catalog
 

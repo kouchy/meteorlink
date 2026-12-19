@@ -35,17 +35,45 @@ def run(cmd, timeout=10, env=None):
         return 124, out + "\n(timeout after %ss)" % timeout
 
 
+def hold_lock(path):
+    """Take the lock file `path` for the life of this process, or raise SystemExit when another process holds it.
+
+    One MeteorLink Campaign per user: two would share the state folder and write the same nights, and the locks that
+    keep the ground truth of a night consistent hold within one process only. flock goes with the process: a crash or
+    a kill never leaves a stale lock. Returns the open descriptor: keep it.
+    """
+    import fcntl
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        try:
+            other = os.pread(fd, 32, 0).decode(errors="replace").strip() or "?"
+        except OSError:
+            other = "?"
+        os.close(fd)
+        raise SystemExit("MeteorLink Campaign already runs for this user (pid %s, lock %s): two would write the same "
+                         "nights. Stop it first (systemctl --user stop meteor-dashboard), or use another user." % (other, path))
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, b"%d\n" % os.getpid(), 0)
+    return fd
+
+
 def utc_now():
+    """The current time as an aware datetime in UTC: the folders of previews and demo nights are named from it."""
     return dt.datetime.now(dt.timezone.utc)
 
 
 def iso(t):
+    """A Unix time as ISO 8601 UTC to the second ("2026-12-14T02:13:05Z"); None stays None."""
     if t is None:
         return None
     return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def tail_lines(path, n=50, max_bytes=256 * 1024):
+    """The last n lines of a text file, read from its last max_bytes only (a log of a night grows to many MB);
+    [] when it cannot be read."""
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -61,6 +89,7 @@ def tail_lines(path, n=50, max_bytes=256 * 1024):
 
 
 def read_json(path, default=None):
+    """The JSON content of path, or default when the file is missing or not valid JSON (never raises)."""
     try:
         with open(path) as f:
             return json.load(f)
@@ -69,6 +98,7 @@ def read_json(path, default=None):
 
 
 def write_json(path, obj):
+    """Write obj as JSON through a temporary file and a rename, so that a reader never sees half a file."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -77,10 +107,13 @@ def write_json(path, obj):
 
 
 def is_mountpoint(path):
+    """True when a file system is mounted at path (a data disk that is not mounted leaves an empty folder)."""
     return os.path.ismount(path)
 
 
 def disk_free_gb(path):
+    """(free, total) in GB of the file system of path, or of its nearest existing parent (a night folder not made
+    yet); (None, None) when it cannot be read."""
     p = path
     while p and not os.path.exists(p):
         p = os.path.dirname(p)
@@ -98,6 +131,7 @@ class Cached:
         self.ttl, self.fn, self.t, self.v, self.lock = ttl, fn, 0.0, None, threading.Lock()
 
     def get(self):
+        """The value, computed again by fn() when older than ttl seconds."""
         with self.lock:
             if time.time() - self.t > self.ttl:
                 self.v = self.fn()
