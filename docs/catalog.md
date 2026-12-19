@@ -382,7 +382,8 @@ The limits per address (extracts, files) use the address of the connection. Behi
 machine (a connection from 127.0.0.1 or ::1) they use `X-Real-IP`, which the front server must **set itself**, never
 pass on: with nginx, `proxy_set_header X-Real-IP $remote_addr;`. An extract may take minutes to make before its
 first byte: `proxy_read_timeout 600s;` on `/api/extract`, `/api/video.mp4` and `/api/replay/video.mp4`, and `proxy_max_temp_file_size 0;` so that nginx does not
-copy 2 GB a second time. Set `url` in `catalog.toml`: the links of a manifest are then never made from the `Host`
+copy 2 GB a second time. `system/nginx-catalog.conf` is an example of all this to adapt (not tried here: no nginx
+on this machine). Set `url` in `catalog.toml`: the links of a manifest are then never made from the `Host`
 a visitor sent.
 
 Known limits, to settle before the site is opened: the free text of a label (`note`) is published as written;
