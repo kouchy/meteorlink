@@ -12,10 +12,10 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DISK="${DISK:-/run/media/cassagnea/ExtremePro}"            # mount point of the external disk (SSD or HDD)
-BASE="${BASE:-$DISK/meteors/Geminids_2026/ground/basler_1920_12mm}"
+DISK="${DISK:-}"                                            # mount point of the external disk (SSD or HDD)
+BASE="${BASE:-}"                                            # the folder of the nights (on DISK)
 NIGHT="${NIGHT:-$(date -u +%d)}"                            # day of the evening (UTC): 12 = night 12->13
-OUT="${OUT:-$BASE/$NIGHT}"
+OUT="${OUT:-${BASE:+$BASE/$NIGHT}}"                         # the folder of this night: OUT, or BASE/NIGHT
 LAUNCH="$(date -u +%Y%m%d_%H%M%S)"                          # unique id: the script can be restarted in a night
 ACQ_BIN="${ACQ_BIN:-$HERE/basler_meteor_night}"
 FMDT_BIN="${FMDT_BIN:-$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail}"
@@ -69,6 +69,7 @@ GPS_LOG="${GPS_LOG:-1}"
 FIFO="${FIFO:-/run/user/$(id -u)/fmdt_meteor.fifo}"
 
 die() { echo "(EE) $*" >&2; exit 1; }
+[ -n "$OUT" ] || die "OUT (the folder of the night) or BASE (the folder of the nights) must be set"
 
 # --- checks --------------------------------------------------------------------------------------------------------
 [ -x "$ACQ_BIN" ] || die "$ACQ_BIN not found (run 'make basler_meteor_night' in $HERE)"
