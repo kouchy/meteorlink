@@ -122,7 +122,7 @@ Append the header, then a block every `block_frames` frames (and one last, short
 the footer. A writer that follows FMDT while it runs may also close a shorter block after some time, so that readers
 see the last frames; the format allows it.
 
-Chosen values, measured on the Geminids 2026 night of 13 December (24 000 files, zstd, one core of the field
+Chosen values, measured on a recorded night of December 2026 (24 000 files, zstd, one core of the field
 machine):
 
 | Frames per block | Ratio (level 9) | One block decoded in |

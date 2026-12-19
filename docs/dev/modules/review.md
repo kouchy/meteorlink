@@ -100,7 +100,7 @@ long recording piece by piece; `objects()` feeds the search of the Catalog.
 ```python
 from meteorlink.review import formats
 
-s = formats.open_session("/data/geminids/12")          # meteorlink-segments, rms-ff or video
+s = formats.open_session("/data/nights/2026-12-13")          # meteorlink-segments, rms-ff or video
 print(s.frames, s.width, s.height, s.pixel_format, s.fps)
 i = s.index_at(s.start_utc + 60)                       # the frame a minute after the start
 pix = s.pixels(i)                                      # numpy uint16 (height, width) when numpy is there

@@ -195,8 +195,8 @@ The same goes for the downloads (an extract read back by `formats.open_session`,
 administration (a field changed in a description file, its comments kept), and the proposals of labels (what is
 kept of a file and what is refused, the limits, nothing public, the differences, the file for Campaign, the states).
 
-`python3 dev/test_accounts.py` (with ldap3 and ruamel.yaml) checks the accounts on a mock directory like the
-laboratory's: roles.yaml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then
+`python3 dev/test_accounts.py` (with ldap3 and ruamel.yaml) checks the accounts on a mock directory of the usual
+structure: roles.yaml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then
 fixed, the header taken from this machine only, and what each role may see and do on the site.
 
 `python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the

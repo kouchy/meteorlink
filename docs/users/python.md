@@ -30,7 +30,7 @@ given; a ground truth `Store` writes its file, its history (`.history.jsonl`) an
 ```python
 from meteorlink.review import formats
 
-s = formats.open_session("/data/geminids/2026-12-13")   # the format is recognised from the files
+s = formats.open_session("/data/nights/2026-12-13")   # the format is recognised from the files
 print(s.frames, s.width, s.height, s.fps, s.start_utc, s.end_utc)
 print(s.pixel_format, s.bit_depth)                       # e.g. Mono12p 12
 
@@ -54,7 +54,7 @@ import numpy as np
 from meteorlink.review import formats
 from meteorlink.review.frames import png_gray8
 
-s = formats.open_session("/data/geminids/2026-12-13")
+s = formats.open_session("/data/nights/2026-12-13")
 pix = s.pixels(1000)
 img = (pix >> 4 if s.bit_depth > 8 else pix).astype(np.uint8)   # 12 bits at most: keep the 8 high bits
 with open("frame_1000.png", "wb") as f:
@@ -97,7 +97,7 @@ A `tracks.txt` of FMDT read on its own, frames of FMDT:
 ```python
 from meteorlink.review import replay
 
-for t in replay.parse_tracks("/data/geminids/2026-12-13/fmdt/20261213_174951_run_1/tracks.txt"):
+for t in replay.parse_tracks("/data/nights/2026-12-13/fmdt/20261213_174951_run_1/tracks.txt"):
     print(t["tid"], t["type"], t["fbeg"], t["xbeg"], t["ybeg"], t["fend"], t["xend"], t["yend"])
 ```
 
@@ -124,7 +124,7 @@ store of the applications; `load()` only reads:
 ```python
 from meteorlink.review import groundtruth
 
-store = groundtruth.Store("/data/geminids/2026-12-13/ground_truth.json")
+store = groundtruth.Store("/data/nights/2026-12-13/ground_truth.json")
 entries = store.load()
 ```
 
@@ -138,7 +138,7 @@ leave them to the applications.
 ```python
 from meteorlink.review import segz
 
-r = segz.Reader("/data/geminids/2026-12-13/seg_20261213_200000.000000.binz")
+r = segz.Reader("/data/nights/2026-12-13/seg_20261213_200000.000000.binz")
 n = r.refresh()             # complete frames now; call again to follow a file that grows
 print(n, r.complete, r.w, r.h, r.fmt, r.fb)   # complete: False while the file has no footer
 data = r.read(0)            # the original bytes of frame 0, checked against its CRC
@@ -147,7 +147,7 @@ data = r.read(0)            # the original bytes of frame 0, checked against its
 For a folder, whatever the segments are raw or compressed:
 
 ```python
-for p in segz.list_segments("/data/geminids/2026-12-13"):      # one file per segment, in time order
+for p in segz.list_segments("/data/nights/2026-12-13"):      # one file per segment, in time order
     print(p, segz.frame_count(p) if segz.is_compressed(p) else "raw", segz.csv_path(p))
 print(segz.session_for(p))           # {w, h, fmt, fb} of a segment, from the session_*.json of its folder
 ```
@@ -167,7 +167,7 @@ with segz.Writer("out.binz", r.w, r.h, r.fmt, r.fb, codec="zstd") as w:
 ```python
 from meteorlink.review import logz
 
-r = logz.Reader("/data/geminids/2026-12-13/fmdt/20261213_174951_run_1/frame_logs.logz")
+r = logz.Reader("/data/nights/2026-12-13/fmdt/20261213_174951_run_1/frame_logs.logz")
 print(r.frames, r.complete)          # frames held; False while the file has no footer
 text = r.read(1998)                  # bytes of 01998.txt, or None when this frame has no log
 for frame, text in r:                # every frame, in order

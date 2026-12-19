@@ -6,7 +6,7 @@ Python 3.11 (numpy is used when it is installed):
 ```python
 from meteorlink.review import formats
 
-s = formats.open_session("/data/2026_12_12_geminids/ground/basler_1920_12mm/12")
+s = formats.open_session("/data/nights/2026-12-13")
 print(s.frames, s.width, s.height, s.pixel_format, s.fps)
 pixels = s.pixels(0)                 # first frame: one value per pixel
 utc = s.time_of(0)                   # its UTC time, seconds since 1970
@@ -26,10 +26,10 @@ The readers:
 
 The viewer reads a night of RMS through `review/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
 (`replay.Night`: its segments, its times, `locate`, `frame`...) on the FF files of the folder, read with `rms.py`; the
-page says "RMS" where it says "FMDT" for our nights (`detector` of the replay info). A folder is read as RMS when it
+page says "RMS" where it says "FMDT" for the nights of MeteorLink (`detector` of the replay info). A folder is read as RMS when it
 has FF files and no session file of MeteorLink. A file being written leaves the night as it was read (tried again
 every 20 s); the tracks are read again when an FTPdetectinfo changes. In MeteorLink Campaign, `review.get_night` reads
-such a folder the same way, but its list of nights shows ours only. The extract for RMS reads at most 8 GB of frames
+such a folder the same way, but its list of nights shows only those of MeteorLink. The extract for RMS reads at most 8 GB of frames
 (about 2 minutes at 1920×1200): its FF files weigh 1/64 of what is read.
 
 A folder of videos is read the same way (`VideoNight`, on `formats/video.py`): ffprobe says the size, the rate, the

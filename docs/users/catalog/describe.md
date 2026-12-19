@@ -52,7 +52,7 @@ Content-Security-Policy is made from it). Without `[map]` the pages load nothing
 title = "Geminids 2026, ground, Basler acA1920-40um, 12 mm"
 summary = "Two nights at the maximum."
 format = "meteorlink-segments"       # the reader (meteorlink/review/formats): meteorlink-segments, rms-ff or video
-path = "2026_12_12_geminids/ground/basler_1920_12mm"
+path = "station-b/2026-12"
 event = "geminids-2026"              # optional: events/geminids-2026.toml
 campaign = "geminids-2026-ground"    # optional: campaigns/geminids-2026-ground.toml
 platform = "ground"                  # ground | aircraft | balloon | satellite

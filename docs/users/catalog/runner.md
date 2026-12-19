@@ -7,7 +7,7 @@ on the whole session:
 - the frames are sent to FMDT as the acquisition sent them during the night: through a named pipe in its RAW-STREAM
   format, each frame converted to 8 bits as `basler_meteor_night` converts it (value minus the black level, shifted
   right, within 0..255). The shift is the one the acquisition wrote in the `session_*.json` in force for each segment
-  (`fmdt_shift`: `run_night.sh` gives 2 for Mono12 and Mono12p since 12 December 2026); when it wrote none, the table
+  (`fmdt_shift`: 2 for Mono12 and Mono12p with the current `run_night.sh`); when it wrote none (older nights), the table
   of the acquisition (Mono8 0, Mono12 and Mono12p 4), and `run.json` says it was assumed. The black level of each
   frame is the one the acquisition used, read in `fmdt_index.csv` (column `FMDT_Black`, found by the time of the
   frame, among the levels of its own run of the acquisition, from its session file to the next one; a frame FMDT

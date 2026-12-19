@@ -1,7 +1,7 @@
 # Accounts and the front server
 
 The catalog never sees a password. The front server that carries HTTPS signs the team in against
-the LDAP of the laboratory and passes the login in a header it sets itself, after removing any header of that name the
+the LDAP directory of your organisation and passes the login in a header it sets itself, after removing any header of that name the
 visitor sent; the catalog listens on this machine only and takes that header only from a connection of this machine.
 `meteorlink/catalog/accounts.py` does the rest, from the table `[accounts]` of `catalog.toml` (which the site never
 writes):
@@ -34,7 +34,7 @@ three `meteorlink_*`), with their names when `users_base` is given and the role 
 directory at most every ten minutes (*Read again*: now).
 
 **A simulated directory for the demonstration.** With `serve --dev-roles`, `directory.dev.yaml` in the catalog folder
-is loaded into an LDAP directory in memory (ldap3, the structure of the laboratory's) and searched by the very
+is loaded into an LDAP directory in memory (ldap3, with the usual structure: `posixGroup` entries and `memberUid`) and searched by the very
 functions that will search the real one. The menu of the role then also offers its accounts: signed in as one of
 them (header `X-Catalog-Login`, said by the page), the role comes from `roles.dev.yaml` and the groups of the account,
 as on the real site; the audit log names the login. Without the file, the menu offers the roles only.
@@ -96,7 +96,7 @@ known before are used, else none) and one search at a time is made for a login, 
 request; a login whose own role is already the highest is never looked up. Group names are compared without case, as
 LDAP does; logins as written: make the front server give the `uid` of the entry, not what the user typed.
 
-**The front server** (tried by the review on Apache 2.4 with these modules, not yet on the server of the laboratory):
+**The front server** (tried by the review on Apache 2.4 with these modules, not yet on a production server):
 the session must be known on every path (the role is asked by `/api/...`), and a POST comes from the address of the
 site, so give `url` in `catalog.toml` (the Origin of the page is compared with it) or keep the Host
 (`ProxyPreserveHost On`; nginx: `proxy_set_header Host $host`).

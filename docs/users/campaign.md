@@ -26,7 +26,7 @@ the process of the first (stop the service first, `systemctl --user stop meteor-
 |---|---|
 | a device on the Wi-Fi of the machine | `http://NAME.local/` (install steps `hostname`, `mdns`, `http-port`) or `http://10.42.0.1:8765/` |
 | the remote desktop (RDP) of the machine | `http://localhost:8765/` |
-| SSH only | `ssh -L 8765:localhost:8765 meteor`, then `http://localhost:8765/` |
+| SSH only | `ssh -L 8765:localhost:8765 USER@NAME.local`, then `http://localhost:8765/` |
 
 | Option of `campaign.py serve` | What | Default |
 |---|---|---|
@@ -134,7 +134,7 @@ write = false                     # Replay only
 
 [[disks]]
 uuid = "5E2C-91A0"
-label = "ExtremePro"              # as it was when added
+label = "FIELD-SSD"               # as it was when added
 automount = true
 ```
 

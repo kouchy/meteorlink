@@ -5,7 +5,7 @@ Both applications are used by several people at the same time, from their own br
 - **MeteorLink Campaign** has one dashboard per machine. Everybody on the Wi-Fi of the machine may open it. A
   password separates the people who act (operators) from the people who look (observers). Several operators can
   label the same night at the same time.
-- **MeteorLink Catalog** is a public site. The team signs in with the accounts of the laboratory (LDAP) and gets a
+- **MeteorLink Catalog** is a public site. The team signs in with the accounts of its organisation (LDAP) and gets a
   role. Visitors make their own labels in their browser and may propose them to the team.
 
 ## MeteorLink Campaign: operators and observers
@@ -178,7 +178,7 @@ new object keeps the name of who proposed it in its note ("(proposed by NAME)").
 Module `meteorlink/catalog/accounts.py`; configuration in the [Catalog reference](catalog/accounts.md).
 
 The Catalog never sees a password. The front server (Apache or nginx, the one with HTTPS) signs the team in against
-the LDAP of the laboratory and passes the login in a header. `roles.yaml`, in the catalog folder, gives roles to
+the LDAP of the organisation and passes the login in a header. `roles.yaml`, in the catalog folder, gives roles to
 logins and to LDAP groups; a login takes the **highest** of its own role and the roles of its groups.
 `rescue_admin` in `catalog.toml` is always an admin, so that nobody is ever locked out.
 

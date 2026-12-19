@@ -156,7 +156,7 @@ it does not do:
 Set `url` in `catalog.toml` to the address of the site: the links of a manifest are then never made from the `Host`
 a visitor sent, and the `Origin` of a `POST` is compared with it.
 
-`system/nginx-catalog.conf` is an example of all this, to adapt (it was not tried on the server of the laboratory).
+`system/nginx-catalog.conf` is an example of all this, to adapt (it was not yet tried on a production server).
 Its main lines:
 
 ```nginx
@@ -214,7 +214,7 @@ To know before the site is opened:
 - the first visit of a session reads the `.csv` of every segment of the night (seconds on a NAS), and the other first
   visits wait meanwhile;
 - the limits per address are kept in memory (except the daily counts): a restart forgets them;
-- the examples of front server (Apache, nginx) were not yet tried on the server of the laboratory.
+- the examples of front server (Apache, nginx) were not yet tried on a production server.
 
 ## How a new route is protected by default
 
