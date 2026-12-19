@@ -10,9 +10,10 @@ page; Campaign runs it, reads what it writes, and knows nothing else of the came
 folder with a manifest and a program, in any language.
 
 This page is **contract 1**. It is written from what Campaign expects today of `basler_meteor_night`, so that the
-Basler acquisition can become a driver without changing a byte of what a night holds. Two drivers follow it already:
-[`demo`](#the-demo-driver) (videos played as a camera) and [`v4l2`](#the-v4l2-driver) (USB webcams on Linux).
-Campaign does not use them yet: the last section lists what it must change.
+Basler acquisition can become a driver without changing a byte of what a night holds. Three drivers follow it:
+[`basler`](#the-basler-driver) (the Basler cameras, formerly basleracq), [`demo`](#the-demo-driver) (videos played
+as a camera) and [`v4l2`](#the-v4l2-driver) (USB webcams on Linux). Campaign does not use them yet: the last section
+lists what it must change.
 
 ## What Campaign expects today
 
@@ -423,37 +424,42 @@ setting:
 The direct reader is tested on a fake kernel only (`dev/test_drivers.py`): the numbers of the ioctls and the layouts
 of the structures are those of `linux/videodev2.h` on 64 bits, but no real webcam has been read yet.
 
-### basleracq, the first driver to come
+### The Basler driver
 
-`basler_meteor_night` already writes everything `acquire` must write; what it lacks is the shape of the contract and
-the folders of layout 2. The repository *basleracq* moves into this one, as `drivers/basler/` (its history kept, with
-`git subtree`), and becomes a driver: a manifest and a small wrapper (`meteorlink-basler`) that turns the commands of
-the contract into the options of the program. The generic part of `run_night.sh` (clock, GPS log, FIFO, FMDT loop,
-the external disk check) moves into Campaign; the pylon SDK stays installed apart, under its own licence.
+`drivers/basler/`: **Basler monochrome cameras** (ace USB 3) through the pylon SDK. It was the repository
+*basleracq*; it moved here with its history (`git subtree`). `basler_meteor_night` still does the acquisition, as
+during the Geminids 2026; `meteorlink-basler` turns the commands of the contract into its options and stays its parent
+(it passes on SIGTERM, SIGINT, SIGUSR1, prunes the segments of a preview, and writes `config/camera_config.toml` once
+the camera is open).
 
-| Contract | basleracq |
+| Contract | `basler_meteor_night` |
 |---|---|
-| `probe` | new: list the cameras pylon sees (model, serial), a few lines of C++ or `pylon` tools |
-| `check` | the USB id `2676:ba02`, `usbfs_memory_mb`, Pylon Viewer not running, the program built |
-| `configure --settings F` | `--configure-only --config <pfs> [--exposure-us --gain --gamma --fps --pixel-format]` |
-| `preview --out DIR` | `--out-dir DIR --segment-s 2 --duration-min M --ram-mb 512 --status-s 5` |
-| `acquire --out DIR ...` | `--out-dir DIR --segment-s --until/--duration-min --fmdt-fifo --fmdt-shift --fmdt-black --compress` |
-| `--camera ID` | `--serial` |
-| settings | `pixel_format` (`Mono12p`, `Mono8`), `fps`, `exposure_us`, `gain` (or `max`), `gamma`, `black_level`, `pfs` (the `.pfs` file) |
+| `probe` | no pylon call: the USB devices of vendor `2676` in `/sys/bus/usb/devices` (model, serial, speed); the USB serial is the serial number pylon gives |
+| `check` | the program built, the camera on USB (on USB 3), `usbfs_memory_mb`, the `.pfs` file |
+| `configure --settings F` | `--configure-only --serial SN --config <pfs> --gain --gamma --fps --pixel-format [--exposure-us]`; prints its line `(II) camera settings:` |
+| `preview --out DIR` | `--night-dir DIR --segment-s 2 --duration-min M ...` |
+| `acquire --out NIGHT ...` | `--night-dir NIGHT --segment-s --until/--duration-min --fmdt-fifo --fmdt-shift --fmdt-black --compress --compress-level` |
+| `--camera ID` | `--serial ID`; `emulator`: the pylon camera emulator (`PYLON_CAMEMU=1`, serial `0815-0000`, Mono8, no `.pfs`), for trying the driver without a camera |
+| settings | `pfs` (relative to `drivers/basler/`), `pixel_format` (`Mono12p`, `Mono8`, `Mono12`, `Mono16`), `fps`, `exposure_us` (0: from the `.pfs`), `gain` (dB or `max`), `gamma`, `black_level` (-1: from the `.pfs`) |
 | `codecs` | `none`, and `zstd`, `lz4` when built in (`--help` says `Codecs built in:`) |
 
-The black level that Campaign writes today in a copy of the `.pfs` (`with_black_level`) becomes a setting the driver
-applies.
+`--night-dir` is the one change of `basler_meteor_night` itself: the files go into the folders of layout 2, and
+`session_*.json` gains the keys of the contract (`driver`, `simulated` for the emulator, `timestamp_source = "camera"`,
+`fmdt_feed`). Without it the program writes as before, in `--out-dir`, for `run_night.sh`. The black level that
+Campaign writes today in a copy of the `.pfs` (`with_black_level`) is now a setting the driver applies the same way.
+The program was compiled on macOS against the pylon framework; it has not run with a camera since this change.
 
 ## Writing a driver
 
 1. Make a folder `drivers/<name>/` with its `driver.toml`: start from `drivers/v4l2/driver.toml`.
 2. Write the program. In Python, `drivers/common/mldriver.py` does the generic part; the driver gives a `Driver`
    (`probe`, `check`, `configure`, `camera`) and a `Camera` (`open` gives the frame size, format and rate; `read`
-   gives one frame). `drivers/demo/meteorlink-demo` is the smallest example. In another language, follow this page;
-   the files are those of `basler_meteor_night`.
-3. Test it as Campaign will run it: `dev/test_drivers.py` shows how, with fake programs where the camera would be.
-4. Add it to [Cameras and dependencies](../users/cameras.md).
+   gives one frame). `drivers/demo/meteorlink-demo` is the smallest example. A camera that comes with its own
+   recording program keeps it, as `drivers/basler/meteorlink-basler` does (`Driver.acquire`, `Driver.codecs`). In
+   another language, follow this page; the files are those of `basler_meteor_night --night-dir`.
+3. It may say `fmdt = false` at first: its capture is tried on its own, the FMDT feed comes next.
+4. Test it as Campaign will run it: `dev/test_drivers.py` shows how, with fake programs where the camera would be.
+5. Add it to [Cameras and dependencies](../users/cameras.md).
 
 The library checks a manifest (`mldriver.check_manifest`) and a settings file (`mldriver.read_settings`) the way a
 driver in any language should.
@@ -465,7 +471,8 @@ calls basleracq today, and what it will call:
 
 | Today | Where | Will be |
 |---|---|---|
-| `CFG["acq_dir"]`, the folder of basleracq | `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml`; basleracq itself in `drivers/basler/` |
+| `CFG["acq_dir"]`, the folder of basleracq (`campaign.py --acq-dir`, default `../basleracq`) | `campaign.py`, `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml`; basleracq itself is `drivers/basler/` |
+| The installer clones basleracq next to MeteorLink and builds it (steps `basleracq-src`, `basleracq-build`, `--basleracq-repo`) | `install/steps.sh`, `install/install.sh`, `dev/test_install.sh` | no clone: the step builds `drivers/basler/basler_meteor_night`; the repository basleracq is archived |
 | `lsusb` and `2676:ba02` (`check_camera_usb`, `NO_CAMERA`) | `checks.py`, `camera.py`, `status.py` | `<driver> check`; the "camera on USB" alert from `probe` |
 | `basler_meteor_night --configure-only ...`, `.pfs` lists, black level written in a `.pfs` copy | `camera.py` | `<driver> configure --settings <file>`; the `.pfs` and the black level become settings of the Basler driver |
 | `basler_meteor_night --out-dir <RAM> --segment-s 2 ...`, `_prune_preview` | `camera.py` | `<driver> preview --out <RAM folder> --duration-min M` (the driver keeps the 2 newest segments) |
@@ -483,7 +490,9 @@ calls basleracq today, and what it will call:
 ## Open questions
 
 - **A driver in another language** must re-implement the generic part (segments, status lines, FMDT feed). If there
-  are many, a small C library next to `segz.hpp` (in `drivers/basler/` once basleracq has moved) would be the shared
-  part.
+  are many, a small C library next to `drivers/basler/segz.hpp` would be the shared part.
+- **The licence of the older files of basleracq.** The files of `drivers/basler/` written by its other author (the
+  first acquisition tools, the `.pfs` files) are under MIT only once that author agrees: see
+  `drivers/basler/README.md`.
 - **Controls without v4l2-ctl.** The direct reader could set the V4L2 controls itself (`VIDIOC_QUERYCTRL`,
   `VIDIOC_S_CTRL`), so that a webcam needs nothing installed at all.

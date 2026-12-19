@@ -21,6 +21,7 @@ meteorlink/                 the repository
     index.html  catalog.html  the two pages
   drivers/                  camera drivers (separate programs, docs/dev/camera-drivers.md)
     common/mldriver.py        the shared part of the drivers written in Python
+    basler/                   Basler cameras: basler_meteor_night (C++, pylon) and its driver (formerly basleracq)
     demo/  v4l2/              videos played as a camera; USB webcams on Linux
   dev/                      tests, static checks, demo servers, regression bench
   docs/                     this documentation (Zensical); zensical.toml at the root

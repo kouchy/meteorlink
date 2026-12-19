@@ -491,7 +491,7 @@ meteorlink/          the Python code
 static/              the page: index.html, ui/ (styles, icons, settings), app/ (its script: ES modules, see static/app/README.md)
 system/              the systemd unit, the polkit rules, meteorlink-timesource (the root program of the time source)
 scripts/             start_dashboard.sh
-drivers/             camera drivers, separate programs (demo: videos as a camera, v4l2: USB webcams): docs/dev/camera-drivers.md
+drivers/             camera drivers, separate programs (basler: formerly basleracq; demo: videos as a camera; v4l2: USB webcams): docs/dev/camera-drivers.md
 dev/                 local demo server, static checks, snapshot of the answers, regression bench, tests
 docs/                formats of the compressed segments and of the FMDT logs, the catalog
 ```
