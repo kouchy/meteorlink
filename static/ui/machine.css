@@ -1,13 +1,21 @@
 /* Machine and Logs pages. Tokens only (ui/tokens.css).
    Machine is a long page of independent sections: each one is a card, a sub-navigation that stays in view jumps to them. */
-.subnav { position: sticky; top: 3.6rem; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1); margin-bottom: var(--sp-3);
+/* One line whatever the width: it scrolls sideways (trackpad, touch, Shift + wheel) rather than wrapping on two lines;
+   a fade at an edge says there is more that way (classes more-l / more-r, set by shell.js). */
+.subnav { position: sticky; top: 3.6rem; z-index: 2; display: flex; flex-wrap: nowrap; gap: var(--sp-1); padding: var(--sp-1); margin-bottom: var(--sp-3);
   background: var(--surface-pop); border: 1px solid var(--border); border-radius: var(--r-pill); width: fit-content; max-width: 100%;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
   backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
-.subnav .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); background: transparent; border-color: transparent;
+.subnav::-webkit-scrollbar { display: none; }
+.subnav.more-r { mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent); }
+.subnav.more-l { mask-image: linear-gradient(to left, #000 calc(100% - 3rem), transparent); }
+.subnav.more-l.more-r { mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); }
+.subnav .btn { flex: none; white-space: nowrap; height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); background: transparent; border-color: transparent;
   border-radius: var(--r-pill); color: var(--text-muted); }
 .subnav .btn:hover { background: var(--surface-3); color: var(--text-strong); }
 .msec { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); background: var(--surface-2); border: 1px solid var(--border);
   border-radius: var(--r-lg); box-shadow: var(--glass-hi); scroll-margin-top: 7rem; }
+.msec table + .row { margin-top: var(--sp-3); }   /* the buttons under a table (Add a folder, Mount...) do not touch it */
 .msec > h2 { margin-top: 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: .02em; text-transform: none; }
 .msec > h2::after { content: none; }
 .msec > :last-child { margin-bottom: 0; }

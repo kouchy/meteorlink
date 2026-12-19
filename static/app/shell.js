@@ -55,6 +55,17 @@ export function init() {
   window.addEventListener('hashchange', tabFromHash);
   // sections of a long page: a button of the sub-navigation scrolls to its section (the hash is kept for the tabs)
   document.addEventListener('click', e => { const b = e.target.closest('[data-goto]'); if (b) document.getElementById(b.dataset.goto).scrollIntoView({behavior: 'smooth', block: 'start'}); });
+  // the sub-navigations stay on one line and scroll sideways: a fade at each edge where there is more (ui/machine.css)
+  document.querySelectorAll('.subnav').forEach(el => {
+    const upd = () => { el.classList.toggle('more-l', el.scrollLeft > 2); el.classList.toggle('more-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 2); };
+    el.addEventListener('scroll', upd, {passive: true});
+    new ResizeObserver(upd).observe(el);   // also when its tab is shown (hidden, it has no width)
+    el.addEventListener('wheel', e => {   // a mouse wheel scrolls it sideways while it can, then the page as usual
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const before = el.scrollLeft; el.scrollLeft += e.deltaY;
+      if (el.scrollLeft !== before) e.preventDefault();
+    }, {passive: false});
+  });
   palLoad();
   palTheme = document.documentElement.dataset.theme; palScale = US(1);
   document.addEventListener('ui-settings', () => {   // theme or size changed: what is already drawn is drawn again
