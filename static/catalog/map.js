@@ -40,7 +40,7 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
       <button class="btn small" type="button" data-mz="0" title="Back to the view chosen (places or world)">${icon('maximize', 'sm')}All</button>
       <button class="btn hicon small" type="button" data-mz="1" title="Zoom in (or ⌘/Ctrl + wheel)">${icon('zoom-in', 'sm')}</button></span></div>
     <div class="mapv${tiles ? '' : ' grid'}" tabindex="0" aria-label="Map: drag to move, + and − to zoom">
-      <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><canvas class="map-globe" hidden></canvas><div class="map-pins"></div><div class="map-pop" hidden></div>
+      <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><canvas class="map-globe" hidden></canvas><div class="map-pins"></div><div class="map-pop" hidden></div><p class="map-empty" hidden></p>
       <span class="map-attr">${tiles ? esc(tiles.attribution) : 'Land: Natural Earth (public domain) · Mercator'}</span></div>
     <div class="mapsplit" role="separator" aria-orientation="horizontal" aria-label="Height of the map" tabindex="0"
       title="Drag to make the map taller or shorter (↑ / ↓ too; double-click: its usual height)"></div>`;
@@ -53,7 +53,12 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   const legend = () => {
     const n = inPeriod().length, all = points.length, many = k => k === 1 ? 'one place' : k + ' places';
     host.querySelector('.tl-legend').textContent = note || (n === all ? many(all) : `${n} of ${many(all)} · those of the period shown above`);
+    const e = host.querySelector('.map-empty');   // nothing to draw: said on the map, not left blank
+    e.hidden = n > 0;
+    e.textContent = n ? '' : 'No place in the period the timeline shows: its datasets do not say where they were recorded. '
+      + 'Zoom out the timeline, or move it, to see the others.';
   };
+  let hl = null, hlTimer = 0;   // the href of the place shown by "Show on the map", marked a while
   legend();
   let view = ['world', 'globe'].includes(localStorage.getItem('catalog_map_view')) ? localStorage.getItem('catalog_map_view') : 'places';   // what it shows first, kept
   const gcv = host.querySelector('.map-globe'), gs = {lon: 0, lat: 20, zoom: 1};   // the globe: the point in the middle, its zoom
@@ -156,8 +161,8 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
       if (g) g.ps.push(p); else groups.push({x, y, ps: [p]});
     }
     pins.innerHTML = groups.filter(g => g.x > -40 && g.x < W() + 40 && g.y > -40 && g.y < H() + 40).map((g, i) => {
-      const p = g.ps[0], many = g.ps.length > 1, camp = g.ps.some(q => q.kind === 'campaign');
-      return `<a class="map-pin${camp ? ' camp' : ''}" style="left:${g.x}px;top:${g.y}px" href="${many ? '#' : esc(p.href)}" data-pg="${i}"
+      const p = g.ps[0], many = g.ps.length > 1, camp = g.ps.some(q => q.kind === 'campaign'), on = hl && g.ps.some(q => q.href === hl);
+      return `<a class="map-pin${camp ? ' camp' : ''}${on ? ' hl' : ''}" style="left:${g.x}px;top:${g.y}px" href="${many ? '#' : esc(p.href)}" data-pg="${i}"
           title="${esc(g.ps.map(q => q.title).join(' · '))}"><span class="dot${many ? ' n' : ''}">${many ? g.ps.length : ''}</span><span class="lbl">${esc(many ? `${p.title} +${g.ps.length - 1}` : p.title)}</span></a>`;
     }).join('');
     const shown = groups.filter(g => g.x > -40 && g.x < W() + 40 && g.y > -40 && g.y < H() + 40);
@@ -233,10 +238,23 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   split.addEventListener('keydown', e => { const d = {ArrowUp: -24, ArrowDown: 24}[e.key]; if (d) { setH(box.getBoundingClientRect().height + d); e.preventDefault(); } });
   new ResizeObserver(() => draw()).observe(box);
   requestAnimationFrame(() => { if (W()) fit(); });   // else when the map gets its width (ResizeObserver)
+  const at = href => points.find(p => p.href === href);
   return {fit, only(a, b) {
     const s = a == null ? null : [a, b];
     if (JSON.stringify(s) === JSON.stringify(span)) return;
     span = s; legend(); if (W() && fitted) drawPins();
+  },
+  has: href => !!at(href),   // a place for this page ('/c/<id>', '/d/<id>')
+  show(href) {   // that place in the middle of the map, marked a while; the map brought into the window
+    const p = at(href);
+    if (!p) return false;
+    if (span && p.a != null && !(p.b >= span[0] && p.a <= span[1])) span = null;   // out of the period shown: all the places
+    if (view === 'globe' && globe()) { gs.lon = p.lon; gs.lat = Math.max(-85, Math.min(85, p.lat)); gs.zoom = Math.max(gs.zoom, 2); }
+    else { st.cx = wx(p.lon); st.cy = wy(p.lat); st.z = Math.max(st.z, Math.min(maxZ, tiles ? 9 : 5)); }
+    fitted = true; hl = href; legend(); draw();
+    clearTimeout(hlTimer); hlTimer = setTimeout(() => { hl = null; drawPins(); }, 8000);
+    host.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    return true;
   }};
 }
 

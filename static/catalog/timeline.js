@@ -54,18 +54,35 @@ const UNITS = [
 // ---- the bubble: one for the page ----
 // It never takes a pointer: on a touch screen the item under it stays where the second touch goes.
 let tip = null, tipOf = null, tipTimer = 0, armed = null;   // armed: the item a first touch showed (the next one opens it)
+let pinned = null, tipMap = null;   // pinned: the item a click showed, its bubble kept with its links; tipMap(kind, id): "Show on the map"
 let moved = 0;
 function bubble() {
   if (!tip) {
     tip = document.createElement('div');
     tip.className = 'tl-tip'; tip.setAttribute('role', 'tooltip'); tip.id = 'tl-tip'; tip.hidden = true;
     document.body.appendChild(tip);
-    addEventListener('scroll', () => {   // the bubble follows the item that has the focus (a Tab scrolls to it); else it goes
-      if (tipOf && tipOf.isConnected && document.activeElement === tipOf) { cancelAnimationFrame(moved); moved = requestAnimationFrame(() => place(tipOf)); }
-      else hide(0);
+    addEventListener('scroll', e => {   // the bubble follows its item when it has the focus (a Tab scrolls to it) or was clicked; else it goes
+      if (tip.contains(e.target)) return;
+      if (tipOf && tipOf.isConnected && (pinned === tipOf || document.activeElement === tipOf)) {
+        cancelAnimationFrame(moved);
+        moved = requestAnimationFrame(() => {
+          const r = tipOf && tipOf.getBoundingClientRect();
+          if (!r || r.bottom < 0 || r.top > innerHeight) hide(0); else place(tipOf);   // its item gone out of the window: it goes
+        });
+      } else hide(0);
     }, true);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(0); });
-    document.addEventListener('pointerdown', e => { if (armed && !armed.contains(e.target)) hide(0); });   // a touch elsewhere
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !tipOf) return;
+      const back = pinned;
+      hide(0);
+      if (back && back.isConnected) back.focus({preventScroll: true});
+    });
+    document.addEventListener('pointerdown', e => { if (armed && !armed.contains(e.target) && !tip.contains(e.target)) hide(0); });   // a touch or a click elsewhere
+    tip.addEventListener('click', e => {   // the links of a bubble kept open
+      const m = e.target.closest('[data-tt-map]');
+      if (m) { e.preventDefault(); const [k, id] = m.dataset.ttMap.split(':'); hide(0); if (tipMap) tipMap(k, id); return; }
+      if (e.target.closest('a[href]')) hide(0);
+    });
   }
   return tip;
 }
@@ -90,7 +107,12 @@ function show(el, html) {
 }
 export function hide(delay = 120) {
   clearTimeout(tipTimer);
-  const go = () => { if (tip) tip.hidden = true; if (tipOf) tipOf.removeAttribute('aria-describedby'); tipOf = null; armed = null; };
+  const go = () => {
+    if (tip) { tip.hidden = true; tip.classList.remove('pinned'); tip.setAttribute('role', 'tooltip'); }
+    if (tipOf) tipOf.removeAttribute('aria-describedby');
+    if (pinned) pinned.removeAttribute('aria-expanded');
+    tipOf = null; armed = null; pinned = null;
+  };
   if (delay) tipTimer = setTimeout(go, delay); else go();
 }
 
@@ -219,21 +241,33 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
   };
   st.refit = () => { st.fit = Math.max(1e-9, (scroll.clientWidth - 32) / Math.max(DAY, t1 - t0)); st.hmax = 0; };   // another width: another height
   // the bubbles: pointer, focus, touch
-  st.tips = (html) => {
+  // pin: a click on a dataset or a campaign keeps its bubble open with its links (html(el, true)) instead of following
+  // its link; onMap(kind, id): what its "Show on the map" does
+  st.tips = (html, {pin = false, onMap = null} = {}) => {
     const target = e => e.target.closest && e.target.closest('[data-tip], [data-ev]');
-    const content = el => el.dataset.ev ? st.eventTip(el.dataset.ev) : html(el);
+    const content = (el, open) => el.dataset.ev ? st.eventTip(el.dataset.ev) : html(el, open);
     let touched = 0;
     host.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touched = Date.now(); });
-    host.addEventListener('pointerover', e => { const el = target(e); if (el && e.pointerType !== 'touch' && !touch() && el !== tipOf) show(el, content(el)); });
-    host.addEventListener('pointerout', e => { const el = target(e); if (el && e.pointerType !== 'touch' && !touch() && !el.contains(e.relatedTarget)) hide(); });
+    host.addEventListener('pointerover', e => { const el = target(e); if (el && !pinned && e.pointerType !== 'touch' && !touch() && el !== tipOf) show(el, content(el)); });
+    host.addEventListener('pointerout', e => { const el = target(e); if (el && !pinned && e.pointerType !== 'touch' && !touch() && !el.contains(e.relatedTarget)) hide(); });
     host.addEventListener('focusin', e => {   // the keyboard; not the focus a touch gives a link (Chrome), which the click handles
       const el = target(e);
-      if (el && Date.now() - touched > 800) show(el, content(el));
+      if (el && !pinned && Date.now() - touched > 800) show(el, content(el));
     });
     host.addEventListener('focusout', () => { if (!armed) hide(); });
     host.addEventListener('click', e => {
       const el = target(e);
       if (!el) return;
+      if (pin && el.dataset.tip) {   // its bubble, kept, with its links (again: closed)
+        e.preventDefault();
+        if (pinned === el) { hide(0); return; }
+        show(el, content(el, true));
+        tip.classList.add('pinned'); tip.setAttribute('role', 'dialog');
+        pinned = armed = el; tipMap = onMap;
+        el.setAttribute('aria-expanded', 'true');
+        if (!e.detail) { const a = tip.querySelector('a[href], button'); if (a) a.focus({preventScroll: true}); }   // the keyboard: into its links
+        return;
+      }
       if (touch() && armed !== el) { e.preventDefault(); show(el, content(el)); armed = el; return; }   // first touch: the bubble
       hide(0);
       if (el.dataset.ev && onEvent) onEvent(el.dataset.ev);
@@ -251,7 +285,8 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
 
 // ---- the home page ----
 // onWindow(a, b): the period the timeline shows (seconds UTC; null, null: all of it), each time it is zoomed or scrolled
-export function overview(host, cat, {onEvent, onWindow = null, title = 'Timeline', href = d => '/d/' + d.id, hint = 'the page of the dataset'} = {}) {   // href: where a dataset leads
+// onMap: {has(kind, id), show(kind, id)}: the bubble of a dataset or a campaign offers "Show on the map" when it has a place
+export function overview(host, cat, {onEvent, onWindow = null, onMap = null, title = 'Timeline', href = d => '/d/' + d.id, hint = 'the page of the dataset'} = {}) {   // href: where a dataset leads
   const ds = cat.datasets.filter(d => d.start_utc != null);
   if (!ds.length) { host.hidden = true; return {dim() {}}; }
   const camps = Object.values(cat.campaigns).map((c, i) => {
@@ -320,7 +355,15 @@ export function overview(host, cat, {onEvent, onWindow = null, title = 'Timeline
     st.plane.innerHTML = `<div class="tl-axis">${a.html}</div>${st.events(AX)}${html}`;
     st.plane.style.setProperty('--tl-axis', AX + 'px');
   };
-  st.tips(el => {
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  // the foot of a bubble: a hint while it only shows; once clicked, its links
+  const foot = (kind, id, links) => {
+    const map = onMap && onMap.has(kind, id);
+    return `<div class="tt-acts">${links.map(([u, t, ic]) => `<a class="btn small" href="${esc(u)}">${icon(ic, 'sm')}${esc(t)}</a>`).join('')}
+      ${map ? `<button class="btn small" type="button" data-tt-map="${kind}:${esc(id)}">${icon('map-pin', 'sm')}Show on the map</button>` : ''}</div>`;
+  };
+  const hintOf = (kind, id) => `<span class="tt-hint">${icon('mouse-pointer-click', 'sm')}${touch() ? 'Touch' : 'Click'}: its links${onMap && onMap.has(kind, id) ? ' (its page, its place on the map)' : ''}</span>`;
+  st.tips((el, open) => {
     const [kind, id] = el.dataset.tip.split(':');
     if (kind === 'd') {
       const d = byId[id], g = camps.find(g => g.c.id === d.campaign);
@@ -331,7 +374,7 @@ export function overview(host, cat, {onEvent, onWindow = null, title = 'Timeline
         <span class="tt-facts"><span>${icon('film', 'sm')}${plural(d.sessions, 'session')}</span><span>${icon('clock', 'sm')}${recorded(hours(d))}</span>
           ${d.labels ? `<span>${icon('tag', 'sm')}${plural(d.labels, 'labelled object')}</span>` : ''}
           ${d.width ? `<span>${icon('camera', 'sm')}${d.width}×${d.height} · ${d.fps} fps</span>` : ''}${d.platform ? `<span>${icon({aircraft: 'plane', balloon: 'balloon', satellite: 'satellite'}[d.platform] || 'telescope', 'sm')}${esc(d.platform)}</span>` : ''}</span>
-        <span class="tt-hint">${icon('arrow-right', 'sm')}${touch() ? 'Touch again: ' + hint : 'Click: ' + hint}</span></div>`;
+        ${open ? foot('d', d.id, [[href(d), cap(hint), 'arrow-right'], ...(g ? [['/c/' + g.c.id, 'Its campaign', 'calendar-range']] : [])]) : hintOf('d', d.id)}</div>`;
     }
     const g = camps.find(g => g.c.id === id), c = g.c, h = g.ds.reduce((a, d) => a + hours(d), 0);
     return `<div class="tt-body"><span class="tt-kind" style="--c:var(${g.color})"><i></i>Campaign</span><b class="tt-title">${esc(c.title)}</b>
@@ -341,8 +384,8 @@ export function overview(host, cat, {onEvent, onWindow = null, title = 'Timeline
         <span>${icon('clock', 'sm')}${recorded(h)}</span>${(c.team || []).length ? `<span>${icon('users', 'sm')}${esc(c.team.join(', '))}</span>` : ''}</span>
       <ul class="tt-list">${g.ds.slice(0, 6).map(d => `<li><i style="--c:var(${g.color})"></i>${esc(d.title)}<span>${esc(period(d.start_utc, d.end_utc))}</span></li>`).join('')}
         ${g.ds.length > 6 ? `<li class="more">and ${plural(g.ds.length - 6, 'other dataset')}</li>` : ''}</ul>
-      <span class="tt-hint">${icon('arrow-right', 'sm')}${touch() ? 'Touch again: the page of the campaign' : 'Click: the page of the campaign'}</span></div>`;
-  });
+      ${open ? foot('c', c.id, [['/c/' + c.id, 'The page of the campaign', 'arrow-right']]) : hintOf('c', c.id)}</div>`;
+  }, {pin: true, onMap: onMap && onMap.show});
   return {
     dim(keep) {   // the datasets the filters of the list leave out, faded
       dimmed.clear();

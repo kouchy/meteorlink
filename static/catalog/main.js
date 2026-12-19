@@ -244,7 +244,13 @@ function listView() {
   $('.hero').insertAdjacentHTML('afterend', '<section class="tlh panel" id="tlh" aria-label="Timeline of the datasets"></section>'
     + '<section class="tlh panel maph" id="maph" aria-label="Map of the places" hidden></section>');
   const where = placesMap($('#maph'), placesOf(CAT), {tiles: CAT.map, title: 'Where'});
-  listView.tl = overview($('#tlh'), CAT, {onWindow: (a, b) => where && where.only(a, b), onEvent: id => {
+  const place = (k, id) => {   // the place of a dataset: its own, else that of its campaign
+    if (k === 'c') return '/c/' + id;
+    const d = CAT.datasets.find(x => x.id === id);
+    return where && where.has('/d/' + id) ? '/d/' + id : d && d.campaign ? '/c/' + d.campaign : null;
+  };
+  const onMap = where && {has: (k, id) => { const h = place(k, id); return !!h && where.has(h); }, show: (k, id) => where.show(place(k, id))};
+  listView.tl = overview($('#tlh'), CAT, {onWindow: (a, b) => where && where.only(a, b), onMap, onEvent: id => {
     f.event = f.event === id ? '' : id;
     const sel = $('#f_event');
     if (sel) sel.value = f.event;
