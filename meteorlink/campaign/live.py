@@ -4,7 +4,7 @@ import os
 import threading
 import time
 
-from meteorlink.review import segz
+from meteorlink.review import layout, segz
 
 from meteorlink.campaign.camera import night_source_label, preview_folder, preview_kind
 from meteorlink.campaign.night import current_night
@@ -93,7 +93,7 @@ def compress_estimate():
     except (KeyError, ValueError):
         return 409, {"error": "no session file yet in %s" % folder}
     frames = []
-    for seg in reversed(segz.list_segments(folder)[-3:]):
+    for seg in reversed(segz.list_segments(layout.Paths(folder).recording)[-3:]):
         try:
             if segz.is_compressed(seg):
                 k = segz.frame_count(seg)

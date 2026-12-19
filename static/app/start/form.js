@@ -131,7 +131,7 @@ export function init() {
       row('Compression', fd.compress && fd.compress !== 'none' ? `${fd.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
       (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
       row('FMDT', fd.fmdt_off || d.fmdt === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') +
-      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night ends (interrupted)') + '</table>';
+      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>';
     if (!await ask({title: bad.length ? 'Start anyway?' : 'Start the night?', html, danger: bad.length > 0,
                     yes: bad.length ? 'Start despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;

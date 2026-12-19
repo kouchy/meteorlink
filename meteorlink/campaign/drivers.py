@@ -247,6 +247,10 @@ def rate_gb_h(d, settings):
     m = d["manifest"]
     pix = settings.get("pixel_format") or m["pixel_formats"][0]
     rates = [r for r in m.get("rates") or [] if r["pixel_format"] == pix]
+    bpp = lib().BYTES_PER_PIXEL
+    if not rates and m.get("rates") and pix in bpp:   # another format of the same frames: scaled by its bytes per pixel
+        r0 = m["rates"][0]
+        rates = [dict(r0, pixel_format=pix, gb_per_hour=r0["gb_per_hour"] * bpp[pix] / bpp[r0["pixel_format"]])]
     if not rates:
         return None
     r = rates[0]

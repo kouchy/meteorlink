@@ -990,6 +990,7 @@ def test_basler_acquire(tmp):
                  ("--exposure-us", "39800"), ("--pixel-format", "Mono8"), ("--serial", "40123456")):
         assert opt(a, k) == v, (k, opt(a, k), a)
     assert "--fmdt-shift" not in a and "--duration-min" not in a
+    assert "--ram-mb" not in a   # a night: the pool of basler_meteor_night itself (4096 MB, as the nights of 2026)
     assert os.path.exists(os.path.join(out, "config", "camera_config.toml"))
     assert glob.glob(os.path.join(out, "acquisition", "summary_*.txt"))   # the program ended cleanly
     assert check_log(out) >= 2

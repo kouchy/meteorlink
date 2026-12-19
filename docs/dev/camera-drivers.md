@@ -125,7 +125,7 @@ that names it.
 ```text
 <binary> probe     [--search DIR]...
 <binary> check     [--camera ID] [--settings FILE] [--search DIR]...
-<binary> configure [--camera ID] [--settings FILE]
+<binary> configure [--camera ID] [--settings FILE] [--save FILE]
 <binary> preview   [--camera ID] [--settings FILE] --out DIR [--duration-min M] [options]
 <binary> acquire   [--camera ID] [--settings FILE] --out DIR [--until UTC | --duration-min M] [options]
 ```
@@ -136,7 +136,7 @@ that must be told where to look (the demo driver: the folders of its playlists);
 | Exit status | Means |
 |---:|---|
 | 0 | done: for `acquire` and `preview`, the end time came, the input ended (a demo playlist without loop), or SIGTERM / SIGINT |
-| 1 | refused: usage error, a setting refused, no such camera, a program missing, a failed check. **Nothing is written** in `--out` (it is not even created when the camera could not be opened) |
+| 1 | refused: usage error, a setting refused, no such camera, a program missing, a failed check. **No frame is written** in `--out` (empty folders may be: `basler_meteor_night` creates `recording/` before it opens the camera) |
 | 2 | failed while recording: the frames written so far are good, the night did not go to its end (the frame size changed after the camera came back, for instance) |
 
 A lost camera is not a failure: the driver says it in the log and opens it again every `--retry-s` seconds until the
@@ -212,7 +212,7 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 | `--segment-s S` | 120 | seconds of frames per segment |
 | `--status-s S` | 10 | seconds between two status lines |
 | `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) |
-| `--ram-mb MB` | 1024 | frames waiting for the disk; when it is full a frame is lost (`overflow`) |
+| `--ram-mb MB` | the driver's | frames waiting for the disk; when it is full a frame is lost (`overflow`). Basler: 4096 (about 50 s of Mono12p 1920 x 1200), the Python drivers 1024; a preview 256 |
 | `--retry-s S` | 5 | seconds between two tries to open a lost camera |
 | `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Campaign lets the operator choose, as today |
 | `--compress-level N` | 1 | zstd level (1: fastest) or lz4 acceleration, 1 to 19 |
@@ -507,19 +507,29 @@ The runner, in order: checks (the driver, FMDT, the disk of `--out` is not the i
 simulated); the clock (chrony synchronized, unless forced or simulated; on a resume it waits up to 10 min); the GPS
 log (`gpspipe -w`, in `time/`); `config/fmdt_preset.json` (a copy of the preset); the FIFO; FMDT
 (`fmdt-detect --vid-in-dec RAW-STREAM --vid-in-path <fifo>`, its run in `fmdt/live/<launch>_run_<N>/`, its per-frame
-logs on the internal disk); the driver (`acquire`, its stdout and stderr appended to `acquisition/acquisition.log`).
-Its own log is `acquisition/night_runner.log`.
+logs on the internal disk); the driver (`acquire`, its stdout and stderr appended to `acquisition/acquisition.log`,
+in a process group of its own); then FMDT, on its first turn. The night is `starting` until the driver has lived 8 s,
+then `running`: a driver that refuses at once makes the start fail in the page. Its own log is
+`acquisition/night_runner.log`.
 
 - **FMDT** is started again each time it ends while the driver runs. An end after less than 60 s is a quick failure:
   the next start waits 2^k s; after 5 in a row FMDT is **given up** (`fmdt.state = "given_up"`, an error in Campaign
   until acknowledged); SIGUSR2 to the runner (Monitor, **Try FMDT again**) tries again. Its options: the 4 settings
   (of the live values, else the preset), the live options, the numeric `more` of the preset, then its options; FMDT
   keeps the first occurrence of an option. `fmdt_shift = "auto"` is 2 for the `Mono12*` formats, else the driver's.
-- **The driver** ends with status 0 at its end time: the night is `finished`. Status 1: `refused`. Any other end
-  (status 2, a crash, a signal): `failed`, with the last `(EE)` lines of its log as the error. The runner never starts
-  a failed driver again; Campaign raises **THE NIGHT STOPPED** as an error, repeated by sound until acknowledged.
+- **The driver** ends with status 0 at its end time: the night is `finished`. Status 1 within its first 8 s of the first
+  launch: `refused`. Any other end (status 1 or 2 later, a crash, a signal): `failed`, with the last `(EE)` lines of
+  its log as the error. The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
+  error (`refused` too), repeated by sound until acknowledged. What decides is how the driver ended: a stop or a
+  shutdown that comes while FMDT finishes changes nothing.
 - **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
-  tracks, chrony is recorded at the end.
+  tracks, chrony is recorded at the end. A second SIGTERM (Campaign: **Force the stop**), or the driver still there
+  240 s after the first, kills its process group (SIGKILL). A driver still running 300 s after the end of the night
+  is stopped. SIGUSR1 reaches a driver only once it has lived 5 s (its handlers installed).
+- **FMDT that cannot start** (its folders on a full internal disk): a quick failure of FMDT, the recording goes on.
+- **The runner gone** (a crash that systemd does not start again: 5 in 10 min): its night is not final, it is not
+  alive and `run.json` is a minute old: Campaign raises **THE NIGHT STOPPED**. A plan of another boot whose runner
+  never started (a start that failed, then a reboot) never starts a night by itself: it is `failed`.
 - **Crash of the runner**: systemd stops what it had started (the unit's processes) and starts it again
   (`Restart=on-failure`); same `boot_id`, so it resumes the night where it was (a new launch in the same folder).
   Without systemd, the new runner stops first the driver, FMDT and `gpspipe` of the last launch, when they still run

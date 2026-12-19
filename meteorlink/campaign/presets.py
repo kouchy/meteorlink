@@ -35,9 +35,9 @@ def _read(path, source):
         with open(path) as f:
             p = json.load(f)
     except (OSError, ValueError) as e:
-        return {"name": os.path.splitext(os.path.basename(path))[0], "source": source, "error": str(e)}
+        return {"name": os.path.splitext(os.path.basename(path))[0], "source": source, "path": path, "error": str(e)}
     if not isinstance(p, dict):
-        return {"name": os.path.splitext(os.path.basename(path))[0], "source": source, "error": "not a JSON object"}
+        return {"name": os.path.splitext(os.path.basename(path))[0], "source": source, "path": path, "error": "not a JSON object"}
     p["name"] = os.path.splitext(os.path.basename(path))[0]
     p["source"] = source
     p["path"] = path
@@ -67,7 +67,7 @@ def get(name):
 def for_camera(model):
     """The name of the preset made for this camera model (its "camera"), else the first one."""
     ps = [p for p in all_presets().values() if not p.get("error")]
-    hit = next((p for p in ps if model and p.get("camera") and p["camera"].lower() in model.lower()), None)
+    hit = next((p for p in ps if model and p.get("camera") and str(p["camera"]).lower() in str(model).lower()), None)
     return (hit or (ps[0] if ps else {})).get("name")
 
 
@@ -104,6 +104,8 @@ def check(p, known="ask"):
         if err:
             raise ValueError(err)
         out["params"] = vals
+        if not isinstance(p.get("more") or {}, dict) or not isinstance(p.get("params") or {}, dict):
+            raise ValueError("params and more: objects {setting: value}")
         more, err = check_fmdt_more({k: v for k, v in (p.get("more") or {}).items() if str(v).strip() != ""})
         if err:
             raise ValueError(err)
@@ -137,6 +139,15 @@ NIGHT_OPTS = {   # options the night runner sets itself
     "--version": "FMDT would print its version and detect nothing",
     "--vid-in-stop": "FMDT would stop detecting after this frame", "--vid-in-loop": "the frames come from the camera",
     "--vid-in-skip": "FMDT would skip frames: fast meteors are lost", "--vid-out-play": "there is no screen",
+    # the aliases of FMDT for the same options, and what would break the night or its readers
+    "--in-video": "the night runner feeds FMDT from the camera (--vid-in-path)",
+    "--out-stats": "the night runner sets the folder of the per-frame logs (--log-path)",
+    "--out-frames": "would write files outside the night (--ccl-fra-path)",
+    "--fra-end": "FMDT would stop detecting after this frame", "--fra-skip": "FMDT would skip frames: fast meteors are lost",
+    "--video-loop": "the frames come from the camera", "--vid-in-start": "FMDT would ignore the first frames of each run",
+    "--fra-start": "FMDT would ignore the first frames of each run",
+    "--vid-in-buff": "FMDT would wait for the end of the stream (a night) before detecting", "--video-buff": "FMDT would wait for the end of the stream (a night) before detecting",
+    "--log-hexa": "the per-frame logs must stay in decimal (the readers of MeteorLink)",
 }
 
 
@@ -203,7 +214,10 @@ def delete(p):
         return 404, {"error": "no such preset"}
     if old["source"] != "user":
         return 409, {"error": "a preset shipped with MeteorLink cannot be deleted"}
-    os.remove(old["path"])
+    try:
+        os.remove(old["path"])
+    except OSError as e:
+        return 500, {"error": "cannot delete %s: %s" % (old["path"], e)}
     return 200, {"ok": True, "presets": listing()}
 
 

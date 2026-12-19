@@ -373,10 +373,10 @@
 <!-- ============================== CAMERA ============================== -->
 <!-- ============================== LOGS ============================== -->
 <section class="tab" id="tab-logs">
-  <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the run_night.sh console, FMDT messages of the current run, the preview log.</p>
+  <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the preview log.</p>
   <div class="row">
     <label>Log<select id="logWhich"><option value="fmdt">FMDT console (command + stdout + stderr, live, as in a terminal)</option>
-      <option value="acq">acquisition.log</option><option value="console">run_night.sh console</option>
+      <option value="acq">acquisition.log</option><option value="console">night runner (night_runner.log)</option>
       <option value="fmdt_err">FMDT stderr (progress)</option>
       <option value="fmdt_out">FMDT stdout (tracks.txt)</option><option value="preview">preview acquisition.log</option></select></label>
     <label id="logRunL" style="display:none">FMDT run<select id="logRun"></select></label>

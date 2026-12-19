@@ -27,6 +27,11 @@ def files():
     return nightrun.files(STATE_DIR)
 
 
+def unit_quote(s):
+    """A word of a systemd command line: quoted, \\ and \" escaped, % doubled (a path with a space or a %)."""
+    return '"%s"' % s.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+
+
 def unit_text():
     return """# systemd user unit of the night runner of MeteorLink Campaign: written by Campaign at each start of a night.
 # The night (camera driver, FMDT, GPS log) lives here, never in the unit of the dashboard (meteorlink-campaign).
@@ -48,7 +53,7 @@ TimeoutStopSec=300
 
 [Install]
 WantedBy=default.target
-""" % (sys.executable, os.path.join(HERE, "nightrun.py"), STATE_DIR)
+""" % (unit_quote(sys.executable), unit_quote(os.path.join(HERE, "nightrun.py")), unit_quote(STATE_DIR))
 
 
 def has_systemd():
@@ -80,7 +85,8 @@ def running(r=None):
 def start(new_plan):
     """Write the plan and start the runner; returns (plan_id, error)."""
     f = files()
-    new_plan = dict(new_plan, plan_id=uuid.uuid4().hex[:12], created=time.time(), created_iso=iso(time.time()))
+    new_plan = dict(new_plan, plan_id=uuid.uuid4().hex[:12], created=time.time(), created_iso=iso(time.time()),
+                    boot_id=nightrun.boot_id())   # a plan of another boot never starts a night by itself
     os.makedirs(f["dir"], exist_ok=True)
     for k in ("stop", "live", "paused"):   # nothing of the night before
         try:
@@ -132,7 +138,10 @@ def stop():
     nightrun.write_json(files()["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
     pid = (r.get("pids") or {}).get("runner")
     if nightrun.alive(pid):
-        os.kill(pid, signal.SIGTERM)
+        try:
+            os.kill(pid, signal.SIGTERM)   # a second one while it stops: the driver is killed (Force the stop)
+        except ProcessLookupError:
+            return None
         return pid
     return None
 
@@ -140,7 +149,10 @@ def stop():
 def signal_runner(sig):
     pid = (state().get("pids") or {}).get("runner")
     if nightrun.alive(pid):
-        os.kill(pid, sig)
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            return None
         return pid
     return None
 

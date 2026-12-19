@@ -248,7 +248,9 @@ While a night runs, Monitor also offers:
 | Meteor clips | the clips of the night; a click opens the player |
 
 **Stop night** (header) ends the night cleanly: the driver closes its segments, FMDT writes its tracks and the summary
-appears in Monitor.
+appears in Monitor. While it stops, the button becomes **Force the stop**: the camera driver is killed at once (the
+segment being written may be cut). A driver that has not ended 4 min after the stop is killed by the night runner
+anyway; one still running 5 min after the planned end of the night is stopped.
 
 **Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
 H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not

@@ -165,7 +165,7 @@ def recent_ratio(folder, fb):
     """Compression ratio of the two newest compressed segments of a night being written (frames x frame size over the
     bytes on the disk), None when it cannot be told yet."""
     raw = size = 0
-    for p in [s for s in segz.list_segments(folder) if segz.is_compressed(s)][-2:]:
+    for p in [s for s in segz.list_segments(layout.Paths(folder).recording) if segz.is_compressed(s)][-2:]:
         try:
             n = segz.frame_count(p)
             if n:

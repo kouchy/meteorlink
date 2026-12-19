@@ -106,8 +106,8 @@ export function init() {
   $('#stopBtn').onclick = () => busy($('#stopBtn'), async () => {
     const esc2 = ST && ST.night.stopping, n = (ST && ST.night) || {};
     if (!await ask(esc2 ? {title: 'Force the stop?', danger: true, yes: 'Force the stop', no: 'Keep waiting',
-        html: 'The stop is in progress (the last segment is being closed, FMDT finishes its tracks).<br>Forcing also sends SIGTERM directly to basler_meteor_night.'}
-      : {title: n.demo ? 'Stop the demo night?' : 'Stop the night?', danger: true, yes: '■ Stop the night', no: 'Keep recording',
+        html: 'The stop is in progress (the last segment is being closed, FMDT finishes its tracks).<br>Forcing kills the camera driver at once (and its acquisition program): the segment being written may be cut. Without it, the night runner kills it by itself 4 min after the stop.'}
+      : {title: n.simulated ? 'Stop the simulated night?' : 'Stop the night?', danger: true, yes: '■ Stop the night', no: 'Keep recording',
         html: `The acquisition ends now, cleanly: the last segment is closed and the final summary is written.<br>` +
           (n.remaining_s > 60 ? `<b>${fmtDur(n.remaining_s)}</b> were left before the planned end.<br>` : '') + `Folder: <span class="mono">${esc(n.out || '')}</span>`})) return;
     const r = await api('/api/stop', {escalate: !!esc2});

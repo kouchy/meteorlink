@@ -174,6 +174,8 @@ class BaslerDriver(mldriver.Driver):
                 r["usbfs"] = (int(mb) >= 1000 or int(mb) == 0, "%s MB" % mb)
         try:
             p = pfs_path(settings)
+            if not p and settings.get("black_level", -1) >= 0 and args.camera != EMULATOR:
+                raise DriverError("a black level (%g) needs a .pfs file: it is written in a copy of it" % settings["black_level"])
             r["pfs"] = (True, p or "none: the settings of the camera itself, exposure %d us" % DEFAULT_EXPOSURE_US)
         except DriverError as e:
             r["pfs"] = (False, str(e))
@@ -214,9 +216,12 @@ class BaslerDriver(mldriver.Driver):
             cam, env = camera_args(args.camera, settings, tmp)
             cmd = [program()] + cam + [
                 "--night-dir", args.out, "--segment-s", str(max(1, round(args.segment_s))),
-                "--status-s", str(max(1, round(args.status_s))), "--ram-mb", str(args.ram_mb),
+                "--status-s", str(max(1, round(args.status_s))),
                 "--min-free-gb", "%g" % args.min_free_gb, "--compress", args.compress,
                 "--compress-level", str(args.compress_level)]
+            ram = args.ram_mb or (256 if preview else None)   # a night: the program's own pool, 4096 MB (~50 s)
+            if ram:
+                cmd += ["--ram-mb", str(ram)]
             if args.until:
                 cmd += ["--until", args.until]
             elif args.duration_min is not None or preview:

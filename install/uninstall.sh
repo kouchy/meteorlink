@@ -31,9 +31,10 @@ done
 refuse_root
 DONE_LIST=""; KEPT_LIST=""; RELOAD_USER=0
 
+NIGHT_UNIT="$HOME/.config/systemd/user/meteorlink-night.service"   # written by Campaign, not by install.sh
 if [ ! -s "$MANIFEST" ]; then
-    say "nothing recorded in $MANIFEST: install.sh put nothing in place here, nothing to remove"
-    [ "$PURGE" = 1 ] || exit 0
+    say "nothing recorded in $MANIFEST: install.sh put nothing in place here"
+    [ "$PURGE" = 1 ] || [ -e "$NIGHT_UNIT" ] || exit 0
 else
     say "Recorded by install.sh ($MANIFEST):"
     sed 's/^/    /' "$MANIFEST"
@@ -54,10 +55,10 @@ for id in $REV; do
 done
 
 # the unit of the night runner: Campaign writes it at each start of a night (not install.sh, so not in the manifest)
-NIGHT_UNIT="$HOME/.config/systemd/user/meteorlink-night.service"
 if [ -e "$NIGHT_UNIT" ] && [ -z "$ONLY" ]; then
     say "[night-unit] the night runner of Campaign ($NIGHT_UNIT)"
-    if [ "$(unit_state --user is-active meteorlink-night.service)" = active ]; then
+    case "$(unit_state --user is-active meteorlink-night.service)" in active|activating|reloading|deactivating) NIGHT_BUSY=1 ;; *) NIGHT_BUSY=0 ;; esac
+    if [ "$NIGHT_BUSY" = 1 ]; then
         warn "a night is being recorded: its unit stays (stop the night from Campaign first, then run this again)"; kept "$NIGHT_UNIT"
     elif confirm "    Remove $NIGHT_UNIT?" y; then
         run systemctl --user disable meteorlink-night.service || true

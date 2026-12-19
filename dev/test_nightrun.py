@@ -288,6 +288,108 @@ def test_reboot(tmp):
             assert pr.wait(30) == 0
 
 
+FAKE_SYSTEMD_RUN = r'''#!/usr/bin/env python3
+# systemd-run --user ... -E K=V ... -- CMD...: records its arguments, runs CMD apart (as a transient unit would)
+import json, os, subprocess, sys
+a = sys.argv[1:]
+open(os.environ["FAKE_SYSTEMD_RUN_LOG"], "a").write(json.dumps(a) + "\n")
+i = a.index("--")
+env = dict(os.environ)
+for k, v in zip(a, a[1:i]):
+    if k == "-E":
+        env[v.split("=", 1)[0]] = v.split("=", 1)[1]
+subprocess.Popen(a[i + 1:], env=env, start_new_session=True, stdin=subprocess.DEVNULL)
+'''
+
+
+def test_pack_handed_to_a_unit(tmp):
+    """Under systemd (INVOCATION_ID), the runs left at the end go to systemd-run: a unit of their own, its output in
+    night_runner.log (a night folder with a space in its path)."""
+    bin_dir = os.path.join(tmp, "bin")
+    os.makedirs(bin_dir)
+    with open(os.path.join(bin_dir, "systemd-run"), "w") as f:
+        f.write(FAKE_SYSTEMD_RUN)
+    os.chmod(os.path.join(bin_dir, "systemd-run"), 0o755)
+    state, out, _ = setup(os.path.join(tmp, "HDD Backup"), until=until_in(4))
+    calls = os.path.join(tmp, "calls.jsonl")
+    pr = start(state, env={"INVOCATION_ID": "x", "PATH": bin_dir + os.pathsep + os.environ["PATH"], "FAKE_SYSTEMD_RUN_LOG": calls})
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    a = json.loads(open(calls).read().splitlines()[0])
+    assert a[:4] == ["--user", "--collect", "--quiet", "--unit"] and a[4].startswith("meteorlink-pack-") and "Nice=15" in a, a
+    log = os.path.join(out, "acquisition", "night_runner.log")
+    wait_for(lambda: "verified" in open(log).read(), what="packed by the unit, its output in night_runner.log")
+    run1 = os.path.join(out, "fmdt", "live", run_of(state)["launch"] + "_run_1", "frame_logs.logz")
+    assert os.path.exists(run1)
+
+
+def test_force_stop(tmp):
+    """A driver that ignores SIGTERM (a camera stuck on USB): a second stop (Force the stop) kills it."""
+    state, out, _ = setup(tmp)
+    pr = start(state, env={"FAKE_DRIVER": "ignore-term"})
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    drv = r["pids"]["driver"]
+    ask_stop(state, pr)
+    wait_for(lambda: run_of(state).get("status") == "stopping", what="stopping")
+    time.sleep(2)
+    assert nightrun.alive(drv) and pr.poll() is None   # it ignores SIGTERM: still there
+    pr.send_signal(signal.SIGTERM)   # Force the stop
+    assert pr.wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and not nightrun.alive(drv), r
+    assert "stopped by force" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+
+
+def test_early_usr1(tmp):
+    """New FMDT values asked while the driver has just started: held until it has its handlers, the night goes on."""
+    state, out, _ = setup(tmp)
+    pr = start(state)
+    wait_for(lambda: (run_of(state).get("pids") or {}).get("driver"), what="driver started")
+    pr.send_signal(signal.SIGUSR1)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    time.sleep(1)
+    assert nightrun.alive(r["pids"]["driver"]) and run_of(state)["status"] == "running", run_of(state)
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+
+
+def test_fmdt_cannot_start(tmp):
+    """The folder of the per-frame logs cannot be written (internal disk full): FMDT fails, the recording goes on."""
+    logs = os.path.join(tmp, "ro_logs")
+    os.makedirs(logs)
+    state, out, _ = setup(tmp, fmdt={"logs_dir": logs})
+    os.chmod(logs, 0o500)
+    try:
+        pr = start(state)
+        r = wait_for(lambda: ((run_of(state).get("fmdt") or {}).get("quick_failures") or 0) >= 1 and run_of(state),
+                     what="a quick failure of FMDT")
+        assert r["status"] in ("starting", "running") and nightrun.alive(r["pids"]["driver"]), r
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished", run_of(state)
+        assert "could not start" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    finally:
+        os.chmod(logs, 0o700)
+
+
+def test_plan_of_another_boot(tmp):
+    """A plan whose runner never started (a start that failed), then a reboot: no night starts by itself."""
+    state, out, _ = setup(tmp, boot_id="another-boot")
+    assert start(state).wait(10) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and "never started" in r["error"] and not os.path.exists(os.path.join(out, "args.txt")), r
+
+
+def test_runner_lost(tmp):
+    """Campaign's side: a night not final whose runner is gone and silent for a minute."""
+    from meteorlink.campaign import night
+    old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 120))
+    new = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    gone = 2 ** 22 + 12345   # a pid that is not there
+    assert night.runner_lost({"status": "running", "updated": old, "pids": {"runner": gone}})
+    assert not night.runner_lost({"status": "running", "updated": new, "pids": {"runner": gone}})   # systemd restarts it
+    assert not night.runner_lost({"status": "finished", "updated": old, "pids": {"runner": gone}})
+    assert not night.runner_lost({"status": "running", "updated": old, "pids": {"runner": os.getpid()}})
+
+
 def rebooted(state):
     nightrun.write_json(nightrun.files(state)["run"], {
         "plan_id": "p1", "status": "running", "boot_id": "another-boot", "launch": "20261220_200000",
@@ -375,7 +477,8 @@ def test_fmdt_args():
 TESTS = [test_to_its_end, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
-         test_end_passed_while_down, test_without_fmdt, test_fmdt_args]
+         test_end_passed_while_down, test_without_fmdt, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
+         test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost]
 
 
 def main():

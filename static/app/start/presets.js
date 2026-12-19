@@ -72,7 +72,8 @@ function peValues() {
   return {name: g('name'), label: g('label'), camera: g('camera'), lens: g('lens'), description: $('#pe_desc').value.trim(),
           params: Object.fromEntries(FP.params.map(q => [q.key, g('p_' + q.key)])), more: o, options: g('opts'),
           ext_margin: g('margin'), fmdt_shift: g('shift') || 'auto', fmdt_black: g('black') || 'auto',
-          fmdt_black_offset: g('boff') || 0, fmdt_black_sigma: g('bsig') || 2, fmdt_black_noise_free: g('bfree') || 0};
+          fmdt_black_offset: g('boff') === '' ? 0 : g('boff'), fmdt_black_sigma: g('bsig') === '' ? 2 : g('bsig'),
+          fmdt_black_noise_free: g('bfree') === '' ? 8 : g('bfree')};
 }
 function peUpd() {
   const name = $('#pe_name').value.trim(), old = fpGet(name);

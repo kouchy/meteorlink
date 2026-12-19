@@ -446,9 +446,13 @@ def build_status():
               key="fmdtrestart|%d" % q)
     if running and not night.get("fmdt_enabled"):
         alert("warn", "no detection during this night: %s" % (night.get("fmdt_why_off") or "FMDT off"), key="fmdt-off")
-    if night.get("status") in ("failed",) and night.get("error_id"):   # an error until acknowledged, then a reminder
+    if night.get("status") in ("failed", "refused") and night.get("error_id"):   # an error until acknowledged, then a reminder
         alert("warn" if night["error_id"] in acked else "error", "THE NIGHT STOPPED: %s" % night.get("error"),
               key="night-failed|" + night["error_id"])
+    if night.get("runner_lost"):
+        eid = "runner-lost-%s" % night.get("launch")
+        alert("warn" if eid in acked else "error", "THE NIGHT STOPPED: its night runner is gone (status %s, nothing written "
+              "for a minute): see systemctl --user status meteorlink-night" % night.get("status"), key="night-failed|" + eid)
     if night.get("status") == "interrupted" and not running and night.get("end") and now < night["end"]:
         alert("error" if not night.get("restart_after_reboot") else "warn",
               "the night was interrupted by the system (shutdown, or its unit stopped)%s" %

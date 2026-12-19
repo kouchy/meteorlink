@@ -118,6 +118,8 @@ def check_value(spec, v):
         raise DriverError("setting %s: %r is not a%s %s" % (name, v, "n" if t[0] in "aeiou" else "", t))
     if t == "float":
         v = float(v)
+        if v != v or v in (float("inf"), float("-inf")):
+            raise DriverError("setting %s: %r is not a finite number" % (name, v))
     if t == "enum" and v not in spec["choices"]:
         raise DriverError("setting %s: %r is not one of %s" % (name, v, ", ".join(spec["choices"])))
     if t in ("int", "float"):
@@ -842,7 +844,7 @@ def acquire(args, manifest, driver, preview=False):
     write_atomic(os.path.join(args.out, CONFIG, "camera_config_applied.toml"),
                  toml_text(cam.applied(), "settings in use, as the %s driver applied them" % manifest["name"]))
     stats = Stats()
-    pool = max(16, min(65536, args.ram_mb * 1024 * 1024 // fb))
+    pool = max(16, min(65536, (args.ram_mb or (256 if preview else 1024)) * 1024 * 1024 // fb))
     log("(II) allocating RAM pool: %d frames of %d bytes" % (pool, fb))
     session = {
         "start_utc": iso_now(), "driver": manifest["name"], "driver_contract": CONTRACT,
@@ -985,7 +987,8 @@ def parser(manifest):
         q.add_argument("--status-s", type=float, default=5.0 if pv else 10.0, help="seconds between status lines")
         q.add_argument("--min-free-gb", type=float, default=0.5 if pv else 20.0,
                        help="stop writing segments below this free space")
-        q.add_argument("--ram-mb", type=int, default=256 if pv else 1024, help="RAM for the frames waiting for the disk")
+        q.add_argument("--ram-mb", type=int, default=None,
+                       help="RAM for the frames waiting for the disk (default: the driver's; 1024, preview 256, here)")
         q.add_argument("--retry-s", type=float, default=5.0, help="seconds between two tries to reopen a lost camera")
         q.add_argument("--compress", default="none", help="codec of the segments (codecs of the manifest)")
         q.add_argument("--compress-level", type=int, default=1, help="zstd level (1: fastest) or lz4 acceleration")

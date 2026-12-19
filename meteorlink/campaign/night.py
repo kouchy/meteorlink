@@ -27,6 +27,18 @@ def end_override_file():
     return os.path.join(nightctl.files()["dir"], "end_override.json")
 
 
+def runner_lost(run, quiet_s=60):
+    """The runner of a night that has not ended is gone (a crash that systemd did not or could not start again): the
+    status it wrote last is not final, it is not alive, and it has written nothing for quiet_s."""
+    if not run or run.get("status") in nightrun.STATUS_FINAL + ("interrupted",) or nightctl.runner_alive(run):
+        return False
+    try:
+        t = dt.datetime.strptime(run.get("updated") or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+    except ValueError:
+        return True
+    return time.time() - t > quiet_s
+
+
 def current_night():
     """The night planned last (plan.json) and what its runner says (run.json): (night, procs, state). state holds
     the plan and the run as they are on the disk."""
@@ -43,7 +55,7 @@ def current_night():
             night_started=tag_time((run.get("launches") or [None])[0]) or plan.get("created"),
             until=plan.get("until"), duration_min=plan.get("duration_min"), launch=run.get("launch"),
             resumes=run.get("resumes", 0), events=(run.get("events") or [])[-5:], error=run.get("error"),
-            error_id=run.get("error_id"), waiting=run.get("waiting"),
+            error_id=run.get("error_id"), waiting=run.get("waiting"), runner_lost=runner_lost(run),
             driver=(plan.get("driver") or {}).get("name"), camera=plan.get("camera_label") or plan.get("camera"),
             simulated=bool(plan.get("simulated")), restart_after_reboot=bool(plan.get("restart_after_reboot")),
             fmdt_state=fm.get("state"), fmdt_error=fm.get("error"), fmdt_error_id=fm.get("error_id"),

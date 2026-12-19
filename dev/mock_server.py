@@ -1191,7 +1191,9 @@ def night_dict(w, now):
     d.update(driver=r.get("driver", "basler"), camera=r.get("camera_label", "acA1920-40um SN 40000000"), simulated=bool(r.get("demo")),
              restart_after_reboot=bool(r.get("restart_after_reboot")), fmdt_enabled=not r.get("fmdt_off"),
              fmdt_why_off="detection off at the start" if r.get("fmdt_off") else None, fmdt_preset=r.get("preset") or SHIPPED_BASLER,
-             night_started=r["started"], launch=n.launch, resumes=0, events=[])
+             night_started=r["started"], launch=n.launch, resumes=0, events=[],
+             fmdt_state=("off" if r.get("fmdt_off") else "running") if running else "ended", fmdt_error=None, fmdt_error_id=None,
+             error=None, error_id=None, waiting=None, runner_lost=False)
     d.update(console_log=r["console_log"], out=n.folder, stopping=bool(running and r.get("stop_at")), end_planned=r["end_planned"])
     if running and r.get("end_override"):
         d["end_override"] = True
