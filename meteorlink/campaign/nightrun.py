@@ -598,6 +598,7 @@ class Runner:
         if how == "fresh":
             self.run = {"plan_id": p["plan_id"], "started": iso(time.time()), "launches": [], "events": []}
         self.run.update(launch=launch, boot_id=boot_id(), resumes=resumed, out=out)
+        self.run.pop("waiting", None)   # of a launch that ended while it waited
         self.run["launches"] = self.run.get("launches", []) + [launch]
         self.run.pop("fmdt", None)
         self.save(status="starting")
@@ -701,12 +702,14 @@ class Runner:
                 self.save(status="running")
             if self.term and stop_sent is None and now - self.driver_t0 >= 1.0:
                 stop_sent = now
+                self.stopping = True
                 self.driver.send_signal(signal.SIGTERM)
                 self.save(status="stopping")
             if stop_sent is None and end is not None and time.time() > end + END_GRACE_S:
                 self.overdue = True
                 self.say("(WW) the camera driver still runs %d s after the end of the night: stopped" % END_GRACE_S)
                 stop_sent = now
+                self.stopping = True
                 self.driver.send_signal(signal.SIGTERM)
                 self.save(status="stopping")
             if stop_sent is not None and (self.force or now - stop_sent >= STOP_KILL_S):
@@ -775,12 +778,13 @@ class Runner:
 
     def finish(self, out, launch, fifo):
         rc = self.driver.returncode if self.driver else None
+        self.stopping = True   # from now on a SIGTERM forces (nothing left to stop cleanly)
         by_us = getattr(self, "stopped_by_us", self.term)   # decided when the driver ended: a signal later changes nothing
         try:
             self.save(status="stopping")   # FMDT ends, chrony: the driver has ended, this is not a failure yet
         except Exception:   # noqa: BLE001
             pass
-        if self.driver:
+        if self.driver and rc is not None:
             self.say("(II) camera driver ended (exit code %s)" % rc)
         # FMDT: the driver closed the FIFO, FMDT reads to its end and writes its tracks. One that still waits in
         # open() (no writer ever came) gets an empty writer, so it sees the end.
@@ -866,7 +870,7 @@ class Runner:
         return 0
 
     def _on_term(self, signum, frame):
-        if self.term:
+        if self.term or getattr(self, "stopping", False):   # a stop already sent (by Campaign, or at the end overdue)
             self.force = True   # asked again while stopping: Campaign's "Force the stop"
         self.term = True
 

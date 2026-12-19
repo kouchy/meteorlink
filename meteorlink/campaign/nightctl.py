@@ -138,7 +138,10 @@ def stop(force=False):
         return None
     if not force and ((nightrun.read_json(files()["stop"], {}) or {}).get("plan_id") == p.get("plan_id")):
         return (r.get("pids") or {}).get("runner")   # asked already (another page, end_watch): nothing more
-    nightrun.write_json(files()["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
+    try:
+        nightrun.write_json(files()["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
+    except OSError:   # the internal disk full: the night is stopped anyway (marked interrupted, not stopped from here)
+        pass
     pid = (r.get("pids") or {}).get("runner")
     if nightrun.alive(pid):
         try:

@@ -468,7 +468,7 @@ def build_status():
             alert("error" if night.get("elapsed_s", 0) and night["elapsed_s"] > 30 else "warn",
                   "the night runner runs but the camera driver does not", key="no-driver")
         if last is None:
-            if night.get("elapsed_s") and night["elapsed_s"] > 40 and not night.get("waiting"):
+            if night.get("elapsed_s") and night["elapsed_s"] > 40 and night.get("status") == "running":
                 alert("error", "no status line in acquisition.log yet")
         else:
             if acq.get("age_s") is not None and acq["age_s"] > 3 * STATUS_PERIOD_S + 5:
@@ -533,7 +533,8 @@ def build_status():
             el = night.get("elapsed_s") or 0
             lr = acq.get("last") or {}
             ending = night.get("stopping") or (night.get("end") and now > night["end"] - 10)
-            if not lr.get("raw_disabled") and not ending and el > 60 and (mt is None or now - mt > 30) and not night.get("waiting"):
+            if (not lr.get("raw_disabled") and not ending and el > 60 and (mt is None or now - mt > 30)
+                    and night.get("status") == "running" and not night.get("waiting")):   # the driver up for 8 s at least
                 alert("error", "raw segments not written for %s on %s (disk lost? write error?)"
                       % ("ever" if mt is None else "%d s" % (now - mt), disk["label"]), key="seg-stale")
     if clock.get("available"):
