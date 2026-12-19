@@ -16,7 +16,9 @@ import time
 
 from meteorlink.catalog import composite
 from meteorlink.catalog import model
+from meteorlink.review import formats
 from meteorlink.review import review
+from meteorlink.review.frames import downscale, png_gray8, to_display
 
 FOLDER = "thumbnails"
 MARGIN = 3   # frames before and after a labelled meteor in the default thumbnail
@@ -135,6 +137,15 @@ def make(d, choice):
     """(PNG, info) of a choice."""
     s = next(s for s in d["sessions"] if s["id"] == choice["session"])
     return composite.compose(review.get_night(s["folder"]), choice["first"], choice["last"], choice["crop"], choice["mode"])
+
+
+def summary(s, fmt, width):
+    """The image a reader gives as the summary of a session (RMS: the maxpixel of a block, the whole trail of a meteor
+    in one image), small, with automatic levels: the thumbnail of a format the viewer does not read."""
+    w, h, img = formats.open_session(s["folder"], fmt).summary_image()
+    img, _ = to_display(img, None, 0, 0, 255, True, "linear")
+    img, w, h = downscale(img, w, h, max(1, min(8, -(-w // width))))
+    return png_gray8(w, h, img)
 
 
 def middle(s, width):

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Tests of the reader of RMS (meteorlink/review/formats/rms.py), on a night made up by dev/rms_fixture.py in the
+layout of RMS. Plain python3, no pytest; the files are written in a temporary folder.
+
+    python3 dev/test_rms.py
+"""
+
+import hashlib
+import os
+import shutil
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rms_fixture                                   # noqa: E402
+from meteorlink.review import formats                # noqa: E402
+from meteorlink.review.formats import rms            # noqa: E402
+
+FAILS = []
+N = [0]
+
+
+def check(what, ok, detail=""):
+    N[0] += 1
+    if not ok:
+        FAILS.append(what)
+        print("FAIL", what, detail)
+
+
+def tree(folder):
+    h = hashlib.sha256()
+    for n in sorted(os.listdir(folder)):
+        p = os.path.join(folder, n)
+        h.update(n.encode() + open(p, "rb").read() + str(os.stat(p).st_mtime_ns).encode())
+    return h.hexdigest()
+
+
+def get(base, path):
+    import urllib.error
+    import urllib.request
+    try:
+        r = urllib.request.urlopen(base + path, timeout=20)
+    except urllib.error.HTTPError as e:
+        r = e
+    return r.code if hasattr(r, "code") else r.status, dict(r.headers), r.read()
+
+
+def site(tmp, folder, made, before):
+    """An RMS dataset in a catalog: listed, its files served, its thumbnail its summary; no viewer, no extract."""
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+    from meteorlink.catalog import web
+    cat = os.path.join(tmp, "catalog")
+    os.makedirs(os.path.join(cat, "datasets"))
+    with open(os.path.join(cat, "catalog.toml"), "w") as f:
+        f.write('title = "RMS test"\ndata_root = "%s"\nsummary = "x"\n' % os.path.join(tmp, "data"))
+    with open(os.path.join(cat, "datasets", "rms-a.toml"), "w") as f:
+        f.write('title = "An RMS station"\nformat = "rms-ff"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowner = "tests"\n'
+                '[[sessions]]\nid = "n13"\npath = "%s"\n' % os.path.basename(folder))
+    import subprocess
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    r = subprocess.run([sys.executable, os.path.join(root, "catalog.py"), "index", cat], capture_output=True, text=True)
+    check("site: catalog.py index reads the RMS dataset", r.returncode == 0 and "rms-a/n13: 1280 frames" in r.stdout, r.stdout + r.stderr)
+    web.prepare(cat)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % srv.server_address[1]
+    try:
+        d = json.loads(get(base, "/api/dataset?id=rms-a")[2])
+        check("site: the RMS dataset, its sessions, no viewer", d["viewer"] is False and d["reader"]["name"] == "rms-ff"
+              and d["sessions"][0]["frames"] == 1280 and d["sessions"][0]["pixel_format"] == "Mono8", d)
+        m = json.loads(get(base, "/api/manifest?d=rms-a&fmt=json")[2])
+        check("site: the manifest lists its FF and FTPdetectinfo files", len(m["files"]) == 6 and all(x["bytes"] for x in m["files"]), m)
+        ff = made[0][0]
+        code, hdr, body = get(base, "/f/rms-a/n13/" + ff)
+        check("site: an FF file is served as it is", code == 200 and body == open(os.path.join(folder, ff), "rb").read())
+        check("site: a name that is not one of its files is not served", get(base, "/f/rms-a/n13/..%2F" + ff)[0] == 404
+              and get(base, "/f/rms-a/n13/README.txt")[0] == 404)
+        code, hdr, body = get(base, "/api/thumb.png?d=rms-a")
+        check("site: its thumbnail is the summary image of the reader", code == 200 and body[:8] == b"\x89PNG\r\n\x1a\n", (code, body[:60]))
+        check("site: no viewer, no extract, no video for it (404)", all(get(base, p)[0] == 404 for p in
+              ("/api/session?d=rms-a&s=n13", "/api/replay/info?d=rms-a&s=n13", "/api/extract?d=rms-a&s=n13&a=0&b=3&check=1",
+               "/api/video.mp4?d=rms-a&s=n13&a=0&b=3&check=1", "/api/replay/frame.png?d=rms-a&s=n13&g=0")))
+        check("site: the files of RMS are never written", tree(folder) == before)
+    finally:
+        srv.shutdown()
+
+
+def main():
+    tmp = tempfile.mkdtemp()
+    try:
+        folder = os.path.join(tmp, "data", "FR0001_20261213_210000")
+        t0 = 1797195600.0   # 2026-12-13 21:00:00 UTC
+        made = rms_fixture.night(folder, files=5, w=64, h=48, start=t0, bins=1)
+        before = tree(folder)
+        check("an RMS folder is recognised as such", formats.probe(folder) == "rms-ff", formats.probe(folder))
+        s = formats.open_session(folder)
+        check("its frames: 256 per FF file, its size, 8 bits", (s.frames, s.width, s.height, s.bit_depth, s.pixel_format) == (5 * 256, 64, 48, 8, "Mono8"))
+        check("its times: from the names of the FF files, at the frame rate of their header", abs(s.start_utc - t0) < 1e-6
+              and abs(s.time_of(256) - (t0 + 256 / 25.0)) < 1e-6 and abs(s.time_of(300) - (t0 + 300 / 25.0)) < 1e-6
+              and abs(s.end_utc - (t0 + 1279 / 25.0)) < 1e-6)
+        check("the frame at a time", s.index_at(t0 + 300 / 25.0) == 300 and s.index_at(t0 - 50) == 0)
+        name, pts = made[1]
+        p = s.ffs[1].planes()
+        k, i = next((k, int(round(y)) * 64 + int(round(x))) for k, x, y, _ in pts if p["maxframe"][int(round(y)) * 64 + int(round(x))] == k)
+        f = s.frame(256 + k)
+        check("a frame rebuilt as RMS does: the largest value where it came at that frame", len(f) == 64 * 48 and f[i] == p["maxpixel"][i] >= 150, (f[i], p["maxpixel"][i]))
+        j = next(j for j in range(64 * 48) if p["maxframe"][j] != k)
+        check("... and the mean elsewhere", f[j] == p["avepixel"][j])
+        check("the .bin format of RMS (newer) is read too, as the FITS one", s.ffs[4].name.endswith(".bin") and len(s.frame(4 * 256 + 3)) == 64 * 48
+              and s.ffs[4].fps == 25.0 and s.ffs[4].frames == 256)
+        tr = s.tracks()
+        want = [(name, pts) for name, pts in made if pts]
+        check("the meteors of FTPdetectinfo, placed on the frames of the session", len(tr) == len(want)
+              and [t["gbeg"] for t in tr] == [s.starts[[m for m, _ in made].index(n)] + p0[0][0] for n, p0 in want]
+              and all(t["type"] == "meteor" and len(t["pts"]) == len(p0) for t, (_, p0) in zip(tr, want)), [(t["gbeg"], len(t["pts"])) for t in tr])
+        t1 = tr[0]
+        check("... with their positions", abs(t1["xbeg"] - want[0][1][0][1]) < 0.01 and abs(t1["yend"] - want[0][1][-1][2]) < 0.01)
+        w, h, img = s.summary_image()
+        check("the summary image: the maxpixel of a block with a meteor", (w, h) == (64, 48) and img in (s.ffs[1].planes()["maxpixel"], s.ffs[3].planes()["maxpixel"]))
+        ch = s.chunks()
+        check("the pieces of the fingerprint: one record per FF file, its four images", len(ch) == 5 and ch[1][1:3] == (256, 1)
+              and list(s.chunk_frames(ch[2][0]))[0] == (s.ffs[2].start, s.ffs[2].record()) and len(s.ffs[2].record()) == 4 * 64 * 48)
+        names = [n for n, _ in s.files()]
+        check("its files: the FF files and FTPdetectinfo", len(names) == 6 and sum(n.startswith("FTPdetectinfo_") for n in names) == 1)
+        check("no ground truth in RMS", s.ground_truth() == [])
+        try:
+            s.frame(5 * 256)
+            check("a frame past the end is refused", False)
+        except IndexError:
+            check("a frame past the end is refused", True)
+        # FITS read back: the header values, strings with quotes
+        hd = rms.read_fits(os.path.join(folder, made[0][0]))
+        check("the FITS of RMS: a header, then MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL", len(hd) == 5 and hd[0][0]["NCOLS"] == 64 and hd[0][0]["FPS"] == 25.0
+              and [x[0].get("EXTNAME") for x in hd[1:]] == ["MAXPIXEL", "MAXFRAME", "AVEPIXEL", "STDPIXEL"] and hd[0][0]["DATE-OBS"].startswith("2026-12-13T21:00:00"))
+        check("a quote inside a string", rms._value("'it''s here'  / a comment") == "it's here" and rms._value("  42 / n") == 42 and rms._value("T") is True)
+        # broken files
+        bad = os.path.join(tmp, "bad")
+        os.makedirs(bad)
+        with open(os.path.join(bad, made[0][0]), "wb") as fo:
+            fo.write(open(os.path.join(folder, made[0][0]), "rb").read()[:4000])
+        try:
+            formats.open_session(bad).frame(0)
+            check("an FF file cut short is refused", False)
+        except ValueError:
+            check("an FF file cut short is refused", True)
+        check("an FTPdetectinfo with lines it cannot read: those are left out", rms.parse_ftpdetectinfo(os.path.join(folder, [n for n in names if n.startswith("FTP")][0]))
+              and True)
+        with open(os.path.join(tmp, "FTPdetectinfo_x.txt"), "w") as fo:
+            fo.write("Meteor Count = 000001\nPer segment:  Frame#\n" + "-" * 53 + "\n" + made[1][0] + "\nUncalibrated\n"
+                     + "FR0001 0001 0002 0025.00 000.0 000.0  00.0   1.0 000.0 000.0\n"
+                     + "0010.0000 0010.00 0020.00 nan\n0011.0000 0011.00 0021.00 000.000000 +00.000000 000.000000 +00.000000 000001000 +00.00\n")
+        got = rms.parse_ftpdetectinfo(os.path.join(tmp, "FTPdetectinfo_x.txt"))
+        check("... a meteor keeps its readable points", list(got) == [made[1][0]] and [p[:3] for p in got[made[1][0]][0]["points"]] == [(11.0, 11.0, 21.0)], got)
+        check("the files of RMS are never written", tree(folder) == before)
+        # the catalog: an RMS dataset is indexed and fingerprinted
+        from meteorlink.catalog import index as cindex
+        m = cindex.measure(folder, "rms-ff")
+        check("the index of the catalog measures an RMS session", m.get("frames") == 1280 and m.get("kind") == "frames" and m.get("files") == 6, m)
+        site(tmp, folder, made, before)
+    finally:
+        shutil.rmtree(tmp)
+
+
+if __name__ == "__main__":
+    main()
+    print("%d checks, %d failed" % (N[0], len(FAILS)))
+    sys.exit(1 if FAILS else 0)

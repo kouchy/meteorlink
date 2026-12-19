@@ -40,7 +40,7 @@ publish_annotators = false           # optional: show who made each label
 ```toml
 title = "Geminids 2026, ground, Basler acA1920-40um, 12 mm"
 summary = "Two nights at the maximum."
-format = "meteorlink-segments"       # the reader (meteorlink/review/formats)
+format = "meteorlink-segments"       # the reader (meteorlink/review/formats): meteorlink-segments or rms-ff
 path = "2026_12_12_geminids/ground/basler_1920_12mm"
 event = "geminids-2026"              # optional: events/geminids-2026.toml
 campaign = "geminids-2026-ground"    # optional: campaigns/geminids-2026-ground.toml
@@ -405,6 +405,22 @@ i = s.index_at(utc + 60)             # the frame recorded one minute later
 A new format is a module of that folder with the same `Reader` and `Session` (see its `__init__.py`), added to
 `NAMES`. The format of the compressed segments is described in `segment-format.md`.
 
+The readers:
+
+| `format` | what | in the site |
+|---|---|---|
+| `meteorlink-segments` | the frames of MeteorLink: `seg_*.bin` or `.binz`, their `.csv` times, `session_*.json` | everything: viewer, extracts, videos, files |
+| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; no viewer yet |
+
+An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of
+each pixel, the frame where it came, the mean without it, the standard deviation. `rms.py` reads the layout of
+RMS's own files (FFfits, FFbin, FTPdetectinfo; it shares no code with RMS, GPL-3.0). A frame is rebuilt as RMS
+rebuilds it: the largest value where it came at that frame, the mean elsewhere; the rest of each frame is not in the
+file, so this format is one to read and to exchange, never to keep recordings in. Its times come from the names of
+the FF files (UTC) and the frame rate of their header; the meteors of FTPdetectinfo are its `tracks()`, their frames
+counted within their FF file. Its fingerprint reads one record per FF file, its four images as written.
+`dev/rms_fixture.py FOLDER` makes up a small RMS night (for the tests and the demonstration).
+
 ## Tests
 
 `python3 dev/test_catalog.py` (in the virtual environment of the README, for the composite images) builds a small catalog, indexes and serves it, and checks the descriptions, what
@@ -417,6 +433,10 @@ administration (a field changed in a description file, its comments kept).
 queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings
 changed by hand in the queue, malformed entries of the queue, an FMDT that stops reading, a second runner, a session
 outside the data root, and that the data are never written.
+
+`python3 dev/test_rms.py` checks the reader of RMS on a night made up by `dev/rms_fixture.py` (the FITS and the
+.bin of RMS, the frames rebuilt, the times, FTPdetectinfo, the fingerprint pieces, broken files), then an RMS
+dataset in a catalog: listed, its files served as they are, its thumbnail, and no viewer, extract nor video.
 
 `python3 dev/test_video.py` checks the videos (`meteorlink/review/video.py`): the settings refused, the frames, the
 even sizes, a crop reduced, the speed, the levels of the middle frame, the metadata, read back with ffprobe; without

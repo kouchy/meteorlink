@@ -77,6 +77,7 @@ CAMPAIGN_RE = re.compile(r"/c/([a-z0-9][a-z0-9-]{0,63})/?")
 EVENT_RE = re.compile(r"/e/([a-z0-9][a-z0-9-]{0,63})/?")
 HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
+VIEWER_FORMATS = ("meteorlink-segments",)   # what the viewer, the extracts and the videos read; the others: their files
 FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.]{1,80})")
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
 
@@ -142,9 +143,12 @@ class Catalog:
         """The address a fingerprint (or its first 12+ hex characters) leads to, None when it is not known."""
         return next((to for fp, to in self.prints if fp[len("sha256:"):].startswith(hexa)), None)
 
-    def session(self, q):
-        """(dataset, session) named by d= and s=, None when either does not exist (or is not public)."""
+    def session(self, q, any_format=False):
+        """(dataset, session) named by d= and s=, None when either does not exist (or is not public), or when its
+        format is not one the viewer reads (any_format: its files only)."""
         d = self.dataset(q.get("d", [""])[0])
+        if d and not any_format and d["format"] not in VIEWER_FORMATS:
+            return None
         s = next((s for s in d["sessions"] if s["id"] == q.get("s", [""])[0]), None) if d else None
         if not s or os.path.realpath(s["folder"]) != s["folder"]:   # replaced by a link since the index: not served
             return None
@@ -287,6 +291,7 @@ class Handler(BaseHTTPRequestHandler):
         out["event_info"], out["campaign_info"] = c.events.get(d.get("event")), c.campaigns.get(d.get("campaign"))
         r = formats.reader(d["format"])
         out["reader"] = {"name": r.name, "description": r.description, "example": READ_EXAMPLE % r.name}
+        out["viewer"] = d["format"] in VIEWER_FORMATS
         if self.is_admin():
             out["thumbnail"] = thumbnail.read(c.folder, d)
         self.send_json(200, out)
@@ -660,18 +665,18 @@ class Handler(BaseHTTPRequestHandler):
         session_<time>.json, the image size and format of the session (made here: nothing of the machine)."""
         c = self.catalog.fresh()
         m = FILE_PATH_RE.fullmatch(u.path)
-        ds = c.session({"d": [m.group(1)], "s": [m.group(2)]}) if m else None
+        ds = c.session({"d": [m.group(1)], "s": [m.group(2)]}, any_format=True) if m else None
         if not ds:
             return self.not_found()
-        folder, name = ds[1]["folder"], m.group(3)   # listed from the folder: no night is opened (their cache is the viewer's)
-        if name in download.session_files(folder):
+        folder, name, fmt = ds[1]["folder"], m.group(3), ds[0]["format"]   # listed from the folder: no night is opened
+        if fmt == download.SEGMENTS and name in download.session_files(folder):
             try:
                 body = json.dumps(download.session_json(os.path.join(folder, name)), indent=1).encode()
             except (download.DownloadError, OSError):
                 return self.not_found()
             return self._send(200, body, "application/json", cache="private, max-age=3600",
                               extra={"Content-Disposition": 'attachment; filename="%s"' % name})
-        path = download.file_path(folder, name)
+        path = download.file_path(folder, name, fmt)
         if not path:
             return self.not_found()
         if not download.FILE_LIMIT.allow(self.visitor()):
@@ -685,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
                 rng = download.parse_range(self.headers.get("Range"), st.st_size)
                 if rng is not None and self.headers.get("If-Range") not in (None, tag):
                     rng = None   # the file changed since the first part: all of it
-                ctype = "text/csv; charset=utf-8" if name.endswith(".csv") else "application/octet-stream"
+                ctype = "text/csv; charset=utf-8" if name.endswith(".csv") else "text/plain; charset=utf-8" if name.endswith(".txt") else "application/octet-stream"
                 extra = {"Accept-Ranges": "bytes", "ETag": tag}
                 if rng is False:
                     self.send_response(416)
@@ -719,9 +724,9 @@ class Handler(BaseHTTPRequestHandler):
         for s in d["sessions"]:
             if sid is not None and s["id"] != sid:
                 continue
-            if not c.session({"d": [d["id"]], "s": [s["id"]]}):
+            if not c.session({"d": [d["id"]], "s": [s["id"]]}, any_format=True):
                 continue
-            fl = download.files(s["folder"])   # from the folder: no night is opened
+            fl = download.files(s["folder"], d["format"])   # from the folder: no night is opened
             out += [{"url": base + "/f/%s/%s/%s" % (d["id"], s["id"], n), "path": "%s/%s/%s" % (d["id"], s["id"], n), "bytes": b} for n, b in fl]
         name = "%s%s_manifest.%s" % (d["id"], "_" + sid if sid else "", fmt)
         if fmt == "json":
@@ -811,11 +816,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not DECODERS.acquire(timeout=20):
                     return self.send_busy(503, "busy, try again")
                 try:
-                    try:
-                        pick = choice or (thumbnail.default(d) if composite.available() else None)
-                        png = thumbnail.make(d, pick)[0] if pick else thumbnail.middle(s, THUMB_W)
-                    except (IndexError, ValueError, OSError, KeyError, TypeError, RuntimeError, MemoryError):
-                        png = thumbnail.middle(s, THUMB_W)   # a composite that cannot be made: a plain frame
+                    if d["format"] not in VIEWER_FORMATS:   # a format of its own: the summary its reader gives
+                        png = thumbnail.summary(s, d["format"], THUMB_W)
+                    else:
+                        try:
+                            pick = choice or (thumbnail.default(d) if composite.available() else None)
+                            png = thumbnail.make(d, pick)[0] if pick else thumbnail.middle(s, THUMB_W)
+                        except (IndexError, ValueError, OSError, KeyError, TypeError, RuntimeError, MemoryError):
+                            png = thumbnail.middle(s, THUMB_W)   # a composite that cannot be made: a plain frame
                     hit = (what, png, time.time())
                 except (IndexError, ValueError, OSError, KeyError, TypeError):
                     hit = (what, None, time.time())

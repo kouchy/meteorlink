@@ -28,6 +28,7 @@ import time
 import zipfile
 
 from meteorlink.review import replay
+from meteorlink.review.formats import rms
 from meteorlink.review import segz
 from meteorlink.review.frames import frame_to_hi_lo
 
@@ -437,10 +438,28 @@ To read it with astropy:
 """
 
 
-def files(folder):
+SEGMENTS = "meteorlink-segments"
+
+
+def _rms_names(folder):
+    """The files of an RMS session that /f/ serves: its FF files and FTPdetectinfo files (plain files, no link)."""
+    out = []
+    for n in sorted(os.listdir(folder)):
+        p = os.path.join(folder, n)
+        if (rms.FF_RE.match(n) or rms.FTP_RE.match(n)) and os.path.isfile(p) and not os.path.islink(p):
+            out.append((n, os.path.getsize(p)))
+    return out
+
+
+def files(folder, fmt=SEGMENTS):
     """The files of a session that /f/ serves: [(name, bytes)]: its session_*.json (bytes None: made from them), its
     segments (the raw one when a segment is there twice, as the readers do) and their times, in time order. Only
-    what file_path() finds again. Listed from the folder: no night is opened."""
+    what file_path() finds again. Listed from the folder: no night is opened. RMS: its FF and FTPdetectinfo files."""
+    if fmt == "rms-ff":
+        try:
+            return _rms_names(folder)
+        except OSError:
+            return []
     out = []
     for n in session_files(folder):
         try:
@@ -460,8 +479,13 @@ def files(folder):
     return out
 
 
-def file_path(folder, name):
+def file_path(folder, name, fmt=SEGMENTS):
     """The path of the file of this session called name, None when it has none: the name is compared, never joined."""
+    if fmt == "rms-ff":
+        try:
+            return next((os.path.join(folder, n) for n, _ in _rms_names(folder) if n == name), None)
+        except OSError:
+            return None
     if not FILE_RE.fullmatch(name or ""):
         return None
     for p in segz.list_segments(folder):

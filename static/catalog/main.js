@@ -264,7 +264,9 @@ async function datasetView(id) {
     <dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl></div>` : '';
   const cite = citation(d), first = d.sessions[0], T = d.thumbnail;
   const wget = `wget -x -nH --cut-dirs=1 -c -i "${location.origin}/api/manifest?d=${d.id}"`;   // puts every file in <dataset>/<session>/
-  const thumbPanel = !admin() ? '' : `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
+  const thumbPanel = !admin() ? '' : !d.viewer ? `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
+      <p class="note">The summary image the reader gives (${esc(d.reader.name)}): for RMS, the maxpixel image of the block with the most meteors. The viewer does not read this format, so it is not chosen there.</p></div>`
+    : `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
       <p class="note">${T ? `Chosen on ${esc((T.utc || '').slice(0, 10))}: session ${esc(T.session)}, frames ${T.first + 1} to ${T.last + 1}, ${esc(T.mode)}${T.crop ? ', cropped' : ''}.`
         : CAT.composites ? 'The default one: the first meteor labelled in the ground truth with its whole trail, else the middle frame of the first session.'
         : 'The middle frame of the first session: composite images need numpy on the server.'}</p>
@@ -275,7 +277,7 @@ async function datasetView(id) {
       ${d.summary ? `<p class="lead">${esc(d.summary)}</p>` : ''}
       <div class="chips">${d.event_info ? `<a class="chip link ev" href="/e/${esc(d.event)}" title="The page of the event">${icon('sparkles', 'sm')}${esc(d.event_info.title)}</a>` : ''}${d.campaign_info ? `<a class="chip link" href="/c/${esc(d.campaign)}" title="The page of the campaign">${icon('map-pin', 'sm')}${esc(d.campaign_info.title)}</a>` : ''}
         ${chip(d.platform, '', 'telescope')}${chip(d.license || 'licence not stated', '', 'file-text')}${verChip(d, vs.length)}</div>
-      <div class="actions">${first ? `<a class="btn primary" href="/d/${esc(d.id)}/${esc(first.id)}">${icon('play')}Open the viewer</a>` : ''}
+      <div class="actions">${first && d.viewer ? `<a class="btn primary" href="/d/${esc(d.id)}/${esc(first.id)}">${icon('play')}Open the viewer</a>` : ''}
         <button class="btn" type="button" data-copy="${esc(addr)}">${icon('link')}Copy the address</button>
         <button class="btn" type="button" data-copy="${esc(cite)}">${icon('file-text')}Copy the citation</button>
         ${d.doi ? `<a class="btn" href="https://doi.org/${esc(encodeURI(d.doi))}" rel="noopener">${icon('external-link')}DOI</a>` : ''}</div>
@@ -286,10 +288,12 @@ async function datasetView(id) {
     <div class="two"><div>
       <h2>${icon('film', 'sm')}Sessions</h2><div class="scroll"><table class="data"><thead><tr><th>session</th><th class="opt">start</th><th class="num">duration</th>
         <th class="num">frames</th><th class="opt">image</th><th class="num opt">size</th><th class="num">labelled</th></tr></thead><tbody>
-      ${d.sessions.map(s => `<tr><td><a class="open" href="/d/${esc(d.id)}/${esc(s.id)}">${icon('circle-play', 'sm')}${esc(s.title || s.id)}</a></td>
+      ${d.sessions.map(s => `<tr><td>${d.viewer ? `<a class="open" href="/d/${esc(d.id)}/${esc(s.id)}">${icon('circle-play', 'sm')}${esc(s.title || s.id)}</a>` : esc(s.title || s.id)}</td>
         <td class="mono opt">${utc(s.start_utc)}</td><td class="num">${dur(s.end_utc - s.start_utc)}</td><td class="mono num">${num(s.frames)}</td>
         <td class="mono opt">${s.width}×${s.height} ${esc(s.pixel_format)} · ${s.fps} fps</td><td class="mono num opt">${size(s.bytes)}</td><td class="mono num">${num(s.labels)}</td></tr>`).join('')}
       </tbody></table></div>
+      ${d.viewer ? '' : `<p class="note">${icon('info', 'sm')}The viewer reads the recordings of MeteorLink; these are ${esc(d.reader.description)}: their files are here to
+        download, and <span class="mono">formats.open_session</span> reads them (below).</p>`}
       ${vs.length ? `<h2>${icon('history', 'sm')}Versions</h2><div class="scroll"><table class="data"><thead><tr><th>version</th><th>date</th><th>what changed</th>
         <th class="num opt">sessions</th><th class="opt">fingerprint</th></tr></thead><tbody>
       ${vs.slice().reverse().map(v => `<tr><td><a class="open" href="/d/${esc(d.id)}/v${v.version}">v${v.version}</a> ${v.current ? chip('served now', 'ok') : ''}</td>
@@ -307,7 +311,7 @@ async function datasetView(id) {
         </dl></div>
       <h2>${icon('download', 'sm')}Download</h2><div class="panel">
         <p class="note">${esc(size(d.sessions.reduce((a, s) => a + s.bytes, 0)))} in ${plural(d.sessions.reduce((a, s) => a + s.files, 0), 'file')}: too heavy for one
-          archive. An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer; the files themselves, one by one, with a
+          archive.${d.viewer ? ' An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer;' : ''} The files themselves, one by one, with a
           download tool that resumes where it stopped:</p>
         <div class="codebox"><pre class="code">${esc(wget)}</pre>${copyBtn(wget, 'Copy the command')}</div>
         <div class="actions"><a class="btn small" href="/api/manifest?d=${esc(d.id)}" download>${icon('file-text', 'sm')}Manifest</a>
@@ -500,7 +504,7 @@ async function versionView(did, n) {
         <dt>${icon('circle-check', 'sm')}served now</dt><dd class="wrap" style="grid-column: span 2">${v.current ? 'yes: the recordings served are exactly those of this version'
           : `no: the dataset is now ${d.version_now ? 'version ' + d.version_now : 'different from every declared version'}`}</dd></dl></div></section>
     <h2>${icon('film', 'sm')}Recordings of this version</h2><div class="scroll"><table class="data"><thead><tr><th>session</th><th>fingerprint</th><th>now</th></tr></thead><tbody>
-    ${v.sessions.map(s => `<tr><td>${now[s.id] ? `<a class="open" href="/d/${esc(d.id)}/${esc(s.id)}">${icon('circle-play', 'sm')}${esc(now[s.id].title || s.id)}</a>` : esc(s.id)}</td>
+    ${v.sessions.map(s => `<tr><td>${now[s.id] && d.viewer ? `<a class="open" href="/d/${esc(d.id)}/${esc(s.id)}">${icon('circle-play', 'sm')}${esc(now[s.id].title || s.id)}</a>` : esc(s.id)}</td>
       <td class="mono" title="${esc(s.fingerprint)}">${esc(fpShort(s.fingerprint))}</td>
       <td>${s.still ? chip('unchanged, served', 'ok') : now[s.id] ? chip('changed since', 'warn') : chip('no longer served')}</td></tr>`).join('')}
     </tbody></table></div>
