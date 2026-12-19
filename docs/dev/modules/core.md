@@ -8,9 +8,152 @@ Configuration, the state folder, JSON files written atomically, commands: what e
 | [`meteorlink.roles`](#meteorlink.roles) | Roles of the dashboard: who may change things, who is connected, who signs the annotations. |
 | [`meteorlink.web`](#meteorlink.web) | HTTP side of the dashboard: who sends a request, the routes, the answers. |
 
-!!! todo "To be written"
-    For each module: its role in a few lines, a diagram where it helps, and an example of use; then the
-    reference below, read from the docstrings.
+`core` is the bottom layer: every package may import it, it imports nothing of MeteorLink. `roles` and `web` are
+the HTTP side of **MeteorLink Campaign**: they sit at the top, above `campaign`, `machine` and `review`. Of the
+application, only `campaign.py` imports `web` (and `web` imports `roles`); `dev/mock_server.py` uses `roles` too. The Catalog has its own HTTP side (`meteorlink.catalog.web`) and takes only `HERE`
+from `core`.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  cli["campaign.py serve"] -- "fills CFG and DEMO, installs the review host" --> core[meteorlink.core]
+  cli -- "ThreadingHTTPServer" --> web[meteorlink.web Handler]
+  web -- "identify, may, post, author" --> roles[meteorlink.roles]
+  web -- "GET: read, POST: fn of p" --> campaign[meteorlink.campaign]
+  web --> machine[meteorlink.machine]
+  web -- "replay, frames, ground truth" --> review[meteorlink.review]
+  campaign --> core
+  review --> core
+  roles -.->|"password file, 0600"| state[("STATE_DIR")]
+  core -.->|"write_json, read_json"| state
+```
+
+A request goes: `web.Handler` (who asks, is it allowed, is the body valid) → a function of `campaign`, `machine`
+or `review` that does the work and returns `(code, answer)` → `send_json`. The handler holds no logic of the night.
+
+## The modules
+
+### core: shared state and helpers
+
+- **State filled at start.** `CFG` holds the command line of `campaign.py serve` (`disk`, `base`, `acq_dir`,
+  `fmdt_bin`, `preview_root`, `verbose`); `DEMO` the objects of the demo mode (library of videos, analyzer,
+  preparation of frames). Both are dicts updated in place by `campaign.py` (`CFG.update(...)`): a module that
+  imported them sees the values. **Never re-bind them** (`CFG = {...}` would leave every other module with the old
+  dict).
+- **`STATE_DIR`** (`~/.local/state/meteor_dashboard`) holds what the dashboard keeps between two starts: the night
+  started from the page (`current.json`, `STATE_FILE`), the camera files (`PFS_DIR`), the FMDT presets, the operator
+  password, the copies of the ground truth, the cache of the clips.
+- **Helpers that never raise for an ordinary failure**: `run(cmd, timeout)` returns `(rc, output)` (127 when the
+  program is missing, 124 on timeout); `read_json(path, default)` returns the default for a missing or damaged
+  file.
+- **Other helpers**: `write_json` writes a temporary file then renames it (it raises `OSError` if it cannot write);
+  `Cached(ttl, fn)` recomputes a value at most every `ttl` seconds, whatever the number of pages that poll (an
+  exception of `fn` goes through).
+
+What it must never do: import another module of MeteorLink, or name a disk, a night or a user (see
+[Generic code](../structure.md#conventions)).
+
+```python
+import os
+from meteorlink.core import STATE_DIR, STATE_FILE, Cached, read_json, run, write_json
+
+rc, out = run(["chronyc", "tracking"], timeout=5)   # (127, "chronyc: not found") on a laptop: no exception
+state = read_json(STATE_FILE, {}) or {}             # {} when no night was ever started from the page
+write_json(os.path.join(STATE_DIR, "example.json"), {"tag": state.get("tag")})   # temporary file, then os.replace
+
+CLOCK = Cached(10, lambda: run(["chronyc", "tracking"], timeout=5))
+CLOCK.get()                                         # chronyc runs at most once every 10 s (thread safe)
+```
+
+### roles: operator and observer
+
+Two roles. Everybody arrives as **observer** (reads everything); one becomes **operator** with the operator
+password and a name, unique among the connected operators, which signs the ground truth labels. Several operators
+may work at once (see [Multi-user](../../users/multi-user.md)). No password defined is the *open mode*: everybody
+can do everything.
+
+- **Default-deny**: `Roles.may()` lets a POST through only for an operator, or when its path is in `OPEN_POST`
+  (log in, log out, the check of the Start form, which changes nothing). A new POST route is protected without
+  anything to remember.
+- **The password** is kept only as a salted hash (scrypt, else PBKDF2) in a file of mode 0600 written atomically;
+  wrong passwords are slowed down and counted per address. The *first* password is set only on the machine
+  (`campaign.py set-operator-password`), never from the page: someone on the Wi-Fi could otherwise lock the team out.
+- **Sessions** live in memory, keyed by a random token in an `HttpOnly`, `SameSite=Strict` cookie; a restart of the
+  dashboard means the operators log in again.
+- **Who signs a label**: `Roles.author(who, claimed)` gives the operator's name; the name a page sends is used only
+  in open mode.
+
+What it must never do: log or return a password, take a signature from the request body when a password exists,
+let the page define the first password.
+
+```python
+from meteorlink import roles
+
+R = roles.Roles(password="night-2026")        # no file: kept in memory, as dev/mock_server.py does
+who = R.identify(None)                         # a browser without cookie: an observer with a new token
+R.may(who, "POST", "/api/stop")                # False: every POST is for operators...
+R.may(who, "POST", "/api/start/check")         # True: ...except roles.OPEN_POST
+code, answer, sid = R.login(who, "10.42.0.12", {"password": "night-2026", "name": "Ada"})
+who = R.identify("%s=%s" % (roles.COOKIE, sid))
+who["operator"], who["name"]                   # True, 'Ada'
+R.author(who, "somebody else")                 # 'Ada': the session signs, not what the page sends
+```
+
+The same `Roles` class serves `dev/mock_server.py`, so the local demo behaves as the machine
+(`dev/run.sh --operator-password secret`).
+
+### web: the routes of Campaign
+
+`Handler` is a `BaseHTTPRequestHandler` served by a `ThreadingHTTPServer` (one thread per request).
+
+- **GET** routes are the methods `get_*(self, q)` listed in the table `Handler.GET` (`q` is the query string parsed
+  by `parse_qs`: every value is a list). They only read, so they are open to observers. Besides, only files of
+  `static/ui` and `static/app` with a known type are served (`send_static`), and the sounds of the bank.
+- **POST** goes through fixed checks before any route: `Content-Type: application/json` (415), an `Origin` of this
+  site (403), a `Host` that names this machine (`own_host`: DNS rebinding, 403), a body of at most `MAX_BODY` bytes
+  (413), a JSON object (400), then `ROLES.may()` (403 `roles.DENIED`). `/api/auth/*` is answered by `roles.py`; on
+  `/api/gt/*` the author is replaced by `ROLES.author()`. Then the table `routes` of `do_POST` maps the path to a
+  function `fn(p)` that returns `(code, answer)`; an exception becomes a 500 `{"error": "..."}`.
+- **Videos** (`/api/replay/video.mp4`) are made one at a time (`VIDEO_LOCK`), refused from another site, and their
+  file is removed once sent.
+
+What it must never do: hold the logic of a feature (it lives in `campaign`, `machine` or `review`), open a POST
+route to observers by any other way than `OPEN_POST`, serve a path it has not checked (frames and clips go through
+`review.review.night_allowed` and `clip_allowed`).
+
+Adding a route takes one line in a table; the work is a function of the package that owns it. Two real routes:
+
+```python
+# GET: a method that only reads, and its line in Handler.GET
+    def get_clock(self, q):
+        return self.send_json(200, check_clock())          # campaign/checks.py
+
+    GET = {..., "/api/clock": get_clock, ...}
+
+# POST: a function fn(p) -> (code, answer), and its line in the table `routes` of do_POST.
+# It is for operators at once (default-deny); an error is an answer, never an exception.
+def set_night_end(p):                                       # campaign/launch.py
+    night, procs, state = current_night()
+    if not night["running"] or not procs["acq"]:
+        return 409, {"error": "no night running"}
+    ...
+    return 200, {"ok": True, "end": iso(t)}
+
+        routes = {..., "/api/night/end": set_night_end, ...}
+```
+
+## Where to change what
+
+| Change | Files to touch | Tests and docs |
+|---|---|---|
+| A new GET route of Campaign | the function in `campaign/`, `machine/` or `review/`; `get_*` and its line in `Handler.GET` (`web.py`); the module of `static/app/` that asks it | the same route in `dev/mock_server.py` (same JSON shape); `dev/snapshot_api.py` (`FIXED`) when it needs no parameter |
+| A new POST route | `fn(p) -> (code, answer)` in its package; its line in `routes` (`web.py`, `do_POST`) | `POST_ROUTES` of `dev/mock_server.py`; the page shows the `error` it may answer |
+| A POST that observers may call | only if it changes nothing: add it to `roles.OPEN_POST` | try it in the demo with `--operator-password` |
+| A rule of the roles (names, sessions, password) | `roles.py` (used by `web.py` and `dev/mock_server.py`) | no test suite of its own yet: the demo and the [regression bench](../testing.md#the-regression-bench-of-the-interface); [Multi-user](../../users/multi-user.md), [Security](../../users/security.md) |
+| A new option of `campaign.py serve` | `campaign.py` (argparse, then `CFG.update`), read as `CFG["..."]` | `system/meteor-dashboard.service` if the service must pass it; [Installation](../../users/install.md) |
+| A new file kept between two starts | under `STATE_DIR`, with `write_json` / `read_json` | say it in [Campaign](../../users/campaign.md) if a user may need to find it |
+| A new helper used by several packages | `core.py`, standard library only | `python3 dev/check_names.py` |
 
 ## Reference
 

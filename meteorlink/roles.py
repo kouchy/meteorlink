@@ -10,7 +10,7 @@ it is never logged nor returned. Sessions live in memory (a restart = the operat
 by a random token in an HttpOnly, SameSite=Strict cookie, which also counts the people connected.
 
 The rule of the routes is default-deny: every POST is for operators, except the short list OPEN_POST.
-Used by server.py and by dev/mock_server.py (same behaviour on both). Standard library only.
+Used by campaign.py (the routes of meteorlink/web.py) and by dev/mock_server.py (same behaviour on both). Standard library only.
 """
 
 import hashlib

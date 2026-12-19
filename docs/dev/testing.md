@@ -34,7 +34,7 @@ any failed).
 
 ```bash
 python3 dev/check_names.py      # Python: names defined nowhere, imports against the layers, import cycles
-python3 dev/check_page.py       # the scripts of both pages: syntax, names, imports, the rules of the modules
+python3 dev/check_page.py       # the scripts of the Campaign page and the modules it imports (shared with the Catalog)
 ```
 
 ## Local demos

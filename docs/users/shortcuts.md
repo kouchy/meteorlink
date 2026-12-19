@@ -1,5 +1,150 @@
 # Keyboard shortcuts
 
-!!! todo "To be written"
-    The table of every shortcut of the replay, of the viewer of the Catalog and of the labelling, made from the
-    lists the pages show themselves (key ++question++ in the replay), so that it never differs from them.
+The viewer of a night is the same code in MeteorLink Campaign (tab **Camera / Replay**) and in MeteorLink Catalog
+(the viewer of a session), so its keys are the same in both. The page lists them itself: the key ++question++, or
+the keyboard button next to the **Source** list, opens the sheet. The tables below follow that sheet
+(`static/app/replay/overlays.js`, list `KEYS`) and the key handler (`static/app/replay/navigate.js`).
+
+!!! info "macOS"
+    Where a table says ++ctrl++, the ++cmd++ key works too: the code accepts either. The other keys are the same.
+
+The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, and nothing with ++ctrl++,
+++cmd++ or ++alt++ held, except undo and redo.
+
+## Viewer of a night
+
+### Playback
+
+| Keys | What |
+|---|---|
+| ++space++ | play / pause |
+| ++arrow-left++ / ++arrow-right++ | one step back / forward (1 frame at ×1, 2 at ×2, 10 at ×10: the *Speed* list) |
+| ++shift+arrow-left++ / ++shift+arrow-right++ | 25 steps |
+| ++n++ / ++p++ | next / previous meteor |
+| ++b++ | begin: back to the first frame |
+| ++l++ | back to live (a recorded night: its last frame) |
+
+### Timeline
+
+| Keys or mouse | What |
+|---|---|
+| ++arrow-up++ / ++arrow-down++ | zoom in / out; after a click on a row of the list of objects: the row above / below |
+| ++shift+arrow-up++ / ++shift+arrow-down++ | zoom, always |
+| ++d++, or double-click | the whole timeline |
+| wheel | zoom at the pointer, unless **Wheel zoom** is off (then the wheel scrolls the page) |
+| left click | go to this frame; on a marker: select the object |
+| left click + drag | travel along the night |
+
+### Objects and ground truth
+
+| Keys or mouse | What |
+|---|---|
+| ++u++ | next FMDT meteor to review (without a verdict) |
+| ++shift+u++ | previous one to review |
+| ++1++ … ++6++ | class of the selected object: meteor, false positive, plane, satellite, star, other (on a detection without a label: the verdict) |
+| ++a++ | add an object at this frame |
+| left click in the image | on an object: select it; while aiming (++s++, ++e++, ++k++): place the point, or pick the track |
+| ++"["++ / ++"]"++ | first / last frame of the selected label = this frame |
+| ++s++ / ++e++ | place the start / end point in the image (then click it) |
+| ++k++ | link FMDT tracks to the selected label (then click the markers) |
+| ++del++ | delete the selected label |
+| ++q++ / ++esc++ | unselect, or leave the aim (in full screen ++esc++ leaves the full screen first: use ++q++) |
+| ++ctrl+z++ | undo (the last 10 changes made in this page) |
+| ++ctrl+shift+z++ | redo |
+
+### Display
+
+| Keys | What |
+|---|---|
+| ++h++ | hide / show what is drawn over the image |
+| ++question++ | the sheet of the shortcuts |
+
+### Also handled, not on the sheet
+
+| Keys or mouse | What |
+|---|---|
+| ++backspace++ | same as ++del++ |
+| ++ctrl+y++ | redo, same as ++ctrl+shift+z++ |
+| drag a handle of the selected label in the image | the square (start) or round (end) point slides along the line of the object; the label then starts or ends at the frame shown |
+| ++shift++ + drag a handle | moves the point freely (position only) |
+| drag an end of the selected label in the ground truth lane | its first or last frame |
+| ++esc++ | closes the *Image* and *Draw* panels and the *Show*, *Columns*, *Stats* lists when one is open |
+
+### Panels of the viewer (mouse)
+
+| Mouse | What |
+|---|---|
+| drag the grip ⠿ of a panel | puts the panel at the left or the right of the image, or back under the timeline |
+| drag the grip ⠿ of the playback bar | puts it above the image, or back under it |
+| drag a bar between panels | width or height of the panels; double-click: back to the default size |
+| drag the title of the *Draw* panel | moves it; its bottom-right corner resizes it; ⟲ puts it back |
+| ⛶ on the image | the image alone in full screen; the keys above still work |
+
+## Viewer of the Catalog
+
+In the Catalog the labels shown are either the **Published** ground truth (read only) or **Mine** (kept in this
+browser). With *Mine*, every key above works. With *Published*, nothing changes the labels and the sheet lists,
+instead of *Objects and ground truth*:
+
+| Keys or mouse | What |
+|---|---|
+| ++u++ | next FMDT meteor without a label |
+| left click in the image | on an object: select it (what it is: the ground truth panel) |
+| ++q++ / ++esc++ | unselect (++esc++ leaves the full screen first) |
+
+Keys of the Catalog viewer only, for the team:
+
+| Keys | When | What |
+|---|---|---|
+| ++y++ | a proposal of labels is open | accept this object, then the next one |
+| ++x++ | a proposal of labels is open | refuse this object, then the next one |
+| ++shift+"["++ / ++shift+"]"++ (the keys that type `{` / `}`) | the *Thumbnail* panel is shown | start / end of the thumbnail = the frame shown |
+
+++"["++ and ++"]"++ alone keep their meaning: the ends of a label.
+
+## Meteor clip player
+
+The player of the meteor clips of MeteorLink Campaign (lists of Monitor and of Camera / Replay). While it is open its
+keys win over those of the tab.
+
+| Keys or mouse | What |
+|---|---|
+| ++space++ | play / pause |
+| ++arrow-left++ / ++arrow-right++ | previous / next clip |
+| ++f++ | full screen, and back |
+| ++x++ | close |
+| ++esc++ | close (in full screen ++esc++ leaves the full screen first: use ++x++) |
+| click outside the player | close |
+
+## Other parts of MeteorLink Campaign
+
+| Where | Keys or mouse | What |
+|---|---|---|
+| any dialog | ++esc++ | cancel |
+| any dialog | ++tab++, ++enter++, ++space++ | move between and press its buttons; the other keys of the page are blocked while a dialog is open |
+| login and password dialogs | ++enter++ in a field | the main button |
+| notifications, people, role, settings (⚙) | ++esc++ or a click elsewhere | close the bubble |
+| date and time picker (Start: stop time; Monitor: end of the night) | ++esc++ or a click elsewhere | close it |
+| date and time picker | ++enter++ in a field | take the value typed |
+| date and time picker | wheel over a column | step the hours, minutes or seconds |
+| Machine → Chrony | ++enter++ in the server field | add the server |
+| header, full screen button | ++esc++ | leave the full screen (the browser) |
+
+## Pages of MeteorLink Catalog
+
+| Where | Keys or mouse | What |
+|---|---|---|
+| timelines (home page, page of a campaign) | ++ctrl++ + wheel, or a pinch of the trackpad | zoom at the pointer (the wheel alone scrolls the page) |
+| timelines | pointer over an item, or ++tab++ to it | its bubble |
+| timeline of the home page | click on a dataset or a campaign | keeps its bubble open with its links; click again to close |
+| timelines | ++esc++ | close the bubble |
+| timelines, touch screen | first touch / second touch | the bubble / open the item |
+| map | drag | move the map; on the 3D globe: turn it |
+| map | ++ctrl++ + wheel, or a pinch of the trackpad | zoom at the pointer |
+| map, once clicked or reached with ++tab++ | ++"+"++ or ++"="++ / ++"-"++ or ++"_"++ | zoom in / out |
+| map, once clicked or reached with ++tab++ | ++arrow-left++ ++arrow-right++ ++arrow-up++ ++arrow-down++ | move the map (turn the globe) |
+| map | click on a pin of several places | the list of these places |
+| bar under the map | drag, or ++arrow-up++ / ++arrow-down++ once focused | height of the map |
+| bar under the map | double-click | back to its usual height |
+| any menu or bubble opened by a button | ++esc++ or a click elsewhere | close it |
+| links of the site | ++ctrl++, ++shift++ or ++alt++ + click | left to the browser (a new tab, for example); a plain click changes the page without reloading it |

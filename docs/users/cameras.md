@@ -14,7 +14,7 @@ in [raw segments](../segment-format.md), with its hardware time stamp.
 
 Pixel formats offered by the Start tab:
 
-| Format | Bits | Raw data rate (acA1920-40um, 40 frames/s) |
+| Format | Bits | Raw data rate (acA1920-40um, 1920 × 1200 at 25 frames/s) |
 |---|---|---|
 | `Mono12p` | 12, packed | about 311 GB per hour |
 | `Mono8` | 8 | about 207 GB per hour |

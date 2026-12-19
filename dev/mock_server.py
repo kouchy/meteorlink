@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local demo server of MeteorLink, the night control and review dashboard (UI / ergonomics work without the acquisition machine).
 
-Serves ../static/ like the real server.py ("/" -> static/index.html, other static files next to it) and answers
+Serves ../static/ like the real campaign.py ("/" -> static/index.html, other static files next to it) and answers
 every /api/* endpoint of the page with simulated data of the same JSON shape as the real server. Nothing touches
 the real system: no subprocess, no file outside a temporary folder (the ground truth files of the demo).
 
@@ -2768,7 +2768,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "bad JSON"})
         if not isinstance(p, dict):
             return self.send_json(400, {"error": "bad JSON: an object is expected"})
-        who = self.identify()   # as server.py: every POST is for operators unless it is in roles.OPEN_POST
+        who = self.identify()   # as campaign.py: every POST is for operators unless it is in roles.OPEN_POST
         if not ROLES.may(who, "POST", u.path):
             return self.send_json(403, roles.DENIED)
         try:

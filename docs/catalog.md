@@ -354,6 +354,7 @@ roles:
 | propose under the login, with the limits of an account | | ✓ | ✓ | ✓ |
 | edit the descriptions (on the pages), choose thumbnails, decide proposals, run FMDT again | | | ✓ | ✓ |
 | the settings of the site, the roles, the downloads, the audit log | | | | ✓ |
+| declare a version of a dataset (its recordings as they are, to be cited) | | | | ✓ |
 
 Each role has a colour; what a role adds to a page is drawn with a line of that colour and a badge with its name, so
 that the team sees what a visitor does not.
@@ -666,18 +667,19 @@ so when it starts). Without `--dev-roles`, no route of an admin exists.
 
 Only `GET` and `HEAD`. A dataset that is not public is in none of these answers and its address answers 404.
 
-With `--dev-roles`, for an admin (header `X-Catalog-Role: admin`, sent by the page) and nobody else:
+With roles (the `[accounts]` of `catalog.toml`, or `--dev-roles` in development), each for the role it needs (`accounts.CAN`, see *Accounts*); without roles none of them exists:
 
 | address | what |
 |---|---|
 | `/api/composite.png?d=&s=&a=&b=&m=` | the preview of a composite: frames `a` to `b`, mode `max`, `trail` or `time`, crop `x y w h` |
 | `POST /api/thumbnail` | JSON `{"d", "session", "first", "last", "crop", "mode"}` keeps a choice; `{"d", "reset": true}` forgets it. JSON only, from the site itself |
-| `/admin` | the page of the admins (see *Administration*); 404 without `--dev-roles` |
+| `/admin` | the page of the admins (see *Administration*); 404 without roles |
 | `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the downloads, the audit log |
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
 | `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`: a request of computation |
 | `POST /api/admin/request/cancel` | `{"id"}`: a waiting request cancelled |
-| `POST /api/proposal` | `{"d", "s", "name", "file"}`: the labels of a visitor (`layer.toFile`) in the queue of the admins; 405 without roles, 429 beyond 6 an hour per address |
+| `POST /api/admin/version` | `{"d", "note", "fingerprint"}`: the next version of a dataset declared (admin; see *Fingerprints and versions*) |
+| `POST /api/proposal` | `{"d", "s", "name", "file"}`: the labels of a visitor (`layer.toFile`) in the queue of the admins; 405 without roles, 429 beyond 30 an hour per address |
 | `/api/admin/proposal?id=` | one proposal and its differences with the published ground truth (`diff`, or `diff_error`) |
 | `/api/admin/proposal/file?id=` | the proposal as a file of labels with `proposed_by`, for *Proposal…* of MeteorLink Campaign |
 | `POST /api/admin/proposal/state` | `{"id", "state"}`: `waiting`, `accepted` or `refused` |

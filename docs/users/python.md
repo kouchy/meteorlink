@@ -1,7 +1,8 @@
 # The Python package
 
 The code that reads the recordings is a plain Python package, `meteorlink.review`, usable without the servers: in a
-notebook, a script, or a pipeline of your own. It never writes in a night.
+notebook, a script, or a pipeline of your own. Its readers never write in a night. `segz.Writer` and `logz.Writer` write only the file they are
+given; a ground truth `Store` writes its file, its history (`.history.jsonl`) and its backup copy when given one.
 
 !!! info "Installation"
     Until the package is published on PyPI, use it from a clone of the repository:
@@ -12,25 +13,205 @@ notebook, a script, or a pipeline of your own. It never writes in a night.
     pip install numpy zstandard      # zstandard: before Python 3.14 only
     ```
 
+    Python 3.11 or newer. numpy is optional for reading (without it, `pixels()` gives an `array.array`); the
+    `.binz` and `.logz` files compressed with zstd need `compression.zstd` (Python 3.14 or newer) or the `zstandard`
+    package. The videos need `ffmpeg` and `ffprobe` on the `PATH`.
+
+| Module | What |
+|---|---|
+| `meteorlink.review.formats` | open a session, whatever its format ([Recording formats](formats.md)) |
+| `meteorlink.review.segz` | the raw segments compressed without loss (`.binz`), file by file |
+| `meteorlink.review.logz` | the FMDT per-frame logs (`.logz`) |
+| `meteorlink.review.replay` | the night as the viewer reads it; `parse_tracks` reads a `tracks.txt` of FMDT |
+| `meteorlink.review.groundtruth` | the labels made by hand (`ground_truth.json`) |
+
 ## Read a session, whatever its format
 
 ```python
 from meteorlink.review import formats
 
 s = formats.open_session("/data/geminids/2026-12-13")   # the format is recognised from the files
-print(s.frames, s.width, s.height, s.fps, s.start_utc)
+print(s.frames, s.width, s.height, s.fps, s.start_utc, s.end_utc)
+print(s.pixel_format, s.bit_depth)                       # e.g. Mono12p 12
 
 raw = s.frame(0)            # the bytes of one frame, as the camera gave them
 pix = s.pixels(0)           # the same frame as 16-bit values (a numpy array when numpy is installed)
 t = s.time_of(1000)         # UTC time of frame 1000, in seconds since 1970
 i = s.index_at(s.start_utc + 60)    # the frame one minute after the start
+print(s.files())            # [(file name, bytes)] of the recording
 ```
+
+`formats.probe(folder)` gives the name of the reader that recognises a folder (`None` when none does);
+`formats.open_session(folder, "video")` names it. A frame number out of `0 .. frames - 1` raises `IndexError`.
+
+## Frames as numpy, PNG, FITS
+
+`pixels(i)` is a numpy `uint16` array of shape `(height, width)`. Its values are 8 or 12 bits
+([Recording formats](formats.md#frames)). `meteorlink.review.frames.png_gray8` writes an 8-bit PNG:
+
+```python
+import numpy as np
+from meteorlink.review import formats
+from meteorlink.review.frames import png_gray8
+
+s = formats.open_session("/data/geminids/2026-12-13")
+pix = s.pixels(1000)
+img = (pix >> 4 if s.bit_depth > 8 else pix).astype(np.uint8)   # 12 bits at most: keep the 8 high bits
+with open("frame_1000.png", "wb") as f:
+    f.write(png_gray8(s.width, s.height, img.tobytes()))
+```
+
+A FITS cube of several frames, with the code the Catalog uses for its FITS extracts (`meteorlink.catalog.download`:
+16-bit values, rows counted upwards as FITS does):
+
+```python
+from meteorlink.catalog import download
+
+frames = [s.frame(i) for i in range(1000, 1050)]
+head = download.fits_header(s.width, s.height, len(frames), [download.fits_card("PIXFMT", s.pixel_format)])
+data = b"".join(download.fits_frame(f, s.width, s.height, s.pixel_format) for f in frames)
+with open("frames.fits", "wb") as f:
+    f.write(head + data + bytes(-len(data) % download.FITS_BLOCK))
+```
+
+`fits_frame` reads `Mono8`, `Mono12p`, `Mono12` and `Mono16` (its 12 high bits).
+
+## Tracks of FMDT
+
+`Session.tracks()` gives the tracks of the session placed on its frames (for MeteorLink segments: every FMDT run of
+the folder that has ended; for RMS: the meteors of `FTPdetectinfo`; for videos: none):
+
+```python
+for t in s.tracks():
+    if t.get("approx"):     # a meteor of a run without tracks, placed from its clip: no positions
+        continue
+    print(t["type"], t["gbeg"], t["gend"], (t["xbeg"], t["ybeg"]), (t["xend"], t["yend"]))
+```
+
+`gbeg` and `gend` are frames of the session. For MeteorLink segments, `fbeg` and `fend` are the frames of FMDT, and
+`pts` (`[frame, x, y]` per frame) is there only when the trajectories of the run were saved
+([Recording formats](formats.md#tracks-and-ground-truth)).
+
+A `tracks.txt` of FMDT read on its own, frames of FMDT:
+
+```python
+from meteorlink.review import replay
+
+for t in replay.parse_tracks("/data/geminids/2026-12-13/fmdt/20261213_174951_run_1/tracks.txt"):
+    print(t["tid"], t["type"], t["fbeg"], t["xbeg"], t["ybeg"], t["fend"], t["xend"], t["yend"])
+```
+
+## Ground truth
+
+`Session.ground_truth()` gives the entries of `ground_truth.json` as written (an empty list for RMS and videos).
+For MeteorLink segments, `objects()` places them on the session and numbers them as the viewer does (G1, G2... by
+their first frame):
+
+```python
+for o in s.objects():
+    print("G%d" % o["num"], o["class"], o["g"], o["frames"], o["utc"], o["s"], o["note"])
+```
+
+`g` is the first frame, `frames` how many, `utc` the time of the first, `s` the duration in seconds. A label whose
+frames are not in the folder is left out.
+
+An entry of `ground_truth.json` holds its class (`groundtruth.CLASSES`: `meteor`, `false positive`, `plane`,
+`satellite`, `star`, `other`), its first and last frames (`seg_beg`, `k_beg`, `utc_beg`, `seg_end`, `k_end`,
+`utc_end`: segment, frame in the segment, UTC), the position on the first and on the last frame (`xbeg`, `ybeg`,
+`xend`, `yend`), a `note`, and who made it when known (`created_by`, `author`). The file can also be read with the
+store of the applications; `load()` only reads:
+
+```python
+from meteorlink.review import groundtruth
+
+store = groundtruth.Store("/data/geminids/2026-12-13/ground_truth.json")
+entries = store.load()
+```
+
+`put`, `delete`, `undo` and `redo` of a `Store` **write** the file and its history (`ground_truth.history.jsonl`):
+leave them to the applications.
+
+## A segment file directly
+
+`segz` reads one `.binz` file, closed or still being written ([specification](../segment-format.md)):
+
+```python
+from meteorlink.review import segz
+
+r = segz.Reader("/data/geminids/2026-12-13/seg_20261213_200000.000000.binz")
+n = r.refresh()             # complete frames now; call again to follow a file that grows
+print(n, r.complete, r.w, r.h, r.fmt, r.fb)   # complete: False while the file has no footer
+data = r.read(0)            # the original bytes of frame 0, checked against its CRC
+```
+
+For a folder, whatever the segments are raw or compressed:
+
+```python
+for p in segz.list_segments("/data/geminids/2026-12-13"):      # one file per segment, in time order
+    print(p, segz.frame_count(p) if segz.is_compressed(p) else "raw", segz.csv_path(p))
+print(segz.session_for(p))           # {w, h, fmt, fb} of a segment, from the session_*.json of its folder
+```
+
+`segz.read_frame(path, k)` reads frame `k` of a `.binz` through a cached `Reader`. Writing a new file (refused when
+it exists; a file left without `close()` is still read, up to its last complete frame):
+
+```python
+with segz.Writer("out.binz", r.w, r.h, r.fmt, r.fb, codec="zstd") as w:
+    w.write(data)
+```
+
+## FMDT per-frame logs
+
+`logz` reads a `frame_logs.logz`, the texts FMDT wrote for each frame ([specification](../fmdt-log-format.md)):
+
+```python
+from meteorlink.review import logz
+
+r = logz.Reader("/data/geminids/2026-12-13/fmdt/20261213_174951_run_1/frame_logs.logz")
+print(r.frames, r.complete)          # frames held; False while the file has no footer
+text = r.read(1998)                  # bytes of 01998.txt, or None when this frame has no log
+for frame, text in r:                # every frame, in order
+    ...
+```
+
+A folder of `NNNNN.txt` packed into one file, then checked byte for byte (the folder is not touched):
+
+```python
+frames, text_bytes, file_bytes = logz.pack("/path/to/log_folder", "frame_logs.logz")
+logz.verify("frame_logs.logz", "/path/to/log_folder")
+```
+
+`logz.Writer` writes frames one by one, in increasing order; `logz.unpack` writes the files back in a new folder.
 
 ## Command line tools
 
+Two scripts at the root of the repository; they never delete nor overwrite a file.
+
+`segz.py`, the compressed segments:
+
+| Command | What |
+|---|---|
+| `segz.py info FILE.binz...` | header, frame count, closed or not, ratio |
+| `segz.py compress SRC... [--codec CODEC] [--out DIR] [--jobs N] [--verify]` | `seg_*.bin` to `seg_*.binz` (`zstd` by default, `lz4` or `none`), next to the source or in `--out` |
+| `segz.py decompress SRC... [--out DIR]` | `seg_*.binz` to `seg_*.bin`, byte for byte the original |
+| `segz.py verify SRC... [--against RAW]` | decode every frame and check its CRC; `--against`: compare with the raw segment, or the folder of the raw segments of the same names |
+| `segz.py recover FILE.binz --out DIR` | a closed copy of a segment that was not closed (crash) |
+| `segz.py bench` | speed of this Python implementation on synthetic dark frames |
+
+`logz.py`, the FMDT per-frame logs:
+
+| Command | What |
+|---|---|
+| `logz.py info FILE.logz...` | what a `.logz` holds |
+| `logz.py pack LOG_FOLDER --out FILE.logz` | a folder of `NNNNN.txt` to one `.logz` |
+| `logz.py pack-night NIGHT [--jobs N] [--dry-run]` | every run of a night (`fmdt/<run>/log_path.txt`) to `fmdt/<run>/frame_logs.logz`, then verified |
+| `logz.py verify FILE.logz --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
+| `logz.py unpack FILE.logz --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
+| `logz.py cat FILE.logz FRAME` | print the log of one frame |
+
 ```bash
 python3 segz.py info seg_20261213_200000.000000.binz      # what a segment holds
-python3 segz.py verify NIGHT --against COPY               # two copies hold the same frames
+python3 segz.py verify NIGHT --against RAW_NIGHT          # the .binz of NIGHT hold the frames of the .bin of RAW_NIGHT
 python3 logz.py cat frame_logs.logz 1200                  # the log of FMDT for frame 1200
 python3 logz.py info frame_logs.logz
 ```
@@ -40,8 +221,23 @@ python3 logz.py info frame_logs.logz
 ::: meteorlink.review.formats
     options:
       show_source: false
+      heading_level: 3
       members: [open_session, probe, reader, FormatError]
 
-!!! todo "To be written"
-    The reference of `segz` and `logz` (readers and writers), the ground truth (`groundtruth`) and the tracks of FMDT,
-    with examples.
+::: meteorlink.review.segz
+    options:
+      show_source: false
+      heading_level: 3
+      members: [SegzError, Reader, Writer, reader, read_frame, latest_frame, frame_count, raw_size, list_segments, csv_path, stem, is_compressed, session_for, codec_available, pack_mono12p]
+
+::: meteorlink.review.logz
+    options:
+      show_source: false
+      heading_level: 3
+      members: [LogzError, Reader, Writer, pack, verify, unpack, log_files, file_name]
+
+::: meteorlink.review.groundtruth
+    options:
+      show_source: false
+      heading_level: 3
+      members: [CLASSES, FORMAT, Store, store, fmdt_lines]
