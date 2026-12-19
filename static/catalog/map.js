@@ -39,7 +39,9 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
       <button class="btn hicon small" type="button" data-mz="1" title="Zoom in (or ⌘/Ctrl + wheel)">${icon('zoom-in', 'sm')}</button></span></div>
     <div class="mapv${tiles ? '' : ' grid'}" tabindex="0" aria-label="Map: drag to move, + and − to zoom">
       <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><canvas class="map-globe" hidden></canvas><div class="map-pins"></div><div class="map-pop" hidden></div>
-      <span class="map-attr">${tiles ? esc(tiles.attribution) : 'Land: Natural Earth (public domain) · Mercator'}</span></div>`;
+      <span class="map-attr">${tiles ? esc(tiles.attribution) : 'Land: Natural Earth (public domain) · Mercator'}</span></div>
+    <div class="mapsplit" role="separator" aria-orientation="horizontal" aria-label="Height of the map" tabindex="0"
+      title="Drag to make the map taller or shorter (↑ / ↓ too; double-click: its usual height)"></div>`;
   const box = host.querySelector('.mapv'), tl = host.querySelector('.map-tiles'), grid = host.querySelector('.map-grid'),
         pins = host.querySelector('.map-pins'), pop = host.querySelector('.map-pop');
   const st = {z: 2, cx: .5, cy: .5};   // zoom; the centre, in world units (0..1)
@@ -208,6 +210,18 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   });
   const end = () => { drag = null; };
   box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  // its height: the bar under it, dragged (kept per map: the home page, the page of a campaign...)
+  const split = host.querySelector('.mapsplit'), hKey = 'catalog_map_h_' + (host.id || 'map');
+  const setH = h => { if (h == null) { box.style.height = ''; localStorage.removeItem(hKey); return; }
+    h = Math.round(Math.max(160, Math.min(window.innerHeight * .85, h))); box.style.height = h + 'px'; localStorage.setItem(hKey, String(h)); };
+  if (+localStorage.getItem(hKey)) box.style.height = Math.max(160, +localStorage.getItem(hKey)) + 'px';
+  let sd = null;
+  split.addEventListener('pointerdown', e => { sd = {y: e.clientY, h: box.getBoundingClientRect().height}; split.setPointerCapture(e.pointerId); split.classList.add('on'); e.preventDefault(); });
+  split.addEventListener('pointermove', e => { if (sd) setH(sd.h + e.clientY - sd.y); });
+  const sEnd = () => { sd = null; split.classList.remove('on'); };
+  split.addEventListener('pointerup', sEnd); split.addEventListener('pointercancel', sEnd);
+  split.addEventListener('dblclick', () => setH(null));
+  split.addEventListener('keydown', e => { const d = {ArrowUp: -24, ArrowDown: 24}[e.key]; if (d) { setH(box.getBoundingClientRect().height + d); e.preventDefault(); } });
   new ResizeObserver(() => draw()).observe(box);
   requestAnimationFrame(() => { if (W()) fit(); });   // else when the map gets its width (ResizeObserver)
   return {fit};

@@ -471,3 +471,8 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .map-globe { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mapv.g3 .map-grid, .mapv.g3 .map-tiles { display: none; }
 .mapv.g3 { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%); }
+/* the bar under the map: dragged, the map gets taller or shorter (as the bars between the panels of the viewer) */
+.mapsplit { position: relative; height: var(--sp-4); margin-bottom: calc(-1 * var(--sp-3)); cursor: row-resize; touch-action: none; user-select: none; }
+.mapsplit::after { content: ""; position: absolute; top: calc(50% - 1.5px); height: 3px; left: calc(50% - 1.25rem); right: calc(50% - 1.25rem);
+  border-radius: 2px; background: var(--border-strong); transition: background .12s, left .12s, right .12s; }
+.mapsplit:hover::after, .mapsplit.on::after, .mapsplit:focus-visible::after { background: var(--accent); left: var(--sp-2); right: var(--sp-2); }
