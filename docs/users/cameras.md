@@ -1,6 +1,22 @@
 # Cameras and dependencies
 
-## Cameras supported by MeteorLink Campaign
+## Camera drivers
+
+A camera is driven through a **camera driver**: a separate program that follows one contract (probe the cameras,
+apply settings, preview, acquire a night into raw segments, feed FMDT), described in
+[Camera drivers](../dev/camera-drivers.md). Each driver is a folder of `drivers/` with a manifest (`driver.toml`).
+
+| Driver | Cameras | Pixel formats | Platforms | Status |
+|---|---|---|---|---|
+| Basler (*basleracq*) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8` | Linux | **used for the Geminids 2026**; Campaign runs it directly today (`run_night.sh`), to become a driver |
+| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg | `Mono8` (the gray of the frames) | Linux; macOS through AVFoundation, for a trial only | written and tested without a real webcam; not used by Campaign yet |
+| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS | written and tested; to replace the demo mode of Campaign; not used by Campaign yet |
+
+The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`); `v4l2` needs `v4l2-ctl`
+(package `v4l-utils`) to set exposure, gain or other controls. A night recorded by the demo driver is marked
+`simulated` in its `session_*.json`.
+
+## Basler cameras
 
 Campaign records **Basler monochrome cameras** through the Basler **pylon** SDK, with the acquisition program
 `basler_meteor_night` (repository *basleracq*). Each frame is written as it came from the camera, without any loss,
@@ -25,7 +41,7 @@ reads 8 bits, the right shift (`--fmdt-shift`) is chosen from the format.
 !!! info "Other kinds of sensors"
     The **Catalog** and the replay also read recordings made by other systems: the FF files of the **RMS** network
     and **videos** (any format ffmpeg reads). MALBEC, Watec and event cameras (Prophesee) are planned: see
-    [Formats](formats.md).
+    [Formats](formats.md). An event camera does not fit the frame contract of the drivers: it will need its own.
 
 ## Programs
 
@@ -34,6 +50,7 @@ reads 8 bits, the right shift (`--fmdt-shift`) is chosen from the format.
 | Python 3.11 or newer | both | the servers and every tool (3.14 or newer: zstd built in) |
 | Basler pylon SDK | Campaign | the camera (under the Basler licence: never downloaded by the scripts) |
 | basleracq | Campaign | `basler_meteor_night`: the acquisition |
+| ffmpeg (5.1+), v4l-utils | drivers `demo`, `v4l2` | decode the videos, read the webcam; set its controls (`v4l2-ctl`) |
 | FMDT | Campaign, Catalog (runner) | meteor detection in real time, and again later on request |
 | chrony, gpsd | Campaign | the GPS clock: the time of every frame |
 | ffmpeg, ffprobe | optional | the videos of the Catalog (mp4 of an extract) and the video reader |

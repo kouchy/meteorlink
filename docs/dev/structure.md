@@ -19,6 +19,9 @@ meteorlink/                 the repository
     app/                      Campaign; app/base and app/replay are shared with the Catalog
     catalog/                  the Catalog's own pages: home, timeline, map, globe, viewer
     index.html  catalog.html  the two pages
+  drivers/                  camera drivers (separate programs, docs/dev/camera-drivers.md)
+    common/mldriver.py        the shared part of the drivers written in Python
+    demo/  v4l2/              videos played as a camera; USB webcams on Linux
   dev/                      tests, static checks, demo servers, regression bench
   docs/                     this documentation (Zensical); zensical.toml at the root
   install/                  installation of a machine (Ubuntu 26.04), and its removal

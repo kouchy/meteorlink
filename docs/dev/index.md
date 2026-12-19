@@ -7,5 +7,7 @@ the way it is, where things are, and how to check a change without a camera, a t
 - [Structure and conventions](structure.md): the folders, the layers, the rules every file follows.
 - [Tests and local demos](testing.md): the test suites, the demo servers that simulate a night, the regression
   bench of the interface.
+- [Camera drivers](camera-drivers.md): the contract a camera follows to be driven by Campaign, the demo and
+  webcam drivers, and what Campaign will change to use them.
 - [Modules](modules/index.md): each package, its role, an example, and its reference read from the docstrings.
 - [Contributing](contributing.md) and [the guide for agents](agents.md).

@@ -27,6 +27,7 @@ any failed).
 | `$PY -B dev/test_segz.py`, `dev/test_logz.py` | the two formats: write, read, verify, damaged files |
 | `$PY -B dev/test_rms.py`, `dev/test_formats_video.py`, `dev/test_video.py` | the RMS and video readers, the mp4 extracts |
 | `$PY -B dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab |
+| `python3 -B dev/test_drivers.py` | the camera drivers: the demo driver on small videos made by ffmpeg (skipped without it), the V4L2 driver on a fake sysfs and fake `ffmpeg`, `ffprobe`, `v4l2-ctl`; segments read back, `.csv`, session file, status lines, FMDT stream, signals, exit statuses |
 | `python3 -B dev/test_lock.py` | one Campaign per user: the lock `campaign.py serve` takes |
 | `dev/test_install.sh` | the installation scripts, in a fake root with stub commands |
 | `node dev/test_layer.mjs` | the visitor's own labels in the Catalog (IndexedDB in memory) |
@@ -34,7 +35,7 @@ any failed).
 ## Static checks
 
 ```bash
-python3 dev/check_names.py      # Python: names defined nowhere, imports against the layers, import cycles
+python3 dev/check_names.py      # Python (package and drivers/): names defined nowhere, imports against the layers, cycles
 python3 dev/check_page.py       # the scripts of the Campaign page and the modules it imports (shared with the Catalog)
 ```
 
