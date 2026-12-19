@@ -148,7 +148,7 @@ def replay_video(q, out=None):
              "comment": "First frame %s UTC. Shown as the dashboard showed it (8 bits, display settings), not the data."
                         % video.utc_text(u0)}
     info = video.make(n, a0, b0, s, out, about)
-    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name), a0 + 1, b0 + 1)
+    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name, flags=re.ASCII), a0 + 1, b0 + 1)   # ASCII: a header
     return info
 
 

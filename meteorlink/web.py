@@ -1,6 +1,7 @@
 """HTTP side of the dashboard: who sends a request, the routes, the answers."""
 
 import contextlib
+import glob
 import ipaddress
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import socket
 import tempfile
 import threading
+import time
 import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
@@ -275,20 +277,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, replay_video(q))
         except (ValueError, OSError) as e:   # VideoError is a ValueError
             return self.send_json(400 if isinstance(e, video.VideoError) else 404, {"error": str(e)})
+        if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":   # a page of another site cannot make the machine work
+            return self.send_json(403, {"error": "from another site"})
         if not VIDEO_LOCK.acquire(blocking=False):
             return self.send_json(503, {"error": "another video is being made: try again in a moment"})
-        fd, path = tempfile.mkstemp(dir=STATE_DIR, prefix=".video-", suffix=".mp4")
-        os.close(fd)
+        path = None
         try:
-            try:
+            try:   # made under the lock; sent without it (a phone asleep in the middle of the download keeps no lock)
+                for old in glob.glob(os.path.join(STATE_DIR, ".video-*.mp4")):   # left by a server killed while sending
+                    with contextlib.suppress(OSError):
+                        if time.time() - os.path.getmtime(old) > 3600:
+                            os.remove(old)
+                fd, path = tempfile.mkstemp(dir=STATE_DIR, prefix=".video-", suffix=".mp4")
+                os.close(fd)
                 info = replay_video(q, path)
             except (ValueError, OSError, RuntimeError) as e:
-                return self.send_json(400 if isinstance(e, video.VideoError) else 503, {"error": str(e)})
+                bad = isinstance(e, video.VideoError) or str(e).startswith("folder not allowed")
+                return self.send_json(400 if isinstance(e, video.VideoError) else 404 if bad else 503, {"error": str(e)})
+            finally:
+                VIDEO_LOCK.release()
             self.send_file(path, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % info["name"]})
         finally:
-            VIDEO_LOCK.release()
-            with contextlib.suppress(OSError):
-                os.remove(path)
+            if path:
+                with contextlib.suppress(OSError):
+                    os.remove(path)
 
     def get_clip(self, q):
         path = q.get("path", [""])[0]

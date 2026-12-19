@@ -207,13 +207,35 @@ def main():
         open(os.path.join(mix, made[0][0].replace("_210000_", "_235958_").replace(".fits", ".bin")), "wb").close()
         ftp = [n for n in names if n.startswith("FTP")][0]
         shutil.copy(os.path.join(folder, ftp), os.path.join(mix, ftp.replace(".txt", "_uncalibrated.txt")))
+        try:
+            formats.open_session(mix)
+            check("an FF file that cannot be read and changed a moment ago (being written): the night waits for it", False)
+        except ValueError as e:
+            check("an FF file that cannot be read and changed a moment ago (being written): the night waits for it", "cannot be read yet" in str(e), e)
+        for n in os.listdir(mix):   # an hour later: damaged for good
+            os.utime(os.path.join(mix, n), (time.time() - 3600,) * 2)
         sm = formats.open_session(mix)
         check("an FF file cut short or empty is set aside, said, the others read", len(sm.ffs) == 5 and sm.frames == 5 * 256
               and sorted(n for n, _ in sm.skipped) == sorted([late, made[0][0].replace("_210000_", "_235958_").replace(".fits", ".bin")]), sm.skipped)
         check("the meteors of the final FTPdetectinfo only, not again those of its copies", len(sm.tracks()) == len(tr), len(sm.tracks()))
         os.remove(os.path.join(mix, ftp))
         check("... without it, those of the others, each meteor once", len(sm.tracks()) == len(tr), len(sm.tracks()))
-        check("the index measures it all the same", cindex_measure(mix).get("frames") == 1280, cindex_measure(mix))
+        mm = cindex_measure(mix)
+        check("the index measures it all the same, and names the files set aside", mm.get("frames") == 1280 and len(mm.get("skipped", [])) == 2
+              and mm.get("files") == 8, mm)   # 5 + 2 FF files, the copy of FTPdetectinfo
+        from meteorlink.catalog import fingerprint as cfp
+        fpa = cfp.session_fp(sm, ["x"])
+        sm.skipped = []
+        check("the files set aside are part of the fingerprint", fpa != cfp.session_fp(sm, ["x"]))
+        # FF files of another size: set aside, named with both sizes
+        other = os.path.join(tmp, "other")
+        rms_fixture.night(other, files=1, w=32, h=24, start=t0 + 7200, bins=0)
+        odd = [n for n in os.listdir(other) if n.startswith("FF_")][0]
+        shutil.copy(os.path.join(other, odd), os.path.join(mix, odd))
+        os.utime(os.path.join(mix, odd), (time.time() - 3600,) * 2)
+        so = formats.open_session(mix)
+        check("an FF file of another size is set aside, its size said", (so.width, so.frames) == (64, 1280)
+              and any(n == odd and "32x24, not 64x48" in w for n, w in so.skipped), so.skipped)
         check("the images of an FF file are read when asked, never kept", not any(hasattr(x, "_planes") or hasattr(x, "_hdus") for x in sm.ffs))
         empty = os.path.join(tmp, "empty")
         os.makedirs(empty)

@@ -37,7 +37,8 @@ async function open() {
   for (const el of document.querySelectorAll('#vd_a, #vd_b, #vd_speed, input[name="vd_part"]')) el.oninput = el.onchange = check;
   check();
   const yes = await ok;
-  $('#askYes').disabled = false;
+  seq++;   // an answer still on its way is for a box closed: it changes nothing
+  $('//askYes').disabled = false;
   if (!yes) return;
   const v = read();
   const link = document.createElement('a');

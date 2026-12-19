@@ -1884,7 +1884,7 @@ def replay_video(w, now, q, out=None):
     if out is None:
         return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
     info = video.make(n, a0, b0, s, out, {"title": "Night %s (demo): frames %d to %d" % (os.path.basename(folder), a0 + 1, b0 + 1)})
-    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", os.path.basename(folder)), a0 + 1, b0 + 1)
+    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", os.path.basename(folder), flags=re.ASCII), a0 + 1, b0 + 1)
     return info
 
 

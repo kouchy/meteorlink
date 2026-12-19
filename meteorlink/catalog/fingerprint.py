@@ -97,6 +97,8 @@ def session_fp(s, piece_hashes):
     h = hashlib.sha256(("meteorlink-fingerprint %d\n%d %d %s %d\n" % (VERSION, s.width, s.height, s.pixel_format, s.frames)).encode())
     for x in piece_hashes:
         h.update((x + "\n").encode())
+    for name, _ in getattr(s, "skipped", None) or []:   # files of the session its reader set aside (damaged): named
+        h.update(("skipped %s\n" % name).encode())
     return "sha256:" + h.hexdigest()
 
 
@@ -150,10 +152,12 @@ def compute(sessions, cache, jobs=None, say=lambda msg: None, settled=SETTLED_S)
     for label, folder, fmt in sessions:
         try:
             s = opened[folder] = formats.open_session(folder, fmt)
-        except (OSError, ValueError, KeyError, IndexError, struct.error, OverflowError) as e:
+        except (OSError, ValueError, KeyError, IndexError, TypeError, struct.error, OverflowError) as e:
             say("%s: cannot be read: %s: %s" % (label, type(e).__name__, e))
             continue
         fp, todo = known(s, folder, c)
+        for name, why in getattr(s, "skipped", None) or []:
+            say("%s: %s set aside: %s" % (label, name, why))
         if fp:
             say("%s: %s (already known)" % (label, short(fp)))
         for name, n in todo:

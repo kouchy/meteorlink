@@ -46,7 +46,7 @@ export function videoCrop(o) {
 export function videoParams(a, b, part, speed) {
   const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o) : null;
   const p = new URLSearchParams({...rWhere(), a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
-                                 speed, scale: c ? '1' : String(videoScale(R.info.w, R.info.h))});
+                                 speed, scale: String(c ? videoScale(c[2], c[3]) : videoScale(R.info.w, R.info.h))});
   if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }
   return p;
 }

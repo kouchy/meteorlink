@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -134,9 +135,77 @@ def test_make():
         shutil.rmtree(tmp)
 
 
+
+def test_campaign_route():
+    """/api/replay/video.mp4 of MeteorLink Campaign (meteorlink/web.py): the lock released and the file removed on
+    every path, another site refused. The server of the field machine imports numpy (its sounds): skipped without."""
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        print("  --    the route of MeteorLink Campaign: needs numpy, as its server")
+        return
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from meteorlink import web
+    tmp = tempfile.mkdtemp()
+    old = web.replay_video, web.STATE_DIR
+    seen = {}
+
+    def fake(q, out=None):
+        if q.get("folder") == ["/not/allowed"]:
+            raise ValueError("folder not allowed: /not/allowed")
+        if out is None:
+            return {"frames": 3}
+        seen["path"] = out
+        with open(out, "wb") as f:
+            f.write(b"\0\0\0\x18ftypisom-video")
+        return {"name": "night_x_1-3.mp4"}
+
+    web.replay_video, web.STATE_DIR = fake, tmp
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/api/replay/video.mp4?" % srv.server_address[1]
+
+    def get(q, headers=None):
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(base + q, headers=headers or {}), timeout=10)
+        except urllib.error.HTTPError as e:
+            r = e
+        return r.code, r.read()
+
+    try:
+        code, body = get("folder=/n&a=0&b=2")
+        check("campaign: the video sent, its file removed, the lock released", code == 200 and body.startswith(b"\0\0\0\x18ftyp")
+              and not os.path.exists(seen["path"]) and not web.VIDEO_LOCK.locked(), (code, body[:20]))
+        check("campaign: what it would be (check)", get("folder=/n&a=0&b=2&check=1") == (200, b'{"frames":3}'))
+        check("campaign: a night that is not allowed: 404, the lock released", get("folder=/not/allowed&a=0&b=2")[0] == 404 and not web.VIDEO_LOCK.locked())
+        check("campaign: asked by a page of another site: 403", get("folder=/n&a=0&b=2", {"Sec-Fetch-Site": "cross-site"})[0] == 403)
+        web.STATE_DIR = os.path.join(tmp, "gone")   # no room for the file (a disk full, a folder missing)
+        check("campaign: no file can be made: 503, the lock released", get("folder=/n&a=0&b=2")[0] == 503 and not web.VIDEO_LOCK.locked())
+        web.STATE_DIR = tmp
+        stale = os.path.join(tmp, ".video-old.mp4")
+        open(stale, "wb").close()
+        os.utime(stale, (time.time() - 7200,) * 2)
+        get("folder=/n&a=0&b=2")
+        check("campaign: a video left by a server killed while sending is removed", not os.path.exists(stale))
+        web.VIDEO_LOCK.acquire()
+        try:
+            check("campaign: one video made at a time (503)", get("folder=/n&a=0&b=2")[0] == 503)
+        finally:
+            web.VIDEO_LOCK.release()
+    finally:
+        srv.shutdown()
+        web.replay_video, web.STATE_DIR = old
+        shutil.rmtree(tmp)
+
+
 if __name__ == "__main__":
     test_settings()
     test_plan()
     test_make()
+    test_campaign_route()
     print("%d checks, %d failed" % (N[0], len(FAILS)))
     sys.exit(1 if FAILS else 0)

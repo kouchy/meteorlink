@@ -29,6 +29,7 @@ import math
 import os
 import re
 import struct
+import time
 
 BLOCK = 2880
 FF_RE = re.compile(r"^FF_?([A-Za-z0-9]+)_(\d{8})_(\d{6})_(\d{3,6})_(\d+)\.(fits|bin)$")
@@ -60,6 +61,7 @@ def _value(raw):
             return v
 
 
+SETTLED_S = 300          # an FF file that cannot be read and changed less than this ago is being written: wait for it
 MAX_HEADER_BLOCKS = 36   # 36 x 2880 bytes: far more than the header of an FF file
 
 
@@ -183,6 +185,8 @@ class FF:
         if len(lay) < 4:
             raise ValueError("%s: %d images, not 4" % (self.name, len(lay)))
         for (hd, _, _), k in zip(lay, PLANES):
+            if hd.get("BITPIX") not in (8, 16):
+                raise ValueError("%s %s: %s bits a value, not read" % (self.name, k, hd.get("BITPIX")))
             if (hd.get("NAXIS1"), hd.get("NAXIS2")) != (self.w, self.h):
                 raise ValueError("%s %s: %sx%s, not %dx%d" % (self.name, k, hd.get("NAXIS1"), hd.get("NAXIS2"), self.w, self.h))
         return lay
@@ -275,11 +279,17 @@ class Session:
         names = sorted(n for n in os.listdir(path) if FF_RE.match(n))
         if not names:
             raise ValueError("no FF file in %s" % path)
-        ffs, self.skipped = [], []   # skipped: [(name, why)]: a file cut short, being written, of another size
+        ffs, self.skipped = [], []   # skipped: [(name, why)]: a file cut short, damaged, of another size
         for n in names:
             try:
                 ffs.append(FF(os.path.join(path, n)))
             except (OSError, ValueError, struct.error, OverflowError) as e:
+                try:
+                    fresh = time.time() - os.lstat(os.path.join(path, n)).st_mtime < SETTLED_S
+                except OSError:
+                    fresh = False
+                if fresh:   # being written, most likely: the night is read later, whole, never without it
+                    raise ValueError("%s changed less than %d min ago and cannot be read yet: %s" % (n, SETTLED_S // 60, e))
                 self.skipped.append((n, str(e)))
         if not ffs:
             raise ValueError("no readable FF file in %s%s" % (path, ": " + self.skipped[0][1] if self.skipped else ""))
@@ -287,7 +297,8 @@ class Session:
         for x in ffs:
             sizes[(x.w, x.h)] = sizes.get((x.w, x.h), 0) + 1
         size = max(sizes, key=lambda k: sizes[k])
-        self.skipped += [(x.name, "%dx%d, not %dx%d as the others" % (x.w, x.h) + size) for x in ffs if (x.w, x.h) != size]
+        self.skipped += [(x.name, "%dx%d, not %dx%d as the others" % ((x.w, x.h) + size)) for x in ffs if (x.w, x.h) != size]
+        self.skipped.sort()
         ffs = sorted((x for x in ffs if (x.w, x.h) == size), key=lambda x: x.start)
         self.ffs, self._last = ffs, (None, None)
         self.width, self.height = ffs[0].w, ffs[0].h
@@ -309,9 +320,10 @@ class Session:
         """Frame i rebuilt from the summary of its block (Mono8, width * height bytes). The images of the last block
         read are kept: the frames of one block are read one after the other."""
         x, k = self.locate(i)
-        if self._last[0] is not x:
-            self._last = (x, x.planes())
-        return x.frame(k, self._last[1])
+        last = self._last   # one read of it: another thread may replace it meanwhile
+        if last[0] is not x:
+            last = self._last = (x, x.planes())
+        return x.frame(k, last[1])
 
     def pixels(self, i):
         data = self.frame(i)
@@ -381,9 +393,14 @@ class Session:
         yield x.start, x.record()
 
     def files(self):
-        """[(name, bytes)]: the FF files and the FTPdetectinfo files."""
-        names = [x.name for x in self.ffs] + sorted(n for n in os.listdir(self.path) if FTP_RE.match(n))
-        return [(n, os.path.getsize(os.path.join(self.path, n))) for n in sorted(names)]
+        """[(name, bytes)]: the FF files (those set aside too: they are served as they are) and the FTPdetectinfo
+        files, plain files only, as /f/ serves them."""
+        out = []
+        for n in sorted(os.listdir(self.path)):
+            p = os.path.join(self.path, n)
+            if (FF_RE.match(n) or FTP_RE.match(n)) and os.path.isfile(p) and not os.path.islink(p):
+                out.append((n, os.path.getsize(p)))
+        return out
 
     def _check(self, i):
         if not (isinstance(i, int) and 0 <= i < self.frames):

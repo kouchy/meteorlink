@@ -125,12 +125,19 @@ def make(night, a, b, s, out, about=None, say=None):
            "-r", "%g" % fps, "-i", "pipe:0", "-an"]
     cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-tune", "grain"] if enc == "libx264"
             else ["-c:v", "mpeg4", "-q:v", "2"])
-    cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    cmd += ["-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]   # two cores: the night comes first
     for k, v in (about or {}).items():
         cmd += ["-metadata", "%s=%s" % (k, str(v).replace("\n", " ")[:300])]
     cmd += ["-f", "mp4", out]
     errf = tempfile.TemporaryFile()   # what ffmpeg says, in a file: never a pipe it could fill while frames are written
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errf)
+    nice = shutil.which("nice")   # niced: on the acquisition machine the camera and FMDT come first (a program, not a
+    if nice:                      # preexec_fn: not safe in a server with threads)
+        cmd = [nice, "-n", "10"] + cmd
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errf)
+    except BaseException:
+        errf.close()
+        raise
     timer = threading.Timer(TIMEOUT_S, proc.kill)
     timer.daemon = True
     timer.start()
@@ -162,8 +169,8 @@ def make(night, a, b, s, out, about=None, say=None):
     finally:
         timer.cancel()
     with errf:
-        errf.seek(0)
-        err = errf.read(65536).decode("utf-8", "replace")
+        errf.seek(max(0, errf.seek(0, 2) - 65536))   # its last words
+        err = errf.read().decode("utf-8", "replace")
     if rc != 0:
         raise RuntimeError("ffmpeg ended with %d: %s" % (rc, err.strip()[-300:]))
     return {"first": a, "last": b, "frames": b - a + 1, "width": vw, "height": vh, "fps": fps, "codec": enc,

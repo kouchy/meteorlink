@@ -94,7 +94,7 @@ export function ask({title, html, yes = 'OK', no = 'Cancel', danger = false}) { 
   return new Promise(res => {
     $('#askTitle').textContent = title; $('#askBody').innerHTML = html || '';
     const y = $('#askYes'), n = $('#askNo');
-    y.textContent = yes; n.textContent = no || ''; n.hidden = !no;   // no: '' -> a box to read, one button
+    y.textContent = yes; y.disabled = false; n.textContent = no || ''; n.hidden = !no;   // a box may have disabled it   // no: '' -> a box to read, one button
     y.className = 'btn ' + (danger ? 'danger' : 'primary');
     const done = v => { $('#askModal').hidden = true; ASK = null; res(v); };
     ASK = done; y.onclick = () => done(true); n.onclick = () => done(false);

@@ -32,7 +32,8 @@ def measure(folder, fmt, fcache=None):
                 "bit_depth": s.bit_depth, "fps": round(s.fps, 5), "start_utc": round(s.start_utc, 3),
                 "end_utc": round(s.end_utc, 3), "files": len(files), "bytes": sum(n for _, n in files),
                 "labels": len(s.ground_truth()), "kind": s.kind,
-                "objects": s.objects() if hasattr(s, "objects") else []}   # the search of the catalog (web.py, /api/objects)
+                "objects": s.objects() if hasattr(s, "objects") else [],
+                "skipped": [{"file": n, "why": w} for n, w in getattr(s, "skipped", None) or []]}   # files its reader set aside   # the search of the catalog (web.py, /api/objects)
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, struct.error, OverflowError) as e:   # FormatError is a ValueError
         return {"error": "%s: %s" % (type(e).__name__, e)}
 
@@ -90,6 +91,8 @@ def build(catalog, say=lambda msg: None):
             t = time.time()
             s.update(measure(s["folder"], d["format"], fcache))
             say("%s/%s: %s (%.1f s)" % (oid, s["id"], s.get("error") or "%d frames" % s["frames"], time.time() - t))
+            for x in s.get("skipped") or []:
+                say("    %s set aside: %s" % (x["file"], x["why"]))
         versions(d)
         say("%s: %s" % (oid, status(d)))
     m.update(version=VERSION, built_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
