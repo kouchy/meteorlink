@@ -16,21 +16,15 @@ make basler_meteor_night            # needs the pylon SDK (PYLON_ROOT, default /
 | `driver.toml` | the manifest: settings, checks, data rates |
 | `meteorlink-basler` | the driver: turns the commands of the contract into the options of `basler_meteor_night` |
 | `basler_meteor_night.cpp`, `segz.hpp` | the acquisition: grab loop, raw segments (`.bin`, `.binz`), status lines, FMDT feed; `--night-dir` writes layout 2 of a night |
-| `acA1920-40um_meteor.pfs`, `acA2040-55um_meteor.pfs`, `acA1920-40um_roi.pfs` | camera settings (pylon) for the meteor cameras, and a small region of interest |
-| `run_night.sh` | the night as Campaign starts it today (acquisition, FMDT loop, GPS log): its generic part moves into Campaign when Campaign uses the drivers |
-| `simulate_camera.sh`, `replay_video.sh` | videos through the pylon camera emulator, or straight to FMDT: replaced by the demo driver (`drivers/demo/`) |
-| `bin2binz.cpp` | test tool: a raw segment through the writer of `segz.hpp` |
-| `setup_meteor_root.sh` | the one-time root setup of the Geminids 2026 machine (gpsd, chrony on the GPS, usbfs memory, tmux): replaced by the installer of MeteorLink (`install/`) |
-| `basler_timed_acquisition.cpp`, `basler_timed_config_acquisition.cpp`, `basler_timed_config_cube.cpp`, `cube2fits.py`, `cube2png.py`, `raw2png.py`, `fps_analysis.py`, `log_gps.py` | the first acquisition and analysis tools, before `basler_meteor_night` (`log_gps.py` is still used by `run_night.sh` without gpsd) |
+| `acA1920-40um_meteor.pfs`, `acA2040-55um_meteor.pfs` | the pylon settings of the two meteor cameras (each its exposure, to keep 25 frames/s) |
+| `bin2binz.cpp` | test tool: a raw segment through the writer of `segz.hpp`, to check it against the reader of MeteorLink |
+| `run_night.sh`, `log_gps.py` | the night as Campaign starts it today (acquisition, FMDT loop, GPS log; `log_gps.py` without gpsd). They go when Campaign runs the driver itself: their generic part moves into Campaign |
+
+The first tools of basleracq (`basler_timed_*.cpp`, `cube2fits.py`, `cube2png.py`, `raw2png.py`, `fps_analysis.py`), its
+small region-of-interest `.pfs`, `simulate_camera.sh` and `replay_video.sh` (replaced by the demo driver) and
+`setup_meteor_root.sh` (replaced by the installer, `install/`) are no longer here: `git log -- drivers/basler` finds
+them.
 
 ## Licence
 
-MIT ([LICENSE](LICENSE)) for the files written by Adrien Cassagne: `basler_meteor_night.cpp`, `segz.hpp`,
-`bin2binz.cpp`, `meteorlink-basler`, `driver.toml`, `run_night.sh`, `simulate_camera.sh`, `replay_video.sh`,
-`setup_meteor_root.sh`, this README.
-
-The following files were written by another author of basleracq (wholly or mostly, see `git log`); they are **not
-covered by the MIT licence until that author agrees**: `basler_timed_acquisition.cpp`,
-`basler_timed_config_acquisition.cpp`, `basler_timed_config_cube.cpp`, `cube2fits.py` (with changes by Adrien
-Cassagne), `cube2png.py`, `raw2png.py`, `fps_analysis.py`, `log_gps.py`, the three `.pfs` files, and the first
-version of the `Makefile` and `.gitignore`.
+MIT, as the rest of MeteorLink ([LICENSE](../../LICENSE)), with the agreement of the authors of basleracq.

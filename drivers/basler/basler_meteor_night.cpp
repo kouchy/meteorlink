@@ -4,7 +4,7 @@
 //   - grab thread (main):  Pylon grab loop, copies each frame into a pre-allocated RAM pool (never blocks on disk
 //                          or on FMDT). Reconnects automatically if the camera is lost.
 //   - disk thread:         writes the raw frames (camera pixel format, untouched) into time segments:
-//                          seg_<UTC>.bin + seg_<UTC>.csv (compatible with cube2fits.py / fps_analysis.py).
+//                          seg_<UTC>.bin + seg_<UTC>.csv (docs/segment-format.md of MeteorLink).
 //   - FMDT thread:         converts frames to 8-bit gray and writes them into a named pipe (FIFO) read by
 //                          `fmdt-detect-* --vid-in-dec RAW-STREAM --vid-in-path <fifo>`. If FMDT is too slow its
 //                          frames are dropped (the raw recording is never slowed down). If FMDT dies, the thread

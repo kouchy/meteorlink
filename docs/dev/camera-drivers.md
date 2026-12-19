@@ -385,8 +385,8 @@ playlist), `gain_db` (a digital gain, values clipped at 255). The frame size is 
 
 **What it replaces.** Today a demo night goes through the Pylon camera emulator: `campaign/demo.py` extracts every
 frame of the demo videos to PNG (`FramePrep`), writes a `.pfs` for the emulator, and `run_night.sh` runs
-`basler_meteor_night` with `PYLON_CAMEMU=1 --serial 0815-0000` (`simulate_camera.sh` of basleracq does the same by
-hand, `replay_video.sh` feeds FMDT only). The demo driver replaces all of this: no pylon, no PNG folder, no `.pfs`,
+`basler_meteor_night` with `PYLON_CAMEMU=1 --serial 0815-0000` (`simulate_camera.sh` of basleracq did the same by
+hand, `replay_video.sh` fed FMDT only; both are gone). The demo driver replaces all of this: no pylon, no PNG folder, no `.pfs`,
 the videos read as they are. With it, the **demo mode of Campaign can go**: the demo becomes one camera of the list,
 and Campaign drives it exactly as a real one (configure, preview, acquire, FMDT, Replay). What `demo.py` does besides
 acquiring, the offline FMDT markers of the demo videos (`Analyzer`) and their own ground truth (`demo_videos.json`),
@@ -491,8 +491,5 @@ calls basleracq today, and what it will call:
 
 - **A driver in another language** must re-implement the generic part (segments, status lines, FMDT feed). If there
   are many, a small C library next to `drivers/basler/segz.hpp` would be the shared part.
-- **The licence of the older files of basleracq.** The files of `drivers/basler/` written by its other author (the
-  first acquisition tools, the `.pfs` files) are under MIT only once that author agrees: see
-  `drivers/basler/README.md`.
 - **Controls without v4l2-ctl.** The direct reader could set the V4L2 controls itself (`VIDIOC_QUERYCTRL`,
   `VIDIOC_S_CTRL`), so that a webcam needs nothing installed at all.
