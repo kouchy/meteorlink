@@ -1,5 +1,5 @@
 """What the team of the catalog (validators and admins, accounts.CAN) does from the site, written in the catalog
-folder, never in the data (docs/catalog.md, "Administration"):
+folder, never in the data (docs/users/catalog/administration.md):
 
 - the **audit log**: who did what and when, one JSON line per action, appended only (logs/audit.jsonl in the catalog
   folder). The admin pages read it; nothing rewrites it;
@@ -466,7 +466,7 @@ def queue_lock(folder):
     """The queue is changed by the site (add, cancel) and by the runner (claim, progress, end), two programs: one
     change at a time, through a lock file, and between the threads of the site."""
     q = _qdir(folder)
-    if not os.path.isdir(q):   # shared by two accounts on a public site: writable by their group (docs/catalog.md)
+    if not os.path.isdir(q):   # shared by two accounts on a public site: writable by their group (docs/users/catalog/runner.md, "The two accounts")
         os.makedirs(q, exist_ok=True)
         with contextlib.suppress(OSError):
             os.chmod(q, 0o2775)

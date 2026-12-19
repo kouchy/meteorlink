@@ -482,7 +482,7 @@ these links.
 campaign.py          starts the dashboard (`serve`, what the systemd unit runs) and sets the operator password
 segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
 logz.py              the command line of the per-frame logs of FMDT in one file (meteorlink/review/logz.py)
-catalog.py           MeteorLink Catalog: the read-only site of the recorded datasets (docs/catalog.md)
+catalog.py           MeteorLink Catalog: the read-only site of the recorded datasets (docs/users/catalog/)
 deploy.sh            sends the working tree to the machine
 install/             sets up a machine: install.sh, uninstall.sh, steps.sh (the steps), README.md (how to use them)
 meteorlink/          the Python code

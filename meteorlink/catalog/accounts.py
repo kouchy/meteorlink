@@ -1,4 +1,4 @@
-"""Who asks, and what they may do: the accounts of the catalog (docs/catalog.md, "Accounts").
+"""Who asks, and what they may do: the accounts of the catalog (docs/users/catalog/accounts.md).
 
 The catalog never sees a password. The front server (Apache or nginx, the one with HTTPS) signs the visitor in
 against the LDAP of the laboratory and passes the login in a header it sets itself (header = of [accounts], e.g.

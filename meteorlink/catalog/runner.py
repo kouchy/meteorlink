@@ -1,4 +1,4 @@
-"""The runner of the requests of computation (docs/catalog.md, "The runner of the requests"): FMDT again on a session
+"""The runner of the requests of computation (docs/users/catalog/runner.md): FMDT again on a session
 of a dataset, with the four settings the team (a validator or an admin) chose on the site. The site never runs a
 command: it only puts requests in requests/ of the catalog folder. This program, started apart (`catalog.py
 run-requests`), runs them one at a time, one runner at a time (a lock in runs/).

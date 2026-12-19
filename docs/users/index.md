@@ -16,5 +16,5 @@ Campaign and in the viewer of the Catalog.
 
 - To set up a machine: [Installation](install.md), then [Cameras and dependencies](cameras.md).
 - To observe: [MeteorLink Campaign](campaign.md), [several people at once](multi-user.md), [keyboard shortcuts](shortcuts.md).
-- To publish: the [Catalog reference](../catalog.md), its [logs](catalog-logs.md) and [why it is safe to open](security.md).
+- To publish: the [Catalog reference](catalog/index.md), its [logs](catalog-logs.md) and [why it is safe to open](security.md).
 - To read the data yourself: [the folder of a night](night-layout.md), [the formats](formats.md), [the Python package](python.md).

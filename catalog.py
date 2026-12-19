@@ -13,7 +13,7 @@
                                        the site, under an account that reads the data and writes only in runs/ and
                                        requests/ of the catalog folder
 
-CATALOG is the folder holding catalog.toml, datasets/, events/ and campaigns/ (docs/catalog.md). The data
+CATALOG is the folder holding catalog.toml, datasets/, events/ and campaigns/ (docs/users/catalog/describe.md). The data
 themselves are never written: the index, the cache and the descriptions live elsewhere.
 """
 
@@ -55,7 +55,7 @@ def main():
             p.add_argument("-v", "--verbose", action="store_true")
             p.add_argument("--dev-roles", action="store_true", help="development only: the page chooses its role in its "
                            "header (visitor or admin), so anyone may be admin. Never on a public site: the accounts are "
-                           "the [accounts] of catalog.toml (the front server and the LDAP, docs/catalog.md)")
+                           "the [accounts] of catalog.toml (the front server and the LDAP, docs/users/catalog/accounts.md)")
     a = ap.parse_args()
     try:
         if a.cmd == "check":

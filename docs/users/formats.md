@@ -178,7 +178,7 @@ are part of the fingerprint of the session.
 ### Writing the RMS format
 
 `meteorlink/review/formats/rms_write.py` writes this format, so that the tools of RMS open frames and labels of
-MeteorLink without a conversion. The Catalog uses it for the *extract for RMS* ([Downloads](../catalog.md#downloads)).
+MeteorLink without a conversion. The Catalog uses it for the *extract for RMS* ([Downloads](catalog/downloads.md)).
 
 | Function | Writes |
 |---|---|

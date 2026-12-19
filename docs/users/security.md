@@ -2,7 +2,7 @@
 
 MeteorLink Catalog is meant to be opened to the public: anybody may browse the datasets, look at the frames and
 download them. This page says what protects the recordings and the server, and why. The details are in the
-[Catalog reference](../catalog.md#what-protects-the-data-and-the-site); the code is in `meteorlink/catalog/`, mainly
+[Catalog reference](catalog/served.md#what-protects-the-data-and-the-site); the code is in `meteorlink/catalog/`, mainly
 `web.py` (the routes), `accounts.py`, `download.py`, `quota.py`, `settings.py` and `proposals.py`.
 
 The rules below are few and checked in one place each. The code is reviewed regularly against them.
@@ -71,7 +71,7 @@ The page shows or hides buttons for comfort; the **server** decides.
   checked again by the runner, which reads the queue as "only a file".
 - **The site never runs a command.** FMDT is run by the runner (`catalog.py run-requests`), a program apart, which
   may run under its own account: a site taken over gets no more than the right to put valid requests in a queue of
-  fifty ([The runner of the requests](../catalog.md#the-runner-of-the-requests)).
+  fifty ([The runner of the requests](catalog/runner.md)).
 - **Development roles stay local.** With `serve --dev-roles` the page says its role, so anybody may say admin. Then
   only the public datasets exist, the site uses `settings.dev.yaml` and `roles.dev.yaml`, a request whose `Host` is
   not this machine is refused (a page of another site pointed at `127.0.0.1` cannot use it), and `--dev-roles`
@@ -103,7 +103,7 @@ A **place** is an IPv4 address, or the `/56` of an IPv6 address (what a provider
 within an IPv6 one (mapped, 6to4, Teredo). What a download needs is held when it starts and given back at its end,
 so that downloads at the same time cannot pass the daily limit together. A refusal says when to try again
 (`429` or `503` with `Retry-After`). The limits are changed by an admin on *Administration > Settings*; a value that
-is not valid takes its default, so a typo never opens a limit ([Settings](../catalog.md#settings)).
+is not valid takes its default, so a typo never opens a limit ([Settings](catalog/administration.md#settings)).
 
 ### Privacy
 
@@ -192,7 +192,7 @@ server {
 
 This example has no sign-in: it empties the headers of the login, so everybody is a visitor. For the accounts of the
 team, the front server signs in against the LDAP and sets `X-Remote-User` and `X-Catalog-Proxy` itself: an Apache
-example is in the [Catalog reference](../catalog.md#accounts).
+example is in the [Catalog reference](catalog/accounts.md).
 
 !!! warning "Before opening the site"
     - `[accounts]` with `proxy_secret_file` (16 characters at least, mode `0600`), the same secret set by the front
@@ -201,7 +201,7 @@ example is in the [Catalog reference](../catalog.md#accounts).
     - the front server gives the `uid` of the LDAP entry, not what the user typed (logins are compared as written);
     - `url` set in `catalog.toml`;
     - the runner under its own account, `requests/` shared through a group ([The two
-      accounts](../catalog.md#the-runner-of-the-requests));
+      accounts](catalog/runner.md));
     - the messages of `catalog.py serve` at start read: it says what is missing (secret, packages, encryption of the
       directory, listening address).
 

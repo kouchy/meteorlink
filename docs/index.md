@@ -41,7 +41,7 @@ datasets.** MeteorLink is two web applications that share one Python package and
     On a server: browse the recorded nights as datasets, watch them in the viewer, download them, propose labels,
     and cite a dataset by its address, its fingerprint and its version.
 
-    [:lucide-arrow-right: Use the Catalog](catalog.md)
+    [:lucide-arrow-right: Use the Catalog](users/catalog/index.md)
 
 -   :lucide-hard-drive: **Data on disk**
 

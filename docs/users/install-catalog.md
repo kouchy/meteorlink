@@ -6,7 +6,7 @@ title: Install a Catalog server
 
 MeteorLink Catalog publishes recorded nights as datasets: a page per dataset, a viewer, downloads, citable
 versions. It needs no camera and no GPS: any Ubuntu server that can read the recordings (a lab server, a NAS) will
-do. This page goes from an empty server to a site you can open; the [Catalog reference](../catalog.md) has the rest.
+do. This page goes from an empty server to a site you can open; the [Catalog reference](catalog/index.md) has the rest.
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,7 @@ path = "12"                         # relative to the path of the dataset
 ```
 
 Licence, DOI, sensor, optics, position, events and campaigns can be added now or later, from the files or from the
-page of the dataset: see [The catalog folder](../catalog.md#the-catalog-folder).
+page of the dataset: see [The catalog folder](catalog/describe.md#the-catalog-folder).
 
 ## 3. Check and index
 
@@ -120,9 +120,9 @@ folder: [The logs of the Catalog](catalog-logs.md).
 
 - **HTTPS and limits**: put nginx or Apache in front. `system/nginx-catalog.conf` is an example to adapt (the
   name of the site, the certificates); set `url` in `catalog.toml` to the public address of the site. Why each line
-  is there: [What protects the data and the site](../catalog.md#what-protects-the-data-and-the-site).
+  is there: [What protects the data and the site](catalog/served.md#what-protects-the-data-and-the-site).
 - **Accounts for the team**: the front server signs people in (LDAP) and passes the login; `roles.yaml` gives them
-  their rights. See [Accounts](../catalog.md#accounts).
+  their rights. See [Accounts](catalog/accounts.md).
 - **What stays private**: a dataset with `visibility = ["group"]` exists only for the accounts of that group. See
   [Security](security.md).
 

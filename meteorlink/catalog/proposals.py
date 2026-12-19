@@ -1,4 +1,4 @@
-"""Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/catalog.md).
+"""Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/users/catalog/proposals.md).
 
 A visitor makes their own labels in the viewer (kept in their browser, static/catalog/layer.js) and proposes them to
 the team, under a name or pseudonym they choose. A proposal waits in a queue of the catalog folder (proposals/), seen

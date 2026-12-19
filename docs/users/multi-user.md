@@ -175,7 +175,7 @@ new object keeps the name of who proposed it in its note ("(proposed by NAME)").
 
 ## MeteorLink Catalog: accounts and roles
 
-Module `meteorlink/catalog/accounts.py`; configuration in the [Catalog reference](../catalog.md#accounts).
+Module `meteorlink/catalog/accounts.py`; configuration in the [Catalog reference](catalog/accounts.md).
 
 The Catalog never sees a password. The front server (Apache or nginx, the one with HTTPS) signs the team in against
 the LDAP of the laboratory and passes the login in a header. `roles.yaml`, in the catalog folder, gives roles to
@@ -208,7 +208,7 @@ too). The page shows the same table on *Administration > Accounts and roles*.
 Besides this table:
 
 - everybody may read, and download within the daily limits (an account has its own limits:
-  [Settings](../catalog.md#settings));
+  [Settings](catalog/administration.md#settings));
 - any account signed in may give itself a name (first and last name, or a pseudonym), written with the labels it
   proposes instead of its login;
 - a dataset whose `visibility` is a list of groups exists only for the accounts of these groups and for the admins.
@@ -238,7 +238,7 @@ of MeteorLink Campaign (`static/catalog/layer.js`).
 
 **Propose…** in the *Mine* bar sends these labels to the team. It is the only thing the public writes, and it exists
 only where a team can read it (accounts, or `--dev-roles`). Module `meteorlink/catalog/proposals.py`; details and
-limits in the [Catalog reference](../catalog.md#proposals-of-labels).
+limits in the [Catalog reference](catalog/proposals.md).
 
 - **Who.** A visitor or a reader proposes under a name or pseudonym (1 to 40 characters). It may not be the login or
   the name of someone of the team. An annotator, a validator or an admin proposes under the account.
