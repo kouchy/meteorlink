@@ -473,6 +473,7 @@ class Stats:
         self.fmdt_connected = False
         self.fmdt_sent = self.fmdt_dropped = self.fmdt_offline = 0
         self.fmdt_black = 0
+        self.fmdt_noise = None   # auto black: the noise of the background (robust std, raw units)
 
 
 def free_gb(path):
@@ -627,7 +628,8 @@ class FmdtFeed(threading.Thread):
     slow the oldest waiting frames are dropped; when it is gone, the feed waits for a new reader. Each frame sent is
     a row of fmdt_index.csv (FMDT frame -> acquired frame)."""
 
-    def __init__(self, fifo, out, width, height, pixel_format, shift, black, black_period, backlog, stats, restart):
+    def __init__(self, fifo, out, width, height, pixel_format, shift, black, black_period, backlog, stats, restart,
+                 black_offset=0, black_sigma=2.0, black_noise_free=8.0):
         super().__init__(daemon=True)
         if pixel_format != "Mono8":
             raise DriverError("the FMDT feed of this driver library takes Mono8 frames only (got %s)" % pixel_format)
@@ -636,6 +638,7 @@ class FmdtFeed(threading.Thread):
         self.auto = black == "auto"
         self.black = 0 if self.auto else int(black)
         self.period, self.backlog = black_period, backlog
+        self.offset, self.sigma, self.noise_free = black_offset, black_sigma, black_noise_free
         self.q = collections.deque()
         self.cv = threading.Condition()
         self.closed = False
@@ -667,9 +670,17 @@ class FmdtFeed(threading.Thread):
         return data if key == (0, 0) else data.translate(t)
 
     def _measure(self, data, smooth):
+        """The sky background (median of a sample of the frame), plus --fmdt-black-offset, plus an adaptive margin
+        above the noise: max(0, sigma * noise - noise_free) gray8 levels, noise = 1.4826 MAD (as basler_meteor_night)."""
         sample = sorted(data[::97])
         m = sample[len(sample) // 2] if sample else 0
-        smooth = m if smooth < 0 else 0.5 * smooth + 0.5 * m
+        dev = sorted(abs(v - m) for v in sample)
+        noise = 1.4826 * dev[len(dev) // 2] if dev else 0.0
+        unit = float(1 << self.shift)
+        margin = max(0.0, self.sigma * noise / unit - self.noise_free) * unit
+        self.stats.fmdt_noise = noise   # raw units, as basler_meteor_night prints it
+        target = m + self.offset + margin
+        smooth = target if smooth < 0 else 0.5 * smooth + 0.5 * target
         self.black = max(0, round(smooth))
         self.stats.fmdt_black = self.black
         return smooth
@@ -749,6 +760,8 @@ def status_line(st, written_fps, free, pool_free, pool, fmdt, auto_black):
         s += (" | fmdt: %s sent=%d dropped=%d queue=%d black=%d%s"
               % ("on" if st.fmdt_connected else "OFF", st.fmdt_sent, st.fmdt_dropped, fmdt.qsize(), st.fmdt_black,
                  "(auto)" if auto_black else ""))
+        if auto_black and st.fmdt_noise is not None:
+            s += " noise=%.1f" % st.fmdt_noise
     return s
 
 
@@ -830,6 +843,8 @@ def acquire(args, manifest, driver, preview=False):
         "segment_s": args.segment_s, "compression": args.compress,
         "compression_level": args.compress_level if args.compress != "none" else 0, "fmdt_feed": bool(fifo),
         "fmdt_shift": getattr(args, "fmdt_shift", -1), "fmdt_black": black if black == "auto" else int(black),
+        "fmdt_black_offset": getattr(args, "fmdt_black_offset", 0), "fmdt_black_sigma": getattr(args, "fmdt_black_sigma", 2.0),
+        "fmdt_black_noise_free": getattr(args, "fmdt_black_noise_free", 8.0),
         "ram_pool_frames": pool, "preview": preview,
     }
     write_atomic(os.path.join(args.out, ACQUISITION, "session_%s.json" % fmt_ut(time.time_ns())),
@@ -841,7 +856,7 @@ def acquire(args, manifest, driver, preview=False):
     fmdt = None
     if fifo:
         fmdt = FmdtFeed(fifo, args.out, w, h, pix, args.fmdt_shift, black, args.fmdt_black_period, args.fmdt_backlog,
-                        stats, restart)
+                        stats, restart, args.fmdt_black_offset, args.fmdt_black_sigma, args.fmdt_black_noise_free)
         fmdt.start()
     index, ret = 0, EXIT_OK
     last_status = last_frame = time.monotonic()
@@ -969,6 +984,10 @@ def parser(manifest):
             q.add_argument("--fmdt-shift", type=int, default=-1, help="right shift to 8 bits (-1: from the format)")
             q.add_argument("--fmdt-black", default="0", help="black level subtracted before the shift, or auto")
             q.add_argument("--fmdt-black-period", type=float, default=1.0, help="auto black: seconds between measures")
+            q.add_argument("--fmdt-black-offset", type=int, default=0, help="auto black: raw units added to the median")
+            q.add_argument("--fmdt-black-sigma", type=float, default=2.0,
+                           help="auto black: noise margin max(0, a * noise - b) above the median, a (gray8 levels)")
+            q.add_argument("--fmdt-black-noise-free", type=float, default=8.0, help="auto black: b of the margin")
             q.add_argument("--fmdt-backlog", type=int, default=50, help="frames waiting for FMDT before dropping")
     return p
 

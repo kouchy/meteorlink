@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Tests of the night runner (meteorlink/campaign/nightrun.py), with a fake camera driver and the fake FMDT of
+dev/fake_fmdt.py: a night to its end, stopped, a driver that fails, a driver that refuses, an FMDT that crashes in a
+loop, new FMDT values applied live, FMDT paused, a runner that crashed (resumed), a machine that restarted (resumed or
+not, as the plan says), a night without FMDT. No systemd, no camera, no chrony needed.
+
+    python3 -B dev/test_nightrun.py [-v] [name...]
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+from meteorlink.campaign import nightrun  # noqa: E402
+
+FAKE_FMDT = os.path.join(HERE, "fake_fmdt.py")
+VERBOSE = "-v" in sys.argv
+
+# A driver of contract 1 that writes nothing but what the runner looks at: its log, a session file, and frames of
+# 8 x 8 pixels to the FIFO of FMDT (FAKE_DRIVER=ok|fail|refuse|ignore-term).
+FAKE_DRIVER = r'''#!/usr/bin/env python3
+import os, signal, struct, sys, time
+a = sys.argv[1:]
+opt = lambda n, d=None: a[a.index(n) + 1] if n in a else d
+mode = os.environ.get("FAKE_DRIVER", "ok")
+log = lambda m: print("[%s] %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m), file=sys.stderr, flush=True)
+if a[0] != "acquire":
+    sys.exit(1)
+if mode == "refuse":
+    log("(EE) no such camera: refused"); sys.exit(1)
+out = opt("--out")
+os.makedirs(os.path.join(out, "recording"), exist_ok=True)
+with open(os.path.join(out, "args.txt"), "a") as f:
+    f.write(" ".join(a) + "\n")
+until = opt("--until")
+end = time.mktime(time.strptime(until, "%Y-%m-%dT%H:%M:%S")) - time.timezone if until else None
+st = {"stop": False, "usr1": False}
+signal.signal(signal.SIGTERM, lambda *x: st.__setitem__("stop", True))
+signal.signal(signal.SIGUSR1, lambda *x: st.__setitem__("usr1", True))
+if mode == "ignore-term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+fifo, fd, n, t0 = opt("--fmdt-fifo"), -1, 0, time.time()
+log("(II) camera fake opened")
+while not st["stop"] and (end is None or time.time() < end):
+    if mode == "fail" and time.time() - t0 > 1.0:
+        log("(EE) camera lost for good"); sys.exit(2)
+    if st["usr1"]:
+        st["usr1"] = False
+        if fd >= 0:
+            os.close(fd); fd = -1
+            log("(II) FMDT restart requested (SIGUSR1)")
+            time.sleep(1.5)
+    if fifo and fd < 0:
+        try:
+            fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK); os.set_blocking(fd, True)
+            os.write(fd, struct.pack("<8sII", b"FMDTRAW1", 8, 8))
+        except OSError:
+            fd = -1
+    if fd >= 0:
+        try:
+            os.write(fd, bytes([n % 7] * 64))
+        except OSError:
+            os.close(fd); fd = -1
+    n += 1
+    if n % 10 == 0:
+        log("grabbed=%d gaps=0 err=0 overflow=0 | disk: written=%d (10.0 fps) free=100.0GB pool_free=10/10" % (n, n))
+    time.sleep(0.1)
+if fd >= 0:
+    os.close(fd)
+log("(II) done")
+sys.exit(0)
+'''
+
+
+def setup(tmp, **plan):
+    drv = os.path.join(tmp, "drivers", "fake", "meteorlink-fake")
+    os.makedirs(os.path.dirname(drv), exist_ok=True)
+    with open(drv, "w") as f:
+        f.write(FAKE_DRIVER)
+    os.chmod(drv, 0o755)
+    state = os.path.join(tmp, "state")
+    out = os.path.join(tmp, "nights", "2026-12-20")
+    p = {"plan_id": "p1", "created": time.time(), "out": out, "duration_min": None, "until": None,
+         "driver": {"name": "fake", "binary": drv}, "camera": "cam0", "settings": {"pixel_format": "Mono8", "fps": 10.0},
+         "segment_s": 2, "compress": "none", "gps_log": False, "allow_internal": True, "simulated": True,
+         "restart_after_reboot": False,
+         "fmdt": {"enabled": True, "bin": FAKE_FMDT, "logs_dir": os.path.join(tmp, "fmdt_logs"),
+                  "preset": {"name": "test", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"},
+                             "more": {"trk_angle": "10"}, "options": "--mtn-no-reg", "ext_margin": 15,
+                             "fmdt_shift": "auto", "fmdt_black": "auto"}}}
+    for k, v in plan.items():
+        if k == "fmdt":
+            p["fmdt"].update(v)
+        else:
+            p[k] = v
+    nightrun.write_json(nightrun.files(state)["plan"], p)
+    return state, out, p
+
+
+def start(state, env=None):
+    e = dict(os.environ, **(env or {}))
+    e["PYTHONPATH"] = ROOT
+    return subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "nightrun.py"), "run", "--state-dir", state],
+                            env=e, stdout=None if VERBOSE else subprocess.DEVNULL, stderr=None if VERBOSE else subprocess.DEVNULL)
+
+
+def run_of(state):
+    return nightrun.read_json(nightrun.files(state)["run"], {}) or {}
+
+
+def wait_for(cond, timeout=20, what="condition"):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        v = cond()
+        if v:
+            return v
+        time.sleep(0.2)
+    raise AssertionError("timeout waiting for %s" % what)
+
+
+def until_in(s):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + s))
+
+
+def ask_stop(state, proc):
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time()})
+    proc.send_signal(signal.SIGTERM)
+
+
+# ---------------------------------------------------------------------------------------------------------------- #
+def test_to_its_end(tmp):
+    state, out, _ = setup(tmp, until=until_in(4))
+    pr = start(state)
+    assert pr.wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished", r
+    assert os.path.isdir(os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")), os.listdir(os.path.join(out, "fmdt", "live"))
+    for d in ("recording", "acquisition", "config", "time", "fmdt/live", "fmdt/meteor_clips"):
+        assert os.path.isdir(os.path.join(out, d)), d
+    assert json.load(open(os.path.join(out, "config", "fmdt_preset.json")))["name"] == "test"
+    args = open(os.path.join(out, "args.txt")).read()
+    assert "--settings" in args and "--fmdt-fifo" in args and "--until" in args and "--fmdt-black auto" in args, args
+    run1 = os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")
+    cmd = open(os.path.join(run1, "command.txt")).read()
+    assert "--ccl-hyst-lo 12" in cmd and "--trk-angle 10" in cmd and "--mtn-no-reg" in cmd, cmd
+    assert open(os.path.join(run1, "fmdt_params.txt")).read().startswith("hyst=12/22 knn=40 ddev=7")
+    assert "night finished" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert "(II) camera fake opened" in open(os.path.join(out, "acquisition", "acquisition.log")).read()
+    assert not os.path.exists(r["fifo"]), "FIFO left"
+    settings = open(nightrun.files(state)["settings"]).read()
+    assert 'pixel_format = "Mono8"' in settings and "fps = 10.0" in settings, settings
+
+
+def test_stopped(tmp):
+    state, out, _ = setup(tmp)
+    pr = start(state)
+    wait_for(lambda: run_of(state).get("status") == "running", what="running")
+    wait_for(lambda: (run_of(state).get("fmdt") or {}).get("state") == "running", what="FMDT running")
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and r["outcome"] == "stopped from Campaign", r
+    # a second start of the same plan does nothing
+    assert start(state).wait(10) == 0 and run_of(state)["launch"] == r["launch"]
+
+
+def test_driver_fails(tmp):
+    state, out, _ = setup(tmp)
+    pr = start(state, {"FAKE_DRIVER": "fail"})
+    assert pr.wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and "camera lost for good" in r["error"] and r["error_id"].startswith("driver-"), r
+    # never started again by itself
+    assert start(state, {"FAKE_DRIVER": "ok"}).wait(10) == 0 and run_of(state)["status"] == "failed"
+
+
+def test_driver_refuses(tmp):
+    state, out, _ = setup(tmp)
+    assert start(state, {"FAKE_DRIVER": "refuse"}).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "refused" and "no such camera" in r["error"], r
+
+
+def test_missing_driver(tmp):
+    state, out, p = setup(tmp)
+    p["driver"]["binary"] = os.path.join(tmp, "nope")
+    nightrun.write_json(nightrun.files(state)["plan"], p)
+    assert start(state).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "refused" and "missing" in r["error"], r
+
+
+def test_fmdt_crash_loop(tmp):
+    old = nightrun.FMDT_GIVE_UP
+    state, out, _ = setup(tmp)
+    pr = start(state, {"FAKE_FMDT_EXIT": "3"})
+    # quick failures in a row, waits 2, 4, 8, 16 s between them: given up at the 5th (about 30 s)
+    r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("state") == "given_up" and run_of(state), 60, "FMDT given up")
+    assert r["fmdt"]["quick_failures"] == old and "not started again" in r["fmdt"]["error"], r["fmdt"]
+    assert r["status"] == "running"   # the recording goes on
+    runs = len(os.listdir(os.path.join(out, "fmdt", "live"))) - 1   # fmdt_index.csv is not written by the fake
+    time.sleep(3)
+    assert len(os.listdir(os.path.join(out, "fmdt", "live"))) - 1 == runs, "FMDT started again after it was given up"
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+
+
+def test_fmdt_live_and_pause(tmp):
+    state, out, _ = setup(tmp)
+    f = nightrun.files(state)
+    pr = start(state)
+    wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 1, what="FMDT run 1")
+    nightrun.write_json(f["live"], {"values": {"hyst_lo": "30", "hyst_hi": "50", "knn_d": "40", "trk_ddev": "7"},
+                                    "opts": "--trk-angle 15"})
+    pr.send_signal(signal.SIGUSR1)
+    r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 2 and run_of(state), what="FMDT run 2")
+    assert r["fmdt"]["params"]["hyst_lo"] == "30" and r["fmdt"]["quick_failures"] == 0, r["fmdt"]
+    cmd = open(os.path.join(r["fmdt"]["dir"], "command.txt")).read()
+    assert cmd.index("--trk-angle 15") < cmd.index("--trk-angle 10"), cmd   # live first: FMDT keeps the first one
+    open(f["paused"], "w").close()
+    pr.send_signal(signal.SIGUSR1)
+    wait_for(lambda: (run_of(state).get("fmdt") or {}).get("state") == "paused", what="FMDT paused")
+    time.sleep(2.5)
+    assert run_of(state)["fmdt"]["run"] == 2
+    os.remove(f["paused"])
+    wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 3, what="FMDT run 3 after the pause")
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+
+
+def test_runner_crash_resumes(tmp):
+    state, out, _ = setup(tmp)
+    pr = start(state)
+    first = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    driver_pid = first["pids"]["driver"]
+    pr.kill()   # the runner dies; its driver goes on (without systemd nothing stops it): stop it as systemd would
+    pr.wait()
+    os.kill(driver_pid, signal.SIGTERM)
+    time.sleep(1.5)
+    pr = start(state)   # what systemd does (Restart=on-failure)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != first["launch"]
+                 and run_of(state), what="resumed")
+    assert r["resumes"] == 1 and len(r["launches"]) == 2 and "crash" in r["events"][-1]["msg"], r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+
+
+def test_reboot(tmp):
+    for restart in (False, True):
+        sub = os.path.join(tmp, str(restart))
+        state, out, p = setup(sub, restart_after_reboot=restart)
+        f = nightrun.files(state)
+        nightrun.write_json(f["run"], {"plan_id": "p1", "status": "running", "boot_id": "another-boot", "launch": "20261220_200000",
+                                       "launches": ["20261220_200000"], "resumes": 0, "updated": "2026-12-20T21:00:00Z"})
+        pr = start(state)
+        if not restart:
+            assert pr.wait(30) == 0
+            r = run_of(state)
+            assert r["status"] == "failed" and "restarted" in r["error"], r
+        else:
+            r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != "20261220_200000"
+                         and run_of(state), what="resumed after reboot")
+            assert "machine restarted" in r["events"][-1]["msg"], r
+            ask_stop(state, pr)
+            assert pr.wait(30) == 0
+
+
+def test_shutdown_interrupts(tmp):
+    """A SIGTERM Campaign did not ask for (the machine shuts down): interrupted, resumed at the next start."""
+    state, out, _ = setup(tmp, restart_after_reboot=True)
+    pr = start(state)
+    wait_for(lambda: run_of(state).get("status") == "running", what="running")
+    pr.send_signal(signal.SIGTERM)
+    assert pr.wait(30) == 0
+    assert run_of(state)["status"] == "interrupted"
+
+
+def test_end_passed_while_down(tmp):
+    state, out, p = setup(tmp, until=until_in(-60), restart_after_reboot=True)
+    nightrun.write_json(nightrun.files(state)["run"], {"plan_id": "p1", "status": "running", "boot_id": "x", "launch": "a"})
+    assert start(state).wait(10) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and "end came" in r["outcome"], r
+
+
+def test_without_fmdt(tmp):
+    state, out, _ = setup(tmp, until=until_in(3), fmdt={"enabled": False, "why_off": "the driver does not feed FMDT (fmdt = false)"})
+    assert start(state).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and r["fmdt"]["state"] == "off", r
+    assert "--fmdt-fifo" not in open(os.path.join(out, "args.txt")).read()
+    assert "fmdt = false" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+
+
+def test_fmdt_args():
+    args, vals = nightrun.fmdt_args({"params": {"hyst_lo": "1", "hyst_hi": "2", "knn_d": "3", "trk_ddev": "4"},
+                                     "more": {"mrp_s_min": "6"}, "options": "--trk-all"},
+                                    {"values": {"hyst_lo": "5"}, "opts": "--mrp-s-min 9"})
+    assert args == ["--ccl-hyst-lo", "5", "--ccl-hyst-hi", "2", "--knn-d", "3", "--trk-ddev", "4", "--mrp-s-min", "9",
+                    "--mrp-s-min", "6", "--trk-all"], args
+
+
+TESTS = [test_to_its_end, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
+         test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_shutdown_interrupts,
+         test_end_passed_while_down, test_without_fmdt, test_fmdt_args]
+
+
+def main():
+    names = [a for a in sys.argv[1:] if not a.startswith("-")]
+    failed = 0
+    for t in TESTS:
+        if names and t.__name__ not in names:
+            continue
+        t0 = time.time()
+        try:
+            if t.__code__.co_argcount:
+                with tempfile.TemporaryDirectory() as tmp:
+                    t(tmp)
+            else:
+                t()
+            print("ok    %-28s %.1f s" % (t.__name__, time.time() - t0), flush=True)
+        except Exception:
+            failed += 1
+            print("FAIL  %s\n%s" % (t.__name__, traceback.format_exc()), flush=True)
+    print("%d tests, %d failed" % (len(TESTS) if not names else len(names), failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

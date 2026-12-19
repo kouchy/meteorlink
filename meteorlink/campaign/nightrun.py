@@ -1,0 +1,650 @@
+"""The night runner: what records a night, apart from the dashboard.
+
+Campaign writes the plan of the night (plan.json in the state folder of the night) and starts this program in its own
+systemd user unit, meteorlink-night.service (without systemd: in a session of its own). From then on the night does not
+depend on Campaign: a crash, a stop or an update of the dashboard leaves the camera, FMDT and the GPS log running.
+Campaign only reads run.json, which this program keeps up to date, and asks for things by files and signals:
+
+    stop.json + SIGTERM   stop the night (the driver closes its segments, FMDT writes its tracks)
+    SIGUSR1               restart FMDT (new values in fmdt_live.json, or fmdt_paused created / removed)
+    SIGUSR2               FMDT given up after a crash loop: try it again
+
+What it runs, all in the folder of the night (docs/users/night-layout.md):
+    the camera driver      <driver> acquire --out NIGHT ... >> acquisition/acquisition.log   (docs/dev/camera-drivers.md)
+    FMDT                   fmdt/live/<launch>_run_<n>/, started again when it ends while the driver runs; given up
+                           after FMDT_GIVE_UP quick failures in a row (a crash loop), the recording going on
+    the GPS log            gpspipe -w > time/gps_<launch>.json (gpsd), started again if it ends
+    the clock              chronyc tracking > time/chrony_start_<launch>.txt, chrony_end_<launch>.txt
+
+Outcome of a night (run.json "status"): finished (its end, the end of the input, or stopped), refused (the driver or a
+check refused to start: nothing recorded), failed (the driver stopped while recording, or the machine restarted and the
+night was not to be restarted): Campaign shows a failure as an error of its notification centre until it is
+acknowledged. A driver that fails is never started again by itself.
+
+Restarts: when this program itself ends without its night being over (a crash: systemd starts it again), it resumes
+the night in the same folder (a new launch); after a restart of the machine, only when the plan says so
+("Restart acquisition automatically after reboot", plan["restart_after_reboot"]) and the end is still to come.
+
+Standard library only; meteorlink.review.layout for the folders.
+"""
+
+import datetime as dt
+import errno
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+from meteorlink.review import layout
+
+STATUS_FINAL = ("finished", "refused", "failed")
+FMDT_QUICK_S = 60          # an FMDT run shorter than this, not asked for, is a quick failure
+FMDT_GIVE_UP = 5           # quick failures in a row: FMDT is given up for the night (the recording goes on)
+FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
+GPS_RETRY_S = 30
+CLOCK_WAIT_S = 600         # after a restart of the machine: time left to chrony to synchronize before recording anyway
+TICK_S = 0.5
+EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2   # of a driver (contract 1)
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# Files of the state folder of the night (STATE_DIR/night): what Campaign and this program share
+# ------------------------------------------------------------------------------------------------------------------ #
+def night_state_dir(state_dir):
+    return os.path.join(state_dir, "night")
+
+
+def files(state_dir):
+    d = night_state_dir(state_dir)
+    return {"dir": d, "plan": os.path.join(d, "plan.json"), "run": os.path.join(d, "run.json"),
+            "stop": os.path.join(d, "stop.json"), "live": os.path.join(d, "fmdt_live.json"),
+            "paused": os.path.join(d, "fmdt_paused"), "settings": os.path.join(d, "camera_settings.toml"),
+            "ack": os.path.join(d, "acknowledged.json")}
+
+
+def read_json(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = os.path.join(os.path.dirname(path), ".%s.tmp" % os.path.basename(path))
+    with open(tmp, "w") as f:
+        json.dump(obj, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def toml_text(values, comment=None):
+    """A flat TOML table of str / int / float / bool values: the settings file given to the driver."""
+    lines = ["# %s" % comment] if comment else []
+    for k, v in values.items():
+        if isinstance(v, bool):
+            v = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            v = repr(v)
+        else:
+            v = json.dumps(str(v), ensure_ascii=False)
+        lines.append("%s = %s" % (k, v))
+    return "\n".join(lines) + "\n"
+
+
+def boot_id():
+    """The id of this boot of the machine (Linux), to tell a restart of the machine from a crash of this program."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except OSError:   # macOS: the time of the boot
+        try:
+            out = subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=5).stdout
+            return out.split("}")[0].strip() or "?"
+        except (OSError, subprocess.SubprocessError):
+            return "?"
+
+
+def utc_tag(t=None):
+    return dt.datetime.fromtimestamp(time.time() if t is None else t, dt.timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+
+def iso(t):
+    return None if t is None else dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def alive(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def plan_end(plan):
+    """The end of the night as a Unix time, None when it has none (until stopped)."""
+    if plan.get("until"):
+        return dt.datetime.strptime(plan["until"], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp()
+    if plan.get("duration_min"):
+        return plan["created"] + float(plan["duration_min"]) * 60
+    return None
+
+
+def fmdt_args(preset, live):
+    """The options of FMDT from the preset of the night, the values applied live first (FMDT keeps the first
+    occurrence of an option): the 4 detection settings, the live options, then the other settings and options of the
+    preset."""
+    from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS
+    live = live or {}
+    vals = dict(preset.get("params") or {}, **(live.get("values") or {}))
+    args = []
+    for k, _, opt, _, _ in FMDT_PARAMS:
+        if str(vals.get(k, "")).strip():
+            args += [opt, str(vals[k])]
+    args += (live.get("opts") or "").split()
+    more = preset.get("more") or {}
+    for k, opt, *_ in FMDT_MORE:
+        if str(more.get(k, "")).strip():
+            args += [opt, str(more[k])]
+    args += (preset.get("options") or "").split()
+    return args, vals
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# The runner
+# ------------------------------------------------------------------------------------------------------------------ #
+class Runner:
+    def __init__(self, state_dir):
+        self.f = files(state_dir)
+        self.plan = read_json(self.f["plan"])
+        self.run = {}
+        self.driver = self.fmdt = self.gps = None
+        self.fmdt_n = 0
+        self.fmdt_started = 0.0
+        self.fmdt_quick = 0
+        self.fmdt_next = 0.0
+        self.restart_asked = -1e9
+        self.gps_next = 0.0
+        self.term = False          # SIGTERM / SIGINT received
+        self.usr1 = self.usr2 = False
+        self.log_f = None
+
+    # --- what is written -------------------------------------------------------------------------------------------
+    def say(self, msg):
+        """A message of the runner: in acquisition/night_runner.log of the night, and on stdout (the journal)."""
+        line = "[%s] %s" % (dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), msg)
+        print(line, flush=True)
+        if self.log_f:
+            try:
+                self.log_f.write(line + "\n")
+                self.log_f.flush()
+            except OSError:
+                pass
+
+    def save(self, **kw):
+        self.run.update(kw)
+        self.run["updated"] = iso(time.time())
+        self.run["pids"] = {"runner": os.getpid(), "driver": self.driver.pid if self.driver and self.driver.poll() is None else None,
+                            "fmdt": self.fmdt.pid if self.fmdt and self.fmdt.poll() is None else None,
+                            "gps": self.gps.pid if self.gps and self.gps.poll() is None else None}
+        try:
+            write_json(self.f["run"], self.run)
+        except OSError as e:
+            print("run.json not written: %s" % e, flush=True)
+
+    # --- deciding what to do -------------------------------------------------------------------------------------
+    def decide(self):
+        """'fresh', 'resume' or None (nothing to do), from the plan and what the last runner of this plan wrote."""
+        plan = self.plan
+        if not plan or not plan.get("plan_id"):
+            return None
+        prev = read_json(self.f["run"], {}) or {}
+        if prev.get("plan_id") != plan["plan_id"]:
+            return "fresh"
+        self.run = prev
+        if prev.get("status") in STATUS_FINAL:
+            return None
+        end = plan_end(plan)
+        stop = read_json(self.f["stop"], {}) or {}
+        why = None
+        if stop.get("plan_id") == plan["plan_id"]:
+            why = "stopped from Campaign while its runner was down"
+        elif end is not None and time.time() >= end - 60:
+            why = "its end came while its runner was down"
+        if why:
+            self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": "night over: " + why})
+            self.save(status="finished", ended=iso(time.time()), outcome=why)
+            return None
+        if prev.get("boot_id") == boot_id():
+            return "resume"   # this program ended in the middle of the night (a crash): systemd started it again
+        if plan.get("restart_after_reboot"):
+            return "resume"
+        self.save(status="failed", ended=iso(time.time()),
+                  error="the machine restarted during the night (at %s or before) and \"Restart acquisition "
+                        "automatically after reboot\" was not chosen: the night was not restarted" % prev.get("updated"),
+                  error_id="reboot-%s" % prev.get("launch"))
+        return None
+
+    # --- checks before the driver ----------------------------------------------------------------------------------
+    def check(self, resume):
+        """None, or why the night cannot start."""
+        p = self.plan
+        drv = p["driver"]["binary"]
+        if not os.access(drv, os.X_OK):
+            return "the camera driver %s is missing or not executable" % drv
+        if p["fmdt"].get("enabled"):
+            if not os.access(p["fmdt"].get("bin") or "", os.X_OK):
+                return "the FMDT program %s is missing or not executable (build FMDT, or start without detection)" % p["fmdt"].get("bin")
+        if not p.get("allow_internal") and not p.get("simulated"):
+            why = internal_disk(p["out"])
+            if why:
+                return why
+        return None
+
+    def clock(self, out, launch, resume):
+        """chronyc tracking in time/; refused when the clock is not synchronized (unless forced or simulated); after a
+        restart of the machine, waits for it CLOCK_WAIT_S at most, then records anyway."""
+        if not shutil.which("chronyc"):
+            self.say("(WW) chronyc not found: the clock of the machine is not checked")
+            return None
+        path = os.path.join(out, "time", "chrony_start_%s.txt" % launch)
+        t0 = time.time()
+        while True:
+            try:
+                r = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=10)
+                txt = r.stdout + r.stderr
+            except (OSError, subprocess.SubprocessError) as e:
+                txt = "chronyc tracking: %s\n" % e
+            synced = "Leap status     : Normal" in txt or ("Leap status" in txt and ": Normal" in txt.split("Leap status", 1)[1].split("\n", 1)[0])
+            if synced or self.term:
+                break
+            if not resume:
+                if self.plan.get("force") or self.plan.get("simulated"):
+                    self.say("(WW) clock not synchronized: timestamps may jump if chrony steps the clock (%s)"
+                             % ("forced" if self.plan.get("force") else "simulated camera"))
+                    break
+                with open(path, "w") as fo:
+                    fo.write(txt)
+                return "the clock is not synchronized (no GPS fix?): check chronyc sources, or start with the clock not checked"
+            if time.time() - t0 > CLOCK_WAIT_S:
+                self.say("(WW) clock still not synchronized after %d min: recording anyway" % (CLOCK_WAIT_S // 60))
+                break
+            self.save(status="starting", waiting="the clock to be synchronized (chrony)")
+            time.sleep(5)
+        self.run.pop("waiting", None)
+        with open(path, "w") as fo:
+            fo.write(txt)
+        return None
+
+    # --- the processes -------------------------------------------------------------------------------------------
+    def start_gps(self, out, launch):
+        if not self.plan.get("gps_log") or self.term:
+            return
+        if not shutil.which("gpspipe"):
+            if not self.run.get("gps_missing"):
+                self.say("(WW) gpspipe not found (package gpsd-clients): no GPS log for this night")
+                self.run["gps_missing"] = True
+            return
+        try:
+            self.gps = subprocess.Popen(["gpspipe", "-w"], stdout=open(os.path.join(out, "time", "gps_%s.json" % launch), "ab"),
+                                        stderr=open(os.path.join(out, "time", "gps.log"), "ab"), stdin=subprocess.DEVNULL)
+            self.say("(II) GPS log: gpspipe -w > time/gps_%s.json (pid %d)" % (launch, self.gps.pid))
+        except OSError as e:
+            self.say("(WW) GPS log not started: %s" % e)
+
+    def start_driver(self, out, fifo):
+        p = self.plan
+        cmd = [p["driver"]["binary"], "acquire", "--out", out, "--settings", self.f["settings"]]
+        if p.get("camera"):
+            cmd += ["--camera", p["camera"]]
+        end = plan_end(p)
+        if end is not None:
+            cmd += ["--until", dt.datetime.fromtimestamp(end, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")]
+        for opt, key in (("--segment-s", "segment_s"), ("--compress", "compress"), ("--compress-level", "compress_level"),
+                         ("--min-free-gb", "min_free_gb"), ("--ram-mb", "ram_mb")):
+            if p.get(key) not in (None, ""):
+                cmd += [opt, str(p[key])]
+        if fifo:
+            fm = p["fmdt"]
+            cmd += ["--fmdt-fifo", fifo]
+            pre = fm.get("preset") or {}
+            for opt, key in (("--fmdt-shift", "fmdt_shift"), ("--fmdt-black", "fmdt_black"),
+                             ("--fmdt-black-offset", "fmdt_black_offset"), ("--fmdt-black-sigma", "fmdt_black_sigma"),
+                             ("--fmdt-black-noise-free", "fmdt_black_noise_free")):
+                v = pre.get(key)
+                if v not in (None, "", "auto") or (key == "fmdt_black" and v == "auto"):
+                    cmd += [opt, str(v)]
+        log = open(os.path.join(out, "acquisition", "acquisition.log"), "ab")
+        log.write(("[%s] (II) night runner: %s\n" % (iso(time.time()), " ".join(cmd))).encode())
+        log.flush()
+        self.say("(II) camera driver: %s" % " ".join(cmd))
+        env = dict(os.environ, **(p["driver"].get("env") or {}))
+        self.driver = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
+                                       cwd=os.path.dirname(p["driver"]["binary"]))
+
+    def start_fmdt(self, out, launch, fifo):
+        fm = self.plan["fmdt"]
+        self.fmdt_n += 1
+        name = "%s_run_%d" % (launch, self.fmdt_n)
+        d = os.path.join(out, "fmdt", "live", name)
+        logs = os.path.join(fm["logs_dir"], name)
+        os.makedirs(d, exist_ok=True)
+        os.makedirs(logs, exist_ok=True)
+        live = read_json(self.f["live"], {}) or {}
+        opts, vals = fmdt_args(fm.get("preset") or {}, live)
+        margin = str((fm.get("preset") or {}).get("ext_margin", 15))
+        params = "hyst=%s/%s knn=%s ddev=%s margin=%s" % (vals.get("hyst_lo"), vals.get("hyst_hi"), vals.get("knn_d"),
+                                                          vals.get("trk_ddev"), margin)
+        if live.get("opts"):
+            params += " opts=%s" % live["opts"]
+        with open(os.path.join(d, "fmdt_params.txt"), "w") as fo:
+            fo.write(params + "\n")
+        with open(os.path.join(d, "log_path.txt"), "w") as fo:
+            fo.write(os.path.join(logs, "log") + "\n")
+        prog = [fm["bin"]]
+        if shutil.which("stdbuf"):
+            prog = ["stdbuf", "-oL"] + prog   # tracks.txt line by line: the FMDT console of the Logs tab
+        cmd = prog + ["--vid-in-dec", "RAW-STREAM", "--vid-in-path", fifo] + opts + [
+            "--log-path", os.path.join(logs, "log"), "--log-trk-end", "--trk-roi-path", os.path.join(d, "tracks_2_rois.txt"),
+            "--vid-ext-path", os.path.join(out, "fmdt", "meteor_clips", "%s_run%d_meteor_{mid}_track_{tid}.mp4" % (launch, self.fmdt_n)),
+            "--vid-ext-margin", margin]
+        with open(os.path.join(d, "command.txt"), "w") as fo:
+            fo.write(" ".join(cmd) + "\n")
+        self.say("(II) starting FMDT run %d (%s)" % (self.fmdt_n, params))
+        self.fmdt = subprocess.Popen(cmd, stdout=open(os.path.join(d, "tracks.txt"), "wb"),
+                                     stderr=open(os.path.join(d, "stderr.log"), "wb"), stdin=subprocess.DEVNULL)
+        self.fmdt_started = time.monotonic()
+        self.save(fmdt={"state": "running", "run": self.fmdt_n, "dir": d, "params": vals, "opts": live.get("opts", ""),
+                        "quick_failures": self.fmdt_quick, "preset": (fm.get("preset") or {}).get("name")})
+
+    def fmdt_ended(self):
+        rc = self.fmdt.returncode
+        took = time.monotonic() - self.fmdt_started
+        asked = time.monotonic() - self.restart_asked < 15
+        self.fmdt = None
+        self.say("(II) FMDT run %d ended (exit code %s, %.0f s)" % (self.fmdt_n, rc, took))
+        if asked or took >= FMDT_QUICK_S:
+            self.fmdt_quick = 0
+            self.fmdt_next = time.monotonic() + 1.5
+        else:
+            self.fmdt_quick += 1
+            wait = min(60, 2 ** self.fmdt_quick)
+            self.fmdt_next = time.monotonic() + wait
+            if self.fmdt_quick >= FMDT_GIVE_UP:
+                msg = ("FMDT ended %d times in a row after less than %d s (last exit code %s): it is not started again "
+                       "for this night, the recording goes on (FMDT can run on the segments afterwards)"
+                       % (self.fmdt_quick, FMDT_QUICK_S, rc))
+                self.say("(EE) " + msg)
+                self.save(fmdt=dict(self.run.get("fmdt") or {}, state="given_up", error=msg,
+                                    error_id="fmdt-given-up-%s-%d" % (self.run.get("launch"), self.fmdt_n),
+                                    quick_failures=self.fmdt_quick))
+                return
+            self.say("(WW) FMDT ended after %.0f s (%d quick failure(s) in a row): started again in %d s"
+                     % (took, self.fmdt_quick, wait))
+        self.save(fmdt=dict(self.run.get("fmdt") or {}, state="waiting", quick_failures=self.fmdt_quick))
+
+    # --- the night ---------------------------------------------------------------------------------------------------
+    def main(self):
+        how = self.decide()
+        if not how:
+            return 0
+        p = self.plan
+        out = p["out"]
+        launch = utc_tag()
+        resumed = self.run.get("resumes", 0) + (1 if how == "resume" else 0)
+        prev_launch, prev_boot = self.run.get("launch"), self.run.get("boot_id")
+        if how == "fresh":
+            self.run = {"plan_id": p["plan_id"], "started": iso(time.time()), "launches": [], "events": []}
+        self.run.update(launch=launch, boot_id=boot_id(), resumes=resumed, out=out)
+        self.run["launches"] = self.run.get("launches", []) + [launch]
+        self.run.pop("fmdt", None)
+        self.save(status="starting")
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, self._on_term)
+        signal.signal(signal.SIGUSR1, self._on_usr1)
+        signal.signal(signal.SIGUSR2, self._on_usr2)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        why = self.check(how == "resume")
+        if why:
+            self.say("(EE) " + why)
+            self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()), error=why,
+                      error_id="refused-%s" % launch)
+            return 0
+        try:
+            P = layout.Paths(out, layout.LAYOUT)
+            for d in (P.recording, P.acquisition, P.config, P.time, P.runs, P.clips):
+                os.makedirs(d, exist_ok=True)
+            os.makedirs(p["fmdt"].get("logs_dir") or os.path.join(out, "fmdt", "logs"), exist_ok=True)
+        except OSError as e:
+            self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()),
+                      error="cannot create the folders of the night in %s: %s" % (out, e), error_id="refused-%s" % launch)
+            return 0
+        self.log_f = open(os.path.join(P.acquisition, "night_runner.log"), "a")
+        self.run["console_log"] = self.log_f.name
+        if how == "resume":
+            msg = "night resumed (launch %s, the previous one %s): %s" % (
+                launch, prev_launch, "the night runner had ended (crash)" if prev_boot == boot_id() else "the machine restarted")
+            self.say("(WW) " + msg)
+            self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": msg})
+        else:
+            self.say("(II) night %s: %s" % (launch, out))
+        if p["fmdt"].get("enabled") and p["fmdt"].get("preset"):
+            write_json(os.path.join(P.config, "fmdt_preset.json"), p["fmdt"]["preset"])   # the preset of the night
+        with open(self.f["settings"], "w") as fo:
+            fo.write(toml_text(p.get("settings") or {}, "settings of the camera, written by the night runner of MeteorLink"))
+        why = self.clock(out, launch, how == "resume")
+        if why:
+            self.say("(EE) " + why)
+            self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()), error=why,
+                      error_id="refused-%s" % launch)
+            return 0
+        if self.term:
+            return self.finish(out, launch, None)
+        fifo = None
+        if p["fmdt"].get("enabled"):
+            fifo = os.path.join(runtime_dir(self.f["dir"]), "meteorlink_fmdt_%s.fifo" % launch)
+            try:
+                if os.path.exists(fifo):
+                    os.remove(fifo)
+                os.mkfifo(fifo)
+            except OSError as e:
+                self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()),
+                          error="cannot create the FIFO of FMDT %s: %s" % (fifo, e), error_id="refused-%s" % launch)
+                return 0
+        else:
+            self.say("(WW) no detection during this night: %s" % (p["fmdt"].get("why_off") or "FMDT off"))
+        self.start_gps(out, launch)
+        self.start_driver(out, fifo)
+        self.save(status="running", fifo=fifo, end=iso(plan_end(p)),
+                  fmdt={"state": "waiting" if fifo else "off", "why_off": p["fmdt"].get("why_off")})
+        last_save = 0.0
+        stop_sent = False
+        while self.driver.poll() is None:
+            now = time.monotonic()
+            if self.term and not stop_sent:
+                stop_sent = True
+                self.driver.send_signal(signal.SIGTERM)
+                self.save(status="stopping")
+            if self.usr1:
+                self.usr1 = False
+                self.restart_asked = now
+                self.driver.send_signal(signal.SIGUSR1)   # the driver closes the FIFO: FMDT ends cleanly
+                self.fmdt_next = now + 1.5
+                self.say("(II) FMDT restart asked (new values, pause or start)")
+            if self.usr2:
+                self.usr2 = False
+                if (self.run.get("fmdt") or {}).get("state") == "given_up":
+                    self.fmdt_quick, self.fmdt_next = 0, now
+                    self.say("(II) FMDT tried again (asked from Campaign)")
+                    self.save(fmdt=dict(self.run["fmdt"], state="waiting", error=None, quick_failures=0))
+            if fifo:
+                self.tend_fmdt(out, launch, fifo, now)
+            if self.plan.get("gps_log") and (self.gps is None or self.gps.poll() is not None) and time.time() >= self.gps_next:
+                if self.gps is not None:
+                    self.say("(WW) the GPS log ended (exit code %s): started again" % self.gps.returncode)
+                self.gps_next = time.time() + GPS_RETRY_S
+                self.start_gps(out, launch)
+            if now - last_save >= 5:
+                last_save = now
+                self.save()
+            time.sleep(TICK_S)
+        return self.finish(out, launch, fifo)
+
+    def tend_fmdt(self, out, launch, fifo, now):
+        state = (self.run.get("fmdt") or {}).get("state")
+        if self.fmdt is not None and self.fmdt.poll() is not None:
+            self.fmdt_ended()
+            state = self.run["fmdt"]["state"]
+        paused = os.path.exists(self.f["paused"])
+        if self.fmdt is None and state != "given_up" and not self.term:
+            if paused:
+                if state != "paused":
+                    self.say("(II) FMDT stopped from Campaign: the recording goes on without detection")
+                    self.save(fmdt=dict(self.run.get("fmdt") or {}, state="paused"))
+            elif now >= self.fmdt_next:
+                self.start_fmdt(out, launch, fifo)
+
+    def finish(self, out, launch, fifo):
+        rc = self.driver.returncode if self.driver else None
+        if self.driver:
+            self.say("(II) camera driver ended (exit code %s)" % rc)
+        # FMDT: the driver closed the FIFO, FMDT reads to its end and writes its tracks. One that still waits in
+        # open() (no writer ever came) gets an empty writer, so it sees the end.
+        if self.fmdt is not None:
+            t0 = time.monotonic()
+            while self.fmdt.poll() is None and time.monotonic() - t0 < FMDT_END_WAIT_S:
+                if time.monotonic() - t0 > 3 and fifo:
+                    try:
+                        fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                        os.close(fd)
+                    except OSError:
+                        pass
+                time.sleep(0.5)
+            if self.fmdt.poll() is None:
+                self.say("(WW) FMDT did not end %d s after the camera: stopped" % FMDT_END_WAIT_S)
+                self.fmdt.terminate()
+                try:
+                    self.fmdt.wait(10)
+                except subprocess.TimeoutExpired:
+                    self.fmdt.kill()
+            self.say("(II) FMDT run %d ended (exit code %s)" % (self.fmdt_n, self.fmdt.returncode))
+        if self.gps is not None and self.gps.poll() is None:
+            self.gps.terminate()
+            try:
+                self.gps.wait(5)
+            except subprocess.TimeoutExpired:
+                self.gps.kill()
+        if fifo:
+            try:
+                os.remove(fifo)
+            except OSError:
+                pass
+        if shutil.which("chronyc"):
+            try:
+                r = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=10)
+                with open(os.path.join(out, "time", "chrony_end_%s.txt" % launch), "w") as fo:
+                    fo.write(r.stdout + r.stderr)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        stop = read_json(self.f["stop"], {}) or {}
+        asked = stop.get("plan_id") == self.plan["plan_id"]
+        fm = dict(self.run.get("fmdt") or {}, state="ended" if self.run.get("fmdt", {}).get("state") != "off" else "off")
+        if self.term and not asked:
+            # SIGTERM that Campaign did not ask for: the machine shuts down, or systemd stops the unit
+            self.say("(WW) stopped by the system (shutdown?): the night may be resumed at the next start")
+            self.save(status="interrupted", fmdt=fm)
+            return 0
+        if rc in (EXIT_OK,) or asked:
+            why = "stopped from Campaign" if asked else "its end time, or the end of its input"
+            self.say("(II) night finished: %s" % why)
+            self.save(status="finished", ended=iso(time.time()), outcome=why, rc=rc, fmdt=fm)
+            return 0
+        tail = last_errors(os.path.join(out, "acquisition", "acquisition.log"))
+        what = ("refused to start" if rc == EXIT_REFUSED else "failed while recording" if rc == EXIT_FAILED else
+                "ended unexpectedly")
+        msg = "the camera driver %s (exit code %s)%s: the night is stopped" % (what, rc, ": " + tail if tail else "")
+        self.say("(EE) " + msg)
+        first = rc == EXIT_REFUSED and self.run.get("resumes", 0) == 0 and len(self.run.get("launches", [])) == 1
+        self.save(status="refused" if first else "failed", ended=iso(time.time()), error=msg, rc=rc,
+                  error_id="driver-%s" % launch, fmdt=fm)
+        return 0
+
+    def _on_term(self, signum, frame):
+        self.term = True
+
+    def _on_usr1(self, signum, frame):
+        self.usr1 = True
+
+    def _on_usr2(self, signum, frame):
+        self.usr2 = True
+
+
+def last_errors(path, n=2):
+    """The last (EE) lines of a log, for the message of a failure."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 65536))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return ""
+    errs = [l.split("(EE)", 1)[1].strip() for l in lines if "(EE)" in l]
+    return " / ".join(errs[-n:])[:400]
+
+
+SYSTEM_MOUNTS = ("/", "/home", "/run", "/run/media", "/tmp", "/var", "/dev/shm", "/boot")
+
+
+def internal_disk(path):
+    """Why the night folder is not on an external disk (the raw data, ~300 GB/h, go to an external one), else None."""
+    p = path
+    while p and not os.path.exists(p):
+        p = os.path.dirname(p)
+    try:
+        out = subprocess.run(["findmnt", "-n", "-o", "TARGET", "-T", p or "/"], capture_output=True, text=True,
+                             timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None   # no findmnt (macOS): not checked
+    if not out or out in SYSTEM_MOUNTS or out.startswith(("/boot", "/run/user/")) or \
+            (out.startswith("/run/media/") and out.count("/") == 3):
+        return ("%s is not on an external disk (file system %s): is the disk mounted? (a night on the internal disk is "
+                "allowed with the option of the Start tab)" % (path, out or "?"))
+    return None
+
+
+def runtime_dir(fallback):
+    d = os.environ.get("XDG_RUNTIME_DIR")
+    return d if d and os.path.isdir(d) else fallback
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("command", choices=["run"])
+    ap.add_argument("--state-dir", required=True, help="the state folder of MeteorLink Campaign")
+    a = ap.parse_args(argv)
+    r = Runner(a.state_dir)
+    try:
+        return r.main()
+    except Exception:
+        import traceback
+        r.say("(EE) the night runner crashed:\n" + traceback.format_exc())
+        if r.driver is not None and r.driver.poll() is None:
+            r.driver.send_signal(signal.SIGTERM)   # closed cleanly; systemd starts this program again, which resumes
+            try:
+                r.driver.wait(60)
+            except subprocess.TimeoutExpired:
+                pass
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -211,7 +211,10 @@ class BaslerDriver(mldriver.Driver):
                 cmd += ["--duration-min", "%g" % (args.duration_min if args.duration_min is not None else 10)]
             if fifo:
                 cmd += ["--fmdt-fifo", fifo, "--fmdt-black", args.fmdt_black, "--fmdt-black-period",
-                        "%g" % args.fmdt_black_period, "--fmdt-backlog", str(args.fmdt_backlog)]
+                        "%g" % args.fmdt_black_period, "--fmdt-black-offset", str(args.fmdt_black_offset),
+                        "--fmdt-black-sigma", "%g" % args.fmdt_black_sigma,
+                        "--fmdt-black-noise-free", "%g" % args.fmdt_black_noise_free,
+                        "--fmdt-backlog", str(args.fmdt_backlog)]
                 if args.fmdt_shift >= 0:
                     cmd += ["--fmdt-shift", str(args.fmdt_shift)]
             return self._run(cmd, env, args, preview)
