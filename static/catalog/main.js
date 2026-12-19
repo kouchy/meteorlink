@@ -41,6 +41,20 @@ let ROLE = ROLES.includes(localStorage.getItem('catalog_role')) ? localStorage.g
 // is the one the real site would give it (roles.dev.yaml and its groups), said by the server (CAT.dev_account)
 let LOGIN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(localStorage.getItem('catalog_login') || '') ? localStorage.getItem('catalog_login') : '';
 const devAcc = () => CAT && CAT.dev_account && CAT.dev_account.login ? CAT.dev_account : null;
+// the account signed in (the front server's, or one of the simulated directory): {login, role, name}, else null
+const me = () => CAT && CAT.account && CAT.account.login ? CAT.account : devAcc();
+// the name an account gives itself (people.py): written with the labels it proposes, instead of its login
+async function setMyName(name) {
+  const r = await post('api/me/name', {name});
+  const A = me();
+  if (A) A.name = r.name;
+  return r.name;
+}
+const nameBox = A => `<div class="setgrp myname"><span class="t">Your name on the labels</span>
+    <div class="dlrow"><input type="text" id="my_name" maxlength="40" value="${esc(A.name || '')}" placeholder="${esc(A.login)}" autocomplete="name" aria-label="Your name or a pseudonym">
+      <button class="btn small" type="button" data-myname>${icon('check', 'sm')}Save</button></div>
+    <p class="note">${A.name ? `Written with the labels you propose that the team accepts: “(proposed by ${esc(A.name)})”.`
+      : `None yet: your login <b class="mono">${esc(A.login)}</b> is written with the labels you propose that the team accepts. Your first and last name, or a pseudonym, if you prefer.`}</p></div>`;
 const myRole = () => !CAT ? 'visitor' : CAT.account ? CAT.account.role || 'visitor' : CAT.dev_roles ? (devAcc() ? devAcc().role : ROLE) : 'visitor';
 const can = what => !!CAT && !!CAT.can && rank(myRole()) >= rank(CAT.can[what] || 'admin');
 const need = what => (CAT && CAT.can && CAT.can[what]) || 'admin';   // the role a thing needs: its colour
@@ -69,7 +83,9 @@ function roleUi() {
   w.hidden = !A;
   if (A) {   // who the front server says is signed in, and where to sign in or out (its pages, not the catalog's)
     w.innerHTML = A.login
-      ? `<span class="acct" title="Signed in (the LDAP of the laboratory) · role: ${esc(A.role)}">${icon(TEAM.includes(A.role) ? 'shield-check' : 'user', 'sm')}<b>${esc(A.login)}</b> ${A.role && A.role !== 'reader' ? roleBadge(A.role) : `<span class="muted">${esc(A.role)}</span>`}</span>
+      ? `<span class="setw"><button class="btn htext acct" type="button" data-pop="acctPop" title="Signed in (the LDAP of the laboratory) · role: ${esc(A.role)} · your name on the labels"
+          aria-haspopup="true" aria-expanded="false">${icon(TEAM.includes(A.role) ? 'shield-check' : 'user', 'sm')}<b>${esc(A.name || A.login)}</b> ${A.role && A.role !== 'reader' ? roleBadge(A.role) : `<span class="muted">${esc(A.role)}</span>`}</button>
+          <div id="acctPop" class="pop help" hidden><div class="setgrp"><span class="t">Account</span><p>Signed in as <b class="mono">${esc(A.login)}</b> (the LDAP of the laboratory).</p></div>${nameBox(A)}</div></span>
          ${TEAM.includes(A.role) ? `<a class="btn small" href="/admin">${icon('shield-check', 'sm')}Administration</a>` : ''}
          ${A.logout_url ? `<a class="btn small" href="${esc(A.logout_url)}">${icon('log-out', 'sm')}Sign out</a>` : ''}`
       : A.login_url ? `<a class="btn small" href="${esc(A.login_url)}" title="For the team: the account of the laboratory">${icon('log-in', 'sm')}Sign in</a>` : '';
@@ -81,7 +97,7 @@ function roleUi() {
   const rb = $('#roleW [data-pop]');
   for (const r of ROLES) rb.classList.toggle('r-' + r, r === me);
   rb.classList.toggle('rolebtn', me !== 'visitor');
-  for (const b of document.querySelectorAll('[data-role]')) b.setAttribute('aria-pressed', String(!da && b.dataset.role === ROLE));
+  for (const b of document.querySelectorAll('button[data-role]')) b.setAttribute('aria-pressed', String(!da && b.dataset.role === ROLE));
   const ra = $('#roleAcc');   // the accounts of the simulated directory, each with the role the real site would give it
   ra.hidden = !D;
   if (D) ra.innerHTML = `<span class="t">Accounts · simulated LDAP</span>
@@ -89,11 +105,20 @@ function roleUi() {
       ${icon(ROLE_INFO[a.role] ? ROLE_INFO[a.role][0] : 'user', 'sm')}<b>${esc(a.login)}</b><span>${esc(a.name || '')}${a.name ? ' · ' : ''}${esc(a.role)}</span></button>`).join('')}</div>`
       : `<p>No account in <span class="mono">${esc(D.file)}</span> of the catalog folder.</p>`}
     ${D.error ? `<p class="err">${esc(D.error)}</p>` : ''}
-    <p>Signed in as one of them, the role comes from the roles of the site and the groups of the account, as on the real site.</p>`;
+    <p>Signed in as one of them, the role comes from the roles of the site and the groups of the account, as on the real site.</p>`
+    + (da ? nameBox(da) : '');
   $('#adminLink').hidden = rank(me) < rank('validator');
   document.documentElement.dataset.role = myRole();   // the style of what each role adds (catalog.css, .rolep)
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
+  const nb = e.target.closest('[data-myname]');
+  if (nb) {   // the name of the account, saved for it
+    chrome();   // the toasts of the shared page, on any page
+    nb.classList.add('busy');
+    try { await setMyName($('#my_name').value.trim()); notify('ok', 'Your name is saved', 2500); roleUi(); }
+    catch (err) { notify('error', 'Not saved: ' + err.message, 6000); } finally { nb.classList.remove('busy'); }
+    return;
+  }
   if (e.target.closest('[data-pop="rolePop"]')) setTimeout(() => quotaBars($('#roleQ')), 0);   // opened: what is left today
   const a = e.target.closest('[data-login]');
   if (a) {   // an account of the simulated directory: the catalog again as it sees it
@@ -101,7 +126,7 @@ document.addEventListener('click', e => {
     api('api/catalog').then(c => { CAT = c; roleUi(); route.keepPops = true; route(); quotaBars($('#roleQ')); });
     return;
   }
-  const b = e.target.closest('[data-role]');
+  const b = e.target.closest('button[data-role]');   // (the page itself says its role in <html data-role>: not a choice)
   if (!b || (b.dataset.role === ROLE && !LOGIN)) return;
   ROLE = b.dataset.role; localStorage.setItem('catalog_role', ROLE);
   if (LOGIN) {   // back to a role without an account
@@ -585,7 +610,7 @@ async function sessionView(did, sid, g0, me) {
       <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
   view().hidden = true; view().innerHTML = '';
   await viewer.open({d: d.id, s: sid, admin, can, need, roleBadge, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, extract: d.extract !== false, thumbnail: d.thumbnail, fps: s.fps,
-                     quota, quotaText, account: CAT.account, onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
+                     quota, quotaText, account: me(), setName: setMyName, onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
 }
 
 // ---- the labelled objects of every dataset: a search across the catalog (/api/objects) ----
@@ -946,7 +971,7 @@ function membersSection(A) {
   const M = A.members;
   if (!M) return '';
   const role = l => M.roles[l] || 'reader';
-  const person = l => `<span class="member r-${esc(role(l) === 'reader' ? 'visitor' : role(l))}" title="${esc(M.names[l] || l)} · ${esc(role(l))}">${icon(ROLE_INFO[role(l)] ? ROLE_INFO[role(l)][0] : 'user', 'sm')}<b class="mono">${esc(l)}</b>${M.names[l] ? `<span class="muted">${esc(M.names[l])}</span>` : ''}</span>`;
+  const person = l => `<span class="member r-${esc(role(l) === 'reader' ? 'visitor' : role(l))}" title="${esc(M.names[l] || l)} · ${esc(role(l))}">${icon(ROLE_INFO[role(l)] ? ROLE_INFO[role(l)][0] : 'user', 'sm')}<b class="mono">${esc(l)}</b>${M.names[l] ? `<span class="muted">${esc(M.names[l])}</span>` : ''}${(M.chosen || {})[l] ? `<span class="muted" title="The name this account gave itself, written with its labels">“${esc(M.chosen[l])}”</span>` : ''}</span>`;
   return `<section id="m_sec"><h2>${icon('users', 'sm')}Members of the groups <span class="note">${esc(A.directory)} · read ${esc((M.utc || '').replace('T', ' ').replace('Z', ' UTC'))}</span>
       <button class="btn small hbtn" type="button" id="m_fresh" title="Ask the directory again now (else every ten minutes)">${icon('refresh-cw', 'sm')}Read again</button></h2>
     ${M.error ? `<p class="note err">${esc(M.error)}</p>` : ''}

@@ -484,3 +484,4 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .rolelist.acclist { max-height: 15rem; overflow: auto; }
 .members .member { display: inline-flex; align-items: center; gap: .3rem; margin: .1rem .5rem .1rem 0; color: var(--rc, var(--text)); }
 .members .member b { color: var(--text-strong); }
+.note.warn { color: var(--warn); }

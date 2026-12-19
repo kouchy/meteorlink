@@ -31,6 +31,7 @@ from meteorlink.catalog import admin
 from meteorlink.catalog import composite
 from meteorlink.catalog import download
 from meteorlink.catalog import model
+from meteorlink.catalog import people
 from meteorlink.catalog import proposals
 from meteorlink.catalog import quota
 from meteorlink.catalog import settings as csettings
@@ -500,7 +501,8 @@ class Handler(BaseHTTPRequestHandler):
         """What the page shows of who is signed in (accounts only): {login, role, login_url, logout_url}."""
         if self.accounts is None:
             return None
-        return {"login": self.login(), "role": self.role(), "login_url": self.accounts.login_url or None,
+        login = self.login()
+        return {"login": login, "role": self.role(), "name": people.name_of(self.cat().folder, login), "login_url": self.accounts.login_url or None,
                 "logout_url": self.accounts.logout_url or None}
 
     def dev_directory(self):
@@ -510,7 +512,8 @@ class Handler(BaseHTTPRequestHandler):
         users, err = sim.accounts()
         for u in users:
             u["role"] = acc.role_of(u["login"])
-        return {"dev": True, "login": self.dev_login(), "role": self.role(), "accounts": users, "error": err or acc.error,
+        dl = self.dev_login()
+        return {"dev": True, "login": dl, "role": self.role(), "name": people.name_of(self.cat().folder, dl, dev=True), "accounts": users, "error": err or acc.error,
                 "file": accounts.SIM_FILE}
 
     def get_dataset(self, q):
@@ -1060,6 +1063,25 @@ class Handler(BaseHTTPRequestHandler):
             download.LOG.add(self.cat().folder, what="video", fmt="mp4", bytes=size)
             self.counted(self.send_stream(f, size, "video/mp4", name))
 
+    def post_my_name(self):
+        """{name}: the first and last name, or the pseudonym, a signed-in account gives itself (people.py): written
+        with the labels it proposes that the team accepts, instead of its login. "" : back to the login."""
+        login = self.login()
+        if not login:
+            return self.send_json(403, {"error": "for an account signed in"})
+        body = self.json_body(1024)
+        if body is None:
+            return
+        acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
+        c = self.cat()
+        try:
+            before, after = people.set_name(c.folder, login, body.get("name"), dev=self.accounts is None,
+                                            taken=(acc.known_logins() if acc else set()) - {login.casefold()})
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        admin.audit(c.folder, login, "account.name", before=before, after=after)
+        self.send_json(200, {"ok": True, "name": after})
+
     def post_video_cancel(self):
         body = self.json_body(1024)
         if body is None:
@@ -1423,14 +1445,23 @@ class Handler(BaseHTTPRequestHandler):
             roles, err = accounts.read_roles(rpath)
             out.update(audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
                        accounts=self.accounts.status() if self.accounts is not None else None,
-                       members=(self.accounts or self.dev_acc[0]).members(fresh=q.get("fresh") == ["1"])
-                       if (self.accounts or self.dev_acc) else None,
+                       members=self.members_seen(q),
                        directory="simulated: " + accounts.SIM_FILE if self.accounts is None and self.dev_acc else
                        (self.accounts.ldap or "none") if self.accounts else "none",
                        roles={"file": os.path.basename(rpath), "roles": roles, "error": err, "defaults": accounts.DEFAULT_GROUPS,
                               "can": {k: {"need": n, "what": w} for k, (n, w) in accounts.CAN.items()}, "all": list(accounts.ALL_ROLES),
                               "live": self.accounts is not None})
         self.send_json(200, out)
+
+    def members_seen(self, q):
+        """The members of the groups (accounts.members), with the names they gave themselves (people.py)."""
+        acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
+        if acc is None:
+            return None
+        m = acc.members(fresh=q.get("fresh") == ["1"])
+        chosen = people.names(self.cat().folder, dev=self.accounts is None)
+        m["chosen"] = {k: chosen[k] for k in m["roles"] if k in chosen}
+        return m
 
     def get_run_live(self, q):
         """/api/run/live?d=&s=: FMDT running again on this session (a request of the team, runner.py), for every
@@ -1545,7 +1576,8 @@ class Handler(BaseHTTPRequestHandler):
         S = self.settings
         limits = {k: S.get("proposals." + k) for k in ("max_objects", "max_per_minute", "max_in_10s", "waiting_max")}
         login = self.login() if signed else None
-        name = login or body.get("name")   # an account proposes under its login
+        # an account proposes under the name it gave itself (the menu of its account), else its login
+        name = (people.name_of(c.folder, login, dev=self.accounts is None) or login) if login else body.get("name")
         acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
         if not login and isinstance(name, str) and acc is not None and " ".join(name.split()).casefold() in acc.known_logins():
             return self.send_json(400, {"error": "this name is the login of someone of the team: choose another (or sign in)"})
@@ -1754,6 +1786,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.post_proposal()
             if path == "/api/video/job":
                 return self.post_video_job()
+            if path == "/api/me/name":
+                return self.post_my_name()
             if path == "/api/video/job/cancel":
                 return self.post_video_cancel()
             return self.refuse()

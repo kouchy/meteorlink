@@ -1727,12 +1727,24 @@ def test_names_directory(tmp, cat):
         finally:
             web.BODY_DEADLINE = old_deadline
         check("a body sent a few bytes at a time is cut (408), holding no slot of the proposals", answer.startswith(b"HTTP/1.0 408") or answer.startswith(b"HTTP/1.1 408"), answer[:40])
+        # the name an account gives itself (people.py): written with what it proposes, instead of its login
+        NJ = dict(L("ann"), **{"Content-Type": "application/json"})
+        r = get(base, "/api/me/name", "POST", json.dumps({"name": "Ann Annotator"}).encode(), NJ)
+        cl = json.loads(get(base, "/api/catalog", headers=L("ann"))[2])
+        check("an account gives itself a name; the page is told it", r[0] == 200 and cl["dev_account"]["name"] == "Ann Annotator", (r[:1], cl["dev_account"].get("name")))
+        check("a visitor has no name of an account (403)", get(base, "/api/me/name", "POST", json.dumps({"name": "X"}).encode(), {"Content-Type": "application/json"})[0] == 403)
+        check("a name may not be the login of another of the team (400)", get(base, "/api/me/name", "POST", json.dumps({"name": "boss"}).encode(), NJ)[0] == 400)
+        check("a name with a control character is refused (400)", get(base, "/api/me/name", "POST", json.dumps({"name": "a\u0007b"}).encode(), NJ)[0] == 400)
+        m = json.loads(get(base, "/api/admin", headers=L("boss"))[2])["members"]
+        check("the admin sees the name an account gave itself", m["chosen"].get("ann") == "Ann Annotator", m.get("chosen"))
+        check("back to the login: an empty name", get(base, "/api/me/name", "POST", json.dumps({"name": ""}).encode(), NJ)[0] == 200
+              and json.loads(get(base, "/api/catalog", headers=L("ann"))[2])["dev_account"]["name"] is None)
         check("demo: the audit log names the account", get(base, "/api/admin/settings", "POST", json.dumps({"key": "names.publish_proposers", "value": False}).encode(),
                                                             dict(L("boss"), **{"Content-Type": "application/json"}))[0] == 200
               and json.loads(get(base, "/api/admin", headers=L("boss"))[2])["audit"][0]["who"] == "boss")
         srv.shutdown()
     finally:
-        for f in (accounts.SIM_FILE, "roles.dev.yaml", "settings.dev.yaml"):
+        for f in (accounts.SIM_FILE, "roles.dev.yaml", "settings.dev.yaml", "people.dev.json"):
             try:
                 os.remove(os.path.join(cat, f))
             except FileNotFoundError:

@@ -152,19 +152,29 @@ async function myPropose() {
   const A = CTX.account, login = A && A.login && CTX.can('propose_signed') ? A.login : null;   // an account proposes under its login
   const name0 = login || localStorage.getItem('catalog_name') || '', mail0 = localStorage.getItem('catalog_email') || '';
   const credit = !P || P.credit !== false;   // the site shows the names of who proposed (Administration > Settings)
-  const shown = credit ? `<span class="note">Shown with each <b>new object</b> the team accepts from your proposal: “(proposed by ${login ? esc(login) : 'your name'})” in its note,
+  const signedAs = login ? A.name || login : null;   // an account: the name it gave itself (people.py), else its login
+  const shown = credit ? `<span class="note">Shown with each <b>new object</b> the team accepts from your proposal: “(proposed by ${login ? esc(signedAs) : 'your name'})” in its note,
       on this site and in the files it gives. You may ask the team to remove it at any time.</span>`
     : '<span class="note">Kept with your proposal for the team; this site does not show the names of who proposed for now.</span>';
   const yes = await ask({title: 'Propose your labels to the team', yes: 'Send them', html: `
     <p>Your <b>${L.entries.length} label${L.entries.length === 1 ? '' : 's'}</b> of this session go to the team of these recordings. Nobody else sees them:
       the team compares them with the published ones and decides, object by object. They stay in this browser too.</p>
-    ${login ? `<p>Sent as <b>${esc(login)}</b> ${CTX.roleBadge(A.role)}.<br>${shown}</p>` : `<label class="wide">Your name or a pseudonym <input type="text" id="l_name" maxlength="40" value="${esc(name0)}" placeholder="e.g. Jane D. or starwatcher" autocomplete="nickname">${shown}</label>`}
+    ${login && A.name ? `<p>Sent as <b>${esc(A.name)}</b> (<span class="mono">${esc(login)}</span>) ${CTX.roleBadge(A.role)}.<br>${shown}</p>`
+      : login ? `<p>Sent by <b class="mono">${esc(login)}</b> ${CTX.roleBadge(A.role)}.</p>
+        <label class="wide">Your name on the labels <span class="muted">(kept for your account)</span>
+          <input type="text" id="l_myname" maxlength="40" value="" placeholder="${esc(login)}" autocomplete="name">
+          <span class="note warn">You have not given a name: without one, your login <b class="mono">${esc(login)}</b> is written in the ground truth with each
+            new object the team accepts. Your first and last name, or a pseudonym, if you prefer.</span></label>` : `<label class="wide">Your name or a pseudonym <input type="text" id="l_name" maxlength="40" value="${esc(name0)}" placeholder="e.g. Jane D. or starwatcher" autocomplete="nickname">${shown}</label>`}
     <label class="wide">What you added or changed, and why <span class="muted">(optional)</span>
       <textarea id="l_comment" rows="3" maxlength="1000" placeholder="e.g. a faint meteor at 21:14, near the edge; the plane at 22:03 was labelled as a meteor"></textarea></label>
     <label class="wide">Your e-mail address <span class="muted">(optional)</span> <input type="email" id="l_email" maxlength="254" value="${esc(mail0)}" placeholder="name@example.org" autocomplete="email"></label>
     <p class="note">If you give your e-mail address, we can thank you :-) We will never share it: only the team sees it, and it goes with your proposal.</p>
     <p class="note">${login ? '' : 'Of your connection, only a keyed fingerprint is kept, to limit abuse. '}${P && P.limit ? `You can send <b>${left}</b> more proposal${left === 1 ? '' : 's'} today.` : ''}</p>`});
   if (!yes) return;
+  const mine = $('#l_myname') ? $('#l_myname').value.trim() : '';
+  if (login && mine) {   // the name of the account, saved first: the proposal goes under it
+    try { await CTX.setName(mine); } catch (e) { notify('error', 'Your name was not saved: ' + e.message + '. Nothing sent.', 9000); return; }
+  }
   const name = login || ($('#l_name') ? $('#l_name').value : '').trim();
   const email = ($('#l_email') ? $('#l_email').value : '').trim(), comment = ($('#l_comment') ? $('#l_comment').value : '').trim();
   if (!name) { notify('warn', 'A name or a pseudonym is needed: nothing sent.'); return; }

@@ -298,6 +298,12 @@ logout_url = "/logout"
 users_base = "ou=Users,dc=dalek"    # optional: the names of the members (posixAccount uid=<login>, cn or displayName)
 ```
 
+**The name of an account.** The LDAP gives a login, not the name a person wants to be known by: an account gives
+itself its first and last name, or a pseudonym, in the menu of its account (the header). It is the name written with
+the labels it proposes that the team accepts ("(proposed by NAME)"), else its login, and the box of a proposal says
+so and offers to give one before sending. Kept in `people.json` of the catalog folder (`people.dev.json` with
+`--dev-roles`); not the login of another of the team; each change in the audit log (`POST /api/me/name`).
+
 *Administration > Accounts and roles* also lists **who is in the groups** of the roles (those of `roles.yaml` and the
 three `meteorlink_*`), with their names when `users_base` is given and the role each one gets; read from the
 directory at most every ten minutes (*Read again*: now).
