@@ -36,7 +36,7 @@ without the campaign (this is what a catalog of recorded nights will do).
 - A function moved to another file, or newly used by another file: run `python3 dev/check_page.py --fix-imports`.
   It rewrites the `import` lines and the `export` keywords from what each file uses. Nothing to edit by hand.
 - A variable that another file must change: an imported name cannot be assigned, so the file that declares it
-  exports a setter (`setST`, `setPHASE`, `setDEF`, `setDEMOI`, `setCUR_TAB` in `base/core.js`, `setMInit` in
+  exports a setter (`setST`, `setPHASE`, `setDEF`, `setCUR_TAB` in `base/core.js`, `setMInit` in
   `start/presets.js`).
 - A new listener, or anything to do once at start: in the `init()` of the file.
 - A new file: import it in `main.js`, in its layer, and call its `init()` if it has one.

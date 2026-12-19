@@ -299,7 +299,7 @@ is "campaign: polkit rule for the user, any external disk, never an internal one
 is "campaign: the rule does not allow the internal disks" "$(grep -v '^//' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" | grep -c 'filesystem-mount-system\|indexOf')" 0
 is "campaign: sleep targets masked" "$(cat "$S/stub/systemd/system/suspend.target")" masked
 is "campaign: optional steps not installed by --yes" "$(ls "$S/root/etc/udev/rules.d" 2> /dev/null | wc -l | tr -d ' ')" 0
-grep -q -- "--acq-dir $S/basler" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
+grep -q -- "--acq-dir" "$S/home/.config/systemd/user/meteorlink-campaign.service" && bad "campaign: ExecStart has no --acq-dir (the drivers are in drivers/)" || ok "campaign: ExecStart has no --acq-dir (the drivers are in drivers/)"
 grep -q -- "--fmdt-bin $S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --fmdt-bin" || bad "campaign: ExecStart has --fmdt-bin"
 # the SDK is now installed by the operator
 mkdir -p "$S/root/opt/pylon/bin"; printf '#!/bin/sh\necho 9.9.9\n' > "$S/root/opt/pylon/bin/pylon-config"; chmod +x "$S/root/opt/pylon/bin/pylon-config"

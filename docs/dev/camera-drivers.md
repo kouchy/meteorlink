@@ -1,38 +1,39 @@
 # Camera drivers
 
 MeteorLink Campaign was written around one camera: a Basler acquired by `basler_meteor_night` (repository
-*basleracq*) and started by `run_night.sh`. Everything Campaign knows of that camera is spread over its code: the
-names of the programs, their options, a USB id, the `.pfs` files of pylon, the Pylon camera emulator for the demo.
-Adding a webcam, or any other camera, would mean touching all of it.
+*basleracq*) and started by a shell script, `run_night.sh`. Everything Campaign knew of that camera was spread over
+its code: the names of the programs, their options, a USB id, the `.pfs` files of pylon, the Pylon camera emulator for
+the demo.
 
 A **camera driver** puts the camera behind one door. It is a separate program that follows the contract of this
 page; Campaign runs it, reads what it writes, and knows nothing else of the camera. A new camera is a new driver: a
 folder with a manifest and a program, in any language.
 
-This page is **contract 1**. It is written from what Campaign expects today of `basler_meteor_night`, so that the
-Basler acquisition can become a driver without changing a byte of what a night holds. Three drivers follow it:
+This page is **contract 1**. It was written from what Campaign expected of `basler_meteor_night`, so that the
+Basler acquisition became a driver without changing a byte of what a night holds. Three drivers follow it:
 [`basler`](#the-basler-driver) (the Basler cameras, formerly basleracq), [`demo`](#the-demo-driver) (videos played
-as a camera) and [`v4l2`](#the-v4l2-driver) (USB webcams on Linux). Campaign does not use them yet: the last section
-lists what it must change.
+as a camera) and [`v4l2`](#the-v4l2-driver) (USB webcams on Linux). Campaign drives all of them the same way:
+[How Campaign runs a night](#how-campaign-runs-a-night).
 
-## What Campaign expects today
+## What Campaign asks of a driver
 
-| Campaign does | How, today | Where |
+| Campaign does | With | Where |
 |---|---|---|
-| Check that the camera is there | `lsusb`, the Basler USB id `2676:ba02` | `campaign/checks.py` |
-| Apply the camera settings, without recording | `basler_meteor_night --configure-only --config X.pfs [settings] [--save-pfs Y]` | `campaign/camera.py` |
-| Show the camera before a night (live view) | `basler_meteor_night --out-dir <RAM folder> --segment-s 2 --duration-min N ...`; Campaign deletes all but the 2 newest segments, and reads the newest frame | `campaign/camera.py`, `campaign/live.py` |
-| Record a night | `run_night.sh [--until UTC \| --duration-min N] [options]` in tmux, with variables (`OUT`, `CAM_PFS`, `CAM_OPTS`, `PIXEL_FORMAT`...); the script runs `basler_meteor_night` and FMDT | `campaign/launch.py`, `campaign/runnight.py` |
-| Follow the night | the processes in `/proc` by program name; the status lines of `acquisition.log`; `session_*.json`; `summary_*.txt` | `campaign/procs.py`, `campaign/night.py`, `campaign/acqlog.py`, `campaign/status.py` |
-| Stop the night | SIGTERM to `run_night.sh` (then to `basler_meteor_night`) | `campaign/launch.py` |
-| Restart FMDT with new settings | SIGUSR1 to `basler_meteor_night`: it closes the FIFO, FMDT ends, `run_night.sh` starts it again | `campaign/fmdt.py` |
-| Know the codecs and options | parse `basler_meteor_night --help` | `campaign/runnight.py`, `campaign/options.py` |
-| Demo night | PNG frames extracted from the demo videos, a `.pfs` for the Pylon camera emulator, `PYLON_CAMEMU=1 --serial 0815-0000` | `campaign/demo.py`, `campaign/demomode.py` |
+| List the cameras (Start, Camera / Replay) | `<driver> probe` of every driver of `drivers/` (kept 10 s); a camera is `driver:id` | `campaign/drivers.py` |
+| Check the camera before a night | `<driver> check --camera ID --settings F`: its checks become lines of the pre-flight checks | `campaign/drivers.py`, `campaign/checks.py` |
+| Apply the camera settings, without recording | `<driver> configure --camera ID --settings F` | `campaign/camera.py` |
+| Show the camera before a night (live view) | `<driver> preview --out <RAM folder> --duration-min M`; Campaign reads the newest frame | `campaign/camera.py`, `campaign/live.py` |
+| Record a night | the night runner runs `<driver> acquire --out <night> --settings F --until ... --fmdt-fifo ...` | `campaign/nightrun.py` |
+| Follow the night | the pids of `run.json` (the night runner); the status lines of `acquisition.log`; `session_*.json`; `summary_*.txt` | `campaign/procs.py`, `campaign/night.py`, `campaign/acqlog.py`, `campaign/status.py` |
+| Stop the night | `stop.json` and SIGTERM to the night runner, which passes SIGTERM to the driver | `campaign/nightctl.py`, `campaign/nightrun.py` |
+| Restart FMDT with new settings | SIGUSR1 to the night runner, which sends SIGUSR1 to the driver: it closes the FIFO, FMDT ends, the runner starts it again | `campaign/fmdt.py`, `campaign/nightrun.py` |
+| Know the settings, codecs, rates | the manifest (`driver.toml`), read by `drivers/common/mldriver.py` | `campaign/drivers.py` |
+| Know that the camera stays there | `probe` again during the night: an error when the camera is no longer seen | `campaign/checks.py`, `campaign/status.py` |
 
-What a night folder holds is already generic: [raw segments](../segment-format.md), their `.csv`,
-`session_*.json`, `acquisition.log`. The readers of MeteorLink (Replay, Catalog, `meteorlink.review.formats`) never
-ask which camera wrote them. The contract keeps these files exactly as they are, places them in the folders of
-[layout 2](../users/night-layout.md), and replaces the rest.
+What a night folder holds is generic: [raw segments](../segment-format.md), their `.csv`, `session_*.json`,
+`acquisition.log`. The readers of MeteorLink (Replay, Catalog, `meteorlink.review.formats`) never ask which camera
+wrote them. The contract keeps these files exactly as they were, in the folders of
+[layout 2](../users/night-layout.md).
 
 ## The contract in one picture
 
@@ -114,7 +115,7 @@ exposure_us = 40000
 
 A setting not given takes its default. A name the manifest does not declare, a wrong type, a value out of range or
 not in `choices` is refused (exit status 1) before the camera is touched. The settings file replaces the `.pfs` and
-`CAM_OPTS` of today: a driver that has a file format of its own (the `.pfs` of pylon) can declare a `string` setting
+`CAM_OPTS` of `run_night.sh`: a driver that has a file format of its own (the `.pfs` of pylon) can declare a `string` setting
 that names it.
 
 ## Commands
@@ -190,7 +191,7 @@ the disk. Campaign gives a folder in RAM; the live view reads the newest frame o
 | `--out DIR` | required | a folder in RAM (`/dev/shm/...`), written as a night folder (below) |
 | `--duration-min M` | 10 | a preview never runs for ever |
 | `--segment-s S` | 2 | |
-| `--keep N` | 2 | segments left on the disk: the newest N (Campaign deletes them today) |
+| `--keep N` | 2 | segments left on the disk: the newest N |
 | `--status-s S` | 5 | |
 | `--min-free-gb G` | 0.5 | |
 
@@ -210,8 +211,11 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 | `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Campaign lets the operator choose, as today |
 | `--compress-level N` | 1 | zstd level (1: fastest) or lz4 acceleration, 1 to 19 |
 | `--fmdt-fifo PATH` | | feed FMDT through this FIFO ([FMDT](#fmdt)); none: no feed (tests, preview) |
-| `--fmdt-shift N` | from the format | right shift to 8 bits: `Mono8` 0, `Mono10` 2, `Mono12` 4 (`run_night.sh` uses 2), `Mono16` 8 |
+| `--fmdt-shift N` | from the format | right shift to 8 bits: `Mono8` 0, `Mono10` 2, `Mono12` 4 (the presets of Campaign: `auto`, 2 for `Mono12*`), `Mono16` 8 |
 | `--fmdt-black V\|auto` | 0 | black level subtracted before the shift (raw units), or `auto`: the median of the frame, every `--fmdt-black-period` s |
+| `--fmdt-black-offset V` | 0 | added to the automatic black level (raw units; negative: more of the background is kept) |
+| `--fmdt-black-sigma S` | 2 | the automatic black level is raised by S times the sky noise (1.4826 × the median absolute deviation, raw units)... |
+| `--fmdt-black-noise-free N` | 8 | ... minus N levels of noise (in 8-bit levels) left for FMDT to see: `black = median + offset + max(0, S × noise / 2^shift − N) × 2^shift` |
 | `--fmdt-backlog N` | 50 | frames waiting for FMDT; older ones are dropped (`dropped`) |
 
 **The files** are those of today, each in its folder of [layout 2](../users/night-layout.md), so that a night is in
@@ -266,7 +270,7 @@ in place, as the readers expect.
 A driver may add keys of its own (`basler_meteor_night` writes exposure, gain, gamma).
 
 **The log.** The driver writes its log on **stderr**; whoever starts it appends stdout and stderr to
-`<out>/acquisition/acquisition.log`, as `run_night.sh` does today (in the folder of the night). Campaign parses two kinds of lines
+`<out>/acquisition/acquisition.log` (the night runner does, in the folder of the night). Campaign parses two kinds of lines
 (`meteorlink/campaign/acqlog.py`):
 
 ```text
@@ -305,16 +309,16 @@ the disks of the machine, use the network.
 
 Today `basler_meteor_night` feeds FMDT itself, in real time, while it records: each frame goes both to the disk and,
 converted to 8 bits, into a FIFO that `fmdt-detect --vid-in-dec RAW-STREAM --vid-in-path <fifo>` reads.
-`run_night.sh` creates the FIFO, starts FMDT, and starts it again when it ends while the acquisition runs. The contract
-keeps this, because it costs nothing more than the frames already in memory and never slows the recording:
+The night runner creates the FIFO, starts FMDT, and starts it again when it ends while the acquisition runs. The
+contract keeps this, because it costs nothing more than the frames already in memory and never slows the recording:
 
 - **A driver feeds FMDT** (`fmdt = true`): detection during the night is what MeteorLink is for. The shared library of
   the Python drivers does it, and so does `basler_meteor_night`. A driver being written may say `fmdt = false`, so that
   its capture can be tried before its FMDT feed exists: it refuses `--fmdt-fifo`, and Campaign records with it without
   detection during the night (FMDT can still run on the recorded segments afterwards). It is a step, not a kind of
   driver to keep.
-- **Who does what.** The launcher (today `run_night.sh`, later Campaign) creates the FIFO, gives it with
-  `--fmdt-fifo`, starts FMDT and restarts it. The driver only writes into the FIFO.
+- **Who does what.** The launcher (the night runner of Campaign) creates the FIFO, gives it with `--fmdt-fifo`,
+  starts FMDT and restarts it. The driver only writes into the FIFO.
 - **The stream** (RAW-STREAM of FMDT): a header of 16 bytes, `FMDTRAW1` then width and height as 32-bit little endian
   integers, then `width × height` bytes per frame, 8-bit gray: `max(0, raw − black) >> shift`.
 - **Never slows the recording.** The driver opens the FIFO without blocking: no reader, no feed (`fmdt: OFF`, the
@@ -324,12 +328,12 @@ keeps this, because it costs nothing more than the frames already in memory and 
   `FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black`. `FMDT_Session` counts the
   readers (a restart is a new session, its frames start at 0 again); the Replay places the tracks of FMDT on the frames
   of the night with it.
-- **Restart with new settings**: SIGUSR1 (above). Campaign writes the new values for the launcher, then signals the
-  driver.
+- **Restart with new settings**: SIGUSR1 (above). Campaign writes the new values for the night runner
+  (`fmdt_live.json`), then signals it; the runner signals the driver.
 
 Only the conversion to 8 bits depends on the format; the black level `auto` (median of the frame, smoothed) and the
-noise margin of `basler_meteor_night` (`--fmdt-black-sigma`, `--fmdt-black-noise-free`) depend on nothing else. The
-Python library implements the median only, on `Mono8`.
+noise margin (`--fmdt-black-offset`, `--fmdt-black-sigma`, `--fmdt-black-noise-free`) depend on nothing else. Both
+`basler_meteor_night` and the Python library implement them; the values come from the FMDT preset of the night.
 
 ## Generic or camera-specific
 
@@ -337,7 +341,7 @@ Python library implements the median only, on `Mono8`.
 |---|---|
 | The night folder, its layout, its manifest (`night.json`) | Finding the cameras (`probe`): USB ids, pylon, `/dev/video*` |
 | Clock, GPS, disks, pre-flight of the machine | The pre-flight of the camera: its program, its device, its access rights |
-| Start, stop, end time, tmux or systemd scope | Opening the camera, applying settings, reading back what it took |
+| Start, stop, end time: the night runner and its systemd unit | Opening the camera, applying settings, reading back what it took |
 | FMDT: the FIFO, starting and restarting it, presets | Converting a frame to 8 bits (only the format matters) |
 | The format of the segments, `.csv`, `session_*.json`, status lines, summary | The frame counter and the clock of the camera |
 | The Camera tab, built from the manifest | The camera's own files (`.pfs`) |
@@ -354,16 +358,14 @@ already named for it), and its own detection. It will be a contract 2 when sampl
 
 ## The drivers of this repository
 
-| Driver | Written in | Built | Started by Campaign today |
+| Driver | Written in | Built | Driven by Campaign |
 |---|---|---|---|
-| `basler` | Python (`meteorlink-basler`) around a C++ program (`basler_meteor_night`: pylon is a C++ SDK, and 25 frames/s of 1920 x 1200 in 12 bits is 86 MB/s to write without a loss) | on the machine, by the installer (step `basler-build`: `make -C drivers/basler basler_meteor_night`), again after a change of its sources; `deploy.sh` never sends a program built elsewhere and warns when it is missing or older than its sources | yes, the old way: `run_night.sh` of `drivers/basler` (`campaign.py --acq-dir`), not `meteorlink-basler` |
-| `demo` | Python (ffmpeg decodes the videos) | nothing to build | no |
-| `v4l2` | Python (ffmpeg, or the kernel through `ioctl` and `mmap`) | nothing to build | no |
+| `basler` | Python (`meteorlink-basler`) around a C++ program (`basler_meteor_night`: pylon is a C++ SDK, and 25 frames/s of 1920 x 1200 in 12 bits is 86 MB/s to write without a loss) | on the machine, by the installer (step `basler-build`: `make -C drivers/basler basler_meteor_night`), again after a change of its sources; `deploy.sh` never sends a program built elsewhere and warns when it is missing or older than its sources | yes |
+| `demo` | Python (ffmpeg decodes the videos) | nothing to build | yes |
+| `v4l2` | Python (ffmpeg, or the kernel through `ioctl` and `mmap`) | nothing to build | yes |
 
-A driver is one executable, the `binary` of its manifest: Campaign will start each one the same way
-(`<binary> acquire --out NIGHT ...`), whatever its language. `run_night.sh` is not part of the contract: it is the
-night of the Geminids 2026 (acquisition, FMDT loop, GPS log), which Campaign starts until it does that work itself for
-any driver ([What Campaign will change](#what-campaign-will-change)).
+A driver is one executable, the `binary` of its manifest: Campaign starts each one the same way
+(`<binary> acquire --out NIGHT ...`), whatever its language.
 
 ### The demo driver
 
@@ -394,15 +396,13 @@ playlist), `gain_db` (a digital gain, values clipped at 255). The frame size is 
   frame of the night can be traced to its video.
 - `simulated = true`: a night of the demo driver says it in `session_*.json` and in `probe`.
 
-**What it replaces.** Today a demo night goes through the Pylon camera emulator: `campaign/demo.py` extracts every
-frame of the demo videos to PNG (`FramePrep`), writes a `.pfs` for the emulator, and `run_night.sh` runs
-`basler_meteor_night` with `PYLON_CAMEMU=1 --serial 0815-0000` (`simulate_camera.sh` of basleracq did the same by
-hand, `replay_video.sh` fed FMDT only; both are gone). The demo driver replaces all of this: no pylon, no PNG folder, no `.pfs`,
-the videos read as they are. With it, the **demo mode of Campaign can go**: the demo becomes one camera of the list,
-and Campaign drives it exactly as a real one (configure, preview, acquire, FMDT, Replay). What `demo.py` does besides
-acquiring, the offline FMDT markers of the demo videos (`Analyzer`) and their own ground truth (`demo_videos.json`),
-goes with it, on purpose: nothing is kept that only a demo does. A demo night is recorded, then replayed and labelled
-as any night.
+**What it replaced.** A demo night went through the Pylon camera emulator: Campaign extracted every frame of the demo
+videos to PNG, wrote a `.pfs` for the emulator, and `run_night.sh` ran `basler_meteor_night` with `PYLON_CAMEMU=1
+--serial 0815-0000`. The demo driver replaced all of this: no pylon, no PNG folder, no `.pfs`, the videos read as they
+are. The **demo mode of Campaign is gone**: the demo is one camera of the list, and Campaign drives it exactly as a
+real one (configure, preview, acquire, FMDT, Replay). What the demo mode did besides acquiring, the offline FMDT
+markers of the demo videos and their own ground truth (`demo_videos.json`), went with it, on purpose: nothing is kept
+that only a demo does. A demo night is recorded, then replayed and labelled as any night (marked *simulated*).
 
 ### The V4L2 driver
 
@@ -449,15 +449,15 @@ the camera is open).
 | `check` | the program built, the camera on USB (on USB 3), `usbfs_memory_mb`, the `.pfs` file |
 | `configure --settings F` | `--configure-only --serial SN --config <pfs> --gain --gamma --fps --pixel-format [--exposure-us]`; prints its line `(II) camera settings:` |
 | `preview --out DIR` | `--night-dir DIR --segment-s 2 --duration-min M ...` |
-| `acquire --out NIGHT ...` | `--night-dir NIGHT --segment-s --until/--duration-min --fmdt-fifo --fmdt-shift --fmdt-black --compress --compress-level` |
+| `acquire --out NIGHT ...` | `--night-dir NIGHT --segment-s --until/--duration-min --fmdt-fifo --fmdt-shift --fmdt-black --fmdt-black-offset --fmdt-black-sigma --fmdt-black-noise-free --compress --compress-level` |
 | `--camera ID` | `--serial ID`; `emulator`: the pylon camera emulator (`PYLON_CAMEMU=1`, serial `0815-0000`, Mono8, no `.pfs`), for trying the driver without a camera |
 | settings | `pfs` (relative to `drivers/basler/`), `pixel_format` (`Mono12p`, `Mono8`, `Mono12`, `Mono16`), `fps`, `exposure_us` (0: from the `.pfs`), `gain` (dB or `max`), `gamma`, `black_level` (-1: from the `.pfs`) |
 | `codecs` | `none`, and `zstd`, `lz4` when built in (`--help` says `Codecs built in:`) |
 
 `--night-dir` is the one change of `basler_meteor_night` itself: the files go into the folders of layout 2, and
 `session_*.json` gains the keys of the contract (`driver`, `simulated` for the emulator, `timestamp_source = "camera"`,
-`fmdt_feed`). Without it the program writes as before, in `--out-dir`, for `run_night.sh`. The black level that
-Campaign writes today in a copy of the `.pfs` (`with_black_level`) is now a setting the driver applies the same way.
+`fmdt_feed`). Without it the program writes as before, in `--out-dir` (the nights of layout 1). The black level is a
+setting the driver writes in a copy of the `.pfs` (`with_black_level`).
 The program was compiled on macOS against the pylon framework; it has not run with a camera since this change.
 
 ## Writing a driver
@@ -469,33 +469,61 @@ The program was compiled on macOS against the pylon framework; it has not run wi
    recording program keeps it, as `drivers/basler/meteorlink-basler` does (`Driver.acquire`, `Driver.codecs`). In
    another language, follow this page; the files are those of `basler_meteor_night --night-dir`.
 3. It may say `fmdt = false` at first: its capture is tried on its own, the FMDT feed comes next.
-4. Test it as Campaign will run it: `dev/test_drivers.py` shows how, with fake programs where the camera would be.
+4. Test it as Campaign runs it: `dev/test_drivers.py` shows how, with fake programs where the camera would be.
 5. Add it to [Cameras and dependencies](../users/cameras.md).
 
 The library checks a manifest (`mldriver.check_manifest`) and a settings file (`mldriver.read_settings`) the way a
 driver in any language should.
 
-## What Campaign will change
+## How Campaign runs a night
 
-Wiring Campaign to the drivers is the next step. Today Campaign only finds `run_night.sh` and `basler_meteor_night`
-in `drivers/basler` (`campaign.py --acq-dir`), built there by the installer. Where Campaign calls the Basler
-acquisition today, and what it will call:
+A start in Campaign checks the form (destination, end, the camera and its settings against the manifest, the codec,
+the FMDT preset), runs `<driver> check`, then writes the **plan** of the night and starts the **night runner**
+(`nightrun.py`, code in `meteorlink/campaign/nightrun.py`) in its own systemd user unit, `meteorlink-night.service`.
+Campaign writes the unit at each start (`ExecStart=python3 nightrun.py run --state-dir <state>`,
+`Restart=on-failure`, `KillMode=mixed`, `TimeoutStopSec=300`) and enables it (`WantedBy=default.target`, for the
+restart after a reboot); without systemd, the runner is started in a session of its own. The runner is the only
+parent of the night's programs: a crash or a restart of Campaign changes nothing.
 
-| Today | Where | Will be |
+Everything goes through files of `<state>/night/` (`~/.local/state/meteorlink/night/`), written atomically:
+
+| File | Written by | What |
 |---|---|---|
-| `CFG["acq_dir"]`, the folder of `run_night.sh` (`campaign.py --acq-dir`, default `drivers/basler`) | `campaign.py`, `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml` |
-| `lsusb` and `2676:ba02` (`check_camera_usb`, `NO_CAMERA`) | `checks.py`, `camera.py`, `status.py` | `<driver> check`; the "camera on USB" alert from `probe` |
-| `basler_meteor_night --configure-only ...`, `.pfs` lists, black level written in a `.pfs` copy | `camera.py` | `<driver> configure --settings <file>`; the `.pfs` and the black level become settings of the Basler driver |
-| `basler_meteor_night --out-dir <RAM> --segment-s 2 ...`, `_prune_preview` | `camera.py` | `<driver> preview --out <RAM folder> --duration-min M` (the driver keeps the 2 newest segments) |
-| `run_night.sh` in tmux, with `OUT`, `CAM_PFS`, `CAM_OPTS`, `PIXEL_FORMAT`... | `launch.py`, `runnight.py` | Campaign runs `<driver> acquire --out <night> --settings <file> --until ... --fmdt-fifo ...` itself, in its systemd scope; the generic part of `run_night.sh` (chrony at start and end, GPS log, FIFO, FMDT loop, the external disk check) moves into Campaign |
-| `run_night_defaults()` read from `run_night.sh`, `acq_codecs()` and `help_options()` from `--help` | `runnight.py`, `options.py` | the manifest: settings with their defaults and ranges, `codecs`; the free "extra arguments" of the acquisition go |
-| the processes found by name (`basler_meteor_night`, `--configure-only`, the preview folder) | `procs.py`, `night.py` | the pids Campaign started, kept in its state; the night is running while its driver process is |
-| SIGUSR1 to the pid in `ACQ_PIDFILE` | `fmdt.py` | SIGUSR1 to the driver Campaign started |
-| `GB_PER_HOUR`, `RAW_FORMATS` (Basler at 1920 × 1200) | `core.py`, `checks.py` | `rates` and `pixel_formats` of the manifest; the rate of a running night from `session_*.json` as today |
-| Camera tab: fields of the Basler (exposure, gain, gamma, fps, format, `.pfs`) | `static/` | fields built from `[[settings]]` |
-| Demo mode: `demo.py`, `demomode.py`, `DEMO`, `DEMO_PRESET`, the emulator (`emulator_params`, `EMULATOR_PFS`, `PYLON_CAMEMU`), `/api/demo/*`, `DASHBOARD_DEMO` | `demo.py`, `demomode.py`, `launch.py`, `camera.py`, `web.py`, `static/` | removed, with the ground truth of the demo videos (`demo_videos.json`): the demo is a camera of the demo driver. Its nights are marked `simulated`; the clock and GPS checks are warnings for a simulated camera |
-| FMDT presets per Basler model (`CAMPAIGN_PRESET`, `DEMO_PRESET`) | `fmdt.py` | a preset per camera model (from `probe`), chosen in the Start tab |
-| Compression of the segments: the choice of the Start form and of the preview, from `acq_codecs()` | `launch.py`, `camera.py`, `static/` | the same choice (none, zstd, lz4), its options from the `codecs` of `check`; passed as `--compress` |
+| `plan.json` | Campaign, at the start | the night: `plan_id`, `out`, `night`, `until` / `duration_min`, `driver` (`name`, `binary`), `camera`, `settings`, `compress`, `gps_log`, `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
+| `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch`, the `pids` (runner, driver, FMDT, GPS), `error` and `error_id`, `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
+| `stop.json` | Campaign (Stop) | the night is to end; with SIGTERM to the runner |
+| `fmdt_live.json`, `fmdt_paused` | Campaign (Monitor) | new FMDT values, FMDT stopped; with SIGUSR1 to the runner |
+| `end_override.json` | Campaign (Monitor) | an earlier end, which Campaign itself reaches with a stop |
+| `acknowledged.json` | Campaign (the bell) | the failures the operator has seen |
+| `camera_settings.toml` | the runner | the settings file given to the driver |
+
+The runner, in order: checks (the driver, FMDT, the disk of `--out` is not the internal one unless allowed or
+simulated); the clock (chrony synchronized, unless forced or simulated; on a resume it waits up to 10 min); the GPS
+log (`gpspipe -w`, in `time/`); `config/fmdt_preset.json` (a copy of the preset); the FIFO; FMDT
+(`fmdt-detect --vid-in-dec RAW-STREAM --vid-in-path <fifo>`, its run in `fmdt/live/<launch>_run_<N>/`, its per-frame
+logs on the internal disk); the driver (`acquire`, its stdout and stderr appended to `acquisition/acquisition.log`).
+Its own log is `acquisition/night_runner.log`.
+
+- **FMDT** is started again each time it ends while the driver runs. An end after less than 60 s is a quick failure:
+  the next start waits 2^k s; after 5 in a row FMDT is **given up** (`fmdt.state = "given_up"`, an error in Campaign
+  until acknowledged); SIGUSR2 to the runner (Monitor, **Try FMDT again**) tries again. Its options: the 4 settings
+  (of the live values, else the preset), the live options, the numeric `more` of the preset, then its options; FMDT
+  keeps the first occurrence of an option. `fmdt_shift = "auto"` is 2 for the `Mono12*` formats, else the driver's.
+- **The driver** ends with status 0 at its end time: the night is `finished`. Status 1: `refused`. Any other end
+  (status 2, a crash, a signal): `failed`, with the last `(EE)` lines of its log as the error. The runner never starts
+  a failed driver again; Campaign raises **THE NIGHT STOPPED** as an error, repeated by sound until acknowledged.
+- **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
+  tracks, chrony is recorded at the end.
+- **Crash of the runner**: systemd stops what it had started (the unit's processes) and starts it again
+  (`Restart=on-failure`); same `boot_id`, so it resumes the night where it was (a new launch in the same folder).
+  Without systemd, the new runner stops first the driver, FMDT and `gpspipe` of the last launch, when they still run
+  (checked by their command line). **Reboot**: another `boot_id`; with `restart_after_reboot` the
+  runner resumes until the planned end (if it is not past), else the night is marked `interrupted`. A shutdown
+  (SIGTERM from systemd, no `stop.json`) is `interrupted` too.
+- **A driver with `fmdt = false`**: the night records without FMDT (`fmdt.why_off`), a warning in Campaign.
+
+`dev/test_nightrun.py` runs the runner with fake drivers and a fake FMDT: end of the night, stop, failure, refusal,
+the FMDT crash loop, live values and pause, a crash of the runner, a reboot, a shutdown.
 
 ## Open questions
 

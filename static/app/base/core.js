@@ -2,11 +2,10 @@ import {up} from './hooks.js';
 
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-export let ST = null, DEF = null, PHASE = null, DEMOI = null;
+export let ST = null, DEF = null, PHASE = null;
 export function setST(v) { return ST = v; }   // an imported name cannot be assigned
 export function setDEF(v) { return DEF = v; }   // an imported name cannot be assigned
 export function setPHASE(v) { return PHASE = v; }   // an imported name cannot be assigned
-export function setDEMOI(v) { return DEMOI = v; }   // an imported name cannot be assigned
 export const OV = {hide: false};   // replay: overlays hidden for a moment (key h)
 export const NET = {down: false, server: 'the dashboard'};   // server: what the messages call the server (the Catalog: 'the site')
 

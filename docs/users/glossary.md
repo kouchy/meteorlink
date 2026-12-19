@@ -30,9 +30,10 @@ Shift
 :   How many bits a 12-bit value is shifted right to make the 8-bit frame FMDT reads. Written in the session file
     (`fmdt_shift`).
 
-Demo night, test night
-:   A night without a real sky: the demo videos played through the whole chain (demo), or the chain run without the
-    camera (test). See [The demo mode](campaign.md#the-demo-mode).
+Simulated night
+:   A night recorded by a simulated camera, without a real sky: the demo camera (videos played as a camera) or the
+    pylon camera emulator. It goes through the whole chain like any night, marked `simulated`. See
+    [Without a camera](campaign.md#without-a-camera).
 
 Pre-flight checks
 :   What MeteorLink Campaign checks before a night starts: the folders of the nights and the hours they hold,

@@ -17,7 +17,7 @@ from `core`.
 
 ```mermaid
 flowchart LR
-  cli["campaign.py serve"] -- "fills CFG and DEMO, installs the review host" --> core[meteorlink.core]
+  cli["campaign.py serve"] -- "fills CFG, installs the review host" --> core[meteorlink.core]
   cli -- "ThreadingHTTPServer" --> web[meteorlink.web Handler]
   web -- "identify, may, post, author" --> roles[meteorlink.roles]
   web -- "GET: read, POST: fn of p" --> campaign[meteorlink.campaign]
@@ -36,14 +36,14 @@ or `review` that does the work and returns `(code, answer)` → `send_json`. The
 
 ### core: shared state and helpers
 
-- **State filled at start.** `CFG` holds the command line of `campaign.py serve` (`disk`, `base`, `acq_dir`,
-  `fmdt_bin`, `preview_root`, `verbose`); `DEMO` the objects of the demo mode (library of videos, analyzer,
-  preparation of frames). Both are dicts updated in place by `campaign.py` (`CFG.update(...)`): a module that
-  imported them sees the values. **Never re-bind them** (`CFG = {...}` would leave every other module with the old
-  dict).
+- **State filled at start.** `CFG` holds the command line of `campaign.py serve` (`base`, `drivers_dir`,
+  `fmdt_bin`, `preview_root`, `demo_playlists`, `verbose`). It is a dict updated in place by `campaign.py`
+  (`CFG.update(...)`): a module that imported it sees the values. **Never re-bind it** (`CFG = {...}` would leave
+  every other module with the old dict).
 - **`STATE_DIR`** (`~/.local/state/meteorlink`) holds what the dashboard keeps between two starts: the night
-  started from the page (`current.json`, `STATE_FILE`), the camera files (`PFS_DIR`), the FMDT presets, the operator
-  password, the copies of the ground truth, the cache of the clips. `first_install(new, old)` keeps the folder of a
+  started from the page and its runner (`night/plan.json`, `night/run.json`), the preview (`preview.json`), the
+  operator password, the copies of the ground truth, the cache of the clips. The FMDT presets of the user are in the
+  configuration folder (`~/.config/meteorlink/fmdt_presets/`). `first_install(new, old)` keeps the folder of a
   machine installed by the first versions (`~/.local/state/meteor_dashboard`) where it is: nothing is ever moved.
 - **Helpers that never raise for an ordinary failure**: `run(cmd, timeout)` returns `(rc, output)` (127 when the
   program is missing, 124 on timeout); `read_json(path, default)` returns the default for a missing or damaged
@@ -57,11 +57,11 @@ What it must never do: import another module of MeteorLink, or name a disk, a ni
 
 ```python
 import os
-from meteorlink.core import STATE_DIR, STATE_FILE, Cached, read_json, run, write_json
+from meteorlink.core import STATE_DIR, Cached, read_json, run, write_json
 
 rc, out = run(["chronyc", "tracking"], timeout=5)   # (127, "chronyc: not found") on a laptop: no exception
-state = read_json(STATE_FILE, {}) or {}             # {} when no night was ever started from the page
-write_json(os.path.join(STATE_DIR, "example.json"), {"tag": state.get("tag")})   # temporary file, then os.replace
+plan = read_json(os.path.join(STATE_DIR, "night", "plan.json"), {}) or {}   # {} when no night was ever started
+write_json(os.path.join(STATE_DIR, "example.json"), {"night": plan.get("night")})   # temporary file, then os.replace
 
 CLOCK = Cached(10, lambda: run(["chronyc", "tracking"], timeout=5))
 CLOCK.get()                                         # chronyc runs at most once every 10 s (thread safe)

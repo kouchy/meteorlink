@@ -7,7 +7,7 @@ on the whole session:
 - the frames are sent to FMDT as the acquisition sent them during the night: through a named pipe in its RAW-STREAM
   format, each frame converted to 8 bits as `basler_meteor_night` converts it (value minus the black level, shifted
   right, within 0..255). The shift is the one the acquisition wrote in the `session_*.json` in force for each segment
-  (`fmdt_shift`: 2 for Mono12 and Mono12p with the current `run_night.sh`); when it wrote none (older nights), the table
+  (`fmdt_shift`: 2 for Mono12 and Mono12p with the FMDT presets of Campaign); when it wrote none (older nights), the table
   of the acquisition (Mono8 0, Mono12 and Mono12p 4), and `run.json` says it was assumed. The black level of each
   frame is the one the acquisition used, read in `fmdt_index.csv` (column `FMDT_Black`, found by the time of the
   frame, among the levels of its own run of the acquisition, from its session file to the next one; a frame FMDT
@@ -20,7 +20,7 @@ on the whole session:
   again). A run is one FMDT over the whole session;
 - the command is a list, never a shell: the program given by `--fmdt`, the four settings of the request and its
   more settings (checked again: the file of the queue is only a file), `--log-path`, and the fixed options of the
-  night (`--opts`, by default those of `run_night.sh` without its videos: `--mtn-no-reg --trk-all --trk-angle 10
+  night (`--opts`, by default those of the nights of 2026 without their videos: `--mtn-no-reg --trk-all --trk-angle 10
   --mrp-s-min 6`). FMDT keeps the first occurrence of an option: the more settings of a request override those;
 - when it starts, and each time it looks at the queue, the runner asks its FMDT `--version` and `--help` and writes
   `runs/runner.json` (program, version line, tag, commits since, commit, sha256 of the program, its options and

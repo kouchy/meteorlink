@@ -1,15 +1,8 @@
-import {$, api, ask, DEF, notify, num} from '../base/core.js';
-import {formData} from '../base/datetime.js';
+import {$, api, ask, notify, num} from '../base/core.js';
 import {selFolder} from '../availability.js';
-import {effPix, updPix} from './kind.js';
+import {camOf, hasSetting, setEffective, setSetting, setValues, driverOf} from './drivers.js';
+import {updPix} from './kind.js';
 
-// Black level of the camera: one value for the Start form and the camera settings of Camera / Replay, kept in
-// localStorage black_level (empty = the value of the .pfs). The note says what the camera will get.
-export function blackText(pfs, v) {
-  const inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[pfs] : null, eff = v !== '' && v != null ? Number(v) : inPfs;
-  return (v !== '' && v != null ? `${Number(v)} (set here)` : inPfs != null ? `${inPfs} (from the .pfs)` : 'as the camera has it') +
-    (eff === 0 ? ' · at 0 the dark half of the sky noise is cut' : '');
-}
 // Compression estimate: measured by the server on the frames being acquired; says what a disk would hold with it.
 export const CMP = {};   // codec -> ratio measured last on the camera (Measure the compression)
 export async function cmpMeasure() {
@@ -31,29 +24,36 @@ export async function cmpMeasure() {
   } catch (e) { info.textContent = 'error: ' + e; info.classList.add('warnc'); }
   finally { btn.disabled = false; }
 }
-// Black level calibration: a preview with a high level shows where the darkest pixels sit (the noise is not cut),
-// the level that brings them just above 0 is then checked by a second preview. Driven by the page, step by step.
-// Why the black level of this form is not a calibrated one ('' when it is): the last calibration is remembered with
-// the .pfs and the camera options it was made with (gain and exposure change the noise, so the level).
-export function blackUncalibrated(fd) {
+
+// ---- black level of the camera: the black_level setting of its driver (Basler: -1 = the one of the .pfs) ----
+// A preview with a high level shows where the darkest pixels sit (the noise is not cut), the level that brings them
+// just above 0 is then checked by a second preview. The last calibration is remembered with the camera and its
+// other settings (gain and exposure change the noise, so the level).
+const calSig = (key, values) => JSON.stringify([key, Object.entries(setEffective(key, values)).filter(([k]) => k !== 'black_level').sort()]);
+export function blackUncalibrated(key, values) {   // why the black level of this camera is not a calibrated one ('' when it is)
+  if (!hasSetting(key, 'black_level') || (camOf(key) || {}).simulated) return '';
   let c = null; try { c = JSON.parse(localStorage.getItem('black_cal') || 'null'); } catch (e) {}
-  if (!c) return 'the black level was not calibrated from this browser';
-  if (c.pfs !== fd.cam_pfs || c.opts !== (fd.cam_opts || '').trim()) return 'the .pfs or the camera options changed since the calibration of the black level';
-  if (String(fd.black_level) !== String(c.level)) return `the black level is not the calibrated one (${c.level})`;
+  if (!c || c.sig === undefined) return 'the black level was not calibrated from this browser';
+  if (c.sig !== calSig(key, values)) return 'the camera or its settings changed since the calibration of the black level';
+  if (String(setEffective(key, values).black_level) !== String(c.level)) return `the black level is not the calibrated one (${c.level})`;
   return '';
 }
+export function blackText(key, values) {
+  const v = setEffective(key, values).black_level;
+  return v == null ? '' : Number(v) < 0 ? 'the one of the camera file (.pfs)' : String(v) + (Number(v) === 0 ? ' · at 0 the dark half of the sky noise is cut' : '');
+}
 export async function blackCalibrate() {
-  const fd = formData($('#startForm')), btn = $('#blkCal'), info = $('#blackInfo');
-  if (fd.demo || fd.emulator) return notify('warn', 'Black level: nothing to calibrate on the camera emulator.');
-  if (!fd.cam_pfs) return notify('warn', 'Black level: choose a camera .pfs file first, the level is written in a copy of it.');
-  if (!await ask({title: 'Calibrate the black level?', html: 'Two camera previews of a few seconds, with the <b>.pfs and the camera options of this form</b> (gain and exposure change the noise). ' +
+  const key = $('#f_cam').value, values = setValues($('#f_set')), cam = camOf(key) || {}, btn = $('#blkCal'), info = $('#blackInfo'), drv = (driverOf(key) || {}).name;
+  if (!hasSetting(key, 'black_level')) return notify('warn', 'Black level: the driver of this camera has no black level setting.');
+  if (cam.simulated) return notify('warn', 'Black level: nothing to calibrate on a simulated camera.');
+  if (!await ask({title: 'Calibrate the black level?', html: 'Two camera previews of a few seconds, with the <b>settings of this form</b> (gain and exposure change the noise). ' +
       '<b>In the dark only</b>: at night under the sky, or with the cap on. About 30 s, nothing is recorded.', yes: 'Calibrate'})) return;
   const W = ms => new Promise(r => setTimeout(r, ms)), say = t => { info.textContent = t; info.classList.remove('warnc'); };
   const measure = async level => {   // one preview with this level -> where its pixels sit
     let r;
     for (let i = 0; i < 12; i++) {   // the previous preview may still be closing
-      r = await api('/api/preview/start', {cam_opts: fd.cam_opts, cam_pfs: fd.cam_pfs, black_level: String(level), minutes: 0.5, pixel_format: effPix()}, {quiet: true});
-      if (!r.error || !/busy/.test(r.error)) break;
+      r = await api('/api/preview/start', {camera: key, settings: {...values, black_level: String(level)}, minutes: 0.5}, {quiet: true});
+      if (!r.error || !/busy|running/.test(r.error)) break;
       await W(1000);
     }
     if (r.error) throw new Error(r.error);
@@ -89,21 +89,18 @@ export async function blackCalibrate() {
       if (v.zero_pct <= 0.001 || i >= 2) break;
       level = up(level + Math.max(4, spread / 2));
     }
-    localStorage.setItem('black_cal', JSON.stringify({level, pfs: fd.cam_pfs, opts: fd.cam_opts.trim(), t: Date.now()}));
-    const f = $('#f_blk'); f.value = String(level); f.dispatchEvent(new Event('input', {bubbles: true}));
-    notify(v.zero_pct <= 0.001 ? 'ok' : 'warn', `Black level calibrated: ${level} (pixels at 0: ${num(v.zero_pct, 3)} %, darkest pixels around ${v.low}, median ${v.median}). It is in the form: used by the next start and preview.`, 20000);
+    setSetting(drv, 'black_level', String(level));
+    localStorage.setItem('black_cal', JSON.stringify({level, sig: calSig(key, setValues($('#f_set'))), t: Date.now()}));
+    updBlack();
+    notify(v.zero_pct <= 0.001 ? 'ok' : 'warn', `Black level calibrated: ${level} (pixels at 0: ${num(v.zero_pct, 3)} %, darkest pixels around ${v.low}, median ${v.median}). It is in the settings of the camera: used by the next start and preview.`, 20000);
   } catch (e) { updBlack(); notify('error', 'Black level calibration: ' + (e.message || e), 20000); }
   finally { btn.disabled = false; }
 }
-export function updBlack() {
-  for (const [inp, pfs, note] of [['#f_blk', '#f_pfs', '#blackInfo'], ['#c_black', '#c_pfs', '#cBlackInfo']]) {
-    const i = $(inp), inPfs = DEF && DEF.pfs_black ? DEF.pfs_black[$(pfs).value] : null;
-    if (!i.dataset.init) { i.value = localStorage.getItem('black_level') || ''; i.dataset.init = '1'; }
-    i.placeholder = inPfs != null ? String(inPfs) : '';
-    i.readOnly = !$(pfs).value; i.dataset.nopfs = i.readOnly ? '1' : '';   // written in a copy of the .pfs: without a file there is nowhere to write it
-    if (i.readOnly) { $(note).textContent = 'needs a .pfs file: the level is written in a copy of it'; $(note).classList.remove('warnc'); continue; }
-    const eff = i.value !== '' ? Number(i.value) : inPfs;
-    $(note).textContent = i.value !== '' ? `instead of ${inPfs != null ? inPfs : '?'} in the .pfs` : inPfs != null ? `in the .pfs: ${inPfs}` : '';
-    $(note).classList.toggle('warnc', eff === 0); if (eff === 0) $(note).textContent += ' · clips the sky: see Pixels at 0 in Monitor';
-  }
+export function updBlack() {   // the calibration button: only for a driver with a black level, on a real camera
+  const key = $('#f_cam').value, on = hasSetting(key, 'black_level') && !(camOf(key) || {}).simulated;
+  $('#blkRow').style.display = on ? '' : 'none';
+  if (!on) return;
+  const values = setValues($('#f_set')), why = blackUncalibrated(key, values);
+  $('#blackInfo').textContent = 'black level: ' + blackText(key, values) + (why ? ' · ' + why : ' · calibrated');
+  $('#blackInfo').classList.toggle('warnc', Number(setEffective(key, values).black_level) === 0);
 }

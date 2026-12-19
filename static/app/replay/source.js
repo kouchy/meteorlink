@@ -1,20 +1,20 @@
 import {$} from '../base/core.js';
 import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
 
-// ---------------- replay: running night / recorded nights / demo videos ----------------
+// ---------------- replay: running night / recorded nights / camera preview ----------------
 // R.src, the source shown: {kind: 'night', folder} (MeteorLink Campaign: a night of this machine), {kind: 'catalog',
-// d, s, readonly} (MeteorLink Catalog: a session of a dataset, named by ids, never by a path), {kind: 'demo'} (the
-// demo videos), {kind: 'preview'} (the camera).
+// d, s, readonly} (MeteorLink Catalog: a session of a dataset, named by ids, never by a path), {kind: 'preview'} (the
+// camera).
 export const R = {src: null, info: null, g: 0, playing: false, loading: false, meta: null, img: null, t0: 0, g0: 0, req: 0,
-           v0: 0, v1: 1, follow: false, sources: null, wantDemo: false};
+           v0: 0, v1: 1, follow: false, sources: null};
 export const utcStr = t => t == null ? '—' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 23) + 'Z';
 export const rRecorded = () => !!R.src && (R.src.kind === 'night' || R.src.kind === 'catalog');   // a recorded night
 export const rReadOnly = () => !!(R.src && R.src.readonly);   // its ground truth is shown, not changed
 // what names the source in a request (the server finds the night from it)
-export const rWhere = () => !R.src ? {} : R.src.kind === 'demo' ? {src: 'demo'} : R.src.kind === 'catalog' ? {d: R.src.d, s: R.src.s} : {folder: R.src.folder};
+export const rWhere = () => !R.src ? {} : R.src.kind === 'catalog' ? {d: R.src.d, s: R.src.s} : {folder: R.src.folder};
 export const rQuery = (o = rWhere()) => Object.entries(o).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 export const rSrcKey = () => R.src ? R.src.kind + ':' + (R.src.kind === 'catalog' ? R.src.d + '/' + R.src.s : R.src.folder || '') : '';
-export const rIsDemo = () => !!(R.src && (R.src.kind === 'demo' || (R.info && R.info.demo)));
+export const rSimulated = () => !!(R.info && R.info.simulated);   // recorded by a simulated camera (demo driver, emulator)
 export function rTotal() { return R.info ? R.info.total : 0; }
 export function rFps() { return (R.info && R.info.fps) || 25; }
 // what found the tracks of the night: FMDT, or the software of another recording (RMS: its FTPdetectinfo)
@@ -25,12 +25,12 @@ export function rUtcOf(g) {
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
   const b = B[lo]; return b && b[2] != null && g >= b[0] && g < b[0] + b[1] ? b[2] + (g - b[0]) / rFps() : null;
 }
-export function rDetected() {   // orange: what FMDT detected (during the night; for the "demo videos" source, its offline analysis)
+export function rDetected() {   // orange: what FMDT detected during the night
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
   // memoized: with stars & noise a night has ~20 000 tracks, and the timeline is redrawn at every mouse move
   const all = $('#r_stars').checked, kind = R.src.kind, m = R.detMemo;
   if (m && m.info === R.info && m.all === all && m.kind === kind) return m.list;
-  const src = kind === 'demo' ? R.info.tracks || [] : R.info.detected || [];
+  const src = R.info.detected || [];
   const list = src.filter(t => t.type === 'meteor' || all);
   R.detMemo = {info: R.info, all, kind, list, dm: null, oth: null};
   return list;

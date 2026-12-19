@@ -10,7 +10,7 @@ import {GTC} from './base/theme.js';
 import {gtEntries, gtName, gtSave, gtSelect, rSrcValue} from './replay/groundtruth.js';
 import {rDrawImage, rDrawTimeline} from './replay/draw.js';
 import {rPause, rSeek} from './replay/overlays.js';
-import {R, rFps, rIsDemo, rReadOnly, rWhere} from './replay/source.js';
+import {R, rFps, rReadOnly, rWhere} from './replay/source.js';
 
 // key: the night it was compared with; file: the parsed file (compared again after each change); decided: object ->
 // 'accepted' | 'refused' | 'gone'; saving: objects being saved; at: the object looked at; tok: changes at each load
@@ -39,7 +39,7 @@ export function srcChanged() {
 }
 
 async function load(file) {
-  if (!R.src || R.src.kind !== 'night' || rIsDemo()) { notify('warn', 'Pick a recorded night first: ' + NO_NIGHT + ' (a demo night shows the labels of the demo videos).'); return; }
+  if (!R.src || R.src.kind !== 'night') { notify('warn', 'Pick a recorded night first: ' + NO_NIGHT + '.'); return; }
   if (file.size > 20e6) { notify('error', `${file.name}: too big for a file of labels (${(file.size / 1e6).toFixed(0)} MB)`); return; }
   const tok = ++P.tok, key = rSrcValue();
   let j;
@@ -217,7 +217,6 @@ export function init() {
   $('#gt_export').after(b, pick);
   b.onclick = () => {
     if (b.disabled) return;
-    if (rIsDemo()) { notify('warn', 'A demo night shows the labels of the demo videos: ' + NO_NIGHT + '.'); return; }
     pick.click();
   };
   pick.onchange = () => { const f = pick.files && pick.files[0]; pick.value = ''; if (f) load(f); };

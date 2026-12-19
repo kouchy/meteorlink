@@ -12,14 +12,13 @@ import {rOnEnter} from './replay/navigate.js';
 import {ovRows, rFitCanvas} from './replay/overlays.js';
 import {dockLayout} from './replay/panels.js';
 import {R} from './replay/source.js';
-import {demoAdminRefresh} from './start/demo.js';
 import {preflight} from './start/form.js';
-import {onEnterStart} from './start/options.js';
+import {updMode} from './start/options.js';
 
 const TAB_NAMES = {mon: 'monitor', start: 'start', pre: 'machine', replay: 'camera', logs: 'logs'};
 export function tabFromHash() {
   let h = location.hash.slice(1).toLowerCase();
-  if (h === 'demo') { R.wantDemo = true; h = 'camera'; history.replaceState(null, '', '#camera'); }   // old Demo tab
+  if (h === 'demo') { h = 'camera'; history.replaceState(null, '', '#camera'); }   // old Demo tab
   if (h === 'replay') { h = 'camera'; history.replaceState(null, '', '#camera'); }   // old Replay tab
   const id = Object.keys(TAB_NAMES).find(k => TAB_NAMES[k] === h || k === h);
   const b = id && document.querySelector(`nav button[data-tab=${id}]`);
@@ -45,9 +44,8 @@ export function init() {
     if (b.dataset.tab === 'mon') drawCharts(ST);
     if (b.dataset.tab === 'logs') loadLog();
     if (b.dataset.tab === 'replay') rOnEnter();
-    if (b.dataset.tab === 'start') demoAdminRefresh();
-    const prev = CUR_TAB; setCUR_TAB(b.dataset.tab);
-    if (b.dataset.tab === 'start') onEnterStart(prev);
+    setCUR_TAB(b.dataset.tab);
+    if (b.dataset.tab === 'start') updMode();
     // remember the tab in the URL (#monitor, #start, ...) so that a refresh comes back to it
     const name = TAB_NAMES[b.dataset.tab] || b.dataset.tab;
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);

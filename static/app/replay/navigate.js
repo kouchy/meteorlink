@@ -100,12 +100,7 @@ function keyFlash(sel, probe) {   // probe: only says whether the button can be 
   b.classList.add('kflash'); clearTimeout(b._kf); b._kf = setTimeout(() => b.classList.remove('kflash'), 260);
   return true;
 }
-export function rOnEnter() { rLoadSources(R.wantDemo ? null : rSrcValue()); }
-let dParamsTimer = null;
-export function dParamsChanged() {   // markers already computed for these values are shown at once (cache)
-  clearTimeout(dParamsTimer);
-  dParamsTimer = setTimeout(() => { if (R.src && R.src.kind === 'demo') rLoadInfo(false); }, 400);
-}
+export function rOnEnter() { rLoadSources(rSrcValue()); }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
@@ -222,8 +217,4 @@ export function init() {
       await sleep(Math.max(5, period - (performance.now() - t0)));   // the period counts from the request: loading time included
     }
   })();
-  $('#d_analyze').onclick = async () => {
-    const r = await api('/api/demo/analyze', {force: R.info && R.info.analyzed === R.info.analyzable, fmdt_params: up.fpValues('d')});
-    if (r.error) notify('error', 'Analysis not started: ' + r.error); else { notify('info', 'FMDT analysis of the demo videos started (about 15 s)'); rLoadInfo(false); }
-  };
 }

@@ -38,14 +38,17 @@ Switch while it runs (then reload the page, or wait for its next refresh):
     curl 'http://127.0.0.1:8765/api/_demo/scenario?name=problems'     # GET or POST
     curl  http://127.0.0.1:8765/api/_demo/scenarios                   # list
 
-A scenario switch resets the simulated night, the preview and the demo-video analysis; the labels, the sound
-settings, the presets and the Machine tab settings are kept until the server stops.
+A scenario switch resets the simulated night and the preview; the labels, the sound settings, the FMDT presets made in
+Start and the Machine tab settings are kept until the server stops.
 
 ## What is simulated
 
 - **Nights**: `13` (1 120 914 frames, 379 segments, 405 FMDT meteors, 1500 stars, 2300 noise tracks), `12`
-  (older, on the second disk, almost not reviewed), one small demo night, and the offline demo videos (8 videos).
-- **Frames** (`/api/replay/frame.png`, `/api/demo/frame.png`, `/api/frame.png`): a dark sky with a fixed star
+  (older, on the second disk, almost not reviewed), and one small simulated night of the demo camera (`2026-12-11`).
+- **Cameras**: an acA1920-40um, the pylon emulator and the demo camera, with the real manifests of `drivers/` (their
+  settings, rates, codecs); no driver is run. The FMDT presets are the shipped ones of `presets/fmdt/`, those made in
+  Start stay in memory.
+- **Frames** (`/api/replay/frame.png`, `/api/frame.png`): a dark sky with a fixed star
   field; every meteor / star / noise track active at the frame is drawn where its `pts` say, so the overlays of
   the page line up with the image. Satellites, planes and faint meteors that FMDT "missed" are drawn too (they
   carry hand-made labels). `scale`, `gain`, `auto`, `black`, `white`, `stretch`, `g` and `g=-1` are honoured.
@@ -54,7 +57,7 @@ settings, the presets and the Machine tab settings are kept until the server sto
   planes, 3 meteors cut in two FMDT tracks and linked by hand, ~50 detections left to review); the first third has
   no author (labels from before the names), the rest is signed Alice or Bob.
 - **Actions**: Start / Stop / change the end, preview, configure, presets, Apply now, Stop FMDT, sounds, Machine
-  tab (outputs, Bluetooth, indexer), demo prepare / analyze / cleanup all answer in the real shape and change
+  tab (outputs, Bluetooth, indexer) all answer in the real shape and change
   the in-memory state (Start → `running`, Stop → `stopping` for 4 s then `finished`...).
 - **Wi-Fi and remote desktop** (Machine tab, `/api/machine/net`): the outputs of `nmcli`, `iw`, `ip`, `grdctl`,
   `systemctl` and `ss` recorded in `net_samples.py` go through the real parsers of `meteorlink/machine/machine.py`. `finished` /

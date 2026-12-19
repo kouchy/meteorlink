@@ -26,18 +26,12 @@ export async function rLoadInfo(reset) {
   if (!R.src) return;
   const src = R.src;   // the source asked: another one may be opened before the answer comes
   let I;
-  if (R.src.kind === 'demo') {
-    const dp = up.demoParams(), dq = dp ? '?' + new URLSearchParams(dp) : '';
-    I = await api('/api/demo/info' + dq);
-    I.bands = I.videos.map(v => [v.start, v.frames, v.utc]); I.live = false;
-  } else {
-    // stars & noise are loaded when the image / timeline shows them ("other objects") OR when the list asks for them
-    const all = rWantOthers();
-    const bar = reset ? rLoadBar() : null;   // opening a night: several seconds the first time
-    try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}${up.infoQuery()}`); }
-    finally { if (bar) bar(); }
-    if (!I.error) I.allLoaded = all;
-  }
+  // stars & noise are loaded when the image / timeline shows them ("other objects") OR when the list asks for them
+  const all = rWantOthers();
+  const bar = reset ? rLoadBar() : null;   // opening a night: several seconds the first time
+  try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}${up.infoQuery()}`); }
+  finally { if (bar) bar(); }
+  if (!I.error) I.allLoaded = all;
   if (R.src !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
   if (I.error) { $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
   const grew = R.info && I.total > R.info.total;
@@ -45,7 +39,7 @@ export async function rLoadInfo(reset) {
   // the list is rebuilt from the server (every 5 s during a night): the FMDT track being selected is a NEW object now,
   // find it again by its name (launch, run, track id), else it would look unselected after a few seconds
   if (GT.trk && !reset) {
-    const k = gtKey(GT.trk), L = R.src.kind === 'demo' ? I.tracks || [] : I.detected || [];
+    const k = gtKey(GT.trk), L = I.detected || [];
     GT.trk = L.find(t => gtKey(t) === k && Math.abs(t.gbeg - GT.trk.gbeg) < 300) || GT.trk;
   }
   if (reset) {
@@ -56,18 +50,15 @@ export async function rLoadInfo(reset) {
   $('#r_live').style.display = I.live ? '' : 'none';
   $('#r_periodL').style.display = I.live ? '' : 'none';
   $('#r_live').className = 'btn ' + (R.follow ? 'danger' : '');
-  $('#r_demoPanel').style.display = R.src.kind === 'demo' ? '' : 'none';
-  if (R.src.kind === 'demo') { up.demoPanel(I); up.markDemoUse(); } else if (I.demo) up.markDemoUse();
-  const kind = R.src.kind === 'demo' ? 'demo videos (offline): the original recordings, not a night'
-    : `${I.live ? 'RUNNING ' : ''}${I.demo ? 'demo night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(I.total / rFps())})`;
+  const kind = `${I.live ? 'RUNNING ' : ''}${I.simulated ? 'simulated night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(I.total / rFps())})`;
   $('#r_srcbar').textContent = 'Source: ' + kind;
-  $('#r_srcbar').className = 'srcbar ' + (R.src.kind === 'demo' || I.demo ? 'demo' : 'night');
-  // a night, real or demo: everything is in the Source list (kept up to date for the running night); the bar stays
-  // for the demo videos (and the camera preview), which no list describes
+  $('#r_srcbar').className = 'srcbar ' + (I.simulated ? 'demo' : 'night');
+  // a night: everything is in the Source list (kept up to date for the running night); the bar stays for the camera
+  // preview, which no list describes
   $('#r_srcbar').style.display = rRecorded() ? 'none' : '';
   if (R.src.kind === 'night' && R.sources) {
     const n = R.sources.nights.find(x => x.folder === R.src.folder), o = $('#r_src').selectedOptions[0];
-    if (n && o) o.textContent = (n.running ? `● ${I.live ? 'RUNNING ' : ''}${I.demo ? 'DEMO night' : 'Night'} ` : (I.demo ? 'Demo night ' : 'Night ')) + rNightTxt(n, I.total);
+    if (n && o) o.textContent = (n.running ? `● ${I.live ? 'RUNNING ' : ''}${I.simulated ? 'SIMULATED night' : 'Night'} ` : (I.simulated ? 'Simulated night ' : 'Night ')) + rNightTxt(n, I.total);
   }
   rList();
   if (R.follow) R.g = I.total - 1;

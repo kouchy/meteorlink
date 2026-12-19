@@ -65,7 +65,7 @@ ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in
 
 ### host: the hook to the application
 
-`review` does not know where the nights are, whether one is being recorded, or what a demo night is. The
+`review` does not know where the nights are, or whether one is being recorded. The
 application says so by installing a `host.Host`: `campaign/reviewhost.py` looks at the disks and the running
 acquisition; `catalog/web.py` (`CatalogHost`) answers with the sessions of its index. The default `Host` has
 nothing: without a host, `review` sees no night at all.
@@ -143,7 +143,7 @@ segz.read_frame(path, 2)                     # the original bytes of frame 2, CR
 
 ### groundtruth and proposal: labels made by hand
 
-`groundtruth.Store` keeps the labels of one night (or of the demo videos): one JSON file written atomically, a copy
+`groundtruth.Store` keeps the labels of one night: one JSON file written atomically, a copy
 elsewhere when the application gives one (Campaign: under `STATE_DIR`, on the internal disk), and an append-only
 history (`<name>.history.jsonl`) that makes every change undoable. A label carries who made it (`created_by`) and
 who changed it last (`author`): the store takes the author as an argument, never from the entry.
@@ -167,7 +167,7 @@ accepts the differences through `gt_save`, so every accepted object is signed an
 
 ### fmdtparams: the settings of FMDT, checked once
 
-The four settings an operator may change (`FMDT_PARAMS`: key, variable of `run_night.sh`, option of FMDT, bounds,
+The four settings an operator may change (`FMDT_PARAMS`: key, variable of the old `run_night.sh`, option of FMDT, bounds,
 integer or not), and their check, shared by Campaign and the Catalog: a value reaches a command line only as a
 number within its bounds.
 

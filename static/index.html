@@ -141,7 +141,7 @@
 
 <!-- ============================== START ============================== -->
 <section class="tab" id="tab-start">
-  <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time (UTC) and the settings; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed.</p>
+  <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time (UTC), the camera and the FMDT preset; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed, and if the dashboard itself stops.</p>
   <form id="startForm" onsubmit="return false">
     <div class="fsec"><div class="fsk"><span class="n">1</span>Destination<span class="sub">where the night is written</span></div>
     <div class="row">
@@ -163,71 +163,80 @@
       <span class="note" id="untilInfo" style="align-self:center"></span>
     </div>
     </div>
-    <div class="fsec"><div class="fsk"><span class="n">3</span>Camera<span class="sub">settings file, raw format, exposure</span></div>
+    <div class="fsec"><div class="fsk"><span class="n">3</span>Camera<span class="sub">which camera, through its driver, and its settings</span></div>
     <div class="row">
-      <label>Camera .pfs (CAM_PFS, loaded first)
-        <select name="cam_pfs" id="f_pfs" class="wide"></select></label>
+      <label title="Every camera a driver of drivers/ sees now (driver:camera). A simulated camera (the demo videos, the pylon emulator) records a night like a camera, marked SIMULATED">Camera
+        <select name="camera" id="f_cam" class="wide"></select></label>
+      <button class="btn" type="button" id="f_camScan" title="Asks every driver again which cameras it sees (a camera just plugged in)"><ui-icon name="refresh-cw"></ui-icon>Look again</button>
     </div>
+    <p class="note" id="f_camDesc"></p>
+    <div id="f_set" class="drvset"></div>
     <div class="row">
-      <label title="Raw format written on the chosen disk. 12-bit keeps the full dynamic range; 8-bit takes a third less space (e.g. for a second night when the SSD is fuller). Demo and emulator nights are always 8-bit">Raw format (PIXEL_FORMAT)
-        <select name="pixel_format" id="f_pix"><option value="Mono12p">12-bit (Mono12p)</option><option value="Mono8">8-bit (Mono8)</option></select></label>
-      <label title="Lossless compression of the raw segments, done by the acquisition program while it records (seg_*.binz instead of seg_*.bin; every frame is given back bit for bit). zstd: the smallest files. lz4: lighter on the processor (small machines). The gain depends on the sky: Measure the compression says it for the camera as it is set. Replay, clips and the live view read both kinds">Compression
-        <select name="compress" id="f_cmp"><option value="none">none (.bin)</option><option value="zstd">lossless zstd (.binz)</option><option value="lz4">lossless lz4, fast (.binz)</option></select></label>
+      <label title="Lossless compression of the raw segments, done by the driver while it records (seg_*.binz instead of seg_*.bin; every frame is given back bit for bit). zstd: the smallest files. lz4: lighter on the processor (small machines). The gain depends on the sky: Measure the compression says it for the camera as it is set. Replay, clips and the live view read both kinds">Compression
+        <select name="compress" id="f_cmp"></select></label>
       <span class="note" id="pixInfo"></span>
     </div>
     <div class="row">
       <button class="btn" type="button" id="cmpBtn" title="Measures, on the frames of the running camera preview (or night), what the lossless compression of segz.py gains and how fast this machine does it. Nothing is written"><ui-icon name="gauge"></ui-icon>Measure the compression</button>
       <span class="note" id="cmpInfo">what the compression would gain on this camera, measured on a running preview</span>
     </div>
-    <div class="row">
-      <label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
-        <input name="black_level" id="f_blk" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
-      <button class="btn" type="button" id="blkCal" data-op title="Finds the black level by itself, with the .pfs and the camera options of this form: a camera preview of a few seconds with a high level measures where the dark pixels sit, a second one checks the level found (no pixel at 0). In the dark only: at night, or with the cap on. About 30 s, nothing is recorded"><ui-icon name="crosshair"></ui-icon>Calibrate</button>
+    <div class="row" id="blkRow">
+      <button class="btn" type="button" id="blkCal" data-op title="Finds the black level of the camera by itself, with the settings of this form: a camera preview of a few seconds with a high level measures where the dark pixels sit, a second one checks the level found (no pixel at 0). In the dark only: at night, or with the cap on. About 30 s, nothing is recorded"><ui-icon name="crosshair"></ui-icon>Calibrate the black level</button>
       <span class="note" id="blackInfo"></span>
-    </div>
-    <div class="row">
-      <label>Camera options (CAM_OPTS)
-        <input name="cam_opts" id="f_camopts" class="wide"></label>
     </div>
     </div>
     <div class="fsec"><div class="fsk"><span class="n">4</span>Detection<span class="sub">FMDT, in real time during the night</span></div>
-    <div id="s_fmdt"></div>
     <div class="row">
-      <label>FMDT options (FMDT_OPTS)
-        <input name="fmdt_opts" id="f_fmdtopts" class="wide"></label>
-      <label>FMDT_SHIFT (→ 8 bits)
-        <input name="fmdt_shift" id="f_shift" type="text" size="5" placeholder="auto" title="'auto' = from the raw format (12-bit: 2, 8-bit: 0), or a number"></label>
-      <label title="Black level subtracted before the shift, so that the sky background maps to ~0 for FMDT: 'auto' = sky background measured every second (median of the raw pixels), or a fixed level in raw camera units (0..4095 in 12 bits). Acquisition setting: changing it needs a new night start">FMDT_BLACK (auto or raw units)
-        <input name="fmdt_black" id="f_black" type="text" size="6" placeholder="auto"></label>
+      <label title="A preset holds every setting of FMDT for a camera and a lens: the shipped ones (presets/fmdt/ of MeteorLink) and those made here. The one used is copied into the night (config/fmdt_preset.json)">FMDT preset
+        <select name="fmdt_preset" id="f_preset" class="wide"></select></label>
+      <button class="btn" type="button" id="pe_open" title="See every setting of this preset, change them and save them as a preset of yours"><ui-icon name="sliders-horizontal"></ui-icon>See / edit</button>
+      <label class="cb" title="The night records without any detection (FMDT can be started later on the recorded frames)"><input type="checkbox" name="fmdt_off" id="f_fmdtOff"> No detection</label>
     </div>
+    <p class="note" id="f_presetNote"></p>
+    <div id="pe_box" class="fmdtbox" style="display:none">
+      <div class="row">
+        <label title="The file name: fmdt_ then letters, digits, _ . - (for instance fmdt_sen_acA1920-40um_lens_12_5mm_1_4f: sensor, lens)">Name<input id="pe_name" size="44" class="mono" autocomplete="off"></label>
+        <label>Label<input id="pe_label" size="40"></label>
+      </div>
+      <div class="row">
+        <label title="The camera model this preset is for (as its driver names it): Start offers it first for that camera">Camera model<input id="pe_camera" size="24"></label>
+        <label>Lens<input id="pe_lens" size="24" placeholder="e.g. 12.5 mm f/1.4"></label>
+      </div>
+      <div class="row"><label style="flex:1">Description<textarea id="pe_desc" rows="2" class="wide"></textarea></label></div>
+      <div class="row" id="pe_params"></div>
+      <div class="row" id="pe_more"></div>
+      <div class="row"><label style="flex:1" title="Any other option of fmdt-detect (checked against its --help); the options the night sets itself (input, output, logs) are refused">Other FMDT options
+        <input id="pe_opts" class="wide mono"></label></div>
+      <div id="pe_optIssues"></div>
+      <div class="row">
+        <label title="Frames kept before and after a meteor in its clip">Clip margin (frames)<input id="pe_margin" type="number" min="0" max="500" size="5"></label>
+        <label title="Right shift of the raw pixels to 8 bits for FMDT: auto = 2 for a 12-bit format, else the driver's choice">8-bit shift<input id="pe_shift" size="5" placeholder="auto"></label>
+        <label title="Black level subtracted before the shift: auto = the sky background measured every second (median of the raw pixels), or a fixed level in raw camera units">Black level for FMDT<input id="pe_black" size="6" placeholder="auto"></label>
+        <label title="Added to the automatic black level, in raw units (negative: keep more of the background)">Black offset<input id="pe_boff" type="number" size="6"></label>
+        <label title="The automatic black level is raised by sigma times the sky noise (1.4826 x MAD)…">Noise margin (sigma)<input id="pe_bsig" type="number" step="0.1" size="5"></label>
+        <label title="… minus this much noise, in 8-bit levels, left for FMDT to see">Noise left (8-bit)<input id="pe_bfree" type="number" step="0.5" size="5"></label>
+      </div>
+      <div class="row">
+        <button class="btn primary" type="button" id="pe_save">Save as a preset</button>
+        <button class="btn danger" type="button" id="pe_del" title="Deletes this preset of yours (the shipped ones stay)">Delete</button>
+        <button class="btn" type="button" id="pe_close">Close</button>
+        <span class="note" id="pe_msg"></span>
+      </div>
+      <p class="note mono" id="pe_where"></p>
+    </div>
+    </div>
+    <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">GPS log, restart, advanced settings</span></div>
     <div class="row">
-      <label>FMDT_EXTRA (more FMDT options)
-        <input name="fmdt_extra" id="f_fmdtextra" class="wide"></label>
-    </div>
-    </div>
-    <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">logging, demo night, advanced settings</span></div>
-    <div class="row">
-      <label class="cb"><input type="checkbox" name="gps_log" checked> GPS log</label>
-      <label class="cb" title="Replays the demo videos through the camera emulator and the whole chain (raw segments, FMDT, clips). The real camera is not used"><input type="checkbox" name="demo" id="f_demo"> Demo night (recorded videos, 5 min by default, max 30)</label>
+      <label class="cb" title="gpspipe writes the GPS of the night next to it (time/gps.log): the position and the time of the station"><input type="checkbox" name="gps_log" id="f_gps" checked> GPS log</label>
+      <label class="cb" title="If the machine restarts during the night (power cut, crash), the night runner starts again by itself, in the same folder, until the planned end. Without it a restart ends the night (marked interrupted)"><input type="checkbox" name="restart_after_reboot" id="f_reboot"> Restart acquisition automatically after reboot</label>
     </div>
     <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>
     <div class="row">
-      <label>Extra basler_meteor_night arguments
-        <input name="extra_args" class="wide" placeholder="e.g. --min-free-gb 30"></label>
+      <label class="cb" title="Starts even if chrony does not say the clock is synchronized (the times of the frames may be wrong)"><input type="checkbox" name="force" id="f_force"> Start even if the clock is not synchronized</label>
+      <label class="cb" title="Accepts a folder on the internal disk of the machine (it fills in a few hours)"><input type="checkbox" name="allow_internal" id="f_internal"> Allow the internal disk</label>
     </div>
-    <div class="row">
-      <label class="cb"><input type="checkbox" name="force"> FORCE=1 (start even if the clock is not synchronized)</label>
-      <label class="cb"><input type="checkbox" name="emulator" id="f_emu"> Pylon camera emulator (test pattern, real camera not used)</label>
-    </div>
-    <p class="note" style="margin:0 0 4px">run_night.sh defaults (a setting is passed to the script only if you change it):</p>
-    <table id="rnVars" class="note"></table>
+    <p class="note" id="runnerInfo"></p>
     </details>
-    <div class="row" id="demoAdmin" style="display:none">
-      <button class="btn" id="d_prep" data-op title="Extracts the demo videos to PNG for the camera emulator (once, ~300 MB on the internal disk)">Prepare demo night</button>
-      <span class="note" id="d_prepMsg"></span>
-      <button class="btn danger" id="d_clean" title="Deletes the data written by demo nights (only the demo folders)">Delete demo night data</button>
-    </div>
-    <p class="note mono" id="d_paths" style="display:none"></p>
     </div>
     <div class="launch">
     <div id="optIssues"></div>
@@ -239,7 +248,7 @@
     </div>
     </div>
   </form>
-  <p class="note">To watch the script console from a terminal on meteor: <span class="mono" id="tmuxCmd"></span></p>
+  <p class="note">The night is recorded by the night runner, in its own service: <span class="mono" id="tmuxCmd"></span></p>
 </section>
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
@@ -396,22 +405,14 @@
   </div>
     <div id="r_right" style="display:none">
       <h2>Camera settings</h2>
-      <p class="note">Used by <b>▶ Start preview</b>. <b>Apply &amp; read back</b> writes them into the camera
-        (<span class="mono">basler_meteor_night --configure-only</span>) and shows the values it really took. The preview goes
-        to RAM only, nothing is kept, and it stops by itself; starting a night stops it.</p>
+      <p class="note">Used by <b>▶ Start preview</b>. <b>Apply &amp; read back</b> writes them into the camera (the
+        <span class="mono">configure</span> command of its driver) and shows the values it really took. The preview goes
+        to RAM only, nothing is kept, and it stops by itself; starting a night stops it. The settings are shared with Start.</p>
       <form id="camForm" onsubmit="return false">
-        <div class="row"><label>.pfs loaded first<select name="cam_pfs" id="c_pfs" class="wide"></select></label></div>
-        <div class="row"><label>Camera options<input name="cam_opts" id="c_opts" class="wide"></label></div>
-        <div class="row"><label title="Black level of the camera, in grey levels of the sensor (12-bit: 0 to 4095). At 0 the camera cuts the dark half of the sky noise (the background is lost, faint objects are biased). Raise it until the tile Pixels at 0 of Monitor reads 0 % during a camera preview. Empty: the value written in the .pfs file">Black level (BlackLevel)
-          <input name="black_level" id="c_black" class="blk" type="number" min="0" max="4095" step="1" inputmode="numeric"></label>
-          <span class="note" id="cBlackInfo"></span></div>
-        <div class="row"><label>Save resulting .pfs as (optional)<input name="save_name" placeholder="night_12.pfs" size="28"></label></div>
-        <div class="row">
-          <label class="cb"><input type="checkbox" name="emulator" id="c_emu"> Pylon camera emulator</label>
-          <button class="btn primary" id="camBtn" data-op>Apply &amp; read back</button>
-        </div>
+        <div class="row"><label>Camera<select name="camera" id="c_cam" class="wide"></select></label></div>
+        <div id="c_set" class="drvset"></div>
+        <div class="row"><button class="btn primary" id="camBtn" data-op>Apply &amp; read back</button></div>
       </form>
-      <p class="note">Saved .pfs files go to <span class="mono" id="pfsDir"></span> and appear in the .pfs lists.</p>
       <pre id="camOut">—</pre>
     </div>
   </div>

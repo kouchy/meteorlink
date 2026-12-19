@@ -484,10 +484,12 @@ def _status_loop():
         try:
             st = status_fn()
             night = st.get("night") or {}
-            EV["running"] = bool(night.get("running"))
-            EV["out"] = night.get("out") if EV["running"] else None
             alerts = [a for a in st.get("alerts") or [] if a.get("key")]
             cur = {a["key"]: a for a in alerts}
+            EV["out"] = night.get("out") if night.get("running") else None
+            # "only during a night": a night that failed and is not acknowledged yet still counts (its alarm is heard)
+            EV["running"] = bool(night.get("running")) or any(
+                k.startswith("night-failed|") and a.get("level") == "error" for k, a in cur.items())
             now = time.time()
             if EV["keys"] is None:   # dashboard start: what is already there is the baseline (no burst of sounds)
                 EV["keys"] = set(cur)

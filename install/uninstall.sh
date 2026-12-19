@@ -53,6 +53,20 @@ for id in $REV; do
     say ""
 done
 
+# the unit of the night runner: Campaign writes it at each start of a night (not install.sh, so not in the manifest)
+NIGHT_UNIT="$HOME/.config/systemd/user/meteorlink-night.service"
+if [ -e "$NIGHT_UNIT" ] && [ -z "$ONLY" ]; then
+    say "[night-unit] the night runner of Campaign ($NIGHT_UNIT)"
+    if [ "$(unit_state --user is-active meteorlink-night.service)" = active ]; then
+        warn "a night is being recorded: its unit stays (stop the night from Campaign first, then run this again)"; kept "$NIGHT_UNIT"
+    elif confirm "    Remove $NIGHT_UNIT?" y; then
+        run systemctl --user disable meteorlink-night.service || true
+        run rm -f "$NIGHT_UNIT" && did "removed $NIGHT_UNIT"; RELOAD_USER=1
+    else kept "$NIGHT_UNIT"; fi
+    if [ "$RELOAD_USER" = 1 ]; then run systemctl --user daemon-reload || true; fi
+    say ""
+fi
+
 if [ "$PURGE" = 1 ]; then
     say "MeteorLink's own data (--purge-data). The nights on the data disks are not in this list and are never touched."
     purge() {                                           # purge PATH "what it is"
@@ -61,12 +75,12 @@ if [ "$PURGE" = 1 ]; then
         if confirm_danger "    Delete $1 for good?"; then run rm -rf "$1" && did "deleted $1"; else kept "$1"; fi
     }
     purge "$STATE_DIR/clip_cache" "clips converted for the browser, rebuilt on demand"
-    purge "$SHARE_DIR" "frames prepared for the demo nights, rebuilt on demand"
-    purge "$STATE_DIR/demo" "analysis of the demo videos, rebuilt on demand"
+    purge "$SHARE_DIR" "the FMDT per-frame logs of the nights (the trajectories of Replay come from them)"
+    purge "$STATE_DIR/demo" "analysis of the demo videos by versions before the camera drivers"
     if [ -s "$MANIFEST" ]; then
         info "$STATE_DIR is kept: the manifest still lists things that were not removed"
     else
-        purge "$STATE_DIR" "everything else MeteorLink keeps: the copies of the GROUND TRUTH of every night, FMDT presets, console logs of the nights, saved camera settings, this manifest"
+        purge "$STATE_DIR" "everything else MeteorLink keeps: the copies of the GROUND TRUTH of every night, the plan and state of the last night (night/), this manifest"
     fi
     say ""
 fi

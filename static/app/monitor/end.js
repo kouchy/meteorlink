@@ -4,7 +4,7 @@ import {updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
 import {poll} from './status.js';
 import {optRows} from '../start/options.js';
-import {FP, FP_KEYS, fpFill, fpLoad, fpNote, fpValues, mInit, setMInit} from '../start/presets.js';
+import {FP_KEYS, fpValues, mInit, setMInit} from '../start/presets.js';
 
 // ---- Monitor: end of the night, always shown in UTC AND local time; it can be moved earlier during the night ----
 const tzName = t => tzLabel(t);
@@ -36,17 +36,18 @@ export function renderEnd(s) {
 }
 export function renderLive(s) {   // Monitor: change the 4 FMDT settings of the running night
   const n = s.night || {}, f = s.fmdt || {};
-  $('#m_box').style.display = n.running && s.procs.run_night.length ? '' : 'none';
+  $('#m_box').style.display = n.running && s.procs.run_night.length && n.fmdt_enabled !== false ? '' : 'none';
   if (!n.running) { setMInit(null); return; }
-  if (f.params && mInit !== f.launch && FP) {   // once per night: show the values really in use
+  if (f.params && mInit !== f.launch) {   // once per night: show the values really in use
     setMInit(f.launch);
     FP_KEYS.forEach(k => $('#m_' + k).value = f.params[k]);
+    $('#m_preset').value = '';
     $('#m_opts').value = f.params.opts || ''; mCheckOpts();
-    fpNote('m');
   }
-  const pz = !!f.paused, pb = $('#m_pause');
-  pb.textContent = pz ? '▶ Start FMDT' : '⏸ Stop FMDT'; pb.className = 'btn ' + (pz ? 'primary' : 'danger');
-  $('#m_pauseMsg').textContent = pz ? 'FMDT is stopped: no detection, the raw recording goes on (the frames can be analyzed later).'
+  const pz = !!f.paused, gone = n.fmdt_state === 'given_up', pb = $('#m_pause');
+  pb.textContent = gone ? '↻ Try FMDT again' : pz ? '▶ Start FMDT' : '⏸ Stop FMDT'; pb.className = 'btn ' + (pz || gone ? 'primary' : 'danger');
+  $('#m_pauseMsg').textContent = gone ? 'FMDT was given up (it ended too fast, 5 times in a row): no detection, the raw recording goes on. ' + (n.fmdt_error || '')
+    : pz ? 'FMDT is stopped: no detection, the raw recording goes on (the frames can be analyzed later).'
     : f.running ? 'FMDT is running.' : 'FMDT is starting…';
   $('#m_cur').textContent = f.params ? `in use by FMDT run ${f.runs}: ${f.params.raw}` + (f.cmd_opts ? `\nall the options of the running FMDT: ${f.cmd_opts}` : '') : 'FMDT not started yet';
 }
@@ -88,11 +89,16 @@ export function init() {
   $('#m_apply').onclick = () => busy($('#m_apply'), async () => {
     const v = fpValues('m'), o = mOpts();
     if (!await ask({title: 'Apply these FMDT settings now?', yes: 'Apply now', html: `<span class="mono">${esc(FP_KEYS.map(k => v[k]).join(' / '))}${o ? '<br>' + esc(o) : ''}</span><br>FMDT is restarted with these values: about 3 s without detection. The acquisition and the raw recording continue.`})) return;
-    const r = await api('/api/fmdt/apply', {values: v, opts: o, preset: $('#m_preset').value});
+    const r = await api('/api/fmdt/apply', {values: v, opts: o, preset: $('#m_preset').value || null});
     if (r.error) notify('error', 'FMDT settings not applied: ' + r.error); else notify('ok', 'Sent: FMDT restarts with the new values in a few seconds');
     setTimeout(poll, 4000);
   });
   $('#m_pause').onclick = () => busy($('#m_pause'), async () => {
+    if (ST && ST.night && ST.night.fmdt_state === 'given_up') {   // after a crash loop: one more try, with the same values
+      const r = await api('/api/fmdt/retry', {});
+      if (r.error) notify('error', 'FMDT not started: ' + r.error); else notify('ok', 'FMDT starts again in a few seconds');
+      setTimeout(poll, 2500); return;
+    }
     const stop = !(ST && ST.fmdt && ST.fmdt.paused);
     if (!await ask(stop ? {title: 'Stop FMDT?', yes: '⏸ Stop FMDT', danger: true, html: 'FMDT ends cleanly (its tracks and clips are written) and is not restarted: <b>no meteor detection</b> until you start it again. The acquisition and the raw recording go on.'}
       : {title: 'Start FMDT again?', yes: '▶ Start FMDT', html: 'FMDT starts again within a few seconds, with the settings below, on the frames from now on (the frames recorded while it was stopped can be analyzed later).'})) return;
@@ -101,6 +107,4 @@ export function init() {
     else notify('ok', stop ? 'FMDT stopped: the acquisition goes on without detection' : 'FMDT starts again in a few seconds');
     setTimeout(poll, 2500);
   });
-  $('#f_demo').addEventListener('change', () => { if (FP) fpFill('s', $('#f_demo').checked ? FP.demo : FP.campaign); });
-  fpLoad();
 }

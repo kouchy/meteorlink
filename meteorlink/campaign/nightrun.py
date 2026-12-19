@@ -29,7 +29,6 @@ Standard library only; meteorlink.review.layout for the folders.
 """
 
 import datetime as dt
-import errno
 import json
 import os
 import shutil
@@ -115,6 +114,46 @@ def utc_tag(t=None):
 
 def iso(t):
     return None if t is None else dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def command_of(pid):
+    """The command line of a process ('' when it is gone): /proc on Linux, ps elsewhere."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            return f.read().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        pass
+    try:
+        return subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def reap(prev, plan, say):
+    """After a crash of the runner (same boot), what the last one started may still run: its driver, FMDT, gpspipe
+    (systemd stops them with the unit; without systemd nothing does). Each one is stopped, if it is still the program
+    the plan names (a pid may have been given to another program since)."""
+    progs = {"driver": os.path.basename(plan["driver"]["binary"]), "fmdt": os.path.basename(plan["fmdt"].get("bin") or "") or None,
+             "gps": "gpspipe"}
+    left = []
+    for k, prog in progs.items():
+        pid = (prev.get("pids") or {}).get(k)
+        if prog and pid and pid != os.getpid() and alive(pid) and prog in command_of(pid):
+            say("(WW) the %s of the previous launch still runs (pid %d): stopped" % (k, pid))
+            try:
+                os.kill(pid, signal.SIGTERM)
+                left.append(pid)
+            except OSError:
+                pass
+    t0 = time.time()
+    while left and time.time() - t0 < 15:
+        left = [p for p in left if alive(p)]
+        time.sleep(0.2)
+    for pid in left:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
 
 
 def alive(pid):
@@ -401,8 +440,12 @@ class Runner:
         p = self.plan
         out = p["out"]
         launch = utc_tag()
+        while how == "resume" and launch in (self.run.get("launches") or []):   # a crash in its first second: names stay unique
+            time.sleep(0.2)
+            launch = utc_tag()
         resumed = self.run.get("resumes", 0) + (1 if how == "resume" else 0)
         prev_launch, prev_boot = self.run.get("launch"), self.run.get("boot_id")
+        prev_run = dict(self.run)
         if how == "fresh":
             self.run = {"plan_id": p["plan_id"], "started": iso(time.time()), "launches": [], "events": []}
         self.run.update(launch=launch, boot_id=boot_id(), resumes=resumed, out=out)
@@ -431,6 +474,8 @@ class Runner:
             return 0
         self.log_f = open(os.path.join(P.acquisition, "night_runner.log"), "a")
         self.run["console_log"] = self.log_f.name
+        if how == "resume" and prev_boot == boot_id():
+            reap(prev_run, p, self.say)
         if how == "resume":
             msg = "night resumed (launch %s, the previous one %s): %s" % (
                 launch, prev_launch, "the night runner had ended (crash)" if prev_boot == boot_id() else "the machine restarted")

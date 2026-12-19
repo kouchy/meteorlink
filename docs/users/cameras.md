@@ -8,9 +8,9 @@ apply settings, preview, acquire a night into raw segments, feed FMDT), describe
 
 | Driver | Cameras | Pixel formats | Platforms | Status |
 |---|---|---|---|---|
-| `basler` (`drivers/basler/`, formerly *basleracq*) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux (macOS: builds, not tried with a camera) | **used for the Geminids 2026**; built by the installer (step `basler-build`); Campaign runs its `run_night.sh`, not yet the driver itself |
-| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux; macOS through AVFoundation, for a trial only | written and tested without a real webcam; not used by Campaign yet |
-| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS | written and tested; to replace the demo mode of Campaign; not used by Campaign yet |
+| `basler` (`drivers/basler/`, formerly *basleracq*) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux (macOS: builds, not tried with a camera) | **used for the Geminids 2026**; built by the installer (step `basler-build`); the pylon camera emulator is listed as a simulated camera |
+| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux; macOS through AVFoundation, for a trial only | written and tested without a real webcam |
+| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS | written and tested: the demo of Campaign |
 
 The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`; its direct reader needs
 no ffmpeg); `v4l2` needs `v4l2-ctl` (package `v4l-utils`) to set exposure, gain or other controls. Every driver feeds

@@ -80,9 +80,11 @@ campaign.py      MeteorLink Campaign: the dashboard (serve) and its operator pas
 catalog.py       MeteorLink Catalog: check, fingerprint, index, serve, run-requests
 segz.py logz.py  the command lines of the compressed segments and of the FMDT per-frame logs
 night.py         the folder of a night: night.py migrate moves a night of layout 1 into layout 2
+nightrun.py      the night runner: records a night (driver, FMDT, GPS), started by Campaign in its own systemd unit
 meteorlink/      the Python package: campaign/, review/ (reads recorded nights), catalog/, machine/
 static/          the pages: HTML, styles, ES modules
 drivers/         camera drivers, separate programs: basler (formerly basleracq), demo (videos as a camera), v4l2 (webcams)
+presets/fmdt/    the FMDT presets shipped with MeteorLink (Start offers them, and those made by the user)
 install/         install.sh, uninstall.sh and their steps
 system/          systemd units, polkit rules, the example of a front server
 scripts/         start_dashboard.sh

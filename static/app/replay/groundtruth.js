@@ -35,7 +35,7 @@ function gtPos(o, f) {   // where the object is at frame f, along the straight l
 function gtDist(t, e) {
   if (e.gend < t.gbeg - 5 || e.gbeg > t.gend + 5) return Infinity;
   const o = e.origin || {};
-  if ((o.kind === 'fmdt' || o.kind === 'catalog-run') && rRecorded() && !R.info.demo && o.launch === t.launch && o.run === t.run && o.tid === t.tid) return -1;
+  if ((o.kind === 'fmdt' || o.kind === 'catalog-run') && rRecorded() && o.launch === t.launch && o.run === t.run && o.tid === t.tid) return -1;
   if (t.xbeg == null || t.xend == null || e.xbeg == null || e.xend == null) return 1e6;
   let f0 = Math.max(t.gbeg, e.gbeg), f1 = Math.min(t.gend, e.gend);
   if (f0 > f1) f0 = f1 = (f0 + f1) / 2;
@@ -44,13 +44,13 @@ function gtDist(t, e) {
   return m <= GT_PX ? m : Infinity;
 }
 export const gtKey = t => t.video ? `v:${t.video}:${t.tid}` : `n:${t.launch}:${t.run}:${t.tid}`;   // what names an FMDT track in the links of a label
-const gtNear = (t, e) => !t.video || (e.gend >= t.gbeg - 300 && e.gbeg <= t.gend + 300);     // a demo video comes back at every pass of the loop: same pass only
+const gtNear = (t, e) => !t.video || (e.gend >= t.gbeg - 300 && e.gbeg <= t.gend + 300);     // a track of a video (old links): same pass only
 export function gtPairs() {
   // which label each FMDT track belongs to. Links made by hand first (several tracks may belong to one object: a meteor
   // FMDT cut in pieces, a plane seen as a string of stars), then the automatic pairing, one track per label, closest first.
   if (GT.pk && GT.pk[0] === GT.data && GT.pk[1] === R.info) return GT.pairs;
   const t2e = new Map(), e2t = new Map(), hand = new Set(), E = gtEntries();
-  const lists = !R.info ? [] : [R.src.kind === 'demo' ? R.info.tracks || [] : R.info.detected || []];
+  const lists = !R.info ? [] : [R.info.detected || []];
   const tie = (t, e) => { t2e.set(t, e); e2t.set(e, [...(e2t.get(e) || []), t]); };
   lists.forEach(T => {   
     const usedE = new Set();
@@ -91,12 +91,12 @@ export function rRows(list) {   // markers that overlap in time are stacked in t
   const n = Math.max(1, ends.length);
   return o => [row.get(o) || 0, n];
 }
-export function gtTracks() {   // what FMDT called a meteor on this timeline (night: during the night; demo videos: offline analysis)
+export function gtTracks() {   // what FMDT called a meteor on this timeline, during the night
   if (!R.info) return [];
   // memoized: called for every label at every drawing, on a list of ~20 000 tracks when stars & noise are loaded
   const kind = R.src.kind, m = R.gtTrkMemo;
   if (m && m.info === R.info && m.kind === kind) return m.list;
-  const list = (kind === 'demo' ? R.info.tracks || [] : R.info.detected || []).filter(t => t.type === 'meteor');
+  const list = (R.info.detected || []).filter(t => t.type === 'meteor');
   R.gtTrkMemo = {info: R.info, kind, list};
   return list;
 }
@@ -222,7 +222,7 @@ export function gtSetFrame(which) {   // first / last frame of the selected labe
   if (which === 'beg') { n.gbeg = R.g; if (n.gend < n.gbeg) n.gend = n.gbeg; } else { n.gend = R.g; if (n.gbeg > n.gend) n.gbeg = n.gend; }
   gtSave(n);
 }
-export function gtName(e) {   // G3; on a demo night the videos are played in a loop, so the same label comes back: G3 at the first pass, G3.2 at the second...
+export function gtName(e) {   // G3; a label shown twice on the timeline (old labels of looped videos): G3, then G3.2...
   if (!e || !e.num) return 'G?';
   const same = gtEntries().filter(x => x.id === e.id);
   if (same.length < 2) return 'G' + e.num;
@@ -239,7 +239,7 @@ export function gtBar() {
   bar.classList.toggle('ro', ro);   // read only: no button that changes it (ui/replay.css)
   if (!D || !R.info) return;
   if (ro) return gtBarRO(D);
-  $('#gt_file').textContent = D.file + (D.backup ? '\ncopy: ' + D.backup : '') + (D.shared ? '\nthese labels belong to the demo videos: the same ones are shown at every pass of the loop and in every demo night' : '');
+  $('#gt_file').textContent = D.file + (D.backup ? '\ncopy: ' + D.backup : '');
   const ed = $('#gt_edit'), e = GT.sel, t = GT.trk;
   const ni = $('#gt_note'), typing = ni && document.activeElement === ni && e && ni.dataset.id === e.id ? [ni.selectionStart, ni.selectionEnd] : null;
   if (!e || (GT.draft && GT.draft.id !== e.id)) GT.draft = null;   // another label: its draft was saved when the field lost the focus
@@ -364,10 +364,9 @@ export function rActions() {   // buttons of the player and of the ground truth 
   setDis('#gt_undo', GT.data && GT.data.can_undo ? '' : 'nothing to undo');
   setDis('#gt_redo', GT.redo.length ? '' : 'nothing to redo');
   const pts = gtEntries().filter(e => e.xbeg != null && e.xend != null);
-  setDis('#gt_export', !gtEntries().length ? 'no label yet' : !pts.length ? 'no label has its two points yet' : R.src.kind === 'demo' && !(R.meta && R.meta.video) ? 'show a frame of the video first' : '');
-  setDis('#d_analyze', I && I.analysis && I.analysis.state === 'running' ? 'the analysis is running' : '');
+  setDis('#gt_export', !gtEntries().length ? 'no label yet' : !pts.length ? 'no label has its two points yet' : '');
   const lg = (c, on) => document.querySelectorAll('#r_legend .' + c).forEach(e => e.style.display = on ? '' : 'none');
-  lg('lg-night', rRecorded()); lg('lg-live', !!(I && I.live)); lg('lg-demo', !!(R.src && R.src.kind === 'demo'));
+  lg('lg-night', rRecorded()); lg('lg-live', !!(I && I.live));
   lg('lg-stars', $('#r_stars').checked);
   // the tracks of another run of FMDT on this night (Catalog: a run of the runner, info.run), not those of the night
   const lgn = $('#r_lgNight');
@@ -381,16 +380,14 @@ export async function rLoadSources(keep) {
   R.sources = S0;
   const S = R.sources, opts = [];
   const nightTxt = rNightTxt;
-  if (S.running) { const n = S.nights.find(n => n.running); opts.push({grp: 'Current night (running now)', v: 'night:' + S.running, t: `● ${S.running_demo ? 'DEMO night' : 'Night'} ${n ? nightTxt(n) : S.running.split('/').pop()}`}); }
-  S.nights.filter(n => !n.running && n.kind !== 'demo night').forEach(n => opts.push({grp: 'Recorded nights', v: 'night:' + n.folder, t: 'Night ' + nightTxt(n)}));
-  S.nights.filter(n => !n.running && n.kind === 'demo night').forEach(n => opts.push({grp: 'Recorded demo nights', v: 'night:' + n.folder, t: 'Demo night ' + nightTxt(n)}));
-  if (S.demo_videos.videos) opts.push({grp: 'Demo videos', v: 'demo', t: `Demo videos (offline, FMDT tuning) · ${S.demo_videos.videos} videos` + (S.demo_videos.labels ? ` · ${S.demo_videos.labels} labels` : '')});
+  if (S.running) { const n = S.nights.find(n => n.running); opts.push({grp: 'Current night (running now)', v: 'night:' + S.running, t: `● ${n && n.simulated ? 'SIMULATED night' : 'Night'} ${n ? nightTxt(n) : S.running.split('/').pop()}`}); }
+  S.nights.filter(n => !n.running && !n.simulated).forEach(n => opts.push({grp: 'Recorded nights', v: 'night:' + n.folder, t: 'Night ' + nightTxt(n)}));
+  S.nights.filter(n => !n.running && n.simulated).forEach(n => opts.push({grp: 'Simulated nights (demo camera, emulator)', v: 'night:' + n.folder, t: 'Simulated night ' + nightTxt(n)}));
   if (!S.running) opts.push({grp: 'Camera', v: 'preview', t: '◉ Camera preview (live view of the camera, no night running)'});
   const sel = $('#r_src'), grps = [...new Set(opts.map(o => o.grp))];
   sel.innerHTML = opts.length ? grps.map(g => `<optgroup label="${esc(g)}">` + opts.filter(o => o.grp === g).map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('') + '</optgroup>').join('') : '<option value="">(nothing recorded yet)</option>';
   const prevOn = ST && ST.preview && ST.preview.running;
-  let pick = keep && opts.find(o => o.v === keep) ? keep : (R.wantDemo ? 'demo' : (S.running ? 'night:' + S.running : (prevOn ? 'preview' : (opts[0] || {}).v)));
-  R.wantDemo = false;
+  const pick = keep && opts.find(o => o.v === keep) ? keep : (S.running ? 'night:' + S.running : (prevOn ? 'preview' : (opts[0] || {}).v));
   if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick) await rSelect(pick); }
 }
 // what the Source list says of a night (everything the old "Source:" bar said, + the disk holding it)
@@ -402,7 +399,7 @@ export function rNightTxt(n, total) {
 }
 export function rSrcValue() { return R.src ? (R.src.kind === 'night' ? 'night:' + R.src.folder : R.src.kind === 'catalog' ? rSrcKey() : R.src.kind) : ''; }
 export async function rSelect(v) {
-  return rOpen(v === 'demo' ? {kind: 'demo'} : v === 'preview' ? {kind: 'preview'} : {kind: 'night', folder: v.slice(6)});
+  return rOpen(v === 'preview' ? {kind: 'preview'} : {kind: 'night', folder: v.slice(6)});
 }
 export async function rOpen(src) {   // show this source (see R.src in source.js): the choice of the Source list, or a page that names one
   rPause();
@@ -431,7 +428,6 @@ export function init() {
   $('#gt_export').onclick = () => {
     if (!R.src || !GT.data || up.gtExport()) return;
     const q = new URLSearchParams(gtQ());
-    if (R.src.kind === 'demo') { if (!R.meta || !R.meta.video) return; q.set('video', R.meta.video); }
     location.href = '/api/gt/export?' + q;
   };
   (() => {   // image: click = point of the armed end; drag a handle = move a point

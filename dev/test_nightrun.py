@@ -240,15 +240,16 @@ def test_runner_crash_resumes(tmp):
     state, out, _ = setup(tmp)
     pr = start(state)
     first = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
-    driver_pid = first["pids"]["driver"]
-    pr.kill()   # the runner dies; its driver goes on (without systemd nothing stops it): stop it as systemd would
+    driver_pid, fmdt_pid = first["pids"]["driver"], first["pids"]["fmdt"]
+    pr.kill()   # the runner dies; its driver and FMDT go on (without systemd nothing stops them)
     pr.wait()
-    os.kill(driver_pid, signal.SIGTERM)
-    time.sleep(1.5)
+    assert nightrun.alive(driver_pid) and nightrun.alive(fmdt_pid)
     pr = start(state)   # what systemd does (Restart=on-failure)
     r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != first["launch"]
                  and run_of(state), what="resumed")
     assert r["resumes"] == 1 and len(r["launches"]) == 2 and "crash" in r["events"][-1]["msg"], r
+    time.sleep(0.5)
+    assert not nightrun.alive(driver_pid) and not nightrun.alive(fmdt_pid), "the programs of the crashed launch were left running"
     ask_stop(state, pr)
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
 

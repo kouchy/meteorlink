@@ -8,11 +8,12 @@ meteorlink/                 the repository
   catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
   segz.py  logz.py          command line tools of the formats (raw segments, FMDT logs)
   night.py                  the folder of a night: migrate (layout 1 to layout 2); the code is review/layout.py
+  nightrun.py               the night runner, started by Campaign in its own systemd unit; the code is campaign/nightrun.py
   meteorlink/               the Python package
     core.py                   shared state and helpers: configuration, JSON files written atomically, commands
     roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes
     review/                   reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
-    campaign/                 drives a night: start and stop, camera, FMDT, checks, status
+    campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
     machine/                  the computer itself: network, audio, time source
     catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner
   static/                   the browser side, served as it is (no build step)
@@ -24,6 +25,7 @@ meteorlink/                 the repository
     common/mldriver.py        the shared part of the drivers written in Python
     basler/                   Basler cameras: basler_meteor_night (C++, pylon) and its driver (formerly basleracq)
     demo/  v4l2/              videos played as a camera; USB webcams on Linux
+  presets/fmdt/             the FMDT presets shipped with MeteorLink, one JSON file each
   dev/                      tests, static checks, demo servers, regression bench
   docs/                     this documentation (Zensical); zensical.toml at the root
   install/                  installation of a machine (Ubuntu 26.04), and its removal

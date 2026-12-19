@@ -1,51 +1,50 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
+import {store} from '../base/theme.js';
 import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
 import {poll} from '../monitor/status.js';
-import {blackText, blackUncalibrated, updBlack} from './camera.js';
-import {demoFolder, demoRecentlyUsed, effPix, GB_PER_H, updPix} from './kind.js';
-import {checkOpts, checkOptsSoon, optErr, optRows, updMode} from './options.js';
-import {FP_KEYS, fpValues} from './presets.js';
+import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack} from './camera.js';
+import {camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setValues} from './drivers.js';
+import {effPix, fillCodecs, rateNow, updPix} from './kind.js';
+import {updMode} from './options.js';
+import {fpGet, presetFill} from './presets.js';
 
 // ---------------- defaults / start ----------------
-function fillPfs(sel, files, current) {
-  sel.innerHTML = files.map(p => `<option value="${esc(p)}" ${p === current ? 'selected' : ''}>${esc(p)}</option>`).join('');
-}
 export async function loadDefaults() {
   const r = await api('/api/defaults');
   if (r.error) { setTimeout(loadDefaults, 5000); return; }
   setDEF(r);
+  setCams(r.cameras, r.drivers, {});
   fillFolders();
   $('#f_night').innerHTML = [...new Set([...DEF.nights, DEF.night])].map(x => `<option ${x === DEF.night ? 'selected' : ''}>${x}</option>`).join('');
   if (!$('#f_until').value) $('#f_until').value = DEF.until;
-  if (!$('#f_camopts').value) $('#f_camopts').value = DEF.cam_opts;
-  if (!$('#f_fmdtopts').value) $('#f_fmdtopts').value = DEF.fmdt_opts;
-  if (!$('#f_shift').value) $('#f_shift').value = DEF.fmdt_shift;
-  if (!$('#f_pix').dataset.init) { $('#f_pix').value = DEF.pixel_format || 'Mono12p'; $('#f_pix').dataset.init = '1'; }
-  if (!$('#f_cmp').dataset.init) {   // the codecs this acquisition program was built with; the last choice is kept
-    const have = DEF.compress_codecs || ['none'], c = $('#f_cmp');
-    for (const o of c.options) { o.disabled = !have.includes(o.value); if (o.disabled) o.textContent += ' — not built in the acquisition program'; }
-    const last = localStorage.getItem('compress'); c.value = last && have.includes(last) ? last : 'none'; c.dataset.init = '1';
-    c.addEventListener('change', () => { localStorage.setItem('compress', c.value); updPix(); });
+  if (!$('#f_cam').dataset.init && DEF.last) {   // the first time: the options of the last night
+    if (DEF.last.restart_after_reboot != null) $('#f_reboot').checked = !!DEF.last.restart_after_reboot;
+    if (DEF.last.gps_log != null) $('#f_gps').checked = DEF.last.gps_log !== false;
   }
-  updPix();
-  if (!$('#f_black').value) $('#f_black').value = DEF.fmdt_black;
-  if (!$('#f_fmdtextra').value) $('#f_fmdtextra').value = DEF.fmdt_extra || '';
-  checkOptsSoon();
-  $('#rnVars').innerHTML = (DEF.run_night_vars || []).map(v => `<tr><td class="mono">${esc(v.name)}</td><td class="mono">${esc(v.value)}</td></tr>`).join('');
+  camsChanged(!$('#f_cam').dataset.init && DEF.last && !store('camera') ? DEF.last.camera : null);
+  $('#f_cam').dataset.init = '1';
+  $('#tmuxCmd').textContent = DEF.systemd ? `systemctl --user status ${DEF.unit} · journalctl --user -u ${DEF.unit} -f` : `its log: ${DEF.state_dir}/night/runner_console.log`;
   updDest();
-  if (!$('#c_opts').value) $('#c_opts').value = DEF.cam_opts;
-  fillPfs($('#f_pfs'), DEF.pfs_files, $('#f_pfs').value || DEF.cam_pfs);
-  fillPfs($('#c_pfs'), ['', ...DEF.pfs_files], $('#c_pfs').value || DEF.cam_pfs);
-  updBlack();
-  $('#c_pfs').options[0].textContent = '(none)';
-  updMode();
-  $('#pfsDir').textContent = DEF.pfs_dir; $('#tmuxCmd').textContent = DEF.tmux;
   updUntil();
+}
+export function camsChanged(want) {   // the camera lists of Start and of Camera / Replay, after a new look at the drivers
+  camFill($('#f_cam'), want || $('#f_cam').value);
+  camFill($('#c_cam'), $('#c_cam').value || $('#f_cam').value);
+  camChanged();
+  setFields($('#c_set'), $('#c_cam').value, updActions);
+}
+export function camChanged() {   // another camera in Start: its driver's settings, codecs, presets
+  const key = $('#f_cam').value, d = driverOf(key), c = camOf(key);
+  if (key) store('camera', key);
+  setFields($('#f_set'), key, () => { updPix(); updBlack(); updMode(); });
+  $('#f_camDesc').innerHTML = !c ? '' : esc(d ? d.description : '') + (c.simulated ? ' <span class="lvl warn">SIMULATED: not an observation.</span>' : '') +
+    (c.port ? ` · ${esc(c.port)}` : '') + (c.note ? ` · ${esc(c.note)}` : '');
+  fillCodecs(); presetFill(key); updPix(); updBlack(); updMode();
 }
 export function untilErr() {   // why the stop time cannot be used ('' when it can)
   const v = dtVal($('#f_until'));
-  if (!v || $('#f_demo').checked) return '';
+  if (!v) return '';
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v) || isNaN(Date.parse(v + 'Z'))) return 'the stop time must be YYYY-mm-ddTHH:MM:SS (UTC)';
   if (Date.parse(v + 'Z') <= Date.now()) return 'the stop time is in the past';
   return '';
@@ -54,27 +53,27 @@ export function updUntil() {
   const v = dtVal($('#f_until')), err = untilErr(), t = Date.parse(v + 'Z');
   $('#f_until').classList.toggle('bad', !!err);
   $('#untilInfo').innerHTML = err ? `<span class="lvl error">${esc(err)}</span>` : v && !isNaN(t) ? `→ ${fmtDur((t - Date.now()) / 1000)} from now`
-    : $('#f_demo').checked ? '' : ($('#startForm').elements.duration_min.value ? '' : 'no stop time and no duration: the night runs until you stop it');
+    : ($('#startForm').elements.duration_min.value ? '' : 'no stop time and no duration: the night runs until you stop it');
   updActions();
 }
-  
+
 export function updDest() {
   if (!DEF) return;
   const out = $('#f_out').value.trim() || `${nightBase()}/${$('#f_night').value}`;
-  const night = $('#f_out').value.trim() ? out.split('/').filter(Boolean).pop() : $('#f_night').value;
-  $('#destInfo').innerHTML = `Writes raw segments, logs and FMDT tracks to <b>${esc(out)}</b>, meteor clips to <b>${esc(out)}/meteors/</b>,` +
-    ` FMDT per-frame logs to <b>${esc((DEF.logs_base || '').replace('<night>', night))}</b> (internal disk).`;
+  $('#destInfo').innerHTML = `Writes the raw segments to <b>${esc(out)}/recording</b>, the logs to <b>${esc(out)}/acquisition</b>, the FMDT runs and meteor clips to <b>${esc(out)}/fmdt</b>,` +
+    ` the FMDT per-frame logs to <b>${esc(DEF.logs_base || '')}</b> (internal disk).`;
 }
 
 const pfRows = checks => '<tr><th>check</th><th></th><th>detail</th></tr>' + checks.map(c =>
   `<tr><td>${esc(c.name)}</td><td class="lvl ${c.level}">${c.level === 'ok' ? '✔' : c.level === 'warn' ? '⚠' : '✖'}</td><td class="mono">${esc(c.detail)}</td></tr>`).join('');
-async function runPreflight() {   // checks for the raw format and the duration set in Start; null if they could not run
+async function runPreflight() {   // checks for the camera, its settings and the duration set in Start; null if they could not run
   const fd = formData($('#startForm'));
   const t = Date.parse((fd.until || '') + 'Z');
-  const hours = fd.demo ? ((parseFloat(fd.duration_min) || 5) / 60).toFixed(2)   // a demo night lasts its duration, not until the stop time
-    : !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : '';
-  const dk = (fd.out && !fd.demo ? '' : fd.folder) || '';   // a demo night goes to the chosen folder too
-  const r = await api(`/api/preflight?pixfmt=${encodeURIComponent(effPix())}&hours=${hours}` + (dk ? '&folder=' + encodeURIComponent(dk) : '') + (!fd.demo && fd.night ? '&night=' + encodeURIComponent(fd.night) : ''));
+  const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
+  const q = new URLSearchParams({camera: fd.camera || '', settings: JSON.stringify(setValues($('#f_set'))), hours});
+  if (!fd.out && fd.folder) q.set('folder', fd.folder);
+  if (!fd.out && fd.night) q.set('night', fd.night);
+  const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];
 }
@@ -95,56 +94,57 @@ export function init() {
   $('#f_night').onchange = () => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#f_night').value);   // the night: the date of its evening
     if (m) $('#f_until').value = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString().slice(0, 10) + 'T05:45:00';   // the morning after
-    updUntil(); updDest();
+    updUntil(); updDest(); updMode();
   };
+  $('#f_cam').addEventListener('change', camChanged);
+  $('#f_cmp').addEventListener('change', () => { localStorage.setItem('compress', $('#f_cmp').value); updPix(); });
+  $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
+  $('#c_cam').addEventListener('change', () => { setFields($('#c_set'), $('#c_cam').value, updActions); updActions(); });
+  $('#cmpBtn').onclick = cmpMeasure;
+  $('#blkCal').onclick = blackCalibrate;
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);
   $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
-    const fd = formData($('#startForm'));
+    const fd = formData($('#startForm')), key = fd.camera, cam = camOf(key) || {}, d = driverOf(key) || {}, values = setValues($('#f_set'));
     $('#startMsg').textContent = 'running the pre-flight checks…';
     const checks = await runPreflight();
     $('#startMsg').textContent = '';
     if (!checks) return;
-    const opti = await checkOpts();
-    if (opti.some(i => i.level === 'error')) { notify('error', 'The night cannot start: ' + optErr(), 15000); return; }
-    const bad = checks.filter(c => c.level === 'error' && !((fd.emulator || fd.demo) && /Camera USB/.test(c.name)));
-    const warn = checks.filter(c => c.level === 'warn');
-    const real = !fd.demo && !fd.emulator, pix = effPix();
+    const bad = checks.filter(c => c.level === 'error'), warn = checks.filter(c => c.level === 'warn');
+    const real = !cam.simulated, pre = fpGet(fd.fmdt_preset), rate = rateNow(), eff = setEffective(key, values);
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
-    const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${fd.demo ? 'DEMO NIGHT · recorded videos through the camera emulator · the real camera is NOT used'
-      : fd.emulator ? 'TEST NIGHT · camera emulator test pattern · the real camera is NOT used' : `⚠ REAL NIGHT · the REAL CAMERA records into ${esc((selFolder() || {}).name || 'the chosen folder')}`}</div>` +
-      (real && demoRecentlyUsed() ? '<p class="lvl warn">You were using the demo a moment ago: this starts the REAL camera, not the demo videos. For a demo, cancel and tick "Demo night".</p>' : '') +
+    const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · the REAL CAMERA records into ${esc((selFolder() || {}).name || 'the chosen folder')}`
+      : `SIMULATED NIGHT · ${esc(cam.model || cam.id || '')} · no real camera`}</div>` +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED:</p><table>${pfRows(bad)}</table>` : '') +
       (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
       (!bad.length && !warn.length ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
-      (real && blackUncalibrated(fd) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(fd))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate</b> (Camera, about 30 s, in the dark).</p>` : '') +
-      (opti.length ? `<p class="lvl warn">${opti.length} warning${opti.length > 1 ? 's' : ''} on the options typed by hand:</p>${optRows(opti)}` : '') +
-      '<table>' + row('Folder', fd.demo ? (fd.out || demoFolder() + '  (named after the UTC start time)') : (fd.out || nightBase() + '/' + fd.night)) +
-      row('Stops', fd.demo ? (fd.duration_min || 5) + ' min after the start (demo)' : fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
+      (real && blackUncalibrated(key, values) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(key, values))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate the black level</b> (about 30 s, in the dark).</p>` : '') +
+      '<table>' + row('Folder', fd.out || nightBase() + '/' + fd.night) +
+      row('Stops', fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
+      row('Camera', `${cam.model || cam.id || '?'}${cam.serial ? ' SN ' + cam.serial : ''} · ${d.label || cam.driver}`) +
+      row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
+      row('Raw data', `${effPix()} · ${rate ? 'about ' + Math.round(rate) + ' GB/h' : 'rate not given by the driver'}`) +
       row('Compression', fd.compress && fd.compress !== 'none' ? `${fd.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
-      row('Raw format', `${pix === 'Mono8' ? '8-bit (Mono8)' : pix === 'Mono12p' ? '12-bit (Mono12p)' : pix} · about ${GB_PER_H[pix] || '?'} GB/h`) +
-      (fd.demo || fd.emulator ? '' : row('Black level', blackText(fd.cam_pfs, fd.black_level))) +
-      row('Camera', fd.demo ? `demo videos (${DEF.demo_format || '?'}) played by the camera emulator at 25 fps` : fd.cam_opts + (fd.emulator ? '  (EMULATOR)' : '')) +
-      row('FMDT', `${FP_KEYS.map(k => $('#s_' + k).value).join(' / ')} (${$('#s_preset').selectedOptions[0].textContent}) · shift ${fd.fmdt_shift || 'auto'} · black ${fd.fmdt_black || 'auto'}`) + '</table>';
+      (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
+      row('FMDT', fd.fmdt_off || d.fmdt === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') +
+      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night ends (interrupted)') + '</table>';
     if (!await ask({title: bad.length ? 'Start anyway?' : 'Start the night?', html, danger: bad.length > 0,
                     yes: bad.length ? 'Start despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;
-    fd.fmdt_preset = $('#s_preset').value; fd.fmdt_params = fpValues('s');
+    fd.settings = values;
     $('#startMsg').textContent = 'starting…';
     const r = await api('/api/start', fd);
     $('#startMsg').textContent = '';
     if (r.error) { notify('error', 'The night did not start: ' + r.error, 30000); await poll(); return; }
-    notify('ok', 'Night started → ' + r.out);
+    notify('ok', 'Night started → ' + r.out + (r.fmdt ? '' : ' · without detection: ' + (r.fmdt_why_off || 'FMDT off')));
     await poll();
     document.querySelector('nav button[data-tab=mon]').click();
   });
-  // ---------------- camera config ----------------
+  // ---------------- camera config (Camera / Replay) ----------------
   $('#camBtn').onclick = () => busy($('#camBtn'), async () => {
-    const fd = formData($('#camForm'));
     $('#camOut').textContent = 'configuring the camera…';
-    const r = await api('/api/configure', fd);
-    $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? (r.saved ? 'saved: ' + r.saved : 'OK') : 'FAILED (rc ' + r.rc + ')'}`;
-    if (r.error || !r.ok) notify('error', 'Camera not configured: ' + (r.error || 'basler_meteor_night failed (rc ' + r.rc + '), see the output'));
-    else notify('ok', 'Camera configured' + (r.saved ? ', saved as ' + r.saved : ''));
-    if (r.saved) loadDefaults();
+    const r = await api('/api/configure', {camera: $('#c_cam').value, settings: setValues($('#c_set'))});
+    $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK' : 'FAILED'}`;
+    if (r.error || !r.ok) notify('error', 'Camera not configured: ' + (r.error || 'the driver refused, see the output'));
+    else notify('ok', 'Camera configured');
   });
 }

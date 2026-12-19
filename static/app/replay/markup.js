@@ -103,7 +103,6 @@ const HTML = `
   <div class="note" id="r_legend" style="display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px">
     <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> <span id="r_lgNight">meteor detected by FMDT during the night</span></span>
     <span class="lg-live"><span style="display:inline-block;width:12px;height:7px;border:1.5px solid var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected, approximate (only its clip is known yet)</span>
-    <span class="lg-demo"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> meteor found by FMDT (offline analysis of the demo videos)</span>
     <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-meteor);vertical-align:middle"></span> ground truth: meteor</span>
     <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-false);vertical-align:middle"></span> ground truth: false positive</span>
     <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-plane);vertical-align:middle"></span> plane</span>
@@ -152,12 +151,6 @@ const HTML = `
         <p class="note" id="r_listNote"></p>
         <div id="r_listBox"><table id="r_list"></table></div>
       </div>
-      </div>
-      <div id="r_demoPanel" style="display:none">
-        <h2>FMDT tuning on the demo videos</h2>
-        <div id="d_fmdt"></div>
-        <div class="row"><button class="btn" id="d_analyze" data-op>Analyze the videos with FMDT</button><span class="note" id="d_anaMsg"></span></div>
-        <p class="note mono" id="d_cmd"></p>
       </div>
     </div>
     <div id="r_right" data-r-slot style="display:none"></div>

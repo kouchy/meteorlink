@@ -5,8 +5,8 @@ references, what FMDT detected and the ground truth. It can be copied, archived 
 a night names a path outside of it.
 
 !!! note "Layout 2"
-    This page describes **layout 2**, the one MeteorLink writes: Campaign (through `run_night.sh` and
-    `basler_meteor_night --night-dir`) and the camera drivers record every new night in it, and every reader of
+    This page describes **layout 2**, the one MeteorLink writes: Campaign (its night runner and the camera
+    drivers) records every new night in it, and every reader of
     MeteorLink (Replay, the Catalog, `segz.py`, `logz.py`) reads it. The nights of December 2026 were recorded in the
     first layout, every file at the root: `night.py migrate` moves them into this one (below). A folder that is not
     in layout 2 (an extract downloaded from the Catalog, a night not migrated yet) is still read as one flat folder.
@@ -23,9 +23,9 @@ a night names a path outside of it.
     seg_<UTC>.binz            frames, lossless (see Raw segments)
     seg_<UTC>.csv             one row per frame: Local_UT, Hardware_BlockID, Status, Frame_Index, Camera_Timestamp
   acquisition/              how it was recorded
-    session_<UTC>.json  summary_<UTC>.txt  acquisition.log
+    session_<UTC>.json  summary_<UTC>.txt  acquisition.log  night_runner.log
   config/
-    camera_config.pfs  camera_config_applied.pfs
+    camera_config.<ext>  camera_config_applied.<ext>  fmdt_preset.json
   time/
     gps_<UTC>.json  gps.log  chrony_start_<UTC>.txt  chrony_end_<UTC>.txt  clock_sync.csv
   calibration/              dark frames, black level; later astrometry, flats

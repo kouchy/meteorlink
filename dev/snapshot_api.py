@@ -26,12 +26,11 @@ import urllib.parse
 import urllib.request
 
 FIXED = [
-    "/", "/app/main.js", "/api/status", "/api/defaults", "/api/preflight", "/api/preflight?pixfmt=Mono8&hours=3",
+    "/", "/app/main.js", "/api/status", "/api/defaults", "/api/cameras", "/api/preflight", "/api/preflight?hours=3",
     "/api/machine", "/api/machine/checks", "/api/machine/net", "/api/machine/timesource", "/api/sounds", "/api/clock",
-    "/api/black/measure", "/api/compress/estimate", "/api/fmdt/presets", "/api/demo/info",
+    "/api/black/measure", "/api/compress/estimate", "/api/fmdt/presets",
     "/api/log?which=acq&n=50", "/api/log?which=console&n=50", "/api/log?which=preview&n=50", "/api/log?which=fmdt&n=50",
-    "/api/replay/sources", "/api/replay/info", "/api/replay/progress", "/api/gt", "/api/gt?src=demo",
-    "/api/gt/export?src=demo", "/api/demo/frame.png?g=0", "/api/demo/frame.png?g=0&gain=2&auto=0&black=10&white=200&scale=4",
+    "/api/replay/sources", "/api/replay/info", "/api/replay/progress", "/api/gt",
     "/api/frame.png", "/api/clip", "/api/sounds/nope.wav", "/api/nope", "/ui/nope.js", "/ui/tokens.css",
 ]
 DISPLAY = "&gain=2&auto=0&black=10&white=200&scale=4&stretch=linear"

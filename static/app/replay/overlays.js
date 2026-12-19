@@ -95,7 +95,7 @@ export async function rFetch(g) {
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   const id = ++R.req; R.loading = true;
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
-  const url = R.src.kind === 'demo' ? '/api/demo/frame.png?' + q : `/api/replay/frame.png?${rQuery()}&` + q;
+  const url = `/api/replay/frame.png?${rQuery()}&` + q;
   const t0 = performance.now();
   try {
     const r = await fetch(url).catch(() => null);
@@ -107,7 +107,6 @@ export async function rFetch(g) {
     R.img = bmp; R.meta = meta; R.g = meta.g; rMeteorNav();
     if (meta.total && meta.total > I.total) { I.total = meta.total; if (R.follow) R.v1 = Math.max(R.v1, I.total); }
     rDrawImage(); rDrawTimeline();
-    if (R.src.kind === 'demo') rActions();
     const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
       .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
     $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +

@@ -9,10 +9,6 @@ export const up = {
   mixAckErrors() {},      // sounds.js: the error sounds of the server were heard
   previewInfo() {},       // preview.js: the source is the camera preview, show its state
   fetchPreview() {},      // preview.js: fetch and draw the latest frame of the camera preview
-  demoPanel() {},         // preview.js: the panel of the demo videos (FMDT analysis)
-  markDemoUse() {},       // start/kind.js: the demo was used by this browser
-  demoParams() {},        // start/presets.js: FMDT values of the demo set, or nothing when not loaded yet
-  fpValues() {},          // start/presets.js: FMDT values of a set, as the server takes them
   imageOver() {},         // a page draws its own marks over the image (ctx, canvas in camera pixels): Catalog, the crop of a thumbnail
   timelineOver() {},      // ... and over the timeline (ctx, X: frame -> x, height): Catalog, the frames of a thumbnail
   srcChanged() {},       // proposal.js: another source is shown in the Replay (its proposal of labels goes away)

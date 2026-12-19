@@ -8,7 +8,6 @@ import {sndCheck} from '../sounds.js';
 import {renderEnd, renderLive} from './end.js';
 import {rLoadSources} from '../replay/groundtruth.js';
 import {R} from '../replay/source.js';
-import {demoAdminRefresh} from '../start/demo.js';
 import {updPix} from '../start/kind.js';
 
 // ---------------- status ----------------
@@ -116,7 +115,7 @@ export function render(s) {
   // pixels at exactly 0 in the latest frame: a black level that clips the sky (measured while a night or a preview runs)
   const bk = s.black;
   tA.push(tile('Pixels at 0', bk ? num(bk.zero_pct, bk.zero_pct < 10 ? 1 : 0) + ' %' : '—',
-    !bk ? 'measured while the camera runs' : !bk.real ? 'emulator or demo images, not a camera' : bk.clipped ? 'black level clipped: sky noise cut' : 'black level above zero',
+    !bk ? 'measured while the camera runs' : !bk.real ? 'a simulated camera, not a real one' : bk.clipped ? 'black level clipped: sky noise cut' : 'black level above zero',
     bk && bk.real ? (bk.clipped ? 'warn' : 'ok') : ''));
   tD.push(tile('FMDT', f.running && off ? 'running' : L && L.fmdt ? (off ? 'stopped' : L.fmdt) : (f.running ? 'running' : '—'),
     L && L.fmdt ? `${was}sent ${L.sent} · dropped ${L.dropped} · queue ${L.queue}` + (L.black != null ? ` · black ${L.black}${L.black_auto ? ' (auto)' : ''}` : '') + (L.noise != null ? ` · noise ${num(L.noise, 1)}` : '') + (f.runs ? ` · run ${f.runs}` : '') : (f.runs ? `runs ${f.runs}` : ''),
@@ -195,7 +194,6 @@ export async function poll() {
   try { roleSet(s.presence); } catch (e) { /* the roles must never break the status */ }
   $('#demoB').hidden = !s.site_demo;   // the local demo server (dev/mock_server.py): no camera, nothing real
   try { sndCheck(s); } catch (e) { /* the sound must never break the status */ }
-  if ($('#tab-start').classList.contains('active') && $('#f_demo').checked) demoAdminRefresh();
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.

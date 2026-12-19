@@ -25,7 +25,7 @@ function gtTrackRate(e) {   // frames of a ground truth label covered by its FMD
 export function rWantOthers() { const F = rFilt(); return $('#r_stars').checked || F.star !== false || F.noise !== false; }
 function rAllTracks() {   // every FMDT track loaded, whatever "other objects" (that box is for the image and the timeline only)
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
-  return R.src.kind === 'demo' ? R.info.tracks || [] : R.info.detected || [];
+  return R.info.detected || [];
 }
 export function rList() {
   const DA = rAllTracks(), E = [];   // the list has its own filters (Show:), independent of "other objects"
@@ -33,7 +33,7 @@ export function rList() {
   const all = [...DA.map(t => ({t, c: 'det'})), ...G.map(t => ({t, c: 'gt'}))];
   all.forEach(r => r.k = rCat(r.t, r.c));
   const cnt = {}; all.forEach(r => cnt[r.k] = (cnt[r.k] || 0) + 1);
-  const oth = !!(R.info && (R.info.allLoaded || R.src.kind === 'demo')), F = rFilt(), on = k => F[k] !== false;
+  const oth = !!(R.info && R.info.allLoaded), F = rFilt(), on = k => F[k] !== false;
   // summary: precision / recall as in the ground truth panel, tracking rate of each labelled meteor detected by FMDT
   const S = gtStats(), M = gtEntries().filter(e => e.class === 'meteor');
   const TR = new Map(M.map(e => [e, gtTrackRate(e)])), det = M.filter(e => TR.get(e).n);
@@ -67,7 +67,7 @@ export function rList() {
   const olSide = $('#ol_bar').classList.contains('side');   // at a side: a short note, the rest in its tooltip
   $('#r_listNote').title = olSide ? 'click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it' : '';
   $('#r_listNote').textContent = (GT.data && GT.data.absent ? `⚠ ${GT.data.absent} label${GT.data.absent === 1 ? '' : 's'} not shown: their frames are not in this folder (night being copied, or segments missing) · ` : '') +
-    `${rows.length} of ${all.length} object${all.length === 1 ? '' : 's'} listed` + (near ? ` (the ${LIST_SN} stars / noise nearest to this image)` : '') + (R.src.kind === 'demo' ? ' · FMDT: offline analysis' : '') + (olSide ? '' : ' · click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it');
+    `${rows.length} of ${all.length} object${all.length === 1 ? '' : 's'} listed` + (near ? ` (the ${LIST_SN} stars / noise nearest to this image)` : '') + (olSide ? '' : ' · click a column header to sort (again: reverse order) · click a row to select it, then “↑ view” to see it');
   // columns: [key, header, tooltip, cell (HTML), sort value (number or string, null = empty: always last)]
   const gtE = (t, c) => c === 'gt' ? t : gtOf(t), cat = Object.fromEntries(RCATS.map(([k, , col]) => [k, col]));
   const dur = (t, c) => { const e = gtE(t, c) || t; return e.gend - e.gbeg + 1; };   // the label when there is one, else FMDT

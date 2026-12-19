@@ -14,7 +14,8 @@ from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
 from meteorlink.campaign.disks import default_folder, disk_of, folders, fs_root, night_dir
-from meteorlink.campaign.fmdt import FMDT_PARAMS, fmdt_info
+from meteorlink.campaign.fmdt import fmdt_info
+from meteorlink.review.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
 from meteorlink.review.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, delta_since, history, meteors_info, newest
@@ -294,7 +295,6 @@ def build_status():
     r = {"now": iso(now), "now_epoch": now, "night": night, "preview": preview_state(procs),
          "procs": {k: [{"pid": p["pid"], "argv": " ".join(p["argv"])[:400], "start": iso(p["start"])} for p in v]
                    for k, v in procs.items()}}
-    started = night.get("acq_started") or night.get("started")
     r["night"]["started_iso"] = iso(night.get("started"))
     r["night"]["end_iso"] = iso(night.get("end"))
     r["night"]["end_planned_iso"] = iso(night.get("end_planned"))
@@ -446,8 +446,9 @@ def build_status():
               key="fmdtrestart|%d" % q)
     if running and not night.get("fmdt_enabled"):
         alert("warn", "no detection during this night: %s" % (night.get("fmdt_why_off") or "FMDT off"), key="fmdt-off")
-    if night.get("status") in ("failed",) and night.get("error_id") and night["error_id"] not in acked:
-        alert("error", "THE NIGHT STOPPED: %s" % night.get("error"), key="night-failed|" + night["error_id"])
+    if night.get("status") in ("failed",) and night.get("error_id"):   # an error until acknowledged, then a reminder
+        alert("warn" if night["error_id"] in acked else "error", "THE NIGHT STOPPED: %s" % night.get("error"),
+              key="night-failed|" + night["error_id"])
     if night.get("status") == "interrupted" and not running and night.get("end") and now < night["end"]:
         alert("error" if not night.get("restart_after_reboot") else "warn",
               "the night was interrupted by the system (shutdown, or its unit stopped)%s" %

@@ -48,6 +48,8 @@ from meteorlink.review import proposal     # noqa: E402  (the real comparison of
 from meteorlink.review import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
+from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
+from meteorlink.campaign import presets     # noqa: E402  (the real check of an FMDT preset; the presets of the user stay in memory)
 sys.path.insert(0, HERE)
 import net_samples  # noqa: E402
 
@@ -58,22 +60,21 @@ import net_samples  # noqa: E402
 HOME = "/demo/home"
 STATE_DIR = HOME + "/.local/state/meteorlink"
 ACQ_DIR = HOME + "/workspace/meteorlink/drivers/basler"
+DRIVERS_DIR = HOME + "/workspace/meteorlink/drivers"
+NIGHT_UNIT = "meteorlink-night.service"
 FMDT_BIN = HOME + "/workspace/fmdt/build/bin/fmdt-detect-opt-no-fail"
 DISK = "/demo/media/ExtremePro"
 DISK2 = "/demo/media/HDD Backup"
 SUBDIR = "meteors/demo_mission/ground/camera_1920_12mm"
 BASE = DISK + "/" + SUBDIR
-DEMO_DIRNAME = "dashboard_demo"
-DEMO_VIDEOS_DIR = HOME + "/Videos/meteorlink-demo"
-PRESETS_FILE = STATE_DIR + "/fmdt_presets.json"
-TMUX_CMD = "tmux -L meteorlink attach -t night"
+DEMO_VIDEOS_DIR = HOME + "/workspace/meteorlink/drivers/demo/playlists"
+USER_PRESETS = HOME + "/.config/meteorlink/fmdt_presets"
 FPS = 24.77578            # campaign camera (resulting frame rate)
 DEMO_FPS = 25.0
 W, H = 1920, 1200
 DW, DH = 2048, 1536       # demo videos
 FRAME_BYTES = {"Mono12p": W * H * 3 // 2, "Mono8": W * H, "Mono12": W * H * 2, "Mono16": W * H * 2}
 GB_PER_HOUR = {"Mono8": 206, "Mono12p": 308, "Mono12": 411, "Mono16": 411}
-RAW_FORMATS = {"Mono12p": "12-bit (Mono12p, ~311 GB/h)", "Mono8": "8-bit (Mono8, ~207 GB/h)"}
 STATUS_PERIOD_S = 10
 SCENARIOS = {
     "finished": "a night is over: summary, recorded nights, everything green (one warning)",
@@ -557,9 +558,7 @@ class World:
         self.fmdt_paused = None
         self.fmdt_params = {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}
         self.fmdt_live_opts, self.fmdt_applied = "", []
-        self.presets_saved = {}
-        self.demo_removed = False
-        self.analysis, self.analyzed, self.prep = None, {("12", "22", "40", "7")}, None   # the demo preset: already analyzed
+        self.user_presets = {}   # name -> preset made in Start (in memory)
         self.sound_settings = {"master": {"on": True, "volume": 0.84, "night_only": True, "repeat_min": 5},
                                "rows": {"meteor": {"on": True, "sound": "cucaracha", "volume": 0.8},
                                         "error": {"on": True, "sound": "alarm", "volume": 1.0},
@@ -597,7 +596,7 @@ class World:
         n12 = SimNight("2026-12-12", DISK2 + "/" + SUBDIR + "/2026-12-12", epoch(2026, 12, 12, 18, 15, 42.218904), total=731406, seed=SEED + 1, disk=DISK2)
         n12.generate(188, 500, 700)
         n12.ratio = 3.9            # compressed afterwards with segz.py: the size shown is the one on disk
-        nd = SimNight("20261211_203000", DISK + "/" + DEMO_DIRNAME + "/20261211_203000", epoch(2026, 12, 11, 20, 30, 2.004417),
+        nd = SimNight("2026-12-11", BASE + "/2026-12-11", epoch(2026, 12, 11, 20, 30, 2.004417),
                       kind="demo night", total=30000, seg_frames=3000, fps=DEMO_FPS, w=DW, h=DH, fmt="Mono8", seed=SEED + 2, sky=2)
         self.demo_loop(nd)
         self.n13, self.n12, self.ndemo = n13, n12, nd
@@ -605,7 +604,7 @@ class World:
         self.last = (n13, self.run_of(n13))
 
     def demo_loop(self, nd):
-        """A demo night plays the demo videos in a loop: FMDT finds their meteors at every pass."""
+        """A simulated night (the demo camera) plays the demo videos in a loop: FMDT finds their meteors at every pass."""
         T, out, mid = self.lib.total, [], 0
         for k in range(nd.fixed // T + 1):
             for t in self.lib.tracks(self.fmdt_params):
@@ -630,6 +629,7 @@ class World:
         """The launch of a recorded night, as the dashboard state file remembers it."""
         end = n.start + n.fixed / n.fps
         return {"started": n.start - 3, "until": ut(end + 4, "%Y-%m-%dT%H:%M:00"), "duration_min": None, "emulator": False, "demo": False,
+                "driver": "basler", "cam_id": "40000000", "camera_label": "acA1920-40um SN 40000000", "preset": SHIPPED_BASLER,
                 "end": end, "end_planned": end + 4, "pixel_format": n.fmt, "free0": 3620.0 + n.fixed * 3456000 / 1e9,
                 "console_log": "%s/console_%s.log" % (STATE_DIR, n.launch)}
 
@@ -644,8 +644,6 @@ class World:
             self.scenario, self.run, self.live, self.preview, self.fmdt_paused = name, None, None, None, None
             self.problems, self.psince, self.fmdt_applied, self.fmdt_live_opts = False, None, [], ""
             self.sound_acked = set()
-            self.analysis, self.analyzed, self.prep = None, {("12", "22", "40", "7")}, None
-            self.nights.setdefault(self.ndemo.folder, self.ndemo)   # back after "Delete demo night data"
             self.last = (self.n13, self.run_of(self.n13)) if name != "idle" else None
             if name in ("running", "problems"):
                 end = math.floor((now + 4.3 * 3600) / 60) * 60
@@ -656,15 +654,14 @@ class World:
 
     def start_run(self, started, until, duration_min, name=None, emulator=False, demo=False, disk=DISK, free0=3620.0, pixfmt="Mono12p", base=None):
         name = name or default_day(started).strftime("%Y-%m-%d")
-        if demo:
-            folder = "%s/%s/%s" % (disk, DEMO_DIRNAME, ut(started, "%Y%m%d_%H%M%S"))
+        base = base or "%s/%s" % (disk, SUBDIR)
+        folder = "%s/%s" % (base, name)
+        if folder in self.nights and not self.nights[folder].live:   # never replace a recorded sample night
+            folder = "%s/%s" % (base, "20" if name != "20" else "21")
+        if demo:   # the demo camera: the demo videos played as a camera
             n = SimNight(os.path.basename(folder), folder, started + 3, kind="demo night", seg_frames=3000, fps=DEMO_FPS, w=DW, h=DH,
                          fmt="Mono8", seed=SEED + 5, sky=2, disk=disk)
         else:
-            base = base or "%s/%s" % (disk, SUBDIR)
-            folder = "%s/%s" % (base, name)
-            if folder in self.nights and not self.nights[folder].live:   # never replace a recorded sample night
-                folder = "%s/%s" % (base, "20" if name != "20" else "21")
             n = SimNight(os.path.basename(folder), folder, started + 3, seed=SEED + 4, disk=disk, fmt=pixfmt)
         end = None
         if until:
@@ -677,7 +674,10 @@ class World:
         self.nights[n.folder] = n
         self.run = {"started": started, "until": until, "duration_min": duration_min, "emulator": emulator or demo, "demo": demo,
                     "end": end, "end_planned": end, "pixel_format": n.fmt, "free0": free0, "pid": 41200 + int(started) % 500,
-                    "console_log": "%s/console_%s.log" % (STATE_DIR, n.launch), "stop_at": None}
+                    "console_log": "%s/console_%s.log" % (STATE_DIR, n.launch), "stop_at": None,
+                    "driver": "demo" if demo else "basler", "cam_id": "emulator" if emulator else "40000000",
+                    "camera_label": "Demo camera SN geminids_2025" if demo else "pylon camera emulator" if emulator else "acA1920-40um SN 40000000",
+                    "preset": "fmdt_demo_videos" if demo else SHIPPED_BASLER, "restart_after_reboot": True}
         self.last = (n, self.run)
         self.scenario = "problems" if self.problems else "running"
         return n
@@ -699,11 +699,6 @@ class World:
                 last = m["job_next"] or {"label": m["job"]["busy"], "ok": True, "msg": ""}
                 m["job"] = {"busy": None, "started": m["job"]["started"], "last": dict(last, t=now)}
                 self.machine_event(("✔ " if last["ok"] else "✘ ") + last["label"] + (": " + last["msg"] if last["msg"] else ""), now)
-            a = self.analysis
-            if a and now >= a["t0"] + a["dur"]:
-                self.analyzed.add(a["sig"])
-            if self.prep and self.prep.get("state") == "running" and now >= self.prep["t0"] + 5:
-                self.prep = {"state": "done", "done": 8, "total": 8, "error": None, "t0": self.prep["t0"]}
 
     def machine_event(self, msg, now):
         self.machine["events"] = (self.machine["events"] + [{"t": now, "msg": msg}])[-20:]
@@ -896,7 +891,7 @@ def stor_folders(w, now, acq=None):
                     "default": f["default"], "state": state, "free_gb": free.get(root) if state == "ok" else None,
                     "total_gb": (d or {}).get("size_gb", 467.9) if state == "ok" else None, "nights": nights + len(
                         [m for m in STOR["made"] if path and os.path.dirname(m) == path]) if state == "ok" else 0,
-                    "source": "file", "at": at, "demo_root": ((at if f["disk"] else path) + "/" + DEMO_DIRNAME) if path else None})
+                    "source": "file", "at": at})
     return res
 
 
@@ -1189,10 +1184,14 @@ def night_dict(w, now):
     running = w.run is r and w.run is not None
     d = {"running": running, "from_dashboard": True}
     if running:
-        d.update(run_night_pid=r["pid"], started=r["started"], until=r["until"], duration_min=r["duration_min"], emulator=r["emulator"],
-                 demo=r["demo"], acq_pid=r["pid"] + 88, acq_started=r["started"] + 3)
+        d.update(run_night_pid=r["pid"], started=r["started"], until=r["until"], duration_min=r["duration_min"],
+                 acq_pid=r["pid"] + 88, acq_started=r["started"] + 3, status="stopping" if r.get("stop_at") else "running")
     else:
-        d.update(started=r["started"], until=r["until"], duration_min=r["duration_min"], emulator=r["emulator"])
+        d.update(started=r["started"], until=r["until"], duration_min=r["duration_min"], status="finished")
+    d.update(driver=r.get("driver", "basler"), camera=r.get("camera_label", "acA1920-40um SN 40000000"), simulated=bool(r.get("demo")),
+             restart_after_reboot=bool(r.get("restart_after_reboot")), fmdt_enabled=not r.get("fmdt_off"),
+             fmdt_why_off="detection off at the start" if r.get("fmdt_off") else None, fmdt_preset=r.get("preset") or SHIPPED_BASLER,
+             night_started=r["started"], launch=n.launch, resumes=0, events=[])
     d.update(console_log=r["console_log"], out=n.folder, stopping=bool(running and r.get("stop_at")), end_planned=r["end_planned"])
     if running and r.get("end_override"):
         d["end_override"] = True
@@ -1215,16 +1214,19 @@ def build_status(w, now):
         p = w.preview
         pv = {"running": True, "pid": p["pid"], "folder": "/dev/shm/meteor_preview/live", "end": iso(p["end"]),
               "remaining_s": p["end"] - now, "kind": p["kind"], "label": p["label"]}
-        procs["preview"] = [{"pid": p["pid"], "argv": ACQ_DIR + "/basler_meteor_night --out-dir /dev/shm/meteor_preview/live "
-                             "--duration-min %g --segment-s 2 --exposure-us 40000 --gain max --gamma 1 --fps 25" % p["minutes"],
+        procs["preview"] = [{"pid": p["pid"], "argv": "%s/%s/meteorlink-%s preview --camera %s --settings %s/preview_settings.toml "
+                             "--out /dev/shm/meteorlink_preview/live --duration-min %g" % (DRIVERS_DIR, p["driver"], p["driver"], p["cam_id"],
+                                                                                          STATE_DIR, p["minutes"]),
                              "start": iso(p["start"])}]
     paused = running and bool(w.fmdt_paused)
     if running:
         s0 = iso(run["started"])
-        procs["run_night"] = [{"pid": run["pid"], "argv": "/bin/bash %s/run_night.sh --until %s" % (ACQ_DIR, run["until"] or ""), "start": s0}]
-        procs["acq"] = [{"pid": run["pid"] + 88, "argv": "%s/basler_meteor_night --out-dir %s --config %s/acA1920-40um_meteor.pfs "
-                         "--exposure-us 40000 --gain max --gamma 1 --fps 25 --pixel-format %s --fifo /run/user/1000/fmdt_meteor.fifo "
-                         "--until %s" % (ACQ_DIR, out, ACQ_DIR, n.fmt, run["until"] or ""), "start": iso(run["started"] + 3)}]
+        procs["run_night"] = [{"pid": run["pid"], "argv": "/usr/bin/python3 %s/workspace/meteorlink/nightrun.py run --state-dir %s"
+                               % (HOME, STATE_DIR), "start": s0}]
+        procs["acq"] = [{"pid": run["pid"] + 88, "argv": "%s/%s/meteorlink-%s acquire --out %s --settings %s/night/camera_settings.toml "
+                         "--camera %s --until %s --compress none --fmdt-fifo /run/user/1000/meteorlink_fmdt.fifo --fmdt-black auto"
+                         % (DRIVERS_DIR, run["driver"], run["driver"], out, STATE_DIR, run["cam_id"], run["until"] or ""),
+                         "start": iso(run["started"] + 3)}]
         if not paused:
             procs["fmdt"] = [{"pid": run["pid"] + 95 + len(w.fmdt_applied), "argv": FMDT_BIN + " " + fmdt_cmd_opts(w), "start": iso(run["started"] + 3)}]
         procs["gps"] = [{"pid": run["pid"] + 60, "argv": "gpspipe -w -o %s/gps_%s.json" % (out, n.launch), "start": s0}]
@@ -1408,20 +1410,21 @@ def paths_info(w, n, run, fmdt, now):
     wr.append(("Camera settings applied", out + "/acquisition/session_<UTC>.json, " + out + "/config/camera_config*.pfs", ""))
     wr.append(("Clock / GPS", out + "/time/clock_sync.csv, gps_<launch>.json, chrony_*.txt", ""))
     if run and run.get("console_log"):
-        wr.append(("run_night.sh console (internal disk)", run["console_log"], ""))
-    p = fmdt["params"] if fmdt and fmdt.get("params") else preset_values(w, "acA1920-40um")
-    src = "campaign preset (next start)" if planned else ("applied live at %s" % w.fmdt_applied[-1]["t"][11:19]
-                                                          if w.fmdt_applied and n.live else "preset acA1920-40um")
+        wr.append(("Night runner log", out + "/acquisition/night_runner.log", ""))
+    wr.append(("FMDT preset of the night (a copy)", out + "/config/fmdt_preset.json", ""))
+    p = fmdt["params"] if fmdt and fmdt.get("params") else dict(RN_FMDT)
+    src = "preset of the next start" if planned else ("applied live at %s" % w.fmdt_applied[-1]["t"][11:19]
+                                                      if w.fmdt_applied and n.live else "preset %s" % ((run or {}).get("preset") or SHIPPED_BASLER))
     rd = [("FMDT detection settings", "--ccl-hyst-lo %s --ccl-hyst-hi %s --knn-d %s --trk-ddev %s"
            % (p["hyst_lo"], p["hyst_hi"], p["knn_d"], p["trk_ddev"]), src),
-          ("FMDT presets (dashboard)", PRESETS_FILE, "saved presets: " + ", ".join(sorted(w.presets_saved)) if w.presets_saved
-           else "not created yet: built-in values"),
-          ("FMDT values applied live", STATE_DIR + "/fmdt_live.env", "present (read at each FMDT start)" if w.fmdt_applied and w.run else "none"),
-          ("Camera .pfs loaded first", ACQ_DIR + "/acA1920-40um_meteor.pfs", ""),
-          ("Acquisition script", ACQ_DIR + "/run_night.sh", ""),
-          ("Acquisition program", ACQ_DIR + "/basler_meteor_night", ""),
+          ("FMDT presets shipped with MeteorLink", HOME + "/workspace/meteorlink/presets/fmdt", ""),
+          ("FMDT presets made in Start", USER_PRESETS, ", ".join(sorted(w.user_presets)) or "none yet"),
+          ("Plan of the night (night runner)", STATE_DIR + "/night/plan.json", ""),
+          ("State of the night (night runner)", STATE_DIR + "/night/run.json", ""),
+          ("FMDT values applied live", STATE_DIR + "/night/fmdt_live.json", "present (read at each FMDT start)" if w.fmdt_applied and w.run else "none"),
+          ("Camera drivers", DRIVERS_DIR, "basler, demo, v4l2"),
           ("FMDT program", FMDT_BIN, ""),
-          ("Camera -> FMDT pipe (FIFO)", "/run/user/1000/fmdt_meteor.fifo", "")]
+          ("Camera -> FMDT pipe (FIFO)", "/run/user/1000/meteorlink_fmdt.fifo", "")]
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
     return {"write": fmt(wr), "read": fmt(rd), "base": df["path"] if df else None, "planned": planned, "night": nightn}
 
@@ -1434,19 +1437,19 @@ def console_lines(w, n, run, now):
     if not n:
         return []
     a = Acq(n, run, now, w.psince if w.run is run else None)
-    lines = ["=== run_night.sh: night %s ===" % n.name,
-             "output folder : %s" % n.folder,
-             "clock         : chrony locked on GPS (offset +0.012 ms)",
-             "FMDT          : hyst=12/22 knn=40 ddev=7 margin=15",
-             "starting FMDT run 1 -> %s" % fmdt_run_dir(n),
-             "starting basler_meteor_night (until %s UTC)" % (run["until"] or "-")]
+    t0 = iso(run["started"])
+    lines = ["[%s] (II) night runner: night %s, plan %s" % (t0, n.name, n.launch),
+             "[%s] (II) output folder: %s" % (t0, n.folder),
+             "[%s] (II) clock: chrony locked on GPS (offset +0.012 ms)" % t0,
+             "[%s] (II) starting FMDT run 1 (hyst=12/22 knn=40 ddev=7 margin=15)" % t0,
+             "[%s] (II) camera driver: %s acquire (until %s UTC)" % (t0, run.get("driver", "basler"), run["until"] or "-")]
     lines += ["[%s] %s" % (iso(t), m) for t, m in a.messages() if t <= now and not m.startswith("(II) stopping")]
     for i, ap in enumerate(w.fmdt_applied if n.live else []):
         lines.append("[%s] FMDT ended (rc=0); restarting: run %d" % (ap["t"], i + 2))
     lines += [a.text(k) for k in range(max(0, a.count - 30), a.count)]
     if a.end and now >= a.end:
         lines += ["[%s] (II) stopping, flushing queues..." % iso(a.end)] + (a.summary() or "").split("\n") + \
-                 ["FMDT ended (rc=0)", "=== night %s finished ===" % n.name]
+                 ["[%s] (II) FMDT run ended (exit code 0)" % iso(a.end), "[%s] (II) night finished: its end time" % iso(a.end)]
     return lines
 
 
@@ -1547,53 +1550,128 @@ def log_view(w, now, which, n_lines, run_name=""):
 # Start form: defaults, pre-flight, option checks, start / stop
 # ------------------------------------------------------------------------------------------------------------------ #
 
-RN_VARS = [
-    ("DISK", "", DISK), ("BASE", "", BASE), ("NIGHT", "$(date -u +%d)", None),
-    ("OUT", "$BASE/$NIGHT", BASE + "/<night>"), ("ACQ_BIN", "$HERE/basler_meteor_night", ACQ_DIR + "/basler_meteor_night"),
-    ("FMDT_BIN", "", FMDT_BIN),
-    ("CAM_PFS", "$HERE/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA1920-40um_meteor.pfs"),
-    ("CAM_OPTS", "--gain max --gamma 1 --fps 25", None), ("PIXEL_FORMAT", "Mono12p", None),
-    ("SEGMENT_S", "120", None), ("FMDT_SHIFT", "auto", None), ("FMDT_BLACK", "auto", None), ("FMDT_HYST_LO", "12", None),
-    ("FMDT_HYST_HI", "22", None), ("FMDT_KNN_D", "40", None), ("FMDT_TRK_DDEV", "7", None), ("FMDT_EXT_MARGIN", "15", None),
-    ("FMDT_LIVE", "$HOME/.local/state/meteor_dashboard/fmdt_live.env", HOME + "/.local/state/meteor_dashboard/fmdt_live.env"),   # a default of run_night.sh (drivers/basler)
-    ("ACQ_PIDFILE", "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meteor_acq.pid", "/run/user/1000/meteor_acq.pid"),
-    ("FMDT_OPTS", "--mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend --trk-angle 10 --mrp-s-min 6", None),
-    ("FMDT_EXTRA", "", None), ("FMDT_LIVE_OPTS", "", None), ("LOGS", "$HOME/workspace/mission/output/$NIGHT",
-                                                              HOME + "/workspace/mission/output/<night>"),
-    ("GPS_LOG", "1", None), ("FIFO", "/run/user/$(id -u)/fmdt_meteor.fifo", "/run/user/1000/fmdt_meteor.fifo"),
+SHIPPED_BASLER = "fmdt_sen_acA1920-40um_lens_12_5mm_1_4f"
+CAMERAS = [   # what the drivers see on the simulated machine (probe)
+    {"id": "40000000", "model": "acA1920-40um", "serial": "40000000", "port": "USB 3 (SuperSpeed)", "driver": "basler"},
+    {"id": "emulator", "model": "pylon camera emulator (test pattern)", "serial": "0815-0000", "simulated": True, "driver": "basler"},
+    {"id": DEMO_VIDEOS_DIR + "/geminids_2025.toml", "model": "Demo camera", "serial": "geminids_2025", "simulated": True, "driver": "demo",
+     "note": "8 videos of the Geminids 2025, %dx%d" % (DW, DH)},
 ]
-RND = {k: v for k, v, _ in RN_VARS}
+
+
+def manifests():
+    """The real manifests of drivers/ (read only: no driver is run here)."""
+    return {n: drivers.view(d) for n, d in drivers.manifests().items() if d["manifest"]}
+
+
+def cameras():
+    ms = manifests()
+    return [dict(c, key="%s:%s" % (c["driver"], c["id"]), driver_label=ms[c["driver"]]["label"],
+                 simulated=bool(c.get("simulated", ms[c["driver"]]["simulated"]))) for c in CAMERAS if c["driver"] in ms]
+
+
+def camera_of(key):
+    return next((c for c in cameras() if c["key"] == key), None)
+
+
+def shipped_presets():
+    d = os.path.join(ROOT, "presets", "fmdt")
+    out = {}
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".json"):
+            with open(os.path.join(d, f)) as fh:
+                p = json.load(fh)
+            name = f[:-5]
+            out[name] = dict(p, name=name, source="shipped", path=HOME + "/workspace/meteorlink/presets/fmdt/" + f)
+    return out
+
+
+def all_presets(w):
+    res = shipped_presets()
+    for name, p in sorted(w.user_presets.items()):
+        res.setdefault(name, dict(p, source="user", path="%s/%s.json" % (USER_PRESETS, name)))
+    return res
+
+
+def presets_api(w):
+    from meteorlink.review.fmdtparams import FMDT_MORE
+    return {"presets": list(all_presets(w).values()), "shipped_dir": HOME + "/workspace/meteorlink/presets/fmdt", "user_dir": USER_PRESETS,
+            "params": [{"key": k, "opt": o, "min": r[0], "max": r[1], "int": i} for k, _, o, r, i in FMDT_PARAMS],
+            "more": [{"key": k, "opt": o, "min": r[0], "max": r[1], "int": i, "help": h} for k, o, r, i, h in FMDT_MORE]}
+
+
+def save_preset(w, now, p):
+    clean, err = presets.check(p.get("preset") or {}, known=FMDT_KNOWN)
+    if err:
+        return 400, {"error": err}
+    old = all_presets(w).get(clean["name"])
+    if old and old["source"] == "shipped":
+        return 409, {"error": "%s is a preset shipped with MeteorLink: save it under another name" % clean["name"]}
+    if old and not p.get("overwrite"):
+        return 409, {"error": "a preset %s exists: overwrite it?" % clean["name"], "exists": True}
+    clean["saved"] = iso(now)
+    w.user_presets[clean["name"]] = clean
+    return 200, {"ok": True, "name": clean["name"], "path": "%s/%s.json" % (USER_PRESETS, clean["name"]), "presets": presets_api(w)}
+
+
+def delete_preset(w, now, p):
+    old = all_presets(w).get(str(p.get("name") or ""))
+    if not old:
+        return 404, {"error": "no such preset"}
+    if old["source"] != "user":
+        return 409, {"error": "a preset shipped with MeteorLink cannot be deleted"}
+    del w.user_presets[old["name"]]
+    return 200, {"ok": True, "presets": presets_api(w)}
+
+
+def preset_for(model):
+    ps = [p for p in shipped_presets().values()]
+    hit = next((p for p in ps if p.get("camera") and model and p["camera"].lower() in model.lower()), None)
+    return (hit or ps[0])["name"]
 
 
 def defaults(w, now):
     day = default_day(now)
-    nights = sorted({os.path.basename(n.folder) for n in w.nights.values() if n.kind == "night"} | {day.strftime("%Y-%m-%d")})
+    nights = sorted({os.path.basename(n.folder) for n in w.nights.values()} | {day.strftime("%Y-%m-%d")})
     df = stor_default(w, now)
-    return {"night": day.strftime("%Y-%m-%d"), "nights": nights, "base": df["path"] if df else None, "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
-            "cam_opts": RND["CAM_OPTS"], "fmdt_opts": RND["FMDT_OPTS"], "fmdt_extra": "", "fmdt_shift": "auto",
-            "pixel_format": "Mono12p", "raw_formats": RAW_FORMATS, "fmdt_black": "auto", "demo_dirname": DEMO_DIRNAME,
-            "demo_format": "%dx%d Mono8" % (DW, DH), "cam_pfs": ACQ_DIR + "/acA1920-40um_meteor.pfs",
-            "pfs_files": [ACQ_DIR + "/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA2040-55um_meteor.pfs",
-                          STATE_DIR + "/pfs/saved_20261212.pfs"],
-            "compress_codecs": ["none", "zstd", "lz4"],
-            "pfs_black": {ACQ_DIR + "/acA1920-40um_meteor.pfs": 0.0, ACQ_DIR + "/acA2040-55um_meteor.pfs": 0.0},
-            "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%Y-%m-%d") if k == "NIGHT" else (x if x is not None else v)}
-                               for k, v, x in RN_VARS],
-            "logs_base": HOME + "/workspace/mission/output/<night>", "state_dir": STATE_DIR, "acq_dir": ACQ_DIR,
-            "pfs_dir": STATE_DIR + "/pfs", "folders": stor_folders(w, now), "tmux": TMUX_CMD}
+    cams = cameras()
+    return {"night": day.strftime("%Y-%m-%d"), "nights": nights, "base": df["path"] if df else None,
+            "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
+            "cameras": cams, "drivers": manifests(), "presets": presets_api(w),
+            "preset_for": {c["key"]: preset_for(c.get("model")) for c in cams},
+            "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "gps_log": True},
+            "last_preset": SHIPPED_BASLER, "fmdt_bin": FMDT_BIN, "fmdt_built": True, "systemd": True, "unit": NIGHT_UNIT,
+            "state_dir": STATE_DIR, "logs_base": HOME + "/.local/share/meteorlink/fmdt_logs", "folders": stor_folders(w, now)}
+
+
+def rate_of(key, settings):
+    c = camera_of(key)
+    m = manifests().get(c["driver"]) if c else None
+    if not m:
+        return None
+    eff = {s["name"]: settings.get(s["name"], s["default"]) for s in m["settings"]}
+    pix = eff.get("pixel_format") or m["pixel_formats"][0]
+    r = next((r for r in m["rates"] if r["pixel_format"] == pix), None)
+    return r["gb_per_hour"] if r else None
 
 
 def preflight(w, now, q):
     checks = []
     add = lambda name, level, detail: checks.append({"name": name, "level": level, "detail": detail})
-    pixfmt = q.get("pixfmt", ["Mono12p"])[0]
+    key = q.get("camera", [""])[0]
+    try:
+        settings = json.loads(q.get("settings", ["{}"])[0] or "{}")
+    except ValueError:
+        settings = {}
     try:
         hours = float(q.get("hours", [""])[0] or 0) or None
     except ValueError:
         hours = None
     want = q.get("folder", [""])[0]
     night = q.get("night", [""])[0] or default_day(now).strftime("%Y-%m-%d")
-    rate = GB_PER_HOUR.get(pixfmt, 308)
+    cam = camera_of(key)
+    sim = bool(cam and cam["simulated"])
+    rate = rate_of(key, settings if isinstance(settings, dict) else {}) or 308
     a = Acq(w.live, w.run, now, w.psince) if w.run else None
     fl = [f for f in stor_folders(w, now, a) if f["write"]]
     chosen = next((f for f in fl if f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)
@@ -1603,8 +1681,8 @@ def preflight(w, now, q):
         if f["state"] == "ok":
             h = max(0.0, f["free_gb"] - 20) / rate
             lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
-            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%d GB/h%s"
-                % (f["path"], f["free_gb"], f["total_gb"], h, pixfmt, rate, "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
+            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of raw at ~%d GB/h%s"
+                % (f["path"], f["free_gb"], f["total_gb"], h, rate, "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
         elif f["default"] or f["path"] == want:
             add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
     if not fl:
@@ -1615,85 +1693,49 @@ def preflight(w, now, q):
     if nf:
         add("Night folder %s" % night, "warn", "%s already contains %d raw segments (a new launch appends)" % (nf.folder, nf.nseg(nf.total(now))))
     c, g = clock_state(w), gps_state(w, now)
-    add("Clock (chrony)", "ok" if c["follows_choice"] and c["chosen"] == "gps" else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"
+    ok_clock = c["follows_choice"] and c["chosen"] == "gps"
+    add("Clock (chrony)", "ok" if ok_clock else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"
         % ("" if c["chosen"] == "gps" or c["follows_choice"] is False else "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
            c["leap"], c["selected_source"], c["reference"], c["offset_s"] * 1000))
-    add("GPS", "ok" if g["mode"] == 3 else "error", g["fix"] + (", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g["alt"]) if g["lat"] else "")
-        + ", %s/%s satellites used/seen" % (g["sats_used"], g["sats_seen"]))
-    add("Camera USB", "ok", "Bus 002 Device 003: ID 2676:ba02 Basler AG ace")
-    add("Pylon Viewer", "ok", "not running")
-    busy = [("run_night.sh", w.run["pid"]), ("basler_meteor_night", w.run["pid"] + 88)] if w.run else \
-        ([("basler_meteor_night", w.preview["pid"])] if w.preview else [])
+    add("GPS", "ok" if g["mode"] == 3 else ("warn" if sim else "error"), g["fix"] + (", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g["alt"]) if g["lat"] else "")
+        + ", %s/%s satellites used/seen" % (g["sats_used"], g["sats_seen"]) + (" (a simulated camera: not needed)" if sim and g["mode"] != 3 else ""))
+    if not cam:
+        add("Camera", "error", "%s: no driver sees this camera now" % (key or "no camera chosen"))
+    else:
+        add("Camera", "warn" if sim else "ok", "%s SN %s (driver %s)%s" % (cam["model"], cam["serial"], cam["driver"],
+                                                                         ": SIMULATED, not an observation" if sim else ""))
+        if cam["driver"] == "basler":
+            add("Camera: program", "ok", ACQ_DIR + "/basler_meteor_night")
+            if not sim:
+                add("Camera: camera", "ok", "Bus 002 Device 003: ID 2676:ba02 Basler AG ace")
+                add("Camera: usb3", "ok", "5000 Mb/s")
+                add("Camera: usbfs", "ok", "usbfs_memory_mb = 1000")
+        else:
+            add("Camera: ffmpeg", "ok", "/usr/bin/ffmpeg")
+            add("Camera: playlist", "ok", "%s: 8 videos of %dx%d" % (cam["id"], DW, DH))
+    busy = [("nightrun.py", w.run["pid"]), ("meteorlink-" + w.run.get("driver", "basler"), w.run["pid"] + 88)] if w.run else \
+        ([("meteorlink-" + w.preview["driver"], w.preview["pid"])] if w.preview else [])
     add("Camera free", "error" if busy else "ok", "in use by: " + ", ".join("%s (%d)" % b for b in busy) if busy else "no acquisition running")
-    add("basler_meteor_night", "ok", ACQ_DIR + "/basler_meteor_night")
     add("FMDT", "ok", FMDT_BIN)
-    add("run_night.sh", "ok", ACQ_DIR + "/run_night.sh")
-    add("usbfs memory", "ok", "1000 MB")
-    add("tmux", "ok", "/usr/bin/tmux")
+    add("Night runner", "ok", "systemd user unit %s (linger on: it runs without a session open)" % NIGHT_UNIT)
     return checks
 
 
-SAFE_OPTS_RE = re.compile(r"^[A-Za-z0-9_\-.=:/ ,+]*$")
-FMDT_PRESET_OPTS = ("--ccl-hyst-lo", "--ccl-hyst-hi", "--knn-d", "--trk-ddev")
 FMDT_KNOWN = {"--mtn-no-reg": False, "--trk-all": False, "--vid-out-id": False, "--vid-out-frameid": False, "--vid-out-legend": False,
               "--trk-angle": True, "--mrp-s-min": True, "--mrp-s-max": True, "--knn-k": True, "--trk-ext-d": True, "--trk-ext-o": True,
               "--trk-star-min": True, "--trk-meteor-min": True, "--trk-meteor-max": True, "--ccl-impl": True, "--cca-mag": False,
-              "--trk-ell-min": True, "--trk-roi-path": True, "--log-path": True, "--vid-in-path": True, "--vid-out-path": True}
-FMDT_SCRIPT = ("--vid-in-path", "--vid-out-path", "--trk-roi-path", "--log-path")
-ACQ_KNOWN = {"--exposure-us": True, "--gain": True, "--gamma": True, "--fps": True, "--pixel-format": True, "--segment-s": True,
-             "--serial": True, "--min-free-gb": True, "--pool-gb": True, "--until": True, "--duration-min": True, "--out-dir": True,
-             "--config": True, "--fifo": True, "--fmdt-shift": True, "--fmdt-black": True}
-ACQ_FORM = ("--until", "--duration-min", "--out-dir", "--config", "--fifo", "--fmdt-shift", "--fmdt-black", "--pixel-format")
+              "--trk-ell-min": True, "--trk-roi-path": True, "--log-path": True, "--vid-in-path": True, "--vid-out-path": True,
+              "--ccl-hyst-lo": True, "--ccl-hyst-hi": True, "--knn-d": True, "--trk-ddev": True}
 
 
 def check_options(p):
-    """Problems in the free-text option fields (simplified: a fixed list of known options instead of --help)."""
+    """Problems of FMDT options typed in the page (presets.check_fmdt_options, with a fixed list instead of --help)."""
     issues = []
-    specs = [("fmdt_opts", "FMDT options (FMDT_OPTS)", FMDT_KNOWN, "fmdt"), ("fmdt_extra", "FMDT_EXTRA", FMDT_KNOWN, "fmdt"),
-             ("fmdt_live", "Other FMDT options (live)", FMDT_KNOWN, "fmdt"), ("cam_opts", "Camera options (CAM_OPTS)", ACQ_KNOWN, "acq"),
-             ("extra_args", "Extra basler_meteor_night arguments", ACQ_KNOWN, "acq")]
-    for key, label, known, kind in specs:
-        if key not in p or (key == "cam_opts" and p.get("demo")):
-            continue
-        text = str(p.get(key) or "").strip()
-        add = lambda level, msg: issues.append({"level": level, "field": key, "label": label, "msg": msg})
-        if not SAFE_OPTS_RE.match(text):
-            add("error", "forbidden character (allowed: letters, digits and _ - . = : / , +)")
-            continue
-        toks, i, found = text.split(), 0, []
-        while i < len(toks):
-            t = toks[i].split("=")[0]
-            nxt = toks[i + 1] if i + 1 < len(toks) else None
-            i += 1
-            if not t.startswith("--"):
-                add("error", "'%s' is not an option (options start with --)" % t)
-                continue
-            if t not in known:
-                near = [k for k in known if k.startswith(t[:6])]
-                add("error", "%s does not exist%s" % (t, " (did you mean %s?)" % near[0] if near else ""))
-                continue
-            found.append(t)
-            has_val = "=" in toks[i - 1] or (nxt is not None and not nxt.startswith("--"))
-            if known[t] and not has_val:
-                add("error", "%s needs a value" % t)
-            elif not known[t] and nxt is not None and not nxt.startswith("--"):
-                add("error", "%s takes no value: remove '%s'" % (t, nxt))
-            if known[t] and nxt is not None and not nxt.startswith("--") and "=" not in toks[i - 1]:
-                i += 1
-        for o in dict.fromkeys(found):
-            if kind == "fmdt" and o in FMDT_PRESET_OPTS:
-                add("error", "%s is not allowed here: set it in the FMDT settings of this page (it can then be changed during the night "
-                             "with Apply now)" % o)
-            elif kind == "fmdt" and o in FMDT_SCRIPT:
-                add("error", "%s is not allowed here: set by run_night.sh" % o)
-            elif kind == "acq" and o in ACQ_FORM:
-                add("error", "%s is not allowed here: it has its own field in this form" % o)
-            if found.count(o) > 1:
-                add("warn", "%s is given %d times" % (o, found.count(o)))
-        if key == "fmdt_opts":
-            for o in RND["FMDT_OPTS"].split():
-                if o.startswith("--") and o not in found:
-                    add("warn", "%s was removed from the default options" % o)
+    for key, label in (("options", "Other FMDT options"), ("fmdt_live", "Other FMDT options (live)")):
+        if key in p and str(p[key] or "").strip():
+            _, err = presets.check_fmdt_options(p[key], FMDT_KNOWN, p.get("more"))
+            if err:
+                issues.append({"level": "error", "field": key, "label": label, "msg": err})
     return issues
 
 
@@ -1702,7 +1744,10 @@ def start_night(w, now, p):
         return 409, {"error": "a night is already running (pid %s)" % w.run["pid"]}
     if w.preview:
         w.preview = None
-    demo = bool(p.get("demo"))
+    cam = camera_of(p.get("camera"))
+    if not cam:
+        return 400, {"error": "camera %s: no driver sees it now" % p.get("camera")}
+    demo = cam["driver"] == "demo"
     until, dur = str(p.get("until") or "").strip(), p.get("duration_min")
     night = str(p.get("night") or default_day(now).strftime("%Y-%m-%d")).strip()
     want = str(p.get("folder") or "").strip()
@@ -1711,7 +1756,7 @@ def start_night(w, now, p):
         return 400, {"error": "no folder of the nights yet: choose one in Machine > Disks and folders" if not STOR["folders"] else
                      "the chosen folder of the nights cannot be written now (Machine > Disks and folders)"}
     disk = fold["at"] if fold["disk"] else HOME
-    if not demo and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", night):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", night):
         return 400, {"error": "night must be the date of its evening, YYYY-MM-DD (e.g. 2026-12-13)"}
     if until:
         try:
@@ -1730,22 +1775,31 @@ def start_night(w, now, p):
             return 400, {"error": "duration must be a positive number of minutes"}
     else:
         dur = None
-    if p.get("pixel_format") and p["pixel_format"] not in RAW_FORMATS:
-        return 400, {"error": "raw format must be one of %s" % ", ".join(RAW_FORMATS)}
-    bad = [i for i in check_options(p) if i["level"] == "error"]
+    m = manifests()[cam["driver"]]
+    settings = p.get("settings") or {}
+    known = {s["name"]: s for s in m["settings"]}
+    bad = [k for k in settings if k not in known]
     if bad:
-        return 400, {"error": "; ".join("%s: %s" % (i["label"], i["msg"]) for i in bad[:4])}
-    if isinstance(p.get("fmdt_params"), dict):
-        vals, err = check_fmdt_params(p["fmdt_params"])
-        if err:
-            return 400, {"error": err}
-        w.fmdt_params = vals
+        return 400, {"error": "unknown setting %r of the %s driver" % (bad[0], cam["driver"])}
+    comp = str(p.get("compress") or "none")
+    if comp not in m["codecs"]:
+        return 400, {"error": "compression %s: the %s driver writes %s" % (comp, cam["driver"], ", ".join(m["codecs"]))}
+    fmdt_off = bool(p.get("fmdt_off")) or m["fmdt"] is False
+    pre = None
+    if not fmdt_off:
+        pre = all_presets(w).get(str(p.get("fmdt_preset") or ""))
+        if not pre:
+            return 400, {"error": "choose an FMDT preset (or no detection)"}
+        w.fmdt_params = dict(pre["params"])
     w.problems, w.psince, w.fmdt_applied, w.fmdt_live_opts, w.fmdt_paused = False, None, [], "", None
-    dl, _ = disks(w, now)
-    free0 = fold["free_gb"]
-    n = w.start_run(now, until or None, dur, name=night.zfill(2), emulator=bool(p.get("emulator")), demo=demo, disk=disk, base=fold["path"],
-                    free0=free0, pixfmt=p.get("pixel_format") or "Mono12p")
-    return 200, {"ok": True, "out": n.folder, "console_log": w.run["console_log"], "tmux": TMUX_CMD}
+    pix = str(settings.get("pixel_format") or next((s["default"] for s in m["settings"] if s["name"] == "pixel_format"), "Mono8"))
+    n = w.start_run(now, until or None, dur, name=night, emulator=cam["id"] == "emulator", demo=demo, disk=disk, base=fold["path"],
+                    free0=fold["free_gb"], pixfmt=pix if pix in FRAME_BYTES else "Mono8")
+    w.run.update(driver=cam["driver"], cam_id=cam["id"], camera_label="%s SN %s" % (cam["model"], cam["serial"]), fmdt_off=fmdt_off,
+                 preset=pre["name"] if pre else None, restart_after_reboot=bool(p.get("restart_after_reboot")))
+    return 200, {"ok": True, "out": n.folder, "status": "running", "waiting": None, "fmdt": not fmdt_off,
+                 "fmdt_why_off": None if not fmdt_off else ("the %s driver cannot feed FMDT" % cam["driver"] if m["fmdt"] is False else "detection off at the start"),
+                 "console_log": n.folder + "/acquisition/night_runner.log"}
 
 
 def stop_night(w, now, p):
@@ -1780,18 +1834,13 @@ def set_night_end(w, now, p):
 def configure_camera(w, now, p):
     if w.run or w.preview:
         return 409, {"error": "camera busy: an acquisition is running"}
-    opts = str(p.get("cam_opts") or "")
-    if not SAFE_OPTS_RE.match(opts):
-        return 400, {"error": "forbidden character in camera options"}
-    save = str(p.get("save_as") or p.get("save") or "").strip()
-    if save and not re.fullmatch(r"[\w.\-]+", save):
-        return 400, {"error": "bad file name"}
-    saved = "%s/pfs/%s" % (STATE_DIR, save if save.endswith(".pfs") else save + ".pfs") if save else None
-    cmd = "%s/basler_meteor_night --configure-only%s %s" % (ACQ_DIR, " --config " + p["cam_pfs"] if p.get("cam_pfs") else "", opts)
-    outp = ("(II) camera acA1920-40um SN 40000000 opened\n(II) camera settings: acA1920-40um SN 40000000 | 1920x1200 Mono12p | "
-            "exposure=40000.0 us (auto Off) | gain=36.0 (auto Off) | gamma=1.0 | fps=25.0 (resulting 24.77578)\n"
-            + ("(II) configuration saved in %s\n" % saved if saved else "") + "(II) configure-only: done")
-    return 200, {"ok": True, "rc": 0, "cmd": cmd + (" --save-pfs " + saved if saved else ""), "output": outp, "saved": saved}
+    cam = camera_of(p.get("camera"))
+    if not cam:
+        return 400, {"error": "camera %s: no driver sees it now" % p.get("camera")}
+    m = manifests()[cam["driver"]]
+    eff = {s["name"]: (p.get("settings") or {}).get(s["name"], s["default"]) for s in m["settings"] if s.get("applies") == "camera"}
+    cmd = "%s/%s/meteorlink-%s configure --camera %s --settings %s/configure_settings.toml" % (DRIVERS_DIR, cam["driver"], cam["driver"], cam["id"], STATE_DIR)
+    return 200, {"ok": True, "applied": eff, "output": "\n".join("%s = %s" % kv for kv in eff.items()) or "(nothing to write into this camera)", "cmd": cmd}
 
 
 def start_preview(w, now, p):
@@ -1799,21 +1848,23 @@ def start_preview(w, now, p):
         return 409, {"error": "a night is running: the live view reads its raw segments, no preview needed"}
     if w.preview:
         return 409, {"error": "camera busy (preview or configuration running)"}
+    cam = camera_of(p.get("camera"))
+    if not cam:
+        return 400, {"error": "camera %s: no driver sees it now" % p.get("camera")}
     try:
         minutes = max(0.2, min(30.0, float(p.get("minutes") or 5)))
     except (TypeError, ValueError):
         minutes = 5.0
-    emu = bool(p.get("emulator"))
     try:
-        black = float(p.get("black_level") or 0)
+        black = float((p.get("settings") or {}).get("black_level") or 0)
     except (TypeError, ValueError):
-        return 400, {"error": "black level: not a number (%s)" % str(p.get("black_level"))[:20]}
-    w.preview = {"black": black, "start": now, "end": now + minutes * 60, "minutes": minutes, "pid": 52100 + int(now) % 300,
-                 "kind": "emulator" if emu else "camera",
-                 "label": "preview: camera emulator test pattern (camera not used)" if emu else "preview: REAL CAMERA"}
-    return 200, {"ok": True, "pid": w.preview["pid"], "folder": "/dev/shm/meteor_preview/live",
-                 "cmd": "%s/basler_meteor_night --out-dir /dev/shm/meteor_preview/live --duration-min %g --segment-s 2 %s"
-                        % (ACQ_DIR, minutes, p.get("cam_opts") or "")}
+        return 400, {"error": "black level: not a number"}
+    sim = cam["simulated"]
+    w.preview = {"black": max(0.0, black), "start": now, "end": now + minutes * 60, "minutes": minutes, "pid": 52100 + int(now) % 300,
+                 "kind": "simulated" if sim else "camera", "driver": cam["driver"], "cam_id": cam["id"],
+                 "label": "preview: %s (simulated)" % cam["model"] if sim else "preview: REAL CAMERA %s SN %s" % (cam["model"], cam["serial"])}
+    return 200, {"ok": True, "pid": w.preview["pid"], "folder": "/dev/shm/meteorlink_preview/live",
+                 "cmd": "%s/%s/meteorlink-%s preview --camera %s --duration-min %g" % (DRIVERS_DIR, cam["driver"], cam["driver"], cam["id"], minutes)}
 
 
 def stop_preview(w, now, p):
@@ -1829,9 +1880,8 @@ def live_frame(w, now, q):
         objs, seg, k, wd, hg, seed = [], seg_name(math.floor(now / 2) * 2), g % 50, W, H, 1
     elif w.run and w.live and w.live.total(now):
         n = w.live
-        source = "demo-night" if w.run["demo"] else "night"
-        label = ("demo night: recorded videos (camera emulator), read from the raw files" if w.run["demo"] else
-                 "night: camera emulator, read from the raw files" if w.run["emulator"] else
+        source = "simulated-night" if w.run["emulator"] else "night"
+        label = ("simulated night: %s, read from the raw files" % w.run.get("camera_label", "") if w.run["emulator"] else
                  "night: real camera, latest frame written on the disk (camera not disturbed)")
         g, seg, k, _ = n.locate(n.total(now) - 1, now)
         objs, fmt, wd, hg, seed = n.active(g), n.fmt, n.w, n.h, n.sky
@@ -1868,8 +1918,8 @@ def compress_estimate(w, now):
         return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"}
     z = demo_zero_pct(w, now)
     clipped = z >= 1.0
-    source = "preview-" + w.preview["kind"] if w.preview else "demo-night" if w.run["demo"] else "night"
-    return 200, {"source": source, "source_label": "", "real": source == "preview-camera" or (source == "night" and not w.run["emulator"]),
+    source = "preview-" + w.preview["kind"] if w.preview else "simulated-night" if w.run["emulator"] else "night"
+    return 200, {"source": source, "source_label": "", "real": source in ("preview-camera", "night"),
                  "pixel_format": "Mono12p", "frame_bytes": 3456000, "fps": 24.78, "frames": 4, "need_mbps": 85.6, "zero_pct": z,
                  "codecs": {"zstd": {"available": True, "library": "compression.zstd", "ratio": 3.86 if clipped else 2.05, "exact": True,
                                      "comp_mbps": 377, "dec_mbps": 359},
@@ -1881,9 +1931,9 @@ def demo_black(w, now):
     if not (w.preview or w.run):
         return None
     z = demo_zero_pct(w, now)
-    source = "preview-" + w.preview["kind"] if w.preview else "demo-night" if w.run["demo"] else "night"
+    source = "preview-" + w.preview["kind"] if w.preview else "simulated-night" if w.run["emulator"] else "night"
     return {"zero_pct": z, "clipped": z >= 1.0, "limit_pct": 1.0, "source": source,
-            "real": source == "preview-camera" or (source == "night" and not w.run["emulator"]),
+            "real": source in ("preview-camera", "night"),
             "segment": seg_name(math.floor(now / 2) * 2), "frame_in_segment": 0, "time": iso(now)}
 
 
@@ -1893,10 +1943,7 @@ def demo_black(w, now):
 
 FMDT_PARAMS = [("hyst_lo", "FMDT_HYST_LO", "--ccl-hyst-lo", (0, 255), True), ("hyst_hi", "FMDT_HYST_HI", "--ccl-hyst-hi", (0, 255), True),
                ("knn_d", "FMDT_KNN_D", "--knn-d", (1, 1000), False), ("trk_ddev", "FMDT_TRK_DDEV", "--trk-ddev", (0.1, 100), False)]
-CAMPAIGN_PRESET, DEMO_PRESET = "acA1920-40um", "acA2040-55um"
 RN_FMDT = {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}
-PRESET_DEFS = {CAMPAIGN_PRESET: {"label": "acA1920-40um · campaign · 1920×1200", "follow": True},
-               DEMO_PRESET: {"label": "acA2040-55um · demo · 2048×1536", "follow": False, "values": dict(RN_FMDT)}}
 
 
 def check_fmdt_params(d):
@@ -1912,39 +1959,6 @@ def check_fmdt_params(d):
     if int(out["hyst_lo"]) > int(out["hyst_hi"]):
         return None, "--ccl-hyst-lo must be <= --ccl-hyst-hi"
     return out, None
-
-
-def load_presets(w):
-    res = {}
-    for pid, d in PRESET_DEFS.items():
-        cur = dict(d, **w.presets_saved.get(pid, {}))
-        if cur.get("follow"):
-            cur["values"] = dict(RN_FMDT)
-        res[pid] = {"id": pid, "label": d["label"], "follow": bool(cur.get("follow")), "values": cur["values"], "saved": cur.get("saved")}
-    return res
-
-
-def preset_values(w, pid):
-    return load_presets(w).get(pid, {}).get("values") or dict(RN_FMDT)
-
-
-def presets_api(w):
-    return {"presets": load_presets(w), "run_night": dict(RN_FMDT), "campaign": CAMPAIGN_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
-            "params": [{"key": k, "var": v, "opt": o, "min": r[0], "max": r[1]} for k, v, o, r, _ in FMDT_PARAMS]}
-
-
-def save_preset(w, now, p):
-    pid = p.get("id")
-    if pid not in PRESET_DEFS:
-        return 400, {"error": "unknown preset"}
-    if p.get("reset"):
-        w.presets_saved.pop(pid, None)
-    else:
-        vals, err = check_fmdt_params(p.get("values") or {})
-        if err:
-            return 400, {"error": err}
-        w.presets_saved[pid] = {"follow": False, "values": vals, "saved": iso(now)}
-    return 200, {"ok": True, "presets": load_presets(w)}
 
 
 def apply_fmdt_live(w, now, p):
@@ -1971,85 +1985,6 @@ def fmdt_pause(w, now, p):
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
-# Demo videos (offline analysis) and demo night administration
-# ------------------------------------------------------------------------------------------------------------------ #
-
-def params_from_query(q):
-    d = {k: q[k][0] for k, _, _, _, _ in FMDT_PARAMS if k in q}
-    if len(d) != len(FMDT_PARAMS):
-        return None
-    return check_fmdt_params(d)[0]
-
-
-def demo_cmd(params):
-    return "%s --ccl-hyst-lo %s --ccl-hyst-hi %s --knn-d %s --trk-ddev %s %s" % (
-        FMDT_BIN, params["hyst_lo"], params["hyst_hi"], params["knn_d"], params["trk_ddev"],
-        " ".join(o for o in RND["FMDT_OPTS"].split() if not o.startswith("--vid-out")))
-
-
-def demo_info(w, now, q):
-    lib = w.lib
-    params = params_from_query(q or {}) or preset_values(w, DEMO_PRESET)
-    sig = tuple(params[k] for k, _, _, _, _ in FMDT_PARAMS)
-    nv = len(lib.videos)
-    a = w.analysis
-    state = {"state": "idle", "done": 0, "total": 0, "current": None, "error": None, "cmd": None}
-    done = nv if sig in w.analyzed else 0
-    if a:
-        k = min(nv, int(nv * (now - a["t0"]) / a["dur"]))
-        if k < nv:
-            state = {"state": "running", "done": k, "total": nv, "current": lib.videos[k]["name"], "error": None, "cmd": a["cmd"]}
-            if a["sig"] == sig and sig not in w.analyzed:
-                done = k
-        else:
-            state = {"state": "done", "done": nv, "total": nv, "current": None, "error": None, "cmd": a["cmd"]}
-    prep = {k: v for k, v in (w.prep or {"state": "idle", "done": 0, "total": 0, "error": None}).items() if k != "t0"}
-    if prep["state"] == "running":
-        prep["done"] = min(nv, int(nv * (now - w.prep["t0"]) / 5))
-    roots = list(dict.fromkeys(f["demo_root"] for f in stor_folders(w, now) if f["write"] and f["demo_root"]))
-    dn = [n for n in w.nights.values() if n.kind == "demo night"]
-    gb = sum(n.total(now) * n.frame_bytes() for n in dn) / 1e9
-    return {"folder": lib.folder, "error": None, "fps": DEMO_FPS, "videos": lib.summary(), "total": lib.total,
-            "tracks": lib.tracks(params, done), "analysis": state, "analyzed": done, "analyzable": nv, "fmdt_cmd": demo_cmd(params),
-            "frames_ready": prep["state"] != "running", "prep": prep, "frames_dir": HOME + "/.local/share/meteorlink/demo_frames",
-            "night_out": ", ".join(roots[:1] if dn else []) or roots[0], "night_outs": roots[:1] if dn else [], "night_data_gb": gb,
-            "night_files": sum(2 * n.nseg(n.total(now)) + 40 for n in dn), "max_min": 30.0, "params": params}
-
-
-def demo_analyze(w, now, p):
-    params = preset_values(w, DEMO_PRESET)
-    if p.get("fmdt_params"):
-        params, err = check_fmdt_params(p["fmdt_params"])
-        if err:
-            return 400, {"error": err}
-    if w.analysis and now < w.analysis["t0"] + w.analysis["dur"]:
-        return 409, {"error": "analysis already running"}
-    sig = tuple(params[k] for k, _, _, _, _ in FMDT_PARAMS)
-    w.analyzed.discard(sig)
-    w.analysis = {"sig": sig, "t0": now, "dur": 4.0, "cmd": demo_cmd(params)}
-    return 200, {"ok": True}
-
-
-def demo_prepare(w, now, p):
-    if w.prep and w.prep["state"] == "running":
-        return 409, {"error": "preparation already running"}
-    w.prep = {"state": "running", "done": 0, "total": len(w.lib.videos), "error": None, "t0": now}
-    return 200, {"ok": True}
-
-
-def demo_cleanup(w, now, p):
-    if w.run and w.run["demo"]:
-        return 409, {"error": "a demo night is running: stop it first"}
-    gone = [f for f, n in w.nights.items() if n.kind == "demo night"]
-    for f in gone:
-        del w.nights[f]
-    if w.live and w.live.folder in gone:
-        w.live = None
-        w.last = (w.n13, w.run_of(w.n13))
-    return 200, {"ok": True, "removed": [DISK + "/" + DEMO_DIRNAME, STATE_DIR + "/demo/demo_night_logs"] if gone else []}
-
-
-# ------------------------------------------------------------------------------------------------------------------ #
 # Replay
 # ------------------------------------------------------------------------------------------------------------------ #
 
@@ -2071,11 +2006,11 @@ def replay_sources(w, now):
         rec.append({"folder": n.folder, "segments": nseg, "gb": round(tot * n.frame_bytes() / (n.ratio or 1) / 1e9, 1), "start": n.start,
                     "compressed": nseg if n.ratio else 0, **({"ratio": n.ratio} if n.ratio else {}),
                     "end": n.start + (nseg - 1) * n.L / n.fps + 60, "clips": len(n.meteors(now)), "w": n.w, "h": n.h, "fmt": n.fmt,
-                    "frames": tot, "hours": round(tot / n.fps / 3600, 3), "labels": gt_count_folder(n.folder) if n.kind == "night" else 0,
-                    "disk": os.path.basename(n.disk), "kind": n.kind, "name": n.name, "running": live})
+                    "frames": tot, "hours": round(tot / n.fps / 3600, 3), "labels": gt_count_folder(n.folder),
+                    "disk": os.path.basename(n.disk), "kind": "night", "name": n.name, "running": live,
+                    "simulated": n.kind == "demo night", "camera": "Demo camera" if n.kind == "demo night" else "acA1920-40um"})
     rec.sort(key=lambda x: x["start"], reverse=True)
-    return {"running": w.live.folder if w.run and w.live else None, "running_demo": bool(w.run and w.run["demo"]), "nights": rec,
-            "demo_videos": {"folder": w.lib.folder, "labels": gt_count_demo(), "videos": len(w.lib.videos), "frames": w.lib.total}}
+    return {"running": w.live.folder if w.run and w.live else None, "nights": rec}
 
 
 def replay_info(w, now, q):
@@ -2086,16 +2021,8 @@ def replay_info(w, now, q):
         return n.info_cache[allt]
     trk = n.tracks(now)
     det = [{k: v for k, v in t.items() if k[0] != "_"} for t in trk if allt or t["type"] == "meteor"]
-    exp, note = [], None
-    if n.kind == "demo night":
-        T = w.lib.total
-        for k in range(n.total(now) // T + 1):
-            for t in w.lib.tracks(preset_values(w, DEMO_PRESET)):
-                if t["type"] == "meteor" and k * T + t["gend"] < n.total(now):
-                    exp.append({"gbeg": k * T + t["gbeg"], "gend": k * T + t["gend"], "type": "meteor", "tid": t["tid"], "video": t["video"],
-                                "xbeg": t["xbeg"], "ybeg": t["ybeg"], "xend": t["xend"], "yend": t["yend"], "launch": n.launch})
     res = {"kind": "night", "folder": n.folder, "name": n.name, "total": n.total(now), "fps": n.fps, "w": n.w, "h": n.h, "fmt": n.fmt,
-           "bands": n.bands(now), "live": live, "detected": det, "expected": exp, "expected_note": note, "demo": n.kind == "demo night"}
+           "bands": n.bands(now), "live": live, "detected": det, "simulated": n.kind == "demo night", "detector": "FMDT"}
     if n.live:
         return res
     body = json.dumps(res, separators=(",", ":")).encode()   # a recorded night never changes: encoded once
@@ -2151,24 +2078,12 @@ def replay_video(w, now, q, out=None):
     return info
 
 
-def demo_frame(w, now, q):
-    lib = w.lib
-    g = max(0, min(lib.total - 1, int(q.get("g", ["0"])[0])))
-    v, k = lib.locate(g)
-    meta = {"g": g, "video": v["name"], "frame": k, "frames": v["frames"], "w": DW, "h": DH, "utc": v["utc"] + k / DEMO_FPS}
-    return render(10 + lib.videos.index(v), DW, DH, lib.active(g), g, q, meta)
-
-
 # ------------------------------------------------------------------------------------------------------------------ #
 # Ground truth: the real groundtruth.Store, files in the temporary folder
 # ------------------------------------------------------------------------------------------------------------------ #
 
 def gt_path_folder(folder):
     return os.path.join(TMP, "nights", re.sub(r"[^\w.-]", "_", folder.strip("/")), "ground_truth.json")
-
-
-def gt_path_demo():
-    return os.path.join(TMP, "ground_truth", "demo_videos.json")
 
 
 def _gt_count(path):
@@ -2183,69 +2098,40 @@ def gt_count_folder(folder):
     return _gt_count(gt_path_folder(folder))
 
 
-def gt_count_demo():
-    return _gt_count(gt_path_demo())
-
-
 class GtContext:
-    """As server.GtContext: 'night' (its own file), 'videos' (the demo videos), 'demo night' (the labels of the demo
-    videos shown at every pass of the loop). Simplification: a night label is located by its frame of the timeline."""
+    """As review.GtContext: the labels of one night, its own file. Simplification: a label is located by its frame of
+    the timeline."""
 
     def __init__(self, w, a, now):
         get = lambda k: (a.get(k)[0] if isinstance(a.get(k), list) else a.get(k)) or ""
         self.w, self.now, self.folder = w, now, get("folder")
-        if get("src") == "demo":
-            self.kind, self.night = "videos", None
-        else:
-            self.night = get_night(w, self.folder)
-            self.kind = "demo night" if self.night.kind == "demo night" else "night"
-        if self.kind == "night":
-            name = self.night.name
-            self.store = groundtruth.store(gt_path_folder(self.folder), os.path.join(TMP, "backup", "night_%s.json" % name),
-                                           {"scope": "night", "night": name, "folder": self.folder})
-            self.total = self.night.total(now)
-        else:
-            self.store = groundtruth.store(gt_path_demo(), None, {"scope": "videos", "folder": w.lib.folder})
-            self.lib = w.lib
-            self.total = self.lib.total if self.kind == "videos" else self.night.total(now)
+        self.night = get_night(w, self.folder)
+        self.kind = "night"
+        name = self.night.name
+        self.store = groundtruth.store(gt_path_folder(self.folder), os.path.join(TMP, "backup", "night_%s.json" % name),
+                                       {"scope": "night", "night": name, "folder": self.folder})
+        self.total = self.night.total(now)
 
     def size(self):
-        return (DW, DH) if self.kind == "videos" else (self.night.w, self.night.h)
+        return (self.night.w, self.night.h)
 
     def markers(self):
         out, when = [], {}
         for e in self.store.load():
             base = {k: e.get(k) for k in ("id", "num", "class", "note", "origin", "fmdt", "links", "unlinks", "xbeg", "ybeg", "xend", "yend",
                                            "modified_utc", "author", "created_by")}
-            if self.kind == "night":
-                gb, ge = e.get("frame_beg"), e.get("frame_end")
-                if gb is None:
-                    continue
-                when[e["id"]] = (gb, e.get("num") or 0)
-                out.append(dict(base, gbeg=gb, gend=max(gb, ge if ge is not None else gb), utc=e.get("utc_beg")))
+            gb, ge = e.get("frame_beg"), e.get("frame_end")
+            if gb is None:
                 continue
-            v = next((v for v in self.lib.videos if v["name"] == e.get("video")), None)
-            if not v:
-                continue
-            d, dur = v["start"] + e["fbeg"], max(0, e["fend"] - e["fbeg"])
-            when[e["id"]] = (d, e.get("num") or 0)
-            if self.kind == "videos":
-                out.append(dict(base, gbeg=d, gend=d + dur, video=v["name"], utc=v["utc"] + e["fbeg"] / DEMO_FPS))
-            else:
-                g = d
-                while g < self.total:
-                    out.append(dict(base, gbeg=g, gend=min(self.total - 1, g + dur), video=v["name"]))
-                    g += self.lib.total
+            when[e["id"]] = (gb, e.get("num") or 0)
+            out.append(dict(base, gbeg=gb, gend=max(gb, ge if ge is not None else gb), utc=e.get("utc_beg")))
         rank = {i: n + 1 for n, i in enumerate(sorted(when, key=when.get))}
         for m in out:
             m["num"] = rank[m["id"]]
         return sorted(out, key=lambda m: m["gbeg"])
 
     def native(self, gbeg, gend):
-        if self.kind == "night":
-            return night_native(self.night, gbeg, gend, self.now)
-        v, k = self.lib.locate(gbeg % self.lib.total if self.kind == "demo night" else gbeg)
-        return {"video": v["name"], "fbeg": k, "fend": min(v["frames"] - 1, k + (gend - gbeg))}
+        return night_native(self.night, gbeg, gend, self.now)
 
 
 def night_native(n, gbeg, gend, now):
@@ -2263,7 +2149,7 @@ def gt_list(w, a, now):
     c = GtContext(w, a, now)
     wd, hg = c.size()
     return {"kind": c.kind, "entries": c.markers(), "file": c.store.path, "backup": c.store.backup, "history": c.store.history,
-            "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(), "can_redo": c.store.can_redo(), "shared": c.kind != "night",
+            "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(), "can_redo": c.store.can_redo(), "shared": False,
             "w": wd, "h": hg}
 
 
@@ -2390,7 +2276,7 @@ def write_store(path, header, entries):
 
 def seed_ground_truth(w):
     """Night 13: most FMDT meteors reviewed (meteor / false positive), the end of the night not reviewed yet, a few
-    objects FMDT did not see (satellites, planes, faint meteors). Night 12: only its first meteors. Demo videos: all."""
+    objects FMDT did not see (satellites, planes, faint meteors). Night 12: only its first meteors."""
     rng = random.Random(SEED + 99)
     hexid = lambda: "%08x" % rng.getrandbits(32)
 
@@ -2459,23 +2345,6 @@ def seed_ground_truth(w):
             if n_manual and i >= len(entries) // 3:   # who made it: the first third dates from before the names (no author)
                 e["author"] = e["created_by"] = "Alice" if i < 2 * len(entries) // 3 else "Bob"
         write_store(gt_path_folder(n.folder), {"scope": "night", "night": n.name, "folder": n.folder}, entries)
-
-    lib, entries, when = w.lib, [], epoch(2026, 12, 10, 16, 0)
-    for t in lib.tracks_all:
-        if t["type"] == "meteor":
-            entries.append({"class": "meteor", "note": "", "xbeg": t["xbeg"], "ybeg": t["ybeg"], "xend": t["xend"], "yend": t["yend"],
-                            "video": t["video"], "fbeg": t["fbeg"], "fend": t["fend"], "links": [], "unlinks": [],
-                            "origin": {"kind": "manual"}, "fmdt": None, "modified_utc": iso(when + 60 * len(entries)), "id": hexid(),
-                            "created_utc": iso(when + 60 * len(entries))})
-    v = lib.videos[2]
-    pl = {"type": "plane", "gbeg": v["start"] + 100, "gend": v["start"] + 700, "xbeg": 60.0, "ybeg": 900.0, "xend": 1900.0, "yend": 640.0, "tid": 900}
-    lib.extra.append(pl)
-    entries.append({"class": "plane", "note": "", "xbeg": pl["xbeg"], "ybeg": pl["ybeg"], "xend": pl["xend"], "yend": pl["yend"],
-                    "video": v["name"], "fbeg": 100, "fend": 700, "links": [], "unlinks": [], "origin": {"kind": "manual"}, "fmdt": None,
-                    "modified_utc": iso(when + 3600), "id": hexid(), "created_utc": iso(when + 3600)})
-    for i, e in enumerate(entries):
-        e["num"] = i + 1
-    write_store(gt_path_demo(), {"scope": "videos", "folder": lib.folder}, entries)
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -2829,8 +2698,8 @@ POST_ROUTES = {
     "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,
-    "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end,
-    "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
+    "/api/fmdt/preset": save_preset, "/api/fmdt/preset/delete": delete_preset, "/api/fmdt/apply": apply_fmdt_live,
+    "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": lambda w, now, p: (200, {"ok": True}), "/api/night/end": set_night_end,
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
@@ -2933,9 +2802,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.scenario(q)
             if path == "/api/_demo/scenarios":
                 return self.send_json(200, {"current": w.scenario, "scenarios": [{"name": k, "description": v} for k, v in SCENARIOS.items()]})
-            if path in ("/api/replay/frame.png", "/api/demo/frame.png", "/api/frame.png"):   # no lock: frames are drawn in parallel
+            if path in ("/api/replay/frame.png", "/api/frame.png"):   # no lock: frames are drawn in parallel
                 w.tick(now)
-                fn = {"/api/replay/frame.png": replay_frame, "/api/demo/frame.png": demo_frame, "/api/frame.png": live_frame}[path]
+                fn = {"/api/replay/frame.png": replay_frame, "/api/frame.png": live_frame}[path]
                 try:
                     png, meta = fn(w, now, q)
                 except (ValueError, KeyError, OSError) as e:
@@ -2996,8 +2865,8 @@ class Handler(BaseHTTPRequestHandler):
                                                         q.get("run", [""])[0]))
                 if path == "/api/fmdt/presets":
                     return self.send_json(200, presets_api(w))
-                if path == "/api/demo/info":
-                    return self.send_json(200, demo_info(w, now, q))
+                if path == "/api/cameras":
+                    return self.send_json(200, {"cameras": cameras(), "drivers": manifests(), "broken": {}})
                 if path == "/api/replay/sources":
                     return self.send_json(200, replay_sources(w, now))
                 if path == "/api/replay/progress":

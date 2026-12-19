@@ -3,14 +3,14 @@
 // (meteorlink/review/video.py). To look at and to show: the frames themselves are those of the night.
 
 import {$, ask, notify} from './base/core.js';
-import {R, rIsDemo, rRecorded} from './replay/source.js';
+import {R, rRecorded} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
 import {VIDEO_OVERLAYS, VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange} from './replay/video.js';
 
 let seq = 0;
 
 async function open() {
-  if (!R.info || !rRecorded() || rIsDemo()) { notify('warn', 'A video is made of the frames of a recorded night: open one in Source.'); return; }
+  if (!R.info || !rRecorded()) { notify('warn', 'A video is made of the frames of a recorded night: open one in Source.'); return; }
   rPause();
   const [a, b] = videoRange(), o = videoObject();
   const ok = ask({title: 'Video of these frames', yes: 'Download the video', html: `

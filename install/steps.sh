@@ -735,7 +735,6 @@ gen_dashboard_unit() {
     fi
     p="$(home_rel "$HERE/campaign.py")"; args="$(answer_get SERVER_ARGS || true)"
     if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--fmdt-bin $FMDT_DIR/$FMDT_BIN_REL${args:+ $args}"; fi
-    if [ "$ACQ_DIR" != "$HERE/drivers/basler" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
     sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_template)"
 }
 check_dashboard_service() {

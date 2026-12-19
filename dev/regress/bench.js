@@ -154,12 +154,13 @@
   const part3 = async (res, post) => {
     const log = n => H.log.slice(n).filter(x => !/^GET \/api\/(gt|replay|preview|clock|machine)/.test(x));
     const modal = () => !q('#askModal').hidden;
-    const set = (id, v) => { const e = q(id); if (e.type === 'checkbox') { if (e.checked !== v) e.click(); } else { e.value = v; fire(e, 'input', 'change'); } };
+    const set = (id, v) => { const e = typeof id === 'string' ? q(id) : id; if (e.type === 'checkbox') { if (e.checked !== v) e.click(); } else { e.value = v; fire(e, 'input', 'change'); } };
     for (const mode of ['emu', 'demo', 'real']) { const r = res['start_' + mode] = {};
       await fetch('/api/_demo/scenario?name=finished'); await W(1500);
       await tab('start'); await W(2500);
-      set('#f_emu', mode === 'emu'); await W(500); set('#f_demo', mode === 'demo'); await W(1200);
-      if (mode === 'emu') { set('#f_fmdtextra', '--trk-ext-d 5'); set('#f_camopts', '--exposure-us 30000 --gain 12 --fps 25'); await W(800); }
+      const cam = [...q('#f_cam').options].map(o => o.value).find(v => mode === 'emu' ? /:emulator$/.test(v) : mode === 'demo' ? /^demo:/.test(v) : /^basler:\d/.test(v));
+      if (cam) set('#f_cam', cam); await W(1200);
+      if (mode === 'emu') { const g = q('#f_set [data-set="gain"]'), e = q('#f_set [data-set="exposure_us"]'); if (g) set(g, '12'); if (e) set(e, '30000'); await W(800); }
       r.startLabel = q('#startBtn').textContent.trim(); const fd = typeof formData === 'function' ? formData : (window.__meteorlink || {}).formData;   // a global before the modules
       r.form = fd ? fd(q('#startForm')) : '(formData is not reachable)';
       r.visible = [...document.querySelectorAll('#startForm input, #startForm select')].filter(e => e.offsetWidth).map(e => e.name || e.id).sort();

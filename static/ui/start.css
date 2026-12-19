@@ -23,7 +23,8 @@
 .launch #startBtn { height: 2.857rem; padding: 0 var(--sp-5); font-size: var(--fs-lg); font-weight: 600; background: var(--accent);
   border-color: var(--accent); color: var(--on-accent); }
 .launch #startBtn:hover:not(:disabled) { filter: brightness(1.12); }
-.fsec #s_fmdt + .row { margin-top: var(--sp-3); }
+.fsec #pe_box { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); margin: 0 0 var(--sp-3); }
+.drvset .row { flex-wrap: wrap; }
 
 /* black level of the camera: a short number field; its note turns to the warning colour when the level clips */
 input.blk { width: 6rem; }
