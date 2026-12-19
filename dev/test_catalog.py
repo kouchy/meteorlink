@@ -825,6 +825,27 @@ def test_downloads(tmp, data, cat):
         check("asking what an extract weighs is not counted", get(base, "/api/extract?d=gem26-a&s=12&a=0&b=1&check=1")[0] == 200)
         download.EXTRACT_LIMIT = lim
 
+        from meteorlink.review import video
+        if video.available():
+            ck = J("/api/video.mp4?d=gem26-a&s=12&a=2&b=12&check=1")
+            check("video: what it would be, told before", ck["frames"] == 11 and ck["width"] == w & ~1 and ck["codec"] in ("H.264", "MPEG-4"), ck)
+            code, hdr, body = get(base, "/api/video.mp4?d=gem26-a&s=12&a=2&b=12&gain=1&stretch=sqrt&speed=0.5")
+            check("video: an MP4 of the frames, as an attachment", code == 200 and body[4:8] == b"ftyp" and hdr.get("Content-Type") == "video/mp4"
+                  and "gem26-a_12_3-13.mp4" in hdr.get("Content-Disposition", ""), (code, hdr))
+            code, hdr, body = get(base, "/api/video.mp4?d=gem26-a&s=12&a=0&b=5&x=0&y=0&w=%d&h=%d" % (min(w, 64), min(h, 48)))
+            check("video: a part of the image", code == 200 and body[4:8] == b"ftyp", (code, body[:80]))
+            for what, path, want in [("not public", "/api/video.mp4?d=cam-b&s=12&a=0&b=3", 404), ("a curve unknown", "/api/video.mp4?d=gem26-a&s=12&a=0&b=3&stretch=x", 400),
+                                     ("a crop outside", "/api/video.mp4?d=gem26-a&s=12&a=0&b=3&x=%d&y=0&w=64&h=48" % w, 400), ("empty range", "/api/video.mp4?d=gem26-a&s=12&a=5&b=2", 400),
+                                     ("huge number", "/api/video.mp4?d=gem26-a&s=12&a=0&b=" + "9" * 30, 400)]:
+                check("video refused: " + what, get(base, path)[0] == want, get(base, path)[:2])
+            log = open(os.path.join(cat, "logs", "downloads.jsonl")).read()
+            check("a video is logged with the downloads", '"what":"video"' in log)
+        keep = video.available
+        video.available = lambda: None
+        check("no ffmpeg: no video (404), and the page is told", get(base, "/api/video.mp4?d=gem26-a&s=12&a=0&b=3&check=1")[0] == 404
+              and J("/api/catalog").get("video") is None)
+        video.available = keep
+
         m = J("/api/manifest?d=gem26-a&s=12&fmt=json")
         files = m["files"]
         check("manifest of a session: its segments, their times and its session file, at addresses by ids", len(files) >= 8

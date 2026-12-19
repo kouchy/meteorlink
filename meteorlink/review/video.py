@@ -1,0 +1,157 @@
+"""A video of frames a..b of a night, as the viewer shows them: 8 bits with the display settings of the page (gain,
+black and white levels, curve), cropped and reduced if asked, encoded by ffmpeg in H.264 in an MP4 file (played by
+every browser, phone and presentation program). Shared by MeteorLink Campaign and MeteorLink Catalog.
+
+ffmpeg is a program apart, found on the PATH: without it there is no video (available() is None) and the pages do not
+offer one. It gets its frames on its standard input (raw 8-bit gray) and its options as a list, never through a
+shell. The levels are taken once, on the middle frame, and kept for every frame (levels found again on each frame
+would make the sky flicker).
+
+A video is for looking and showing, not for measuring: the data are the frames of the session (the extracts in
+.bin, .binz or FITS); its first frame and the UTC time of it are written in the metadata of the file.
+"""
+
+import os
+import shutil
+import subprocess
+import threading
+
+from meteorlink.review.frames import frame_to_hi_lo, to_display
+
+MAX_FRAMES = 1500             # one minute at 25 fps
+MAX_PIXELS = 1920 * 1200      # of one frame of the video, once cropped and reduced
+TIMEOUT_S = 300               # ffmpeg is stopped beyond (a video of a minute takes a few seconds)
+STRETCHES = ("linear", "sqrt", "log")
+_ENC = {}                     # ffmpeg path -> the encoder it has (cached: asking costs a process)
+
+
+class VideoError(ValueError):
+    """A video that cannot be made as asked: the reason is for the visitor."""
+
+
+def ffmpeg():
+    """The path of ffmpeg, None when there is none (MeteorLink then offers no video)."""
+    return shutil.which("ffmpeg")
+
+
+def encoder(path):
+    """libx264 (H.264) when this ffmpeg has it, else mpeg4 (MPEG-4 part 2, older players): both in MP4."""
+    if path not in _ENC:
+        try:
+            out = subprocess.run([path, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        _ENC[path] = "libx264" if " libx264 " in out else "mpeg4" if " mpeg4 " in out else None
+    return _ENC[path]
+
+
+def available():
+    """'H.264' or 'MPEG-4' when a video can be made here, None otherwise."""
+    p = ffmpeg()
+    e = encoder(p) if p else None
+    return {"libx264": "H.264", "mpeg4": "MPEG-4"}.get(e)
+
+
+def settings(q):
+    """The display settings of a request (the query of /api/replay/frame.png), checked: gain 0..4, levels 0..255,
+    auto, curve, reduction 1..8, crop x y w h (all four, or none), speed 0.05..1."""
+    one = lambda k, d: (q.get(k) or [d])[0] if isinstance(q.get(k, [d]), list) else q.get(k, d)
+    try:
+        s = {"gain": int(one("gain", "0")), "black": float(one("black", "0")), "white": float(one("white", "255")),
+             "auto": one("auto", "1") == "1", "stretch": one("stretch", "linear"), "scale": int(one("scale", "1")),
+             "speed": float(one("speed", "1"))}
+        crop = [one(k, "") for k in ("x", "y", "w", "h")]
+        s["crop"] = [int(v) for v in crop] if all(crop) else None
+    except (TypeError, ValueError):
+        raise VideoError("bad parameter")
+    if not (0 <= s["gain"] <= 4 and 0 <= s["black"] <= 255 and 0 <= s["white"] <= 255 and 1 <= s["scale"] <= 8
+            and 0.05 <= s["speed"] <= 1 and s["stretch"] in STRETCHES):
+        raise VideoError("bad parameter")
+    if any(crop) and not s["crop"]:
+        raise VideoError("a crop needs x, y, w and h")
+    return s
+
+
+def plan(night, a, b, s):
+    """(first, last, width, height of the video, crop in pixels of the camera) for frames a..b with settings s; what
+    make() would refuse is refused here."""
+    total = night.total
+    if not total:
+        raise VideoError("no frame in this session")
+    a, b = max(0, a), min(total - 1, b)
+    if b < a:
+        raise VideoError("no frame between these two")
+    if b - a + 1 > MAX_FRAMES:
+        raise VideoError("%d frames: at most %d in one video (%d s at 25 fps)" % (b - a + 1, MAX_FRAMES, MAX_FRAMES // 25))
+    _, meta = night.frame(a)
+    W, H = meta["w"], meta["h"]
+    x, y, w, h = s["crop"] or (0, 0, W, H)
+    if not (0 <= x < W and 0 <= y < H and w >= 16 and h >= 16 and x + w <= W and y + h <= H):
+        raise VideoError("the crop is not inside the image")
+    f = s["scale"]
+    vw, vh = (w // f) & ~1, (h // f) & ~1   # even: what the encoders of MP4 take
+    if vw < 16 or vh < 16:
+        raise VideoError("the video would be smaller than 16 pixels")
+    if vw * vh > MAX_PIXELS:
+        raise VideoError("%dx%d pixels: at most %d in one frame of a video (crop or reduce it)" % (vw, vh, MAX_PIXELS))
+    return a, b, vw, vh, (x, y, w, h)
+
+
+def make(night, a, b, s, out, about=None, say=None):
+    """Write the MP4 of frames a..b (settings s, from settings()) to the file out. about: {title, comment, ...}
+    written in its metadata. Returns what it is: frames, size, fps, levels, codec, seconds."""
+    path = ffmpeg()
+    enc = encoder(path) if path else None
+    if not enc:
+        raise VideoError("no video on this server: ffmpeg is not installed")
+    a, b, vw, vh, (x, y, w, h) = plan(night, a, b, s)
+    f = s["scale"]
+    data, meta = night.frame((a + b) // 2)   # the levels of the middle frame, for every frame
+    hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
+    _, st = to_display(hi, lo, s["gain"], s["black"], s["white"], s["auto"], s["stretch"])
+    black, white = st["black"], st["white"]
+    fps = round(((night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0) * s["speed"], 3)
+    cmd = [path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (vw, vh),
+           "-r", "%g" % fps, "-i", "pipe:0", "-an"]
+    cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-tune", "grain"] if enc == "libx264"
+            else ["-c:v", "mpeg4", "-q:v", "2"])
+    cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    for k, v in (about or {}).items():
+        cmd += ["-metadata", "%s=%s" % (k, str(v).replace("\n", " ")[:300])]
+    cmd += ["-f", "mp4", out]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    timer = threading.Timer(TIMEOUT_S, proc.kill)
+    timer.daemon = True
+    timer.start()
+    W = meta["w"]
+    try:
+        for g in range(a, b + 1):
+            data, m = night.frame(g)
+            if (m["w"], m["h"]) != (meta["w"], meta["h"]):
+                raise VideoError("the frames change size within these frames")
+            hi, lo = frame_to_hi_lo(data, m["w"], m["h"], m["fmt"])
+            img, _ = to_display(hi, lo, s["gain"], black, white, False, s["stretch"])
+            if (x, y, w, h) != (0, 0, W, m["h"]) or f > 1:
+                rows = [img[r * W + x:r * W + x + w:f][:vw] for r in range(y, y + h, f)][:vh]
+                img = b"".join(rows)
+            elif w != vw or h != vh:   # odd sizes: one column or row less
+                img = b"".join(img[r * W:r * W + vw] for r in range(vh))
+            proc.stdin.write(img)
+            if say and (g - a) % 250 == 0:
+                say(g - a, b - a + 1)
+        proc.stdin.close()
+        err = proc.stderr.read().decode("utf-8", "replace")
+        rc = proc.wait()
+    except BrokenPipeError:
+        rc = proc.wait()
+        err = proc.stderr.read().decode("utf-8", "replace")
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        timer.cancel()
+    if rc != 0:
+        raise RuntimeError("ffmpeg ended with %d: %s" % (rc, err.strip()[-300:]))
+    return {"first": a, "last": b, "frames": b - a + 1, "width": vw, "height": vh, "fps": fps, "codec": enc,
+            "black": black, "white": white, "bytes": os.path.getsize(out)}

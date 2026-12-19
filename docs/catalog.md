@@ -177,6 +177,13 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   format and the frame rate in its header), `frames.csv` (the UTC time of every frame: they are not evenly spaced
   when the camera lost some), the labels, a README and the sums. Same limits; 16 bits a pixel weigh more than the
   12 of the camera;
+- **a video** (MP4, H.264 when ffmpeg has it, else MPEG-4), when the server has `ffmpeg` (a program apart, on the
+  PATH; without it the menu offers none): the same frames as the viewer shows them, 8 bits with the gain, the curve
+  and the automatic levels of *Image* (taken once, on the middle frame, so that the sky does not flicker), the whole
+  image (reduced to at most 1920 pixels wide) or the part around the object selected (4:3, with a margin), at the
+  speed of the night or slowed ×½, ×¼. At most a minute of frames. Its metadata say which frames, the UTC time of the
+  first, the address of the viewer at that frame and the licence. To look at and to show, not to measure: the data
+  are the extracts. Same limits as an extract (`meteorlink/review/video.py`, shared by both applications);
 - **the whole session**, file by file, for a download tool that resumes: a manifest of their addresses
   (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
   `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
@@ -311,6 +318,7 @@ so when it starts). Without `--dev-roles`, no route of an admin exists.
 | `/api/ground_truth.json?d=&s=` | the published ground truth as JSON |
 | `/api/detections.csv?d=&s=` | the FMDT detections of a session as CSV |
 | `/api/extract?d=&s=&a=&b=&fmt=` | an extract: frames `a` to `b`, `fmt` `bin` or `binz`, as a ZIP; `&check=1`: its weight only |
+| `/api/video.mp4?d=&s=&a=&b=` | a video of frames `a` to `b`, with `gain`, `stretch`, `auto`, `black`, `white`, `scale`, `x y w h`, `speed`; `&check=1`: its size only; 404 without ffmpeg |
 | `/api/manifest?d=[&s=][&fmt=json]` | the addresses of the files of a session, or of every session of a dataset |
 | `/f/<dataset>/<session>/<file>` | one file of a session: a segment, its times, `session_<time>.json` (made, not copied). Byte ranges |
 
@@ -366,7 +374,7 @@ requests. Without a front server, listen on this machine only (the default).
 The limits per address (extracts, files) use the address of the connection. Behind a front server on the same
 machine (a connection from 127.0.0.1 or ::1) they use `X-Real-IP`, which the front server must **set itself**, never
 pass on: with nginx, `proxy_set_header X-Real-IP $remote_addr;`. An extract may take minutes to make before its
-first byte: `proxy_read_timeout 600s;` on `/api/extract`, and `proxy_max_temp_file_size 0;` so that nginx does not
+first byte: `proxy_read_timeout 600s;` on `/api/extract` and `/api/video.mp4`, and `proxy_max_temp_file_size 0;` so that nginx does not
 copy 2 GB a second time. Set `url` in `catalog.toml`: the links of a manifest are then never made from the `Host`
 a visitor sent.
 
@@ -404,6 +412,10 @@ administration (a field changed in a description file, its comments kept).
 queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings
 changed by hand in the queue, malformed entries of the queue, an FMDT that stops reading, a second runner, a session
 outside the data root, and that the data are never written.
+
+`python3 dev/test_video.py` checks the videos (`meteorlink/review/video.py`): the settings refused, the frames, the
+even sizes, a crop reduced, the speed, the levels of the middle frame, the metadata, read back with ffprobe; without
+ffmpeg only the settings are checked.
 
 `node dev/test_layer.mjs` checks the visitor's own labels (`static/catalog/layer.js`): its answers must be those the
 viewer expects from the server (save, delete, undo, redo), and an imported file keeps only what fits the session.

@@ -9,6 +9,7 @@
   - an error never tells a path of this machine.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -35,6 +36,7 @@ from meteorlink.review import host
 from meteorlink.review import segz
 from meteorlink.review import replay
 from meteorlink.review import review
+from meteorlink.review import video
 
 STATIC = os.path.join(HERE, "static")
 # What is served besides the page: its own files, and what it shares with MeteorLink Campaign: the style sheets, the
@@ -269,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
         c = self.catalog.fresh()
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
                                  events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles,
-                                 composites=composite.available()))
+                                 composites=composite.available(), video=video.available()))
 
     def get_dataset(self, q):
         c = self.catalog.fresh()
@@ -575,6 +577,78 @@ class Handler(BaseHTTPRequestHandler):
                     f.seek(0)
                     download.LOG.add(c.folder, what="extract", dataset=d["id"], session=s["id"], first=a0, last=b0, fmt=fmt, bytes=total)
                     self.send_stream(f, total, "application/zip", name)
+            finally:
+                with L.lock:
+                    L.busy.discard(who)
+        finally:
+            download.SENDING.release()
+
+    def get_video(self, q):
+        """/api/video.mp4?d=&s=&a=&b= and the display settings of the viewer (video.settings: gain, black, white,
+        auto, stretch, scale, x y w h, speed): the frames a..b as the viewer shows them, in MP4, made by ffmpeg.
+        &check=1: only what it would be. The limits of the extracts: one per address, a few at a time."""
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        codec = video.available()
+        if not codec:
+            return self.send_json(404, {"error": "no video on this site (ffmpeg is not installed)"})
+        a, b = q.get("a", [""])[0], q.get("b", [""])[0]
+        if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10):
+            return self.send_json(400, {"error": "bad parameter"})
+        d, s = ds
+        night = review.get_night(s["folder"])
+        try:
+            st = video.settings(q)
+            night.refresh(max_age=60)
+            a0, b0, vw, vh, _ = video.plan(night, int(a), int(b), st)
+        except video.VideoError as e:
+            return self.send_json(400, {"error": str(e)})
+        except (ValueError, OSError):   # a message of the readers may name a path: never sent
+            return self.send_busy(503, "these frames cannot be read now")
+        if q.get("check") == ["1"] or self.command == "HEAD":
+            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec,
+                                        "max_frames": video.MAX_FRAMES})
+        who, L = self.visitor(), download.EXTRACT_LIMIT
+        if not download.SENDING.acquire(blocking=False):
+            return self.send_busy(503, "other extracts are being made: try again in a minute")
+        try:
+            with L.lock:
+                taken = who in L.busy
+                L.busy.add(who)
+            if taken:
+                return self.send_busy(429, "one extract at a time: wait until the one being made or sent is done")
+            try:
+                if not L.allow(who):
+                    return self.send_busy(429, "too many extracts from this address: try again in a few minutes", download.EXTRACT_LIMIT.s)
+                url = self.base_url() + "/d/%s/%s?g=%d" % (d["id"], s["id"], a0)
+                u0 = night.frame(a0)[1].get("utc")
+                about = {"title": "%s, %s: frames %d to %d" % (d["title"], s.get("title") or s["id"], a0 + 1, b0 + 1),
+                         "comment": "%s. First frame %s UTC. Shown as the viewer showed it (8 bits, display settings), not the data: "
+                                    "the frames themselves are in the extracts." % (url, time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(u0)) + ".%03d" % (round(u0 * 1000) % 1000) if u0 else "?"),
+                         "copyright": d.get("license") or "not stated", "artist": d.get("owner") or ""}
+                tmp = os.path.join(c.cache, "tmp")
+                os.makedirs(tmp, exist_ok=True)
+                fd, path = tempfile.mkstemp(dir=tmp, suffix=".mp4")
+                os.close(fd)
+                try:
+                    if not download.EXTRACTS.acquire(timeout=10):
+                        return self.send_busy(503, "other extracts are being made: try again in a minute")
+                    try:
+                        info = video.make(night, a0, b0, st, path, about)
+                    except video.VideoError as e:
+                        return self.send_json(400, {"error": str(e)})
+                    except (ValueError, OSError, RuntimeError):
+                        return self.send_busy(503, "this video cannot be made now")
+                    finally:
+                        download.EXTRACTS.release()
+                    download.LOG.add(c.folder, what="video", dataset=d["id"], session=s["id"], first=a0, last=b0, fmt="mp4", bytes=info["bytes"])
+                    with open(path, "rb") as f:
+                        self.send_stream(f, info["bytes"], "video/mp4", "%s_%s_%d-%d.mp4" % (d["id"], s["id"], a0 + 1, b0 + 1))
+                finally:
+                    with contextlib.suppress(OSError):
+                        os.remove(path)
             finally:
                 with L.lock:
                     L.busy.discard(who)
@@ -934,7 +1008,7 @@ class Handler(BaseHTTPRequestHandler):
            "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
-           "/api/admin/runs": get_admin_runs}
+           "/api/admin/runs": get_admin_runs, "/api/video.mp4": get_video}
 
     def do_GET(self):
         try:

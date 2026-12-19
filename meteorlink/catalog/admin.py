@@ -286,12 +286,12 @@ def cancel_request(folder, rid, who):
 
 
 def downloads(folder):
-    """What was taken away, summed per dataset: extracts, files, bytes (logs/downloads.jsonl and the one before it,
+    """What was taken away, summed per dataset: extracts (frames or videos), files, bytes (logs/downloads.jsonl and the one before it,
     downloads.jsonl.1: about the last 20 MB of downloads)."""
     out = {}
     for x in read_log(folder, "downloads", 100000, ".jsonl.1") + read_log(folder, "downloads", 100000):
         o = out.setdefault(x.get("dataset", "?"), {"dataset": x.get("dataset"), "extracts": 0, "files": 0, "bytes": 0, "last": None})
-        o["extracts" if x.get("what") == "extract" else "files"] += 1
+        o["extracts" if x.get("what") in ("extract", "video") else "files"] += 1   # a video is an extract too
         o["bytes"] += int(x.get("bytes") or 0)
         o["last"] = max(o["last"] or "", x.get("utc") or "")
     return sorted(out.values(), key=lambda o: -o["bytes"])

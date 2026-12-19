@@ -104,8 +104,13 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-copy
 // the bubbles of the header (help, settings): one open at a time, closed by a click elsewhere or Escape
 function pops(open) {
   for (const b of document.querySelectorAll('[data-pop]')) {
-    const on = b.dataset.pop === open;
-    $('#' + b.dataset.pop).hidden = !on; b.setAttribute('aria-expanded', String(on));
+    const on = b.dataset.pop === open, p = $('#' + b.dataset.pop);
+    p.hidden = !on; b.setAttribute('aria-expanded', String(on));
+    p.style.translate = '';
+    if (on) {   // hung on the right of its button: when the button is on the left (a narrow window), kept inside the window
+      const r = p.getBoundingClientRect(), m = 8;
+      if (r.left < m) p.style.translate = `${Math.min(m - r.left, Math.max(0, innerWidth - m - r.right))}px 0`;
+    }
   }
 }
 document.addEventListener('click', e => {
@@ -336,7 +341,7 @@ async function sessionView(did, sid, g0, me) {
     <span class="setw"><button class="btn small" type="button" data-pop="v_dlPop" title="An extract of frames, the files of the session, its detections and labels" aria-haspopup="true" aria-expanded="false">${icon('download', 'sm')}Download</button>
       <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
   view().hidden = true; view().innerHTML = '';
-  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, thumbnail: d.thumbnail, fps: s.fps,
+  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, thumbnail: d.thumbnail, fps: s.fps,
                      onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
 }
 
