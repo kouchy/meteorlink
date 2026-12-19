@@ -500,3 +500,32 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .map-pin.hl .lbl { opacity: 1; font-weight: 700; color: var(--accent-strong); }
 @keyframes map-hl { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 18px transparent; } }
 @media (prefers-reduced-motion: reduce) { .map-pin.hl .dot { animation: none; } }
+
+/* ---- the dialogs in the light theme (the Catalog's own: Campaign has no light theme) -------------------------------
+   a light veil that blurs the page instead of a black one, the box a sheet of frosted glass, the choices as cards */
+:root[data-theme="light"] .modal {
+  background: radial-gradient(60rem 40rem at 50% 30%, #dfe9fb59, transparent 70%), #0e16263d;
+  backdrop-filter: blur(.5rem) saturate(1.15); -webkit-backdrop-filter: blur(.5rem) saturate(1.15);
+}
+:root[data-theme="light"] .modalBox {
+  background: linear-gradient(180deg, #ffffffeb, #f6f9fde0);
+  backdrop-filter: blur(1.6rem) saturate(1.6); -webkit-backdrop-filter: blur(1.6rem) saturate(1.6);
+  border: 1px solid #ffffffcc; border-radius: 1.1rem;
+  box-shadow: 0 0 0 1px #0e16260f, 0 1.6rem 4rem -.6rem #0e162647, 0 .25rem .8rem #0e16261a, inset 0 1px 0 #ffffff;
+}
+.modal:not([hidden]) .modalBox { animation: modal-in var(--t-med, .18s) cubic-bezier(.2, .8, .3, 1); }
+@keyframes modal-in { from { opacity: 0; transform: translateY(.5rem) scale(.985); } }
+@media (prefers-reduced-motion: reduce) { .modal:not([hidden]) .modalBox { animation: none; } }
+:root[data-theme="light"] #askTitle { color: var(--text-strong); }
+:root[data-theme="light"] .modalBox .licopt { background: #ffffffb8; border-color: #e1e7f0; border-radius: .7rem;
+  transition: border-color var(--t-fast, .12s), background var(--t-fast, .12s), box-shadow var(--t-fast, .12s); }
+:root[data-theme="light"] .modalBox .licopt:hover { border-color: var(--accent-border); background: #ffffff; }
+:root[data-theme="light"] .modalBox .licopt:has(input:checked) { background: linear-gradient(180deg, #eef4fe, #e6effd); border-color: var(--accent);
+  box-shadow: 0 0 0 3px #1f6fd11f, 0 .2rem .6rem #1f6fd114; }
+:root[data-theme="light"] .modalBox input[type="text"], :root[data-theme="light"] .modalBox input[type="email"],
+:root[data-theme="light"] .modalBox textarea { background: #ffffffe6; border-color: #d5dde9; }
+:root[data-theme="light"] .modalBox #askYes.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff;
+  box-shadow: 0 .2rem .6rem #1f6fd140; }
+:root[data-theme="light"] .modalBox #askYes.btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+:root[data-theme="light"] .modalBox #askYes.btn.danger { box-shadow: 0 .2rem .6rem #c8322b33; }
+:root[data-theme="light"] .modalBox #askNo { background: #ffffffcc; }
