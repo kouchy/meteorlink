@@ -113,7 +113,8 @@ the campaigns that say where they were, and the datasets whose `[position]` says
 campaign has no coordinates; on the page of a campaign, its datasets: the stations of a triangulation). Places
 closer than a few pixels at the zoom shown are one pin, which lists them. Dragged with the mouse or a finger, zoomed
 with its buttons, Ctrl / ⌘ + wheel or + and − (the wheel alone scrolls the page). With the tiles of `[map]` it is a
-map; without, a grid of latitudes and longitudes in the same projection (Mercator).
+map; without, a grid of latitudes and longitudes in the same projection (Mercator). *Places* frames the map on the
+places, *World* shows the whole world; the choice is kept for the next pages.
 A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
 
 ## Fingerprints and versions
@@ -243,7 +244,9 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   `<dataset>/<session>/`, with one `session_*.json` per start of the acquisition. The page of a dataset gives the
   manifest of all its sessions. The command is all one needs: wget reads the manifest itself (`-i URL`); the
   manifest is there for the other tools (a download manager, a script), as a list of addresses or as JSON with the
-  size of each file;
+  size of each file. Without wget (Windows), curl does the same: `fmt=curl` is a config of curl (an url and its
+  output per file, folders made, resumed), and the page gives `curl.exe -s "<manifest>&fmt=curl" | curl.exe -K -`
+  (curl.exe: part of Windows 10 and 11; in PowerShell 5 "curl" is another command), or `curl` on macOS and Linux;
 - **the small files**: FMDT detections (CSV), the published ground truth (JSON), the fmdt-check file.
 
 **A day's downloads.** Without an account, one place (an IPv4 address, an IPv6 /56) takes at most
@@ -456,7 +459,11 @@ On `/admin`, an admin sees each proposal (when, which session, who, how many lab
 changed and the same, the objects to decide first with a link to their frame. **In the viewer**
 (`/d/<d>/<s>?proposal=<id>`, for the team) opens the session with the proposal over it: its objects on the image and
 the timeline in the colour of their state (new, changed with the published one dashed beside it, the same), a bar to
-go from one to the next (the viewer goes to its first frame) and to mark the proposal accepted or refused. The catalog never writes the data: the
+go from one to the next (the viewer goes to its first frame). The team decides as in a merge: each object accepted
+or refused (y / x in the viewer, or its buttons in *Differences*), or all at once (*Accept all*, *Refuse all*); the
+proposal waits while an object is left (those already published need no decision), and is then accepted (one object
+at least accepted) or refused. The file for Campaign carries the decision of each object: a refused one is refused
+there from the start, the others are still accepted there, where the ground truth is written. The catalog never writes the data: the
 proposal is accepted where the ground truth is written. **File** downloads it as a `meteorlink-catalog-labels` file
 with `proposed_by`; *Proposal…* in the Replay of MeteorLink Campaign compares it with the night, and a new object
 accepted there keeps the name of who proposed it in its note (published with it). Then **Accepted** or **Refused**
