@@ -11,6 +11,8 @@ header { flex-wrap: nowrap; }
 .crumbs .here { color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; }
 .crumbs ui-icon { color: var(--text-faint); }
 .setw { position: relative; }
+.acctw { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.acctw .acct { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm, 13px); }
 .pop { min-width: min(22rem, calc(100vw - 2rem)); gap: var(--sp-3); }
 .pop.help { width: min(30rem, calc(100vw - 2rem)); white-space: normal; }
 .pop.help p { margin: 0; color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }

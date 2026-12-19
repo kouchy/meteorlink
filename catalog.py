@@ -22,6 +22,7 @@ import os
 import sys
 from http.server import ThreadingHTTPServer
 
+from meteorlink.catalog import accounts
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index
 from meteorlink.catalog import model
@@ -53,7 +54,8 @@ def main():
                            "the site is meant to sit behind a front server that carries HTTPS)")
             p.add_argument("-v", "--verbose", action="store_true")
             p.add_argument("--dev-roles", action="store_true", help="development only: the page chooses its role in its "
-                           "header (visitor or admin), so anyone may be admin. Never on a public site (LDAP later)")
+                           "header (visitor or admin), so anyone may be admin. Never on a public site: the accounts are "
+                           "the [accounts] of catalog.toml (the front server and the LDAP, docs/catalog.md)")
     a = ap.parse_args()
     try:
         if a.cmd == "check":
@@ -92,8 +94,9 @@ def main():
                              data_root=a.data_root)
             print("%d request(s) run" % n)
             return 0
-        c = web.prepare(a.catalog, dev_roles=a.dev_roles)
-    except (model.DescriptionError, runner.RunError) as e:
+        acc = accounts.from_catalog(a.catalog)
+        c = web.prepare(a.catalog, dev_roles=a.dev_roles, accounts_=acc)
+    except (model.DescriptionError, runner.RunError, accounts.AccountsError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
     srv = ThreadingHTTPServer((a.bind, a.port), web.Handler)
@@ -102,6 +105,9 @@ def main():
     print("MeteorLink Catalog: %d public dataset(s) on http://%s:%d/" % (len(c.datasets), a.bind, a.port))
     if a.dev_roles:
         print("WARNING: --dev-roles: anyone who opens the site may act as admin (choose thumbnails). For development only.")
+    if acc is not None:
+        for line in accounts.startup_notes(acc, a.bind):
+            print(line)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

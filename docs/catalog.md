@@ -210,9 +210,50 @@ resumes a file; an extract is asked again).
 Every download is written in `CATALOG/logs/downloads.jsonl` (what, which frames or file, how many bytes; no address,
 no name of a visitor): what is used.
 
+## Accounts
+
+The catalog never sees a password (design, section 14). The front server that carries HTTPS signs the team in against
+the LDAP of the laboratory and passes the login in a header it sets itself, after removing any header of that name the
+visitor sent; the catalog listens on this machine only and takes that header only from a connection of this machine.
+`meteorlink/catalog/accounts.py` does the rest, from the table `[accounts]` of `catalog.toml` (which the site never
+writes):
+
+```toml
+[accounts]
+header = "X-Remote-User"            # the header the front server sets
+ldap = "ldap://front.dalek"         # the groups of a login: posixGroup entries with memberUid = the login
+groups_base = "ou=Groups,dc=dalek"  # (the directory gives no memberOf; an anonymous search is enough)
+rescue_admin = "acassagne"          # always an admin, whatever roles.yaml says: nobody is ever locked out
+login_url = "/login"                # where the front server signs in and out (links in the header of the page)
+logout_url = "/logout"
+```
+
+`roles.yaml`, in the catalog folder, gives the roles to logins and to groups (comments allowed); a login takes the
+highest of its own and of its groups, and one in none is a reader, as a visitor:
+
+```yaml
+roles:
+  admin:     {users: [acassagne]}             # FMDT requests, and everything below
+  validator: {groups: [meteor]}               # descriptions, thumbnails, proposals, the administration page
+  annotator: {groups: [interns], users: [x]}  # proposes labels (anyone may, for now: the queue is the same)
+```
+
+The file is read again when it changes; one that cannot be used is never taken (the last good one stays, its error is
+shown to the admins on `/admin`, *Accounts*). The groups of a login are kept 10 minutes; when the directory does not
+answer, the login has its own roles only, and the admins see why. `ldap3` and `ruamel.yaml` read the directory and the
+roles (`python3-ldap3`, `python3-ruamel.yaml` on Ubuntu; requirements.txt): without them every account is a reader,
+the rescue admin excepted, and the server says so when it starts. `--dev-roles` and `[accounts]` never go together.
+The audit log names the login that acted.
+
+The front server: protect `/login` (and `/admin` if wanted) with the LDAP, keep the session in a cookie
+(`SameSite=Strict; Secure; HttpOnly`), and on every path set the header from the session when there is one, after
+removing the visitor's. With Apache: `mod_authnz_ldap`, `mod_auth_form`, `mod_session_cookie`,
+`RequestHeader unset X-Remote-User early` then `RequestHeader set X-Remote-User "%{REMOTE_USER}s" env=REMOTE_USER`.
+Not tried on the server of the laboratory yet.
+
 ## Administration
 
-`/admin`, for an admin (until LDAP: `serve --dev-roles`, *Admin* in the header; the menu of the role leads there):
+`/admin`, for a validator or an admin (*Accounts*; in development `serve --dev-roles`, *Admin* in the header):
 
 - **the description of a dataset**: title, summary, licence, DOI, citation, owner, changed one at a time in
   `datasets/<id>.toml`. The rest of the file stays as written, comments included: the file read back must be the old
@@ -491,6 +532,10 @@ the index and a walk through every address, with the data made read-only for the
 The same goes for the downloads (an extract read back by `formats.open_session`, frame by frame) and the
 administration (a field changed in a description file, its comments kept), and the proposals of labels (what is
 kept of a file and what is refused, the limits, nothing public, the differences, the file for Campaign, the states).
+
+`python3 dev/test_accounts.py` (with ldap3 and ruamel.yaml) checks the accounts on a mock directory like the
+laboratory's: roles.yaml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then
+fixed, the header taken from this machine only, and what each role may see and do on the site.
 
 `python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the
 queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings

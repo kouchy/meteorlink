@@ -27,7 +27,7 @@ PLATFORMS = ("ground", "aircraft", "balloon", "satellite")
 
 # key -> (type, required); a table is free: its content is shown as written
 CATALOG_KEYS = {"title": (str, True), "data_root": (str, True), "cache": (str, False), "summary": (str, False), "url": (str, False),
-                "publish_annotators": (bool, False)}
+                "publish_annotators": (bool, False), "accounts": (dict, False)}   # accounts: catalog/accounts.py
 DATASET_KEYS = {"title": (str, True), "format": (str, True), "path": (str, True), "summary": (str, False),
                 "event": (str, False), "campaign": (str, False), "platform": (str, False), "license": (str, False),
                 "doi": (str, False), "cite": (str, False), "owner": (str, False), "visibility": ((str, list), False),

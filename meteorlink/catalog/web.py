@@ -21,6 +21,7 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler
 
+from meteorlink.catalog import accounts
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import admin
@@ -202,6 +203,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30            # a connection that sends nothing is closed
     catalog = None          # set by serve()
     dev_roles = False       # serve --dev-roles: the page says its role (development only, before LDAP)
+    accounts = None         # accounts.Accounts of [accounts] in catalog.toml: the login from the front server, its role
 
     def log_message(self, fmt, *args):
         if getattr(self.server, "verbose", False):
@@ -240,9 +242,34 @@ class Handler(BaseHTTPRequestHandler):
     def not_found(self):
         self.send_json(404, {"error": "not found"})
 
+    def roles_on(self):
+        """Roles exist on this site: accounts (the front server and the LDAP), or --dev-roles. Without them, no route
+        that writes exists (a site of reading only)."""
+        return self.accounts is not None or self.dev_roles
+
+    def login(self):
+        return self.accounts.login(self.headers, self.client_address[0]) if self.accounts is not None else None
+
+    def role(self):
+        """visitor, reader, annotator, validator or admin (accounts.py). --dev-roles: the role the page says (visitor
+        or admin), for development only."""
+        if self.accounts is not None:
+            return self.accounts.role_of(self.login())
+        if self.dev_roles and self.headers.get("X-Catalog-Role") == "admin":
+            return "admin"
+        return "visitor"
+
+    def can(self, need):
+        return accounts.at_least(self.role(), need)
+
     def is_admin(self):
-        """For now the role the page says, with --dev-roles only. LDAP will replace this, and only this."""
-        return self.dev_roles and self.headers.get("X-Catalog-Role") == "admin"
+        """Sees and does what the team does on the site (descriptions, thumbnails, proposals, the administration
+        page): a validator or an admin. Asking FMDT runs needs the admin role itself (can("admin"))."""
+        return self.can("validator")
+
+    def who(self):
+        """Who acts, for the audit log: the login; "admin (dev roles)" with --dev-roles."""
+        return self.login() or ("admin (dev roles)" if self.dev_roles else "?")
 
     # ---- routes: every one only reads ---- #
     def get_page(self, q, code=200):
@@ -282,9 +309,16 @@ class Handler(BaseHTTPRequestHandler):
     def get_catalog(self, q):
         c = self.catalog.fresh()
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
-                                 events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles,
-                                 composites=composite.available(), video=video.available(),
-                                 proposals=self.dev_roles))   # where admins exist (roles), a visitor may propose labels
+                                 events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles and self.accounts is None,
+                                 account=self.account(), composites=composite.available(), video=video.available(),
+                                 proposals=self.roles_on()))   # where admins exist (roles), a visitor may propose labels
+
+    def account(self):
+        """What the page shows of who is signed in (accounts only): {login, role, login_url, logout_url}."""
+        if self.accounts is None:
+            return None
+        return {"login": self.login(), "role": self.role(), "login_url": self.accounts.login_url or None,
+                "logout_url": self.accounts.logout_url or None}
 
     def get_dataset(self, q):
         c = self.catalog.fresh()
@@ -890,12 +924,13 @@ class Handler(BaseHTTPRequestHandler):
             DECODERS.release()
         self._send(200, png, "image/png", cache="no-store", extra={"X-Composite": json.dumps(info)})
 
-    def admin_body(self, most=4096):
-        """The JSON object of a request that writes, from an admin of this site; None when refused (answered)."""
-        if not self.dev_roles:
+    def admin_body(self, most=4096, need="validator"):
+        """The JSON object of a request that writes, from someone of the team with the role need; None when refused
+        (answered)."""
+        if not self.roles_on():
             return self.refuse()   # no role, no route: as before roles existed
-        if not self.is_admin():
-            return self.send_json(403, {"error": "for an admin only"})
+        if not self.can(need):
+            return self.send_json(403, {"error": "for a%s %s only" % ("n" if need[0] in "aeiou" else "", need)})
         return self.json_body(most)
 
     def json_body(self, most):
@@ -920,8 +955,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "a JSON object expected"})
         return body
 
-    WHO = "admin (dev roles)"   # LDAP will give the login name
-
     def post_thumbnail(self):
         """The thumbnail chosen by an admin for a dataset ({"d", "session", "first", "last", "crop", "mode"}), or the
         default again ({"d", "reset": true}). Kept in the catalog folder; the card shows it at once."""
@@ -938,8 +971,8 @@ class Handler(BaseHTTPRequestHandler):
                 thumbnail.forget(c.folder, c.data_root, d)
                 kept = None
             else:
-                kept = thumbnail.write(c.folder, c.data_root, d, {k: body.get(k) for k in thumbnail.KEYS}, by=self.WHO)
-            admin.audit(c.folder, self.WHO, "thumbnail.reset" if kept is None else "thumbnail.choose", dataset=d["id"],
+                kept = thumbnail.write(c.folder, c.data_root, d, {k: body.get(k) for k in thumbnail.KEYS}, by=self.who())
+            admin.audit(c.folder, self.who(), "thumbnail.reset" if kept is None else "thumbnail.choose", dataset=d["id"],
                         **({"choice": {k: kept.get(k) for k in thumbnail.KEYS}} if kept else {}))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
@@ -951,7 +984,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- administration (admin.py): with --dev-roles, for an admin; none of it exists otherwise ---- #
     def get_admin(self, q):
-        if not self.dev_roles or not self.is_admin():
+        if not self.roles_on() or not self.is_admin():
             return self.not_found()
         c = self.catalog.fresh()
         reqs = admin.requests(c.folder)
@@ -964,11 +997,12 @@ class Handler(BaseHTTPRequestHandler):
                              "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
                              "datasets": [dict({k: d.get(k) or "" for k in admin.FIELDS}, id=d["id"], sessions=[s["id"] for s in d["sessions"]])
                                           for _, d in sorted(c.datasets.items())],
-                             "who": self.WHO})
+                             "who": self.who(), "role": self.role(),
+                             "accounts": self.accounts.status() if self.accounts is not None and self.can("admin") else None})
 
     def get_admin_runs(self, q):
         """The runs of one session that ended well, for the viewer of an admin (its tracks next to the night's)."""
-        if not self.dev_roles or not self.is_admin():
+        if not self.roles_on() or not self.is_admin():
             return self.not_found()
         c = self.catalog.fresh()
         ds = c.session(q)
@@ -980,7 +1014,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_admin_run(self, q):
         """One file a run of the runner left (tracks.txt, stderr.log, fmdt_params.txt, run.json), as text."""
-        if not self.dev_roles or not self.is_admin():
+        if not self.roles_on() or not self.is_admin():
             return self.not_found()
         rid, name = q.get("id", [""])[0], q.get("f", [""])[0]
         if not admin.RID_RE.fullmatch(rid) or name not in runner.RESULT_FILES:
@@ -1005,7 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- proposals of labels by the visitors (proposals.py) ---- #
     def post_proposal(self):
         """{"d", "s", "name", "file"}: the labels of a visitor (layer.toFile), put in the queue of the admins."""
-        if not self.dev_roles:
+        if not self.roles_on():
             return self.refuse()   # no admin to read them: the route does not exist
         body = self.json_body(proposals.BODY_MAX)   # first: a page of another site cannot use up the limit of an address
         if body is None:
@@ -1027,7 +1061,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _proposal(self, q):
         """(catalog, proposal, (dataset, session) or None) for an admin; None when refused (answered)."""
-        if not self.dev_roles or not self.is_admin():
+        if not self.roles_on() or not self.is_admin():
             return self.not_found()
         c = self.catalog.fresh()
         r = proposals.read(c.folder, q.get("id", [""])[0])
@@ -1070,7 +1104,7 @@ class Handler(BaseHTTPRequestHandler):
                                                          % (r["dataset"], r["session"], r["id"])})
 
     def post_admin(self, path):
-        body = self.admin_body()
+        body = self.admin_body(need="admin" if path.startswith("/api/admin/request") else "validator")   # FMDT runs: an admin's
         if body is None:
             return
         c = self.catalog.fresh()
@@ -1079,7 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
                 d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
                 if not d:
                     return self.not_found()
-                before, after = admin.set_field(c.folder, d["id"], body.get("field"), body.get("value"), self.WHO)
+                before, after = admin.set_field(c.folder, d["id"], body.get("field"), body.get("value"), self.who())
                 c.load()   # the index just changed: every page shows it at once, not in 5 s
                 return self.send_json(200, {"ok": True, "before": before, "after": after})
             if path == "/api/admin/request":
@@ -1087,13 +1121,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not d:
                     return self.not_found()
                 return self.send_json(200, {"ok": True, "request": admin.add_request(c.folder, d, body.get("session"), body.get("fmdt"),
-                                                                                       body.get("note"), self.WHO)})
+                                                                                       body.get("note"), self.who())})
             if path == "/api/admin/request/cancel":
-                return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.WHO)})
+                return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.who())})
             if path == "/api/admin/proposal/state":
-                return self.send_json(200, {"ok": True, "proposal": proposals.set_state(c.folder, body.get("id"), body.get("state"), self.WHO)})
+                return self.send_json(200, {"ok": True, "proposal": proposals.set_state(c.folder, body.get("id"), body.get("state"), self.who())})
             if path == "/api/admin/proposal/remove":
-                return self.send_json(200, {"ok": True, "removed": proposals.remove(c.folder, body.get("ids"), self.WHO)})
+                return self.send_json(200, {"ok": True, "removed": proposals.remove(c.folder, body.get("ids"), self.who())})
         except KeyError as e:
             return self.send_json(404, {"error": str(e.args[0])})
         except (ValueError, TypeError) as e:   # TypeError: a body of the wrong shape
@@ -1130,7 +1164,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/objects", "/objects/"):   # the page of the search across the catalog
                 return self.get_page({})
             if u.path in ("/admin", "/admin/"):   # the page of the admins: only where roles exist
-                return self.get_page({}, 200 if self.dev_roles else 404)
+                return self.get_page({}, 200 if self.roles_on() else 404)
             fn = self.GET.get(u.path)
             if fn:
                 try:
@@ -1181,10 +1215,14 @@ class Handler(BaseHTTPRequestHandler):
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = refuse
 
 
-def prepare(folder, dev_roles=False):
-    """Load the index of the catalog folder and tell review/ where the nights are. Returns the Catalog."""
+def prepare(folder, dev_roles=False, accounts_=None):
+    """Load the index of the catalog folder and tell review/ where the nights are. Returns the Catalog. accounts_:
+    the accounts.Accounts of the site (never with dev_roles)."""
+    if dev_roles and accounts_ is not None:
+        raise accounts.AccountsError("--dev-roles and [accounts]: one or the other")
     c = Catalog(folder)
     Handler.dev_roles = bool(dev_roles)
+    Handler.accounts = accounts_
     host.set_host(CatalogHost(c))
     replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:
     replay.set_follow(False)    # the tracks are those the recording left (tracks.txt, saved trajectories)

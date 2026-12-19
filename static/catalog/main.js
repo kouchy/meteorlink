@@ -25,8 +25,11 @@ const fpShort = fp => fp ? fp.slice(7, 19) : '';
 
 // the role of the page: chosen in the header while the server runs with --dev-roles (development, before LDAP)
 let ROLE = localStorage.getItem('catalog_role') === 'admin' ? 'admin' : 'visitor';
-const admin = () => !!(CAT && CAT.dev_roles && ROLE === 'admin');
-const roleHeaders = () => admin() ? {'X-Catalog-Role': 'admin'} : {};
+// the team on the site: with accounts (the front server and the LDAP: CAT.account) a validator or an admin; with
+// --dev-roles (development only) the role chosen in the header, sent with every request
+const TEAM = ['validator', 'admin'];
+const admin = () => !!(CAT && (CAT.account ? TEAM.includes(CAT.account.role) : CAT.dev_roles && ROLE === 'admin'));
+const roleHeaders = () => CAT && CAT.dev_roles && ROLE === 'admin' ? {'X-Catalog-Role': 'admin'} : {};
 
 async function api(path) {
   const r = await fetch('/' + path, {headers: {Accept: 'application/json', ...roleHeaders()}});
@@ -43,6 +46,15 @@ async function post(path, body) {
 }
 
 function roleUi() {
+  const A = CAT && CAT.account, w = $('#acctW');
+  w.hidden = !A;
+  if (A) {   // who the front server says is signed in, and where to sign in or out (its pages, not the catalog's)
+    w.innerHTML = A.login
+      ? `<span class="acct" title="Signed in (the LDAP of the laboratory) · role: ${esc(A.role)}">${icon(TEAM.includes(A.role) ? 'shield-check' : 'user', 'sm')}<b>${esc(A.login)}</b> <span class="muted">${esc(A.role)}</span></span>
+         ${TEAM.includes(A.role) ? `<a class="btn small" href="/admin">${icon('shield-check', 'sm')}Administration</a>` : ''}
+         ${A.logout_url ? `<a class="btn small" href="${esc(A.logout_url)}">${icon('log-out', 'sm')}Sign out</a>` : ''}`
+      : A.login_url ? `<a class="btn small" href="${esc(A.login_url)}" title="For the team: the account of the laboratory">${icon('log-in', 'sm')}Sign in</a>` : '';
+  }
   $('#roleW').hidden = !(CAT && CAT.dev_roles);
   $('#roleT').textContent = ROLE === 'admin' ? 'Admin' : 'Visitor';
   $('#roleI').setAttribute('name', ROLE === 'admin' ? 'shield-check' : 'user');
@@ -427,6 +439,16 @@ async function runFile(b) {
 // published ground truth (the comparison of MeteorLink Campaign), the file for Proposal... of its Replay, a decision
 const PROP_TONE = {waiting: 'warn', accepted: 'ok', refused: 'err', unreadable: 'err'};
 const DECIDED = p => p.state === 'accepted' || p.state === 'refused';   // an unreadable file counts as waiting, as the server counts it
+// the accounts (an admin's view): who has which role (roles.yaml, read again when it changes), what went wrong
+function acctSection(S) {
+  if (!S) return '';
+  const rows = Object.entries(S.roles || {}).map(([r, e]) => `<tr><td><b>${esc(r)}</b></td><td class="wrap">${(e.users || []).map(esc).join(', ') || '<span class="muted">—</span>'}</td>
+      <td class="wrap">${(e.groups || []).map(esc).join(', ') || '<span class="muted">—</span>'}</td></tr>`).join('');
+  return `<h2>${icon('users', 'sm')}Accounts</h2>
+    <p class="note">Signed in by the front server (the LDAP of the laboratory${S.ldap ? `, <span class="mono">${esc(S.ldap)}</span>` : ''}); roles from <span class="mono">${esc(S.roles_file)}</span> of the catalog folder, read again when it changes. An account in none is a reader.${S.rescue_admin ? ` Rescue admin (catalog.toml): <span class="mono">${esc(S.rescue_admin)}</span>.` : ''}</p>
+    ${S.roles_error ? `<p class="note err">${esc(S.roles_error)}</p>` : ''}${S.ldap_error ? `<p class="note err">The directory did not answer the last time: ${esc(S.ldap_error)}. Accounts get their own roles only meanwhile.</p>` : ''}
+    <div class="scroll"><table class="data"><thead><tr><th>role</th><th>accounts</th><th>groups</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="note">No role given yet.</td></tr>'}</tbody></table></div>`;
+}
 function propSection(A) {
   const P = A.proposals || [], decided = P.filter(DECIDED).length, bad = P.filter(p => p.state === 'unreadable').length;
   const full = A.proposals_files_max && P.length >= A.proposals_files_max;
@@ -491,7 +513,10 @@ function propWire() {
 async function adminView() {
   crumbs([['Datasets', '/'], ['Administration']]);
   if (!admin()) {
-    view().innerHTML = `<div class="empty">${icon('shield-check')}<b>For an admin only.</b><span>${CAT.dev_roles ? 'Choose <b>Admin</b> in the header (development roles).' : 'Sign in as an admin.'}</span>
+    const A = CAT.account;
+    view().innerHTML = `<div class="empty">${icon('shield-check')}<b>For the team only.</b><span>${CAT.dev_roles ? 'Choose <b>Admin</b> in the header (development roles).'
+      : A && A.login ? `Signed in as <b>${esc(A.login)}</b>, ${esc(A.role)}: the administration is for a validator or an admin (roles.yaml).`
+      : `Sign in with the account of the laboratory${A && A.login_url ? ` (<a href="${esc(A.login_url)}">sign in</a>)` : ''}.`}</span>
       <a class="btn" href="/">${icon('arrow-left')}Back to the datasets</a></div>`;
     return;
   }
@@ -509,12 +534,13 @@ async function adminView() {
         <div id="a_fields"></div>
         <p class="note">Written in <span class="mono">datasets/&lt;id&gt;.toml</span>, the rest of the file as it was (comments too). The other fields (sessions, versions, sensor…) are edited in the file.</p></div>
       <h2>${icon('cpu', 'sm')}Request a computation</h2><div class="panel adminform">
+        ${A.role === 'admin' ? '' : `<p class="note err">Asking a computation is for an admin; you are ${esc(A.role)}.</p>`}
         <p class="note">FMDT again on a session, with other settings, on the frames as FMDT got them during the night. The site never runs a command: the request waits in a queue, and a separate runner takes them one at a time (<span class="mono">catalog.py run-requests</span>).</p>
         <div class="dlrow"><label>Dataset <select id="r_ds">${dsel()}</select></label><label>Session <select id="r_ss"></select></label></div>
         <div class="dlrow">${A.fmdt.map(p => `<label title="${esc(p.option)}: ${p.min} to ${p.max}${p.integer ? ', an integer' : ''}"><span class="mono">${esc(p.option)}</span>
           <input type="number" data-fmdt="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.integer ? 1 : 0.1}" required></label>`).join('')}</div>
         <label class="wide">Note <input type="text" id="r_note" maxlength="300" placeholder="why (shown in the queue)"></label>
-        <div class="actions"><button class="btn primary" type="button" id="r_send">${icon('plus', 'sm')}Put in the queue</button><span class="note" id="r_msg"></span></div></div>
+        <div class="actions"><button class="btn primary" type="button" id="r_send"${A.role === 'admin' ? '' : ' disabled'}>${icon('plus', 'sm')}Put in the queue</button><span class="note" id="r_msg"></span></div></div>
     </div><div>
       <h2>${icon('list', 'sm')}Queue of requests</h2><div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
         ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
@@ -526,6 +552,7 @@ async function adminView() {
           || '<tr><td colspan="5" class="note">Nothing downloaded yet.</td></tr>'}</tbody></table></div>
     </div></div>
     ${propSection(A)}
+    ${acctSection(A.accounts)}
     <h2>${icon('history', 'sm')}Audit log</h2><div class="scroll"><table class="data audit"><thead><tr><th>when (UTC)</th><th>who</th><th>action</th><th>what</th></tr></thead><tbody>
       ${A.audit.map(x => `<tr><td class="mono">${esc((x.utc || '').replace('T', ' ').replace('Z', ''))}</td><td>${esc(x.who)}</td><td class="mono">${esc(x.action)}</td><td class="wrap">${what(x)}</td></tr>`).join('')
         || '<tr><td colspan="4" class="note">Nothing yet.</td></tr>'}</tbody></table></div>`;
@@ -616,7 +643,7 @@ async function route() {
     else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
     else if (p[0] === 'c' && p[1] && !p[2]) await groupView('campaign', p[1]);
     else if (p[0] === 'e' && p[1] && !p[2]) await groupView('event', p[1]);
-    else if (p[0] === 'admin' && p.length === 1 && CAT.dev_roles) await adminView();
+    else if (p[0] === 'admin' && p.length === 1 && (CAT.dev_roles || CAT.account)) await adminView();
     else if (p[0] === 'objects' && p.length === 1) await objectsView();
     else if (p.length) throw new Error('not found');
     else listView();
