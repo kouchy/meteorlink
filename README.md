@@ -377,14 +377,20 @@ Nothing written by FMDT is modified.
   videos: the video under the playhead, frames of that video.
 - **Proposal…**: a file of labels made by somebody else, compared with the ground truth of a recorded night: the
   labels a visitor of MeteorLink Catalog exported from *My labels* (`meteorlink-catalog-labels`), or a ground truth of
-  another machine. Its objects are placed on this night by their segment and frame, else by their time (never by the
-  frame numbers of the file); those outside the night are left out and counted. Each one is paired with a label (same
-  rule as above) and listed as **new** or **changed** (what changes: class, note, start, end, points; a frame of
-  rounding and two pixels are not a change); those already in the ground truth are only counted. The objects are drawn
-  dashed on the timeline and in the image; click the frames of a line to go there. **Accept** saves the object through
-  the usual save (signed, in the history, undoable), **Refuse** leaves the ground truth as it is, **Accept the N left**
-  does all the others after a confirmation. A proposal never removes a label and never writes by itself: the
-  comparison (`POST /api/gt/proposal`, `meteorlink/review/proposal.py`) only reads. Tests: `python3 dev/test_proposal.py`.
+  another machine. Its objects are placed on this night by their segment and frame, else by their time, which must
+  fall on a frame of this night (never by the frame numbers of the file). An object whose start or end is not in the
+  night, and the second of two identical objects, are left out and counted; a file most of whose objects are not in
+  this night (another recording of the same hours) is refused. Each object is paired with at most one label: first
+  those that both have their two points, overlapping in time (one frame of margin) and less than 100 px apart, the
+  closest first; then, when one has no points, those that share at least half of their frames. It is listed as
+  **new** or **changed** (what changes: class, note, start, end, points; a frame of rounding and two pixels are not a
+  change); those already in the ground truth are only counted. The objects are drawn dashed on the timeline and in
+  the image; click the frames of a line to go there. **Accept** saves the object through the usual save (signed, in
+  the history, undoable) and changes only what the line says; **Refuse** leaves the ground truth as it is; **Accept
+  the N left** does all the others after a confirmation. After each accept the file is compared again, so that an
+  object never goes in twice (↻ compares again after an undo). A proposal never removes a label and never writes by
+  itself: the comparison (`POST /api/gt/proposal`, `meteorlink/review/proposal.py`) only reads. Tests:
+  `python3 dev/test_proposal.py`.
 
 Files (module `meteorlink/review/groundtruth.py`), written atomically at every change:
 

@@ -20,11 +20,11 @@ FAILS = []
 N = [0]
 
 
-def check(what, ok):
+def check(what, ok, detail=""):
     N[0] += 1
     if not ok:
         FAILS.append(what)
-        print("FAIL", what)
+        print("FAIL", what, detail)
 
 
 class FakeNight:
@@ -133,9 +133,63 @@ def test_proposal():
     check("proposal: an empty file is not an error: nothing to decide", r["rows"] == [] and len(r["missing"]) == 1)
 
 
+def test_review():
+    """The cases a review of the code found."""
+    n = FakeNight()
+    A = dict(obj("meteor", 100, 110, (10, 10, 50, 50)), id="A", num=1)
+    B = dict(obj("meteor", 100, 110), id="B", num=2)   # no points
+    rows, _ = proposal.compare([obj("meteor", 100, 110, (40, 10, 80, 50))], [A, B])
+    check("pairing: a label with its points 30 px away wins over a label without points", rows[0]["id"] == "A")
+    C = dict(obj("meteor", 100, 110, (100, 10, 140, 50)), id="C", num=3)
+    rows, _ = proposal.compare([obj("meteor", 100, 110, (12, 10, 52, 50))], [dict(A, gbeg=101), C])
+    check("pairing: the closest wins over the one with one frame more in common", rows[0]["id"] == "A")
+    plane = dict(obj("plane", 0, 400), id="P", num=1)
+    rows, missing = proposal.compare([obj("meteor", 200, 210, (5, 5, 9, 9))], [plane])
+    check("pairing: a short object inside a long label without points is new (the plane is never rewritten)",
+          rows[0]["status"] == "new" and [m["id"] for m in missing] == ["P"])
+    rows, _ = proposal.compare([obj("plane", 0, 380)], [plane])
+    check("pairing: without points, most of the window in common: the same object", rows[0]["id"] == "P")
+    big = 10 ** 400
+    check("a number too large for a float is no number", proposal._num(big) is None and proposal.g_of_utc(n, big) is None)
+    t = view_utc(n, 100)
+    check("a time that falls between two frames is not in this night", proposal.g_of_utc(n, t + 0.02) is None and proposal.g_of_utc(n, t + 0.001) == 100)
+    over = FakeNight()   # the second segment starts 0.2 s before the first one ends (a rate a little above the one written)
+    over.segs[1].utc0 = over.segs[0].utc0 + 1000 / 25.0 - 0.2
+    over.segs[0].utc0 += 0.0123
+    check("two segments that overlap: a time goes to the one where it falls on a frame",
+          proposal.g_of_utc(over, view_utc(over, 1002)) == 1002 and proposal.g_of_utc(over, view_utc(over, 995)) == 995)
+    e = {"class": "meteor", "utc_beg": view_utc(n, 1995), "utc_end": view_utc(n, 1999) + 5}
+    check("an end given but not in this night: left out, never cut to one frame", proposal.place(e, n) is None)
+    doc = {"format": proposal.CATALOG_FORMAT, "entries": [{"class": "meteor", "utc_beg": view_utc(n, 50), "utc_end": view_utc(n, 60), "xbeg": 1, "ybeg": 1, "xend": 9, "yend": 9}] * 2}
+    r = proposal.proposal(doc, n, [], (64, 48))
+    check("an object twice in the file is proposed once", len(r["rows"]) == 1 and r["skipped"] == {"twice in the file": 1})
+    other = {"format": proposal.CATALOG_FORMAT, "entries": [{"class": "meteor", "utc_beg": view_utc(n, g) + 0.013, "utc_end": view_utc(n, g + 3) + 0.013} for g in range(0, 900, 10)]
+             + [{"class": "meteor", "utc_beg": view_utc(n, 5), "utc_end": view_utc(n, 6)}]}
+    try:
+        proposal.proposal(other, n, [], (64, 48))
+        check("the labels of another recording at the same hours: refused", False)
+    except proposal.ProposalError as ex:
+        check("the labels of another recording at the same hours: refused", "another recording" in str(ex))
+    try:
+        proposal.proposal({"format": proposal.CATALOG_FORMAT, "entries": [1, 2]}, n, [], (64, 48))
+        check("a file of no object at all: refused", False)
+    except proposal.ProposalError:
+        check("a file of no object at all: refused", True)
+    try:
+        proposal.proposal({"format": "x" * 10 ** 6, "entries": []}, n, [], (64, 48))
+    except proposal.ProposalError as ex:
+        check("a strange format is not echoed whole", len(str(ex)) < 200)
+    import time
+    cur = [dict(obj("meteor", 100, 110, (10, 10, 50, 50)), id="c%d" % i, num=i) for i in range(1000)]
+    t0 = time.time()
+    proposal.compare([obj("meteor", 100, 110, (10, 10, 50, 50))] * 5000, cur)
+    check("5000 objects against 1000 labels at the same frames: a few seconds at most", time.time() - t0 < 5, time.time() - t0)
+
+
 if __name__ == "__main__":
     test_place()
     test_compare()
     test_proposal()
+    test_review()
     print("%d checks, %d failed" % (N[0], len(FAILS)))
     sys.exit(1 if FAILS else 0)

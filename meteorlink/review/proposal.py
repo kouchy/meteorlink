@@ -8,15 +8,21 @@ Two kinds of files are read:
   - a ground truth of MeteorLink ("meteor-dashboard-ground-truth"), from another machine or a copy: segment, frame in
     the segment and time.
 The frame numbers of a file (gbeg, gend) are never trusted: they count from the first frame of somebody else's
-timeline. An object is placed on this night by its segment and frame, else by its time; an object whose frames are
-not in this night is left out (and counted).
+timeline. An object is placed on this night by its segment and frame, else by its time, which must fall on a frame
+of this night (UTC_TOL): the times of another recording do not, and a file most of whose objects are not in this night
+is refused. An object whose first or last frame is not in this night is left out (and counted), as is the second of
+two identical objects of the file.
 
-Pairing: a proposed object and a label of the ground truth are the same object when their time windows overlap
-(FRAME_TOL frames of margin) and, when both have their two points, they are at the same place at the same frames
-(SAME_PX). Pairs are made one to one, the best first: most frames in common, then the same class, then the closest.
-Standard library only.
+Pairing, one to one, the surest pairs first (as the statistics of the Replay pair a detection with a label):
+  1. both have their two points: their windows overlap (FRAME_TOL frames of margin) and they are less than SAME_PX
+     apart at the same frames; the closest first;
+  2. then, either one without its points: at least half of the frames of either window must be in both; the most in
+     common first.
+A label is never paired twice. Standard library only.
 """
 
+import bisect
+import json
 import math
 
 from meteorlink.review import groundtruth
@@ -24,9 +30,13 @@ from meteorlink.review import groundtruth
 CATALOG_FORMAT = "meteorlink-catalog-labels"
 MAX_ENTRIES = 5000          # a file of more objects is refused (a night has a few hundred at most)
 FRAME_TOL = 1               # frames: a time rounded to the millisecond can land one frame away
+UTC_TOL = 0.0015            # seconds: how far from a frame of this night a time of the viewer can be (rounded to the ms)
 SAME_PX = 100               # pixels: further apart at the same frame, two objects are not the same one
 POS_TOL = 2.0               # pixels: a point that moved less than this has not changed
+SHARE = 0.5                 # without points: the part of both windows (frames in common / frames of either) to share
+CANDIDATES = 50             # labels looked at per proposed object (the nearest in time): a crafted file stays cheap
 FIELDS = ("class", "note", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend")
+PTS = ("xbeg", "ybeg", "xend", "yend")
 
 
 class ProposalError(ValueError):
@@ -34,16 +44,20 @@ class ProposalError(ValueError):
 
 
 def _num(v):
-    """A finite number, else None (missing, text, NaN, infinite, a boolean)."""
+    """A finite number, else None (missing, text, NaN, infinite, a boolean, an integer too large for a float)."""
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    v = float(v)
+    try:
+        v = float(v)
+    except OverflowError:
+        return None
     return v if math.isfinite(v) else None
 
 
 def g_of_utc(night, utc):
     """The frame of the timeline whose time is utc, as a viewer gives it: start of its segment (rounded to the
-    millisecond, as the timeline sends it) + frame / rate of the night. None when no segment of the night holds it."""
+    millisecond, as the timeline sends it) + frame / rate of the night, to the millisecond. None when no frame of the
+    night has that time (UTC_TOL); of two segments that overlap, the one where it falls best."""
     utc = _num(utc)
     if utc is None:
         return None
@@ -51,23 +65,30 @@ def g_of_utc(night, utc):
     if not night.segs:
         return None
     fps = night.segs[0].fps or 25.0
+    best = None
     for i, s in enumerate(night.segs):
         u0 = round(s.utc0, 3)
+        if utc < u0 - UTC_TOL or utc > u0 + s.n / fps:
+            continue
         k = round((utc - u0) * fps)
-        if 0 <= k < s.n and abs(utc - (u0 + k / fps)) <= 0.5 / fps:
-            return night.starts[i] + k
-    return None
+        off = abs(utc - (u0 + k / fps))
+        if 0 <= k < s.n and off <= UTC_TOL + 1e-9 and (best is None or off < best[0]):
+            best = (off, night.starts[i] + k)
+    return best[1] if best else None
 
 
 def place(e, night):
     """(gbeg, gend) of a proposed object on this night, or None: by segment and frame (a ground truth of MeteorLink),
-    else by time."""
+    else by time. An end that is given but is not in this night leaves the object out (never cut to its first frame)."""
     if isinstance(e.get("seg_beg"), str):
         gb = night.label_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
-        ge = night.label_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
+        has_end = isinstance(e.get("seg_end"), str) or _num(e.get("utc_end")) is not None
+        ge = night.label_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end")) if has_end else None
     else:
-        gb, ge = g_of_utc(night, e.get("utc_beg")), g_of_utc(night, e.get("utc_end"))
-    if gb is None:
+        gb = g_of_utc(night, e.get("utc_beg"))
+        has_end = _num(e.get("utc_end")) is not None
+        ge = g_of_utc(night, e.get("utc_end")) if has_end else None
+    if gb is None or (has_end and ge is None):
         return None
     if ge is None or ge < gb:
         ge = gb
@@ -75,12 +96,12 @@ def place(e, night):
 
 
 def entries_of(doc):
-    """The objects of a file, after a first check of its form."""
+    """The objects of a file, after a first check of its form; and how many entries it has."""
     if not isinstance(doc, dict) or not isinstance(doc.get("entries"), list):
         raise ProposalError("not a file of labels: no \"entries\"")
     fmt = doc.get("format")
     if fmt not in (CATALOG_FORMAT, groundtruth.FORMAT):
-        raise ProposalError("not a file of labels of MeteorLink (format %r)" % fmt)
+        raise ProposalError("not a file of labels of MeteorLink (format %s)" % json.dumps(fmt)[:80])
     if len(doc["entries"]) > MAX_ENTRIES:
         raise ProposalError("too many objects in this file (%d, at most %d)" % (len(doc["entries"]), MAX_ENTRIES))
     return [e for e in doc["entries"] if isinstance(e, dict)], len(doc["entries"])
@@ -97,7 +118,7 @@ def clean(e, gb, ge, w, h):
 
 
 def _has_pts(o):
-    return all(o.get(k) is not None for k in ("xbeg", "ybeg", "xend", "yend"))
+    return all(o.get(k) is not None for k in PTS)
 
 
 def _pos(o, f):
@@ -107,50 +128,68 @@ def _pos(o, f):
 
 
 def _score(p, c):
-    """How well a proposed object p and a label c fit together, None when they cannot be the same object."""
+    """How sure it is that the proposed object p and the label c are the same object (larger: surer), None when
+    they cannot be."""
     lo, hi = max(p["gbeg"], c["gbeg"]), min(p["gend"], c["gend"])
-    if hi < lo - FRAME_TOL:
-        return None
-    dist = 0.0
+    common = max(0, hi - lo + 1)
+    union = max(p["gend"], c["gend"]) - min(p["gbeg"], c["gbeg"]) + 1
+    same = p["class"] == c.get("class")
     if _has_pts(p) and _has_pts(c):
+        if hi < lo - FRAME_TOL:
+            return None
         f = (lo + hi) / 2.0   # the middle of the frames in common (of the gap, when they only touch)
         (x1, y1), (x2, y2) = _pos(p, f), _pos(c, f)
         dist = math.hypot(x1 - x2, y1 - y2)
         if dist > SAME_PX:
             return None
-    union = max(p["gend"], c["gend"]) - min(p["gbeg"], c["gbeg"]) + 1
-    return (max(0, hi - lo + 1) / union, p["class"] == c.get("class"), -dist)
+        return (1, -dist, common / union, same)
+    if common < SHARE * union:   # most of both windows: a short object inside a long label is another object
+        return None
+    return (0, 0.0, common / union, same)
 
 
 def changes(p, c):
     """The fields of the label c that the proposed object p changes (frames within FRAME_TOL, points within POS_TOL
-    are the same)."""
+    are the same; a note or a point the file does not give is not a change)."""
     out = []
     if p["class"] != c.get("class"):
         out.append("class")
-    if p["note"] and p["note"] != (c.get("note") or ""):   # no note in the file: the label keeps its own
+    if p["note"] and p["note"] != (c.get("note") or ""):
         out.append("note")
     for k in ("gbeg", "gend"):
         if abs(p[k] - c[k]) > FRAME_TOL:
             out.append(k)
-    for k in ("xbeg", "ybeg", "xend", "yend"):
+    for k in PTS:
         a, b = p.get(k), c.get(k)
         if a is None:
-            continue   # a point the proposal does not give is not a change: the label keeps its own
+            continue
         if b is None or abs(a - b) > POS_TOL:
             out.append(k)
     return out
 
 
+def _alike(a, b):
+    """Two proposed objects that would be the same proposal (the second one is left out)."""
+    return a["class"] == b["class"] and not changes(a, b) and not changes(b, a)
+
+
 def compare(proposed, current):
     """Pair the proposed objects with the labels of the ground truth (markers: id, num, class, gbeg, gend, points).
-    Returns (rows, missing): one row per proposed object, {status: new | changed | same, entry, id, num, changes},
-    in the order of the time; missing: the labels no proposed object pairs with (the proposal does not say they are
-    wrong: a visitor may have started from nothing)."""
+    Returns (rows, missing): one row per proposed object, {status: new | changed | same, entry, id, num, changes,
+    was}, in the order of the time; missing: the labels no proposed object pairs with (the proposal does not say they
+    are wrong: a visitor may have started from nothing)."""
+    cur = sorted(range(len(current)), key=lambda j: current[j]["gbeg"])
+    begs = [current[j]["gbeg"] for j in cur]
+    longest = max([current[j]["gend"] - current[j]["gbeg"] for j in cur] or [0])
     cand = []
     for i, p in enumerate(proposed):
-        for j, c in enumerate(current):
-            s = _score(p, c)
+        # the labels that can overlap p: they begin at most `longest` frames before p, and before p ends
+        a = bisect.bisect_left(begs, p["gbeg"] - longest - FRAME_TOL)
+        b = bisect.bisect_right(begs, p["gend"] + FRAME_TOL)
+        near = [cur[x] for x in range(a, b) if current[cur[x]]["gend"] >= p["gbeg"] - FRAME_TOL]
+        near.sort(key=lambda j: abs(current[j]["gbeg"] - p["gbeg"]))
+        for j in near[:CANDIDATES]:
+            s = _score(p, current[j])
             if s is not None:
                 cand.append((s, i, j))
     cand.sort(key=lambda t: t[0], reverse=True)
@@ -177,11 +216,12 @@ def compare(proposed, current):
 
 def proposal(doc, night, current, size):
     """The differences between a file of labels (doc, parsed JSON) and the ground truth of a night (current: its
-    markers on the timeline; size: (w, h) of its frames). Raises ProposalError when the file cannot be read."""
+    markers on the timeline; size: (w, h) of its frames). Raises ProposalError when the file cannot be read, or is
+    not of this night."""
     entries, n = entries_of(doc)
     w, h = size
-    skipped = {"not an object": n - len(entries), "class unknown": 0, "not in this night": 0}
-    proposed = []
+    skipped = {"not an object": n - len(entries), "class unknown": 0, "not in this night": 0, "twice in the file": 0}
+    proposed, by_g = [], {}   # by_g: first frame -> the objects kept that begin there (the twins are looked up there)
     for e in entries:
         if e.get("class") not in groundtruth.CLASSES:
             skipped["class unknown"] += 1
@@ -190,10 +230,18 @@ def proposal(doc, night, current, size):
         if at is None:
             skipped["not in this night"] += 1
             continue
-        proposed.append(clean(e, at[0], at[1], w, h))
-    if entries and not proposed:
-        raise ProposalError("none of the %d objects of this file is in this night (%s)"
-                            % (len(entries), ", ".join("%s: %d" % kv for kv in skipped.items() if kv[1])))
+        o = clean(e, at[0], at[1], w, h)
+        if any(_alike(o, x) for g in range(o["gbeg"] - FRAME_TOL, o["gbeg"] + FRAME_TOL + 1) for x in by_g.get(g, ())):
+            skipped["twice in the file"] += 1
+            continue
+        proposed.append(o)
+        by_g.setdefault(o["gbeg"], []).append(o)
+    why = ", ".join("%s: %d" % kv for kv in skipped.items() if kv[1])
+    if n and not proposed:
+        raise ProposalError("none of the %d objects of this file can be compared with this night (%s)" % (n, why))
+    if skipped["not in this night"] > len(proposed):
+        raise ProposalError("most objects of this file are not in this night (%s, %d in it): the labels of another "
+                            "recording?" % (why, len(proposed)))
     rows, missing = compare(proposed, current)
     count = {s: sum(1 for r in rows if r["status"] == s) for s in ("new", "changed", "same")}
     about = {k: str(doc.get(k))[:300] for k in ("dataset", "session", "title", "url", "exported_utc", "night", "modified_utc")

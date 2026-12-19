@@ -275,6 +275,8 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .gtfoot .btn.danger.kflash { background: var(--err-bg); border-color: var(--err-border); color: var(--err); }
 
 /* ---- a proposal of labels (MeteorLink Campaign, app/proposal.js): one line per object to accept or refuse ----------- */
+#gt_bar .gtcard.gtprop { display: block; }   /* one column wherever the panel is docked (the card of a label has three under the timeline) */
+#gt_bar .gtcard.gtprop > .gtsec { border-left: none; }
 .gtprop .gthd .what { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .gtprop .gtsec.note { font-size: var(--fs-sm); color: var(--text-muted); }
 .gtprows { max-height: 16rem; overflow: auto; border-top: 1px solid var(--border); }

@@ -51,6 +51,9 @@ def own_host(host):
     return name.lower() in ("localhost", me, me + ".local")
 
 
+MAX_BODY = 25 * 1000 * 1000   # bytes of a POST: a file of labels proposed (/api/gt/proposal) is the largest one
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MeteorDashboard/1.0"
     auth_cookie = None
@@ -319,6 +322,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(403, {"error": "this request names another host: refused"})
         try:
             n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json(400, {"error": "bad Content-Length"})
+        if not 0 <= n <= MAX_BODY:   # never read more than this into memory (the largest: a proposal of labels)
+            self.close_connection = True
+            return self.send_json(413, {"error": "request too large (%d MB at most)" % (MAX_BODY // 1000000)})
+        try:
             p = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self.send_json(400, {"error": "bad JSON"})
