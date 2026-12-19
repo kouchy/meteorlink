@@ -116,7 +116,8 @@ with its buttons, Ctrl / ⌘ + wheel or + and − (the wheel alone scrolls the p
 map; without, a grid of latitudes and longitudes in the same projection (Mercator). *Places* frames the map on the
 places, *World* shows the whole world, *3D* the Earth as a globe (WebGL, drawn by the page: `globe.js`), turned with
 the mouse, the places on the side seen; the choice is kept for the next pages. The bar under the map sets its
-height (dragged, or ↑ / ↓; a double-click: its usual height), kept for each map. Without tiles, the land under the grid
+height (dragged, or ↑ / ↓; a double-click: its usual height), kept for each map. On the home page the map shows the places of the period
+the timeline above shows (zoomed or scrolled; *All*: every place), and says how many of them it shows. Without tiles, the land under the grid
 and on the globe is Natural Earth 1:110m (public domain, `static/catalog/world.js`, made by `dev/world_map.py`).
 A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
 

@@ -218,8 +218,8 @@ function listView() {
   // the timeline between the figures and the list: what was observed when, the campaigns and the datasets alone
   $('.hero').insertAdjacentHTML('afterend', '<section class="tlh panel" id="tlh" aria-label="Timeline of the datasets"></section>'
     + '<section class="tlh panel maph" id="maph" aria-label="Map of the places" hidden></section>');
-  placesMap($('#maph'), placesOf(CAT), {tiles: CAT.map, title: 'Where'});
-  listView.tl = overview($('#tlh'), CAT, {onEvent: id => {
+  const where = placesMap($('#maph'), placesOf(CAT), {tiles: CAT.map, title: 'Where'});
+  listView.tl = overview($('#tlh'), CAT, {onWindow: (a, b) => where && where.only(a, b), onEvent: id => {
     f.event = f.event === id ? '' : id;
     const sel = $('#f_event');
     if (sel) sel.value = f.event;

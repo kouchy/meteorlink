@@ -7,6 +7,7 @@
 import { icon } from '/ui/icons.js';
 import { LAND } from '/catalog/world.js';   // the land of the world (Natural Earth 1:110m), under the grid
 import { makeGlobe } from '/catalog/globe.js';   // the view "3D": the Earth in WebGL
+import { campaignSpan } from '/catalog/timeline.js';   // when a campaign was, as the timeline draws it
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
@@ -21,14 +22,15 @@ const lonOf = x => x * 360 - 180;
 const latOf = y => 180 / Math.PI * Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
 
 // host: an element (its content is replaced). points: [{lat, lon, title, href, kind ('campaign' | 'dataset'), sub}].
-// tiles: {tiles, attribution, max_zoom} or null. Returns {fit()} or null when no point has coordinates.
+// tiles: {tiles, attribution, max_zoom} or null. Returns {fit(), only(a, b)} or null when no point has coordinates:
+// only(a, b) shows the places of that period only (seconds UTC; null: all), as the timeline above shows it.
 export function placesMap(host, points, {tiles = null, title = 'Places', note = ''} = {}) {
   points = points.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
   if (!points.length) { host.hidden = true; return null; }
   host.hidden = false;
   const maxZ = tiles ? Math.min(22, tiles.max_zoom || 19) : 14;
   host.innerHTML = `<div class="tl-bar"><h2>${icon('map-pin', 'sm')}${esc(title)}</h2>
-      <span class="tl-legend">${esc(note || (points.length === 1 ? 'one place' : points.length + ' places'))}</span>
+      <span class="tl-legend"></span>
       <span class="spacer"></span><span class="seg" role="group" aria-label="What the map shows first">
       <button type="button" data-mv="places" title="Framed on the places">${icon('map-pin', 'sm')}Places</button>
       <button type="button" data-mv="world" title="The whole world">${icon('orbit', 'sm')}World</button>
@@ -46,6 +48,13 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
         pins = host.querySelector('.map-pins'), pop = host.querySelector('.map-pop');
   const st = {z: 2, cx: .5, cy: .5};   // zoom; the centre, in world units (0..1)
   let fitted = false;   // fitted to the places once the map has its width (it may have none yet when made)
+  let span = null;      // [a, b]: the period the timeline shows; the places of other times are not drawn
+  const inPeriod = () => span ? points.filter(p => p.a == null || (p.b >= span[0] && p.a <= span[1])) : points;
+  const legend = () => {
+    const n = inPeriod().length, all = points.length, many = k => k === 1 ? 'one place' : k + ' places';
+    host.querySelector('.tl-legend').textContent = note || (n === all ? many(all) : `${n} of ${many(all)} · those of the period shown above`);
+  };
+  legend();
   let view = ['world', 'globe'].includes(localStorage.getItem('catalog_map_view')) ? localStorage.getItem('catalog_map_view') : 'places';   // what it shows first, kept
   const gcv = host.querySelector('.map-globe'), gs = {lon: 0, lat: 20, zoom: 1};   // the globe: the point in the middle, its zoom
   let G;   // made when first shown (null: no WebGL here, the button says so)
@@ -133,7 +142,7 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   }
   function drawPins() {   // the places closer than 18 px at this zoom are one pin: a list when clicked
     const groups = [];
-    for (const p of points) {
+    for (const p of inPeriod()) {
       let x, y;
       if (view === 'globe') {   // on the globe: only the places on the side seen
         const q = G.project(p.lat, p.lon, gst());
@@ -224,23 +233,31 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   split.addEventListener('keydown', e => { const d = {ArrowUp: -24, ArrowDown: 24}[e.key]; if (d) { setH(box.getBoundingClientRect().height + d); e.preventDefault(); } });
   new ResizeObserver(() => draw()).observe(box);
   requestAnimationFrame(() => { if (W()) fit(); });   // else when the map gets its width (ResizeObserver)
-  return {fit};
+  return {fit, only(a, b) {
+    const s = a == null ? null : [a, b];
+    if (JSON.stringify(s) === JSON.stringify(span)) return;
+    span = s; legend(); if (W() && fitted) drawPins();
+  }};
 }
 
 // The places of a catalog: the campaigns that say where they were, and the datasets whose position says it and whose
 // campaign does not (cat: /api/catalog). only: the id of a campaign (its page): it and its datasets.
+const when = ([a, b]) => a != null ? {a, b: b ?? a} : {};   // a, b: when it was (seconds UTC), for only() of the map
+
 export function placesOf(cat, only = null) {
   const out = [], camps = cat.campaigns || {};
   for (const [id, c] of Object.entries(camps)) {
     if (only && id !== only) continue;
     if (Number.isFinite(c.latitude) && Number.isFinite(c.longitude))
-      out.push({lat: c.latitude, lon: c.longitude, title: c.title, href: '/c/' + id, kind: 'campaign', sub: c.place || ''});
+      out.push(Object.assign({lat: c.latitude, lon: c.longitude, title: c.title, href: '/c/' + id, kind: 'campaign', sub: c.place || ''},
+        when(campaignSpan(c, (cat.datasets || []).filter(d => d.campaign === id && d.start_utc != null)))));
   }
   for (const d of cat.datasets || []) {
     if (only && d.campaign !== only) continue;
     const c = camps[d.campaign];
     if (!only && c && Number.isFinite(c.latitude)) continue;   // its campaign stands for it on the map of the catalog
-    if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) out.push({lat: d.lat, lon: d.lon, title: d.title, href: '/d/' + d.id, kind: 'dataset', sub: d.platform || ''});
+    if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) out.push(Object.assign({lat: d.lat, lon: d.lon, title: d.title, href: '/d/' + d.id, kind: 'dataset', sub: d.platform || ''},
+      when([d.start_utc, d.end_utc])));
   }
   return out;
 }

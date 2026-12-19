@@ -118,7 +118,18 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
     stick.hidden = !show;
     if (show) { stick.textContent = u.big(u.floor(Math.max(t0, t))); stick.style.left = scroll.scrollLeft + 'px'; }
   };
-  scroll.addEventListener('scroll', () => st.stick(), {passive: true});
+  scroll.addEventListener('scroll', () => { st.stick(); st.window(); }, {passive: true});
+  let winFrame = 0;
+  st.window = () => {   // the period shown, to onWindow (the map of the places): once a frame; all of it: null
+    if (!st.onWindow || winFrame) return;
+    winFrame = requestAnimationFrame(() => {
+      winFrame = 0;
+      if (!st.k) return;
+      if (st.k <= st.fit * 1.001) return st.onWindow(null, null);
+      const v = scroll.clientWidth;
+      st.onWindow((scroll.scrollLeft - 16) / st.k + t0, (scroll.scrollLeft + v - 16) / st.k + t0);
+    });
+  };
   st.axis = () => {   // the ticks of the visible part and one screen around it (the hours of years would be too many)
     const w = st.X(t1) + 16, k = st.k, view = scroll.clientWidth || 1000;
     const from = Math.max(t0, (scroll.scrollLeft - view - 16) / k + t0), to = Math.min(t1, (scroll.scrollLeft + 2 * view) / k + t0);
@@ -173,6 +184,7 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
     scroll.scrollLeft = f === 'fit' ? 0 : (t - t0) * st.k + 16 - px;
     st.redraw();
     st.stick();
+    st.window();
     host.querySelector('[data-z="out"]').disabled = st.k <= st.fit * 1.001;
     host.querySelector('[data-z="in"]').disabled = st.k >= maxK * .999;
   };
@@ -238,7 +250,8 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
 }
 
 // ---- the home page ----
-export function overview(host, cat, {onEvent, title = 'Timeline', href = d => '/d/' + d.id, hint = 'the page of the dataset'} = {}) {   // href: where a dataset leads
+// onWindow(a, b): the period the timeline shows (seconds UTC; null, null: all of it), each time it is zoomed or scrolled
+export function overview(host, cat, {onEvent, onWindow = null, title = 'Timeline', href = d => '/d/' + d.id, hint = 'the page of the dataset'} = {}) {   // href: where a dataset leads
   const ds = cat.datasets.filter(d => d.start_utc != null);
   if (!ds.length) { host.hidden = true; return {dim() {}}; }
   const camps = Object.values(cat.campaigns).map((c, i) => {
@@ -254,6 +267,7 @@ export function overview(host, cat, {onEvent, title = 'Timeline', href = d => '/
   const t0 = Date.UTC(y0, 0, 1) / 1000, t1 = Date.UTC(y1 + 1, 0, 1) / 1000;
   const legend = `<span><i class="sw band"></i>campaign</span><span><i class="sw pill"></i>dataset</span><span><i class="sw ev"></i>event</span>`;
   const st = frame(host, {t0, t1, events: evs.filter(e => ds.some(d => d.event === e.id)), title, legend, onEvent});
+  st.onWindow = onWindow;
   const byId = Object.fromEntries(ds.map(d => [d.id, d]));
   const dimmed = new Set();
   const PH = 14, GAP = 3, PAD = 5, BP = 4;   // BP: room between a band and its pills, left and right
