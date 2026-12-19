@@ -1,0 +1,75 @@
+# Logs of the Catalog
+
+MeteorLink Catalog writes what happens in a few plain files of the **catalog folder** (never in the data). They are
+JSON Lines: one JSON object per line, appended, so `tail`, `grep` and `jq` read them as they grow.
+
+| File | Written by | What | Size |
+|---|---|---|---|
+| `logs/audit.jsonl` | the site | every action of the team that changes something (admins, validators, the name of an account) and every proposal of a visitor | grows: keep it, or archive it yourself |
+| `logs/downloads.jsonl` | the site | every download: what, which frames or file, how many bytes | renamed `downloads.jsonl.1` past 10 MB (one old copy kept, about 20 MB in all) |
+| `runs/<request>/stderr.log` | the runner | what FMDT printed during a run of a request | one per run |
+| `runs/<request>/run.json` | the runner | the request, the command, the levels used, frames, times, exit code | one per run |
+| `runs/runner.json` | the runner | the FMDT program it runs: version, commit, SHA-256, options | rewritten at start |
+| `cache/quota.json` | the site | what each place used today (keyed hashes, no address) | forgotten at 00:00 UTC |
+| standard output and error | `catalog.py serve` | start, errors; with `-v`, one line per request | to the terminal, or the journal of systemd |
+
+## Who may read them
+
+`logs/` is created with mode `0750` and each log with mode `0640`: readable by the account of the catalog and its
+group only, never by the other accounts of the machine (the audit names the people of the team and the places that
+proposed labels). The site shows the last 500 lines of the audit, and what was downloaded per dataset, on
+*Administration*, to the admins only.
+
+## The audit log
+
+`logs/audit.jsonl` is never rewritten, only appended to. An action is written **once done**; if it cannot be
+written, the action reports an error to the admin. Every line has `utc` (the time, UTC), `who` (the login, or
+`visitor`) and `action`, then what the action changed, often as `before` and `after`:
+
+```json
+{"utc":"2026-12-19T14:02:11Z","who":"alice","action":"dataset.title","dataset":"gem26-b12","before":"Camera B","after":"Geminids 2026, camera B"}
+{"utc":"2026-12-19T14:05:40Z","who":"alice","action":"dataset.version","dataset":"gem26-b12","version":1,"fingerprint":"sha256:…","note":"First release"}
+{"utc":"2026-12-19T15:30:02Z","who":"visitor","action":"proposal.add","proposal":"p…","dataset":"gem26-b12","session":"12","name":"Jo","count":3,"place":"…"}
+```
+
+| Action | When |
+|---|---|
+| `dataset.<field>`, `dataset.<table>.<field>` | a description edited on the site (title, licence, DOI, sensor model, ...) |
+| `dataset.version` | a [version declared](../catalog.md#fingerprints-and-versions) |
+| `thumbnail.choose`, `thumbnail.reset` | the thumbnail of a dataset chosen, or back to the default |
+| `request.add`, `request.cancel` | a computation (FMDT again) asked or cancelled |
+| `proposal.add` | a visitor or a member proposed labels (`place`: a keyed hash of the address, never the address) |
+| `proposal.state`, `proposal.decide`, `proposal.remove` | a proposal reviewed, its objects accepted or refused, proposals removed |
+| `settings`, `roles` | the limits of the site or the roles changed |
+| `account.name` | a member chose the name shown with their labels |
+
+When the index could not be updated after an edit, the line also says `"index": "not updated"`: run
+`catalog.py index`.
+
+## The download log
+
+`logs/downloads.jsonl` says **what is used**, never who: no address and no name.
+
+```json
+{"utc":"2026-12-19T16:10:03Z","what":"file","dataset":"gem26-b12","session":"12","file":"seg_20261213_200000.000000.binz","bytes":1073741824}
+{"utc":"2026-12-19T16:12:45Z","what":"extract","dataset":"gem26-b12","session":"12","first":1200,"last":1450,"fmt":"png","bytes":48213456}
+{"utc":"2026-12-19T16:20:00Z","what":"video","fmt":"mp4","bytes":5230112}
+```
+
+`what` is `file` (a file of a session, `range: true` for a part of it, as `wget -c` asks), `extract` (frames in a
+zip) or `video`. A line that cannot be written never stops a download.
+
+## Reading them
+
+```bash
+tail -f CATALOG/logs/audit.jsonl | jq -c '{utc, who, action}'              # follow the actions
+jq -r 'select(.action|startswith("dataset.")) | [.utc,.who,.action,.dataset] | @tsv' CATALOG/logs/audit.jsonl
+jq -s 'group_by(.dataset) | map({dataset: .[0].dataset, GB: (map(.bytes)|add/1e9)})' CATALOG/logs/downloads.jsonl
+```
+
+## The server's own output
+
+`catalog.py serve` prints its start and its errors on the standard error. With `-v` it also prints one line per
+request (the address of the connection, the path, the status), as `http.server` does: useful while testing, too
+much on a public site, where the front server (nginx) keeps the access log. Run as a systemd service, its output is
+in the journal: `journalctl -u <service> -f`.

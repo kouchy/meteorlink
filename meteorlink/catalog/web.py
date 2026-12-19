@@ -1183,7 +1183,7 @@ class Handler(BaseHTTPRequestHandler):
             download.FILES.release()
 
     def get_manifest(self, q):
-        """/api/manifest?d=[&s=][&fmt=txt|json|curl]: the addresses of every file of a session (or of every session of a
+        """`/api/manifest?d=[&s=][&fmt=txt|json|curl]`: the addresses of every file of a session (or of every session of a
         dataset), for a download tool: wget -x -nH --cut-dirs=1 -i manifest.txt puts them in <dataset>/<session>/;
         fmt=curl, a config of curl (curl -K) that does the same, resuming: curl is in Windows 10 and 11 (curl.exe), macOS
         and Linux."""

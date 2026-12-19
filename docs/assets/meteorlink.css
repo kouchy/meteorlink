@@ -1,0 +1,88 @@
+/* The look of MeteorLink Catalog for the documentation (Zensical, modern theme).
+   The colours are those of static/ui/tokens.css: "light" for the light scheme, "indoor" for the dark one.
+   Change them there first, then here. */
+
+/* ---- light: a light page, a soft blue and violet glow at the top, the accent of the Catalog ---- */
+[data-md-color-scheme="default"] {
+  --ml-page: #f4f6fa; --ml-surface: #ffffff; --ml-surface-2: #f2f5f9; --ml-border: #dde3ec;
+  --ml-text-strong: #0e1626; --ml-text: #2b374c; --ml-muted: #5b687e; --ml-faint: #8e99ab;
+  --ml-accent: #1f6fd1; --ml-accent-strong: #1559b0; --ml-accent-bg: #1f6fd117;
+  --ml-glass: #ffffffc7; --ml-glass-border: #dde3ecd0;
+  --ml-page-bg: radial-gradient(90rem 50rem at 12% -10%, #cfe0ff80, transparent 60%),
+                radial-gradient(70rem 45rem at 95% 8%, #eadcff66, transparent 60%), #f4f6fa;
+  --ml-code-bg: #eef2f8;
+}
+
+/* ---- dark: the "indoor" theme, a deep night blue with frosted glass ---- */
+[data-md-color-scheme="slate"] {
+  --ml-page: #0a0f1c; --ml-surface: #ffffff0d; --ml-surface-2: #ffffff12; --ml-border: #ffffff1f;
+  --ml-text-strong: #f4f7fd; --ml-text: #d3dae8; --ml-muted: #94a1ba; --ml-faint: #66728b;
+  --ml-accent: #4da3ff; --ml-accent-strong: #8cc4ff; --ml-accent-bg: #4da3ff2e;
+  --ml-glass: #121a2eb8; --ml-glass-border: #ffffff26;
+  --ml-page-bg: radial-gradient(90rem 50rem at 12% -10%, #24407a66, transparent 60%),
+                radial-gradient(70rem 45rem at 95% 8%, #5a2f8a4d, transparent 60%),
+                radial-gradient(80rem 50rem at 50% 110%, #0f5a6a40, transparent 60%), #0a0f1c;
+  --ml-code-bg: #ffffff0f;
+  --md-hue: 222;
+}
+
+[data-md-color-scheme="default"], [data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--ml-accent);
+  --md-primary-fg-color--light: var(--ml-accent-strong);
+  --md-primary-fg-color--dark: var(--ml-accent-strong);
+  --md-primary-bg-color: var(--ml-text-strong);
+  --md-primary-bg-color--light: var(--ml-muted);
+  --md-accent-fg-color: var(--ml-accent-strong);
+  --md-accent-fg-color--transparent: var(--ml-accent-bg);
+  --md-default-bg-color: var(--ml-page);
+  --md-default-fg-color: var(--ml-text-strong);
+  --md-default-fg-color--light: var(--ml-muted);
+  --md-default-fg-color--lighter: var(--ml-faint);
+  --md-default-fg-color--lightest: var(--ml-border);
+  --md-typeset-color: var(--ml-text);
+  --md-typeset-a-color: var(--ml-accent);
+  --md-code-bg-color: var(--ml-code-bg);
+  --md-footer-bg-color: transparent;
+  --md-footer-bg-color--dark: transparent;
+  --md-footer-fg-color: var(--ml-muted);
+  --md-footer-fg-color--light: var(--ml-muted);
+  --md-footer-fg-color--lighter: var(--ml-faint);
+  --md-text-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --md-code-font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+body { background: var(--ml-page-bg); background-attachment: fixed; }
+.md-main, .md-container { background: transparent; }
+
+/* the header and the tabs: a sheet of frosted glass, as the header of the Catalog */
+.md-header, .md-tabs {
+  background: var(--ml-glass); color: var(--ml-text-strong);
+  backdrop-filter: blur(1.2rem) saturate(1.5); -webkit-backdrop-filter: blur(1.2rem) saturate(1.5);
+}
+.md-header { border-bottom: 1px solid var(--ml-glass-border); box-shadow: none; }
+.md-header--shadow { box-shadow: 0 .4rem 1.6rem #0e16261a; }
+.md-tabs { border-bottom: 1px solid var(--ml-glass-border); }
+.md-tabs__link { color: var(--ml-muted); opacity: 1; }
+.md-tabs__item--active .md-tabs__link, .md-tabs__link:hover { color: var(--ml-accent); }
+.md-header__button.md-logo img { height: 1.6rem; border-radius: .35rem; }
+.md-search__form { background: var(--ml-surface-2); border: 1px solid var(--ml-border); }
+.md-footer, .md-footer-meta { background: transparent; border-top: 1px solid var(--ml-border); }
+
+/* code, tables and notes: cards of the Catalog (a surface, a thin border, rounded) */
+.md-typeset pre > code, .md-typeset .highlight { border-radius: .6rem; }
+.md-typeset pre > code { border: 1px solid var(--ml-border); }
+.md-typeset table:not([class]) { background: var(--ml-surface); border: 1px solid var(--ml-border); border-radius: .6rem;
+  overflow: hidden; box-shadow: none; }
+.md-typeset table:not([class]) th { background: var(--ml-surface-2); color: var(--ml-text-strong); }
+.md-typeset .admonition, .md-typeset details { border-radius: .7rem; background: var(--ml-surface);
+  border-width: 1px; box-shadow: none; }
+.md-typeset h1 { color: var(--ml-text-strong); font-weight: 700; letter-spacing: -.01em; }
+.md-typeset h2, .md-typeset h3 { color: var(--ml-text-strong); }
+.md-typeset kbd { border-radius: .3rem; }
+
+/* the cards of the home page */
+.md-typeset .grid.cards > ul > li, .md-typeset .grid > .card { background: var(--ml-glass); border: 1px solid var(--ml-glass-border);
+  border-radius: .9rem; backdrop-filter: blur(1rem); -webkit-backdrop-filter: blur(1rem); }
+.md-typeset .grid.cards > ul > li:hover { border-color: var(--ml-accent); box-shadow: 0 .4rem 1.4rem #1f6fd11f; }
+
+/* a page not written yet */
+.md-typeset .admonition.todo { border-color: #a86500; }

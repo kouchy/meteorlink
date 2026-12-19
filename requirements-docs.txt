@@ -1,0 +1,4 @@
+# To build the documentation site (docs/, zensical.toml): pip install -r requirements-docs.txt, then zensical serve.
+# Not needed to run MeteorLink.
+zensical==0.1.7                # the site generator
+mkdocstrings-python==2.0.11     # the reference of the Python modules, read from their docstrings
