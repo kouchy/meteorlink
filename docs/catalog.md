@@ -14,8 +14,13 @@ datasets/<id>.toml      one per dataset: one camera, one format, one licence, on
 events/<id>.toml        optional: what was observed (a shower and its year, a cluster, a fireball)
 campaigns/<id>.toml     optional: who observed and how
 cache/                  made by the commands; can be deleted, `index` makes it again
+settings.yaml           the limits of the site (downloads, proposals): changed on /admin/settings or by hand (see Settings)
+roles.yaml              the roles of the logins and the groups (see Accounts): changed on /admin/roles or by hand
 thumbnails/<id>.json    written by the site: the thumbnail an admin chose for a dataset (delete it: the default again)
-requests/r<time>-<x>.json  written by the site: a request of computation an admin made (see Administration)
+requests/r<time>-<x>.json  written by the site: a request of computation of the team (see Administration)
+runs/<request id>/      written by the runner: what FMDT found again (see The runner of the requests)
+proposals/              written by the site: the labels the visitors propose (see Proposals of labels)
+cache/quota.json        written by the site: what each place downloaded and proposed today (keyed hashes, no address)
 logs/audit.jsonl        written by the site: every action of an admin, appended only
 logs/downloads.jsonl    written by the site: every download (what, how many bytes; no address, no name)
 ```
@@ -34,7 +39,15 @@ data_root = "/mnt/raid1/meteors"     # every path below is relative to it and ca
 cache = "cache"                      # optional; never inside data_root
 url = "https://meteors.example.org"  # optional: the public address of the site, for the links of the manifests
 publish_annotators = false           # optional: show who made each label
+
+[map]                                # optional: the tiles of the map of the places (without it: a grid of latitudes and longitudes)
+tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # https, {z} {x} {y}: follow the terms of the provider
+attribution = "© OpenStreetMap contributors"               # shown on the map, as the provider asks
+max_zoom = 19                        # optional
 ```
+
+The origin of the tiles is the only address besides the site that the pages may load images from (the
+Content-Security-Policy is made from it). Without `[map]` the pages load nothing from anywhere else.
 
 `datasets/gem26-b12.toml`
 ```toml
@@ -52,10 +65,18 @@ owner = "Who to ask."
 visibility = "public"                # "public" (default) or a list of groups of the LDAP: then it exists only for their accounts and the admins
 former_ids = ["geminids-2026-ground-basler-12mm"]   # optional: its former names, which lead to it
 
-[sensor]                             # sensor, optics, settings, position: free tables, shown as written
+[sensor]                             # sensor, optics, settings, position: free tables, shown as written. On the
+                                     # page of the dataset the team fills them: the usual keys of each table are
+                                     # offered first (admin.TABLE_KEYS: unit, example), any other may be added;
+                                     # "Preview" beside the heading shows them as a visitor sees them.
+                                     # The licence (license = "CC-BY-4.0") is chosen among the usual ones of open
+                                     # data, each explained (main.js LICENCES), or written; a visitor reads what it allows
 model = "Basler acA1920-40um"
 [optics]
 focal_mm = 12
+[position]                           # latitude and longitude (degrees, WGS84), when given, put the dataset on the map
+latitude = 43.74
+longitude = -0.30
 
 [[sessions]]                         # one continuous recording: a night, a flight
 id = "12"
@@ -72,7 +93,27 @@ note = "First release: the two nights."
 sessions = { "12" = "sha256:0141…", "13" = "sha256:77e0…" }
 ```
 
+`campaigns/geminids-2026-ground.toml`
+```toml
+title = "Geminids 2026, ground campaign"
+summary = "The field machine and its Basler cameras, under a new Moon."
+start = 2026-12-11
+end = 2026-12-15
+place = "Somewhere dark"
+latitude = 44.64                     # optional, both or neither (degrees, WGS84): the campaign on the map of the places
+longitude = 5.90
+team = ["A", "B"]
+publications = ["..."]
+```
+
 A key that is not known is an error, so that a typing mistake cannot silently drop a licence or a visibility.
+
+**The map of the places** (`static/catalog/map.js`), on the home page and on the page of a campaign or an event:
+the campaigns that say where they were, and the datasets whose `[position]` says it (on the home page, those whose
+campaign has no coordinates; on the page of a campaign, its datasets: the stations of a triangulation). Places
+closer than a few pixels at the zoom shown are one pin, which lists them. Dragged with the mouse or a finger, zoomed
+with its buttons, Ctrl / ⌘ + wheel or + and − (the wheel alone scrolls the page). With the tiles of `[map]` it is a
+map; without, a grid of latitudes and longitudes in the same projection (Mercator).
 A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
 
 ## Fingerprints and versions
@@ -165,14 +206,14 @@ imports, are known to it (`static/catalog/viewer.js`).
 A night weighs terabytes: nothing makes it into an archive on demand. The *Download* menu of the viewer offers:
 
 - **an extract**: the frames of the object selected with a second on each side (or two seconds around the frame
-  shown, or the range typed), at most 2 GB of frames (`download.EXTRACT_MAX_BYTES`). It is a ZIP holding a session
+  shown, or the range typed), at most 2 GB of frames (`downloads.extract_max_gb` of the settings). It is a ZIP holding a session
   folder that `formats.open_session` reads like the original: the segments, raw (`.bin`) or compressed without loss
   (`.binz`), their times (`.csv`), a `session_*.json` with the image size and format only (frames recorded with two
   settings of the camera, across a restart of the acquisition, are extracted apart), the labels of these frames
   (`labels.json`, frames counted from the first frame of the extract, negative when a label starts before it), a
   `README.txt` (licence, citation, how to read) and `SHA256SUMS`. Its weight is asked first (`&check=1`), and the
   server refuses (413) what is too heavy. Two extracts are made at a time and four made or being sent, one per address
-  at a time and twenty per address in ten minutes. An extract waits in `cache/tmp/` (never in the data, nor in a
+  at a time and twenty per address in ten minutes (`downloads.extracts_per_10min`). An extract waits in `cache/tmp/` (never in the data, nor in a
   `/tmp` held in memory) until it is sent;
 - **an extract as a FITS cube**, for the tools of astronomy (astropy, ds9): `frames.fits` (width × height × frames,
   16-bit integers, the values MeteorLink reads, rows counted upwards as FITS does; `DATE-OBS`, `EXPTIME`, the pixel
@@ -200,8 +241,19 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
   `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
   `<dataset>/<session>/`, with one `session_*.json` per start of the acquisition. The page of a dataset gives the
-  manifest of all its sessions;
+  manifest of all its sessions. The command is all one needs: wget reads the manifest itself (`-i URL`); the
+  manifest is there for the other tools (a download manager, a script), as a list of addresses or as JSON with the
+  size of each file;
 - **the small files**: FMDT detections (CSV), the published ground truth (JSON), the fmdt-check file.
+
+**A day's downloads.** Without an account, one place (an IPv4 address, an IPv6 /56) takes at most
+`downloads.visitor_daily_gb` a day (20 GB by default; 0: no limit), counted in what was sent (extracts, videos and
+files); an account takes `downloads.account_daily_gb` (0 by default: no limit). The day is the UTC day. What is left
+is shown in the *Download* menu of the viewer and the panel of a dataset (`/api/quota`); an extract heavier than
+what is left is refused before it is made (`check=1` says it), and a request beyond it is refused (429) with
+`Retry-After` until 00:00 UTC. What a download needs is held when it starts and what it did not send is given back
+at its end, so that downloads at the same time cannot go beyond the limit together. The counts are in `cache/quota.json`: per place, a hash keyed by `proposals/.key`, never
+the address, 20 000 places a day at most, nothing kept from the days before.
 
 A refusal because the site is busy (503) or because of the limits (429) says when to try again (`Retry-After`). A
 download still slower than 32 KB/s on average after five minutes is cut: it held a place others wait for (`wget -c`
@@ -231,14 +283,27 @@ logout_url = "/logout"
 ```
 
 `roles.yaml`, in the catalog folder, gives the roles to logins and to groups (comments allowed); a login takes the
-highest of its own and of its groups, and one in none is a reader, as a visitor:
+highest of its own and of its groups (an account in several groups takes the one with the most rights), and one in
+none is a reader, as a visitor. The groups made for it in the LDAP are `meteorlink_annotator`,
+`meteorlink_validator` and `meteorlink_admin`; *Administration > Accounts and roles* adds them in one click, and
+changes the file there (the file before kept as `roles.yaml.bak`, comments kept):
 
 ```yaml
 roles:
-  admin:     {users: [acassagne]}             # FMDT requests, and everything below
-  validator: {groups: [meteor]}               # descriptions, thumbnails, proposals, the administration page
-  annotator: {groups: [interns], users: [x]}  # proposes labels (anyone may, for now: the queue is the same)
+  admin:     {users: [acassagne], groups: [meteorlink_admin]}   # the settings of the site, the roles, the downloads, the audit log
+  validator: {groups: [meteorlink_validator]}                   # descriptions, thumbnails, proposals, FMDT again on a session
+  annotator: {groups: [meteorlink_annotator]}                   # proposes labels under the login, with the limits of an account
 ```
+
+| may | visitor | annotator | validator | admin |
+|---|---|---|---|---|
+| read, download within the limits of an address, propose labels with a name | ✓ | ✓ | ✓ | ✓ |
+| propose under the login, with the limits of an account | | ✓ | ✓ | ✓ |
+| edit the descriptions (on the pages), choose thumbnails, decide proposals, run FMDT again | | | ✓ | ✓ |
+| the settings of the site, the roles, the downloads, the audit log | | | | ✓ |
+
+Each role has a colour; what a role adds to a page is drawn with a line of that colour and a badge with its name, so
+that the team sees what a visitor does not.
 
 The file is read again when it changes; one that cannot be used is never taken (the last good one stays, its error is
 shown to the admins on `/admin`, *Accounts*). The groups of a login are kept 10 minutes; when the directory does not
@@ -293,44 +358,105 @@ RequestHeader set X-Catalog-Proxy "the secret of proxy.secret"
 
 ## Administration
 
-`/admin`, for a validator or an admin (*Accounts*; in development `serve --dev-roles`, *Admin* in the header):
+As much as possible is administered where a visitor looks, in the colour of the role (*Accounts*; in development
+`serve --dev-roles`: the role is chosen in the header, the badge *demo* says it):
 
-- **the description of a dataset**: title, summary, licence, DOI, citation, owner, changed one at a time in
-  `datasets/<id>.toml`. The rest of the file stays as written, comments included: the file read back must be the old
-  one with that field only changed, else nothing is written (then edit it by hand). The index changes at once, as
-  `catalog.py index` would make it. The other fields (sessions, versions, sensor, visibility) are edited in the file;
-- **requests of computation**: FMDT again on a session with other settings. A request is the dataset, the session and
-  the four settings of FMDT, checked against the bounds MeteorLink Campaign uses (`review/fmdtparams.py`), and a note
-  of one line. It waits in `requests/`, fifty at most (the site refuses more, the runner looks at no more), for the
-  runner (below): the site never runs a command
-  (design, section 14.4). The queue shows the state of each request (waiting, running and how far, done with its
-  tracks and meteors, failed and why) and the files of its run;
-- **proposals of labels** (below): the queue of what visitors sent, their differences, the file for Campaign;
-- **downloads**: what was taken away, per dataset;
-- **the audit log**: every action above and every thumbnail chosen, who, when, what it changed, written once the
-  action is done; when the log cannot be written, the admin sees an error.
+- **the page of a dataset**: a pencil by the title, the summary, the licence, the DOI, the citation and the owner; the
+  event and the campaign chosen among those of the catalog; the keys of the sensor, the optics, the settings and the
+  position added, changed or removed in their panels. Each change is written in `datasets/<id>.toml`, the rest of
+  the file as written, comments included: the file read back must be the old one with that change only, else nothing
+  is written (then edit it by hand). The index changes at once, as `catalog.py index` would make it. The sessions,
+  the versions and the visibility are edited in the file;
+- **the viewer**: the thumbnail of the dataset, and **FMDT on this session** (validator and admin): the four
+  settings of FMDT checked against the bounds of MeteorLink Campaign (`review/fmdtparams.py`), and more of its
+  options, numbers only, each within its bounds (`FMDT_MORE`: `--trk-angle`, `--mrp-s-min`, `--mrp-s-max`,
+  `--trk-meteor-min`, `--knn-k`; empty: as during the night), and **FMDT_EXTRA**, any other option of FMDT, checked
+  against the `--help` of the FMDT the runner will run (`review/fmdtparams.check_fmdt_extra`: letters, digits and
+  `- _ . : , + =` only; refused: what reads or writes files (any option with *path* in its name, the videos), what
+  changes which frames FMDT reads, `--log-trk-end` and `--log-hexa` (the live view reads the logs), the options that
+  have a field). Filled with those of the last request of the session. Not there: the options of the acquisition
+  (FMDT_SHIFT, FMDT_BLACK: the frames are those of the night). The panel says which FMDT will run (what the runner
+  said of it: program, tag, commits since the tag, commit, sha256 of the program, when the runner last looked at the
+  queue), and shows **the exact command** the runner will run, asked to the server as it is typed
+  (`/api/admin/fmdt/preview`, built by `runner.command` as the runner builds it), or what is wrong. *Draw its tracks
+  live* (checked by default for a session of an hour or less): FMDT then writes a log per frame, slower on a long
+  session. The same form is on *Administration > Computations*, for any session. The request waits in `requests/`, fifty at most (the site refuses more, the runner looks at no
+  more), for the runner (below): the site never runs a command (design, section 14.4). Both panels are placed like
+  those of the viewer: under the timeline, or left or right of the image; panels stacked at one side are parted by
+  bars to drag (the share of the height of the two panels around each bar; double-click: equal shares), kept by the
+  browser;
+- **FMDT running, for everyone**: while the runner runs FMDT on a session, its viewer shows it to every visitor
+  (`/api/run/live`, read every 3 s): a green dot, how far it went, its settings and the meteors found so far; with
+  live tracks, the meteors drawn on the timeline and on the image (dashed) as FMDT finds them. Nothing of who asked.
+
+`/admin` has a tab per subject (`/admin/<tab>`): **Datasets** (a timeline to choose one, its description),
+**Proposals** (below), **Computations** (the queue: the state of each request, waiting, running and how far, done
+with its tracks and meteors, failed and why, the files of its run), and for an admin **Downloads** (what was taken
+away, per dataset), **Settings** (below), **Accounts and roles** and **Audit log** (every action, who, when, what it
+changed, written once the action is done; when the log cannot be written, the admin sees an error).
+
+### Settings
+
+`settings.yaml` in the catalog folder holds the limits an admin may change, on *Administration > Settings* or by
+hand (comments kept; read again within 5 s when it changes). With `serve --dev-roles`, where anyone may say admin,
+the site uses `settings.dev.yaml` and `roles.dev.yaml` instead: a demonstration never changes what a real site takes. A value that is not valid is not used: its default
+holds, and the page says why. Without `ruamel.yaml` the defaults hold and the page cannot change them.
+
+```yaml
+downloads:
+  visitor_daily_gb: 20       # what one place (address) may download a day without an account; 0: no limit
+  account_daily_gb: 0        # the same for an account; 0: no limit
+  extract_max_gb: 2          # the frames of one extract (or video) at most (10 at most: four are made at once, in the cache)
+  extracts_per_10min: 20     # extracts and videos per place in ten minutes
+  files_per_10min: 600       # files of a session per place in ten minutes
+proposals:
+  visitor_daily: 10          # proposals a place may send a day without an account
+  account_daily: 50          # the same for an account
+  max_objects: 2000          # objects in one proposal, stars included (10000 at most)
+  max_per_minute: 6          # objects other than stars per minute of the session, on average, beyond which a proposal is not plausible
+  max_in_10s: 12             # objects other than stars that start within ten seconds, at most
+  waiting_max: 300           # proposals waiting in all
+```
 
 ### Proposals of labels
 
 The only thing the public writes (design, section 15.5), and only where admins exist to read it (with `--dev-roles`
 until LDAP; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
-the visitor with a name or pseudonym (1 to 40 characters, one line). `meteorlink/catalog/proposals.py` keeps them in
+the visitor with a name or pseudonym (1 to 40 characters, one line; an annotator proposes under the login), and
+two things the visitor may add: an e-mail address, so that the team can thank them (never shown nor shared: it is
+in the file of the proposal for the team only, never in the audit log nor in the file for Campaign), and a comment,
+what was added or changed and why (1000 characters, 20 lines). The dialog says how many proposals are left today. `meteorlink/catalog/proposals.py` keeps them in
 `proposals/` of the catalog folder, one small JSON file each, that only the admins see; nothing of it is shown on the
-site. What is kept is checked: the dataset and the session, the name, and at most 500 objects of a known class with
+site. What is kept is checked: the dataset and the session, the name, and at most 10 000 objects of a known class with
 their frames (in the session), their points, the times of their frames and a note of one line (300 characters);
 nothing else of the file. The address of the visitor is not kept: only a hash keyed by `proposals/.key` (made once,
-0600), to see that several proposals come from one place. Limits: 6 proposals per address and hour (counted once the
-request is read), 20 waiting under one name, 20 from one place, 300 waiting in all, 600 files kept (decided ones
-included: an admin removes them), 256 kB a request, 383 kB a proposal as kept. A place is the IPv4 address, or for
+0600), to see that several proposals come from one place. Limits: `proposals.visitor_daily` a day per place (10 by default; an account:
+`proposals.account_daily`), 30 tries per address and hour (counted once the request is read), 20 waiting under one
+name, 20 from one place, 300 waiting in all, 600 files kept (decided ones
+included: an admin removes them), 6 MB a request, 4 MB a proposal as kept. A place is the IPv4 address, or for
 IPv6 its /56 (what a provider gives one home), or the IPv4 address within it (mapped, 6to4, Teredo). Names and notes
 are NFKC, without control, invisible or direction characters (ZWNJ and ZWJ stay between two signs: Persian, emoji);
 a name has a letter or a digit. The folder is 0750, its files 0640 (an older folder open to the others is closed).
 A file of the queue that cannot be read is listed *unreadable* on `/admin`: it counts as waiting, and can only be
 removed. A credit "(proposed by NAME)" that Campaign added to a note is never counted as a change of the note.
+A proposal that cannot be real labels is refused before it is kept, so that the disks cannot be filled with noise:
+more objects than `proposals.max_objects` (stars included), or, stars left out (they are there all night), more than
+`max_per_minute` objects per minute of the session on average (at least `max_in_10s`), or more than `max_in_10s`
+objects starting within ten seconds. When the queue holds `waiting_max` proposals, nobody can propose until the team
+has decided some: the page says so before the dialog (`/api/quota?p=1`, the count read at most every 10 s), the
+server refuses any that comes all the same, and the labels stay in the browser of the visitor (*Export* saves them).
+The tries of an address and its daily limit are counted before the body of a proposal is read, two are read at once at
+most, and a body is at most what `max_objects` objects take; the summaries of the queue are kept in memory while their
+files do not change. Comparing a proposal with the published labels looks at a bounded number of labels per object
+(`review/proposal.py`: CANDIDATES, WALK) and finds the twins of a file by cells of the tolerances: 10 000 stars take
+about a second.
 
 On `/admin`, an admin sees each proposal (when, which session, who, how many labels, its state) and its
 **Differences** with the published ground truth: the comparison of MeteorLink Campaign (`review/proposal.py`), new,
-changed and the same, the objects to decide first with a link to their frame. The catalog never writes the data: the
+changed and the same, the objects to decide first with a link to their frame. **In the viewer**
+(`/d/<d>/<s>?proposal=<id>`, for the team) opens the session with the proposal over it: its objects on the image and
+the timeline in the colour of their state (new, changed with the published one dashed beside it, the same), a bar to
+go from one to the next (the viewer goes to its first frame) and to mark the proposal accepted or refused. The catalog never writes the data: the
 proposal is accepted where the ground truth is written. **File** downloads it as a `meteorlink-catalog-labels` file
 with `proposed_by`; *Proposal…* in the Replay of MeteorLink Campaign compares it with the night, and a new object
 accepted there keeps the name of who proposed it in its note (published with it). Then **Accepted** or **Refused**
@@ -356,9 +482,20 @@ on the whole session:
   night, and the run is refused at once rather than failing after hours;
 - not reproduced: the options changed live during the night and its restarts of FMDT (each one started its tracking
   again). A run is one FMDT over the whole session;
-- the command is a list, never a shell: the program given by `--fmdt`, the four settings of the request (checked
-  again: the file of the queue is only a file), and the fixed options of the night (`--opts`, by default those of
-  `run_night.sh` without its videos: `--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6`);
+- the command is a list, never a shell: the program given by `--fmdt`, the four settings of the request and its
+  more settings (checked again: the file of the queue is only a file), `--log-path`, and the fixed options of the
+  night (`--opts`, by default those of `run_night.sh` without its videos: `--mtn-no-reg --trk-all --trk-angle 10
+  --mrp-s-min 6`). FMDT keeps the first occurrence of an option: the more settings of a request override those;
+- when it starts, and each time it looks at the queue, the runner asks its FMDT `--version` and `--help` and writes
+  `runs/runner.json` (program, version line, tag, commits since, commit, sha256 of the program, its options and
+  whether each takes a value, its fixed options, the time): what the site shows before a run is asked, and what
+  FMDT_EXTRA is checked against (again by the runner, with its own reading);
+- while FMDT runs, every 2 s, the runner writes `runs/<id>/live.json`, which the site shows to the visitors of the
+  session: how far FMDT went and its meteors, from the line FMDT writes on its stderr for each frame (at no cost);
+  with live tracks (`--log-path runs/<id>/.live`), the meteors of the tracks table of its newest complete log (with
+  `--trk-all` that table holds every track since the start: a log per frame grows with the night, hence the choice),
+  the older logs removed as it goes (a night would leave a million files). At the end, and for a run interrupted, the
+  logs and `live.json` are removed: `tracks.txt` is what stays;
 - FMDT's frames are the frames of the session (0 = its first frame): its tracks need no index;
 - the results go to `runs/<request id>/` of the catalog folder: `tracks.txt`, `stderr.log`, `fmdt_params.txt` (as a
   run of the night), `run.json` (the request, the command, the shift and black levels used, frames, times, exit
