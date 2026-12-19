@@ -42,11 +42,11 @@ let ROLE = ROLES.includes(localStorage.getItem('catalog_role')) ? localStorage.g
 let LOGIN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(localStorage.getItem('catalog_login') || '') ? localStorage.getItem('catalog_login') : '';
 const devAcc = () => CAT && CAT.dev_account && CAT.dev_account.login ? CAT.dev_account : null;
 // the account signed in (the front server's, or one of the simulated directory): {login, role, name}, else null
-const me = () => CAT && CAT.account && CAT.account.login ? CAT.account : devAcc();
+const myAccount = () => CAT && CAT.account && CAT.account.login ? CAT.account : devAcc();
 // the name an account gives itself (people.py): written with the labels it proposes, instead of its login
 async function setMyName(name) {
   const r = await post('api/me/name', {name});
-  const A = me();
+  const A = myAccount();
   if (A) A.name = r.name;
   return r.name;
 }
@@ -616,7 +616,7 @@ async function sessionView(did, sid, g0, me) {
       <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
   view().hidden = true; view().innerHTML = '';
   await viewer.open({d: d.id, s: sid, admin, can, need, roleBadge, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, extract: d.extract !== false, thumbnail: d.thumbnail, fps: s.fps,
-                     quota, quotaText, account: me(), setName: setMyName, onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
+                     quota, quotaText, account: myAccount(), setName: setMyName, onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
 }
 
 // ---- the labelled objects of every dataset: a search across the catalog (/api/objects) ----
@@ -1064,6 +1064,7 @@ async function route() {
     if (me !== route.seq) return;   // another page was asked since: this one shows nothing
     const missing = e.message === 'not found' || e instanceof URIError;
     crumbs([['Datasets', '/']]);
+    view().hidden = false;   // the viewer may have hidden it before failing: the error is never a blank page
     view().innerHTML = `<div class="empty">${icon(missing ? 'search' : 'triangle-alert')}<b>${missing ? 'This page does not exist (or is not public).'
       : 'The catalog cannot be read now.'}</b>${missing ? '' : `<span class="err">${esc(e.message)}</span>`}<a class="btn" href="/">${icon('arrow-left')}Back to the datasets</a></div>`;
   }
