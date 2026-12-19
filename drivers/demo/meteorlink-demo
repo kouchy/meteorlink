@@ -97,6 +97,7 @@ class DemoCamera(mldriver.Camera):
         self.pl = read_playlist(cam_id)
         self.settings, self.stop = settings, stop
         self.model, self.serial = self.pl["model"], self.pl["serial"]
+        self.public_id = os.path.basename(self.pl["path"])   # no path outside the night is written in it
         self.reader, self.k, self.vi, self.n = None, -1, -1, 0
 
     def open(self):
@@ -111,12 +112,12 @@ class DemoCamera(mldriver.Camera):
 
     def applied(self):
         return {"pixel_format": "Mono8", "fps": self.fps, "gain_db": self.settings["gain_db"],
-                "width": self.w, "height": self.h, "playlist": self.pl["path"], "videos": len(self.pl["videos"]),
+                "width": self.w, "height": self.h, "playlist": self.public_id, "videos": len(self.pl["videos"]),
                 "loop": self.pl["loop"]}
 
     def describe(self):
         return "%s SN %s | %dx%d Mono8 | gain=%g dB (digital) | fps=%g (resulting %g) | playlist %s, %d videos%s" % (
-            self.model, self.serial, self.w, self.h, self.settings["gain_db"], self.fps, self.fps, self.pl["path"],
+            self.model, self.serial, self.w, self.h, self.settings["gain_db"], self.fps, self.fps, self.public_id,
             len(self.pl["videos"]), ", loop" if self.pl["loop"] else "")
 
     def _next_video(self):

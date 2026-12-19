@@ -6,9 +6,12 @@ cameras, how to apply its settings and how to read one frame:
 
   - the command line of the contract, its exit codes and its JSON answers;
   - the manifest (driver.toml) and the settings file, checked against it;
-  - the raw segments (seg_<UTC>.bin + seg_<UTC>.csv), session_<UTC>.json, camera_config*.toml, summary_<UTC>.txt;
+  - the files of the night, in the folders of layout 2 (docs/users/night-layout.md): recording/seg_<UTC>.bin (or
+    .binz, compressed by meteorlink/review/segz.py) + .csv, acquisition/session_<UTC>.json and summary_<UTC>.txt,
+    config/camera_config*.toml;
   - the status lines and messages that Campaign reads from acquisition.log (written on stderr);
-  - the FMDT feed: 8-bit frames on a FIFO in the RAW-STREAM format of FMDT, with fmdt_index.csv;
+  - the FMDT feed, which every driver gives: 8-bit frames on a FIFO in the RAW-STREAM format of FMDT, with
+    fmdt/live/fmdt_index.csv;
   - SIGTERM / SIGINT (clean stop) and SIGUSR1 (close the FIFO so that FMDT can be restarted);
   - FfmpegReader: the frames of an ffmpeg process that writes 8-bit gray rawvideo on its stdout.
 
@@ -21,7 +24,8 @@ A driver gives a Driver object (probe, check, configure, camera) to main():
     sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), MyDriver()))
 
 This module never writes outside the --out folder of the command (and the FIFO it is given), and only Mono8 frames
-can be sent to FMDT. Standard library only (Python 3.11 or newer: tomllib).
+can be sent to FMDT. Standard library only (Python 3.11 or newer: tomllib); compressed segments need segz.py of this
+repository and zstd (Python 3.14, or the zstandard package) or the lz4 package.
 """
 
 import argparse
@@ -53,6 +57,13 @@ BYTES_PER_PIXEL = {"Mono8": 1.0, "Mono10": 2.0, "Mono10p": 1.25, "Mono12": 2.0, 
 SETTING_TYPES = ("int", "float", "enum", "bool", "string")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 TIMEOUT = object()   # what Camera.read() gives when no frame came within its timeout
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")   # segz.py is read from here
+
+# where acquire and preview write, inside --out: the folders of a night, layout 2 (docs/users/night-layout.md)
+RECORDING = "recording"                        # seg_<UTC>.bin / .binz + seg_<UTC>.csv
+ACQUISITION = "acquisition"                    # session_<UTC>.json, summary_<UTC>.txt (acquisition.log: the launcher)
+CONFIG = "config"                              # camera_config.toml, camera_config_applied.toml
+FMDT_LIVE = os.path.join("fmdt", "live")       # fmdt_index.csv
 
 
 class DriverError(Exception):
@@ -136,8 +147,8 @@ def check_manifest(m):
         p.append("kind: only 'frames' is defined by contract 1")
     if not isinstance(m.get("simulated"), bool):
         p.append("simulated: true or false")
-    if not isinstance(m.get("fmdt"), bool):
-        p.append("fmdt: true or false (the driver can feed FMDT with --fmdt-fifo)")
+    if "fmdt" in m:
+        p.append("fmdt: removed from the contract, every driver feeds FMDT (--fmdt-fifo)")
     pf = m.get("pixel_formats")
     if not isinstance(pf, list) or not pf or any(f not in BYTES_PER_PIXEL for f in pf):
         p.append("pixel_formats: a list of %s" % ", ".join(BYTES_PER_PIXEL))
@@ -273,6 +284,7 @@ class Camera:
     model, serial, simulated = "", "", False
     timestamp_source, tick_hz = "host-monotonic", 1_000_000_000
     input_over, error = False, None
+    public_id = None   # the id written in session_*.json, when the id given is a path outside the night (a playlist)
 
     def open(self):
         """Open the camera, apply its settings. Returns {width, height, pixel_format, fps}; DriverError when it
@@ -280,9 +292,10 @@ class Camera:
         raise NotImplementedError
 
     def read(self, timeout):
-        """(frame bytes, camera timestamp or None, block id or None); None at the end; TIMEOUT when no frame came
-        within timeout seconds. None camera timestamp: the host monotonic clock in ns is written; None block id: the
-        index of the frame."""
+        """(frame bytes, camera timestamp or None, block id or None[, UTC in ns]); None at the end; TIMEOUT when no
+        frame came within timeout seconds. None camera timestamp: the host monotonic clock in ns is written; None
+        block id: the index of the frame. The UTC, when given, is the time of the frame (a camera that knows when it
+        took it); else the time the frame was read."""
         raise NotImplementedError
 
     def applied(self):
@@ -411,6 +424,28 @@ def ffmpeg_bin():
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
+# Compressed segments (.binz): the writer of meteorlink/review/segz.py
+# ------------------------------------------------------------------------------------------------------------------ #
+
+def segz_module():
+    """meteorlink.review.segz of this repository, None when the driver runs without it."""
+    if REPO not in sys.path:
+        sys.path.append(REPO)
+    try:
+        from meteorlink.review import segz
+    except ImportError:
+        return None
+    return segz
+
+
+def available_codecs(manifest):
+    """The codecs of the manifest this machine can write now: 'none', and 'zstd' / 'lz4' when segz.py and their
+    library are there."""
+    segz = segz_module()
+    return [c for c in manifest["codecs"] if c == "none" or (segz and segz.codec_available(c)[0])]
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
 # Acquisition: segments, session, status, FMDT
 # ------------------------------------------------------------------------------------------------------------------ #
 
@@ -425,7 +460,7 @@ class Frame:
 class Stats:
     def __init__(self):
         self.grabbed = self.gaps = self.errors = self.overflow = self.written = self.skipped = 0
-        self.reconnects = self.bytes_written = 0
+        self.reconnects = self.bytes_written = self.bytes_raw = 0
         self.raw_enabled = True
         self.fmdt_connected = False
         self.fmdt_sent = self.fmdt_dropped = self.fmdt_offline = 0
@@ -439,13 +474,65 @@ def free_gb(path):
         return -1.0
 
 
-class SegmentWriter(threading.Thread):
-    """Writes the frames of its queue into seg_<UTC>.bin + seg_<UTC>.csv, a new segment every segment_s seconds of
-    frames. keep > 0 (preview): only the newest keep segments are left on the disk."""
+class RawFile:
+    """seg_<UTC>.bin: the frames as they came, back to back."""
 
-    def __init__(self, out, segment_s, min_free_gb, stats, pool, keep=0):
+    ext = ".bin"
+
+    def __init__(self, path):
+        self.f = open(path, "xb", buffering=0)
+
+    def write(self, data):
+        view = memoryview(data)
+        while view:
+            view = view[self.f.write(view):]
+        return len(data)
+
+    def close(self, ok=True):
+        try:
+            os.fsync(self.f.fileno())
+            if hasattr(os, "posix_fadvise"):   # do not fill the page cache with the whole night
+                os.posix_fadvise(self.f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        except OSError:
+            pass
+        self.f.close()
+
+
+class ZFile:
+    """seg_<UTC>.binz: every frame compressed on its own (docs/segment-format.md), by the writer of segz.py. Mono8 is
+    written with the identity transform: no pass of Python over the pixels, the codec does all the work."""
+
+    ext = ".binz"
+
+    def __init__(self, path, geo, codec, level):
+        self.segz = segz = segz_module()
+        tr = "identity" if geo["pixel_format"] == "Mono8" else None
+        self.w = segz.Writer(path, geo["width"], geo["height"], geo["pixel_format"], geo["frame_bytes"], codec=codec,
+                             level=level, transform=tr)
+
+    def write(self, data):
+        return self.segz.RECORD.size + self.w.write(data)
+
+    def close(self, ok=True):
+        f = self.w.f
+        try:
+            if f and ok:
+                f.flush()
+                os.fsync(f.fileno())
+        except OSError:
+            pass
+        self.w.close(finish=ok)   # after a failed write: no index, the file says by itself that it is not complete
+
+
+class SegmentWriter(threading.Thread):
+    """Writes the frames of its queue into recording/seg_<UTC>.bin (or .binz) + seg_<UTC>.csv, a new segment every
+    segment_s seconds of frames. keep > 0 (preview): only the newest keep segments are left on the disk."""
+
+    def __init__(self, out, segment_s, min_free_gb, stats, pool, geo, codec="none", level=1, keep=0):
         super().__init__(daemon=True)
         self.out, self.segment_s, self.min_free, self.stats, self.keep = out, segment_s, min_free_gb, stats, keep
+        self.folder = os.path.join(out, RECORDING)
+        self.geo, self.codec, self.level = geo, codec, level
         self.q = queue.Queue(maxsize=pool)
         self.pool = pool
         self.made = []   # the segments this writer created, oldest first (only these may be pruned)
@@ -457,19 +544,25 @@ class SegmentWriter(threading.Thread):
         except queue.Full:
             return False
 
+    def _open(self, name):
+        if self.codec == "none":
+            return RawFile(name + RawFile.ext)
+        return ZFile(name + ZFile.ext, self.geo, self.codec, self.level)
+
     def run(self):
-        f = csv = None
+        seg = csv = None
         name, seg_start = None, None
 
-        def close():
-            if f:
-                f.flush()
-                os.fsync(f.fileno())
-                if hasattr(os, "posix_fadvise"):   # do not fill the page cache with the whole night
-                    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-                f.close()
+        def close(ok=True):
+            if seg:
+                seg.close(ok)
             if csv:
                 csv.close()
+
+        def stop_raw(msg):
+            log(msg)
+            self.stats.raw_enabled = False
+            self.stats.skipped += 1
 
         while True:
             fr = self.q.get()
@@ -478,49 +571,42 @@ class SegmentWriter(threading.Thread):
             if not self.stats.raw_enabled:
                 self.stats.skipped += 1
                 continue
-            if f is None or fr.mono - seg_start >= self.segment_s:
+            if seg is None or fr.mono - seg_start >= self.segment_s:
                 close()
-                f = csv = None
+                seg = csv = None
                 fg = free_gb(self.out)
                 if 0 <= fg < self.min_free:
-                    self.stats.raw_enabled = False
-                    self.stats.skipped += 1
-                    log("(EE) only %.1f GB free on the output disk: RAW RECORDING STOPPED (FMDT feed continues)" % fg)
+                    stop_raw("(EE) only %.1f GB free on the output disk: RAW RECORDING STOPPED (FMDT feed continues)" % fg)
                     continue
-                name = os.path.join(self.out, "seg_" + fmt_ut(fr.ut_ns))
+                name = os.path.join(self.folder, "seg_" + fmt_ut(fr.ut_ns))
                 try:
-                    f = open(name + ".bin", "xb", buffering=0)
+                    seg = self._open(name)
                     csv = open(name + ".csv", "x", buffering=1)
                     csv.write(CSV_HEADER)
-                except OSError as e:
-                    log("(EE) cannot create segment %s: %s -> RAW RECORDING STOPPED" % (name, e.strerror))
-                    close()
-                    f = csv = None
-                    self.stats.raw_enabled = False
-                    self.stats.skipped += 1
+                except Exception as e:   # OSError, or SegzError of the writer
+                    close(False)
+                    seg = csv = None
+                    stop_raw("(EE) cannot create segment %s: %s -> RAW RECORDING STOPPED" % (name, getattr(e, "strerror", None) or e))
                     continue
                 seg_start = fr.mono
                 self.made.append(name)
                 self._prune()
             try:
-                view = memoryview(fr.data)
-                while view:
-                    view = view[f.write(view):]
+                self.stats.bytes_written += seg.write(fr.data)
+                self.stats.bytes_raw += len(fr.data)
                 csv.write("%s,%d,OK,%d,%d\n" % (fmt_ut(fr.ut_ns), fr.block_id, fr.index, fr.cam_ts))
                 self.stats.written += 1
-                self.stats.bytes_written += len(fr.data)
-            except OSError as e:
-                log("(EE) write error on %s.bin: %s -> RAW RECORDING STOPPED (FMDT feed continues)" % (name, e.strerror))
-                close()
-                f = csv = None
-                self.stats.raw_enabled = False
-                self.stats.skipped += 1
+            except Exception as e:
+                close(False)
+                seg = csv = None
+                stop_raw("(EE) write error on %s: %s -> RAW RECORDING STOPPED (FMDT feed continues)"
+                         % (name, getattr(e, "strerror", None) or e))
         close()
 
     def _prune(self):
         while self.keep and len(self.made) > self.keep:
             old = self.made.pop(0)
-            for ext in (".bin", ".csv"):
+            for ext in (RawFile.ext, ZFile.ext, ".csv"):
                 try:
                     os.remove(old + ext)
                 except OSError:
@@ -545,7 +631,7 @@ class FmdtFeed(threading.Thread):
         self.q = collections.deque()
         self.cv = threading.Condition()
         self.closed = False
-        self.idx_path = os.path.join(out, "fmdt_index.csv")
+        self.idx_path = os.path.join(out, FMDT_LIVE, "fmdt_index.csv")
         self.tables = {}
         stats.fmdt_black = self.black
 
@@ -583,10 +669,9 @@ class FmdtFeed(threading.Thread):
     def run(self):
         fd, session, n = -1, 0, 0
         next_try, last_black, smooth = 0.0, -1e9, -1.0
-        new = not os.path.exists(self.idx_path) or os.path.getsize(self.idx_path) == 0
+        os.makedirs(os.path.dirname(self.idx_path), exist_ok=True)
         idx = open(self.idx_path, "a", buffering=1)
-        if new:
-            idx.write(FMDT_INDEX_HEADER)
+        idx.write(FMDT_INDEX_HEADER)   # at every start: the header separates the starts (their sessions count from 1)
         while True:
             with self.cv:
                 while not self.q and not self.closed:
@@ -659,7 +744,7 @@ def status_line(st, written_fps, free, pool_free, pool, fmdt, auto_black):
     return s
 
 
-def summary_text(st, elapsed, fmdt):
+def summary_text(st, elapsed, fmdt, codec="none"):
     lines = ["", "=" * 40, "ACQUISITION SUMMARY", "-" * 40,
              "Duration:             %.2f s" % elapsed,
              "Frames grabbed:       %d (%.2f fps)" % (st.grabbed, st.grabbed / max(elapsed, 1e-9)),
@@ -667,7 +752,8 @@ def summary_text(st, elapsed, fmdt):
              "Grab errors:          %d" % st.errors,
              "RAM pool overflows:   %d" % st.overflow,
              "Frames written:       %d (%.2f GB)" % (st.written, st.bytes_written / 1e9),
-             "Compression:          none",
+             "Compression:          %s%s" % (codec, " (ratio %.2f)" % (st.bytes_raw / st.bytes_written)
+                                                  if codec != "none" and st.bytes_written else ""),
              "Frames not written:   %d" % st.skipped,
              "Camera reconnections: %d" % st.reconnects]
     if fmdt:
@@ -695,11 +781,13 @@ def acquire(args, manifest, driver, preview=False):
         stop_at = t0 + 600   # a preview never runs for ever: 10 minutes unless told otherwise
     if args.compress not in manifest["codecs"]:
         raise DriverError("--compress %s: this driver writes %s" % (args.compress, ", ".join(manifest["codecs"])))
-    if args.compress != "none":
-        raise DriverError("--compress %s: not written by the Python driver library" % args.compress)
+    if args.compress not in available_codecs(manifest):
+        raise DriverError("--compress %s: not possible on this machine (it can write: %s; zstd needs Python 3.14 or "
+                          "the zstandard package, lz4 the lz4 package)" % (args.compress,
+                                                                            ", ".join(available_codecs(manifest))))
+    if not 1 <= args.compress_level <= 19:
+        raise DriverError("--compress-level: 1 to 19")
     fifo = getattr(args, "fmdt_fifo", None)
-    if fifo and not manifest["fmdt"]:
-        raise DriverError("this driver cannot feed FMDT")
     black = getattr(args, "fmdt_black", "0")
     if black != "auto" and not (black.isdigit() and int(black) <= 255):
         raise DriverError("--fmdt-black: 'auto' or an integer 0..255 (Mono8)")
@@ -711,28 +799,34 @@ def acquire(args, manifest, driver, preview=False):
     geo = cam.open()   # refused here: nothing written in --out
     w, h, pix, fps = geo["width"], geo["height"], geo["pixel_format"], geo["fps"]
     fb = int(w * h * BYTES_PER_PIXEL[pix])
-    os.makedirs(args.out, exist_ok=True)
+    for d in (RECORDING, ACQUISITION, CONFIG):
+        os.makedirs(os.path.join(args.out, d), exist_ok=True)
     log("(II) camera %s SN %s opened" % (cam.model, cam.serial or "-"))
     log("(II) camera settings: %s" % cam.describe())
     if args.settings:
-        shutil.copyfile(args.settings, os.path.join(args.out, "camera_config.toml"))
-    write_atomic(os.path.join(args.out, "camera_config_applied.toml"),
+        shutil.copyfile(args.settings, os.path.join(args.out, CONFIG, "camera_config.toml"))
+    write_atomic(os.path.join(args.out, CONFIG, "camera_config_applied.toml"),
                  toml_text(cam.applied(), "settings in use, as the %s driver applied them" % manifest["name"]))
     stats = Stats()
     pool = max(16, min(65536, args.ram_mb * 1024 * 1024 // fb))
     log("(II) allocating RAM pool: %d frames of %d bytes" % (pool, fb))
     session = {
-        "start_utc": iso_now(), "driver": manifest["name"], "driver_contract": CONTRACT, "camera_id": args.camera or "",
-        "camera_model": cam.model, "camera_serial": cam.serial, "simulated": cam.simulated,
-        "config": os.path.abspath(args.settings) if args.settings else "", "settings": cam.applied(),
+        "start_utc": iso_now(), "driver": manifest["name"], "driver_contract": CONTRACT,
+        "camera_id": cam.public_id or args.camera or "", "camera_model": cam.model, "camera_serial": cam.serial,
+        "simulated": cam.simulated, "config": CONFIG + "/camera_config.toml" if args.settings else "",
+        "settings": cam.applied(),
         "width": w, "height": h, "pixel_format": pix, "frame_bytes": fb, "frame_rate": fps,
         "resulting_frame_rate": fps, "timestamp_tick_frequency": cam.tick_hz, "timestamp_source": cam.timestamp_source,
-        "segment_s": args.segment_s, "compression": "none", "compression_level": 0, "fmdt_fifo": fifo or "",
+        "segment_s": args.segment_s, "compression": args.compress,
+        "compression_level": args.compress_level if args.compress != "none" else 0, "fmdt_feed": bool(fifo),
         "fmdt_shift": getattr(args, "fmdt_shift", -1), "fmdt_black": black if black == "auto" else int(black),
         "ram_pool_frames": pool, "preview": preview,
     }
-    write_atomic(os.path.join(args.out, "session_%s.json" % fmt_ut(time.time_ns())), json.dumps(session, indent=2) + "\n")
-    disk = SegmentWriter(args.out, args.segment_s, args.min_free_gb, stats, pool, keep=getattr(args, "keep", 0))
+    write_atomic(os.path.join(args.out, ACQUISITION, "session_%s.json" % fmt_ut(time.time_ns())),
+                 json.dumps(session, indent=2) + "\n")
+    disk = SegmentWriter(args.out, args.segment_s, args.min_free_gb, stats, pool,
+                         {"width": w, "height": h, "pixel_format": pix, "frame_bytes": fb}, args.compress,
+                         args.compress_level, keep=getattr(args, "keep", 0))
     disk.start()
     fmdt = None
     if fifo:
@@ -778,10 +872,12 @@ def acquire(args, manifest, driver, preview=False):
                     stop.set()
                     break
                 log("(II) camera %s SN %s opened again" % (cam.model, cam.serial or "-"))
+                last_block = -1   # the counter of the camera starts again: not a gap
                 break
             last_frame = time.monotonic()
             continue
-        data, cam_ts, bid = got
+        data, cam_ts, bid = got[:3]
+        ut_ns = got[3] if len(got) > 3 and got[3] else time.time_ns()
         last_frame = now
         if len(data) != fb:
             stats.errors += 1
@@ -791,7 +887,7 @@ def acquire(args, manifest, driver, preview=False):
             stats.gaps += bid - last_block - 1
         last_block = bid
         stats.grabbed += 1
-        fr = Frame(data, index, bid, time.time_ns(), now, time.monotonic_ns() if cam_ts is None else cam_ts)
+        fr = Frame(data, index, bid, ut_ns, now, time.monotonic_ns() if cam_ts is None else cam_ts)
         index += 1
         if not disk.put(fr):
             stats.overflow += 1
@@ -810,10 +906,10 @@ def acquire(args, manifest, driver, preview=False):
     disk.join(timeout=60)
     if fmdt:
         fmdt.join(timeout=10)   # a reader that stopped reading must not keep the driver alive
-    txt = summary_text(stats, time.monotonic() - t0, fmdt)
+    txt = summary_text(stats, time.monotonic() - t0, fmdt, args.compress)
     sys.stdout.write(txt)
     sys.stdout.flush()
-    write_atomic(os.path.join(args.out, "summary_%s.txt" % fmt_ut(time.time_ns())), txt)
+    write_atomic(os.path.join(args.out, ACQUISITION, "summary_%s.txt" % fmt_ut(time.time_ns())), txt)
     return ret
 
 
@@ -855,6 +951,7 @@ def parser(manifest):
         q.add_argument("--ram-mb", type=int, default=256 if pv else 1024, help="RAM for the frames waiting for the disk")
         q.add_argument("--retry-s", type=float, default=5.0, help="seconds between two tries to reopen a lost camera")
         q.add_argument("--compress", default="none", help="codec of the segments (codecs of the manifest)")
+        q.add_argument("--compress-level", type=int, default=1, help="zstd level (1: fastest) or lz4 acceleration")
         if pv:
             q.add_argument("--keep", type=int, default=2, help="segments left on the disk, the newest")
         else:
@@ -878,7 +975,8 @@ def run_check(args, manifest, driver):
     unknown = set(res) - {c["name"] for c in manifest.get("checks", [])}
     if unknown:
         raise DriverError("checks not in the manifest: %s" % ", ".join(sorted(unknown)))
-    print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "checks": out}, indent=2))
+    print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "codecs": available_codecs(manifest),
+                      "checks": out}, indent=2))
     return EXIT_REFUSED if any(c["level"] == "error" for c in out) else EXIT_OK
 
 

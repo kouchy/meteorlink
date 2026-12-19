@@ -11,12 +11,22 @@ touches a camera:
     that writes gray frames, a fake ffprobe and a fake v4l2-ctl (Python scripts written here, named by the variables
     FFMPEG, FFPROBE, V4L2_CTL), so that it is tested on macOS too. A real webcam is not tested here.
 
-What is checked is what Campaign and the readers of MeteorLink rely on: the segments read back by the segments reader,
-the .csv, session_*.json, the status lines parsed by meteorlink/campaign/acqlog.py, the FMDT stream and fmdt_index.csv,
-SIGTERM, SIGUSR1, the exit statuses, and that a refused command writes no segment.
+  - the direct reader of the V4L2 driver (ioctl, mmap) runs in this process against a fake kernel (KERNEL of the
+    driver replaced): the layouts of the structures and the numbers of the ioctls are checked against the values of
+    linux/videodev2.h on 64 bits, not against a real device.
+
+What is checked is what Campaign and the readers of MeteorLink rely on: the folders of layout 2, the segments (raw and
+compressed) read back by the segments reader, the .csv, session_*.json, the status lines parsed by
+meteorlink/campaign/acqlog.py, the FMDT stream and fmdt_index.csv, SIGTERM, SIGUSR1, the exit statuses, and that a
+refused command writes no segment.
 """
 
+import contextlib
+import errno
 import glob
+import importlib.machinery
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -35,6 +45,7 @@ sys.path.insert(0, os.path.join(ROOT, "drivers", "common"))
 import mldriver                                        # noqa: E402
 from meteorlink.campaign.acqlog import MSG_RE, STATUS_RE    # noqa: E402
 from meteorlink.review import formats                  # noqa: E402
+from meteorlink.review import segz                     # noqa: E402
 
 DEMO = os.path.join(ROOT, "drivers", "demo", "meteorlink-demo")
 V4L2 = os.path.join(ROOT, "drivers", "v4l2", "meteorlink-v4l2")
@@ -42,22 +53,26 @@ FFMPEG = shutil.which("ffmpeg")
 W, H = 32, 24
 
 
+def log_path(out):
+    return os.path.join(out, "acquisition", "acquisition.log")
+
+
 def run(cmd, out=None, env=None, timeout=60):
-    """(exit status, stdout, stderr) of a driver command; stderr also appended to out/acquisition.log, as Campaign
-    does."""
+    """(exit status, stdout, stderr) of a driver command; stderr also appended to out/acquisition/acquisition.log, as
+    the launcher does."""
     r = subprocess.run([sys.executable] + cmd, capture_output=True, text=True, timeout=timeout,
                        env=dict(os.environ, **(env or {})))
-    if out:
-        os.makedirs(out, exist_ok=True)
-        with open(os.path.join(out, "acquisition.log"), "a") as f:
+    if out and os.path.isdir(out):
+        os.makedirs(os.path.dirname(log_path(out)), exist_ok=True)
+        with open(log_path(out), "a") as f:
             f.write(r.stderr)
     return r.returncode, r.stdout, r.stderr
 
 
 def start(cmd, out, env=None):
-    """A driver running in the background, its stdout and stderr in out/acquisition.log."""
-    os.makedirs(out, exist_ok=True)
-    log = open(os.path.join(out, "acquisition.log"), "ab")
+    """A driver running in the background, its stdout and stderr in out/acquisition/acquisition.log."""
+    os.makedirs(os.path.dirname(log_path(out)), exist_ok=True)
+    log = open(log_path(out), "ab")
     return subprocess.Popen([sys.executable] + cmd, stdout=log, stderr=subprocess.STDOUT,
                             env=dict(os.environ, **(env or {})))
 
@@ -65,7 +80,7 @@ def start(cmd, out, env=None):
 def check_log(out):
     """Every line of acquisition.log is a status line or a message Campaign parses (or the summary block)."""
     status = 0
-    with open(os.path.join(out, "acquisition.log")) as f:
+    with open(log_path(out)) as f:
         for line in f:
             line = line.rstrip("\n")
             if not line.startswith("["):
@@ -78,19 +93,36 @@ def check_log(out):
 
 
 def segments(out):
-    """[(bin path, frames, csv rows)] of a night folder, and the session file."""
-    sess = glob.glob(os.path.join(out, "session_*.json"))
+    """The session file of a night folder (layout 2), and [(segment path, frames, csv rows)]."""
+    sess = glob.glob(os.path.join(out, "acquisition", "session_*.json"))
     assert len(sess) == 1, sess
     with open(sess[0]) as f:
         s = json.load(f)
     res = []
-    for b in sorted(glob.glob(os.path.join(out, "seg_*.bin"))):
-        with open(b[:-4] + ".csv") as f:
+    for b in segz.list_segments(os.path.join(out, "recording")):
+        with open(segz.csv_path(b)) as f:
             lines = f.read().splitlines()
         assert lines[0] == "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp", lines[0]
-        assert os.path.getsize(b) % s["frame_bytes"] == 0
-        res.append((b, os.path.getsize(b) // s["frame_bytes"], lines[1:]))
+        if segz.is_compressed(b):
+            n = segz.frame_count(b)
+        else:
+            assert os.path.getsize(b) % s["frame_bytes"] == 0
+            n = os.path.getsize(b) // s["frame_bytes"]
+        res.append((b, n, lines[1:]))
+    assert not glob.glob(os.path.join(out, "seg_*")) and not glob.glob(os.path.join(out, "session_*")), "not layout 2"
     return s, res
+
+
+def open_night(out):
+    """The segments reader on a night of layout 2. The readers of MeteorLink still read one folder (layout 1): they
+    get a folder of links to recording/* and acquisition/session_*.json until they learn layout 2."""
+    flat = out.rstrip("/") + ".flat"
+    os.makedirs(flat, exist_ok=True)
+    for p in glob.glob(os.path.join(out, "recording", "*")) + glob.glob(os.path.join(out, "acquisition", "session_*")):
+        link = os.path.join(flat, os.path.basename(p))
+        if not os.path.exists(link):
+            os.symlink(p, link)
+    return formats.open_session(flat)
 
 
 def make_video(path, source, w=W, h=H, frames=10, rate=25):
@@ -137,11 +169,12 @@ def test_manifests(tmp):
     m = mldriver.load_manifest(os.path.join(ROOT, "drivers", "v4l2", "driver.toml"))
     bad = json.loads(json.dumps(m))
     bad["rates"][0]["gb_per_hour"] = 50
-    bad["settings"][2]["default"] = -5          # width below its minimum
+    next(x for x in bad["settings"] if x["name"] == "width")["default"] = -5   # below its minimum
     bad["settings"] = [s for s in bad["settings"] if s["name"] != "pixel_format"]
     bad["kind"] = "events"
+    bad["fmdt"] = False                         # contract 1: every driver feeds FMDT
     p = mldriver.check_manifest(bad)
-    for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind"):
+    for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind", "every driver feeds FMDT"):
         assert any(what in x for x in p), (what, p)
     return "%d settings, %d checks (v4l2)" % (len(m["settings"]), len(m["checks"]))
 
@@ -199,7 +232,7 @@ def test_demo_night(tmp):
     rc, stdout, err = run([DEMO, "acquire", "--camera", pl, "--settings", os.path.join(tmp, "s.toml"), "--out", out,
                            "--segment-s", "0.05", "--status-s", "0.02"], out=out)
     assert rc == 0, err
-    assert "ACQUISITION SUMMARY" in stdout and glob.glob(os.path.join(out, "summary_*.txt"))
+    assert "ACQUISITION SUMMARY" in stdout and glob.glob(os.path.join(out, "acquisition", "summary_*.txt"))
     s, segs = segments(out)
     assert (s["width"], s["height"], s["pixel_format"], s["frame_bytes"]) == (W, H, "Mono8", W * H)
     assert s["driver"] == "demo" and s["simulated"] is True and s["resulting_frame_rate"] == 50.0
@@ -207,14 +240,14 @@ def test_demo_night(tmp):
     rows = [r.split(",") for _, _, rr in segs for r in rr]
     assert [int(r[3]) for r in rows] == list(range(20)) and all(r[2] == "OK" for r in rows)
     assert [int(r[4]) for r in rows][:3] == [0, 20_000_000, 40_000_000]     # the simulated clock: k / fps
-    assert os.path.exists(os.path.join(out, "camera_config.toml"))
-    with open(os.path.join(out, "camera_config_applied.toml"), "rb") as f:
+    assert os.path.exists(os.path.join(out, "config", "camera_config.toml"))
+    with open(os.path.join(out, "config", "camera_config_applied.toml"), "rb") as f:
         assert mldriver.tomllib.load(f)["fps"] == 50.0
     assert check_log(out) > 0
-    with open(os.path.join(out, "acquisition.log")) as f:
+    with open(log_path(out)) as f:
         log = f.read()
     assert "(II) demo: frame 10 is frame 0 of video 2/2 b.mkv" in log and "(II) camera settings: " in log
-    sess = formats.open_session(out)
+    sess = open_night(out)
     assert sess.frames == 20
     want = decode(os.path.join(tmp, "a.mkv")) + decode(os.path.join(tmp, "b.mkv"))
     assert b"".join(sess.frame(i) for i in range(20)) == want
@@ -231,7 +264,7 @@ def test_demo_gain(tmp):
         f.write("gain_db = 6.0206\n")              # x 2
     rc, _, err = run([DEMO, "acquire", "--camera", pl, "--settings", os.path.join(tmp, "s.toml"), "--out", out], out=out)
     assert rc == 0, err
-    got = formats.open_session(out).frame(0)
+    got = open_night(out).frame(0)
     want = decode(os.path.join(tmp, "a.mkv"))[:W * H]
     assert got == bytes(min(255, 2 * v) for v in want)
 
@@ -251,7 +284,7 @@ def test_demo_sigterm(tmp):
     s, segs = segments(out)
     n = sum(n for _, n, _ in segs)
     assert 40 <= n <= 110 and all(n == len(rows) for _, n, rows in segs), (n, segs)
-    assert check_log(out) >= 2 and glob.glob(os.path.join(out, "summary_*.txt"))
+    assert check_log(out) >= 2 and glob.glob(os.path.join(out, "acquisition", "summary_*.txt"))
     return "%d frames in %d segments, stopped in %.2f s" % (n, len(segs), stop_s)
 
 
@@ -269,7 +302,7 @@ def test_demo_duration_and_preview(tmp):
                      out=pv)
     assert rc == 0, err
     s, segs = segments(pv)
-    assert len(segs) <= 2 and s["preview"] is True and "fmdt_index.csv" not in os.listdir(pv), segs
+    assert len(segs) <= 2 and s["preview"] is True and "fmdt" not in os.listdir(pv), segs
     return "preview kept %d segments" % len(segs)
 
 
@@ -319,14 +352,15 @@ def test_demo_fmdt_feed(tmp):
     rd.join(timeout=10)
     assert rc == 0, err
     assert rd.header == (b"FMDTRAW1", W, H), rd.header
-    with open(os.path.join(out, "fmdt_index.csv")) as f:
+    with open(os.path.join(out, "fmdt", "live", "fmdt_index.csv")) as f:
         idx = [line.split(",") for line in f.read().splitlines()]
     assert idx[0][0] == "FMDT_Session" and len(idx) - 1 == len(rd.frames) > 0
-    sess = formats.open_session(out)
+    sess = open_night(out)
+    assert sess.frames == len(rd.frames)
     for row, got in zip(idx[1:], rd.frames):
         assert got == bytes(max(0, v - 10) for v in sess.frame(int(row[2]))) and row[6] == "10"
     assert "FMDT frames sent:     %d" % len(rd.frames) in stdout
-    assert check_log(out) > 0 and "fmdt: " in open(os.path.join(out, "acquisition.log")).read()
+    assert check_log(out) > 0 and "fmdt: " in open(log_path(out)).read()
     return "%d frames sent to the reader" % len(rd.frames)
 
 
@@ -350,10 +384,10 @@ def test_demo_fmdt_restart(tmp):
     p.send_signal(signal.SIGTERM)
     assert p.wait(timeout=10) == 0
     r2.join(timeout=5)
-    with open(os.path.join(out, "fmdt_index.csv")) as f:
-        sessions = {line.split(",")[0] for line in f.read().splitlines()[1:]}
+    with open(os.path.join(out, "fmdt", "live", "fmdt_index.csv")) as f:
+        sessions = {line.split(",")[0] for line in f.read().splitlines() if not line.startswith("FMDT_Session")}
     assert sessions == {"1", "2"} and r2.header and r2.frames, sessions
-    assert "FMDT restart requested (SIGUSR1)" in open(os.path.join(out, "acquisition.log")).read()
+    assert "FMDT restart requested (SIGUSR1)" in open(log_path(out)).read()
     return "%d then %d frames" % (len(r1.frames), len(r2.frames))
 
 
@@ -503,8 +537,8 @@ def test_v4l2_acquire(tmp):
     with open(s, "w") as f:
         f.write('input_format = "yuyv422"\nwidth = 32\nheight = 24\nfps = 30.0\nexposure_us = 10000\n')
     out = os.path.join(tmp, "night")
-    rc, _, err = run([V4L2, "acquire", "--camera", video0, "--settings", s, "--out", out, "--duration-min", "0.02"],
-                     out=out, env=dict(env, FAKE_FRAMES="20", FAKE_PACE="1"))
+    rc, _, err = run([V4L2, "acquire", "--camera", video0, "--settings", s, "--out", out, "--duration-min", "0.05"],
+                     out=out, env=dict(env, FAKE_FRAMES="20", FAKE_PACE="1"))   # 3 s: 20 frames in 0.7 s, slow start included
     assert rc == 0, err
     ff = calls(env, "ffmpeg")[0]
     for x in (["-f", "v4l2"], ["-input_format", "yuyv422"], ["-video_size", "32x24"], ["-i", video0],
@@ -513,7 +547,7 @@ def test_v4l2_acquire(tmp):
     s_, segs = segments(out)
     assert (s_["width"], s_["height"], s_["timestamp_source"], s_["camera_serial"]) == (32, 24, "host-monotonic", "SN1234")
     assert sum(n for _, n, _ in segs) >= 20
-    sess = formats.open_session(out)
+    sess = open_night(out)
     assert sess.frame(1) == bytes((3 + i) % 256 for i in range(32 * 24))
     assert check_log(out) >= 0
     # width 0: the size the device gives, from ffprobe
@@ -566,6 +600,243 @@ def test_v4l2_avfoundation(tmp):
     assert rc == 0, err
     ff = calls(env, "ffmpeg")[0]
     assert ff[ff.index("-f"):ff.index("-f") + 2] == ["-f", "avfoundation"] and ff[ff.index("-i") + 1] == "0:none", ff
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# Compressed segments
+# ------------------------------------------------------------------------------------------------------------------ #
+
+def test_compressed_segments(tmp):
+    """--compress zstd|lz4: seg_*.binz read back byte for byte; a codec this machine cannot write: exit 1, nothing."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    pl = playlist(tmp)
+    rc, out, _ = run([DEMO, "check", "--camera", pl])
+    codecs = json.loads(out)["codecs"]
+    assert codecs[0] == "none" and set(codecs) <= {"none", "zstd", "lz4"}, codecs
+    want = decode(os.path.join(tmp, "a.mkv")) + decode(os.path.join(tmp, "b.mkv"))
+    done = []
+    for codec in ("zstd", "lz4"):
+        night = os.path.join(tmp, "night_" + codec)
+        rc, stdout, err = run([DEMO, "acquire", "--camera", pl, "--out", night, "--compress", codec, "--segment-s", "0.05",
+                               "--compress-level", "3"], out=night)
+        if codec not in codecs:
+            assert rc == 1 and "not possible on this machine" in err and not os.path.exists(night), (rc, err)
+            continue
+        assert rc == 0, err
+        s, segs = segments(night)
+        assert s["compression"] == codec and s["compression_level"] == 3
+        assert all(b.endswith(".binz") for b, _, _ in segs) and sum(n for _, n, _ in segs) == 20
+        assert b"".join(open_night(night).frame(i) for i in range(20)) == want
+        assert "Compression:          %s (ratio" % codec in stdout
+        done.append(codec)
+    return "written and read back: %s" % (", ".join(done) or "none (no codec library)")
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# Direct reader of the V4L2 driver, on a fake kernel
+# ------------------------------------------------------------------------------------------------------------------ #
+
+def load_v4l2(env):
+    """The V4L2 driver as a module of this process (its file has no .py), with the variables of env."""
+    os.environ.update(env)
+    loader = importlib.machinery.SourceFileLoader("meteorlink_v4l2", V4L2)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("meteorlink_v4l2", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class FakeBuffer(bytearray):
+    def close(self):
+        pass
+
+
+class FakeKernel:
+    """What a UVC webcam answers through V4L2: its formats, a size and a rate, N buffers; frames whose luma at (x, y)
+    of frame k is (5k + x + y) mod 256. The sequence jumps by 3 after frame 4 (2 frames lost by the device); after
+    `frames` frames the device is gone (ENODEV). Every request is recorded."""
+
+    def __init__(self, mod, formats=("YUYV", "MJPG"), size=(64, 48), pad=16, frames=12):
+        self.m, self.formats, self.size, self.pad, self.frames = mod, formats, size, pad, frames
+        self.calls, self.queue, self.bufs, self.k, self.fps = [], [], [], 0, (1, 30)
+        self.opened = 0
+
+    def open(self, path):
+        if not os.path.exists(path):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+        self.opened += 1
+        return 77
+
+    def wait(self, fd, timeout):
+        return True
+
+    def close(self, fd):
+        self.calls.append("close")
+
+    def mmap(self, fd, length, offset):
+        return self.bufs[offset // length]
+
+    def ioctl(self, fd, req, buf):
+        m = self.m
+        name = {v: k for k, v in vars(m).items() if k.startswith("VIDIOC_")}[req]
+        self.calls.append(name)
+        assert fd == 77 and len(buf) == {m.VIDIOC_STREAMON: 4, m.VIDIOC_STREAMOFF: 4}.get(req, len(buf))
+        if req == m.VIDIOC_QUERYCAP:
+            buf[:] = m.CAPABILITY.pack(b"uvcvideo", b"Fake UVC Camera", b"usb-0000:00:14.0-1", 0x60000,
+                                       0x84a00001 | m.CAP_DEVICE_CAPS, 0x04200001)
+        elif req == m.VIDIOC_ENUM_FMT:
+            i = m.FMTDESC.unpack(buf)[0]
+            if i >= len(self.formats):
+                raise OSError(errno.EINVAL, "Invalid argument")
+            buf[:] = m.FMTDESC.pack(i, 1, 0, b"fake", m.fourcc(self.formats[i]), 0)
+        elif req in (m.VIDIOC_G_FMT, m.VIDIOC_S_FMT):
+            assert len(buf) == m.FORMAT_SIZE
+            p = list(m.PIX.unpack(bytes(buf[:m.PIX.size])))
+            if req == m.VIDIOC_S_FMT:
+                self.size, self.code = (p[1], p[2]), m.fourcc_text(p[3])
+            else:
+                self.code = "YUYV"
+            w, h = self.size
+            step = m.LUMA.get(self.code, (0, 2))[1]
+            self.bpl = w * step + self.pad
+            p[1:7] = [w, h, m.fourcc(self.code), 1, self.bpl, self.bpl * h]
+            buf[:m.PIX.size] = m.PIX.pack(*p)
+        elif req in (m.VIDIOC_G_PARM, m.VIDIOC_S_PARM):
+            p = list(m.PARM.unpack(bytes(buf[:m.PARM.size])))
+            if req == m.VIDIOC_S_PARM:
+                self.fps = (p[3], p[4])
+            p[1], p[3], p[4] = m.CAP_TIMEPERFRAME, self.fps[0], self.fps[1]
+            buf[:m.PARM.size] = m.PARM.pack(*p)
+        elif req == m.VIDIOC_REQBUFS:
+            n = m.REQBUFS.unpack(buf)[0]
+            self.bufs = [FakeBuffer(self.bpl * self.size[1]) for _ in range(n)]
+            self.queue = []
+        elif req == m.VIDIOC_QUERYBUF:
+            b = list(m.BUFFER.unpack(buf))
+            b[10], b[11] = b[0] * len(self.bufs[0]), len(self.bufs[0])   # m.offset, length
+            buf[:] = m.BUFFER.pack(*b)
+        elif req == m.VIDIOC_QBUF:
+            self.queue.append(m.BUFFER.unpack(buf)[0])
+        elif req == m.VIDIOC_DQBUF:
+            if self.k >= self.frames:
+                raise OSError(errno.ENODEV, "No such device")
+            i = self.queue.pop(0)
+            w, h = self.size
+            start, step = m.LUMA[self.code]
+            data = self.bufs[i]
+            data[:] = bytes(128 for _ in range(len(data)))
+            for y in range(h):
+                row = bytes((5 * self.k + x + y) % 256 for x in range(w))
+                data[y * self.bpl + start:y * self.bpl + start + w * step:step] = row
+            seq = self.k + (2 if self.k > 4 else 0)
+            t = time.monotonic_ns()
+            b = list(m.BUFFER.unpack(buf))
+            b[0], b[2], b[3], b[5], b[6], b[8] = i, len(data), m.BUF_FLAG_TIMESTAMP_MONOTONIC, t // 10**9, t % 10**9 // 1000, seq
+            buf[:] = m.BUFFER.pack(*b)
+            self.k += 1
+        return buf
+
+
+def fake_frame(k, w, h):
+    return b"".join(bytes((5 * k + x + y) % 256 for x in range(w)) for y in range(h))
+
+
+def run_inprocess(mod, argv):
+    """mldriver.main of the driver module, here: (exit status, stdout, stderr); the signal handlers put back after."""
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGUSR1)}
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = mod.mldriver.main(os.path.join(os.path.dirname(V4L2), "driver.toml"), mod.V4l2Driver(), argv)
+    finally:
+        for sig, h in saved.items():
+            signal.signal(sig, h)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def test_v4l2_direct_layouts(tmp):
+    """The ioctl numbers and structure sizes of the direct reader are those of linux/videodev2.h on 64 bits."""
+    env, _ = fake_v4l2(tmp)
+    m = load_v4l2(env)
+    want = {"VIDIOC_QUERYCAP": 0x80685600, "VIDIOC_ENUM_FMT": 0xc0405602, "VIDIOC_G_FMT": 0xc0d05604,
+            "VIDIOC_S_FMT": 0xc0d05605, "VIDIOC_REQBUFS": 0xc0145608, "VIDIOC_QUERYBUF": 0xc0585609,
+            "VIDIOC_QBUF": 0xc058560f, "VIDIOC_DQBUF": 0xc0585611, "VIDIOC_STREAMON": 0x40045612,
+            "VIDIOC_STREAMOFF": 0x40045613, "VIDIOC_G_PARM": 0xc0cc5615, "VIDIOC_S_PARM": 0xc0cc5616}
+    for k, v in want.items():
+        assert getattr(m, k) == v, (k, hex(getattr(m, k)), hex(v))
+    assert (m.CAPABILITY.size, m.FMTDESC.size, m.REQBUFS.size, m.BUFFER.size) == (104, 64, 20, 88)
+    assert m.fourcc("YUYV") == 0x56595559 and m.fourcc_text(0x59455247) == "GREY"
+    yuyv = bytes(v for x in range(4) for v in (x * 10, 128))
+    assert m.luma(yuyv, "YUYV", 4, 1, 8) == bytes([0, 10, 20, 30])
+    assert m.luma(bytes([1, 2, 9, 9, 3, 4, 9, 9]), "GREY", 2, 2, 4) == bytes([1, 2, 3, 4])   # padded rows
+
+
+def test_v4l2_direct_acquire(tmp):
+    """reader = direct: the sequence of the device gives the gaps, the kernel time the Local_UT; the device gone is a
+    lost camera, opened again."""
+    env, video0 = fake_v4l2(tmp)
+    m = load_v4l2(env)
+    m.KERNEL = k = FakeKernel(m)
+    s = os.path.join(tmp, "s.toml")
+    with open(s, "w") as f:
+        f.write('reader = "direct"\nwidth = 64\nheight = 48\nfps = 25.0\n')
+    out = os.path.join(tmp, "night")
+    t0 = time.time()
+    rc, stdout, err = run_inprocess(m, ["acquire", "--camera", video0, "--settings", s, "--out", out,
+                                        "--duration-min", "0.01", "--retry-s", "0.2", "--status-s", "0.01"])
+    assert rc == 0, err
+    os.makedirs(os.path.join(out, "acquisition"), exist_ok=True)
+    with open(log_path(out), "w") as f:
+        f.write(err)
+    check_log(out)
+    assert not any(c.startswith("ffmpeg") for c in calls(env)), "reader direct must not run ffmpeg"
+    assert k.calls[:4] == ["VIDIOC_QUERYCAP", "VIDIOC_ENUM_FMT", "VIDIOC_ENUM_FMT", "VIDIOC_ENUM_FMT"], k.calls[:4]
+    assert "VIDIOC_STREAMON" in k.calls and "VIDIOC_STREAMOFF" in k.calls and k.opened >= 2
+    assert k.fps == (1000, 25000) and k.code == "YUYV"
+    sess, segs = segments(out)
+    assert sess["timestamp_source"] == "kernel-monotonic" and sess["resulting_frame_rate"] == 25.0
+    assert sess["settings"]["reader"] == "direct" and sess["settings"]["input_format"] == "YUYV"
+    rows = [r.split(",") for _, _, rr in segs for r in rr]
+    assert [int(r[1]) for r in rows[:12]] == [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13], rows[:12]
+    assert "Camera gaps (BlockID):2" in stdout and "(EE) camera error: " in err and "No such device" in err
+    night = open_night(out)
+    assert night.frame(0) == fake_frame(0, 64, 48) and night.frame(6) == fake_frame(6, 64, 48)
+    assert t0 - 1 < night.time_of(0) < time.time() + 1
+    return "%d frames, %d opens of the device" % (len(rows), k.opened)
+
+
+def test_v4l2_direct_refused(tmp):
+    """reader = direct with a device that gives MJPEG only, or a size it does not give: exit 1, nothing written."""
+    env, video0 = fake_v4l2(tmp)
+    m = load_v4l2(env)
+    s = os.path.join(tmp, "s.toml")
+    out = os.path.join(tmp, "night")
+    for text, kernel, why in (('reader = "direct"\n', FakeKernel(m, formats=("MJPG",)), "the direct reader takes"),
+                              ('reader = "direct"\ninput_format = "mjpeg"\n', FakeKernel(m), "uncompressed formats only"),
+                              ('reader = "direct"\nwidth = 640\nheight = 480\n', FakeKernel(m, size=(320, 240)),
+                               "choose a size it offers")):
+        with open(s, "w") as f:
+            f.write(text)
+        m.KERNEL = kernel
+        if "640" in text:   # this device answers S_FMT with its own size
+            orig = kernel.ioctl
+
+            def ioctl(fd, req, buf, orig=orig, kernel=kernel):
+                r = orig(fd, req, buf)
+                if req == m.VIDIOC_S_FMT:
+                    kernel.size = (320, 240)
+                    p = list(m.PIX.unpack(bytes(buf[:m.PIX.size])))
+                    p[1], p[2] = 320, 240
+                    buf[:m.PIX.size] = m.PIX.pack(*p)
+                return r
+            kernel.ioctl = ioctl
+        rc, _, err = run_inprocess(m, ["acquire", "--camera", video0, "--settings", s, "--out", out])
+        assert rc == 1 and why in err and not os.path.exists(out), (text, rc, err)
+        assert kernel.calls[-1] == "close", kernel.calls   # the device is closed again
+    with open(s, "w") as f:
+        f.write('reader = "direct"\n')
+    rc, _, err = run([V4L2, "acquire", "--camera", "avfoundation:0", "--settings", s, "--out", out], env=env)
+    assert rc == 1 and "reader = ffmpeg" in err and not os.path.exists(out), err
 
 
 def main():

@@ -10,8 +10,7 @@ platforms = ["linux", "darwin"]     # sys.platform values
 kind = "frames"                     # a stream of frames (event cameras: not in contract 1)
 simulated = true                    # its nights are not observations: Campaign and the Catalog must say so
 pixel_formats = ["Mono8"]
-codecs = ["none"]                   # segments written: seg_*.bin only (compress them later with segz.py)
-fmdt = true                         # can feed FMDT in real time (--fmdt-fifo)
+codecs = ["none", "zstd", "lz4"]     # seg_*.bin, or seg_*.binz (zstd: Python 3.14 or zstandard; lz4: the lz4 package)
 needs = ["ffmpeg", "ffprobe"]
 
 [frame]

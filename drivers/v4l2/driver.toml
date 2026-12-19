@@ -4,15 +4,14 @@
 contract = 1
 name = "v4l2"
 label = "USB webcam (V4L2)"
-description = "Any camera Linux sees as /dev/videoN (UVC webcams and others), read by ffmpeg and recorded as 8-bit gray."
+description = "Any camera Linux sees as /dev/videoN (UVC webcams and others), read by ffmpeg or directly, and recorded as 8-bit gray."
 binary = "meteorlink-v4l2"          # relative to this file
 platforms = ["linux", "darwin"]     # darwin: AVFoundation, a trial only
 kind = "frames"
 simulated = false
 pixel_formats = ["Mono8"]
-codecs = ["none"]                   # segments written: seg_*.bin only (compress them later with segz.py)
-fmdt = true                         # can feed FMDT in real time (--fmdt-fifo)
-needs = ["ffmpeg", "ffprobe"]       # v4l2-ctl (package v4l-utils) too when a control is set
+codecs = ["none", "zstd", "lz4"]     # seg_*.bin, or seg_*.binz (zstd: Python 3.14 or zstandard; lz4: the lz4 package)
+needs = ["ffmpeg", "ffprobe"]       # reader ffmpeg; v4l2-ctl (package v4l-utils) too when a control is set
 
 [frame]
 size = "settings"                   # width and height below; 0 = what the device gives by itself
@@ -51,13 +50,22 @@ applies = "start"
 help = "What is recorded: the gray (luma) of the frames, 8 bits."
 
 [[settings]]
+name = "reader"
+label = "Reader"
+type = "enum"
+choices = ["ffmpeg", "direct"]
+default = "ffmpeg"
+applies = "start"
+help = "ffmpeg: every format the webcam gives (MJPEG too), without its frame counter nor its time stamps. direct: the driver reads the device itself (64-bit Linux, uncompressed formats only): frames lost by the device are counted, and each frame has the time the kernel took it."
+
+[[settings]]
 name = "input_format"
 label = "Device format"
 type = "enum"
 choices = ["auto", "yuyv422", "mjpeg", "gray", "nv12", "uyvy422"]
 default = "auto"
 applies = "start"
-help = "What the device sends on USB. yuyv422 or gray: no compression artefact; mjpeg: higher sizes and rates on USB 2."
+help = "What the device sends on USB. yuyv422 or gray: no compression artefact; mjpeg: higher sizes and rates on USB 2 (reader ffmpeg only). auto: ffmpeg's choice, or for reader direct the first of gray, yuyv422, uyvy422, nv12 the device has."
 
 [[settings]]
 name = "width"
