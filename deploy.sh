@@ -49,9 +49,10 @@ case "$UNIT_LINE" in
      install/install.sh), then deploy again"
         OLD_UNIT=1; say "the service of $HOST runs server.py: after the copy, its unit runs campaign.py serve and server.py goes" ;;
 esac
-RUNNING="$(ssh "$HOST" 'pgrep -c basler_meteor' 2> /dev/null)"; RUNNING="${RUNNING:-0}"
+# a night: its runner (nightrun.py, any camera), or an acquisition program started by hand
+RUNNING="$(ssh "$HOST" "pgrep -c -f '[n]ightrun.py run|[b]asler_meteor'" 2> /dev/null)"; RUNNING="${RUNNING:-0}"
 if [ "$RUNNING" -gt 0 ]; then
-    [ "$FORCE" -eq 1 ] || die "an acquisition is running on $HOST ($RUNNING basler_meteor process): deploy after the night, or pass --force"
+    [ "$FORCE" -eq 1 ] || die "a night is running on $HOST ($RUNNING process of the night runner or basler_meteor): deploy after the night, or pass --force"
     say "(WW) an acquisition is running on $HOST: the dashboard is restarted, the night goes on"
 fi
 
