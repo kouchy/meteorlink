@@ -10,8 +10,7 @@ cameras, how to apply its settings and how to read one frame:
     .binz, compressed by meteorlink/review/segz.py) + .csv, acquisition/session_<UTC>.json and summary_<UTC>.txt,
     config/camera_config*.toml;
   - the status lines and messages that Campaign reads from acquisition.log (written on stderr);
-  - the FMDT feed, which every driver gives: 8-bit frames on a FIFO in the RAW-STREAM format of FMDT, with
-    fmdt/live/fmdt_index.csv;
+  - the FMDT feed: 8-bit frames on a FIFO in the RAW-STREAM format of FMDT, with fmdt/live/fmdt_index.csv;
   - SIGTERM / SIGINT (clean stop) and SIGUSR1 (close the FIFO so that FMDT can be restarted);
   - FfmpegReader: the frames of an ffmpeg process that writes 8-bit gray rawvideo on its stdout.
 
@@ -147,8 +146,8 @@ def check_manifest(m):
         p.append("kind: only 'frames' is defined by contract 1")
     if not isinstance(m.get("simulated"), bool):
         p.append("simulated: true or false")
-    if "fmdt" in m:
-        p.append("fmdt: removed from the contract, every driver feeds FMDT (--fmdt-fifo)")
+    if not isinstance(m.get("fmdt"), bool):
+        p.append("fmdt: true (the driver feeds FMDT with --fmdt-fifo) or false (not yet: capture only)")
     pf = m.get("pixel_formats")
     if not isinstance(pf, list) or not pf or any(f not in BYTES_PER_PIXEL for f in pf):
         p.append("pixel_formats: a list of %s" % ", ".join(BYTES_PER_PIXEL))
@@ -788,6 +787,8 @@ def acquire(args, manifest, driver, preview=False):
     if not 1 <= args.compress_level <= 19:
         raise DriverError("--compress-level: 1 to 19")
     fifo = getattr(args, "fmdt_fifo", None)
+    if fifo and not manifest["fmdt"]:
+        raise DriverError("this driver does not feed FMDT yet (fmdt = false in its manifest): no --fmdt-fifo")
     black = getattr(args, "fmdt_black", "0")
     if black != "auto" and not (black.isdigit() and int(black) <= 255):
         raise DriverError("--fmdt-black: 'auto' or an integer 0..255 (Mono8)")

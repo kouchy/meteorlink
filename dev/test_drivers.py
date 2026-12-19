@@ -172,9 +172,9 @@ def test_manifests(tmp):
     next(x for x in bad["settings"] if x["name"] == "width")["default"] = -5   # below its minimum
     bad["settings"] = [s for s in bad["settings"] if s["name"] != "pixel_format"]
     bad["kind"] = "events"
-    bad["fmdt"] = False                         # contract 1: every driver feeds FMDT
+    bad["fmdt"] = "yes"
     p = mldriver.check_manifest(bad)
-    for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind", "every driver feeds FMDT"):
+    for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind", "fmdt: true"):
         assert any(what in x for x in p), (what, p)
     return "%d settings, %d checks (v4l2)" % (len(m["settings"]), len(m["checks"]))
 
@@ -600,6 +600,32 @@ def test_v4l2_avfoundation(tmp):
     assert rc == 0, err
     ff = calls(env, "ffmpeg")[0]
     assert ff[ff.index("-f"):ff.index("-f") + 2] == ["-f", "avfoundation"] and ff[ff.index("-i") + 1] == "0:none", ff
+
+
+def test_fmdt_false(tmp):
+    """A driver whose manifest says fmdt = false (capture written first, FMDT feed later) refuses --fmdt-fifo."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    loader = importlib.machinery.SourceFileLoader("meteorlink_demo", DEMO)
+    demo = importlib.util.module_from_spec(importlib.util.spec_from_loader("meteorlink_demo", loader))
+    loader.exec_module(demo)
+    with open(os.path.join(os.path.dirname(DEMO), "driver.toml")) as f:
+        text = f.read().replace("\nfmdt = true", "\nfmdt = false")
+    manifest = os.path.join(tmp, "driver.toml")
+    with open(manifest, "w") as f:
+        f.write(text)
+    pl, out = playlist(tmp), os.path.join(tmp, "night")
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGUSR1)}
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = demo.mldriver.main(manifest, demo.DemoDriver(), ["acquire", "--camera", pl, "--out", out,
+                                                                   "--fmdt-fifo", os.path.join(tmp, "fifo")])
+            rc2 = demo.mldriver.main(manifest, demo.DemoDriver(), ["acquire", "--camera", pl, "--out", out])
+    finally:
+        for sig, h in saved.items():
+            signal.signal(sig, h)
+    assert rc == 1 and "does not feed FMDT yet" in err.getvalue() and rc2 == 0, (rc, rc2, err.getvalue())
 
 
 # ------------------------------------------------------------------------------------------------------------------ #

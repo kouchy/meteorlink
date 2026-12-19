@@ -74,6 +74,7 @@ disk from it. Every key is required unless said otherwise.
 | `kind` | `frames`: a stream of frames. Contract 1 defines nothing else ([event cameras](#event-cameras)) |
 | `simulated` | `true` when the frames are not observations (the demo): Campaign and the Catalog must say so, never mix them with real nights |
 | `pixel_formats` | the formats it can write (PFNC names: `Mono8`, `Mono12p`, `Mono12`, `Mono16`...) |
+| `fmdt` | `true` when it feeds FMDT in real time ([FMDT](#fmdt)); `false` while a driver is being written: its capture can be tried first, the FMDT feed comes after |
 | `codecs` | the segments it can write: `none` (`seg_*.bin`), `zstd`, `lz4` (`seg_*.binz`); `none` always. Which ones this machine can write now (a library may be missing) is said by `check` |
 | `needs` | optional: the programs that must be on the `PATH` |
 | `[frame]` | `size`: where the frame size comes from: `settings` (width and height settings), `camera` (fixed by the camera or its own file), `input` (the videos of the demo); `min`, `max`: `[width, height]` |
@@ -289,7 +290,7 @@ A driver may add keys of its own (`basler_meteor_night` writes exposure, gain, g
 | Signal | The driver |
 |---|---|
 | SIGTERM, SIGINT | stops reading frames, writes what waits in RAM, closes the segment and its `.csv`, closes the FIFO (FMDT sees the end of its input and writes its tracks), writes the summary, exits 0, within a few seconds |
-| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits 1.5 s, then for a new reader. The recording goes on |
+| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits 1.5 s, then for a new reader. The recording goes on. Not needed when `fmdt = false` |
 
 **Time.** `Local_UT` is the host clock when the frame reached the driver: the latency of the camera and of its
 transport is in it, the same for every frame. A camera with its own clock gives `Camera_Timestamp` and, if it can,
@@ -306,8 +307,11 @@ converted to 8 bits, into a FIFO that `fmdt-detect --vid-in-dec RAW-STREAM --vid
 `run_night.sh` creates the FIFO, starts FMDT, and starts it again when it ends while the acquisition runs. The contract
 keeps this, because it costs nothing more than the frames already in memory and never slows the recording:
 
-- **Every driver feeds FMDT.** It is part of the contract, not an option: detection during the night is what MeteorLink
-  is for, and the shared library of the Python drivers (and `basler_meteor_night`) does it already.
+- **A driver feeds FMDT** (`fmdt = true`): detection during the night is what MeteorLink is for. The shared library of
+  the Python drivers does it, and so does `basler_meteor_night`. A driver being written may say `fmdt = false`, so that
+  its capture can be tried before its FMDT feed exists: it refuses `--fmdt-fifo`, and Campaign records with it without
+  detection during the night (FMDT can still run on the recorded segments afterwards). It is a step, not a kind of
+  driver to keep.
 - **Who does what.** The launcher (today `run_night.sh`, later Campaign) creates the FIFO, gives it with
   `--fmdt-fifo`, starts FMDT and restarts it. The driver only writes into the FIFO.
 - **The stream** (RAW-STREAM of FMDT): a header of 16 bytes, `FMDTRAW1` then width and height as 32-bit little endian
