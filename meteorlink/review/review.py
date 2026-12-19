@@ -75,7 +75,8 @@ def replay_info(q):
     sig = (tuple(sorted((p, os.path.getsize(p)) for p in glob.glob(os.path.join(folder, "fmdt", "*", "tracks.txt")))),
            # ... or trajectories have been read again from the frame logs (surfaces of the tracks)
            (len(glob.glob(os.path.join(folder, "meteors", "*.mp4"))), replay.UPGRADE["done"]),
-           int(time.time() / 5) if live else 0)  # running night: tracks finish in the per-frame logs at any time
+           int(time.time() / 5) if live else 0,  # running night: tracks finish in the per-frame logs at any time
+           getattr(n, "sig", None))   # a night of RMS: its FF and FTPdetectinfo files (rmsnight.py)
     c = DET_CACHE.get(folder)
     if not c or c[0] != sig:
         with DET_LOCK:

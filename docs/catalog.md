@@ -499,8 +499,11 @@ The readers:
 
 The viewer reads a night of RMS through `review/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
 (`replay.Night`: its segments, its times, `locate`, `frame`...) on the FF files of the folder, read with `rms.py`; the
-page says "RMS" where it says "FMDT" for our nights (`detector` of the replay info). MeteorLink Campaign opens such a
-folder the same way (`review.get_night`).
+page says "RMS" where it says "FMDT" for our nights (`detector` of the replay info). A folder is read as RMS when it
+has FF files and no session file of MeteorLink. A file being written leaves the night as it was read (tried again
+every 20 s); the tracks are read again when an FTPdetectinfo changes. In MeteorLink Campaign, `review.get_night` reads
+such a folder the same way, but its list of nights shows ours only. The extract for RMS reads at most 8 GB of frames
+(about 2 minutes at 1920×1200): its FF files weigh 1/64 of what is read.
 
 An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of
 each pixel, the frame where it came, the mean without it, the standard deviation. `rms.py` reads the layout of

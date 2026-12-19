@@ -2,21 +2,44 @@
 viewer of a recorded night (replay.py, review.py, the page of app/replay/) shows it as it shows ours: its frames
 rebuilt from the four images of each FF file (formats/rms.py), its times, and the meteors RMS detected as its tracks.
 
-One FF file is one segment of the timeline (256 frames, 8 bits). Nothing is written in the folder.
+One FF file is one segment of the timeline (256 frames, 8 bits). The reader writes nothing in the folder (labels saved
+by MeteorLink Campaign on such a folder go into it, as for a night of ours: ground_truth.json).
 """
 
 import os
+import time
 
 from meteorlink.review import replay
 from meteorlink.review.formats import rms
 
 
 def is_rms(folder):
-    """True when the folder is a night of RMS (FF files), not one of MeteorLink (its segments come first)."""
+    """True when the folder is a night of RMS: FF files and no session file of MeteorLink (a night of ours has one; a
+    stray seg_*.bin among FF files does not make it ours)."""
     try:
-        return not replay.segz.list_segments(folder) and rms.Reader.probe(folder)
+        return rms.Reader.probe(folder) and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder))
     except OSError:
         return False
+
+
+def _files(folder):
+    """((name, bytes)) of the FF and FTPdetectinfo files of the folder; None when the folder cannot be listed (a file
+    removed while it is listed is only left out)."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return None
+    out = []
+    for n in names:
+        if rms.FF_RE.match(n) or rms.FTP_RE.match(n):
+            try:
+                out.append((n, os.path.getsize(os.path.join(folder, n))))
+            except OSError:
+                pass
+    return tuple(sorted(out))
+
+
+RETRY_S = 20.0   # a night that could not be read again (a file being written): tried again after this
 
 
 class RmsNight(replay.Night):
@@ -25,39 +48,40 @@ class RmsNight(replay.Night):
 
     def __init__(self, folder):
         super().__init__(folder)
-        self.session, self.sig = None, None
+        self.session, self.sig, self.failed = None, None, 0.0
 
     def refresh(self, max_age=1.0):
-        import time
         with self.lock:
             if time.time() - self.t < max_age and self.segs:
                 return
-            try:
-                sig = tuple(sorted((n, os.path.getsize(os.path.join(self.folder, n))) for n in os.listdir(self.folder)
-                                   if rms.FF_RE.match(n) or rms.FTP_RE.match(n)))
-            except OSError:
-                sig = None
-            if sig != self.sig or self.session is None:   # read again only when a file came, went or changed
+            sig = _files(self.folder)
+            if (sig != self.sig or self.session is None) and time.time() - self.failed > RETRY_S:   # a file came, went or changed
                 try:
                     self.session = rms.Session(self.folder)
-                except (OSError, ValueError):
-                    self.session = None
-                self.sig = sig
+                    self.sig, self.failed = sig, 0.0
+                except (OSError, ValueError):   # a file being written (or the folder gone): the night as it was read
+                    self.failed = time.time()   # tried again in RETRY_S, not at every request
+                    if sig is None:
+                        self.session, self.sig = None, None
+            sizes = dict(self.sig or ())
             segs, starts = [], []
             if self.session:
                 for b, x in enumerate(self.session.ffs):
                     s = replay.Segment(x.path, x.start)
-                    s.size, s.fb, s.w, s.h, s.fmt, s.fps, s.n = os.path.getsize(x.path), x.w * x.h, x.w, x.h, "Mono8", x.fps, x.frames
+                    s.size, s.fb, s.w, s.h, s.fmt, s.fps, s.n = sizes.get(x.name, -1), x.w * x.h, x.w, x.h, "Mono8", x.fps, x.frames
                     segs.append(s)
                     starts.append(self.session.starts[b])
             self.segs, self.starts, self.total, self.t = segs, starts, self.session.frames if self.session else 0, time.time()
 
     def frame(self, g):
-        i, s, k = self.locate(g)
-        g = self.starts[i] + k
-        data = self.session.frame(g)
-        return data, {"g": g, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path), "frame": k,
-                      "frames": s.n, "utc": self.frame_utc(s, k)}
+        self.refresh()
+        sess = self.session   # one session for the whole frame: a refresh of another thread may replace it meanwhile
+        if sess is None or not sess.frames:
+            raise ValueError("no FF file can be read in %s" % self.folder)
+        g = max(0, min(sess.frames - 1, int(g)))
+        x, k = sess.locate(g)
+        return sess.frame(g), {"g": g, "w": x.w, "h": x.h, "fmt": "Mono8", "segment": x.name, "frame": k, "frames": x.frames,
+                                "utc": x.start + k / x.fps}
 
     def _load_csv(self, s):
         return   # no per-frame times: an FF file starts at the time of its name, its frames follow at its rate

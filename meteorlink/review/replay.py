@@ -271,7 +271,7 @@ class Night:
             return None
         i = max(0, bisect.bisect_right([s.utc0 for s in self.segs], utc) - 1)
         s = self.segs[i]
-        k = int((utc - s.utc0) * (s.fps or 25.0))
+        k = int((utc - s.utc0) * (s.fps or 25.0) + 1e-3)   # the exact time of a frame is that frame, not the one before (epoch floats)
         return self.starts[i] + max(0, min(s.n - 1, k))
 
     def bands(self):

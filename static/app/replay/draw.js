@@ -4,7 +4,7 @@ import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
 import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas} from './overlays.js';
-import {R, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
+import {R, rDet, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
 
 const SN_H = () => US(34);   // height of the "stars & noise" lane, shown only when they are asked for
 export function rOthers() {   // what FMDT called star or noise (memoized with rDetected)
@@ -177,7 +177,7 @@ export function rDrawImage() {
       x.beginPath(); x.arc(cur[1], cur[2], 28, 0, 2 * Math.PI); x.stroke();
     }
     x.setLineDash([]);
-    if (txt) putName(lab ? `${lab.class} ${gtName(lab)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`, tx, ty,
+    if (txt) putName(lab ? `${lab.class} ${gtName(lab)} (${rDet()} ${t.type} #${t.tid})` : `${t.type} #${t.tid}`, tx, ty,
       t.pts && t.pts.length > 1 ? t.pts.map(p => [p[1], p[2]]) : [[t.xbeg, t.ybeg], [t.xend, t.yend]], color, Math.min(1, x.globalAlpha + 0.25));
     x.globalAlpha = 1;
   };

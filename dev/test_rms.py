@@ -111,6 +111,25 @@ def site(tmp, folder, made, before):
         finally:
             web.Handler.dev_roles = False
         check("viewer: an admin sees no run of the runner for it (none can be made), not an error", runs == {"runs": []}, runs)
+        check("viewer: the exact time of a frame is that frame", n.g_from_utc(sess.time_of(300)) == 300 and n.label_g("", -1, sess.time_of(301)) == 301)
+        stray = os.path.join(folder, "seg_20261213_210000.000000.bin")
+        try:
+            with open(stray, "wb") as fo:
+                fo.write(b"\0" * 100)
+            from meteorlink.review import rmsnight
+            check("viewer: a stray seg_*.bin among the FF files does not make it a night of ours", rmsnight.is_rms(folder))
+        finally:
+            os.remove(stray)
+        n2 = rmsnight.RmsNight(folder)
+        n2.refresh()
+        old = n2.session
+        n2.session = None   # as when another thread finds the folder gone meanwhile
+        try:
+            n2.frame(10)
+            check("viewer: a frame of a night that cannot be read is a ValueError (a 503), never an AttributeError", False)
+        except ValueError:
+            check("viewer: a frame of a night that cannot be read is a ValueError (a 503), never an AttributeError", True)
+        n2.session = old
         code, _, body = get(base, "/api/extract?d=rms-a&s=n13&a=0&b=3&check=1")
         check("site: no extract of its frames (400, said): its files are the data", code == 400 and b"its files" in body, (code, body))
         from meteorlink.review import video as vd

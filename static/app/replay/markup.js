@@ -39,7 +39,7 @@ const HTML = `
           <div class="setgrp">
             <span class="t">Shown</span>
             <div class="chkgrid">
-              <label class="cb" title="What FMDT detected"><input type="checkbox" id="r_tracks" checked> <span id="r_tracksName">FMDT tracks</span></label>
+              <label class="cb" title="What was detected during the night (FMDT; for a recording of RMS, its meteors)"><input type="checkbox" id="r_tracks" checked> <span id="r_tracksName">FMDT tracks</span></label>
               <label class="cb" title="Your ground truth labels"><input type="checkbox" id="r_ovgt" checked> Ground truth</label>
               <label class="cb" title="Names next to the objects"><input type="checkbox" id="r_ovtxt" checked> Names</label>
               <label class="cb" title="Also the other tracks of FMDT: stars, noise (planes, satellites... are among them until labelled) — timeline lane and image"><input type="checkbox" id="r_stars"> Stars &amp; noise</label>

@@ -4,9 +4,10 @@ AVEPIXEL STDPIXEL) and an FTPdetectinfo file (the meteors, their points frame by
 
 The layout is the one rms.py reads (taken from RMS's own files; no code of RMS, GPL-3.0, is used): a primary FITS
 header with NROWS NCOLS NBITS NFRAMES FIRST CAMNO FPS DATE-OBS, then four image extensions; the FTPdetectinfo lines
-written with the format strings of RMS's writer. The four images are computed as RMS computes them, for each pixel
-over the frames of the block: its largest value, the frame where it came (the first one), the mean and the standard
-deviation of the other values. numpy is needed to summarise frames (FFBlock); the rest is standard library only.
+written with the format strings of RMS's writer. The four images follow RMS's definitions, for each pixel over the
+frames of the block: its largest value, the frame where it came, the mean and the standard deviation of the other
+values. Not bit for bit RMS's own: a tie gives the first frame (RMS picks one at random), the mean is rounded (RMS
+truncates), a constant pixel has a deviation of 0 (RMS may write 1). numpy is needed to summarise frames (FFBlock); the rest is standard library only.
 """
 
 import math
@@ -29,10 +30,13 @@ def card(key, value=None, comment=""):
     elif isinstance(value, float):
         if not math.isfinite(value):
             raise ValueError("a FITS value must be finite")
-        v = "%20s" % repr(value)
+        r = repr(value)
+        v = "%20s" % (r if "e" not in r and "." in r else "%.9E" % value)   # a point, an upper case exponent
     else:
         txt = "".join(c if 32 <= ord(c) < 127 else "?" for c in str(value))[:60]
-        v = ("'%s'" % txt.replace("'", "''")).ljust(20)
+        while len(txt.replace("'", "''")) > 60:   # the quotes are doubled: never cut the closing one
+            txt = txt[:-1]
+        v = ("'%s'" % txt.replace("'", "''").ljust(8)).ljust(20)   # a string of 8 characters at least (XTENSION = 'IMAGE   ')
     return ("%-8s= %s%s" % (key, v, (" / " + comment) if comment else ""))[:80].ljust(80)
 
 
@@ -96,7 +100,7 @@ def ftpdetectinfo_text(meteors, ff_dir, fps=25.0, made_by="MeteorLink"):
         (f0, x0, y0, _), (f1, x1, y1, _) = pts[0], pts[-1]
         vel = math.hypot(x1 - x0, y1 - y0) / (f1 - f0) if f1 != f0 else 0.0
         L += ["-" * 53, ff, "Uncalibrated",
-              "{:>4s} {:0>4d} {:0>4d} {:07.2f} 000.0 000.0  00.0 {:>5.1f} {:06.1f} {:06.1f}".format(str(cam)[:4], num, len(pts), round(fps, 2), round(vel, 1), 0.0, 0.0)]
+              "{:>4s} {:0>4d} {:0>4d} {:07.2f} 000.0 000.0  00.0 {:>5.1f} {:06.1f} {:06.1f}".format(str(cam)[:16], num, len(pts), round(fps, 2), round(vel, 1), 0.0, 0.0)]
         for fr, x, y, inten in pts:
             L.append("{:09.4f} {:07.2f} {:07.2f} {:010.6f} {:+010.6f} {:010.6f} {:+010.6f} {:09d} {:+06.2f} {:06d} {:05.2f} {:06d}".format(
                 fr, x, y, 0.0, 0.0, 0.0, 0.0, int(inten), 0.0, 0, 5.0, 0))

@@ -834,6 +834,20 @@ def test_downloads(tmp, data, cat):
             check("extract (rms): the four images as RMS makes them, from the 8-bit frames FMDT got",
                   (mx == st.max(0)).all() and (mf == st.argmax(0)).all()
                   and np.abs(np.frombuffer(pl["avepixel"], np.uint8) - np.rint(rest)).max() <= 1)
+            check("extract (rms): a label of the published truth written by hand with anything is left out, never an error",
+                  download.rms_meteors([{"class": "meteor", "gbeg": 1, "gend": 3, "xbeg": "a", "ybeg": 1, "xend": 2, "yend": 2},
+                                        {"class": "meteor", "gbeg": 1, "gend": 3, "xbeg": float("nan"), "ybeg": 1, "xend": 2, "yend": 2},
+                                        {"class": "meteor", "gbeg": "x"}, {"class": "meteor", "gbeg": 1, "gend": 3, "xbeg": 1, "ybeg": 1, "xend": 2, "yend": 2}],
+                                       0, 18, [0], ["FF"]) == [("FF", 1, [(1.0, 1.0, 1.0, 0), (2.0, 1.5, 1.5, 0), (3.0, 2.0, 2.0, 0)])])
+            raw = open(os.path.join(top, ffn[0]), "rb").read()
+            check("extract (rms): FITS strings of 8 characters at least (XTENSION = 'IMAGE   ')", b"XTENSION= 'IMAGE   '" in raw)
+            old_max = download.RMS_READ_MAX
+            download.RMS_READ_MAX = 5 * w * h * 2
+            try:
+                code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=0&b=18&fmt=rms&check=1")
+                check("extract (rms): what it reads is bounded too (said before)", code == 400 and b"at most" in body, (code, body))
+            finally:
+                download.RMS_READ_MAX = old_max
             check("extract (rms): its weight is told before", J("/api/extract?d=gem26-a&s=12&a=0&b=18&fmt=rms&check=1")["bytes"] == download.rms_bytes(w, h, 19)
                   == os.path.getsize(os.path.join(top, ffn[0])))
         code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=15&b=900")

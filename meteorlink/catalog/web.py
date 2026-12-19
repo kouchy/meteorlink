@@ -866,7 +866,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not DECODERS.acquire(timeout=20):
                     return self.send_busy(503, "busy, try again")
                 try:
-                    if d["format"] not in EXTRACT_FORMATS:   # a format of its own: the summary its reader gives (RMS: a maxpixel)
+                    if d["format"] not in EXTRACT_FORMATS and not choice:   # a format of its own: the summary its reader gives (RMS: a maxpixel)
                         png = thumbnail.summary(s, d["format"], THUMB_W)
                     else:
                         try:

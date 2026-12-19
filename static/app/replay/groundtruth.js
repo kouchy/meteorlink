@@ -261,7 +261,7 @@ export function gtBar() {
         endRow('first', 'Start', e.gbeg, e.xbeg, e.ybeg, 'gt_go0', 'gt_f0', '[', 'gt_p0', 'start', 's') + endRow('last', 'End', e.gend, e.xend, e.yend, 'gt_go1', 'gt_f1', ']', 'gt_p1', 'end', 'e') + `</div></div>` +
       `<div class="gtsec"><div class="gtk">Same object for ${rDet()}</div><div class="gttracks">` +
         (T.length ? T.map((t, i) => `<span class="trk" style="--c:${FKC[t.type] || FKC.noise}" title="${H.has(t) ? 'linked by hand' : 'paired automatically'}"><span class="dot"></span><span class="mono">${esc(t.type)} #${t.tid}</span>${H.has(t) ? I('link') : ''}<a href="#" data-unl="${i}" title="This track is not this object">${X}</a></span>`).join('')
-          : '<span class="lvl warn none">no track: FMDT did not see it, or its track is not linked yet</span>') +
+          : `<span class="lvl warn none">no track: ${rDet()} did not see it, or its track is not linked yet</span>`) +
         `<button class="btn ${GT.arm === 'link' ? 'primary' : ''}" id="gt_link" title="Then click the FMDT markers (timeline or image) that are this same object: a meteor cut in pieces, a plane seen as several stars... Click one again to take it away. q (or Esc) to finish (k)">${I('link')}Link tracks<kbd>k</kbd></button></div></div>` +
       `<div class="gtsec"><div class="gtk">Note</div><input id="gt_note" placeholder="free text" value="${esc(e.note || '')}" maxlength="500"></div>` +
       `<div class="gtfoot">${e.author || e.created_by ? `<span class="muted" style="margin-right:auto;align-self:center;font-size:var(--fs-sm)" title="${esc(gtByTip(e))}">by ${esc(e.author || e.created_by)}</span>` : ''}<button class="btn danger" id="gt_del" data-op title="Delete this label (Delete)">${I('trash-2')}Delete label</button></div></div>`;
@@ -275,7 +275,7 @@ export function gtBar() {
     $('#gt_del').onclick = gtDelete; $('#gt_close').onclick = () => gtSelect(null);
   } else if (t) {
     const tn = t.gend - t.gbeg + 1;
-    ed.innerHTML = `<div class="gtcard"><div class="gthd" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><b class="mono">${esc(t.type)} #${t.tid}</b><span class="what">FMDT track, no label yet</span>` +
+    ed.innerHTML = `<div class="gtcard"><div class="gthd" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><b class="mono">${esc(t.type)} #${t.tid}</b><span class="what">${rDet()} track, no label yet</span>` +
       `<span class="len mono">frames ${t.gbeg} → ${t.gend} · ${tn}</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
       `<div class="gtsec"><div class="gtk">What is it really?</div>${cls(null, 'data-lab')}</div>` +
       `<div class="gtsec note">A piece of an object that already has a label? Select that label, then <b>Link tracks</b>, and click this marker.</div></div>`;
@@ -312,7 +312,7 @@ function gtBarRO(D) {
       (e.author || e.created_by ? `<div class="gtfoot"><span class="muted" style="margin-right:auto;font-size:var(--fs-sm)" title="${esc(gtByTip(e))}">by ${esc(e.author || e.created_by)}</span></div>` : '') + `</div>`;
     $('#gt_go0').onclick = () => rSeek(e.gbeg); $('#gt_go1').onclick = () => rSeek(e.gend); $('#gt_close').onclick = () => gtSelect(null);
   } else if (t) {
-    ed.innerHTML = `<div class="gtcard"><div class="gthd" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><b class="mono">${esc(t.type)} #${t.tid}</b><span class="what">FMDT track, no label</span>` +
+    ed.innerHTML = `<div class="gtcard"><div class="gthd" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><b class="mono">${esc(t.type)} #${t.tid}</b><span class="what">${rDet()} track, no label</span>` +
       `<span class="len mono">frames ${t.gbeg} → ${t.gend} · ${t.gend - t.gbeg + 1}</span><button class="btn x" id="gt_close" title="Unselect (q)">${X}</button></div>` +
       `<div class="gtsec note">${rDet()} detected this ${esc(t.type)}; the ground truth has no label for it.</div></div>`;
     $('#gt_close').onclick = () => { GT.trk = null; gtBar(); };

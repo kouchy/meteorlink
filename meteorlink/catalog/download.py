@@ -299,11 +299,15 @@ def prepare(night, a, b, fmt):
             import numpy  # noqa: F401
         except ImportError:
             raise DownloadError("an extract for RMS needs numpy on this server: take another format")
+        if size > RMS_READ_MAX:   # what is read and summed, before the first byte is sent: the FF files weigh 1/64 of it
+            raise DownloadError("%d frames: at most %d in one extract for RMS (%.0f GB of frames read)"
+                                % (b - a + 1, RMS_READ_MAX // max(1, s0.fb), RMS_READ_MAX / 1e9))
         size = rms_bytes(s0.w, s0.h, b - a + 1)
     return a, b, pieces, size, desc
 
 
 # ---- RMS (the Global Meteor Network): FF files of 256 frames on 8 bits, and the labels as an FTPdetectinfo ----
+RMS_READ_MAX = 8 * 10 ** 9   # frames read for one extract for RMS (about 2 min at 1920x1200, a few minutes of work)
 RMS_FORMATS = ("Mono8", "Mono12p", "Mono12")   # what runner.gray8 makes 8-bit, as FMDT got them during the night
 
 
@@ -326,9 +330,15 @@ def rms_meteors(labels, a, b, blocks, station_names):
     to the last. blocks: [first frame of each FF file]; station_names: their names."""
     out = []
     for m in labels:
-        if m.get("class") != "meteor" or any(m.get(k) is None for k in ("xbeg", "ybeg", "xend", "yend")):
+        try:   # a label written by hand may hold anything: one that is not numbers is left out
+            if m.get("class") != "meteor":
+                continue
+            x0, y0, x1, y1 = (float(m[k]) for k in ("xbeg", "ybeg", "xend", "yend"))
+            gb, ge = int(m["gbeg"]), int(m["gend"])
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        gb, ge = int(m["gbeg"]), int(m["gend"])
+        if not all(math.isfinite(v) for v in (x0, y0, x1, y1)):
+            continue
         if ge < a or gb > b:
             continue
         span = max(1, ge - gb)
@@ -340,7 +350,7 @@ def rms_meteors(labels, a, b, blocks, station_names):
             pts = []
             for g in range(lo, hi + 1):
                 t = (g - gb) / span
-                pts.append((float(g - g0), m["xbeg"] + (m["xend"] - m["xbeg"]) * t, m["ybeg"] + (m["yend"] - m["ybeg"]) * t, 0))
+                pts.append((float(g - g0), x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0))
             out.append((station_names[i], len(out) + 1, pts))
     return out
 
@@ -507,7 +517,7 @@ To read it with the MeteorLink Python package:
 RMS_README = """The FF files and the FTPdetectinfo file are in the formats of RMS, the software of the Global Meteor Network: its
 tools (SkyFit2, the viewers of FF files) open them as they are. Each FF file summarises 256 frames (the last one
 fewer) in four 8-bit images: the largest value of each pixel, the frame where it came, the mean and the standard
-deviation of the others. The 8-bit frames are those FMDT got during the night (the black level and the shift of the
+deviation of the others (as RMS defines them; ties give the first frame). The 8-bit frames are those FMDT got during the night (the black level and the shift of the
 acquisition). FTPdetectinfo holds the meteors of the published ground truth (their first and last points; the points
 between are on the line), uncalibrated; the station code of the names comes from the id of the dataset, it is not an
 RMS station. frames.csv gives the UTC time of every frame; labels.json the labels that overlap these frames (every
