@@ -179,6 +179,14 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   format and the frame rate in its header), `frames.csv` (the UTC time of every frame: they are not evenly spaced
   when the camera lost some), the labels, a README and the sums. Same limits; 16 bits a pixel weigh more than the
   12 of the camera;
+- **an extract for RMS** (the Global Meteor Network, design 15.7, writing): FF files of 256 frames (the last one
+  fewer), each the four 8-bit images RMS makes (the largest value of each pixel, the frame where it came, the mean
+  and the standard deviation of the others), of the 8-bit frames FMDT got during the night (the black level and the
+  shift of the acquisition: `runner.frame8`, the same as the runner of requests); an FTPdetectinfo of the meteors of
+  the published ground truth (one per FF file they cross, their points along the line from the first to the last,
+  uncalibrated); the times, the labels, a README and the sums. The tools of RMS open it as it is, and so does the
+  reader `rms-ff` (`dev/test_catalog.py` reads it back). The station code of the names comes from the id of the
+  dataset (not an RMS station). Needs numpy on the server (`meteorlink/review/formats/rms_write.py`, shared);
 - **a video** (MP4, H.264 when ffmpeg has it, else MPEG-4), when the server has `ffmpeg` (a program apart, on the
   PATH; without it the menu offers none): the same frames as the viewer shows them, 8 bits with the gain, the curve
   and the automatic levels of *Image* (taken once, on the middle frame, so that the sky does not flicker), the whole
@@ -440,7 +448,7 @@ The readers:
 | `format` | what | in the site |
 |---|---|---|
 | `meteorlink-segments` | the frames of MeteorLink: `seg_*.bin` or `.binz`, their `.csv` times, `session_*.json` | everything: viewer, extracts, videos, files |
-| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; no viewer yet |
+| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; no viewer yet. Written too: the extract for RMS of a MeteorLink session |
 
 An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of
 each pixel, the frame where it came, the mean without it, the standard deviation. `rms.py` reads the layout of

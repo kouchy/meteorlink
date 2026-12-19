@@ -187,6 +187,27 @@ def values(data, w, h, fmt):
     return array.array("i", list(hi)) if lo is None else array.array("i", ((a << 4) | b for a, b in zip(hi, lo)))   # list: bytes would be read as machine words
 
 
+def frame8(night, g, levels, per_seg, w, h, fmt):
+    """Frame g of the night on 8 bits as FMDT got it during the night: (bytes, black level used, how it was found:
+    exact / before / first (the log of FMDT), fixed (the session file), median (none: this is not FMDT's input)).
+    levels: black_levels(folder); per_seg: settings_of() of each segment of the night."""
+    i, _, _ = night.locate(g)
+    p = per_seg[i]
+    data, meta = night.frame(g)
+    black, hw = black_at(levels, meta["utc"], p["since"], p["until"]) if levels[0] else (None, None)
+    if black is None:   # this run of the acquisition logged no level: its fixed one, else the median
+        black, hw = p["black"], ("fixed" if p["black"] is not None else "median")
+    b8, used = gray8(data, w, h, fmt, black, p["shift"])
+    return b8, used, hw
+
+
+def frames8(night, fmt):
+    """What frame8() needs for this night: (levels, per_seg), read once."""
+    night.refresh()
+    sessions = session_files(night.folder)
+    return black_levels(night.folder), [settings_of(sessions, s.utc0, fmt) for s in night.segs]
+
+
 def gray8(data, w, h, fmt, black, shift=None):
     """One frame as FMDT got it: (value - black) >> shift, within 0..255, one byte per pixel. black None: the median
     of the frame; shift None: the table of the acquisition. Returns (bytes, the black level used)."""
@@ -419,14 +440,8 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
         _write_all(fd, RAW_MAGIC + struct.pack("<II", w, h))
         last, blacks, how = time.monotonic(), set(), {"exact": 0, "before": 0, "first": 0, "fixed": 0, "median": 0}
         for g in range(night.total):
-            i, s, k = night.locate(g)
-            p = per_seg[i]
-            data, meta = night.frame(g)
-            black, hw = black_at(levels, meta["utc"], p["since"], p["until"]) if levels[0] else (None, None)
-            if black is None:   # this run of the acquisition logged no level: its fixed one, else the median
-                black, hw = p["black"], ("fixed" if p["black"] is not None else "median")
+            b8, used, hw = frame8(night, g, levels, per_seg, w, h, fmt)
             how[hw] += 1
-            b8, used = gray8(data, w, h, fmt, black, p["shift"])
             if len(b8) != w * h:
                 raise RunError("frame %d is %d bytes, not %d x %d: its segment is not the size of its session file" % (g, len(b8), w, h))
             blacks.add(used)

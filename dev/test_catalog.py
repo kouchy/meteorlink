@@ -807,6 +807,35 @@ def test_downloads(tmp, data, cat):
         t = open(os.path.join(top, "frames.csv")).read().split("\n")
         check("extract (fits): the time of every frame", len([x for x in t if x]) == 12 and t[1].startswith("0,2026") and abs(float(t[1].split(",")[2]) - night.frame_utc(*night.locate(2)[1:])) < 1e-5, t[:2])
         check("extract (fits): its weight is told before", J("/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=fits&check=1")["bytes"] == download.fits_bytes(w, h, 11))
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        code, hdr, body = get(base, "/api/extract?d=gem26-a&s=12&a=0&b=18&fmt=rms")
+        if np is None:
+            check("extract (rms): needs numpy on the server, said (400)", code == 400 and b"numpy" in body, body)
+        else:
+            top = os.path.join(tmp, "x_rms", "gem26-a_12_0-18")
+            zipfile.ZipFile(io.BytesIO(body)).extractall(os.path.dirname(top))
+            names = sorted(os.listdir(top))
+            ffn = [n for n in names if n.startswith("FF_")]
+            check("extract (rms): FF files, an FTPdetectinfo, the times, labels, README, sums", code == 200 and len(ffn) == 1
+                  and sum(n.startswith("FTPdetectinfo_") for n in names) == 1 and {"README.txt", "SHA256SUMS", "frames.csv", "labels.json"} <= set(names), names)
+            rs = formats.open_session(top)
+            check("extract (rms): read back by the reader of RMS: its frames, the meteor of the published labels",
+                  formats.probe(top) == "rms-ff" and rs.frames == 19 and (rs.width, rs.height) == (w, h)
+                  and [(t["gbeg"], t["gend"]) for t in rs.tracks()] == [(1, 3)], (rs.frames, [(t["gbeg"], t["gend"]) for t in rs.tracks()]))
+            from meteorlink.catalog import runner
+            lv, ps = runner.frames8(night, s0.pixel_format)
+            st = np.stack([np.frombuffer(runner.frame8(night, g, lv, ps, w, h, s0.pixel_format)[0], np.uint8) for g in range(19)])
+            pl = rs.ffs[0].planes()
+            mx, mf = np.frombuffer(pl["maxpixel"], np.uint8), np.frombuffer(pl["maxframe"], np.uint8)
+            rest = (st.astype(np.float64).sum(0) - st.max(0)) / 18
+            check("extract (rms): the four images as RMS makes them, from the 8-bit frames FMDT got",
+                  (mx == st.max(0)).all() and (mf == st.argmax(0)).all()
+                  and np.abs(np.frombuffer(pl["avepixel"], np.uint8) - np.rint(rest)).max() <= 1)
+            check("extract (rms): its weight is told before", J("/api/extract?d=gem26-a&s=12&a=0&b=18&fmt=rms&check=1")["bytes"] == download.rms_bytes(w, h, 19)
+                  == os.path.getsize(os.path.join(top, ffn[0])))
         code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=15&b=900")
         check("an extract past the end stops at the last frame", code == 200 and "gem26-a_12_15-18.zip" in _.get("Content-Disposition", ""))
         for what, path, want in [("not public", "/api/extract?d=cam-b&s=12&a=0&b=3", 404), ("unknown session", "/api/extract?d=gem26-a&s=99&a=0&b=3", 404),

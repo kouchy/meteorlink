@@ -11,74 +11,14 @@ import argparse
 import math
 import os
 import random
-import struct
+import sys
 import time
 
-BLOCK = 2880
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-
-def card(key, value=None, comment=""):
-    if value is None:
-        return ("%-8s" % key).ljust(80)
-    if isinstance(value, bool):
-        v = "%20s" % ("T" if value else "F")
-    elif isinstance(value, int):
-        v = "%20d" % value
-    elif isinstance(value, float):
-        v = "%20s" % repr(value)
-    else:
-        v = ("'%s'" % str(value).replace("'", "''")).ljust(20)
-    return ("%-8s= %s%s" % (key, v, (" / " + comment) if comment else ""))[:80].ljust(80)
-
-
-def header(cards):
-    text = "".join(cards) + card("END")
-    text += " " * (-len(text) % BLOCK)
-    return text.encode("ascii")
-
-
-def pad(data):
-    return data + b"\0" * (-len(data) % BLOCK)
-
-
-def write_ff_fits(path, w, h, planes, fps=25.0, nframes=256, first=0, camno=1, date_obs="2026-12-13T21:00:00.000000"):
-    out = header([card("SIMPLE", True), card("BITPIX", 8), card("NAXIS", 0), card("EXTEND", True),
-                  card("NROWS", h), card("NCOLS", w), card("NBITS", 8), card("NFRAMES", nframes), card("FIRST", first),
-                  card("CAMNO", camno), card("FPS", float(fps)), card("DATE-OBS", date_obs)])
-    for name in ("MAXPIXEL", "MAXFRAME", "AVEPIXEL", "STDPIXEL"):
-        out += header([card("XTENSION", "IMAGE"), card("BITPIX", 8), card("NAXIS", 2), card("NAXIS1", w), card("NAXIS2", h),
-                       card("PCOUNT", 0), card("GCOUNT", 1), card("EXTNAME", name)])
-        out += pad(planes[name.lower()])
-    with open(path, "wb") as f:
-        f.write(out)
-
-
-def write_ff_bin(path, w, h, planes, fps=25.0, nframes=256, first=0, camno=1):
-    head = struct.pack("<i8I", -1, h, w, nframes, first, camno, 1, 0, int(round(fps * 1000)))
-    with open(path, "wb") as f:
-        f.write(head + b"".join(planes[k] for k in ("maxpixel", "maxframe", "avepixel", "stdpixel")))
-
-
-def ff_name(station, t, counter, ext="fits"):
-    ms = int(round((t - int(t)) * 1000)) % 1000
-    return "FF_%s_%s_%03d_%07d.%s" % (station, time.strftime("%Y%m%d_%H%M%S", time.gmtime(int(t))), ms, counter, ext)
-
-
-def write_ftpdetectinfo(path, ff_dir, meteors, fps=25.0):
-    """meteors: [(ff name, cam code, meteor number, [(frame, x, y, intensity)])], in RMS's own format strings."""
-    L = ["Meteor Count = " + str(len(meteors)).zfill(6), "-" * 53, "Processed with RMS 1.0 (made up by MeteorLink for its tests) on 2026-12-19 UTC",
-         "-" * 53, "FF  folder = " + ff_dir, "CAL folder = " + ff_dir, "-" * 53, "FF  file processed", "CAL file processed",
-         "Cam# Meteor# #Segments fps hnr mle bin Pix/fm Rho Phi", "Per segment:  Frame# Col Row RA Dec Azim Elev Inten Mag Bcknd SNR NSatPx"]
-    for ff, cam, num, pts in meteors:
-        (f0, x0, y0, _), (f1, x1, y1, _) = pts[0], pts[-1]
-        vel = math.hypot(x1 - x0, y1 - y0) / (f1 - f0) if f1 != f0 else 0.0
-        L += ["-" * 53, ff, "Uncalibrated",
-              "{:>4s} {:0>4d} {:0>4d} {:07.2f} 000.0 000.0  00.0 {:>5.1f} {:06.1f} {:06.1f}".format(cam, num, len(pts), round(fps, 2), round(vel, 1), 0.0, 0.0)]
-        for fr, x, y, inten in pts:
-            L.append("{:09.4f} {:07.2f} {:07.2f} {:010.6f} {:+010.6f} {:010.6f} {:+010.6f} {:09d} {:+06.2f} {:06d} {:05.2f} {:06d}".format(
-                fr, x, y, 0.0, 0.0, 0.0, 0.0, inten, 0.0, 0, 5.0, 0))
-    with open(path, "w") as f:
-        f.write("\n".join(L) + "\n")
+from meteorlink.review.formats.rms_write import (  # noqa: E402,F401  (the writers of the package: one copy)
+    card, ff_name, header, pad, write_ff_bin, write_ff_fits, write_ftpdetectinfo,
+)
 
 
 def block(w, h, rnd, stars, meteor=None, nframes=256):

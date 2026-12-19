@@ -28,8 +28,10 @@ import threading
 import time
 import zipfile
 
+from meteorlink.catalog import runner   # the 8-bit frames as FMDT got them (black level, shift): the RMS extract
 from meteorlink.review import replay
 from meteorlink.review.formats import rms
+from meteorlink.review.formats import rms_write
 from meteorlink.review import segz
 from meteorlink.review.frames import frame_to_hi_lo
 
@@ -290,7 +292,57 @@ def prepare(night, a, b, fmt):
         if s0.fmt not in FITS_FORMATS:
             raise DownloadError("frames in %s cannot be written as FITS yet: take the .bin or .binz extract" % s0.fmt)
         size = fits_bytes(s0.w, s0.h, b - a + 1)
+    if fmt == "rms":
+        if s0.fmt not in RMS_FORMATS:
+            raise DownloadError("frames in %s cannot be written for RMS yet: take the .bin or .binz extract" % s0.fmt)
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            raise DownloadError("an extract for RMS needs numpy on this server: take another format")
+        size = rms_bytes(s0.w, s0.h, b - a + 1)
     return a, b, pieces, size, desc
+
+
+# ---- RMS (the Global Meteor Network): FF files of 256 frames on 8 bits, and the labels as an FTPdetectinfo ----
+RMS_FORMATS = ("Mono8", "Mono12p", "Mono12")   # what runner.gray8 makes 8-bit, as FMDT got them during the night
+
+
+def rms_bytes(w, h, n):
+    """The size of the FF files of n frames (one per 256): a primary header, then four images each with its header."""
+    plane = w * h + (-(w * h) % FITS_BLOCK)
+    return -(-n // rms_write.FRAMES) * (FITS_BLOCK + 4 * (FITS_BLOCK + plane))
+
+
+def rms_station(dataset):
+    """The station code of the FF names: RMS's own is a country and four characters (FR0001); ours, from the id of the
+    dataset, letters and digits, six at most (the names say where the frames come from, not an RMS station)."""
+    code = re.sub(r"[^A-Za-z0-9]", "", dataset).upper()[:6]
+    return code or "ML0001"
+
+
+def rms_meteors(labels, a, b, blocks, station_names):
+    """The labels of class meteor with their two points, on the frames a..b, as FTPdetectinfo meteors: one per FF file
+    they cross (RMS counts frames within an FF file), their points one per frame along the line from the first point
+    to the last. blocks: [first frame of each FF file]; station_names: their names."""
+    out = []
+    for m in labels:
+        if m.get("class") != "meteor" or any(m.get(k) is None for k in ("xbeg", "ybeg", "xend", "yend")):
+            continue
+        gb, ge = int(m["gbeg"]), int(m["gend"])
+        if ge < a or gb > b:
+            continue
+        span = max(1, ge - gb)
+        for i, g0 in enumerate(blocks):
+            g1 = min(b, g0 + rms_write.FRAMES - 1)
+            lo, hi = max(gb, g0, a), min(ge, g1)
+            if lo > hi:
+                continue
+            pts = []
+            for g in range(lo, hi + 1):
+                t = (g - gb) / span
+                pts.append((float(g - g0), m["xbeg"] + (m["xend"] - m["xbeg"]) * t, m["ybeg"] + (m["yend"] - m["ybeg"]) * t, 0))
+            out.append((station_names[i], len(out) + 1, pts))
+    return out
 
 
 def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
@@ -323,7 +375,32 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
 
             first = None
             g = a
-            if fmt == "fits":
+            if fmt == "rms":
+                pieces_ = []   # FF files: the loop below writes nothing more
+                levels, per_seg = runner.frames8(night, s0.fmt)
+                station = rms_station(about["dataset"])
+                blocks = list(range(a, b + 1, rms_write.FRAMES))
+                names = []
+                for g0 in blocks:
+                    n = min(rms_write.FRAMES, b - g0 + 1)
+                    blk = rms_write.FFBlock(s0.w, s0.h)
+                    for g in range(g0, g0 + n):
+                        blk.add(runner.frame8(night, g, levels, per_seg, s0.w, s0.h, s0.fmt)[0])
+                    t0 = night.frame_utc(*night.locate(g0)[1:])
+                    name = rms_write.ff_name(station, t0, g0 - a)
+                    names.append(name)
+                    put(name, rms_write.ff_fits_bytes(s0.w, s0.h, blk.planes(), float(s0.fps or 25.0), nframes=n, first=g0 - a,
+                                                      date_obs=rms_write.date_obs(t0), cards=[
+                        rms_write.card("ORIGIN", "MeteorLink Catalog"), rms_write.card("DATASET", about["dataset"]),
+                        rms_write.card("SESSION", about["session"]), rms_write.card("FRAME0", g0, "first frame, in the session")]))
+                t0 = night.frame_utc(*night.locate(a)[1:])
+                ftp = "FTPdetectinfo_%s_%s.txt" % (station, time.strftime("%Y%m%d_%H%M%S", time.gmtime(int(t0))))
+                put(ftp, rms_write.ftpdetectinfo_text([(nm, station, num, pts) for nm, num, pts in rms_meteors(labels, a, b, blocks, names)],
+                                                      top, float(s0.fps or 25.0), "MeteorLink Catalog, the published ground truth").encode())
+                rows = ["%d,%s,%.6f" % (j, utc_name(night.frame_utc(*night.locate(a + j)[1:])), night.frame_utc(*night.locate(a + j)[1:]))
+                        for j in range(b - a + 1)]
+                put("frames.csv", ("frame,utc,utc_s\n" + "\n".join(rows) + "\n").encode())
+            elif fmt == "fits":
                 pieces_ = []   # one cube: the loop below writes nothing more
                 t0 = night.frame_utc(s0, pieces[0][1])
                 exp = desc.get("exposure_us")
@@ -412,7 +489,7 @@ taken from %(url)s
 Licence: %(license)s
 How to cite: %(citation)s
 
-%(body)s""" % dict(about, a=a, b=b, n=b - a + 1, line="=" * len(about["title"]), body=FITS_README if fmt == "fits" else SESSION_README % (
+%(body)s""" % dict(about, a=a, b=b, n=b - a + 1, line="=" * len(about["title"]), body=FITS_README if fmt == "fits" else RMS_README if fmt == "rms" else SESSION_README % (
         "raw .bin files" if fmt == "bin" else ".binz files, compressed without loss (%s)" % codec))
 
 
@@ -426,6 +503,21 @@ To read it with the MeteorLink Python package:
     s = formats.open_session("<this folder>", "meteorlink-segments")
     pixels = s.pixels(0)        # first frame of the extract, one value per pixel
     utc = s.time_of(0)          # its UTC time, seconds since 1970
+"""
+RMS_README = """The FF files and the FTPdetectinfo file are in the formats of RMS, the software of the Global Meteor Network: its
+tools (SkyFit2, the viewers of FF files) open them as they are. Each FF file summarises 256 frames (the last one
+fewer) in four 8-bit images: the largest value of each pixel, the frame where it came, the mean and the standard
+deviation of the others. The 8-bit frames are those FMDT got during the night (the black level and the shift of the
+acquisition). FTPdetectinfo holds the meteors of the published ground truth (their first and last points; the points
+between are on the line), uncalibrated; the station code of the names comes from the id of the dataset, it is not an
+RMS station. frames.csv gives the UTC time of every frame; labels.json the labels that overlap these frames (every
+class). SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
+
+To read it with the MeteorLink Python package:
+
+    from meteorlink.review import formats
+    s = formats.open_session("<this folder>", "rms-ff")
+    s.frame(0), s.tracks()
 """
 FITS_README = """frames.fits holds the frames as one cube (width x height x frames, 16-bit integers; rows count upwards, as FITS
 does). frames.csv gives the UTC time of every frame: they are not evenly spaced when the camera lost some.

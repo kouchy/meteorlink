@@ -530,8 +530,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True   # the answer was cut: nothing more is written on this connection
 
     def get_extract(self, q):
-        """/api/extract?d=&s=&a=&b=&fmt=bin|binz|fits: the frames a..b of a session, as a session folder in a ZIP
-        (fits: one FITS cube and the times of its frames).
+        """/api/extract?d=&s=&a=&b=&fmt=bin|binz|fits|rms: the frames a..b of a session, as a session folder in a ZIP
+        (fits: one FITS cube and the times of its frames; rms: FF files and an FTPdetectinfo of the labels).
         &check=1: only what it would be (frames, bytes), without making it. Two are made at a time, four made or
         being sent, one per address; the ZIP waits in the cache of the catalog (cache/tmp/) until it is sent."""
         c = self.catalog.fresh()
@@ -539,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
         if not ds:
             return self.not_found()
         a, b, fmt = q.get("a", [""])[0], q.get("b", [""])[0], q.get("fmt", ["bin"])[0]
-        if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10) or fmt not in ("bin", "binz", "fits"):
+        if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10) or fmt not in ("bin", "binz", "fits", "rms"):
             return self.send_json(400, {"error": "bad parameter"})
         d, s = ds
         night = review.get_night(s["folder"])

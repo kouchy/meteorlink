@@ -377,10 +377,10 @@ function dlFill() {
   const wget = `wget -x -nH --cut-dirs=1 -c -i "${origin}/api/manifest?${q}"`;
   $('#v_dlPop').innerHTML = `<div class="setgrp"><span class="t">Frames</span>
       <p class="note">${o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.'}
-        A ZIP: a session folder as the camera gave the frames (read by <span class="mono">formats.open_session</span>), or a FITS cube.</p>
+        A ZIP: a session folder as the camera gave the frames (read by <span class="mono">formats.open_session</span>), a FITS cube, or the FF files and FTPdetectinfo of RMS.</p>
       <div class="dlrow"><label>From <input type="number" id="dl_a" min="1" max="${R.info.total}" value="${a + 1}"></label>
         <label>to <input type="number" id="dl_b" min="1" max="${R.info.total}" value="${b + 1}"></label></div>
-      <span class="seg" role="group" aria-label="Format"><button type="button" data-dlfmt="bin" title="The frames as the camera gave them, one after the other">Raw .bin</button><button type="button" data-dlfmt="binz" title="The same, compressed without loss (docs/segment-format.md)">Compressed .binz</button><button type="button" data-dlfmt="fits" title="One FITS cube (16 bits a pixel) and the times of its frames, for astropy, ds9...">FITS cube</button></span>
+      <span class="seg" role="group" aria-label="Format"><button type="button" data-dlfmt="bin" title="The frames as the camera gave them, one after the other">Raw .bin</button><button type="button" data-dlfmt="binz" title="The same, compressed without loss (docs/segment-format.md)">Compressed .binz</button><button type="button" data-dlfmt="fits" title="One FITS cube (16 bits a pixel) and the times of its frames, for astropy, ds9...">FITS cube</button><button type="button" data-dlfmt="rms" title="FF files (256 frames each, 8 bits) and the published meteors as an FTPdetectinfo: the formats of RMS (Global Meteor Network)">RMS</button></span>
       <p class="note" id="dl_note">…</p>
       <a class="btn primary" id="dl_go" download>${icon('download')}Download the extract</a></div>
     ${CTX.video ? `<div class="setgrp"><span class="t">Video</span>
