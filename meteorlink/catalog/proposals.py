@@ -10,8 +10,11 @@ accepted there keeps the name of who proposed it in its note), then marks it acc
 What is kept is checked and small: the dataset and the session (ids of the index), a name of NAME_MAX characters, and
 at most ENTRIES_MAX objects, each a class of the list, its first and last frames (in the session), its two points,
 the times of its frames and a note of NOTE_MAX characters; nothing else of the file. The queue is bounded (QUEUE_MAX
-waiting, PER_NAME of one name); the address of the visitor is not kept, only a keyed hash of it (to see that several
-proposals come from one place). The limits per address are kept by the site (web.py, PROPOSAL_LIMIT).
+waiting, FILES_MAX files decided ones included, PER_NAME of one name, PER_PLACE of one place); the address of the
+visitor is not kept, only a keyed hash of what place_of makes of it (an IPv6 address counts by its /56). The limits per
+address are kept by the site (web.py, PROPOSAL_LIMIT). Names and notes are NFKC, without control, invisible or
+direction characters; the folder is 0750, its files 0640. A file the queue cannot read is listed "unreadable": it
+counts as waiting, and an admin can only remove it.
 """
 
 import hashlib
@@ -33,12 +36,13 @@ PID_RE = re.compile(r"p\d{8}T\d{6}Z-[0-9a-f]{8}")
 QUEUE_MAX = 300         # proposals waiting at most, all visitors together
 FILES_MAX = 600         # proposals kept at most, decided ones included (an admin removes them): the disk stays small
 PER_NAME = 20           # waiting at most under one name
-PER_PLACE = 20          # waiting at most from one place (the keyed hash of the address, a /64 for IPv6)
+PER_PLACE = 20          # waiting at most from one place (the keyed hash of the address, a /56 for IPv6: place_of)
 ENTRIES_MAX = 500       # objects in one proposal (a night has a few hundred labels at most)
 NAME_MAX = 40
 NOTE_MAX = 300
 BODY_MAX = 256 * 1024   # bytes of the request that sends one (web.py)
 FILE_MAX = 384 * 1024   # bytes of one proposal as kept (UTF-8, compact): a larger one is refused, never written
+FILE_ROOM = 1024        # what an admin's decision adds to it: a new proposal leaves that much room under FILE_MAX
 STATES = ("waiting", "accepted", "refused")
 
 
@@ -52,6 +56,11 @@ def _lock(folder):
     d = _dir(folder)
     if not os.path.isdir(d):
         os.makedirs(d, mode=0o750, exist_ok=True)
+    try:
+        if os.stat(d).st_mode & 0o007:   # a folder made before (or by hand) open to the others: closed
+            os.chmod(d, 0o750)
+    except OSError:
+        pass
     return admin.locked(os.path.join(d, ".lock"))
 
 
@@ -79,18 +88,29 @@ def _secret(folder):
 
 
 BAD_CATEGORIES = {"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"}   # controls, invisible and direction marks, unassigned
+JOINERS = "\u200c\u200d"   # ZWNJ (Persian, Indic scripts) and ZWJ (emoji sequences): kept between two letters or signs
+DROPPED = "\u00ad"          # the soft hyphen: taken out
+
+
+def _keep(v, i):
+    c = v[i]
+    if c in JOINERS:
+        return 0 < i < len(v) - 1 and not v[i - 1].isspace() and not v[i + 1].isspace() \
+            and unicodedata.category(v[i - 1]) not in BAD_CATEGORIES and unicodedata.category(v[i + 1]) not in BAD_CATEGORIES
+    return unicodedata.category(c) not in BAD_CATEGORIES
 
 
 def _text(v):
     """A line of text as kept: NFKC, without control, format (bidi, zero width) or unassigned characters, one space
-    between words."""
+    between words (the joiners of JOINERS stay between two signs)."""
     v = unicodedata.normalize("NFKC", v if isinstance(v, str) else "")
-    return " ".join("".join(c if unicodedata.category(c) not in BAD_CATEGORIES else " " for c in v).split())
+    v = "".join(c for c in v if c not in DROPPED)
+    return " ".join("".join(c if _keep(v, i) else " " for i, c in enumerate(v)).split())
 
 
 def clean_name(v):
-    raw = v if isinstance(v, str) else ""
-    if any(unicodedata.category(c) in BAD_CATEGORIES - {"Cc"} for c in raw) or any(ord(c) < 32 and c not in " \t" for c in raw):
+    raw = "".join(c for c in (v if isinstance(v, str) else "") if c not in DROPPED)
+    if any(not _keep(raw, i) and c not in " \t" for i, c in enumerate(raw)):
         raise ValueError("a name or pseudonym without control or invisible characters")
     v = _text(raw)
     if not 1 <= len(v) <= NAME_MAX or not any(c.isalnum() for c in v):
@@ -119,10 +139,10 @@ def clean_entry(e, frames, w, h):
         o[k] = _num(e.get(k), 0, lim)
     for k in ("utc_beg", "utc_end"):   # to the millisecond, as the viewer gives them
         u = e.get(k)
-        o[k] = round(float(u), 3) if _num(u, 0, 1e10) is not None and 0 < float(u) < 1e10 else None
+        o[k] = round(float(u), 3) if _num(u, 0, 1e10) is not None and 0 < round(float(u), 3) < 1e10 else None
     if o["utc_beg"] is None:   # an object is placed on the night by its time (review/proposal.py): without it, left out
         return None
-    o["note"] = _text(e.get("note"))[:NOTE_MAX]
+    o["note"] = _text(e.get("note"))[:NOTE_MAX].rstrip()   # cut on a space: none left at its end (Campaign adds the credit)
     if isinstance(e.get("id"), str) and re.fullmatch(r"[\w.-]{1,40}", e["id"]):
         o["id"] = e["id"]   # its id in the browser: the same object proposed again is known
     return o
@@ -144,15 +164,17 @@ def entries_of(file, frames, w, h):
 
 
 def place_of(address):
-    """What the limits count of an address: the address, or its /64 for IPv6 (one machine has a whole /64)."""
+    """What the limits count of an address: the address for IPv4; for IPv6 its /56 (what a provider gives one home,
+    often more), or the IPv4 address within it (mapped, 6to4, Teredo: one IPv4 user would have many /64)."""
     try:
         ip = ipaddress.ip_address(str(address).split("%")[0])
     except ValueError:
         return str(address)
     if ip.version == 6:
-        if ip.ipv4_mapped:
-            return str(ip.ipv4_mapped)
-        return str(ipaddress.ip_network("%s/64" % ip, strict=False))
+        v4 = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        if v4:
+            return str(v4)
+        return str(ipaddress.ip_network("%s/56" % ip, strict=False))
     return str(ip)
 
 
@@ -173,11 +195,15 @@ def listing(folder, entries=False):
     return out
 
 
-def _write(folder, r):
-    """One proposal written at once, UTF-8 and compact (refused beyond FILE_MAX: never a file the queue cannot read)."""
+def _write(folder, r, most=None):
+    """One proposal written at once, UTF-8 and compact (refused beyond most: never a file the queue cannot read; a new
+    one leaves FILE_ROOM for the decision of an admin)."""
+    most = FILE_MAX - FILE_ROOM if most is None else most
     data = json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(data) > FILE_MAX:
-        raise ValueError("this proposal is too large (%d kB): send fewer labels, or shorter notes" % (len(data) // 1024))
+    if len(data) > most:
+        if most < FILE_MAX:
+            raise ValueError("this proposal is too large (%d kB): send fewer labels, or shorter notes" % (len(data) // 1024))
+        raise ValueError("this proposal cannot be marked: its file would be larger than the queue reads (remove it)")
     admin.write_bytes(_dir(folder), r["id"] + ".json", data, 0o640)
 
 
@@ -214,8 +240,8 @@ def set_state(folder, pid, state, who):
         if r is None:
             raise KeyError("no such proposal")
         before = r.get("state")
-        r.update(state=state, decided_utc=admin._now(), decided_by=who)
-        _write(folder, r)
+        r.update(state=state, decided_utc=admin._now(), decided_by=str(who)[:80])
+        _write(folder, r, most=FILE_MAX)
     admin.audit(folder, who, "proposal.state", proposal=pid, before=before, after=state)
     return {k: v for k, v in r.items() if k != "entries"}
 
@@ -225,15 +251,21 @@ def remove(folder, pids, who):
     if not isinstance(pids, list) or not pids or len(pids) > QUEUE_MAX * 2:
         raise ValueError("ids: a list of proposals")
     gone = []
-    with _lock(folder):
-        there = set(_files(folder))   # readable or not: an admin can always take a file out
-        for pid in pids:
-            if pid not in there:
-                continue
-            os.remove(os.path.join(_dir(folder), pid + ".json"))
-            gone.append(pid)
-    if gone:
-        admin.audit(folder, who, "proposal.remove", proposals=gone)
+    try:
+        with _lock(folder):
+            there = set(_files(folder))   # readable or not: an admin can always take a file out
+            for pid in dict.fromkeys(p for p in pids if isinstance(p, str)):   # once each; anything else is no id
+                if pid not in there:
+                    continue
+                try:
+                    os.remove(os.path.join(_dir(folder), pid + ".json"))
+                except FileNotFoundError:
+                    pass   # gone meanwhile (by hand): nothing to say
+                there.discard(pid)
+                gone.append(pid)
+    finally:   # what went is written in the journal, even when a later file could not be removed
+        if gone:
+            admin.audit(folder, who, "proposal.remove", proposals=gone)
     return gone
 
 

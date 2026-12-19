@@ -238,8 +238,14 @@ the visitor with a name or pseudonym (1 to 40 characters, one line). `meteorlink
 site. What is kept is checked: the dataset and the session, the name, and at most 500 objects of a known class with
 their frames (in the session), their points, the times of their frames and a note of one line (300 characters);
 nothing else of the file. The address of the visitor is not kept: only a hash keyed by `proposals/.key` (made once,
-0600), to see that several proposals come from one place. Limits: 6 proposals per address and hour, 20 waiting under
-one name, 300 waiting in all, 256 kB a request.
+0600), to see that several proposals come from one place. Limits: 6 proposals per address and hour (counted once the
+request is read), 20 waiting under one name, 20 from one place, 300 waiting in all, 600 files kept (decided ones
+included: an admin removes them), 256 kB a request, 383 kB a proposal as kept. A place is the IPv4 address, or for
+IPv6 its /56 (what a provider gives one home), or the IPv4 address within it (mapped, 6to4, Teredo). Names and notes
+are NFKC, without control, invisible or direction characters (ZWNJ and ZWJ stay between two signs: Persian, emoji);
+a name has a letter or a digit. The folder is 0750, its files 0640 (an older folder open to the others is closed).
+A file of the queue that cannot be read is listed *unreadable* on `/admin`: it counts as waiting, and can only be
+removed. A credit "(proposed by NAME)" that Campaign added to a note is never counted as a change of the note.
 
 On `/admin`, an admin sees each proposal (when, which session, who, how many labels, its state) and its
 **Differences** with the published ground truth: the comparison of MeteorLink Campaign (`review/proposal.py`), new,

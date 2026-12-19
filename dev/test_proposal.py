@@ -103,6 +103,17 @@ def test_compare():
     acc = [dict(cur[0], note="seen by eye (proposed by Ada L.)")]
     rows, _ = proposal.compare([obj("meteor", 100, 120, note="seen by eye")], acc)
     check("compare: the credit Campaign added when it accepted it is not a change", rows[0]["status"] == "same", rows)
+    both = obj("meteor", 100, 120, note="seen (proposed by Bob)")
+    check("compare: the same credited note on both sides is no change (a file of another machine)", proposal.changes(both, dict(both)) == [])
+    check("compare: an object twice with a credited note is the same object", proposal._alike(both, dict(both)))
+    acc = [dict(cur[0], note="seen by eye (proposed by Bob (FR))")]
+    rows, _ = proposal.compare([obj("meteor", 100, 120, note="seen by eye")], acc)
+    check("compare: a credit whose name holds parentheses is no change either", rows[0]["status"] == "same", rows)
+    acc = [dict(cur[0], note="cut here  (proposed by Ann)")]
+    rows, _ = proposal.compare([obj("meteor", 100, 120, note="cut here ")], acc)
+    check("compare: spaces at the ends of a note are no change", rows[0]["status"] == "same", rows)
+    rows, _ = proposal.compare([obj("meteor", 100, 120, note="a")], [dict(cur[0], note="b (proposed by Ann)")])
+    check("compare: a different note under a credit is still a change", rows[0]["changes"] == ["note"], rows)
 
 
 def test_proposal():

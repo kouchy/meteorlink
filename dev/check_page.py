@@ -140,12 +140,23 @@ def main():
     return 1 if bad else 0
 
 
-SELECTOR_RE = re.compile(r"""(?:\$|querySelector(?:All)?|closest)\((['"])([^'"`$]*)\1\)""")
+SELECTOR_RE = re.compile(r"""(?:\$|querySelector(?:All)?|closest|matches)\(\s*(?:'([^'`$]*)'|"([^"`$]*)")\s*\)""")
+
+
+def bad_selector(sel):
+    """Why sel is not a CSS selector, '' when it looks like one: its start, no '//' and every # or . followed by a
+    name (outside [] and ())."""
+    bare = re.sub(r"\([^()]*\)", "", re.sub(r"\[[^\]]*\]", "", sel))   # what is inside [] and () may hold anything
+    if not sel or not re.match(r"[#.\[:*a-zA-Z]", sel) or "//" in bare:
+        return "not a CSS selector"
+    if re.search(r"[#.](?![A-Za-z_\\-])", bare) or re.search(r"#-?\d", bare):
+        return "a # or . without a name"
+    return ""
 
 
 def check_selectors():
-    """Every literal CSS selector of the pages (app/, catalog/): $('...'), querySelector('...'), closest('...') must
-    begin as a selector does. A wrong one throws only when its line runs (a '//' left by an edit: the box of the video
+    """Every literal CSS selector of the pages (app/, catalog/, ui/): $('...'), querySelector('...'), closest('...'),
+    matches('...') must read as a selector (bad_selector). A wrong one throws only when its line runs (a '//' left by an edit: the box of the video
     of Campaign never downloaded)."""
     bad = 0
     for root in (os.path.join(STATIC, "app"), os.path.join(STATIC, "catalog"), os.path.join(STATIC, "ui")):
@@ -157,10 +168,11 @@ def check_selectors():
                 with open(path, encoding="utf-8") as f:
                     for i, line in enumerate(f, 1):
                         for m in SELECTOR_RE.finditer(line):
-                            sel = m.group(2).strip()
-                            if not sel or not re.match(r"[#.\[:*a-zA-Z]", sel) or "//" in sel:
+                            sel = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
+                            why = bad_selector(sel)
+                            if why:
                                 bad += 1
-                                print("%s:%d: not a CSS selector: %r" % (os.path.relpath(path, STATIC), i, sel))
+                                print("%s:%d: %s: %r" % (os.path.relpath(path, STATIC), i, why, sel))
     return bad
 
 

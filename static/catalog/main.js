@@ -425,20 +425,24 @@ async function runFile(b) {
 }
 // the proposals of labels of the visitors (proposals.py): seen by the admins only; their differences with the
 // published ground truth (the comparison of MeteorLink Campaign), the file for Proposal... of its Replay, a decision
-const PROP_TONE = {waiting: 'warn', accepted: 'ok', refused: 'err'};
+const PROP_TONE = {waiting: 'warn', accepted: 'ok', refused: 'err', unreadable: 'err'};
+const DECIDED = p => p.state === 'accepted' || p.state === 'refused';   // an unreadable file counts as waiting, as the server counts it
 function propSection(A) {
-  const P = A.proposals || [], decided = P.filter(p => p.state !== 'waiting').length;
-  return `<h2>${icon('upload', 'sm')}Proposals of labels <span class="note">${num(P.length - decided)} waiting, at most ${num(A.proposals_max)}</span></h2>
+  const P = A.proposals || [], decided = P.filter(DECIDED).length, bad = P.filter(p => p.state === 'unreadable').length;
+  const full = A.proposals_files_max && P.length >= A.proposals_files_max;
+  return `<h2>${icon('upload', 'sm')}Proposals of labels <span class="note">${num(P.length - decided)} waiting, at most ${num(A.proposals_max)} · ${num(P.length)} kept, at most ${num(A.proposals_files_max || 0)}</span></h2>
+    ${full ? `<p class="note err">The queue keeps as many files as it can: visitors cannot propose any more until decided proposals are removed.</p>` : ''}
+    ${bad ? `<p class="note err">${num(bad)} file${bad === 1 ? '' : 's'} of the queue cannot be read (damaged, or written by hand): only removing ${bad === 1 ? 'it' : 'them'} is possible.</p>` : ''}
     <p class="note">Labels that visitors made in the viewer and sent. Nobody else sees them. Accept them where the ground truth is written: download the file and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign (a new object accepted there keeps the name of who proposed it), then mark it here.</p>
     <div class="scroll"><table class="data"><thead><tr><th>sent (UTC)</th><th>session</th><th>by</th><th class="num">labels</th><th>state</th><th></th></tr></thead><tbody>
     ${P.map(p => `<tr><td class="mono">${esc(String(p.utc || '').slice(0, 10))}<br>${esc(String(p.utc || '').slice(11, 16))}</td>
-        <td><a href="/d/${esc(p.dataset)}/${esc(p.session)}">${esc(p.dataset)} / ${esc(p.session)}</a></td><td class="wrap">${esc(p.name)}</td>
+        <td>${p.dataset ? `<a href="/d/${esc(p.dataset)}/${esc(p.session)}">${esc(p.dataset)} / ${esc(p.session)}</a>` : `<span class="mono muted">${esc(p.id)}.json</span>`}</td><td class="wrap">${esc(p.name)}</td>
         <td class="num mono">${num(+p.count || 0)}${+p.left_out ? `<br><span class="muted" title="objects of the file that could not be read">+${num(+p.left_out)} left out</span>` : ''}</td>
         <td>${chip(String(p.state || ''), PROP_TONE[p.state] || '')}${p.decided_by ? `<br><span class="muted">${esc(p.decided_by)}</span>` : ''}</td>
-        <td><div class="pact"><button class="btn small" type="button" data-pdiff="${esc(p.id)}">${icon('layers', 'sm')}Differences</button>
+        <td><div class="pact">${p.state === 'unreadable' ? '' : `<button class="btn small" type="button" data-pdiff="${esc(p.id)}">${icon('layers', 'sm')}Differences</button>
           <button class="btn small" type="button" data-pfile="${esc(p.id)}" title="the file for Proposal… of MeteorLink Campaign">${icon('download', 'sm')}File</button>
           <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="accepted"${p.state === 'accepted' ? ' disabled' : ''}>${icon('check', 'sm')}Accepted</button>
-          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>
+          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>`}
           <button class="btn small danger" type="button" data-premove="${esc(p.id)}" title="remove it from the queue">${icon('trash-2', 'sm')}</button></div></td></tr>
       <tr class="pdiff" data-pfor="${esc(p.id)}" hidden><td colspan="6"></td></tr>`).join('')
       || '<tr><td colspan="6" class="note">No proposal yet.</td></tr>'}</tbody></table></div>
@@ -478,7 +482,7 @@ function propWire() {
     try { await post('api/admin/proposal/remove', {ids: [b.dataset.premove]}); route(); } catch (e) { b.title = e.message; }
   };
   if ($('#p_clean')) $('#p_clean').onclick = async () => {
-    const A = await api('api/admin'), ids = A.proposals.filter(p => p.state !== 'waiting').map(p => p.id);
+    const A = await api('api/admin'), ids = A.proposals.filter(DECIDED).map(p => p.id);
     if (!ids.length || !await ask({title: `Remove ${ids.length} decided proposal${ids.length === 1 ? '' : 's'}?`, html: '<p>The accepted and refused ones go from the queue; the waiting ones stay.</p>', yes: 'Remove them', danger: true})) return;
     try { await post('api/admin/proposal/remove', {ids}); route(); } catch (e) { notify('error', e.message); }
   };

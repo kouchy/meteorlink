@@ -953,7 +953,7 @@ class Handler(BaseHTTPRequestHandler):
         for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
             r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
         self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": reqs, "proposals": proposals.listing(c.folder),
-                             "proposals_max": proposals.QUEUE_MAX,
+                             "proposals_max": proposals.QUEUE_MAX, "proposals_files_max": proposals.FILES_MAX,
                              "downloads": admin.downloads(c.folder), "queue_max": admin.QUEUE_MAX,
                              "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
                              "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
@@ -1089,8 +1089,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, "removed": proposals.remove(c.folder, body.get("ids"), self.WHO)})
         except KeyError as e:
             return self.send_json(404, {"error": str(e.args[0])})
-        except ValueError as e:
-            return self.send_json(400, {"error": str(e)})
+        except (ValueError, TypeError) as e:   # TypeError: a body of the wrong shape
+            return self.send_json(400, {"error": str(e) if isinstance(e, ValueError) else "bad parameter"})
         except OSError as e:
             return self.send_json(500, {"error": "cannot be written: %s" % type(e).__name__})
         return self.refuse()

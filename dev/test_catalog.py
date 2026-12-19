@@ -1099,6 +1099,14 @@ def test_admin(tmp, data, cat):
     check("the administration wrote nothing in the data", fingerprint(data) == before)
 
 
+def _refused(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
 def test_proposals(tmp, data, cat):
     print("proposals of labels by the visitors: the queue of the admins, the differences, the file for Campaign")
     import bisect
@@ -1227,8 +1235,35 @@ def test_proposals(tmp, data, cat):
         st = os.stat(os.path.join(cat, "proposals"))
         check("the queue is not for the other accounts of the machine (0750, files 0640)", stat.S_IMODE(st.st_mode) & 0o007 == 0
               and all(stat.S_IMODE(os.stat(os.path.join(cat, "proposals", n)).st_mode) & 0o007 == 0 for n in os.listdir(os.path.join(cat, "proposals")) if n.endswith(".json")))
-        check("an IPv6 address counts as its /64", proposals.place_of("2001:db8:1:2:3:4:5:6") == proposals.place_of("2001:db8:1:2:ffff::1") == "2001:db8:1:2::/64"
-              and proposals.place_of("::ffff:192.0.2.1") == "192.0.2.1" and proposals.place_of("192.0.2.1") == "192.0.2.1")
+        check("an IPv6 address counts as its /56; mapped, 6to4 and Teredo as their IPv4", proposals.place_of("2001:db8:1:2:3:4:5:6")
+              == proposals.place_of("2001:db8:1:ff::1") == "2001:db8:1::/56" and proposals.place_of("::ffff:192.0.2.1") == "192.0.2.1"
+              and proposals.place_of("192.0.2.1") == "192.0.2.1" and proposals.place_of("2002:102:304:1::") == proposals.place_of("2002:102:304:2::") == "1.2.3.4"
+              and proposals.place_of("2001:0:4136:e378:8000:63bf:3fff:fdd2") == "192.0.2.45" and proposals.place_of("fe80::1%en0") == "fe80::/56"
+              and proposals.place_of("garbage") == "garbage")
+        check("names: ZWNJ and ZWJ kept between two signs, soft hyphen taken out, C1 controls refused",
+              proposals.clean_name("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645") == "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+              and proposals.clean_name("\U0001f468\u200d\U0001f469 Bob") == "\U0001f468\u200d\U0001f469 Bob"
+              and proposals.clean_name("Ad\u00ada") == "Ada" and _refused(lambda: proposals.clean_name("a\x85b"))
+              and _refused(lambda: proposals.clean_name("Bob\u200d")) and proposals._text("x \u200d y") == "x y")
+        e0 = dict(ents[0], note="x" * (proposals.NOTE_MAX - 1) + " tail words")
+        ce = proposals.clean_entry(e0, 10 ** 6, 10 ** 4, 10 ** 4)
+        check("a note cut on a space keeps no space at its end", ce and ce["note"] == "x" * (proposals.NOTE_MAX - 1), ce and ce["note"][-3:])
+        check("a time that rounds to the bound is refused", proposals.clean_entry(dict(ents[0], utc_beg=9999999999.9999), 10 ** 6, 10 ** 4, 10 ** 4) is None)
+        # the removal of an admin: any shape of ids, twice the same, always written in the audit log
+        web.PROPOSAL_LIMIT.seen.clear()
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Twice", "file": f})
+        pid = json.loads(b)["proposal"]["id"]
+        n_audit = len(J("/api/admin")["audit"])
+        r1 = P("/api/admin/proposal/remove", {"ids": [["x"], {}, 3, pid, pid]}, AJ)
+        log = J("/api/admin")["audit"]
+        check("remove: ids of any shape and twice the same: 200, removed once, written in the audit log",
+              r1[0] == 200 and json.loads(r1[2])["removed"] == [pid] and len(log) == n_audit + 1 and log[0]["action"] == "proposal.remove", r1)
+        check("remove: a body of the wrong shape is a 400, never a 500", P("/api/admin/proposal/remove", {"ids": "p1"}, AJ)[0] == 400
+              and P("/api/admin/proposal/state", {"id": ["x"], "state": "accepted"}, AJ)[0] in (400, 404))
+        os.chmod(os.path.join(cat, "proposals"), 0o777)
+        with proposals._lock(cat):
+            pass
+        check("a queue folder open to the others is closed again", stat.S_IMODE(os.stat(os.path.join(cat, "proposals")).st_mode) == 0o750)
         old = proposals.PER_NAME
         proposals.PER_NAME = 1
         try:

@@ -41,7 +41,7 @@ PTS = ("xbeg", "ybeg", "xend", "yend")
 
 
 # what MeteorLink Campaign adds to the note of a new object it accepts from a proposal of MeteorLink Catalog
-CREDIT_RE = re.compile(r"\s*\(proposed by [^()\n]{1,80}\)$")
+CREDIT_RE = re.compile(r"\s*\(proposed by (?:[^()\n]|\([^()\n]*\)){1,80}\)$")   # a name may hold "(FR)"
 
 
 class ProposalError(ValueError):
@@ -159,7 +159,8 @@ def changes(p, c):
     out = []
     if p["class"] != c.get("class"):
         out.append("class")
-    if p["note"] and p["note"] != CREDIT_RE.sub("", c.get("note") or ""):   # the credit Campaign added is not a change
+    cn = (c.get("note") or "").strip()
+    if p["note"] and p["note"].strip() not in (cn, CREDIT_RE.sub("", cn).strip()):   # the credit Campaign added is not a change
         out.append("note")
     for k in ("gbeg", "gend"):
         if abs(p[k] - c[k]) > FRAME_TOL:
