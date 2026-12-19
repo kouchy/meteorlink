@@ -14,6 +14,8 @@ import copy
 import json
 import os
 import re
+import shlex
+import shutil
 import stat
 import tempfile
 import threading
@@ -30,6 +32,8 @@ from meteorlink.catalog import composite
 from meteorlink.catalog import download
 from meteorlink.catalog import model
 from meteorlink.catalog import proposals
+from meteorlink.catalog import quota
+from meteorlink.catalog import settings as csettings
 from meteorlink.catalog import runner
 from meteorlink.catalog import thumbnail
 from meteorlink.core import HERE
@@ -47,7 +51,7 @@ STATIC = os.path.join(HERE, "static")
 # icons, the settings, and the viewer of a recorded night (app/base/, app/replay/). Nothing else of static/ (the
 # modules that drive a campaign are not the business of a visitor).
 JS, CSS = "text/javascript; charset=utf-8", "text/css; charset=utf-8"
-STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catalog/viewer.js": JS, "/catalog/layer.js": JS, "/catalog/catalog.css": CSS,
+STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catalog/viewer.js": JS, "/catalog/layer.js": JS, "/catalog/map.js": JS, "/catalog/catalog.css": CSS,
                      "/ui/tokens.css": CSS, "/ui/dashboard.css": CSS, "/ui/base.css": CSS, "/ui/replay.css": CSS,
                      "/ui/icons.js": JS, "/ui/glyphs.js": JS, "/ui/settings.js": JS,
                      "/catalog/theme.js": JS, "/catalog/favicon.svg": "image/svg+xml"},
@@ -60,10 +64,17 @@ THUMBS_LOCK = threading.Lock()
 THUMB_MAKING = {}                          # dataset -> lock held while its thumbnail is made: made once, not by every visitor
 THUMB_RETRY_S = 300                        # a thumbnail that could not be made is not tried again before this
 # img-src data:: the cursor of the viewer while a label is placed is an SVG made in the page (an image cannot run code)
-CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+# the origin of the tiles of the map ([map] of catalog.toml), when there is one, is the only other source of images
+CSP = ("default-src 'self'; img-src 'self' data:%s; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+CSP_TILES = {"origin": ""}
+
+
+def csp():
+    return CSP % (" " + CSP_TILES["origin"] if CSP_TILES["origin"] else "")
 DECODERS = threading.BoundedSemaphore(4)   # frames decoded at the same time: a crawler cannot take every core
-PROPOSAL_LIMIT = download.Limits(6, 3600)   # proposals of labels per address and hour (proposals.py keeps the queue small)
+PROPOSAL_READ = threading.BoundedSemaphore(2)   # proposals read and parsed at once (up to a few MB of JSON each)
+PROPOSAL_TRIES = download.Limits(30, 3600)   # proposals tried per address and hour, kept or not (the kept ones: settings, per day)
 SESSIONS = threading.BoundedSemaphore(2)   # sessions whose tracks and labels are being read at the same time
 BODIES = {}                                # (dataset, session, index time) -> encoded answer of /api/session
 BODIES_MAX = 8
@@ -86,6 +97,69 @@ VIEWER_FORMATS = ("meteorlink-segments", "rms-ff")   # what the viewer and the v
 EXTRACT_FORMATS = ("meteorlink-segments",)   # what the extracts and the runner read (the frames as the camera gave them)
 FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.-]{1,80})")   # names compared, never joined
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
+ADMIN_TAB_RE = re.compile(r"/admin/(datasets|proposals|computations|downloads|settings|roles|audit)/?")   # the tabs of the page
+
+
+_REQ = {"at": 0.0, "folder": None, "list": []}
+_REQ_LOCK = threading.Lock()
+
+
+def fmdt_preview(folder, d, body):
+    """The command the runner would run for these settings (runner.command, as it builds it), with what the runner said
+    of its FMDT; or the first thing wrong. The names of the run are those it will have (runs/<request id>/)."""
+    info = admin.runner_info(folder)
+    out = {"runner": info, "command": None, "error": None}
+    sid = body.get("session")
+    if not any(s["id"] == sid for s in d["sessions"]):
+        out["error"] = "no such session"
+        return out
+    vals, err = admin.check_fmdt_params(body.get("fmdt") if isinstance(body.get("fmdt"), dict) else {})
+    more, toks = None, None
+    if not err:
+        more, err = admin.check_fmdt_more(body.get("more"))
+    if not err:
+        x = body.get("extra")
+        toks, err = admin.check_fmdt_extra(x if x is not None else "", (info or {}).get("options"), admin.field_options(more))
+    if err:
+        out["error"] = err
+        return out
+    opts = info["opts"] if info else shlex.split(runner.DEFAULT_OPTS)
+    run = "runs/<request>/"
+    cmd = runner.command(".../" + ((info or {}).get("program") or "fmdt-detect"),   # without a runner: the --fmdt it will be given
+                         vals, run + ".frames", opts, more, run + runner.LIVE_DIR if body.get("live_tracks") is True else None, toks)
+    out["command"] = " ".join(shlex.quote(c) for c in cmd)
+    out["fixed_opts_known"] = info is not None
+    return out
+
+
+_WAIT = {"at": -1e9, "key": None, "full": None}
+
+
+def _queue_full(folder, limits):
+    """Why the queue of the proposals takes none now (proposals.queue_full), None when it takes one; read at most
+    every 10 s: the page asks it when a visitor proposes."""
+    with _REQ_LOCK:
+        if _WAIT["key"] == (folder, limits["waiting_max"]) and time.monotonic() - _WAIT["at"] < 10.0:
+            return _WAIT["full"]
+    full = proposals.queue_full(proposals.listing(folder), limits)
+    with _REQ_LOCK:
+        _WAIT.update(at=time.monotonic(), key=(folder, limits["waiting_max"]), full=full)
+    return full
+
+
+def _requests_cached(folder):
+    """The queue of requests, read at most once a second (every viewer of a session asks it every few seconds)."""
+    with _REQ_LOCK:
+        if _REQ["folder"] == folder and time.monotonic() - _REQ["at"] < 1.0:
+            return _REQ["list"]
+    got = admin.requests(folder)
+    with _REQ_LOCK:
+        _REQ.update(at=time.monotonic(), folder=folder, list=got)
+    return got
+
+
+def _gb(n):
+    return "%.2f GB" % (n / 1e9) if n >= 1e8 else "%.0f MB" % (n / 1e6)
 
 
 def gzip_bytes(body):
@@ -173,6 +247,12 @@ class Catalog:
             c = idx["catalog"]
             self.info = {"title": c["title"], "summary": c.get("summary", ""), "built_utc": idx.get("built_utc"),
                          "publish_annotators": bool(c.get("publish_annotators"))}
+            m = c.get("map")
+            try:   # checked by model.load when the index was made; again here (the index is only a file)
+                CSP_TILES["origin"] = model.check_map(m, "catalog.toml") if isinstance(m, dict) else ""
+                self.info["map"] = {"tiles": m["tiles"], "attribution": m["attribution"], "max_zoom": m.get("max_zoom", 19)} if CSP_TILES["origin"] else None
+            except model.DescriptionError:
+                CSP_TILES["origin"], self.info["map"] = "", None
             if mtime is not None:
                 self.cache, self.mtime, self.checked = c["cache"], mtime, time.time()
 
@@ -220,6 +300,12 @@ def _summary(d):
     ss = d["sessions"]
     out = {k: d[k] for k in ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "version_now") if k in d}
     out["fingerprint"] = fingerprint.short(d.get("fingerprint"))
+    try:   # where it was recorded, when its position table says it in degrees (the map of the places)
+        ll = model.coordinates(d.get("position") or {}, "") if isinstance(d.get("position"), dict) else None
+    except model.DescriptionError:
+        ll = None
+    if ll:
+        out["lat"], out["lon"] = ll
     out["viewer"] = d.get("format", VIEWER_FORMATS[0]) in VIEWER_FORMATS   # its sessions open in the viewer (else: their files)
     out["extract"] = d.get("format", EXTRACT_FORMATS[0]) in EXTRACT_FORMATS   # extracts of frames (else: its files only)
     out.update(sessions=len(ss), frames=sum(s["frames"] for s in ss), bytes=sum(s["bytes"] for s in ss),
@@ -248,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
     catalog = None          # set by serve()
     dev_roles = False       # serve --dev-roles: the page says its role (development only, before LDAP)
     accounts = None         # accounts.Accounts of [accounts] in catalog.toml: the login from the front server, its role
+    settings = None         # settings.Settings of the catalog folder (settings.yaml): the limits an admin changes
+    quota = None            # quota.Daily: what each place used today (bytes downloaded, proposals sent)
 
     def log_message(self, fmt, *args):
         if getattr(self.server, "verbose", False):
@@ -260,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", csp())
         self.send_header("Referrer-Policy", "same-origin")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
@@ -296,21 +384,31 @@ class Handler(BaseHTTPRequestHandler):
         return self.accounts.login(self.headers, self.client_address[0]) if self.accounts is not None else None
 
     def role(self):
-        """visitor, reader, annotator, validator or admin (accounts.py). --dev-roles: the role the page says (visitor
-        or admin), for development only."""
+        """visitor, reader, annotator, validator or admin (accounts.py). --dev-roles: the role the page says
+        (visitor, annotator, validator or admin), for development only."""
         if self.accounts is not None:
             return self.accounts.role_of(self.login())
-        if self.dev_roles and self.headers.get("X-Catalog-Role") == "admin":
-            return "admin"
+        r = self.headers.get("X-Catalog-Role")
+        if self.dev_roles and r in accounts.ROLES and r != "reader":
+            return r
         return "visitor"
 
     def can(self, need):
         return accounts.at_least(self.role(), need)
 
+    def may(self, what):
+        """May do this (accounts.CAN: propose_signed, review, describe, fmdt, admin)."""
+        need = accounts.CAN[what][0]
+        return need == "visitor" or self.can(need)
+
     def is_admin(self):
-        """Sees and does what the team does on the site (descriptions, thumbnails, proposals, the administration
-        page): a validator or an admin. Asking FMDT runs needs the admin role itself (can("admin"))."""
+        """Sees and does what the team does on the site (descriptions, thumbnails, proposals, FMDT, the
+        administration page): a validator or an admin. The settings, the roles and the audit log: may("admin")."""
         return self.can("validator")
+
+    def signed(self):
+        """Signed in (an account, or a role of the team chosen with --dev-roles): the limits of an account."""
+        return self.role() != "visitor"
 
     def seen(self):
         """The groups whose datasets this request may see: "all" for an admin, the LDAP groups of the account, None
@@ -329,8 +427,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.catalog.fresh().view(self.seen())
 
     def who(self):
-        """Who acts, for the audit log: the login; "admin (dev roles)" with --dev-roles."""
-        return self.login() or ("admin (dev roles)" if self.dev_roles else "?")
+        """Who acts, for the audit log: the login; "<role> (dev roles)" with --dev-roles."""
+        return self.login() or ("%s (dev roles)" % self.role() if self.dev_roles else "?")
 
     # ---- routes: every one only reads ---- #
     def get_page(self, q, code=200):
@@ -372,7 +470,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
                                  events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles and self.accounts is None,
                                  account=self.account(), composites=composite.available(), video=video.available(),
-                                 proposals=self.roles_on()))   # where admins exist (roles), a visitor may propose labels
+                                 proposals=self.roles_on(),   # where admins exist (roles), a visitor may propose labels
+                                 roles=list(accounts.ALL_ROLES), can={k: v[0] for k, v in accounts.CAN.items()}))
 
     def account(self):
         """What the page shows of who is signed in (accounts only): {login, role, login_url, logout_url}."""
@@ -399,6 +498,11 @@ class Handler(BaseHTTPRequestHandler):
         out["extract"] = d["format"] in EXTRACT_FORMATS
         if self.is_admin():
             out["thumbnail"] = thumbnail.read(c.folder, d)
+        if self.may("describe"):   # what its event and its campaign may become: every one of the catalog
+            idx = self.catalog.idx or {}
+            out["choices"] = {k: {i: x.get("title", i) for i, x in sorted((idx.get(k) or {}).items())} for k in ("events", "campaigns")}
+            out["tables"] = list(admin.TABLES)
+            out["table_keys"] = {t: [{"key": k, "kind": kd, "unit": u, "what": w, "example": ex} for k, kd, u, w, ex in v] for t, v in admin.TABLE_KEYS.items()}
         self.send_json(200, out)
 
     def get_group(self, q, kind):
@@ -604,13 +708,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "private, max-age=3600")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", csp())
         self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
         if self.command == "HEAD":
-            return
+            return 0
         left, t0 = size, time.monotonic()
         try:
             while left > 0:
@@ -626,6 +730,63 @@ class Handler(BaseHTTPRequestHandler):
             pass
         if left > 0:
             self.close_connection = True   # the answer was cut: nothing more is written on this connection
+        return size - left   # what was sent: what counts in the daily limit of the address
+
+    # ---- the limits of a day (settings.py: their values; quota.py: what each place used) ---- #
+    def daily_left(self):
+        """Bytes this address may still download today; None: no limit (0 in the settings)."""
+        gb = self.settings.get("downloads.account_daily_gb" if self.signed() else "downloads.visitor_daily_gb")
+        return quota.left(self.quota.used("bytes", self.visitor()), gb * 1e9) if gb else None
+
+    def over_daily(self, need):
+        """True (and answered 429) when need bytes are more than this address may still download today. Else they
+        are held for it at once (so that downloads at the same time cannot go beyond the limit together); counted()
+        then counts what was sent, and what was held and not sent is given back at the end of the request (release)."""
+        left = self.daily_left()
+        if left is None:
+            return False
+        if need <= left:
+            self.quota.add("bytes", self.visitor(), need)
+            self._held = getattr(self, "_held", 0) + need
+            return False
+        gb = self.settings.get("downloads.account_daily_gb" if self.signed() else "downloads.visitor_daily_gb")
+        wait = int(86400 - time.time() % 86400) + 1
+        self.send_busy(429, "the daily limit of downloads of your address is reached (%.1f GB a day, %s left): it starts again at "
+                       "00:00 UTC%s" % (gb, _gb(left), "" if self.signed() else ". The team of the catalog has larger limits"), wait)
+        return True
+
+    def counted(self, n):
+        """n bytes sent to this address: counted for today (less what over_daily held for it)."""
+        held, self._held = getattr(self, "_held", 0), 0
+        self.quota.add("bytes", self.visitor(), n - held)
+
+    def release(self):
+        """What over_daily held for a request that sent nothing (refused after, failed): given back."""
+        held, self._held = getattr(self, "_held", 0), 0
+        if held:
+            self.quota.add("bytes", self.visitor(), -held)
+
+    def extract_max(self):
+        return int(self.settings.get("downloads.extract_max_gb") * 1e9)
+
+    def get_quota(self, q):
+        """/api/quota: what this address (or this account) used today and may still use: bytes downloaded, proposals
+        sent. The page shows it where it downloads and proposes."""
+        signed = self.signed()
+        gb = self.settings.get("downloads.account_daily_gb" if signed else "downloads.visitor_daily_gb")
+        np = self.settings.get("proposals.account_daily" if signed else "proposals.visitor_daily") if self.roles_on() else 0
+        self.send_json(200, {"signed": signed, "role": self.role(), "resets_utc": quota.resets_utc(),
+                             "downloads": {"used": self.quota.used("bytes", self.visitor()), "limit": int(gb * 1e9) if gb else None},
+                             "proposals": {"used": self.quota.used("proposals", self.prop_key()), "limit": np,
+                                           # the queue of the team is full: nobody can propose until it has looked at some
+                                           "queue_full": (self.roles_on() and q.get("p") and _queue_full(self.cat().folder,
+                                                          {"waiting_max": self.settings.get("proposals.waiting_max")})) or False},
+                             "extract_max": self.extract_max()})
+
+    def prop_key(self):
+        """What the proposals of a day count for: the account (signed in), else the address."""
+        login = self.login()
+        return "account:" + login if login else self.visitor() if not self.signed() else "role:" + self.role()
 
     def get_extract(self, q):
         """/api/extract?d=&s=&a=&b=&fmt=bin|binz|fits|rms: the frames a..b of a session, as a session folder in a ZIP
@@ -649,12 +810,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent
             return self.send_busy(503, "these frames cannot be read now")
-        if size > download.EXTRACT_MAX_BYTES:
+        most = self.extract_max()
+        if size > most:
             return self.send_json(413, {"error": "%d frames weigh %.1f GB: at most %.1f GB in one extract"
-                                                 % (b0 - a0 + 1, size / 1e9, download.EXTRACT_MAX_BYTES / 1e9)})
+                                                 % (b0 - a0 + 1, size / 1e9, most / 1e9)})
+        left = self.daily_left()
         if q.get("check") == ["1"] or self.command == "HEAD":   # what it would be, without making it
-            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "bytes": size, "max_bytes": download.EXTRACT_MAX_BYTES})
+            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "bytes": size, "max_bytes": most,
+                                        "daily_left": left, "over_daily": left is not None and size > left})
+        if self.over_daily(size):
+            return
         who, L = self.visitor(), download.EXTRACT_LIMIT
+        L.n = self.settings.get("downloads.extracts_per_10min")
         if not download.SENDING.acquire(blocking=False):
             return self.send_busy(503, "other extracts are being made: try again in a minute")
         try:
@@ -674,11 +841,13 @@ class Handler(BaseHTTPRequestHandler):
                          "url": self.base_url() + "/d/%s/%s" % (d["id"], s["id"])}
                 tmp = os.path.join(c.cache, "tmp")   # in the cache: never inside the data, not in a /tmp held in memory
                 os.makedirs(tmp, exist_ok=True)
+                if shutil.disk_usage(tmp).free < size * 4 + 2e9:   # the extracts made at once (4), and room left for the rest
+                    return self.send_busy(503, "the disk of the cache of the site is nearly full: try again later", 600)
                 with tempfile.TemporaryFile(dir=tmp) as f:
                     if not download.EXTRACTS.acquire(timeout=10):
                         return self.send_busy(503, "other extracts are being made: try again in a minute")
                     try:   # made, then the place is free for another while this one is sent
-                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f, tmpdir=tmp)
+                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f, tmpdir=tmp, max_bytes=most)
                     except download.DownloadError as e:
                         return self.send_json(400, {"error": str(e)})
                     except (ValueError, OSError):
@@ -688,7 +857,7 @@ class Handler(BaseHTTPRequestHandler):
                     total = f.tell()
                     f.seek(0)
                     download.LOG.add(c.folder, what="extract", dataset=d["id"], session=s["id"], first=a0, last=b0, fmt=fmt, bytes=total)
-                    self.send_stream(f, total, "application/zip", name)
+                    self.counted(self.send_stream(f, total, "application/zip", name))
             finally:
                 with L.lock:
                     L.busy.discard(who)
@@ -719,10 +888,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent
             return self.send_busy(503, "these frames cannot be read now")
+        left = self.daily_left()
         if q.get("check") == ["1"] or self.command == "HEAD":
             return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec,
-                                        "max_frames": video.MAX_FRAMES})
+                                        "max_frames": video.MAX_FRAMES, "daily_left": left, "over_daily": left is not None and left <= 0})
+        if self.over_daily(1):   # its size is known once made: refused when nothing is left, counted once sent
+            return
         who, L = self.visitor(), download.EXTRACT_LIMIT
+        L.n = self.settings.get("downloads.extracts_per_10min")
         if not download.SENDING.acquire(blocking=False):
             return self.send_busy(503, "other extracts are being made: try again in a minute")
         try:
@@ -757,7 +930,7 @@ class Handler(BaseHTTPRequestHandler):
                         download.EXTRACTS.release()
                     download.LOG.add(c.folder, what="video", dataset=d["id"], session=s["id"], first=a0, last=b0, fmt="mp4", bytes=info["bytes"])
                     with open(path, "rb") as f:
-                        self.send_stream(f, info["bytes"], "video/mp4", "%s_%s_%d-%d.mp4" % (d["id"], s["id"], a0 + 1, b0 + 1))
+                        self.counted(self.send_stream(f, info["bytes"], "video/mp4", "%s_%s_%d-%d.mp4" % (d["id"], s["id"], a0 + 1, b0 + 1)))
                 finally:
                     with contextlib.suppress(OSError):
                         os.remove(path)
@@ -786,6 +959,7 @@ class Handler(BaseHTTPRequestHandler):
         path = download.file_path(folder, name, fmt)
         if not path:
             return self.not_found()
+        download.FILE_LIMIT.n = self.settings.get("downloads.files_per_10min")
         if not download.FILE_LIMIT.allow(self.visitor()):
             return self.send_busy(429, "too many downloads from this address: try again in a few minutes", download.FILE_LIMIT.s)
         if not download.FILES.acquire(timeout=5):
@@ -803,6 +977,10 @@ class Handler(BaseHTTPRequestHandler):
                     rng = None   # the file changed since the first part: all of it
                 ctype = "text/csv; charset=utf-8" if name.endswith(".csv") else "text/plain; charset=utf-8" if name.endswith(".txt") else "application/octet-stream"
                 extra = {"Accept-Ranges": "bytes", "ETag": tag}
+                if rng and self.command != "HEAD" and self.over_daily(rng[1] - rng[0] + 1):
+                    return
+                if not rng and rng is not False and self.command != "HEAD" and self.over_daily(st.st_size):
+                    return
                 if rng is False:
                     self.send_response(416)
                     self.send_header("Content-Range", "bytes */%d" % st.st_size)
@@ -814,11 +992,11 @@ class Handler(BaseHTTPRequestHandler):
                     if self.command != "HEAD":   # a download resumed: logged with what it sends
                         download.LOG.add(c.folder, what="file", dataset=ds[0]["id"], session=ds[1]["id"], file=name,
                                          bytes=rng[1] - rng[0] + 1, range=True)
-                    self.send_stream(f, rng[1] - rng[0] + 1, ctype, name, 206, extra)
+                    self.counted(self.send_stream(f, rng[1] - rng[0] + 1, ctype, name, 206, extra))
                 else:
                     if self.command != "HEAD":
                         download.LOG.add(c.folder, what="file", dataset=ds[0]["id"], session=ds[1]["id"], file=name, bytes=st.st_size)
-                    self.send_stream(f, st.st_size, ctype, name, 200, extra)
+                    self.counted(self.send_stream(f, st.st_size, ctype, name, 200, extra))
         finally:
             download.FILES.release()
 
@@ -1003,7 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.catalog.url or "")
         return bool(u.netloc) and (o.scheme, o.netloc.lower()) == (u.scheme, u.netloc.lower())
 
-    def json_body(self, most):
+    def json_body(self, most, before=None):
         """The JSON object of a POST of a page of this site (Origin, JSON, at most `most` bytes); None when refused
         (answered)."""
         origin = self.headers.get("Origin")
@@ -1011,12 +1189,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(403, {"error": "from another site"})
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             return self.send_json(415, {"error": "JSON only"})
+        if before is not None and not before():   # refused (answered) before anything is read: the body is left unread
+            self.close_connection = True
+            return None
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
         if not 0 < n <= most:
-            return self.send_json(400, {"error": "bad length"})
+            if most < n <= min(2 * most, 16 * 2 ** 20):   # read and dropped, so that the page gets the answer (not a cut connection)
+                left = n
+                while left > 0:
+                    got = self.rfile.read(min(left, 1 << 16))
+                    if not got:
+                        break
+                    left -= len(got)
+            else:
+                self.close_connection = True
+            return self.send_json(400, {"error": ("too large: %d MB at most" % (most // 2 ** 20) if most >= 2 ** 20 else "too large: %d kB at most"
+                                                  % max(1, most // 1024)) if n > most else "bad length"})
         try:
             body = json.loads(self.rfile.read(n))
         except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
@@ -1054,21 +1245,74 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- administration (admin.py): with --dev-roles, for an admin; none of it exists otherwise ---- #
     def get_admin(self, q):
+        """The administration, as the role of who asks sees it: a validator the proposals and the computations; an
+        admin also the settings, the roles, the downloads and the audit log."""
         if not self.roles_on() or not self.is_admin():
             return self.not_found()
         c = self.cat()
         reqs = admin.requests(c.folder)
         for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
             r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
-        self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": reqs, "proposals": proposals.listing(c.folder),
-                             "proposals_max": proposals.QUEUE_MAX, "proposals_files_max": proposals.FILES_MAX,
-                             "downloads": admin.downloads(c.folder), "queue_max": admin.QUEUE_MAX,
-                             "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
-                             "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
-                             "datasets": [dict({k: d.get(k) or "" for k in admin.FIELDS}, id=d["id"], sessions=[s["id"] for s in d["sessions"]])
-                                          for _, d in sorted(c.datasets.items())],
-                             "who": self.who(), "role": self.role(),
-                             "accounts": self.accounts.status() if self.accounts is not None and self.can("admin") else None})
+        top = self.may("admin")
+        out = {"requests": reqs, "proposals": proposals.listing(c.folder),
+               "proposals_max": min(proposals.QUEUE_MAX, self.settings.get("proposals.waiting_max")), "proposals_files_max": proposals.FILES_MAX,
+               "queue_max": admin.QUEUE_MAX,
+               "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
+               "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
+               "fmdt_more": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i, "help": h} for k, o, (lo, hi), i, h in admin.FMDT_MORE],
+               "datasets": [dict({k: d.get(k) or "" for k in admin.FIELDS}, id=d["id"], sessions=[s["id"] for s in d["sessions"]])
+                            for _, d in sorted(c.datasets.items())],
+               "who": self.who(), "role": self.role(), "can": {k: self.may(k) for k in accounts.CAN}}
+        if top:
+            rpath = accounts.roles_file(c.folder, self.accounts)
+            roles, err = accounts.read_roles(rpath)
+            out.update(audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
+                       accounts=self.accounts.status() if self.accounts is not None else None,
+                       roles={"file": os.path.basename(rpath), "roles": roles, "error": err, "defaults": accounts.DEFAULT_GROUPS,
+                              "can": {k: {"need": n, "what": w} for k, (n, w) in accounts.CAN.items()}, "all": list(accounts.ALL_ROLES),
+                              "live": self.accounts is not None})
+        self.send_json(200, out)
+
+    def get_run_live(self, q):
+        """/api/run/live?d=&s=: FMDT running again on this session (a request of the team, runner.py), for every
+        visitor of its viewer: how far it went and the tracks it found so far (live.json, the table of its newest
+        log); the requests that wait for this session. Nothing of who asked, nor any file name."""
+        c = self.cat()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        mine = [r for r in _requests_cached(c.folder) if r.get("dataset") == ds[0]["id"] and r.get("session") == ds[1]["id"]]
+        run = next((r for r in mine if r.get("state") == "running" and admin.RID_RE.fullmatch(str(r.get("id", "")))), None)
+        out = {"running": None, "waiting": sum(r.get("state") == "waiting" for r in mine)}
+        if run:
+            live = admin.read_request(os.path.join(c.folder, "runs", run["id"], runner.LIVE_FILE), 4 * 2 ** 20) or {}
+            tracks = [{k: t.get(k) for k in ("id", "type", "fbeg", "fend", "xbeg", "ybeg", "xend", "yend")}
+                      for t in (live.get("tracks") or []) if isinstance(t, dict)]
+            num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None   # live.json is only a file
+            out["running"] = {"id": run["id"], "started_utc": run.get("started_utc"), "progress": num(run.get("progress")) or 0,
+                              "fmdt": run.get("fmdt"), "fmdt_more": run.get("fmdt_more"), "fmdt_extra": run.get("fmdt_extra"),
+                              "frame": num(live.get("frame")), "sent": num(live.get("sent")), "total": num(live.get("total")),
+                              "meteors": num(live.get("meteors")), "live_tracks": run.get("live_tracks") is True,
+                              "tracks": [t for t in tracks if all(num(t[k]) is not None for k in ("id", "fbeg", "fend", "xbeg", "ybeg", "xend", "yend"))
+                                         and t.get("type") == "meteor"]}
+        self.send_json(200, out)
+
+    def get_admin_fmdt(self, q):
+        """/api/admin/fmdt?d=&s=: what the panel FMDT of the viewer needs (validator and admin): the settings and their
+        bounds, the requests of this session, what the runner said of its FMDT."""
+        if not self.roles_on() or not self.may("fmdt"):
+            return self.not_found()
+        c = self.cat()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        mine = [r for r in admin.requests(c.folder) if r.get("dataset") == ds[0]["id"] and r.get("session") == ds[1]["id"]]
+        keep = ("id", "utc", "state", "options", "progress", "tracks", "meteors", "error", "fmdt", "fmdt_more", "fmdt_extra", "live_tracks", "note")
+        self.send_json(200, {"fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
+                             "fmdt_more": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i, "help": h} for k, o, (lo, hi), i, h in admin.FMDT_MORE],
+                             "requests": [{k: r.get(k) for k in keep} for r in sorted(mine, key=lambda r: str(r.get("id")), reverse=True)][:20],
+                             "runner": admin.runner_info(c.folder), "frames": sum(int(s.get("frames") or 0) for s in [ds[1]]),
+                             "extra_max": admin.FMDT_EXTRA_MAX})
 
     def get_admin_runs(self, q):
         """The runs of one session that ended well, for the viewer of an admin (its tracks next to the night's)."""
@@ -1108,26 +1352,53 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- proposals of labels by the visitors (proposals.py) ---- #
     def post_proposal(self):
-        """{"d", "s", "name", "file"}: the labels of a visitor (layer.toFile), put in the queue of the admins."""
+        """{"d", "s", "name", "file", "email", "comment"}: the labels of a visitor (layer.toFile), put in the queue of
+        the team. At most proposals.visitor_daily a day from one address (an account: proposals.account_daily, counted
+        by account); an annotator's is sent under the login."""
         if not self.roles_on():
             return self.refuse()   # no admin to read them: the route does not exist
-        body = self.json_body(proposals.BODY_MAX)   # first: a page of another site cannot use up the limit of an address
+        signed = self.may("propose_signed")
+        most = self.settings.get("proposals.account_daily" if self.signed() else "proposals.visitor_daily")
+        key = self.prop_key()
+
+        def allowed():   # after the checks of the site (a page of another site cannot use up the limit of an address), before reading
+            if not PROPOSAL_TRIES.allow(proposals.place_of(self.visitor())):   # refused ones too: reading them costs
+                self.send_busy(429, "too many tries from this address: try again in an hour", PROPOSAL_TRIES.s)
+                return False
+            if self.quota.used("proposals", key) >= most:
+                self.send_busy(429, "%d proposals a day at most from %s: thank you! It starts again at 00:00 UTC"
+                               % (most, "your account" if self.login() else "one address"), int(86400 - time.time() % 86400) + 1)
+                return False
+            return True
+        # what max_objects objects take as the page writes them (about 600 bytes each), never more than BODY_MAX
+        cap = min(proposals.BODY_MAX, 64 * 1024 + 600 * int(self.settings.get("proposals.max_objects")))
+        if not PROPOSAL_READ.acquire(timeout=15):
+            self.close_connection = True
+            return self.send_busy(503, "busy reading other proposals: try again in a minute", 60)
+        try:
+            body = self.json_body(cap, before=allowed)
+        finally:
+            PROPOSAL_READ.release()
         if body is None:
             return
-        if not PROPOSAL_LIMIT.allow(proposals.place_of(self.visitor())):   # an IPv6 address: its /64
-            return self.send_busy(429, "too many proposals from this address: try again in an hour", PROPOSAL_LIMIT.s)
         c = self.cat()
         d, s = body.get("d"), body.get("s")
         ds = c.session({"d": [d], "s": [s]}) if isinstance(d, str) and isinstance(s, str) else None
         if not ds:
             return self.not_found()
+        S = self.settings
+        limits = {k: S.get("proposals." + k) for k in ("max_objects", "max_per_minute", "max_in_10s", "waiting_max")}
+        login = self.login() if signed else None
+        name = login or body.get("name")   # an account proposes under its login
         try:
-            r = proposals.submit(c.folder, ds[0], ds[1], body.get("file"), body.get("name"), self.visitor())
+            r = proposals.submit(c.folder, ds[0], ds[1], body.get("file"), name, self.visitor(), email=body.get("email"),
+                                 comment=body.get("comment"), limits=limits, login=login)
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         except OSError as e:
             return self.send_json(500, {"error": "cannot be kept now: %s" % type(e).__name__})
-        self.send_json(200, {"ok": True, "proposal": r})
+        self.quota.add("proposals", key, 1)
+        self.send_json(200, {"ok": True, "proposal": r, "left": max(0, most - self.quota.used("proposals", key))})
 
     def _proposal(self, q):
         """(catalog, proposal, (dataset, session) or None) for an admin; None when refused (answered)."""
@@ -1173,31 +1444,60 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, "application/json", extra={"Content-Disposition": 'attachment; filename="%s_%s_%s.json"'
                                                          % (r["dataset"], r["session"], r["id"])})
 
+    # what each route that writes needs (accounts.CAN): the server checks it, whatever the page shows
+    POST_NEEDS = {"/api/admin/dataset": "describe", "/api/admin/dataset/table": "describe", "/api/admin/request": "fmdt",
+                  "/api/admin/request/cancel": "fmdt", "/api/admin/fmdt/preview": "fmdt", "/api/admin/proposal/state": "review", "/api/admin/proposal/remove": "review",
+                  "/api/admin/settings": "admin", "/api/admin/roles": "admin"}
+
     def post_admin(self, path):
-        body = self.admin_body(need="admin" if path.startswith("/api/admin/request") else "validator")   # FMDT runs: an admin's
+        body = self.admin_body(64 * 1024 if path == "/api/admin/roles" else 4096,   # the roles: up to 500 logins and 500 groups
+                               need=accounts.CAN[self.POST_NEEDS[path]][0])
         if body is None:
             return
         c = self.cat()
         try:
-            if path == "/api/admin/dataset":
+            if path in ("/api/admin/dataset", "/api/admin/dataset/table"):
                 d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
                 if not d:
                     return self.not_found()
-                before, after = admin.set_field(c.folder, d["id"], body.get("field"), body.get("value"), self.who())
+                if path == "/api/admin/dataset":
+                    before, after = admin.set_field(c.folder, d["id"], body.get("field"), body.get("value"), self.who())
+                else:
+                    before, after = admin.set_table_key(c.folder, d["id"], body.get("table"), body.get("key"), body.get("value"), self.who())
                 c.load()   # the index just changed: every page shows it at once, not in 5 s
+                return self.send_json(200, {"ok": True, "before": before, "after": after})
+            if path == "/api/admin/settings":
+                key = body.get("key")
+                before, after = self.settings.set(key, body.get("value"))
+                admin.audit(c.folder, self.who(), "settings", key=key, before=before, after=after)
+                return self.send_json(200, {"ok": True, "before": before, "after": after, "settings": self.settings.listing()})
+            if path == "/api/admin/roles":
+                rpath = accounts.roles_file(c.folder, self.accounts)
+                before, after = accounts.set_role(rpath, body.get("role"), body.get("users"), body.get("groups"))
+                admin.audit(c.folder, self.who(), "roles", role=body.get("role"), before=before, after=after)
+                if self.accounts is not None:
+                    self.accounts.reload()
                 return self.send_json(200, {"ok": True, "before": before, "after": after})
             if path == "/api/admin/request":
                 d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
                 if not d:
                     return self.not_found()
                 return self.send_json(200, {"ok": True, "request": admin.add_request(c.folder, d, body.get("session"), body.get("fmdt"),
-                                                                                       body.get("note"), self.who())})
+                                                                                       body.get("note"), self.who(), body.get("more"),
+                                                                                       body.get("extra"), body.get("live_tracks", False))})
+            if path == "/api/admin/fmdt/preview":
+                d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
+                if not d:
+                    return self.not_found()
+                return self.send_json(200, fmdt_preview(c.folder, d, body))
             if path == "/api/admin/request/cancel":
                 return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.who())})
             if path == "/api/admin/proposal/state":
                 return self.send_json(200, {"ok": True, "proposal": proposals.set_state(c.folder, body.get("id"), body.get("state"), self.who())})
             if path == "/api/admin/proposal/remove":
                 return self.send_json(200, {"ok": True, "removed": proposals.remove(c.folder, body.get("ids"), self.who())})
+        except csettings.SettingsError as e:
+            return self.send_json(400, {"error": str(e)})
         except KeyError as e:
             return self.send_json(404, {"error": str(e.args[0])})
         except (ValueError, TypeError) as e:   # TypeError: a body of the wrong shape
@@ -1218,9 +1518,9 @@ class Handler(BaseHTTPRequestHandler):
            "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
-           "/api/admin/runs": get_admin_runs, "/api/video.mp4": get_video,
+           "/api/admin/runs": get_admin_runs, "/api/admin/fmdt": get_admin_fmdt, "/api/video.mp4": get_video,
            "/api/admin/proposal": get_admin_proposal, "/api/admin/proposal/file": get_admin_proposal_file,
-           "/api/replay/video.mp4": get_video}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
+           "/api/replay/video.mp4": get_video, "/api/quota": get_quota, "/api/run/live": get_run_live}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
 
     def do_GET(self):
         try:
@@ -1233,7 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.get_file(u)
             if u.path in ("/objects", "/objects/"):   # the page of the search across the catalog
                 return self.get_page({})
-            if u.path in ("/admin", "/admin/"):   # the page of the admins: only where roles exist
+            if u.path in ("/admin", "/admin/") or ADMIN_TAB_RE.fullmatch(u.path):   # the page of the team: only where roles exist
                 return self.get_page({}, 200 if self.roles_on() else 404)
             fn = self.GET.get(u.path)
             if fn:
@@ -1252,6 +1552,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": "internal error"})
             except OSError:
                 pass
+        finally:
+            self.release()
 
     do_HEAD = do_GET
 
@@ -1266,8 +1568,7 @@ class Handler(BaseHTTPRequestHandler):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/thumbnail":
                 return self.post_thumbnail()
-            if path in ("/api/admin/dataset", "/api/admin/request", "/api/admin/request/cancel",
-                        "/api/admin/proposal/state", "/api/admin/proposal/remove"):
+            if path in self.POST_NEEDS:
                 return self.post_admin(path)
             if path == "/api/proposal":
                 return self.post_proposal()
@@ -1291,6 +1592,8 @@ def prepare(folder, dev_roles=False, accounts_=None):
     if dev_roles and accounts_ is not None:
         raise accounts.AccountsError("--dev-roles and [accounts]: one or the other")
     c = Catalog(folder)
+    Handler.settings = csettings.Settings(folder, "settings.dev.yaml" if dev_roles else None)
+    Handler.quota = quota.Daily(folder, c.cache)
     Handler.dev_roles = bool(dev_roles)
     Handler.accounts = accounts_
     host.set_host(CatalogHost(c))

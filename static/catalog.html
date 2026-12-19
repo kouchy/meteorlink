@@ -18,7 +18,7 @@
 </head>
 <body>
 <header>
-  <h1><a href="/" id="home" title="All the datasets"><ui-icon name="meteor"></ui-icon><span id="homeT">MeteorLink Catalog</span></a></h1>
+  <h1><a href="/" id="home" title="All the datasets"><ui-icon name="meteor"></ui-icon><span id="homeT">MeteorLink Catalog</span></a><span class="demob" id="demoB" title="A demonstration: anyone may choose a role here, the site is not open to the public" hidden>demo</span></h1>
   <span class="crumbs" id="crumbs" aria-label="Where you are"></span>
   <span class="spacer"></span>
   <span class="acctw" id="acctW" hidden></span>
@@ -26,9 +26,14 @@
     <button class="btn hicon htext" type="button" data-pop="rolePop" title="Your role (development: chosen here; on the real site it will come from the LDAP login)" aria-haspopup="true" aria-expanded="false"><ui-icon name="user" id="roleI"></ui-icon><span id="roleT">Visitor</span></button>
     <div id="rolePop" class="pop help" hidden>
       <div class="setgrp"><span class="t">Role · development</span>
-        <span class="seg" role="group" aria-label="Role"><button type="button" data-role="visitor"><ui-icon name="eye" size="sm"></ui-icon>Visitor</button><button type="button" data-role="admin"><ui-icon name="shield-check" size="sm"></ui-icon>Admin</button></span>
-        <p>To try the interface: here anyone may be admin. An admin chooses the thumbnail of a dataset, in its viewer. On the
-        real site the role will come from the LDAP login, and this choice will disappear.</p></div>
+        <div class="rolelist" role="group" aria-label="Role">
+          <button type="button" data-role="visitor" class="r-visitor"><ui-icon name="eye" size="sm"></ui-icon><b>Visitor</b><span>reads, downloads within the limits of an address, makes and proposes labels</span></button>
+          <button type="button" data-role="annotator" class="r-annotator"><ui-icon name="pencil" size="sm"></ui-icon><b>Annotator</b><span>proposes labels under the account, with the limits of the team</span></button>
+          <button type="button" data-role="validator" class="r-validator"><ui-icon name="circle-check" size="sm"></ui-icon><b>Validator</b><span>decides the proposals, edits the descriptions and the thumbnails, asks FMDT again</span></button>
+          <button type="button" data-role="admin" class="r-admin"><ui-icon name="shield-check" size="sm"></ui-icon><b>Admin</b><span>the settings of the site, the roles, the downloads, the audit log</span></button></div>
+        <div class="qbars" id="roleQ" aria-live="polite"></div>
+        <p>To try the interface: here anyone may take any role. What a role adds to the pages has its colour: a line
+        around it and its badge. On the real site the role comes from the LDAP login, and this choice disappears.</p></div>
       <a class="btn" href="/admin" id="adminLink" hidden><ui-icon name="shield-check" size="sm"></ui-icon>Administration</a>
     </div>
   </span>
@@ -63,10 +68,22 @@
 <main id="view" aria-live="polite"><p class="note">Loading…</p></main>
 <section class="tab" id="tab-replay" hidden aria-label="Viewer of the session">
   <div id="v_head"></div>
+  <div id="v_live" class="livebar" hidden></div>
+  <div id="v_prop" class="propbar" hidden></div>
   <div id="v_layer" class="layerbar"></div>
   <div id="v_runs" class="layerbar" hidden></div>
   <div id="r_mount"></div>
-  <div id="v_thumb" class="panel thumbtool" hidden></div>
+  <!-- panels of the team, placed like those of the viewer: under the timeline, or left / right of the image -->
+  <div id="v_fmdtB"><div id="v_fmdt" class="panel cpanel fmdtp" hidden>
+    <div class="row gt-head cp-head"><span class="gt-grip" title="Drag this panel to the left or the right of the image (or back under the timeline)">⠿</span>
+      <b>FMDT on this session</b><span id="v_fmdtBadge"></span>
+      <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span></div>
+    <div class="cp-body" id="v_fmdtBody"></div></div></div>
+  <div id="v_thumbB"><div id="v_thumb" class="panel cpanel thumbtool" hidden>
+    <div class="row gt-head cp-head"><span class="gt-grip" title="Drag this panel to the left or the right of the image (or back under the timeline)">⠿</span>
+      <b>Thumbnail of the dataset</b><span id="v_thumbBadge"></span>
+      <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span></div>
+    <div class="cp-body" id="v_thumbBody"></div></div></div>
 </section>
 <footer class="foot" id="foot"></footer>
 <noscript><p class="note">This site needs JavaScript to show the datasets.</p></noscript>

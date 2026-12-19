@@ -10,6 +10,7 @@ contents) before and after a walk through every address of the site, and it is m
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -148,6 +149,26 @@ def test_descriptions(tmp, data, cat):
     refused("a version dated before the one before", base + v1 + v1.replace("version = 1", "version = 2").replace("2026-12-19", "2026-12-01"),
             word="not before the date")
     refused("an unknown key in a version", base + v1.replace("version = 1", "version = 1\ndoi = \"x\""), word="unknown key 'doi'")
+    refused("a campaign with a latitude but no longitude", 'title = "C"\nlatitude = 43.2\n', name="campaigns/zz.toml", word="go together")
+    refused("a campaign beyond the poles", 'title = "C"\nlatitude = 95\nlongitude = 3\n', name="campaigns/zz.toml", word="go together")
+    refused("a campaign whose longitude is a text", 'title = "C"\nlatitude = 4\nlongitude = "3E"\n', name="campaigns/zz.toml", word="must be a float")
+    check("the coordinates of a position table: both, in range, else none", model.coordinates({"latitude": 43, "longitude": -0.5}, "") == (43.0, -0.5)
+          and model.coordinates({"altitude": 3}, "") is None)
+    tiles = {"tiles": "https://tile.example.org/{z}/{x}/{y}.png", "attribution": "© the contributors"}
+    check("[map]: the origin of its tiles", model.check_map(dict(tiles), "c") == "https://tile.example.org")
+    for what, m in [("not https", dict(tiles, tiles="http://tile.example.org/{z}/{x}/{y}.png")), ("without {y}", dict(tiles, tiles="https://t.example.org/{z}/{x}.png")),
+                    ("another {...}", dict(tiles, tiles="https://t.example.org/{s}/{z}/{x}/{y}.png")), ("a quote", dict(tiles, tiles='https://t.example.org/{z}/{x}/{y}.png"x')),
+                    ("an attribution over two lines", dict(tiles, attribution="a\nb")), ("no attribution", {"tiles": tiles["tiles"]}), ("max_zoom 30", dict(tiles, max_zoom=30))]:
+        try:
+            model.check_map(m, "c")
+            check("[map] refused: " + what, False, "accepted")
+        except model.DescriptionError:
+            check("[map] refused: " + what, True)
+    from meteorlink.catalog import web
+    web.CSP_TILES["origin"] = "https://tile.example.org"
+    check("the tiles of the map are the only other source of images", "img-src 'self' data: https://tile.example.org;" in web.csp(), web.csp())
+    web.CSP_TILES["origin"] = ""
+    check("without a map: images of the site only", "img-src 'self' data:;" in web.csp(), web.csp())
     os.symlink("/etc", os.path.join(data, "isolated/cam_c/link"))
     refused("a link pointing out of the data", base.replace('path = "n1"', 'path = "link"'), word="leaves")
     os.remove(os.path.join(data, "isolated/cam_c/link"))
@@ -856,17 +877,37 @@ def test_downloads(tmp, data, cat):
                                  ("empty range", "/api/extract?d=gem26-a&s=12&a=5&b=2", 400), ("bad format", "/api/extract?d=gem26-a&s=12&a=0&b=3&fmt=tar", 400),
                                  ("not a number", "/api/extract?d=gem26-a&s=12&a=x&b=3", 400), ("huge number", "/api/extract?d=gem26-a&s=12&a=0&b=" + "9" * 30, 400)]:
             check("extract refused: " + what, get(base, path)[0] == want, get(base, path)[:2])
-        keep = download.EXTRACT_MAX_BYTES
-        download.EXTRACT_MAX_BYTES = 3 * len(orig[0])
+        S = web.Handler.settings.values   # the settings of the catalog (settings.yaml), set here without the file
+        S["downloads.extract_max_gb"] = 3 * len(orig[0]) / 1e9
         code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=0&b=10")
-        check("an extract too heavy is refused, with its weight (413)", code == 413 and b"GB" in body, (code, body))
-        download.EXTRACT_MAX_BYTES = keep
-        lim = download.EXTRACT_LIMIT
-        download.EXTRACT_LIMIT = download.Limits(2, 600)
+        check("an extract too heavy is refused, with its weight (413): the limit of the settings", code == 413 and b"GB" in body, (code, body))
+        del S["downloads.extract_max_gb"]
+        download.EXTRACT_LIMIT.seen.clear()
+        S["downloads.extracts_per_10min"] = 2
         codes = [get(base, "/api/extract?d=gem26-a&s=12&a=0&b=1")[0] for _ in range(3)]
-        check("extracts are limited per address (429)", codes == [200, 200, 429], codes)
+        check("extracts are limited per address (429), as many as the settings say", codes == [200, 200, 429], codes)
         check("asking what an extract weighs is not counted", get(base, "/api/extract?d=gem26-a&s=12&a=0&b=1&check=1")[0] == 200)
-        download.EXTRACT_LIMIT = lim
+        del S["downloads.extracts_per_10min"]
+        download.EXTRACT_LIMIT.seen.clear()
+        # the daily limit of an address: what was sent today counts, a request beyond what is left is refused
+        Q = web.Handler.quota
+        qa = J("/api/quota")
+        check("the page is told what this address downloaded today and may still", qa["downloads"]["used"] > 0
+              and qa["downloads"]["limit"] == 20 * 10 ** 9 and qa["signed"] is False and qa["resets_utc"].endswith("T00:00:00Z"), qa)
+        used = qa["downloads"]["used"]
+        S["downloads.visitor_daily_gb"] = (used + len(orig[0]) * 1.5) / 1e9
+        ck = J("/api/extract?d=gem26-a&s=12&a=0&b=3&check=1")
+        check("what an extract would weigh says it is beyond what is left today", ck["over_daily"] is True and ck["daily_left"] < 2 * len(orig[0]), ck)
+        code, hdr, body = get(base, "/api/extract?d=gem26-a&s=12&a=0&b=3")
+        check("an extract beyond what is left today: 429 until 00:00 UTC, said", code == 429 and b"daily limit" in body
+              and 0 < int(hdr.get("Retry-After", 0)) <= 86401, (code, body))
+        segname = next(x["url"] for x in J("/api/manifest?d=gem26-a&s=12&fmt=json")["files"] if re.search(r"\.binz?$", x["url"])).split("/f/")[1]
+        code, _, _ = get(base, "/f/" + segname)
+        check("a file beyond what is left today: 429", code == 429, code)
+        S["downloads.visitor_daily_gb"] = 0
+        check("0 in the settings: no daily limit", get(base, "/f/" + segname)[0] == 200 and J("/api/quota")["downloads"]["limit"] is None)
+        del S["downloads.visitor_daily_gb"]
+        Q.counts["bytes"].clear()
 
         from meteorlink.review import video
         if video.available():
@@ -1113,6 +1154,198 @@ def test_admin(tmp, data, cat):
     check("the administration wrote nothing in the data", fingerprint(data) == before)
 
 
+def test_roles_settings(tmp, data, cat):
+    print("roles of the team, settings of the site, the tables of a description, what a proposal may say")
+    from meteorlink.catalog import accounts, admin, proposals, settings, web
+    before = fingerprint(data)
+    chmod_tree(data, False)
+    try:
+        subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+        web.prepare(cat, dev_roles=True)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        H = lambda r: {"X-Catalog-Role": r, "Content-Type": "application/json"}
+        J = lambda p, r: json.loads(get(base, p, headers=H(r))[2])
+        P = lambda p, o, r: get(base, p, "POST", json.dumps(o).encode(), H(r))
+        cl = json.loads(get(base, "/api/catalog")[2])
+        check("the page is told the roles and what each may do", cl["roles"] == ["visitor", "reader", "annotator", "validator", "admin"]
+              and cl["can"]["fmdt"] == "validator" and cl["can"]["admin"] == "admin", cl.get("can"))
+        check("an annotator has no administration (404)", get(base, "/api/admin", headers=H("annotator"))[0] == 404)
+        v = J("/api/admin", "validator")
+        check("a validator: the proposals and the computations, not the settings, the roles nor the audit log",
+              "proposals" in v and "requests" in v and "settings" not in v and "audit" not in v and "roles" not in v and v["can"]["fmdt"] is True, sorted(v))
+        a = J("/api/admin", "admin")
+        check("an admin: also the settings, the roles, the downloads and the audit log", all(k in a for k in ("settings", "roles", "audit", "downloads"))
+              and a["roles"]["defaults"]["validator"] == "meteorlink_validator", sorted(a))
+        good = {"hyst_lo": 12, "hyst_hi": 22, "knn_d": 40, "trk_ddev": 7}
+        code, _, b = P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": good, "note": "by a validator"}, "validator")
+        check("a validator may ask FMDT again", code == 200, b)
+        check("an annotator may not (403)", P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": good}, "annotator")[0] == 403)
+        rid = json.loads(b)["request"]["id"]
+        check("... and cancel it", P("/api/admin/request/cancel", {"id": rid}, "validator")[0] == 200)
+        # the more settings of FMDT (fmdt_more), and FMDT running seen by every visitor of the session
+        code, _, b = P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": good, "more": {"trk_angle": 25, "mrp_s_min": "4"}, "note": "more"}, "validator")
+        r = json.loads(b).get("request", {}) if code == 200 else {}
+        check("more settings: checked, kept, said in the options", code == 200 and r.get("fmdt_more") == {"trk_angle": "25", "mrp_s_min": "4"}
+              and r["options"].endswith("--trk-angle 25 --mrp-s-min 4"), b)
+        for what, m in [("not a number", {"trk_angle": "1; x"}), ("out of bounds", {"trk_angle": 500}), ("not an integer", {"mrp_s_min": 2.5}),
+                        ("unknown", {"vid_out_path": "/tmp/x"}), ("min above max", {"mrp_s_min": 9, "mrp_s_max": 3}), ("yes / no", {"knn_k": True})]:
+            check("more settings refused (400): " + what, P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": good, "more": m}, "validator")[0] == 400)
+        # the command the runner would run, before asking; FMDT_EXTRA against the --help of the runner's FMDT
+        pv = json.loads(P("/api/admin/fmdt/preview", {"d": "gem26-a", "session": "12", "fmdt": good, "more": {"trk_angle": 25}}, "validator")[2])
+        check("preview without a runner yet: the command with the default fixed options, nothing of a runner", pv["runner"] is None
+              and pv["command"].startswith(".../fmdt-detect") and "--trk-angle 25" in pv["command"] and pv["command"].index("--trk-angle 25") < pv["command"].index("--trk-angle 10"), pv)
+        pv = json.loads(P("/api/admin/fmdt/preview", {"d": "gem26-a", "session": "12", "fmdt": good, "extra": "--knn-s 0.2"}, "validator")[2])
+        check("preview: FMDT_EXTRA needs the options of the runner's FMDT", pv["command"] is None and "not known yet" in pv["error"], pv)
+        os.makedirs(os.path.join(cat, "runs"), exist_ok=True)
+        admin.write_json(os.path.join(cat, "runs"), "runner.json", {"program": "fmdt-detect-opt-no-fail", "tag": "v1.0.0", "since_tag": 365, "commit": "0dd90916",
+                                                                    "options": {"--knn-s": True, "--trk-all": False, "--vid-out-path": True}, "opts": ["--trk-all"],
+                                                                    "seen_utc": admin._now()})
+        pv = json.loads(P("/api/admin/fmdt/preview", {"d": "gem26-a", "session": "12", "fmdt": good, "extra": "--knn-s 0.2", "live_tracks": True}, "validator")[2])
+        check("preview with the runner: its program, FMDT_EXTRA, --log-path for live tracks, its fixed options",
+              pv["command"] == ".../fmdt-detect-opt-no-fail --vid-in-dec RAW-STREAM --vid-in-path 'runs/<request>/.frames' --ccl-hyst-lo 12 --ccl-hyst-hi 22 --knn-d 40 "
+              "--trk-ddev 7 --knn-s 0.2 --log-path 'runs/<request>/.live' --trk-all" and pv["runner"]["commit"] == "0dd90916", pv)
+        pv = json.loads(P("/api/admin/fmdt/preview", {"d": "gem26-a", "session": "12", "fmdt": good, "extra": "--vid-out-path x"}, "validator")[2])
+        check("preview: an option that writes files is refused, said", pv["command"] is None and "files" in pv["error"], pv)
+        check("preview and the panel: not for an annotator", P("/api/admin/fmdt/preview", {"d": "gem26-a", "session": "12", "fmdt": good}, "annotator")[0] == 403
+              and get(base, "/api/admin/fmdt?d=gem26-a&s=12", headers=H("annotator"))[0] == 404)
+        fp = J("/api/admin/fmdt?d=gem26-a&s=12", "validator")
+        check("the FMDT panel: the settings, the requests of the session, the runner", len(fp["fmdt"]) == 4 and fp["runner"]["tag"] == "v1.0.0"
+              and any(x.get("fmdt_more") == {"trk_angle": "25", "mrp_s_min": "4"} for x in fp["requests"]) and "who" not in fp["requests"][0], fp)
+        os.remove(os.path.join(cat, "runs", "runner.json"))
+        lv = json.loads(get(base, "/api/run/live?d=gem26-a&s=12")[2])
+        check("a visitor sees the requests waiting for the session, nothing running yet", lv == {"running": None, "waiting": 1}, lv)
+        rq = os.path.join(cat, "requests", r["id"] + ".json")
+        with open(rq) as f:
+            j = json.load(f)
+        j.update(state="running", progress=12.5, started_utc="2026-12-19T00:00:00Z")
+        with open(rq, "w") as f:
+            json.dump(j, f)
+        os.makedirs(os.path.join(cat, "runs", r["id"]))
+        admin.write_json(os.path.join(cat, "runs", r["id"]), "live.json", {"frame": 9, "sent": 11, "total": 40, "meteors": 1, "tracks": [
+            {"id": 1, "type": "meteor", "fbeg": 3, "fend": 8, "xbeg": 1, "ybeg": 2, "xend": 9, "yend": 9, "secret": "x"}]})
+        time.sleep(1.1)   # the queue is read at most once a second
+        lv = json.loads(get(base, "/api/run/live?d=gem26-a&s=12")[2])
+        run = lv.get("running") or {}
+        check("FMDT running: every visitor sees how far, the settings and the tracks so far, not who asked",
+              run.get("frame") == 9 and run.get("total") == 40 and run.get("progress") == 12.5 and run.get("fmdt_more") == {"trk_angle": "25", "mrp_s_min": "4"}
+              and run["tracks"] == [{"id": 1, "type": "meteor", "fbeg": 3, "fend": 8, "xbeg": 1, "ybeg": 2, "xend": 9, "yend": 9}] and "who" not in run and "note" not in run, lv)
+        check("live: another session is quiet, an unknown one 404", json.loads(get(base, "/api/run/live?d=gem26-a&s=13")[2])["running"] is None
+              if get(base, "/api/run/live?d=gem26-a&s=13")[0] == 200 else True)
+        check("live: an unknown session (404)", get(base, "/api/run/live?d=gem26-a&s=zz")[0] == 404 and get(base, "/api/run/live?d=nope&s=12")[0] == 404)
+        j.update(state="failed", error="test")
+        with open(rq, "w") as f:
+            json.dump(j, f)
+        shutil.rmtree(os.path.join(cat, "runs", r["id"]))
+        check("a validator may not change the settings nor the roles (403)", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": 3}, "validator")[0] == 403
+              and P("/api/admin/roles", {"role": "admin", "users": ["x"], "groups": []}, "validator")[0] == 403)
+        try:
+            import ruamel.yaml  # noqa: F401
+            has_yaml = True
+        except ImportError:
+            has_yaml = False
+        if has_yaml:
+            code, _, b = P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": 4}, "admin")
+            check("an admin changes a setting: used at once; with --dev-roles in settings.dev.yaml, never in the settings.yaml of a real site",
+                  code == 200 and web.Handler.settings.get("proposals.visitor_daily") == 4 and not os.path.exists(os.path.join(cat, "settings.yaml"))
+                  and "visitor_daily: 4" in open(os.path.join(cat, "settings.dev.yaml")).read(), b)
+            check("a setting out of its bounds or not a number is refused (400)", P("/api/admin/settings", {"key": "proposals.max_objects", "value": 10001}, "admin")[0] == 400
+                  and P("/api/admin/settings", {"key": "proposals.max_objects", "value": True}, "admin")[0] == 400
+                  and P("/api/admin/settings", {"key": "data_root", "value": 1}, "admin")[0] == 400)
+            check("back to its default (null): the key goes", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": None}, "admin")[0] == 200
+                  and web.Handler.settings.get("proposals.visitor_daily") == 10)
+            with open(os.path.join(cat, "settings.dev.yaml"), "a") as f:
+                f.write("downloads:\n  visitor_daily_gb: lots\n")
+            web.Handler.settings.reload(force=True)
+            ls = web.Handler.settings.listing()
+            check("a value written by hand that is not valid: its default holds, and the page says why",
+                  web.Handler.settings.get("downloads.visitor_daily_gb") == 20.0 and any("visitor_daily_gb" in k for k in ls["errors"]), ls["errors"])
+            os.remove(os.path.join(cat, "settings.dev.yaml"))
+            web.Handler.settings.reload(force=True)
+            code, _, b = P("/api/admin/roles", {"role": "validator", "users": ["ada"], "groups": ["meteorlink_validator"]}, "admin")
+            rp = os.path.join(cat, "roles.dev.yaml")
+            check("an admin gives a role to logins and groups: with --dev-roles in roles.dev.yaml (never the roles.yaml a real site takes), read back",
+                  code == 200 and accounts.read_roles(rp)[0].get("validator") == {"users": ["ada"], "groups": ["meteorlink_validator"]}
+                  and not os.path.exists(os.path.join(cat, "roles.yaml")), b)
+            check("a name that is not a login is refused (400)", P("/api/admin/roles", {"role": "admin", "users": ["a b"], "groups": []}, "admin")[0] == 400
+                  and P("/api/admin/roles", {"role": "reader", "users": ["x"], "groups": []}, "admin")[0] == 400)
+            acts = [x["action"] for x in J("/api/admin", "admin")["audit"]][:2]
+            check("both in the audit log", acts == ["roles", "settings"], acts)
+        # the tables of a description and its event and campaign
+        path = os.path.join(cat, "datasets", "gem26-a.toml")
+        dv = J("/api/dataset?id=gem26-a", "validator")
+        tk = dv.get("table_keys") or {}
+        check("the page is offered the usual keys of each table, valid keys (latitude, longitude for the map)",
+              set(tk) == set(admin.TABLES) and {"latitude", "longitude"} <= {x["key"] for x in tk["position"]}
+              and all(admin.TKEY_RE.fullmatch(x["key"]) and x["kind"] in ("text", "number") for v in tk.values() for x in v), tk)
+        check("... not to a visitor", "table_keys" not in json.loads(get(base, "/api/dataset?id=gem26-a")[2]))
+        code, _, b = P("/api/admin/dataset/table", {"d": "gem26-a", "table": "sensor", "key": "pixel_um", "value": 3.45}, "validator")
+        check("a validator sets a key of the sensor: the file and the page have it", code == 200 and "pixel_um = 3.45" in open(path).read()
+              and json.loads(get(base, "/api/dataset?id=gem26-a")[2])["sensor"]["pixel_um"] == 3.45, b)
+        check("... and removes it", P("/api/admin/dataset/table", {"d": "gem26-a", "table": "sensor", "key": "pixel_um", "value": None}, "validator")[0] == 200
+              and "pixel_um" not in open(path).read())
+        for what, o in [("a table that is not one", {"table": "sessions", "key": "x", "value": 1}), ("a key with a dot", {"table": "sensor", "key": "a.b", "value": 1}),
+                        ("a value over two lines", {"table": "sensor", "key": "x", "value": "a\nb"}), ("a list", {"table": "sensor", "key": "x", "value": [1]})]:
+            check("table refused (400): " + what, P("/api/admin/dataset/table", dict(o, d="gem26-a"), "validator")[0] == 400)
+        check("an annotator cannot change a description (403)", P("/api/admin/dataset/table", {"d": "gem26-a", "table": "sensor", "key": "x", "value": 1}, "annotator")[0] == 403)
+        check("the event: one of the catalog only", P("/api/admin/dataset", {"d": "gem26-a", "field": "event", "value": "perseids-1999"}, "validator")[0] == 400
+              and P("/api/admin/dataset", {"d": "gem26-a", "field": "event", "value": ""}, "validator")[0] == 200
+              and "event" not in json.loads(get(base, "/api/dataset?id=gem26-a")[2])
+              and P("/api/admin/dataset", {"d": "gem26-a", "field": "event", "value": "geminids-2026"}, "validator")[0] == 200
+              and json.loads(get(base, "/api/dataset?id=gem26-a")[2])["event"] == "geminids-2026")
+        # what a proposal may say: an e-mail address and a comment, for the team only
+        info = json.loads(get(base, "/api/replay/info?d=gem26-a&s=12")[2])
+        night = web.Handler.catalog.session({"d": ["gem26-a"], "s": ["12"]})[1]
+        utc0 = night["start_utc"]
+        ents = [{"id": "e1", "class": "meteor", "gbeg": 2, "gend": 4, "xbeg": 1, "ybeg": 1, "xend": 5, "yend": 5, "utc_beg": utc0 + 0.1, "utc_end": utc0 + 0.2}]
+        f = {"format": "meteorlink-catalog-labels", "version": 1, "dataset": "gem26-a", "session": "12", "entries": ents}
+        web.PROPOSAL_TRIES.seen.clear()
+        web.Handler.quota.counts["proposals"].clear()
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Eve", "file": f, "email": "eve@example.org",
+                                         "comment": "I added a faint one\nnear the edge"}, "visitor")
+        pr = json.loads(b).get("proposal", {})
+        kept = proposals.read(cat, pr.get("id", "")) or {}
+        check("an e-mail address and a comment are kept with the proposal, never sent back to the visitor", code == 200
+              and kept.get("email") == "eve@example.org" and kept.get("comment") == "I added a faint one\nnear the edge" and "email" not in pr, b)
+        ff = json.loads(get(base, "/api/admin/proposal/file?id=" + pr["id"], headers=H("validator"))[2])
+        log = open(os.path.join(cat, "logs", "audit.jsonl")).read()
+        check("... never in the file for Campaign nor in the audit log", "eve@example.org" not in json.dumps(ff) and "eve@example.org" not in log)
+        check("... the team sees them", any(x.get("email") == "eve@example.org" for x in J("/api/admin", "validator")["proposals"]))
+        web.Handler.settings.values["proposals.waiting_max"] = 1
+        web._WAIT["at"] = -1e9
+        qf = json.loads(get(base, "/api/quota?p=1", headers=H("visitor"))[2])["proposals"]
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Zed", "file": f}, "visitor")
+        check("the queue of the team full: the page knows it before, a proposal is refused (400), the visitor told their labels stay",
+              "look at already" in qf["queue_full"] and code == 400 and b"stay in this browser" in b, (qf, b))
+        web.Handler.settings.values.pop("proposals.waiting_max")
+        web._WAIT["at"] = -1e9
+        check("... not full again", json.loads(get(base, "/api/quota?p=1", headers=H("visitor"))[2])["proposals"]["queue_full"] is False)
+        check("a bad e-mail address is refused (400)", P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Eve", "file": f, "email": "eve@"}, "visitor")[0] == 400)
+        many = [dict(ents[0], id="m%d" % i, gbeg=i, gend=i) for i in range(min(info["total"] - 1, 40))]
+        S = web.Handler.settings.values
+        S["proposals.max_per_minute"] = 1e6   # the test night lasts a few seconds
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Eve", "file": dict(f, entries=many)}, "visitor")
+        check("a burst no shower gives is refused (400), said", code == 400 and b"within 10 seconds" in b, b)
+        S["proposals.max_per_minute"], S["proposals.max_in_10s"] = 0.1, 1
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Eve", "file": dict(f, entries=many[:3])}, "visitor")
+        check("more objects per minute than a real night: refused (400), said", code == 400 and b"minutes of recording" in b, b)
+        stars = [dict(e, **{"class": "star"}) for e in many]
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Eve", "file": dict(f, entries=stars)}, "visitor")
+        sp = json.loads(b).get("proposal", {}) if code == 200 else {}
+        check("the stars are not counted by those rules: as many as the sky holds, within max_objects", code == 200 and sp.get("count") == len(stars), b)
+        if sp.get("id"):
+            proposals.remove(cat, [sp["id"]], "test")
+        S["proposals.max_objects"] = 5
+        check("... but no more than max_objects, stars included (400)", P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Eve", "file": dict(f, entries=stars)}, "visitor")[0] == 400)
+        S.clear()
+        proposals.remove(cat, [pr["id"]], "test")
+    finally:
+        chmod_tree(data, True)
+    check("roles, settings and descriptions wrote nothing in the data", before == fingerprint(data))
+
+
 def _refused(fn):
     try:
         fn()
@@ -1141,7 +1374,11 @@ def test_proposals(tmp, data, cat):
         srv.shutdown()
 
         c = web.prepare(cat, dev_roles=True)
-        web.PROPOSAL_LIMIT.seen.clear()
+
+        def fresh():   # the limits of an address, as at the start of a day
+            web.PROPOSAL_TRIES.seen.clear()
+            web.Handler.quota.counts["proposals"].clear()
+        fresh()
         srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
         srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1183,21 +1420,29 @@ def test_proposals(tmp, data, cat):
                         ("no label", {"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, entries=[])}),
                         ("only labels that cannot be read", {"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, entries=bad)}),
                         ("too many labels", {"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, entries=ents[:1] * (proposals.ENTRIES_MAX + 1))})]:
-            web.PROPOSAL_LIMIT.seen.clear()   # the limit per address is tried below
+            fresh()   # the limit per address is tried below
             check("proposal refused (400): " + what, P("/api/proposal", o)[0] == 400)
-        web.PROPOSAL_LIMIT.seen.clear()
+        fresh()
         check("proposal refused: a session that is not public (404)", P("/api/proposal", {"d": "cam-b", "s": "x", "name": "a", "file": f})[0] == 404)
         check("proposal refused: from another site (403)", P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "a", "file": f}, dict(V, Origin="http://evil.example"))[0] == 403)
-        web.PROPOSAL_LIMIT.seen.clear()
-        big = json.dumps({"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, pad="x" * proposals.BODY_MAX)}).encode()
-        check("proposal refused: a body too large (400)", get(base, "/api/proposal", "POST", big, V)[0] == 400)
-        web.PROPOSAL_LIMIT.seen.clear()
-        code = [P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "b", "file": f})[0] for _ in range(web.PROPOSAL_LIMIT.n + 1)]
-        check("proposals per address and hour: limited (429)", code[-1] == 429 and code[:-1] == [200] * web.PROPOSAL_LIMIT.n, code)
-        web.PROPOSAL_LIMIT.seen.clear()
+        fresh()
+        big = json.dumps({"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, pad="x" * (64 * 1024 + 600 * 2000))}).encode()
+        code, _, b = get(base, "/api/proposal", "POST", big, V)
+        check("proposal refused: a body larger than max_objects objects take (400), said", code == 400 and b"too large" in b, b)
+        fresh()
+        web.Handler.settings.values["proposals.visitor_daily"] = 3
+        code = [P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "b", "file": f})[0] for _ in range(4)]
+        check("proposals per address and day: as many as the settings say, then 429", code == [200, 200, 200, 429], code)
+        qa = json.loads(get(base, "/api/quota")[2])
+        check("... and the page is told how many are left", (qa["proposals"]["used"], qa["proposals"]["limit"]) == (3, 3), qa)
+        code = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "b", "file": f}, dict(V, **{"X-Catalog-Role": "annotator"}))
+        check("... an annotator (development roles) has the limits of the team, and proposes under its role", code[0] == 200
+              and json.loads(code[2])["proposal"]["name"] == "b", code[:2])
+        del web.Handler.settings.values["proposals.visitor_daily"]
+        fresh()
         a = J("/api/admin")
         check("the admins see the queue, without the objects", any(x["id"] == r["id"] and x["name"] == "Ada L." and "entries" not in x for x in a["proposals"])
-              and a["proposals_max"] == proposals.QUEUE_MAX, a["proposals"])
+              and a["proposals_max"] == min(proposals.QUEUE_MAX, 300), a["proposals"])
         d = J("/api/admin/proposal?id=" + r["id"])
         cnt = (d.get("diff") or {}).get("count", {})
         check("its differences with the published ground truth (the comparison of Campaign): 2 new, the published ones the same",
@@ -1217,11 +1462,11 @@ def test_proposals(tmp, data, cat):
         acts = [x["action"] for x in J("/api/admin")["audit"]][:3]
         check("each step in the audit log", acts == ["proposal.remove", "proposal.state", "proposal.add"], acts)
         # what a crafted request may try
-        web.PROPOSAL_LIMIT.seen.clear()
+        fresh()
         for what, nm in [("a direction override", "Ada\u202eL"), ("zero-width characters only", "\u200b\u200b"), ("a byte order mark", "\ufeffAda"),
                          ("no letter nor digit", "-- !")]:
             check("name refused (400): " + what, P("/api/proposal", {"d": "gem26-a", "s": "12", "name": nm, "file": f})[0] == 400)
-        web.PROPOSAL_LIMIT.seen.clear()
+        fresh()
         odd = [dict(ents[0], xbeg=10 ** 400, utc_end=10 ** 400, note="bell\x07 and \u202edir\u202c"), dict(ents[1], utc_beg=None)]
         code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Ｂｏｂ", "file": dict(f, entries=odd)})
         rr = json.loads(b).get("proposal", {})
@@ -1234,7 +1479,7 @@ def test_proposals(tmp, data, cat):
         old_max = proposals.FILE_MAX
         proposals.FILE_MAX = 300
         try:
-            web.PROPOSAL_LIMIT.seen.clear()
+            fresh()
             code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Big", "file": f})
             check("a proposal larger than what is kept is refused, never written", code == 400 and b"too large" in b and not any(
                 x.get("name") == "Big" for x in proposals.listing(cat)), b)
@@ -1264,7 +1509,7 @@ def test_proposals(tmp, data, cat):
         check("a note cut on a space keeps no space at its end", ce and ce["note"] == "x" * (proposals.NOTE_MAX - 1), ce and ce["note"][-3:])
         check("a time that rounds to the bound is refused", proposals.clean_entry(dict(ents[0], utc_beg=9999999999.9999), 10 ** 6, 10 ** 4, 10 ** 4) is None)
         # the removal of an admin: any shape of ids, twice the same, always written in the audit log
-        web.PROPOSAL_LIMIT.seen.clear()
+        fresh()
         code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Twice", "file": f})
         pid = json.loads(b)["proposal"]["id"]
         n_audit = len(J("/api/admin")["audit"])
@@ -1309,6 +1554,7 @@ def main():
         test_session_files(tmp)
         test_admin(tmp, data, cat)
         test_proposals(tmp, data, cat)
+        test_roles_settings(tmp, data, cat)
     finally:
         chmod_tree(tmp, True)
         shutil.rmtree(tmp, ignore_errors=True)

@@ -205,7 +205,7 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
     st.draw();
     if (key) { const n = plane.querySelector(key); if (n) n.focus({preventScroll: true}); }
   };
-  st.refit = () => { st.fit = Math.max(1e-9, (scroll.clientWidth - 32) / Math.max(DAY, t1 - t0)); };
+  st.refit = () => { st.fit = Math.max(1e-9, (scroll.clientWidth - 32) / Math.max(DAY, t1 - t0)); st.hmax = 0; };   // another width: another height
   // the bubbles: pointer, focus, touch
   st.tips = (html) => {
     const target = e => e.target.closest && e.target.closest('[data-tip], [data-ev]');
@@ -238,7 +238,7 @@ function frame(host, {t0, t1, events = [], title, legend = '', names = null, onE
 }
 
 // ---- the home page ----
-export function overview(host, cat, {onEvent} = {}) {
+export function overview(host, cat, {onEvent, title = 'Timeline', href = d => '/d/' + d.id, hint = 'the page of the dataset'} = {}) {   // href: where a dataset leads
   const ds = cat.datasets.filter(d => d.start_utc != null);
   if (!ds.length) { host.hidden = true; return {dim() {}}; }
   const camps = Object.values(cat.campaigns).map((c, i) => {
@@ -253,12 +253,12 @@ export function overview(host, cat, {onEvent} = {}) {
   const y0 = new Date(Math.min(...all) * 1000).getUTCFullYear(), y1 = new Date(Math.max(...all) * 1000).getUTCFullYear();
   const t0 = Date.UTC(y0, 0, 1) / 1000, t1 = Date.UTC(y1 + 1, 0, 1) / 1000;
   const legend = `<span><i class="sw band"></i>campaign</span><span><i class="sw pill"></i>dataset</span><span><i class="sw ev"></i>event</span>`;
-  const st = frame(host, {t0, t1, events: evs.filter(e => ds.some(d => d.event === e.id)), title: 'Timeline', legend, onEvent});
+  const st = frame(host, {t0, t1, events: evs.filter(e => ds.some(d => d.event === e.id)), title, legend, onEvent});
   const byId = Object.fromEntries(ds.map(d => [d.id, d]));
   const dimmed = new Set();
-  const PH = 14, GAP = 3, PAD = 5;
+  const PH = 14, GAP = 3, PAD = 5, BP = 4;   // BP: room between a band and its pills, left and right
 
-  const pill = (d, x, y, w, color) => `<a class="tl-pill${dimmed.has(d.id) ? ' dim' : ''}" data-tip="d:${esc(d.id)}" href="/d/${esc(d.id)}"
+  const pill = (d, x, y, w, color) => `<a class="tl-pill${dimmed.has(d.id) ? ' dim' : ''}" data-tip="d:${esc(d.id)}" href="${esc(href(d))}"
     style="left:${x.toFixed(1)}px;top:${y}px;width:${w.toFixed(1)}px;--c:var(${color})" aria-label="Dataset ${esc(d.title)}, ${esc(period(d.start_utc, d.end_utc))}: its page"></a>`;
   st.draw = () => {
     const X = st.X, items = [], end = X(t1);
@@ -268,15 +268,16 @@ export function overview(host, cat, {onEvent} = {}) {
       const after = end - x1 - 8, before = x0 - 8;
       return after >= before ? {lx: x1 + 8, start: x0, end, mw: after} : {lx: 0, start: 0, end: x1, mw: before};
     };
-    for (const g of camps) {   // a band, its datasets packed in lines inside it
-      const x0 = X(g.a), x1 = Math.max(X(g.b), x0 + 12), lines = [];
+    for (const g of camps) {   // a band, its datasets packed in lines inside it, the same margin (BP) at both ends
+      const x0 = X(g.a), lines = [];
       const placed = g.ds.map(d => {
-        const x = Math.max(x0 + 3, X(d.start_utc)), w = Math.max(8, Math.min(X(d.end_utc), x1 - 3) - x);
+        const x = Math.max(x0 + BP, X(d.start_utc)), w = Math.max(8, X(d.end_utc) - x);
         let i = lines.findIndex(r => r < x - 2);
         if (i < 0) { i = lines.length; lines.push(0); }
         lines[i] = x + w;
         return {d, x, w, i};
       });
+      const x1 = Math.max(X(g.b), x0 + 12, ...placed.map(p => p.x + p.w + BP));   // a pill wider than its night (8 px at least) widens the band
       const h = PAD * 2 + lines.length * PH + (lines.length - 1) * GAP, label = g.c.title, lw = st.text(label) + 8 + st.text(String(g.ds.length)) + 22;
       const L = side(x0, x1, lw);
       items.push({x0: L.start, h, end: L.end, draw: y => `<a class="tl-band${g.ds.every(d => dimmed.has(d.id)) ? ' dim' : ''}" data-tip="c:${esc(g.c.id)}" href="/c/${esc(g.c.id)}"
@@ -287,7 +288,7 @@ export function overview(host, cat, {onEvent} = {}) {
     for (const d of alone) {
       const x0 = X(d.start_utc), w = Math.max(8, X(d.end_utc) - x0), lw = st.text(d.title) + 8, L = side(x0, x0 + w, lw);
       items.push({x0: L.start, h: PH, end: L.end, draw: y => pill(d, x0, y, w, '--c-fmdt-meteor')
-        + `<a class="tl-lab alone${dimmed.has(d.id) ? ' dim' : ''}" data-tip="d:${esc(d.id)}" href="/d/${esc(d.id)}" tabindex="-1" style="left:${L.lx.toFixed(1)}px;top:${y + PH / 2}px;max-width:${L.mw.toFixed(0)}px"><span class="t">${esc(d.title)}</span></a>`});
+        + `<a class="tl-lab alone${dimmed.has(d.id) ? ' dim' : ''}" data-tip="d:${esc(d.id)}" href="${esc(href(d))}" tabindex="-1" style="left:${L.lx.toFixed(1)}px;top:${y + PH / 2}px;max-width:${L.mw.toFixed(0)}px"><span class="t">${esc(d.title)}</span></a>`});
     }
     items.sort((a, b) => a.x0 - b.x0);
     const rows = [];   // lines of the plane: an item goes on the first one where it fits, its name included
@@ -300,7 +301,8 @@ export function overview(host, cat, {onEvent} = {}) {
     let y = top, html = '';
     for (const r of rows) { for (const it of r.items) html += it.draw(y + (r.h - it.h) / 2); y += r.h + 12; }
     const a = st.axis(), w = Math.max(a.w, ...items.map(i => i.end + 16));
-    st.plane.style.width = w + 'px'; st.plane.style.height = (y + 4) + 'px';
+    st.hmax = Math.max(st.hmax || 0, y + 4);   // zoomed in, fewer lines are needed: the panel keeps its height (no jump)
+    st.plane.style.width = w + 'px'; st.plane.style.height = st.hmax + 'px';
     st.plane.innerHTML = `<div class="tl-axis">${a.html}</div>${st.events(AX)}${html}`;
     st.plane.style.setProperty('--tl-axis', AX + 'px');
   };
@@ -314,8 +316,8 @@ export function overview(host, cat, {onEvent} = {}) {
         ${d.summary ? `<p class="tt-sum">${esc(d.summary)}</p>` : ''}
         <span class="tt-facts"><span>${icon('film', 'sm')}${plural(d.sessions, 'session')}</span><span>${icon('clock', 'sm')}${recorded(hours(d))}</span>
           ${d.labels ? `<span>${icon('tag', 'sm')}${plural(d.labels, 'labelled object')}</span>` : ''}
-          ${d.width ? `<span>${icon('camera', 'sm')}${d.width}×${d.height} · ${d.fps} fps</span>` : ''}${d.platform ? `<span>${icon('telescope', 'sm')}${esc(d.platform)}</span>` : ''}</span>
-        <span class="tt-hint">${icon('arrow-right', 'sm')}${touch() ? 'Touch again: the page of the dataset' : 'Click: the page of the dataset'}</span></div>`;
+          ${d.width ? `<span>${icon('camera', 'sm')}${d.width}×${d.height} · ${d.fps} fps</span>` : ''}${d.platform ? `<span>${icon({aircraft: 'plane', balloon: 'balloon', satellite: 'satellite'}[d.platform] || 'telescope', 'sm')}${esc(d.platform)}</span>` : ''}</span>
+        <span class="tt-hint">${icon('arrow-right', 'sm')}${touch() ? 'Touch again: ' + hint : 'Click: ' + hint}</span></div>`;
     }
     const g = camps.find(g => g.c.id === id), c = g.c, h = g.ds.reduce((a, d) => a + hours(d), 0);
     return `<div class="tt-body"><span class="tt-kind" style="--c:var(${g.color})"><i></i>Campaign</span><b class="tt-title">${esc(c.title)}</b>

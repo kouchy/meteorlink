@@ -10,6 +10,7 @@
 import { icon } from '/ui/icons.js';
 import { overview, lanes, period, campaignSpan, hide as hideTip } from '/catalog/timeline.js';
 import * as viewer from '/catalog/viewer.js';
+import { placesMap, placesOf } from '/catalog/map.js';
 import { ask, init as chrome, notify } from '/app/base/core.js';
 
 const $ = s => document.querySelector(s);
@@ -23,13 +24,27 @@ const num = n => (n || 0).toLocaleString('en');
 const plural = (n, w) => num(n) + ' ' + w + (n === 1 ? '' : 's');
 const fpShort = fp => fp ? fp.slice(7, 19) : '';
 
+// The roles, lowest first, each with its colour: what a role adds to the pages is drawn with a line and a badge of
+// that colour (roleBadge, .rolep). The server says what each may do (CAT.can: the lowest role that may) and checks it.
+const ROLES = ['visitor', 'annotator', 'validator', 'admin'];
+const ROLE_INFO = {visitor: ['eye', 'Visitor', 'reads, downloads within the limits of an address, makes and proposes labels'],
+  reader: ['user', 'Reader', 'signed in, reads as a visitor'],
+  annotator: ['pencil', 'Annotator', 'proposes labels under the account, with the limits of the team'],
+  validator: ['circle-check', 'Validator', 'decides the proposals, edits the descriptions and the thumbnails, asks FMDT again'],
+  admin: ['shield-check', 'Admin', 'the settings of the site, the roles, the downloads, the audit log']};
+const rank = r => ['visitor', 'reader', 'annotator', 'validator', 'admin'].indexOf(r);
 // the role of the page: chosen in the header while the server runs with --dev-roles (development, before LDAP)
-let ROLE = localStorage.getItem('catalog_role') === 'admin' ? 'admin' : 'visitor';
-// the team on the site: with accounts (the front server and the LDAP: CAT.account) a validator or an admin; with
-// --dev-roles (development only) the role chosen in the header, sent with every request
+let ROLE = ROLES.includes(localStorage.getItem('catalog_role')) ? localStorage.getItem('catalog_role') : 'visitor';
+// the role of who looks: with accounts (the front server and the LDAP: CAT.account) the one of the account; with
+// --dev-roles (development only) the one chosen in the header, sent with every request
+const myRole = () => !CAT ? 'visitor' : CAT.account ? CAT.account.role || 'visitor' : CAT.dev_roles ? ROLE : 'visitor';
+const can = what => !!CAT && !!CAT.can && rank(myRole()) >= rank(CAT.can[what] || 'admin');
+const need = what => (CAT && CAT.can && CAT.can[what]) || 'admin';   // the role a thing needs: its colour
 const TEAM = ['validator', 'admin'];
-const admin = () => !!(CAT && (CAT.account ? TEAM.includes(CAT.account.role) : CAT.dev_roles && ROLE === 'admin'));
-const roleHeaders = () => CAT && CAT.dev_roles && ROLE === 'admin' ? {'X-Catalog-Role': 'admin'} : {};
+const admin = () => !!CAT && (CAT.account || CAT.dev_roles) && rank(myRole()) >= rank('validator');   // the administration
+const roleHeaders = () => CAT && CAT.dev_roles && ROLE !== 'visitor' ? {'X-Catalog-Role': ROLE} : {};
+// a badge of a role: what is shown here because of it
+const roleBadge = r => `<span class="rbadge r-${esc(r)}" title="Shown to ${esc(ROLE_INFO[r] ? ROLE_INFO[r][1].toLowerCase() : r)}s and above">${icon(ROLE_INFO[r] ? ROLE_INFO[r][0] : 'user', 'sm')}${esc(ROLE_INFO[r] ? ROLE_INFO[r][1] : r)}</span>`;
 
 async function api(path) {
   const r = await fetch('/' + path, {headers: {Accept: 'application/json', ...roleHeaders()}});
@@ -50,23 +65,45 @@ function roleUi() {
   w.hidden = !A;
   if (A) {   // who the front server says is signed in, and where to sign in or out (its pages, not the catalog's)
     w.innerHTML = A.login
-      ? `<span class="acct" title="Signed in (the LDAP of the laboratory) · role: ${esc(A.role)}">${icon(TEAM.includes(A.role) ? 'shield-check' : 'user', 'sm')}<b>${esc(A.login)}</b> <span class="muted">${esc(A.role)}</span></span>
+      ? `<span class="acct" title="Signed in (the LDAP of the laboratory) · role: ${esc(A.role)}">${icon(TEAM.includes(A.role) ? 'shield-check' : 'user', 'sm')}<b>${esc(A.login)}</b> ${A.role && A.role !== 'reader' ? roleBadge(A.role) : `<span class="muted">${esc(A.role)}</span>`}</span>
          ${TEAM.includes(A.role) ? `<a class="btn small" href="/admin">${icon('shield-check', 'sm')}Administration</a>` : ''}
          ${A.logout_url ? `<a class="btn small" href="${esc(A.logout_url)}">${icon('log-out', 'sm')}Sign out</a>` : ''}`
       : A.login_url ? `<a class="btn small" href="${esc(A.login_url)}" title="For the team: the account of the laboratory">${icon('log-in', 'sm')}Sign in</a>` : '';
   }
   $('#roleW').hidden = !(CAT && CAT.dev_roles);
-  $('#roleT').textContent = ROLE === 'admin' ? 'Admin' : 'Visitor';
-  $('#roleI').setAttribute('name', ROLE === 'admin' ? 'shield-check' : 'user');
-  $('#roleW [data-pop]').classList.toggle('adminrole', ROLE === 'admin');
+  $('#roleT').textContent = ROLE_INFO[ROLE][1];
+  $('#roleI').setAttribute('name', ROLE_INFO[ROLE][0]);
+  const rb = $('#roleW [data-pop]');
+  for (const r of ROLES) rb.classList.toggle('r-' + r, r === ROLE);
+  rb.classList.toggle('rolebtn', ROLE !== 'visitor');
   for (const b of document.querySelectorAll('[data-role]')) b.setAttribute('aria-pressed', String(b.dataset.role === ROLE));
-  $('#adminLink').hidden = ROLE !== 'admin';
+  $('#adminLink').hidden = rank(ROLE) < rank('validator');
+  document.documentElement.dataset.role = myRole();   // the style of what each role adds (catalog.css, .rolep)
 }
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-pop="rolePop"]')) setTimeout(() => quotaBars($('#roleQ')), 0);   // opened: what is left today
   const b = e.target.closest('[data-role]');
   if (!b || b.dataset.role === ROLE) return;
-  ROLE = b.dataset.role; localStorage.setItem('catalog_role', ROLE); roleUi(); route();
+  ROLE = b.dataset.role; localStorage.setItem('catalog_role', ROLE); roleUi();
+  route.keepPops = true; route();   // the page again for this role, the menu of the roles left open (to try another)
+  quotaBars($('#roleQ'));           // the limits of this role
 });
+// What this address (or account) used today of its daily limits, as bars: downloads, proposals of labels.
+async function quotaBars(el) {
+  if (!el) return;
+  const q = await quota(true);
+  if (!q) { el.innerHTML = ''; return; }
+  const bar = (ic, what, used, limit, show) => {
+    const p = limit ? Math.min(100, 100 * used / limit) : 0, lvl = !limit ? '' : p >= 100 ? 'err' : p >= 80 ? 'warn' : 'ok';
+    return `<div class="qrow">${icon(ic, 'sm')}<span>${what}</span><span class="mono">${limit == null ? `${show(used)} · no limit` : limit === 0 ? 'not for this role' : `${show(used)} / ${show(limit)}`}</span>
+      ${limit ? `<div class="qbar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}" aria-label="${what}"><i style="width:${p.toFixed(1)}%"></i></div>` : ''}</div>`;
+  };
+  const D = q.downloads, P = q.proposals;
+  el.innerHTML = `<span class="t">Today ${q.signed ? 'with this account' : 'from this address'}</span>
+    ${bar('download', 'Downloads', D.used, D.limit, size)}
+    ${P ? bar('upload', 'Proposals of labels', P.used, P.limit, num) : ''}
+    <span class="note">Starts again at 00:00 UTC.</span>`;
+}
 
 let CAT = null;          // the list of datasets, events and campaigns
 const view = () => $('#view');
@@ -154,7 +191,9 @@ function listView() {
     </div><div id="cards"></div>`;
   for (const b of document.querySelectorAll('[data-lview]')) b.onclick = () => { localStorage.setItem('catalog_list', b.dataset.lview); cards(); };
   // the timeline between the figures and the list: what was observed when, the campaigns and the datasets alone
-  $('.hero').insertAdjacentHTML('afterend', '<section class="tlh panel" id="tlh" aria-label="Timeline of the datasets"></section>');
+  $('.hero').insertAdjacentHTML('afterend', '<section class="tlh panel" id="tlh" aria-label="Timeline of the datasets"></section>'
+    + '<section class="tlh panel maph" id="maph" aria-label="Map of the places" hidden></section>');
+  placesMap($('#maph'), placesOf(CAT), {tiles: CAT.map, title: 'Where'});
   listView.tl = overview($('#tlh'), CAT, {onEvent: id => {
     f.event = f.event === id ? '' : id;
     const sel = $('#f_event');
@@ -220,7 +259,7 @@ function card(d) {
         <span>${icon('clock', 'sm')}${dur(hoursOf(d) * 3600)}</span><span>${icon('hard-drive', 'sm')}${size(d.bytes)}</span>
         ${d.width ? `<span>${icon('image', 'sm')}${d.width}×${d.height} ${esc(d.pixel_format || '')}</span>` : ''}
         ${d.labels ? `<span>${icon('tag', 'sm')}${plural(d.labels, 'labelled object')}</span>` : ''}</p>
-      <div class="chips">${chip(evTitle(d.event), 'ev', 'sparkles')}${chip(caTitle(d.campaign), '', 'map-pin')}${chip(d.platform, '', 'telescope')}${chip(d.license, '', 'file-text')}</div>
+      <div class="chips">${chip(evTitle(d.event), 'ev', 'sparkles')}${chip(caTitle(d.campaign), '', 'map-pin')}${chip(d.platform, '', platformIcon(d.platform))}${chip(d.license, '', 'file-text')}</div>
       <div class="foot2"><span class="mono">/d/${esc(d.id)}</span><span class="spacer"></span>${d.version_now ? chip('v' + d.version_now, 'ok', 'shield-check') : ''}
         ${d.fingerprint ? `<span class="mono" title="Fingerprint of the recordings">${esc(d.fingerprint)}</span>` : ''}</div></div></a>`;
 }
@@ -247,9 +286,14 @@ async function groupView(kind, id) {
       ${tile('Recorded', dur(hours * 3600))}${tile('Frames', num(ds.reduce((x, d) => x + d.frames, 0)))}
       ${tile('Size', size(ds.reduce((x, d) => x + d.bytes, 0)))}${tile('Labelled objects', num(ds.reduce((x, d) => x + d.labels, 0)))}</div>
     <section class="tlh panel" id="tlc" aria-label="${ev ? 'Nights recorded during the event' : 'Nights of the campaign'}"></section>
+    <section class="tlh panel maph" id="mapc" aria-label="Map of the places" hidden></section>
     ${[list('users', 'Team', c.team), list('file-text', 'Publications', c.publications)].join('').replace(/^(.+)$/s, '<div class="panels">$1</div>')}
     <h2>${icon('database', 'sm')}Datasets</h2><div class="cards">${ds.map(card).join('')}</div>`;
   lanes($('#tlc'), c, ev ? 'Nights recorded during the event' : 'Nights of the campaign');
+  // where: the campaign and its datasets that say where they were (an event: the places of its campaigns and datasets)
+  const pts = ev ? placesOf({campaigns: Object.fromEntries(camps.map(x => [x.id, CAT.campaigns[x.id] || x])), datasets: ds})
+                 : placesOf({campaigns: {[c.id]: c}, datasets: ds}, c.id);
+  placesMap($('#mapc'), pts, {tiles: CAT.map, title: 'Where'});
 }
 
 // ---- one dataset ----
@@ -263,8 +307,95 @@ function citation(d) {   // the one written by the owner of the dataset, else on
           d.doi ? 'doi:' + d.doi : ''].filter(Boolean).join('. ') + '.';
 }
 
+// What the team edits on the page of a dataset, where a visitor sees it (the role that may: need('describe')): a pencil
+// by each text (a dialog), the event and the campaign chosen in their panels, the keys of the sensor, the optics, the
+// settings and the position. Each change is written in datasets/<id>.toml by the server (admin.py), the rest of the
+// file as it was, and in the audit log; the page is drawn again where it was.
+const pencil = (f, title) => `<button class="btn hicon small edbtn r-${esc(need('describe'))}" type="button" data-edf="${esc(f)}" title="${esc(title)}" aria-label="${esc(title)}">${icon('pencil', 'sm')}</button>`;
+const FIELD_HELP = {title: 'The title, on the cards and the page', summary: 'A paragraph that says what these recordings are', license: 'The licence, e.g. CC-BY-4.0',
+  doi: 'The DOI once one is given (10.xxxx/..., without https://doi.org/)', cite: 'How to cite, as the owner writes it (empty: one is made from the description)',
+  owner: 'Who answers for these recordings'};
+// The usual licences of open data (SPDX identifiers), what each lets others do; another may be written
+const LICENCES = [
+  ['CC-BY-4.0', 'Creative Commons Attribution 4.0', 'Anyone may copy, share and adapt them, commercial uses included, crediting the authors. The usual one for open science data.', 'https://creativecommons.org/licenses/by/4.0/'],
+  ['CC-BY-SA-4.0', 'Creative Commons Attribution-ShareAlike 4.0', 'As CC-BY, and what is made from them must be shared under the same licence.', 'https://creativecommons.org/licenses/by-sa/4.0/'],
+  ['CC-BY-NC-4.0', 'Creative Commons Attribution-NonCommercial 4.0', 'As CC-BY, for non-commercial uses only.', 'https://creativecommons.org/licenses/by-nc/4.0/'],
+  ['CC-BY-NC-SA-4.0', 'Creative Commons Attribution-NonCommercial-ShareAlike 4.0', 'Non-commercial uses only, and what is made from them under the same licence.', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'],
+  ['CC0-1.0', 'Creative Commons Zero (public domain)', 'No condition at all: the authors give up their rights where the law allows (a credit stays welcome).', 'https://creativecommons.org/publicdomain/zero/1.0/'],
+  ['ODbL-1.0', 'Open Database License 1.0', 'For a database: use it crediting the source; a database made from it is shared under the same licence, and kept open.', 'https://opendatacommons.org/licenses/odbl/1-0/'],
+  ['etalab-2.0', 'Licence Ouverte / Open Licence 2.0 (Etalab)', 'The licence of French public open data: reuse freely, commercial uses included, citing the source and the date. Close to CC-BY.', 'https://www.etalab.gouv.fr/licence-ouverte-open-licence/'],
+];
+const licenceOf = id => LICENCES.find(l => l[0].toLowerCase() === String(id || '').toLowerCase());
+function licenceText(id) {   // the licence of a dataset as a visitor reads it: its name, a link to its text, what it allows
+  const l = licenceOf(id);
+  if (!id) return '<span class="muted">not stated: ask the owner before reusing them</span>';
+  return l ? `<a href="${esc(l[3])}" rel="noopener" title="${esc(l[1])}">${esc(l[0])}</a> <span class="muted">· ${esc(l[2])}</span>` : esc(id);
+}
+async function editLicence(d) {   // a list of the usual ones, explained; else the one written
+  const v = d.license || '', known = licenceOf(v), other = v && !known;
+  const asked = ask({title: 'Licence of this dataset', yes: 'Save', html: `<p class="note">What others may do with these recordings. Choose the one that fits, or write another.</p>
+    <div class="liclist">${LICENCES.map(([id, name, what, url]) => `<label class="licopt"><input type="radio" name="lic" value="${esc(id)}"${known && known[0] === id ? ' checked' : ''}>
+      <span><b>${esc(id)}</b> <span class="muted">${esc(name)}</span> <a href="${esc(url)}" target="_blank" rel="noopener" title="Its text">${icon('external-link', 'sm')}</a><br><span class="note">${esc(what)}</span></span></label>`).join('')}
+      <label class="licopt"><input type="radio" name="lic" value=""${other ? ' checked' : ''}><span><b>Another licence</b><br>
+        <input type="text" id="lic_other" maxlength="100" placeholder="its name or SPDX identifier, e.g. CC-BY-ND-4.0" value="${esc(other ? v : '')}" style="width:100%"></span></label>
+      <label class="licopt"><input type="radio" name="lic" value="-"${v ? '' : ' checked'}><span><b>Not stated</b><br><span class="note">Nobody may reuse them without asking the owner.</span></span></label></div>`});
+  $('#lic_other').addEventListener('focus', () => { document.querySelector('input[name="lic"][value=""]').checked = true; });   // writing one: chosen
+  if (!await asked) return;
+  const pick = document.querySelector('input[name="lic"]:checked');
+  const nv = !pick || pick.value === '-' ? '' : pick.value || $('#lic_other').value.trim();
+  if (nv !== v) edited(d.id, () => post('api/admin/dataset', {d: d.id, field: 'license', value: nv}));
+}
+function typed(v) {   // what a key of a table holds: a number, yes / no, else the text
+  v = v.trim();
+  if (/^-?\d{1,15}$/.test(v)) return parseInt(v, 10);
+  if (/^-?(\d+\.\d*|\.\d+|\d+)([eE][-+]?\d{1,3})?$/.test(v)) return parseFloat(v);
+  if (v === 'true' || v === 'false') return v === 'true';
+  return v;
+}
+async function edited(did, fn) {   // a change, then the page again at the same place
+  const y = scrollY;
+  try { await fn(); CAT = await api('api/catalog'); notify('ok', 'Saved', 2000); }
+  catch (e) { notify('error', 'Not saved: ' + e.message); return; }
+  await datasetView(did); scrollTo(0, y);
+}
+function editWire(d) {
+  for (const b of document.querySelectorAll('[data-edf]')) b.onclick = async () => {
+    const f = b.dataset.edf, long = f === 'summary' || f === 'cite', v = d[f] || '';
+    if (f === 'license') return editLicence(d);
+    const yes = await ask({title: 'Edit the ' + (f === 'cite' ? 'citation' : f === 'doi' ? 'DOI' : f), yes: 'Save', html: `<p class="note">${esc(FIELD_HELP[f] || '')}</p>
+      ${long ? `<textarea id="ef_v" rows="6" style="width:100%">${esc(v)}</textarea>` : `<input type="text" id="ef_v" style="width:100%" value="${esc(v)}">`}`});
+    if (!yes) return;
+    const nv = $('#ef_v') ? $('#ef_v').value : v;
+    if (nv !== v) edited(d.id, () => post('api/admin/dataset', {d: d.id, field: f, value: nv}));
+  };
+  for (const s of document.querySelectorAll('[data-choose]')) s.onchange = () => edited(d.id, () => post('api/admin/dataset', {d: d.id, field: s.dataset.choose, value: s.value}));
+  for (const p of document.querySelectorAll('[data-table]')) {
+    const t = p.dataset.table;
+    // a key that holds a text keeps a text ("0042" stays "0042"); a number or yes / no is read again from what is typed
+    for (const i of p.querySelectorAll('[data-tk]')) i.onchange = () => edited(d.id, () => post('api/admin/dataset/table',
+      {d: d.id, table: t, key: i.dataset.tk, value: i.dataset.tt === 'string' ? i.value.trim() : typed(i.value)}));
+    // a key offered and not set yet: set when it is filled (a number for a key of numbers, else the text)
+    for (const i of p.querySelectorAll('[data-tsk]')) i.onchange = () => {
+      const v = i.value.trim();
+      if (!v) return;
+      if (i.dataset.tkind === 'number' && typeof typed(v) !== 'number') { notify('warn', `${i.dataset.tsk}: a number`); return; }
+      edited(d.id, () => post('api/admin/dataset/table', {d: d.id, table: t, key: i.dataset.tsk, value: i.dataset.tkind === 'number' ? typed(v) : v}));
+    };
+    for (const b of p.querySelectorAll('[data-tdel]')) b.onclick = () => edited(d.id, () => post('api/admin/dataset/table', {d: d.id, table: t, key: b.dataset.tdel, value: null}));
+    const add = p.querySelector('[data-tadd]');
+    if (add) add.onclick = () => {
+      const k = p.querySelector('[data-tnk]').value.trim(), v = p.querySelector('[data-tnv]').value;
+      if (!k) { notify('warn', 'A name first (lower-case letters, digits, _)'); return; }
+      edited(d.id, () => post('api/admin/dataset/table', {d: d.id, table: t, key: k, value: typed(v)}));
+    };
+  }
+}
+
+const TABLES_PREVIEW = {on: false};   // the panels of the instrument as a visitor sees them (the team, on a dataset page)
 async function datasetView(id) {
   const d = await api('api/dataset?id=' + encodeURIComponent(id));
+  const ED = can('describe') && !!d.choices;   // the team edits here (the server sent what it may choose)
+  const R = need('describe');
   if (d.id !== id) history.replaceState(null, '', '/d/' + d.id);   // a former id: the address it has now
   crumbs([['Datasets', '/'], [d.title]]);
   const vs = d.versions || [], addr = location.origin + '/d/' + d.id;
@@ -272,24 +403,40 @@ async function datasetView(id) {
   const vnow = d.version_now ? `version ${d.version_now}${d.version_now !== vs.length ? ' (an older one)' : ''}`
     : vs.length ? `changed since version ${vs.length}: not a declared version` : 'no version declared yet';
   const doi = d.doi ? `<a href="https://doi.org/${esc(encodeURI(d.doi))}" rel="noopener">${esc(d.doi)}</a>` : '<span class="muted">none yet</span>';
-  const panel = (ic, title, o) => o && Object.keys(o).length ? `<div class="panel"><h3>${icon(ic)}${esc(title)}</h3><dl class="facts">${facts(o)}</dl></div>` : '';
-  const about = (ic, kind, o) => o ? `<div class="panel"><h3>${icon(ic)}${kind}: ${kind === 'Campaign' ? `<a href="/c/${esc(o.id)}">${esc(o.title)}</a>` : esc(o.title)}</h3>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}
+  const TE = ED && !TABLES_PREVIEW.on;   // the tables in their fields, or as a visitor sees them (the button of the section)
+  const unitless = (k, x) => x && x.unit ? k.replace(/_(ms|um|px|deg|db|mm|m|bits)$/, '') : k;   // exposure_ms: "exposure" and its unit beside
+  const keyOf = (t, k) => ((d.table_keys || {})[t] || []).find(x => x.key === k);
+  const panel = (ic, title, o, t) => TE ? `<div class="panel rolep r-${R}" data-table="${t}"><h3>${icon(ic)}${esc(title)} ${roleBadge(R)}</h3>
+      <div class="tedit">${Object.entries(o || {}).map(([k, v]) => `<label class="tline"><span class="mono">${esc(unitless(k, keyOf(t, k)).replace(/_/g, ' '))}${keyOf(t, k) && keyOf(t, k).unit ? ` <span class="muted">${esc(keyOf(t, k).unit)}</span>` : ''}</span>
+        <input type="text" data-tk="${esc(k)}" data-tt="${typeof v}" value="${esc(typeof v === 'object' && v !== null ? JSON.stringify(v) : v)}"${typeof v === 'object' && v !== null ? ' disabled title="A list or a table: edit the file by hand"' : ''} aria-label="${esc(k)}">
+        <button class="btn hicon small" type="button" data-tdel="${esc(k)}" title="Remove ${esc(k)}" aria-label="Remove ${esc(k)}">${icon('trash-2', 'sm')}</button></label>`).join('')
+        }
+      ${((d.table_keys || {})[t] || []).filter(x => !(o && x.key in o)).map(x => `<label class="tline tsug" title="${esc(x.what)}${x.unit ? ' (' + esc(x.unit) + ')' : ''}"><span class="mono">${esc(unitless(x.key, x).replace(/_/g, ' '))}${x.unit ? ` <span class="muted">${esc(x.unit)}</span>` : ''}</span>
+        <input type="text" inputmode="${x.kind === 'number' ? 'decimal' : 'text'}" data-tsk="${esc(x.key)}" data-tkind="${esc(x.kind)}" placeholder="${esc(x.example)}" aria-label="${esc(x.what)}"></label>`).join('')}
+      ${!Object.keys(o || {}).length && !((d.table_keys || {})[t] || []).length ? '<p class="note">Nothing yet.</p>' : ''}
+      <div class="tline tadd"><input type="text" class="mono" data-tnk placeholder="new_key" aria-label="Name of a new key" maxlength="40"><input type="text" data-tnv placeholder="value (text, number, true / false)" aria-label="Its value" maxlength="200">
+        <button class="btn small" type="button" data-tadd>${icon('plus', 'sm')}Add</button></div></div></div>`
+    : o && Object.keys(o).length ? `<div class="panel"><h3>${icon(ic)}${esc(title)}</h3><dl class="facts">${facts(o)}</dl></div>` : '';
+  const about = (ic, kind, o, f) => TE ? `<div class="panel rolep r-${R}"><h3>${icon(ic)}${kind}${o ? `: ${kind === 'Campaign' ? `<a href="/c/${esc(o.id)}">${esc(o.title)}</a>` : `<a href="/e/${esc(o.id)}">${esc(o.title)}</a>`}` : ''} ${roleBadge(R)}</h3>
+      <label class="wide choose">${kind} of this dataset <select data-choose="${f}"><option value="">none</option>${Object.entries(d.choices[f === 'event' ? 'events' : 'campaigns']).map(([i, t]) => opt(i, t + ' · ' + i, i === d[f])).join('')}</select></label>
+      ${o && o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}${o ? `<dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl>` : ''}</div>`
+    : o ? `<div class="panel"><h3>${icon(ic)}${kind}: ${kind === 'Campaign' ? `<a href="/c/${esc(o.id)}">${esc(o.title)}</a>` : esc(o.title)}</h3>${o.summary ? `<p class="lead">${esc(o.summary)}</p>` : ''}
     <dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl></div>` : '';
   const cite = citation(d), first = d.sessions[0], T = d.thumbnail;
   const wget = `wget -x -nH --cut-dirs=1 -c -i "${location.origin}/api/manifest?d=${d.id}"`;   // puts every file in <dataset>/<session>/
-  const thumbPanel = !admin() ? '' : !d.viewer ? `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
+  const thumbPanel = !can('describe') ? '' : !d.viewer ? `<h2>${icon('image', 'sm')}Thumbnail ${roleBadge(R)}</h2><div class="panel rolep r-${R}">
       <p class="note">The summary image the reader gives (${esc(d.reader.name)}): for RMS, the maxpixel image of the block with the most meteors. The viewer does not read this format, so it is not chosen there.</p></div>`
-    : `<h2>${icon('image', 'sm')}Thumbnail ${chip('admin', 'warn', 'shield-check')}</h2><div class="panel">
+    : `<h2>${icon('image', 'sm')}Thumbnail ${roleBadge(R)}</h2><div class="panel rolep r-${R}">
       <p class="note">${T ? `Chosen on ${esc((T.utc || '').slice(0, 10))}: session ${esc(T.session)}, frames ${T.first + 1} to ${T.last + 1}, ${esc(T.mode)}${T.crop ? ', cropped' : ''}.`
         : CAT.composites ? 'The default one: the first meteor labelled in the ground truth with its whole trail, else the middle frame of the first session.'
         : 'The middle frame of the first session: composite images need numpy on the server.'}</p>
       <div class="actions">${first ? `<a class="btn" href="/d/${esc(d.id)}/${esc(T ? T.session : first.id)}${T ? '?g=' + T.first : ''}">${icon('image')}Choose it in the viewer</a>` : ''}
         ${T ? `<button class="btn" type="button" id="t_reset">${icon('rotate-ccw')}Back to the default</button>` : ''}</div></div>`;
   view().innerHTML = `<section class="dhead"><div>
-      <span class="kicker">${icon('database', 'sm')}Dataset</span><h1 class="title">${esc(d.title)}</h1>
-      ${d.summary ? `<p class="lead">${esc(d.summary)}</p>` : ''}
+      <span class="kicker">${icon('database', 'sm')}Dataset</span><h1 class="title">${esc(d.title)}${ED ? pencil('title', 'Edit the title') : ''}</h1>
+      ${d.summary ? `<p class="lead">${esc(d.summary)}${ED ? pencil('summary', 'Edit the summary') : ''}</p>` : ED ? `<p class="lead muted">No summary yet ${pencil('summary', 'Write a summary')}</p>` : ''}
       <div class="chips">${d.event_info ? `<a class="chip link ev" href="/e/${esc(d.event)}" title="The page of the event">${icon('sparkles', 'sm')}${esc(d.event_info.title)}</a>` : ''}${d.campaign_info ? `<a class="chip link" href="/c/${esc(d.campaign)}" title="The page of the campaign">${icon('map-pin', 'sm')}${esc(d.campaign_info.title)}</a>` : ''}
-        ${chip(d.platform, '', 'telescope')}${chip(d.license || 'licence not stated', '', 'file-text')}${verChip(d, vs.length)}</div>
+        ${chip(d.platform, '', platformIcon(d.platform))}${chip(d.license || 'licence not stated', '', 'file-text')}${verChip(d, vs.length)}</div>
       <div class="actions">${first && d.viewer ? `<a class="btn primary" href="/d/${esc(d.id)}/${esc(first.id)}">${icon('play')}Open the viewer</a>` : ''}
         <button class="btn" type="button" data-copy="${esc(addr)}">${icon('link')}Copy the address</button>
         <button class="btn" type="button" data-copy="${esc(cite)}">${icon('file-text')}Copy the citation</button>
@@ -313,33 +460,64 @@ async function datasetView(id) {
         <td class="mono">${esc(v.date)}</td><td>${esc(v.note)}</td><td class="num opt">${v.sessions.length}</td><td class="opt">${fpLink(v.fingerprint)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     </div><div>
       <h2>${icon('file-text', 'sm')}How to cite</h2><div class="panel">
-        <p class="cite">${esc(cite)}</p><div class="citebar">${copyBtn(cite, 'Copy the citation')}<span class="note">${d.cite ? 'as written by the owner of the dataset' : 'made from the description of the dataset'}</span></div>
+        <p class="cite">${esc(cite)}</p><div class="citebar">${copyBtn(cite, 'Copy the citation')}<span class="note">${d.cite ? 'as written by the owner of the dataset' : 'made from the description of the dataset'}</span>${ED ? pencil('cite', 'Write the citation') : ''}</div>
         <h2>Identifiers</h2><dl class="ids">
           <dt>${icon('link', 'sm')}address</dt><dd class="mono"><a href="/d/${esc(d.id)}">${esc(addr)}</a></dd><dd>${copyBtn(addr)}</dd>
           ${(d.former_ids || []).length ? `<dt>${icon('history', 'sm')}formerly</dt><dd class="mono wrap" style="grid-column: span 2">${esc(d.former_ids.join(', '))}</dd>` : ''}
           <dt>${icon('shield-check', 'sm')}fingerprint</dt><dd>${fpLink(d.fingerprint)} <span class="muted">· ${esc(vnow)}</span></dd><dd>${d.fingerprint ? copyBtn(d.fingerprint) : ''}</dd>
-          <dt>${icon('external-link', 'sm')}DOI</dt><dd>${doi}</dd><dd>${d.doi ? copyBtn(d.doi) : ''}</dd>
-          <dt>${icon('file-text', 'sm')}licence</dt><dd class="wrap" style="grid-column: span 2">${esc(d.license || 'not stated')}</dd>
-          ${d.owner ? `<dt>${icon('user', 'sm')}owner</dt><dd class="wrap" style="grid-column: span 2">${esc(d.owner)}</dd>` : ''}
+          <dt>${icon('external-link', 'sm')}DOI</dt><dd>${doi}</dd><dd>${d.doi ? copyBtn(d.doi) : ''}${ED ? pencil('doi', 'Edit the DOI') : ''}</dd>
+          <dt>${icon('file-text', 'sm')}licence</dt><dd class="wrap">${licenceText(d.license)}</dd><dd>${ED ? pencil('license', 'Edit the licence') : ''}</dd>
+          ${d.owner || ED ? `<dt>${icon('user', 'sm')}owner</dt><dd class="wrap">${esc(d.owner || '—')}</dd><dd>${ED ? pencil('owner', 'Edit the owner') : ''}</dd>` : ''}
         </dl></div>
       <h2>${icon('download', 'sm')}Download</h2><div class="panel">
         <p class="note">${esc(size(d.sessions.reduce((a, s) => a + s.bytes, 0)))} in ${plural(d.sessions.reduce((a, s) => a + s.files, 0), 'file')}: too heavy for one
           archive.${d.extract ? ' An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer;' : d.viewer ? ' A video of a range is in the <b>Download</b> menu of the viewer;' : ''} The files themselves, one by one, with a
           download tool that resumes where it stopped:</p>
         <div class="codebox"><pre class="code">${esc(wget)}</pre>${copyBtn(wget, 'Copy the command')}</div>
+        <p class="note">This command is all you need: it asks the site for the <b>manifest</b>, the list of the addresses of every file, then fetches
+          them into <span class="mono">${esc(d.id)}/&lt;session&gt;/</span>; run it again to resume. The manifest itself is for other tools (a download
+          manager, a script): one address per line, or JSON with the size of each file.</p>
         <div class="actions"><a class="btn small" href="/api/manifest?d=${esc(d.id)}" download>${icon('file-text', 'sm')}Manifest</a>
-          <a class="btn small" href="/api/manifest?d=${esc(d.id)}&amp;fmt=json" download>${icon('file-text', 'sm')}Manifest (JSON)</a></div></div>${thumbPanel}
+          <a class="btn small" href="/api/manifest?d=${esc(d.id)}&amp;fmt=json" download>${icon('file-text', 'sm')}Manifest (JSON)</a></div>
+        <p class="note quota" id="q_dl"></p></div>${thumbPanel}
     </div></div>
-    ${[panel('camera', 'Sensor', d.sensor), panel('telescope', 'Optics', d.optics), panel('sliders-horizontal', 'Settings', d.settings),
-       panel('map-pin', 'Position', d.position), about('sparkles', 'Event', d.event_info), about('map-pin', 'Campaign', d.campaign_info)].join('')
-      .replace(/^(.+)$/s, `<h2>${icon('info', 'sm')}Instrument and context</h2><div class="panels">$1</div>`)}
+    ${[panel('camera', 'Sensor', d.sensor, 'sensor'), panel('telescope', 'Optics', d.optics, 'optics'), panel('sliders-horizontal', 'Settings', d.settings, 'settings'),
+       panel('map-pin', 'Position', d.position, 'position'), about('sparkles', 'Event', d.event_info, 'event'), about('map-pin', 'Campaign', d.campaign_info, 'campaign')].join('')
+      .replace(/^(.+)$/s, `<h2>${icon('info', 'sm')}Instrument and context${ED ? `<button class="btn small hbtn" type="button" id="t_preview"
+        title="${TE ? 'See these panels as a visitor sees them' : 'Back to their fields, to change them'}">${icon(TE ? 'eye' : 'pencil', 'sm')}${TE ? 'Preview' : 'Edit'}</button>` : ''}</h2><div class="panels">$1</div>`)}
     <h2>${icon('terminal', 'sm')}Reading the files</h2>
     <p class="lead">Format <b class="mono">${esc(d.reader.name)}</b>: ${esc(d.reader.description)}. With the MeteorLink Python package:</p>
     <div class="codebox"><pre class="code">${esc(d.reader.example)}</pre>${copyBtn(d.reader.example, 'Copy the code')}</div>`;
+  if (ED) { editWire(d); chrome(); }
+  if ($('#t_preview')) $('#t_preview').onclick = () => { TABLES_PREVIEW.on = !TABLES_PREVIEW.on; const y = scrollY; route.keepPops = true; Promise.resolve(route()).then(() => scrollTo(0, y)); };
+  quotaNote($('#q_dl'));
   const reset = $('#t_reset');
   if (reset) reset.addEventListener('click', async () => {
     try { await post('api/thumbnail', {d: d.id, reset: true}); THUMBV = Date.now(); route(); } catch (e) { reset.title = e.message; reset.classList.add('danger'); }
   });
+}
+
+// What this address (or this account) downloaded today, and may still: under the download tools of a page.
+const QUOTA = {at: 0, j: null};
+// the icon of a platform (model.PLATFORMS): where the camera was
+function platformIcon(p) { return {aircraft: 'plane', balloon: 'balloon', satellite: 'satellite'}[p] || 'telescope'; }
+async function quota(fresh, proposing) {   // proposing: also whether the queue of the team is full (read by the server, not free)
+  if (proposing) return api('api/quota?p=1').catch(() => null);
+  if (fresh || !QUOTA.j || Date.now() - QUOTA.at > 30000) { QUOTA.j = await api('api/quota').catch(() => null); QUOTA.at = Date.now(); }
+  return QUOTA.j;
+}
+function quotaText(q) {
+  if (!q) return '';
+  const D = q.downloads, at = 'starts again at 00:00 UTC';
+  return D.limit == null ? `${q.signed ? 'Your account has' : 'This site sets'} no daily limit of downloads.`
+    : `Today ${q.signed ? 'with your account' : 'from your address'}: ${size(D.used)} of ${size(D.limit)} downloaded, ${size(Math.max(0, D.limit - D.used))} left (${at}).`;
+}
+async function quotaNote(el, fresh) {
+  if (!el) return;
+  const q = await quota(fresh);
+  if (!el.isConnected || !q) return;
+  el.innerHTML = `${icon('gauge', 'sm')}${esc(quotaText(q))}`;
+  el.classList.toggle('err', q.downloads.limit != null && q.downloads.used >= q.downloads.limit);
 }
 
 // ---- one session: the viewer of MeteorLink Campaign (viewer.js), on the session named by the address ----
@@ -362,8 +540,8 @@ async function sessionView(did, sid, g0, me) {
     <span class="setw"><button class="btn small" type="button" data-pop="v_dlPop" title="An extract of frames, the files of the session, its detections and labels" aria-haspopup="true" aria-expanded="false">${icon('download', 'sm')}Download</button>
       <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
   view().hidden = true; view().innerHTML = '';
-  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, extract: d.extract !== false, thumbnail: d.thumbnail, fps: s.fps,
-                     onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
+  await viewer.open({d: d.id, s: sid, admin, can, need, roleBadge, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, extract: d.extract !== false, thumbnail: d.thumbnail, fps: s.fps,
+                     quota, quotaText, account: CAT.account, onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
 }
 
 // ---- the labelled objects of every dataset: a search across the catalog (/api/objects) ----
@@ -439,29 +617,22 @@ async function runFile(b) {
 // published ground truth (the comparison of MeteorLink Campaign), the file for Proposal... of its Replay, a decision
 const PROP_TONE = {waiting: 'warn', accepted: 'ok', refused: 'err', unreadable: 'err'};
 const DECIDED = p => p.state === 'accepted' || p.state === 'refused';   // an unreadable file counts as waiting, as the server counts it
-// the accounts (an admin's view): who has which role (roles.yaml, read again when it changes), what went wrong
-function acctSection(S) {
-  if (!S) return '';
-  const rows = Object.entries(S.roles || {}).map(([r, e]) => `<tr><td><b>${esc(r)}</b></td><td class="wrap">${(e.users || []).map(esc).join(', ') || '<span class="muted">—</span>'}</td>
-      <td class="wrap">${(e.groups || []).map(esc).join(', ') || '<span class="muted">—</span>'}</td></tr>`).join('');
-  return `<h2>${icon('users', 'sm')}Accounts</h2>
-    <p class="note">Signed in by the front server (the LDAP of the laboratory${S.ldap ? `, <span class="mono">${esc(S.ldap)}</span>` : ''}); roles from <span class="mono">${esc(S.roles_file)}</span> of the catalog folder, read again when it changes. An account in none is a reader.${S.rescue_admin ? ` Rescue admin (catalog.toml): <span class="mono">${esc(S.rescue_admin)}</span>.` : ''}</p>
-    ${S.roles_error ? `<p class="note err">${esc(S.roles_error)}</p>` : ''}${S.ldap_error ? `<p class="note err">The directory did not answer the last time: ${esc(S.ldap_error)}. Accounts get their own roles only meanwhile.</p>` : ''}
-    <div class="scroll"><table class="data"><thead><tr><th>role</th><th>accounts</th><th>groups</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="note">No role given yet.</td></tr>'}</tbody></table></div>`;
-}
 function propSection(A) {
   const P = A.proposals || [], decided = P.filter(DECIDED).length, bad = P.filter(p => p.state === 'unreadable').length;
   const full = A.proposals_files_max && P.length >= A.proposals_files_max;
-  return `<h2>${icon('upload', 'sm')}Proposals of labels <span class="note">${num(P.length - decided)} waiting, at most ${num(A.proposals_max)} · ${num(P.length)} kept, at most ${num(A.proposals_files_max || 0)}</span></h2>
+  return `<h2>${icon('upload', 'sm')}Proposals of labels ${roleBadge(need('review'))} <span class="note">${num(P.length - decided)} waiting, at most ${num(A.proposals_max)} · ${num(P.length)} kept, at most ${num(A.proposals_files_max || 0)}</span></h2>
     ${full ? `<p class="note err">The queue keeps as many files as it can: visitors cannot propose any more until decided proposals are removed.</p>` : ''}
     ${bad ? `<p class="note err">${num(bad)} file${bad === 1 ? '' : 's'} of the queue cannot be read (damaged, or written by hand): only removing ${bad === 1 ? 'it' : 'them'} is possible.</p>` : ''}
-    <p class="note">Labels that visitors made in the viewer and sent. Nobody else sees them. Accept them where the ground truth is written: download the file and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign (a new object accepted there keeps the name of who proposed it), then mark it here.</p>
+    <p class="note">Labels that visitors made in the viewer and sent, with their comment and, when they gave one, an e-mail address to thank them (never published, gone with the proposal). Nobody else sees them. Accept them where the ground truth is written: download the file and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign (a new object accepted there keeps the name of who proposed it), then mark it here.</p>
     <div class="scroll"><table class="data"><thead><tr><th>sent (UTC)</th><th>session</th><th>by</th><th class="num">labels</th><th>state</th><th></th></tr></thead><tbody>
     ${P.map(p => `<tr><td class="mono">${esc(String(p.utc || '').slice(0, 10))}<br>${esc(String(p.utc || '').slice(11, 16))}</td>
-        <td>${p.dataset ? `<a href="/d/${esc(p.dataset)}/${esc(p.session)}">${esc(p.dataset)} / ${esc(p.session)}</a>` : `<span class="mono muted">${esc(p.id)}.json</span>`}</td><td class="wrap">${esc(p.name)}</td>
+        <td>${p.dataset ? `<a href="/d/${esc(p.dataset)}/${esc(p.session)}">${esc(p.dataset)} / ${esc(p.session)}</a>` : `<span class="mono muted">${esc(p.id)}.json</span>`}</td>
+        <td class="wrap">${esc(p.name)}${p.login ? ` <span class="muted" title="sent by this account">(${esc(p.login)})</span>` : ''}${p.email ? `<br><a class="mono" href="mailto:${esc(encodeURIComponent(p.email).replace(/%40/g, '@'))}" title="to thank them: never published">${esc(p.email)}</a>` : ''}
+          ${p.comment ? `<div class="pcomment">${esc(p.comment).replace(/\n/g, '<br>')}</div>` : ''}</td>
         <td class="num mono">${num(+p.count || 0)}${+p.left_out ? `<br><span class="muted" title="objects of the file that could not be read">+${num(+p.left_out)} left out</span>` : ''}</td>
         <td>${chip(String(p.state || ''), PROP_TONE[p.state] || '')}${p.decided_by ? `<br><span class="muted">${esc(p.decided_by)}</span>` : ''}</td>
         <td><div class="pact">${p.state === 'unreadable' ? '' : `<button class="btn small" type="button" data-pdiff="${esc(p.id)}">${icon('layers', 'sm')}Differences</button>
+          <a class="btn small" href="/d/${esc(p.dataset)}/${esc(p.session)}?proposal=${encodeURIComponent(p.id)}" title="Its objects on the image and the timeline of the session, one after the other">${icon('play', 'sm')}In the viewer</a>
           <button class="btn small" type="button" data-pfile="${esc(p.id)}" title="the file for Proposal… of MeteorLink Campaign">${icon('download', 'sm')}File</button>
           <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="accepted"${p.state === 'accepted' ? ' disabled' : ''}>${icon('check', 'sm')}Accepted</button>
           <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>`}
@@ -472,7 +643,7 @@ function propSection(A) {
 }
 function propDiff(j) {   // what the comparison of review/proposal.py found, the objects to decide first
   if (!j.diff) return `<span class="note err">${esc(j.diff_error || 'cannot be compared now')}</span>`;
-  const D = j.diff, p = j.proposal, c = D.count, at = g => `/d/${esc(p.dataset)}/${esc(p.session)}?g=${+g || 0}`;
+  const D = j.diff, p = j.proposal, c = D.count, at = g => `/d/${esc(p.dataset)}/${esc(p.session)}?g=${+g || 0}&proposal=${encodeURIComponent(p.id)}`;
   const rows = D.rows.filter(r => r.status !== 'same').slice(0, 200).map(r => `<li>${chip(r.status, r.status === 'new' ? 'ok' : 'warn')}
       <b>${esc(r.entry.class)}</b> <a class="mono" href="${at(r.entry.gbeg)}">frames ${num(r.entry.gbeg)}–${num(r.entry.gend)}</a>
       ${r.status === 'changed' ? `<span class="muted">${esc((r.changes || []).join(', '))}</span>` : ''}${r.entry.note ? ` <span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}</li>`).join('');
@@ -510,54 +681,56 @@ function propWire() {
   };
 }
 
-async function adminView() {
+// The administration: one tab per subject, each for the roles that may (the server checks it again). A validator: the
+// datasets, the proposals, the computations; an admin also the downloads, the settings, the roles, the audit log.
+const TABS = [['datasets', 'database', 'Datasets', 'describe'], ['proposals', 'upload', 'Proposals', 'review'], ['computations', 'cpu', 'Computations', 'fmdt'],
+  ['downloads', 'download', 'Downloads', 'admin'], ['settings', 'sliders-horizontal', 'Settings', 'admin'], ['roles', 'users', 'Accounts and roles', 'admin'],
+  ['audit', 'history', 'Audit log', 'admin']];
+
+async function adminView(tab) {
   crumbs([['Datasets', '/'], ['Administration']]);
   if (!admin()) {
     const A = CAT.account;
-    view().innerHTML = `<div class="empty">${icon('shield-check')}<b>For the team only.</b><span>${CAT.dev_roles ? 'Choose <b>Admin</b> in the header (development roles).'
+    view().innerHTML = `<div class="empty">${icon('shield-check')}<b>For the team only.</b><span>${CAT.dev_roles ? 'Choose <b>Validator</b> or <b>Admin</b> in the header (development roles).'
       : A && A.login ? `Signed in as <b>${esc(A.login)}</b>, ${esc(A.role)}: the administration is for a validator or an admin (roles.yaml).`
       : `Sign in with the account of the laboratory${A && A.login_url ? ` (<a href="${esc(A.login_url)}">sign in</a>)` : ''}.`}</span>
       <a class="btn" href="/">${icon('arrow-left')}Back to the datasets</a></div>`;
     return;
   }
-  const A = await api('api/admin'), waiting = A.requests.filter(r => r.state === 'waiting').length;
-  const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
-  const dsel = id => A.datasets.map(d => opt(d.id, d.title + ' · ' + d.id, d.id === id)).join('');
-  const what = x => Object.entries(x).filter(([k]) => !['utc', 'who', 'action'].includes(k))
-    .map(([k, v]) => `<span class="muted">${esc(k)}</span> ${esc(typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '—'))}`).join(' · ');
-  view().innerHTML = `<div class="vhead"><h1 class="title">${icon('shield-check')}Administration</h1><span class="note">as ${esc(A.who)} · every action is written in the audit log below</span></div>
-    <div class="grid kpis">${tile('Datasets', num(A.datasets.length))}${tile('Requests waiting', num(waiting), `at most ${A.queue_max}`)}
-      ${tile('Downloaded', size(A.downloads.reduce((a, o) => a + o.bytes, 0)), plural(A.downloads.reduce((a, o) => a + o.extracts, 0), 'extract'))}${tile('Actions logged', num(A.audit.length))}</div>
-    <div class="two"><div>
-      <h2>${icon('file-text', 'sm')}Description of a dataset</h2><div class="panel adminform">
-        <label class="wide">Dataset <select id="a_ds">${dsel()}</select></label>
-        <div id="a_fields"></div>
-        <p class="note">Written in <span class="mono">datasets/&lt;id&gt;.toml</span>, the rest of the file as it was (comments too). The other fields (sessions, versions, sensor…) are edited in the file.</p></div>
-      <h2>${icon('cpu', 'sm')}Request a computation</h2><div class="panel adminform">
-        ${A.role === 'admin' ? '' : `<p class="note err">Asking a computation is for an admin; you are ${esc(A.role)}.</p>`}
-        <p class="note">FMDT again on a session, with other settings, on the frames as FMDT got them during the night. The site never runs a command: the request waits in a queue, and a separate runner takes them one at a time (<span class="mono">catalog.py run-requests</span>).</p>
-        <div class="dlrow"><label>Dataset <select id="r_ds">${dsel()}</select></label><label>Session <select id="r_ss"></select></label></div>
-        <div class="dlrow">${A.fmdt.map(p => `<label title="${esc(p.option)}: ${p.min} to ${p.max}${p.integer ? ', an integer' : ''}"><span class="mono">${esc(p.option)}</span>
-          <input type="number" data-fmdt="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.integer ? 1 : 0.1}" required></label>`).join('')}</div>
-        <label class="wide">Note <input type="text" id="r_note" maxlength="300" placeholder="why (shown in the queue)"></label>
-        <div class="actions"><button class="btn primary" type="button" id="r_send"${A.role === 'admin' ? '' : ' disabled'}>${icon('plus', 'sm')}Put in the queue</button><span class="note" id="r_msg"></span></div></div>
-    </div><div>
-      <h2>${icon('list', 'sm')}Queue of requests</h2><div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
-        ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
-          <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono nowrap" title="${esc(r.options)}">${r.fmdt ? `hyst ${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)}<br>knn ${esc(r.fmdt.knn_d)} · ddev ${esc(r.fmdt.trk_ddev)}` : esc(r.options)}</td>
-          <td>${runState(r)}</td><td>${r.state === 'waiting' && A.role === 'admin' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
-          || '<tr><td colspan="5" class="note">No request yet.</td></tr>'}</tbody></table></div>
-      <h2>${icon('download', 'sm')}Downloads</h2><div class="scroll"><table class="data"><thead><tr><th>dataset</th><th class="num">extracts</th><th class="num">files</th><th class="num">bytes</th><th>last</th></tr></thead><tbody>
-        ${A.downloads.map(o => `<tr><td>${esc(o.dataset)}</td><td class="num mono">${num(o.extracts)}</td><td class="num mono">${num(o.files)}</td><td class="num mono">${size(o.bytes)}</td><td class="mono">${esc((o.last || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('')
-          || '<tr><td colspan="5" class="note">Nothing downloaded yet.</td></tr>'}</tbody></table></div>
-    </div></div>
-    ${propSection(A)}
-    ${acctSection(A.accounts)}
-    <h2>${icon('history', 'sm')}Audit log</h2><div class="scroll"><table class="data audit"><thead><tr><th>when (UTC)</th><th>who</th><th>action</th><th>what</th></tr></thead><tbody>
-      ${A.audit.map(x => `<tr><td class="mono">${esc((x.utc || '').replace('T', ' ').replace('Z', ''))}</td><td>${esc(x.who)}</td><td class="mono">${esc(x.action)}</td><td class="wrap">${what(x)}</td></tr>`).join('')
-        || '<tr><td colspan="4" class="note">Nothing yet.</td></tr>'}</tbody></table></div>`;
-  const fields = () => {
+  const A = await api('api/admin');
+  const tabs = TABS.filter(t => A.can[t[3]]), T = tabs.find(t => t[0] === tab) || tabs[0];
+  if (!tab || T[0] !== tab) history.replaceState(null, '', '/admin/' + T[0] + location.search);
+  crumbs([['Datasets', '/'], ['Administration', '/admin'], [T[2]]]);
+  const waiting = A.requests.filter(r => r.state === 'waiting').length, pw = A.proposals.filter(p => p.state === 'waiting').length;
+  const count = {proposals: pw, computations: waiting};
+  view().innerHTML = `<div class="vhead"><h1 class="title">${icon('shield-check')}Administration</h1><span class="note">as ${esc(A.who)} ${roleBadge(A.role)} · every action is written in the audit log</span></div>
+    <nav class="atabs" aria-label="Administration">${tabs.map(([k, ic, t, w]) => `<a href="/admin/${k}" class="atab r-${esc(need(w))}"${k === T[0] ? ' aria-current="page"' : ''}>${icon(ic, 'sm')}${t}${count[k] ? `<span class="n">${num(count[k])}</span>` : ''}</a>`).join('')}</nav>
+    <div id="a_tab"></div>`;
+  const box = $('#a_tab');
+  chrome();   // the dialog and the toasts of the shared page (app/base/core.js)
+  ({datasets: aDatasets, proposals: aProposals, computations: aComputations, downloads: aDownloads, settings: aSettings, roles: aRoles, audit: aAudit})[T[0]](box, A);
+}
+
+const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
+
+// the datasets: chosen on the timeline (as on the home page) or in the list, their text edited here; the rest of
+// their description (sensor, event, campaign, thumbnail) on their own page, where the team edits it in place
+function aDatasets(box, A) {
+  const q = new URLSearchParams(location.search), cur = A.datasets.find(d => d.id === q.get('d')) || A.datasets[0];
+  box.innerHTML = `<section class="tlh panel" id="a_tl" aria-label="Timeline: choose a dataset"></section>
+    <div class="two"><div><div class="panel adminform rolep r-${need('describe')}"><h3>${icon('file-text')}Description of a dataset ${roleBadge(need('describe'))}</h3>
+      <label class="wide">Dataset <select id="a_ds">${A.datasets.map(d => opt(d.id, d.title + ' · ' + d.id, d === cur)).join('')}</select></label>
+      <div id="a_fields"></div>
+      <p class="note">Written in <span class="mono">datasets/&lt;id&gt;.toml</span>, the rest of the file as it was (comments too).</p></div></div>
+    <div><div class="panel"><h3>${icon('pencil')}On its own page</h3><p class="note">The sensor, the optics, the settings, the position, the event, the campaign and the thumbnail
+      are edited where a visitor sees them: on the page of the dataset, in the colour of your role.</p>
+      <div class="actions"><a class="btn primary" id="a_open" href="/d/${esc(cur ? cur.id : '')}">${icon('database')}Open its page</a></div></div></div></div>`;
+  const tl = overview($('#a_tl'), CAT, {title: 'Choose a dataset', href: d => '/admin/datasets?d=' + encodeURIComponent(d.id), hint: 'edit its description here'});
+  const show = () => {
     const d = A.datasets.find(x => x.id === $('#a_ds').value);
+    if (!d) return;
+    $('#a_open').href = '/d/' + d.id;
+    if (tl) tl.dim(x => x.id === d.id);   // the one chosen stands out
     $('#a_fields').innerHTML = Object.entries(A.fields).map(([k, f]) => `<div class="afield"><label class="wide">${esc(k)}${f.required ? ' *' : ''}
         ${k === 'summary' || k === 'cite' ? `<textarea data-field="${k}" maxlength="${f.max}" rows="3">${esc(d[k])}</textarea>` : `<input type="text" data-field="${k}" maxlength="${f.max}" value="${esc(d[k])}">`}</label>
         <span class="note">${esc(f.help)}</span><button class="btn small" type="button" data-save="${k}">${icon('check', 'sm')}Save</button><span class="note" data-said="${k}"></span></div>`).join('');
@@ -571,19 +744,121 @@ async function adminView() {
       } catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
     };
   };
-  const sessions = () => { const d = A.datasets.find(x => x.id === $('#r_ds').value); $('#r_ss').innerHTML = d.sessions.map(s => opt(s, s)).join(''); };
-  $('#a_ds').onchange = fields; $('#r_ds').onchange = sessions; fields(); sessions();
-  $('#r_send').onclick = async () => {
-    const fm = Object.fromEntries([...document.querySelectorAll('[data-fmdt]')].map(i => [i.dataset.fmdt, i.value]));
-    try { await post('api/admin/request', {d: $('#r_ds').value, session: $('#r_ss').value, fmdt: fm, note: $('#r_note').value}); route(); }
-    catch (e) { $('#r_msg').textContent = e.message; $('#r_msg').classList.add('err'); }
-  };
-  for (const b of document.querySelectorAll('[data-run]')) b.onclick = ev => { ev.preventDefault(); runFile(b).catch(e => { b.classList.add('err'); b.title = e.message; }); };
-  chrome();   // the dialog and the toasts of the shared page (app/base/core.js)
+  $('#a_ds').onchange = () => { history.replaceState(null, '', '/admin/datasets?d=' + encodeURIComponent($('#a_ds').value)); show(); };
+  show();
+}
+
+function aProposals(box, A) {
+  box.innerHTML = propSection(A);
   propWire();
+}
+
+function aComputations(box, A) {
+  const dsel = id => A.datasets.map(d => opt(d.id, d.title + ' · ' + d.id, d.id === id)).join('');
+  box.innerHTML = `<div class="two"><div>
+      <div class="panel adminform rolep r-${need('fmdt')}"><h3>${icon('cpu')}Ask FMDT again ${roleBadge(need('fmdt'))}</h3>
+        <p class="note">The site never runs a command: the request waits in a queue, and a separate runner takes them one at a time
+          (<span class="mono">catalog.py run-requests</span>). The same form is in the viewer of a session (<b>FMDT</b> panel), where everyone sees FMDT run.</p>
+        <div class="dlrow"><label>Dataset <select id="r_ds">${dsel()}</select></label><label>Session <select id="r_ss"></select></label>
+          <a class="btn small" id="r_open" href="#">${icon('play', 'sm')}Open its viewer</a></div>
+        <div class="fmdtp" id="r_form"></div></div>
+    </div><div>
+      <h2>${icon('list', 'sm')}Queue of requests <span class="note">${num(A.requests.filter(r => r.state === 'waiting').length)} waiting, at most ${num(A.queue_max)}</span></h2>
+      <div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
+        ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))}${r.who ? `<br><span class="muted">${esc(r.who)}</span>` : ''}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
+          <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono nowrap" title="${esc(r.options)}">${r.fmdt ? fmdtShort(Object.assign({}, r.fmdt, r.fmdt_more || {})) + (r.fmdt_extra ? `<br>${esc(r.fmdt_extra)}` : '') + (r.live_tracks ? '<br><span class="muted">live tracks</span>' : '') : esc(r.options)}</td>
+          <td>${runState(r)}</td><td>${r.state === 'waiting' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="note">No request yet.</td></tr>'}</tbody></table></div>
+    </div></div>`;
+  // the same form as the FMDT panel of the viewer (viewer.fmdtForm), for the session chosen here
+  const form = () => {
+    const d = $('#r_ds').value, s = $('#r_ss').value;
+    $('#r_open').href = `/d/${encodeURIComponent(d)}/${encodeURIComponent(s)}`;
+    viewer.fmdtForm($('#r_form'), {d, s, post, headers: roleHeaders, list: false, onSent: () => route()});
+  };
+  const sessions = () => { const d = A.datasets.find(x => x.id === $('#r_ds').value); $('#r_ss').innerHTML = d.sessions.map(x => opt(x, x)).join(''); form(); };
+  $('#r_ds').onchange = sessions; $('#r_ss').onchange = form; sessions();
+  for (const b of document.querySelectorAll('[data-run]')) b.onclick = ev => { ev.preventDefault(); runFile(b).catch(e => { b.classList.add('err'); b.title = e.message; }); };
   for (const b of document.querySelectorAll('[data-cancel]')) b.onclick = async () => {
     try { await post('api/admin/request/cancel', {id: b.dataset.cancel}); route(); } catch (e) { b.title = e.message; b.classList.add('danger'); }
   };
+}
+const fmdtShort = f => Object.entries(f).map(([k, v]) => `${esc(k.replace(/_/g, ' '))} ${esc(v)}`).join('<br>');
+
+function aDownloads(box, A) {
+  box.innerHTML = `<div class="grid kpis">${tile('Downloaded', size(A.downloads.reduce((a, o) => a + o.bytes, 0)))}${tile('Extracts', num(A.downloads.reduce((a, o) => a + o.extracts, 0)))}
+      ${tile('Files', num(A.downloads.reduce((a, o) => a + o.files, 0)))}</div>
+    <p class="note">From <span class="mono">logs/downloads.jsonl</span>: what was taken away, never by whom (no address is written). The limits are in <a href="/admin/settings">Settings</a>.</p>
+    <div class="scroll"><table class="data"><thead><tr><th>dataset</th><th class="num">extracts</th><th class="num">files</th><th class="num">bytes</th><th>last</th></tr></thead><tbody>
+      ${A.downloads.map(o => `<tr><td>${esc(o.dataset)}</td><td class="num mono">${num(o.extracts)}</td><td class="num mono">${num(o.files)}</td><td class="num mono">${size(o.bytes)}</td><td class="mono">${esc((o.last || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="note">Nothing downloaded yet.</td></tr>'}</tbody></table></div>`;
+}
+
+// the settings of the site (settings.yaml in the catalog folder): one row each, saved one by one
+function aSettings(box, A) {
+  const S = A.settings, groups = {};
+  for (const x of S.settings) (groups[x.key.split('.')[0]] = groups[x.key.split('.')[0]] || []).push(x);
+  const errs = Object.entries(S.errors || {});
+  box.innerHTML = `<p class="note">Kept in <span class="mono">${esc(S.file)}</span> of the catalog folder (its comments too): changed here one at a time, or by hand. A value
+      missing or not valid takes its default. What is written at the installation (title, folders, address of the site, accounts) stays in
+      <span class="mono">catalog.toml</span>.</p>
+    ${S.writable ? '' : `<p class="note err">ruamel.yaml is not installed on the server (python3-ruamel.yaml): the defaults hold and cannot be changed here.</p>`}
+    ${errs.length ? `<div class="note err">${errs.map(([k, e]) => `<div><span class="mono">${esc(k)}</span>: ${esc(e)}</div>`).join('')}</div>` : ''}
+    ${Object.entries(groups).map(([g, xs]) => `<div class="panel rolep r-admin setpanel"><h3>${icon(g === 'downloads' ? 'download' : 'upload')}${esc(S.groups[g] || g)} ${roleBadge('admin')}</h3>
+      <div class="setlist">${xs.map(x => `<div class="setline"><label for="s_${esc(x.key)}"><b>${esc(x.help)}</b><span class="mono muted">${esc(x.key)} · default ${esc(x.default)}${x.unit ? ' ' + esc(x.unit) : ''} · from ${esc(x.min)} to ${esc(x.max)}</span></label>
+        <span class="setin"><input type="number" id="s_${esc(x.key)}" data-set="${esc(x.key)}" value="${esc(x.value)}" min="${x.min}" max="${x.max}" step="${x.integer ? 1 : 'any'}"${S.writable ? '' : ' disabled'}>${x.unit ? `<span class="muted">${esc(x.unit)}</span>` : ''}</span>
+        <span class="setact"><button class="btn small" type="button" data-sset="${esc(x.key)}"${S.writable ? '' : ' disabled'}>${icon('check', 'sm')}Save</button>
+          ${x.set ? `<button class="btn small" type="button" data-sdef="${esc(x.key)}" title="Back to the default (${esc(x.default)})">${icon('rotate-ccw', 'sm')}</button>` : ''}
+          <span class="note" data-ssaid="${esc(x.key)}"></span></span></div>`).join('')}</div></div>`).join('')}`;
+  const save = async (key, value, b) => {
+    const said = document.querySelector(`[data-ssaid="${CSS.escape(key)}"]`);
+    b.classList.add('busy');
+    try { await post('api/admin/settings', {key, value}); notify('ok', 'Setting saved', 2500); route(); }
+    catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
+  };
+  for (const b of document.querySelectorAll('[data-sset]')) b.onclick = () => save(b.dataset.sset, document.querySelector(`[data-set="${CSS.escape(b.dataset.sset)}"]`).value, b);
+  for (const b of document.querySelectorAll('[data-sdef]')) b.onclick = () => save(b.dataset.sdef, null, b);
+}
+
+// the roles: who has which (roles.yaml: logins and groups of the LDAP), what each may do, in its colour
+function aRoles(box, A) {
+  const R = A.roles, S = A.accounts;
+  const list = v => (v || []).join(', ');
+  box.innerHTML = `<p class="note">An account takes the highest role among those of its login and of its groups. An account in none is a reader, as a visitor.
+      ${R.live ? 'Signed in by the front server (the LDAP of the laboratory).' : 'The LDAP is not connected yet (development roles): the roles are ready for when it is.'}
+      Kept in <span class="mono">${esc(R.file)}</span> of the catalog folder, read again when it changes; the file before a change is kept as <span class="mono">${esc(R.file)}.bak</span>.</p>
+    ${R.error ? `<p class="note err">${esc(R.error)}</p>` : ''}${S && S.ldap_error ? `<p class="note err">The directory did not answer the last time: ${esc(S.ldap_error)}.</p>` : ''}
+    ${S && S.rescue_admin ? `<p class="note">Rescue admin (catalog.toml, not changeable here): <span class="mono">${esc(S.rescue_admin)}</span>.</p>` : ''}
+    <div class="rolecards">${['annotator', 'validator', 'admin'].map(r => {
+      const e = R.roles[r] || {users: [], groups: []};
+      return `<div class="panel rolep r-${r} adminform"><h3>${roleBadge(r)}<span class="muted">${esc(ROLE_INFO[r][2])}</span></h3>
+        <label class="wide">LDAP groups <input type="text" data-rg="${r}" value="${esc(list(e.groups))}" placeholder="${esc(R.defaults[r])}"></label>
+        <label class="wide">Logins <input type="text" data-ru="${r}" value="${esc(list(e.users))}" placeholder="login, login"></label>
+        <div class="actions"><button class="btn small" type="button" data-rsave="${r}">${icon('check', 'sm')}Save</button>
+          ${!(e.groups || []).length ? `<button class="btn small" type="button" data-rdef="${r}" title="The group of this role in the LDAP">${icon('plus', 'sm')}${esc(R.defaults[r])}</button>` : ''}
+          <span class="note" data-rsaid="${r}"></span></div></div>`; }).join('')}</div>
+    <h2>${icon('table', 'sm')}What each role may do</h2>
+    <div class="scroll"><table class="data"><thead><tr><th></th>${['visitor', 'annotator', 'validator', 'admin'].map(r => `<th>${roleBadge(r)}</th>`).join('')}</tr></thead><tbody>
+      ${Object.entries(R.can).map(([k, c]) => `<tr><td class="wrap">${esc(c.what)}</td>${['visitor', 'annotator', 'validator', 'admin'].map(r => `<td>${rank(r) >= rank(c.need) ? icon('check', 'sm') : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const names = v => v.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);   // a group name may hold spaces (LDAP): commas part them
+  const save = async (r, b) => {
+    const said = document.querySelector(`[data-rsaid="${r}"]`);
+    b.classList.add('busy');
+    try { await post('api/admin/roles', {role: r, users: names(document.querySelector(`[data-ru="${r}"]`).value), groups: names(document.querySelector(`[data-rg="${r}"]`).value)});
+      notify('ok', 'Roles saved', 2500); route(); }
+    catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
+  };
+  for (const b of document.querySelectorAll('[data-rsave]')) b.onclick = () => save(b.dataset.rsave, b);
+  for (const b of document.querySelectorAll('[data-rdef]')) b.onclick = () => { document.querySelector(`[data-rg="${b.dataset.rdef}"]`).value = R.defaults[b.dataset.rdef]; save(b.dataset.rdef, b); };
+}
+
+function aAudit(box, A) {
+  const what = x => Object.entries(x).filter(([k]) => !['utc', 'who', 'action'].includes(k))
+    .map(([k, v]) => `<span class="muted">${esc(k)}</span> ${esc(typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '—'))}`).join(' · ');
+  box.innerHTML = `<p class="note">Every action of the team, newest first (<span class="mono">logs/audit.jsonl</span>, appended only).</p>
+    <div class="scroll"><table class="data audit"><thead><tr><th>when (UTC)</th><th>who</th><th>action</th><th>what</th></tr></thead><tbody>
+      ${A.audit.map(x => `<tr><td class="mono">${esc((x.utc || '').replace('T', ' ').replace('Z', ''))}</td><td>${esc(x.who)}</td><td class="mono">${esc(x.action)}</td><td class="wrap">${what(x)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="note">Nothing yet.</td></tr>'}</tbody></table></div>`;
 }
 
 // ---- one version ----
@@ -621,7 +896,8 @@ async function route() {
   view().hidden = false;
   listView.tl = null;
   hideTip(0);   // a bubble of the timeline left by the view before
-  pops(null);
+  if (!route.keepPops) pops(null);
+  route.keepPops = false;
   if (location.hash.startsWith('#/')) {   // an address of the first version of the site: the same page, at its address
     const [h, q] = location.hash.slice(1).split('?');   // now (asked to the server, which knows the former ids). Only
     const ok = OLD_RE.test(h), g = /^g=\d{1,9}$/.test(q || '');   // its own shapes: never a way to another site
@@ -632,7 +908,7 @@ async function route() {
     const p = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if (!CAT) {
       CAT = await api('api/catalog');
-      $('#homeT').textContent = CAT.title;
+      $('#demoB').hidden = !CAT.dev_roles;   // the name of the application in the header; the title of the catalog on its home page
       roleUi();
       $('#foot').innerHTML = `<span>${esc(CAT.title)}</span><span>${plural(CAT.datasets.length, 'public dataset')}</span>`
         + (CAT.built_utc ? `<span>index of ${esc(String(CAT.built_utc).slice(0, 16).replace('T', ' '))} UTC</span>` : '') + '<span class="spacer"></span><span>MeteorLink Catalog</span>';
@@ -643,7 +919,7 @@ async function route() {
     else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
     else if (p[0] === 'c' && p[1] && !p[2]) await groupView('campaign', p[1]);
     else if (p[0] === 'e' && p[1] && !p[2]) await groupView('event', p[1]);
-    else if (p[0] === 'admin' && p.length === 1 && (CAT.dev_roles || CAT.account)) await adminView();
+    else if (p[0] === 'admin' && p.length <= 2 && (CAT.dev_roles || CAT.account)) await adminView(p[1]);
     else if (p[0] === 'objects' && p.length === 1) await objectsView();
     else if (p.length) throw new Error('not found');
     else listView();

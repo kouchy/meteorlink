@@ -18,7 +18,7 @@ import { palLoad, tok, US } from '/app/base/theme.js';
 import { mountReplay } from '/app/replay/markup.js';
 import { R, rFps, rUtcOf } from '/app/replay/source.js';
 import * as layer from '/catalog/layer.js';
-import { dockLayout, init as panels } from '/app/replay/panels.js';
+import { dockAdd, dockLayout, init as panels } from '/app/replay/panels.js';
 import { GT, gtBar, gtLoad, init as groundtruth, rActions, rOpen } from '/app/replay/groundtruth.js';
 import { rLoadInfo } from '/app/replay/load.js';
 import { rList } from '/app/replay/list.js';
@@ -37,8 +37,8 @@ const RUN = {d: null, s: null, id: null, list: []};   // the run whose tracks ar
 function start() {
   if (started) return;
   started = true;
-  up.imageOver = thumbImage;          // the crop of the thumbnail over the image
-  up.timelineOver = thumbTimeline;    // its frames over the timeline
+  up.imageOver = (x, c) => { thumbImage(x, c); liveImage(x, c); propImage(x, c); };   // the crop of the thumbnail, the tracks FMDT finds now, a proposal
+  up.timelineOver = (x, X, h) => { thumbTimeline(x, X, h); liveTimeline(x, X, h); propTimeline(x, X, h); };   // its frames; how far FMDT went; a proposal
   up.gtApi = (path, body) => mine() ? layer.answer(path, body || {}, lctx()) : null;   // my labels: kept in this browser
   up.gtExport = () => { if (!mine()) return false; myExport(); return true; };
   up.headers = () => CTX ? CTX.headers() : {};   // the role the page says (--dev-roles), on the requests of the viewer too
@@ -46,6 +46,10 @@ function start() {
   NET.server = 'the site';   // in the messages of the viewer (MeteorLink Campaign says 'the dashboard')
   mountReplay($('#r_mount'));
   core(); palLoad(); panels(); groundtruth(); overlays(); navigate();
+  // the panels of the team go where the panels of the viewer go (app/replay/panels.js)
+  dockAdd('fm', {bar: '#v_fmdt', home: '#v_fmdtB', key: 'fm_dock', w: 360});
+  dockAdd('th', {bar: '#v_thumb', home: '#v_thumbB', key: 'th_dock', w: 340});
+  setInterval(livePoll, LIVE_EVERY);
   cropPointer();
   let theme = document.documentElement.dataset.theme, scale = US(1);
   uiSettings.subscribe(() => {   // theme or size changed: what is drawn is drawn again, in the colours of now
@@ -55,7 +59,8 @@ function start() {
   });
   setInterval(() => {   // the address says the frame shown (not while playing: the history of the browser would fill)
     if (!visible() || !R.info || R.playing || !R.src || R.src.kind !== 'catalog') return;
-    const want = `/d/${R.src.d}/${R.src.s}` + (R.g ? '?g=' + R.g : '');
+    const qs = [R.g ? 'g=' + R.g : '', PROP.j ? 'proposal=' + encodeURIComponent(PROP.j.proposal.id) : ''].filter(Boolean).join('&');
+    const want = `/d/${R.src.d}/${R.src.s}` + (qs ? '?' + qs : '');
     if (location.pathname + location.search !== want && location.pathname === `/d/${R.src.d}/${R.src.s}`) history.replaceState(null, '', want);
   }, 800);
 }
@@ -69,11 +74,14 @@ export async function open(ctx, head, g) {
   $('#v_head').innerHTML = head;
   $('#tab-replay').hidden = false; $('#tab-replay').classList.add('active');
   thumbPanel();
+  LIVE.j = null; livePoll();
+  propOpen(ctx);
   if (R.src && R.src.kind === 'catalog' && R.src.d === ctx.d && R.src.s === ctx.s && R.info) {   // the same session: at the frame asked
     if (g != null && g !== R.g) rSeek(g);
     dockLayout(); rFitCanvas(); rDrawTimeline();
     if (!ctx.admin() && RUN.id) { RUN.id = null; rLoadInfo(false); }   // the role changed: the tracks of a run are an admin's
     runsBar(ctx);
+    fmdtPanel();
     return;
   }
   RUN.d = ctx.d; RUN.s = ctx.s; RUN.id = null; RUN.list = []; $('#v_runs').hidden = true;   // a new session: its night's tracks
@@ -83,6 +91,7 @@ export async function open(ctx, head, g) {
   runsBar(ctx);
   if (g) rSeek(g);
   thumbPanel();
+  fmdtPanel();
 }
 
 export function hide() {
@@ -133,27 +142,42 @@ async function myExport() {
 async function myPropose() {
   const L = (await layer.load(R.src.d, R.src.s)) || layer.empty();
   if (!L.entries.length) { notify('warn', 'No label to propose: make some first.'); return; }
-  const name0 = localStorage.getItem('catalog_name') || '';
+  const q = await CTX.quota(true, true), P = q ? q.proposals : null, left = P ? Math.max(0, P.limit - P.used) : null;
+  if (P && P.queue_full) {   // said before the dialog: nothing would be kept
+    notify('warn', `None can be sent now: ${P.queue_full}. Your labels stay in this browser `
+      + '(Export saves them to a file): propose them again in a few days.', 10000);
+    return;
+  }
+  if (P && left <= 0) { notify('warn', `${P.limit ? `${P.limit} proposals a day at most${q.signed ? '' : ' from one address'}: thank you! It starts again at 00:00 UTC.` : 'Proposals are closed on this site for now.'}`, 8000); return; }
+  const A = CTX.account, login = A && A.login && CTX.can('propose_signed') ? A.login : null;   // an account proposes under its login
+  const name0 = login || localStorage.getItem('catalog_name') || '', mail0 = localStorage.getItem('catalog_email') || '';
   const yes = await ask({title: 'Propose your labels to the team', yes: 'Send them', html: `
     <p>Your <b>${L.entries.length} label${L.entries.length === 1 ? '' : 's'}</b> of this session go to the team of these recordings. Nobody else sees them:
       the team compares them with the published ones and decides, object by object. They stay in this browser too.</p>
-    <label class="wide">Your name or a pseudonym <input type="text" id="l_name" maxlength="40" value="${esc(name0)}" placeholder="shown with the labels that are accepted" autocomplete="nickname"></label>
-    <p class="note">The name is published with the labels the team accepts (you may ask for it to be removed). No address is asked; of your connection, only a keyed fingerprint is kept, to limit abuse.</p>`});
+    ${login ? `<p>Sent as <b>${esc(login)}</b> ${CTX.roleBadge(A.role)}.</p>` : `<label class="wide">Your name or a pseudonym <input type="text" id="l_name" maxlength="40" value="${esc(name0)}" placeholder="shown with the labels that are accepted" autocomplete="nickname"></label>`}
+    <label class="wide">What you added or changed, and why <span class="muted">(optional)</span>
+      <textarea id="l_comment" rows="3" maxlength="1000" placeholder="e.g. a faint meteor at 21:14, near the edge; the plane at 22:03 was labelled as a meteor"></textarea></label>
+    <label class="wide">Your e-mail address <span class="muted">(optional)</span> <input type="email" id="l_email" maxlength="254" value="${esc(mail0)}" placeholder="name@example.org" autocomplete="email"></label>
+    <p class="note">If you give your e-mail address, we can thank you :-) We will never share it: only the team sees it, and it goes with your proposal.</p>
+    <p class="note">${login ? '' : 'The name is published with the labels the team accepts (you may ask for it to be removed). Of your connection, only a keyed fingerprint is kept, to limit abuse. '}${P && P.limit ? `You can send <b>${left}</b> more proposal${left === 1 ? '' : 's'} today.` : ''}</p>`});
   if (!yes) return;
-  const name = ($('#l_name') ? $('#l_name').value : '').trim();
+  const name = login || ($('#l_name') ? $('#l_name').value : '').trim();
+  const email = ($('#l_email') ? $('#l_email').value : '').trim(), comment = ($('#l_comment') ? $('#l_comment').value : '').trim();
   if (!name) { notify('warn', 'A name or a pseudonym is needed: nothing sent.'); return; }
-  localStorage.setItem('catalog_name', name);
+  if (!login) localStorage.setItem('catalog_name', name);
+  if (email) localStorage.setItem('catalog_email', email); else localStorage.removeItem('catalog_email');
   const j = layer.toFile(L, lctx(), {url: location.origin + `/d/${R.src.d}/${R.src.s}`, title: $('#v_head .title') ? $('#v_head .title').textContent : ''});
   try {
-    const r = await CTX.post('api/proposal', {d: R.src.d, s: R.src.s, name, file: j});
+    const r = await CTX.post('api/proposal', {d: R.src.d, s: R.src.s, name, file: j, email, comment});
     const p = r.proposal || {};
-    notify('ok', `Sent: ${p.count} label${p.count === 1 ? '' : 's'}${p.left_out ? `, ${p.left_out} left out (not readable for this session)` : ''}. Thank you!`, 6000);
-  } catch (e) { notify('error', 'Not sent: ' + e.message); }
+    notify('ok', `Sent: ${p.count} label${p.count === 1 ? '' : 's'}${p.left_out ? `, ${p.left_out} left out (not readable for this session)` : ''}. Thank you!`
+      + (r.left != null ? ` ${r.left} more today.` : ''), 7000);
+  } catch (e) { notify('error', 'Not sent: ' + e.message, 9000); }
 }
 
 async function myImport(file) {
   try {
-    if (file.size > 5e6) throw new Error('this file is too large for labels');
+    if (file.size > 12e6) throw new Error('this file is too large for labels');   // 10 000 labels exported with their notes
     const L = layer.fromFile(JSON.parse(await file.text()), lctx());
     const had = ((await layer.load(R.src.d, R.src.s)) || layer.empty()).entries.length;
     if (had && !await ask({title: 'Replace your labels?', html: `<p>Your <b>${had}</b> label${had === 1 ? '' : 's'} of this session will be replaced by the <b>${L.entries.length}</b> of the file.</p>`,
@@ -203,7 +227,7 @@ async function runsBar(ctx) {
       <option value="">of the night (FMDT during the acquisition)</option>
       ${RUN.list.map(r => `<option value="${esc(r.id)}">run ${runTxt(r)}${r.note ? ' · ' + esc(r.note) : ''}</option>`).join('')}
     </select>
-    <span class="chip warn">${icon('shield-check', 'sm')}admin</span><span class="note" id="v_runnote"></span>`;
+    ${CTX.roleBadge(CTX.need('review'))}<span class="note" id="v_runnote"></span>`;
   $('#v_run').value = RUN.id || '';
   $('#v_run').onchange = () => showRun($('#v_run').value || null);
   runNote();
@@ -240,21 +264,22 @@ const TMODE_HELP = {max: 'every pixel at its brightest: the classic stack', trai
 let T = null;   // {d, s, a, b, crop, mode, drawing}: the thumbnail being chosen, for the session shown
 
 function thumbPanel() {
-  const box = $('#v_thumb');
-  if (!CTX || !CTX.admin() || !R.info) { box.hidden = true; T = null; rDrawImage(); rDrawTimeline(); return; }
-  box.hidden = false;
+  const panel = $('#v_thumb'), box = $('#v_thumbBody');
+  if (!CTX || !CTX.can('describe') || !R.info) { panel.hidden = true; T = null; rDrawImage(); rDrawTimeline(); return; }
+  const need = CTX.need('describe');
+  panel.className = `panel cpanel thumbtool rolep r-${need}` + (panel.classList.contains('side') ? ' side' : '');
+  $('#v_thumbBadge').innerHTML = CTX.roleBadge(need);
+  panel.hidden = false;
   if (!T || T.d !== CTX.d || T.s !== CTX.s) {
     const t0 = CTX.thumbnail && CTX.thumbnail.session === CTX.s ? CTX.thumbnail : null;
     T = {d: CTX.d, s: CTX.s, a: t0 ? t0.first : R.g, b: t0 ? t0.last : Math.min(R.info.total - 1, R.g + 24), crop: t0 ? t0.crop : null,
          mode: t0 ? t0.mode : 'trail', drawing: false};
   }
   if (!CTX.composites) {
-    box.innerHTML = `<h3>${icon('image', 'sm')}Thumbnail of the dataset <span class="chip warn">${icon('shield-check', 'sm')}admin</span></h3>
-      <p class="note">Composite images need numpy on the server (requirements.txt): the thumbnail is the middle frame of the first session.</p>`;
+    box.innerHTML = `<p class="note">Composite images need numpy on the server (requirements.txt): the thumbnail is the middle frame of the first session.</p>`;
     return;
   }
-  box.innerHTML = `<h3>${icon('image', 'sm')}Thumbnail of the dataset <span class="chip warn">${icon('shield-check', 'sm')}admin</span></h3>
-    <div class="trows">
+  box.innerHTML = `<div class="trows">
       <div class="trow"><span class="l">From</span><span class="mono" id="t_a"></span><button class="btn small" type="button" id="t_seta" title="The frame shown (Shift+[)">${icon('arrow-down', 'sm')}Here</button></div>
       <div class="trow"><span class="l">To</span><span class="mono" id="t_b"></span><button class="btn small" type="button" id="t_setb" title="The frame shown (Shift+])">${icon('arrow-down', 'sm')}Here</button></div>
       <div class="trow"><span class="l">Crop</span><span class="mono" id="t_c"></span><button class="btn small" type="button" id="t_draw" title="Draw a frame on the image (4:3)">${icon('crosshair', 'sm')}Draw</button>
@@ -392,13 +417,16 @@ function dlFill() {
       <p class="note" id="dlv_note">…</p>
       <a class="btn" id="dlv_go" download>${icon('film')}Download the video</a></div>` : ''}
     <div class="setgrp"><span class="t">The whole session</span>
-      <p class="note">Too heavy for one file: its segments one by one, for a download tool that resumes where it stopped.</p>
+      <p class="note">Too heavy for one file: its segments one by one, for a download tool that resumes where it stopped. The wget command is all
+        you need: it reads the manifest (the list of the addresses of the files) itself.</p>
       <div class="dlrow">${link(`/api/manifest?${q}`, 'file-text', 'Manifest', 'The addresses of every file of the session, one per line')}${link(`/api/manifest?${q}&fmt=json`, 'file-text', 'Manifest (JSON)', 'The same, with the size of every file')}
         <button class="btn small" type="button" data-copy="${esc(wget)}" title="${esc(wget)}">${icon('terminal', 'sm')}Copy the wget command</button></div></div>
     <div class="setgrp"><span class="t">Detections and labels</span>
       <div class="dlrow">${link(`/api/detections.csv?${q}`, 'table', CTX.extract === false ? 'Detections (CSV)' : 'FMDT detections (CSV)', 'Every track found during the night (FMDT, or the meteors of RMS): kind, frames, positions')}
         ${link(`/api/ground_truth.json?${q}`, 'tag', 'Ground truth (JSON)', 'The published labels, frames of the session')}
-        ${link(`/api/gt/export?${q}`, 'file-text', 'fmdt-check file', 'The ground truth as fmdt-check / fmdt-visu --gt-path read it')}</div></div>`;
+        ${link(`/api/gt/export?${q}`, 'file-text', 'fmdt-check file', 'The ground truth as fmdt-check / fmdt-visu --gt-path read it')}</div></div>
+    <p class="note quota" id="dl_quota"></p>`;
+  CTX.quota(true).then(j => { const el = $('#dl_quota'); if (el && j) { el.innerHTML = icon('gauge', 'sm') + esc(CTX.quotaText(j)); el.classList.toggle('err', j.downloads.limit != null && j.downloads.used >= j.downloads.limit); } });
   for (const b of document.querySelectorAll('[data-dlfmt]')) b.onclick = () => { DL.fmt = b.dataset.dlfmt; dlCheck(); };
   for (const id of ['#dl_a', '#dl_b']) $(id).oninput = () => { clearTimeout(DL.t); DL.t = setTimeout(() => { dlCheck(); vidCheck(); }, 250); };
   for (const b of document.querySelectorAll('[data-vcrop]')) b.onclick = () => { DL.crop = b.dataset.vcrop; vidCheck(); };
@@ -423,6 +451,7 @@ async function vidCheck() {
   note.classList.toggle('err', !!j.error);
   if (j.error) { note.textContent = j.error; return; }
   note.textContent = videoNote(j, DL.speed);
+  if (j.over_daily) { note.textContent += ' · nothing left of the downloads of today (starts again at 00:00 UTC)'; note.classList.add('err'); return; }
   go.href = VIDEO_URL + '?' + p; go.classList.remove('disabled');
 }
 
@@ -438,6 +467,9 @@ async function dlCheck() {   // what the extract weighs, asked to the server (wh
   note.classList.toggle('err', !r || !r.ok);
   if (!r || !r.ok) { note.textContent = j.error || 'cannot be made now'; return; }
   note.textContent = `${j.frames.toLocaleString('en')} frames (${(j.frames / (CTX.fps || 25)).toFixed(1)} s) · ${size(j.bytes)} of frames${DL.fmt === 'binz' ? ', less once compressed' : ''} · at most ${size(j.max_bytes)}`;
+  if (j.over_daily) {   // more than this address may still download today: said before it is asked
+    note.textContent += ` · more than the ${size(j.daily_left)} left today (starts again at 00:00 UTC)`; note.classList.add('err'); return;
+  }
   go.href = '/api/extract?' + q; go.classList.remove('disabled');
 }
 
@@ -451,3 +483,263 @@ document.addEventListener('keydown', e => {
   if (t instanceof Element && (t.closest('header, .pop') || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
   if (e.key === '{' || e.key === '}') { e.preventDefault(); $(e.key === '{' ? '#t_seta' : '#t_setb').click(); }
 });
+
+// ---- FMDT again on this session (the team: CTX.can('fmdt')): its settings, the queue of this session ----
+// The request goes to the queue of the catalog; a separate runner (catalog.py run-requests) takes them one at a time.
+// While it runs, every visitor of the session sees it here (livebar) and its tracks appear (liveImage, liveTimeline).
+const FM = {seq: 0};
+const LIVE_TRACKS_FRAMES = 90000;   // up to an hour at 25 fps: its tracks drawn live by default (a log per frame beyond is slow)
+const ago = s => s == null ? '' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+
+function runnerLine(rn, running) {   // which FMDT will run, and whether a runner is there to run it
+  if (!rn) return `<p class="note warn">${icon('triangle-alert', 'sm')}No runner has started on this catalog yet: the FMDT that will run is not known, and a request waits
+    until one starts (<span class="mono">catalog.py run-requests</span>). FMDT_EXTRA needs it.</p>`;
+  const v = rn.tag ? `${esc(rn.tag)}${rn.since_tag ? ` + ${num(rn.since_tag)} commit${rn.since_tag === 1 ? '' : 's'}` : ''}${rn.commit ? ` · commit <span class="mono">${esc(rn.commit)}</span>` : ''}`
+    : '<span class="muted">its version is not said (--version)</span>';
+  const late = !running && rn.age_s != null && rn.age_s > 180;
+  return `<div class="fmver"><span>${icon('cpu', 'sm')}<b>${esc(rn.program || 'FMDT')}</b> ${v}</span>
+      <span class="mono muted" title="sha256 of the program">${esc((rn.sha256 || '').slice(0, 12))}</span>
+      <span class="${late ? 'warn' : 'muted'}">${running ? 'the runner is running a request' : late ? `the runner last looked at the queue ${ago(rn.age_s)}: is it still running?` : `runner seen ${ago(rn.age_s)}`}</span></div>
+    ${rn.version_line ? `<p class="note mono fmvl">${esc(rn.version_line)}</p>` : ''}`;
+}
+
+async function fmdtPanel() {
+  const panel = $('#v_fmdt'), box = $('#v_fmdtBody');
+  if (!CTX || !CTX.can('fmdt') || !R.info || CTX.extract === false) { panel.hidden = true; return; }
+  const my = ++FM.seq, ctx = CTX, need = CTX.need('fmdt');
+  panel.className = `panel cpanel fmdtp rolep r-${need}` + (panel.classList.contains('side') ? ' side' : '');
+  $('#v_fmdtBadge').innerHTML = CTX.roleBadge(need);
+  panel.hidden = false;
+  fmdtForm(box, {d: ctx.d, s: ctx.s, post: ctx.post, headers: ctx.headers, alive: () => my === FM.seq && CTX === ctx,
+                 onSent: () => { fmdtPanel(); livePoll(); }});
+}
+
+// The form of a request of FMDT on one session (the panel of the viewer, and Administration > Computations): its
+// settings, FMDT_EXTRA, the FMDT the runner will run, the command it will run (asked to the server as it is typed),
+// the requests of this session. o: {d, s, post(path, body), headers(), alive(): still shown, onSent(), list: show the
+// requests of the session (default true)}.
+export async function fmdtForm(box, o) {
+  const {d, s, post} = o, alive = o.alive || (() => box.isConnected);
+  const A = await fetch(`/api/admin/fmdt?d=${encodeURIComponent(d)}&s=${encodeURIComponent(s)}`, {headers: o.headers()}).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!alive()) return;
+  if (!A) { box.innerHTML = '<p class="note err">The queue of the computations cannot be read now.</p>'; return; }
+  const spec = {fmdt: A.fmdt, more: A.fmdt_more || []}, list = A.requests;
+  const last = list.find(r => r.fmdt);   // the settings of the last request of this session, to start from
+  const v0 = last ? last.fmdt : {}, m0 = last && last.fmdt_more ? last.fmdt_more : {}, x0 = last && last.fmdt_extra ? last.fmdt_extra : '';
+  const lt0 = last && typeof last.live_tracks === 'boolean' ? last.live_tracks : (A.frames || 0) <= LIVE_TRACKS_FRAMES;
+  const running = list.some(r => r.state === 'running'), rn = A.runner;
+  const inp = (p, v) => `<label title="${esc(p.option)}: ${p.min} to ${p.max}${p.integer ? ', an integer' : ''}${p.help ? '. ' + esc(p.help) : ''}"><span class="mono">${esc(p.option)}</span>
+      <input type="number" data-fm="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.integer ? 1 : 'any'}" value="${esc(v ?? '')}" placeholder="${p.min}–${p.max}"></label>`;
+  const known = rn && rn.options ? Object.keys(rn.options).filter(x => x.startsWith('--')).sort() : [];
+  const STATE = {waiting: 'warn', running: 'ok', done: 'ok', failed: 'err', cancelled: ''};
+  const uid = 'fm' + Math.random().toString(36).slice(2, 8);   // two forms may be in one page: ids of their own
+  box.innerHTML = `${runnerLine(rn, running)}
+    <p class="note">FMDT again on the frames of this session, as FMDT got them during the night, with these settings. The request waits in the queue of
+      the site; the runner takes them one at a time. While it runs, everyone who looks at this session sees how far it went.${last ? ' Filled with the settings of the last request.' : ''}</p>
+    <div class="fmgrid">${spec.fmdt.map(p => inp(p, v0[p.key])).join('')}</div>
+    <details class="fmmore"${Object.keys(m0).length || x0 ? ' open' : ''}><summary>More settings <span class="muted">(empty: as during the night)</span></summary>
+      <div class="fmgrid">${spec.more.map(p => inp(p, m0[p.key])).join('')}</div>
+      <label class="wide"><span class="mono">FMDT_EXTRA</span> <span class="muted">(more FMDT options, checked against the --help of the FMDT that will run)</span>
+        <input type="text" data-fmx maxlength="${A.extra_max || 300}" value="${esc(x0)}" placeholder="e.g. --trk-ext-d 5 --knn-s 0.2" spellcheck="false" autocomplete="off" list="${uid}_opts"></label>
+      <datalist id="${uid}_opts">${known.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <p class="note">Not here: the options of the acquisition (FMDT_SHIFT, FMDT_BLACK: the frames are those of the night), what reads or writes files
+        (paths, videos), what changes which frames FMDT reads, and the options that have a field above. Only the options of this FMDT get through.</p></details>
+    <label class="fmlive"><input type="checkbox" data-fml${lt0 ? ' checked' : ''}> Draw its tracks live for the visitors
+      <span class="muted">(FMDT then writes a log per frame: slower on a long session; without it, how far it went and how many meteors)</span></label>
+    <label class="wide">Note <input type="text" data-fmn maxlength="300" placeholder="why (shown in the queue)"></label>
+    <div class="fmcmdh"><span class="t">The command the runner will run</span><button class="btn small" type="button" data-fmcopy title="Copy the command">${icon('copy', 'sm')}Copy</button></div>
+    <pre class="fmcmd mono" data-fmcmd>…</pre>
+    <p class="note">An option given twice: FMDT keeps the first, so the settings of the request come before the fixed options of the runner.
+      <span class="mono">runs/&lt;request&gt;/</span> is the folder of the run, named when it is asked.</p>
+    <div class="actions"><button class="btn primary" type="button" data-fmgo>${icon('play', 'sm')}Run FMDT on this session</button><span class="note" data-fmmsg></span></div>
+    ${o.list !== false && list.length ? `<div class="fmlist">${list.slice(0, 8).map(r => `<div class="fmrow"><span class="chip ${STATE[r.state] || ''}">${esc(r.state)}</span>
+        <span class="mono">${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))}</span><span class="muted mono">${esc(r.options || '')}</span>
+        ${r.state === 'running' ? `<span class="mono">${+r.progress || 0} %</span>` : r.state === 'done' ? `<span>${num(+r.meteors || 0)} meteors</span>` : r.state === 'failed' ? `<span class="err">${esc(r.error || '')}</span>` : ''}
+        ${r.state === 'waiting' ? `<button class="btn small" type="button" data-fmcancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</div>`).join('')}</div>` : ''}`;
+  const q = sel => box.querySelector(sel), cmd = q('[data-fmcmd]'), go = q('[data-fmgo]'), msg = q('[data-fmmsg]');
+  const form = () => {
+    const vals = k => Object.fromEntries([...box.querySelectorAll('[data-fm]')].filter(i => spec[k].some(p => p.key === i.dataset.fm)).map(i => [i.dataset.fm, i.value.trim()]));
+    return {d, session: s, fmdt: vals('fmdt'), more: Object.fromEntries(Object.entries(vals('more')).filter(([, v]) => v !== '')),
+            extra: q('[data-fmx]').value.trim(), live_tracks: q('[data-fml]').checked};
+  };
+  let seq = 0, timer = null;
+  const preview = async () => {   // the exact command, from the server (as the runner builds it), or what is wrong
+    const n = ++seq;
+    let j = null;
+    try { j = await post('api/admin/fmdt/preview', form()); } catch (e) { j = {error: e.message}; }
+    if (n !== seq || !cmd.isConnected) return;
+    cmd.textContent = j.command || j.error || '';
+    cmd.classList.toggle('err', !j.command);
+    go.disabled = !j.command;
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
+  box.querySelectorAll('input').forEach(i => i.addEventListener(i.type === 'checkbox' ? 'change' : 'input', later));
+  preview();
+  q('[data-fmcopy]').onclick = () => navigator.clipboard.writeText(cmd.textContent).then(() => notify('ok', 'Copied', 1500), () => {});
+  go.onclick = async () => {
+    go.classList.add('busy');
+    try {
+      await post('api/admin/request', Object.assign(form(), {note: q('[data-fmn]').value}));
+      notify('ok', rn && !(rn.age_s > 180) || running ? 'In the queue: it starts when the runner takes it' : 'In the queue: it waits for a runner', 5000);
+      if (o.onSent) o.onSent();
+    } catch (e) { msg.textContent = e.message; msg.classList.add('err'); }
+    finally { go.classList.remove('busy'); }
+  };
+  for (const b of box.querySelectorAll('[data-fmcancel]')) b.onclick = async () => {
+    try { await post('api/admin/request/cancel', {id: b.dataset.fmcancel}); if (o.onSent) o.onSent(); } catch (e) { notify('error', e.message); }
+  };
+}
+
+// ---- FMDT running on this session, for everyone: a bar with a green dot, the tracks found so far on the image and
+// the timeline (/api/run/live, read every few seconds while the viewer is shown) ----
+const LIVE_EVERY = 3000;
+const LIVE = {j: null, busy: false, was: null};
+async function livePoll() {
+  if (!visible() || !CTX || !R.src || R.src.kind !== 'catalog' || LIVE.busy) return;
+  const ctx = CTX;
+  LIVE.busy = true;
+  let j = null;
+  try { j = await fetch(`/api/run/live?d=${encodeURIComponent(ctx.d)}&s=${encodeURIComponent(ctx.s)}`).then(r => r.ok ? r.json() : null); } catch (e) {}
+  LIVE.busy = false;
+  if (CTX !== ctx) return;
+  const before = LIVE.j && LIVE.j.running ? LIVE.j.running.id : null;
+  LIVE.j = j;
+  const run = j && j.running, bar = $('#v_live');
+  if (before && (!run || run.id !== before)) {   // it ended: its tracks are a run of the session now
+    notify('ok', 'FMDT finished on this session' + (ctx.can('review') ? ': its tracks are in the Tracks bar' : ''), 6000);
+    runsBar(ctx); if (ctx.can('fmdt')) fmdtPanel();
+  }
+  if (!run) {
+    bar.hidden = !(j && j.waiting);
+    if (j && j.waiting) bar.innerHTML = `<span class="ldot wait"></span><b>FMDT</b><span class="note">${j.waiting} request${j.waiting === 1 ? '' : 's'} of the team waiting for this session</span>`;
+  } else {
+    const at = run.frame != null ? run.frame : null, tot = run.total || (R.info ? R.info.total : 0);
+    const pct = tot && at != null ? Math.min(100, 100 * (at + 1) / tot) : +run.progress || 0;
+    const f = run.fmdt || {}, more = run.fmdt_more || {};
+    bar.hidden = false;
+    bar.innerHTML = `<span class="ldot"></span><b>FMDT is running on this session</b>
+      <span class="lprog"><span style="width:${pct.toFixed(1)}%"></span></span><span class="mono">${pct.toFixed(0)} %</span>
+      <span>${num(run.meteors || 0)} meteor${run.meteors === 1 ? '' : 's'} so far</span>
+      ${at != null ? `<button class="btn small" type="button" id="lv_go" title="Show the frame FMDT reads now">${icon('crosshair', 'sm')}frame ${num(at + 1)}</button>` : ''}
+      <span class="note mono" title="the settings of this run">hyst ${esc(f.hyst_lo)}/${esc(f.hyst_hi)} · knn ${esc(f.knn_d)} · ddev ${esc(f.trk_ddev)}${Object.entries(more).map(([k, v]) => ` · ${esc(k.replace(/_/g, ' '))} ${esc(v)}`).join('')}${run.fmdt_extra ? ' · ' + esc(run.fmdt_extra) : ''}</span>
+      ${run.live_tracks ? '' : '<span class="note">its tracks are drawn once it ends</span>'}`;
+    if ($('#lv_go')) $('#lv_go').onclick = () => rSeek(Math.max(0, at));
+  }
+  rDrawTimeline(); rDrawImage();
+}
+const liveRun = () => LIVE.j && LIVE.j.running && R.src && CTX && R.src.d === CTX.d && R.src.s === CTX.s ? LIVE.j.running : null;
+
+function liveTimeline(x, X, h) {   // up.timelineOver: where FMDT is, what it found (dashed, above the night's tracks)
+  const run = liveRun();
+  if (!run) return;
+  x.save();
+  if (run.frame != null) {
+    x.fillStyle = tok('--ok'); x.globalAlpha = .12; x.fillRect(X(0), 0, Math.max(0, X(run.frame + 1) - X(0)), h);
+    x.globalAlpha = 1; x.fillRect(X(run.frame + 1) - 1, 0, 2, h);
+  }
+  x.strokeStyle = tok('--ok'); x.lineWidth = 2; x.setLineDash([3, 2]);
+  for (const t of run.tracks || []) if (t.type === 'meteor') x.strokeRect(X(t.fbeg), 2, Math.max(3, X(t.fend + 1) - X(t.fbeg)), Math.max(6, h * .22));
+  x.restore();
+}
+
+function liveImage(x, c) {   // up.imageOver: the meteors FMDT found around the frame shown, a dashed line from begin to end
+  const run = liveRun();
+  if (!run || !R.info) return;
+  const g = R.g, k = c.width / Math.max(1, c.clientWidth), sx = c.width / R.info.w, sy = c.height / R.info.h;
+  x.save(); x.strokeStyle = tok('--ok'); x.fillStyle = tok('--ok'); x.lineWidth = 2 * k; x.setLineDash([6 * k, 4 * k]);
+  x.font = `${Math.round(12 * k)}px sans-serif`;
+  for (const t of run.tracks || []) {
+    if (t.type !== 'meteor' || g < t.fbeg - 10 || g > t.fend + 25) continue;
+    x.beginPath(); x.moveTo(t.xbeg * sx, t.ybeg * sy); x.lineTo(t.xend * sx, t.yend * sy); x.stroke();
+    x.fillText('FMDT now', t.xend * sx + 6 * k, t.yend * sy - 6 * k);
+  }
+  x.restore();
+}
+
+// ---- a proposal of labels seen in the viewer (the team: CTX.can('review')): /d/<d>/<s>?proposal=<id> ----
+// Its objects on the image and the timeline, in the colour of what they are to the published ground truth (new,
+// changed: the published one dashed beside it, the same), a bar to go from one to the next and to decide.
+const PROP = {j: null, i: 0, seq: 0};
+const PCOL = {new: '--ok', changed: '--warn', same: '--text-muted'};
+async function propOpen(ctx) {
+  const Q = new URLSearchParams(location.search), id = Q.get('proposal'), bar = $('#v_prop'), my = ++PROP.seq;
+  const g = Q.has('g') ? +Q.get('g') : null;   // a link to one of its objects (Differences on /admin): that one
+  const at = rows => { let b = 0; rows.forEach((r, i) => { if (Math.abs(r.entry.gbeg - g) < Math.abs(rows[b].entry.gbeg - g)) b = i; }); return b; };
+  if (!id || !ctx.can('review')) { PROP.j = null; bar.hidden = true; return; }
+  if (PROP.j && PROP.j.proposal.id === id) { if (g != null && PROP.j.diff.rows.length) PROP.i = at(PROP.j.diff.rows); propBar(); return; }
+  PROP.j = null; bar.hidden = false; bar.innerHTML = '<span class="note">comparing the proposal with the published labels…</span>';
+  let j = null;
+  try { j = await fetch('/api/admin/proposal?id=' + encodeURIComponent(id), {headers: ctx.headers()}).then(r => r.ok ? r.json() : Promise.reject(new Error('not available (' + r.status + ')'))); }
+  catch (e) { bar.innerHTML = `<span class="note err">${esc(e.message)}</span>`; return; }
+  if (my !== PROP.seq || CTX !== ctx) return;
+  if (j.proposal.dataset !== ctx.d || j.proposal.session !== ctx.s) { bar.innerHTML = '<span class="note err">This proposal is of another session.</span>'; return; }
+  if (!j.diff) { bar.innerHTML = `<span class="note err">${esc(j.diff_error || 'cannot be compared now')}</span>`; return; }
+  for (let t = 0; t < 100 && !(R.info && R.src && R.src.d === ctx.d && R.src.s === ctx.s); t++) await new Promise(ok => setTimeout(ok, 100));   // the session loaded: then to its first object
+  if (my !== PROP.seq || CTX !== ctx) return;
+  PROP.j = j;
+  if (g != null && j.diff.rows.length) { PROP.i = at(j.diff.rows); propBar(); return; }   // the viewer is at it already
+  const firsts = j.diff.rows.findIndex(r => r.status !== 'same');   // else the first one to decide
+  PROP.i = Math.max(0, firsts);
+  propBar(true);
+}
+function propBar(go) {
+  const j = PROP.j, bar = $('#v_prop');
+  if (!j) { bar.hidden = true; return; }
+  const p = j.proposal, D = j.diff, rows = D.rows, r = rows[PROP.i], c = D.count, need = CTX.need('review');
+  bar.hidden = false;
+  bar.className = `propbar panel rolep r-${need}`;
+  bar.innerHTML = `<div class="row"><b>${icon('upload', 'sm')}Proposal of ${esc(p.name || '?')}</b>${CTX.roleBadge(need)}
+      <span class="chip ${p.state === 'accepted' ? 'ok' : p.state === 'refused' ? 'err' : 'warn'}">${esc(p.state)}</span>
+      <span class="note">${num(c.new)} new · ${num(c.changed)} changed · ${num(c.same)} the same${D.missing.length ? ` · ${num(D.missing.length)} published not in it` : ''}</span>
+      <span class="spacer"></span>
+      <button class="btn small" type="button" data-pv="-1" title="The object before"${rows.length ? '' : ' disabled'}>${icon('chevron-left', 'sm')}</button>
+      <span class="mono">${rows.length ? `${PROP.i + 1} / ${rows.length}` : '0'}</span>
+      <button class="btn small" type="button" data-pv="1" title="The next object"${rows.length ? '' : ' disabled'}>${icon('chevron-right', 'sm')}</button>
+      <button class="btn small" type="button" data-pst="accepted"${p.state === 'accepted' ? ' disabled' : ''}>${icon('check', 'sm')}Accepted</button>
+      <button class="btn small" type="button" data-pst="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>
+      <a class="btn small" href="/admin/proposals" title="The queue of the proposals">${icon('list', 'sm')}Queue</a>
+      <button class="btn small hicon" type="button" data-pclose title="Close the proposal">${icon('x', 'sm')}</button></div>
+    ${p.comment ? `<p class="note wrap">“${esc(p.comment)}”</p>` : ''}
+    ${r ? `<div class="pcur"><span class="chip ${r.status === 'new' ? 'ok' : r.status === 'changed' ? 'warn' : ''}">${esc(r.status)}</span>
+      <b>${esc(r.entry.class)}</b> <span class="mono">frames ${num(r.entry.gbeg)}–${num(r.entry.gend)}</span>
+      ${r.status === 'changed' ? `<span class="muted">${esc((r.changes || []).join(', '))}${r.num != null ? ` · published as G${esc(r.num)}` : ''}</span>` : ''}
+      ${r.entry.note ? `<span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}</div>` : ''}
+    <p class="note">To accept objects into the ground truth: download the file from the queue and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign; then mark it here.</p>`;
+  for (const b of bar.querySelectorAll('[data-pv]')) b.onclick = () => { PROP.i = (PROP.i + +b.dataset.pv + rows.length) % rows.length; propBar(true); };
+  for (const b of bar.querySelectorAll('[data-pst]')) b.onclick = async () => {
+    try { await CTX.post('api/admin/proposal/state', {id: p.id, state: b.dataset.pst}); p.state = b.dataset.pst; propBar(); notify('ok', 'Marked ' + b.dataset.pst, 2500); }
+    catch (e) { notify('error', e.message); }
+  };
+  bar.querySelector('[data-pclose]').onclick = () => { PROP.j = null; PROP.seq++; bar.hidden = true; rDrawTimeline(); rDrawImage(); };
+  if (go && r) rSeek(r.entry.gbeg); else { rDrawTimeline(); rDrawImage(); }
+}
+function propTimeline(x, X, h) {   // up.timelineOver: every proposed object, a band at the bottom of the timeline
+  if (!PROP.j) return;
+  x.save();
+  PROP.j.diff.rows.forEach((r, i) => {
+    x.fillStyle = tok(PCOL[r.status]); x.globalAlpha = i === PROP.i ? .9 : .45;
+    const a = X(r.entry.gbeg), w = Math.max(3, X(r.entry.gend + 1) - a);
+    x.fillRect(a, h - Math.max(5, h * .14), w, Math.max(5, h * .14));
+    if (i === PROP.i) { x.globalAlpha = 1; x.strokeStyle = tok(PCOL[r.status]); x.lineWidth = 2; x.strokeRect(a - 1, 1, w + 2, h - 2); }
+  });
+  x.restore();
+}
+function propImage(x, c) {   // up.imageOver: the proposed objects around the frame shown, and what is published for a changed one
+  if (!PROP.j || !R.info) return;
+  const g = R.g, k = c.width / Math.max(1, c.clientWidth), sx = c.width / R.info.w, sy = c.height / R.info.h;
+  const line = (o, col, dash, label) => {
+    if (o.xbeg == null || o.xend == null) return;
+    x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 2 * k; x.setLineDash(dash.map(d => d * k));
+    x.beginPath(); x.moveTo(o.xbeg * sx, o.ybeg * sy); x.lineTo(o.xend * sx, o.yend * sy); x.stroke();
+    x.beginPath(); x.arc(o.xbeg * sx, o.ybeg * sy, 3 * k, 0, 7); x.fill();
+    if (label) x.fillText(label, o.xend * sx + 6 * k, o.yend * sy - 6 * k);
+  };
+  x.save(); x.font = `${Math.round(12 * k)}px sans-serif`;
+  PROP.j.diff.rows.forEach((r, i) => {
+    const e = r.entry;
+    if (g < e.gbeg - 10 || g > e.gend + 25) return;
+    if (r.status === 'changed' && r.was) line(r.was, tok('--text-muted'), [4, 4], 'published');
+    line(e, tok(PCOL[r.status]), i === PROP.i ? [] : [6, 4], `${r.status} ${e.class}`);
+  });
+  x.restore();
+}

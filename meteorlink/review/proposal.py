@@ -29,13 +29,14 @@ import re
 from meteorlink.review import groundtruth
 
 CATALOG_FORMAT = "meteorlink-catalog-labels"
-MAX_ENTRIES = 5000          # a file of more objects is refused (a night has a few hundred at most)
+MAX_ENTRIES = 10000         # a file of more objects is refused (a night has a few hundred meteors; its stars may be thousands)
 FRAME_TOL = 1               # frames: a time rounded to the millisecond can land one frame away
 UTC_TOL = 0.0015            # seconds: how far from a frame of this night a time of the viewer can be (rounded to the ms)
 SAME_PX = 100               # pixels: further apart at the same frame, two objects are not the same one
 POS_TOL = 2.0               # pixels: a point that moved less than this has not changed
 SHARE = 0.5                 # without points: the part of both windows (frames in common / frames of either) to share
 CANDIDATES = 50             # labels looked at per proposed object (the nearest in time): a crafted file stays cheap
+WALK = 20 * CANDIDATES      # labels stepped over at most to find them (long labels: a star of the whole night)
 FIELDS = ("class", "note", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend")
 PTS = ("xbeg", "ybeg", "xend", "yend")
 
@@ -174,6 +175,27 @@ def changes(p, c):
     return out
 
 
+def _cell(o):
+    """Where the twins of the proposed object o are looked for: its class, its frames and its first point in cells at
+    least as large as the tolerances (a twin is in this cell or a neighbour); no point: one cell per class and time."""
+    g = FRAME_TOL + 1
+    if o["xbeg"] is None or o["ybeg"] is None:
+        return (o["class"], o["gbeg"] // g, o["gend"] // g, None, None)
+    return (o["class"], o["gbeg"] // g, o["gend"] // g, int(o["xbeg"] // POS_TOL), int(o["ybeg"] // POS_TOL))
+
+
+def _near_cells(c):
+    k, a, b, x, y = c
+    for da in (-1, 0, 1):
+        for db in (-1, 0, 1):
+            if x is None:
+                yield (k, a + da, b + db, None, None)
+                continue
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    yield (k, a + da, b + db, x + dx, y + dy)
+
+
 def _alike(a, b):
     """Two proposed objects that would be the same proposal (the second one is left out)."""
     return a["class"] == b["class"] and not changes(a, b) and not changes(b, a)
@@ -189,12 +211,24 @@ def compare(proposed, current):
     longest = max([current[j]["gend"] - current[j]["gbeg"] for j in cur] or [0])
     cand = []
     for i, p in enumerate(proposed):
-        # the labels that can overlap p: they begin at most `longest` frames before p, and before p ends
-        a = bisect.bisect_left(begs, p["gbeg"] - longest - FRAME_TOL)
-        b = bisect.bisect_right(begs, p["gend"] + FRAME_TOL)
-        near = [cur[x] for x in range(a, b) if current[cur[x]]["gend"] >= p["gbeg"] - FRAME_TOL]
-        near.sort(key=lambda j: abs(current[j]["gbeg"] - p["gbeg"]))
-        for j in near[:CANDIDATES]:
+        # the labels that can overlap p, nearest first in time: from where p begins, outwards, the later ones up to its
+        # end, the earlier ones up to `longest` before it; at most WALK labels stepped over (long labels of a whole
+        # night would otherwise make every object look at all of them)
+        near, lo, hi, steps = [], bisect.bisect_left(begs, p["gbeg"]) - 1, bisect.bisect_left(begs, p["gbeg"]), 0
+        first, last = p["gbeg"] - longest - FRAME_TOL, p["gend"] + FRAME_TOL
+        while len(near) < CANDIDATES and steps < WALK:
+            left = lo >= 0 and begs[lo] >= first
+            right = hi < len(begs) and begs[hi] <= last
+            if not left and not right:
+                break
+            if right and (not left or begs[hi] - p["gbeg"] <= p["gbeg"] - begs[lo]):
+                j, hi = cur[hi], hi + 1
+            else:
+                j, lo = cur[lo], lo - 1
+            steps += 1
+            if current[j]["gend"] >= p["gbeg"] - FRAME_TOL:
+                near.append(j)
+        for j in near:
             s = _score(p, current[j])
             if s is not None:
                 cand.append((s, i, j))
@@ -227,7 +261,7 @@ def proposal(doc, night, current, size):
     entries, n = entries_of(doc)
     w, h = size
     skipped = {"not an object": n - len(entries), "class unknown": 0, "not in this night": 0, "twice in the file": 0}
-    proposed, by_g = [], {}   # by_g: first frame -> the objects kept that begin there (the twins are looked up there)
+    proposed, cells = [], {}   # cells: _cell -> the objects kept there (the twins are looked up in it and its neighbours)
     for e in entries:
         if e.get("class") not in groundtruth.CLASSES:
             skipped["class unknown"] += 1
@@ -237,11 +271,12 @@ def proposal(doc, night, current, size):
             skipped["not in this night"] += 1
             continue
         o = clean(e, at[0], at[1], w, h)
-        if any(_alike(o, x) for g in range(o["gbeg"] - FRAME_TOL, o["gbeg"] + FRAME_TOL + 1) for x in by_g.get(g, ())):
+        c = _cell(o)
+        if any(_alike(o, x) for n in _near_cells(c) for x in cells.get(n, ())[-CANDIDATES:]):
             skipped["twice in the file"] += 1
             continue
         proposed.append(o)
-        by_g.setdefault(o["gbeg"], []).append(o)
+        cells.setdefault(c, []).append(o)
     why = ", ".join("%s: %d" % kv for kv in skipped.items() if kv[1])
     if n and not proposed:
         raise ProposalError("none of the %d objects of this file can be compared with this night (%s)" % (n, why))

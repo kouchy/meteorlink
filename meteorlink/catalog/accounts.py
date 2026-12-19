@@ -65,6 +65,20 @@ def at_least(role, need):
     return rank(role) >= rank(need) >= 0
 
 
+# What each role may do on the site: the lowest role that may (a higher one may too). The one table the server checks
+# (web.py, Handler.can) and the page shows (Administration > Accounts and roles, the colours of the bubbles).
+CAN = {
+    "propose": ("visitor", "propose labels to the team (a visitor: under a name, within the limits of an address)"),
+    "propose_signed": ("annotator", "propose labels under the account, with the larger limits of the team"),
+    "review": ("validator", "decide the proposals of labels; see the queue of the computations and their tracks"),
+    "describe": ("validator", "change the descriptions of the datasets (text, sensor, event, campaign) and their thumbnails"),
+    "fmdt": ("validator", "ask FMDT again on a session, with other settings"),
+    "admin": ("admin", "the settings of the site, the roles, the downloads and the audit log"),
+}
+ALL_ROLES = ("visitor",) + ROLES   # for the page: every role, lowest first
+DEFAULT_GROUPS = {"annotator": "meteorlink_annotator", "validator": "meteorlink_validator", "admin": "meteorlink_admin"}
+
+
 def parse_roles(text):
     """{role: {"users": set, "groups": set}} of the text of roles.yaml. ValueError: what is wrong in it."""
     try:
@@ -345,3 +359,127 @@ def from_catalog(folder, groups_of=None):
     if not isinstance(conf, dict):
         raise AccountsError("[accounts] of catalog.toml: a table")
     return Accounts(folder, conf, groups_of)
+
+
+ROLES_HEAD = """# Roles of the catalog. An account takes the highest role among those of its login and of its groups (LDAP).
+# An account in none is a reader, as a visitor without an account. Changed from Administration > Accounts and
+# roles, or by hand; the file before a change is kept as roles.yaml.bak.
+"""
+
+
+def roles_file(folder, accounts=None):
+    """The path of the roles file of the catalog: the one of [accounts] (roles =). Without accounts (serve
+    --dev-roles, where anyone may say admin), roles.dev.yaml: a demonstration never writes the roles a real site
+    would take."""
+    return accounts.path if accounts is not None else os.path.join(folder, "roles.dev.yaml")
+
+
+def read_roles(path):
+    """(roles, error) of a roles file: {role: {"users": [...], "groups": [...]}} (lists, sorted), and what is wrong
+    (None when it is fine or missing)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read(ROLES_MAX + 1)
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, UnicodeDecodeError) as e:
+        return {}, "%s cannot be read: %s" % (os.path.basename(path), type(e).__name__)
+    if len(text) > ROLES_MAX:
+        return {}, "%s is larger than %d kB" % (os.path.basename(path), ROLES_MAX // 1024)
+    try:
+        r = parse_roles(text)
+    except ValueError as e:
+        return {}, "%s: %s" % (os.path.basename(path), e)
+    return {k: {"users": sorted(v["users"]), "groups": sorted(v["groups"])} for k, v in r.items()}, None
+
+
+_ROLES_LOCK = threading.Lock()   # two admins saving at the same time: one after the other, none lost
+
+
+def set_role(path, role, users, groups):
+    """One change of the roles file at a time (_set_role)."""
+    with _ROLES_LOCK:
+        return _set_role(path, role, users, groups)
+
+
+def _set_role(path, role, users, groups):
+    """Write the logins and the groups of one role in the roles file, the rest of it as it was (comments too, with
+    ruamel.yaml); the file before is kept as <file>.bak. The text written is read back by parse_roles: a file the
+    server would not take is never written. Returns (before, after) as {users, groups}."""
+    if role not in ROLES or role == "reader":
+        raise ValueError("role: one of %s" % ", ".join(ROLES[1:]))
+    out = {}
+    for key, v, rx in (("users", users, LOGIN_RE), ("groups", groups, GROUP_RE)):
+        if not isinstance(v, list) or len(v) > 500 or not all(isinstance(x, str) for x in v):
+            raise ValueError("%s: a list of names" % key)
+        v = [x.strip() for x in v if x.strip()]
+        bad = [x for x in v if not rx.fullmatch(x)]
+        if bad:
+            raise ValueError("%s: not a %s: %s (letters, digits, . _ -)" % (key, key[:-1], bad[0][:64]))
+        out[key] = list(dict.fromkeys(v))
+    try:
+        from ruamel.yaml import YAML
+        from ruamel.yaml.comments import CommentedMap, CommentedSeq
+    except ImportError:
+        raise ValueError("ruamel.yaml is not installed (python3-ruamel.yaml): roles cannot be changed from the site")
+    import io
+    import tempfile
+    y = YAML(typ="rt", pure=True)
+    y.indent(mapping=2, sequence=4, offset=2)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read(ROLES_MAX + 1)
+    except FileNotFoundError:
+        text = None
+    if text is not None and len(text) > ROLES_MAX:
+        raise ValueError("%s is too large to be changed from the site" % os.path.basename(path))
+    if text is not None:
+        parse_roles(text)   # a file the server does not take: corrected by hand first (ValueError says what is wrong)
+        doc = y.load(text)
+    else:
+        doc = None
+    head = ROLES_HEAD if text is None else ""
+    if doc is None:
+        doc = CommentedMap()
+    if doc.get("roles") is None:
+        doc["roles"] = CommentedMap()
+    ent = doc["roles"].get(role)
+    before = {"users": list((ent or {}).get("users") or []), "groups": list((ent or {}).get("groups") or [])}
+    if not out["users"] and not out["groups"]:
+        doc["roles"].pop(role, None)
+    else:
+        if not isinstance(ent, dict):
+            doc["roles"][role] = ent = CommentedMap()
+        for key in ("users", "groups"):
+            if out[key]:
+                seq = CommentedSeq(out[key])
+                seq.fa.set_flow_style()
+                ent[key] = seq
+            else:
+                ent.pop(key, None)
+    buf = io.StringIO()
+    y.dump(doc, buf)
+    data = head + buf.getvalue()
+    got = parse_roles(data).get(role, {"users": set(), "groups": set()})   # read back: what was meant, else nothing written
+    if got["users"] != set(out["users"]) or got["groups"] != {g.casefold() for g in out["groups"]}:
+        raise ValueError("%s could not be written safely: edit it by hand" % os.path.basename(path))
+    folder = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".roles.", suffix=".yaml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        mode = 0o640
+        if text is not None:
+            mode = os.stat(path).st_mode & 0o777
+            with open(path + ".bak", "w", encoding="utf-8") as f:
+                f.write(text)
+            os.chmod(path + ".bak", mode)   # as closed as the file itself (it names logins)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return before, out

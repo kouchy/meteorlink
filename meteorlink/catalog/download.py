@@ -355,7 +355,7 @@ def rms_meteors(labels, a, b, blocks, station_names):
     return out
 
 
-def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
+def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
     """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin' (raw) or 'binz'
     (compressed without loss, zstd when the server has it). labels: the published labels of the session (frames of
     its timeline). about: {dataset, session, title, citation, license, url}. tmpdir: where the compressed pieces are
@@ -363,8 +363,9 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None):
     (frames.csv) instead of a session folder. Returns (name, frames, bytes of frames)."""
     a, b, pieces, size, desc = prepare(night, a, b, fmt)
     s0 = pieces[0][0]
-    if size > EXTRACT_MAX_BYTES:
-        raise DownloadError("%d frames weigh %.1f GB: at most %.1f GB in one extract" % (b - a + 1, size / 1e9, EXTRACT_MAX_BYTES / 1e9))
+    most = EXTRACT_MAX_BYTES if max_bytes is None else max_bytes   # the settings of the catalog (web.py) give it
+    if size > most:
+        raise DownloadError("%d frames weigh %.1f GB: at most %.1f GB in one extract" % (b - a + 1, size / 1e9, most / 1e9))
     top = "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
     sums = []
     codec = "zstd" if segz.codec_available("zstd") else "none"

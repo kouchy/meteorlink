@@ -1,0 +1,170 @@
+// The map of the places of MeteorLink Catalog: where the campaigns (and the datasets that say where they were
+// recorded) are. A small map of its own (no library): Web Mercator, dragged with the mouse or a finger, zoomed with
+// its buttons or Ctrl / ⌘ + wheel (the wheel alone scrolls the page, as on the timelines).
+// The tiles come from the address [map] of catalog.toml gives (the only other source of images the site allows);
+// without one, a grid of latitudes and longitudes: the places are still where they are, relative to each other.
+import { icon } from '/ui/icons.js';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+const TILE = 256;
+const MAXLAT = 85.05112878;
+const wx = lon => (lon + 180) / 360;                                   // 0..1 across the world
+const wy = lat => {                                                     // 0..1 down the world (Mercator)
+  const s = Math.sin(Math.max(-MAXLAT, Math.min(MAXLAT, lat)) * Math.PI / 180);
+  return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+};
+const lonOf = x => x * 360 - 180;
+const latOf = y => 180 / Math.PI * Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
+
+// host: an element (its content is replaced). points: [{lat, lon, title, href, kind ('campaign' | 'dataset'), sub}].
+// tiles: {tiles, attribution, max_zoom} or null. Returns {fit()} or null when no point has coordinates.
+export function placesMap(host, points, {tiles = null, title = 'Places', note = ''} = {}) {
+  points = points.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  if (!points.length) { host.hidden = true; return null; }
+  host.hidden = false;
+  const maxZ = tiles ? Math.min(22, tiles.max_zoom || 19) : 14;
+  host.innerHTML = `<div class="tl-bar"><h2>${icon('map-pin', 'sm')}${esc(title)}</h2>
+      <span class="tl-legend">${esc(note || (points.length === 1 ? 'one place' : points.length + ' places'))}</span>
+      <span class="spacer"></span><span class="tl-zoom" role="group" aria-label="Zoom">
+      <button class="btn hicon small" type="button" data-mz="-1" title="Zoom out">${icon('zoom-out', 'sm')}</button>
+      <button class="btn small" type="button" data-mz="0" title="Every place">${icon('maximize', 'sm')}All</button>
+      <button class="btn hicon small" type="button" data-mz="1" title="Zoom in (or ⌘/Ctrl + wheel)">${icon('zoom-in', 'sm')}</button></span></div>
+    <div class="mapv${tiles ? '' : ' grid'}" tabindex="0" aria-label="Map: drag to move, + and − to zoom">
+      <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><div class="map-pins"></div><div class="map-pop" hidden></div>
+      <span class="map-attr">${tiles ? esc(tiles.attribution) : 'Latitudes and longitudes, Mercator (no map tiles on this site)'}</span></div>`;
+  const box = host.querySelector('.mapv'), tl = host.querySelector('.map-tiles'), grid = host.querySelector('.map-grid'),
+        pins = host.querySelector('.map-pins'), pop = host.querySelector('.map-pop');
+  const st = {z: 2, cx: .5, cy: .5};   // zoom; the centre, in world units (0..1)
+  let fitted = false;   // fitted to the places once the map has its width (it may have none yet when made)
+  const W = () => box.clientWidth, H = () => box.clientHeight, world = () => TILE * 2 ** st.z;
+  const px = (x, y) => [(x - st.cx) * world() + W() / 2, (y - st.cy) * world() + H() / 2];
+
+  function fit() {
+    const xs = points.map(p => wx(p.lon)), ys = points.map(p => wy(p.lat));
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    st.cx = (x0 + x1) / 2; st.cy = (y0 + y1) / 2;
+    const span = Math.max((x1 - x0) * TILE / Math.max(1, W() - 120), (y1 - y0) * TILE / Math.max(1, H() - 80));
+    st.z = span > 0 ? Math.max(1, Math.min(Math.floor(Math.log2(1 / span)), tiles ? 13 : 12)) : (tiles ? 9 : 6);
+    fitted = true;
+    draw();
+  }
+  function zoomAt(dz, mx = W() / 2, my = H() / 2) {
+    const z = Math.max(1, Math.min(maxZ, st.z + dz));
+    if (z === st.z) return;
+    const ax = st.cx + (mx - W() / 2) / world(), ay = st.cy + (my - H() / 2) / world();   // the point under the mouse stays
+    st.z = z;
+    st.cx = ax - (mx - W() / 2) / world(); st.cy = ay - (my - H() / 2) / world();
+    draw();
+  }
+  function clamp() {
+    st.cy = Math.max(Math.min(.5, H() / 2 / world()), Math.min(1 - Math.min(.5, H() / 2 / world()), st.cy));
+    st.cx = ((st.cx % 1) + 1) % 1;
+  }
+  function drawTiles() {
+    const n = 2 ** st.z, [ox, oy] = px(0, 0), out = [];
+    const tx0 = Math.floor(-ox / TILE), tx1 = Math.floor((W() - ox) / TILE), ty0 = Math.max(0, Math.floor(-oy / TILE)), ty1 = Math.min(n - 1, Math.floor((H() - oy) / TILE));
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const x = ((tx % n) + n) % n;
+      const src = tiles.tiles.replace('{z}', st.z).replace('{x}', x).replace('{y}', ty);
+      out.push(`<img src="${esc(src)}" alt="" draggable="false" loading="lazy" style="left:${Math.round(ox + tx * TILE)}px;top:${Math.round(oy + ty * TILE)}px">`);
+    }
+    tl.innerHTML = out.join('');
+  }
+  function drawGrid() {   // every 30, 10, 5, 2, 1, 0.5... degrees, as the zoom allows (about 80 px apart)
+    const degPx = world() / 360, step = [30, 10, 5, 2, 1, .5, .2, .1, .05, .02, .01].find(s => s * degPx < 160) || 30;
+    const lo0 = lonOf(st.cx - W() / 2 / world()), lo1 = lonOf(st.cx + W() / 2 / world());
+    const la1 = latOf(Math.max(0, st.cy - H() / 2 / world())), la0 = latOf(Math.min(1, st.cy + H() / 2 / world()));
+    const out = [], dec = step < 1 ? (step < .1 ? 2 : 1) : 0, fmt = (v, p, n) => `${Math.abs(v).toFixed(dec)}°${v === 0 ? '' : v > 0 ? p : n}`;
+    for (let lo = Math.ceil(lo0 / step) * step; lo <= lo1; lo += step) {
+      const [x] = px(wx(((lo + 540) % 360) - 180) + Math.floor((lo + 180) / 360), 0);
+      out.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H()}" class="${Math.abs(lo % 360) < 1e-9 ? 'g0' : ''}"/><text x="${x + 3}" y="${H() - 4}">${fmt(((lo + 540) % 360) - 180, 'E', 'W')}</text>`);
+    }
+    for (let la = Math.ceil(la0 / step) * step; la <= la1; la += step) {
+      const [, y] = px(0, wy(la));
+      out.push(`<line x1="0" y1="${y}" x2="${W()}" y2="${y}" class="${Math.abs(la) < 1e-9 ? 'g0' : ''}"/><text x="4" y="${y - 3}">${fmt(la, 'N', 'S')}</text>`);
+    }
+    grid.setAttribute('viewBox', `0 0 ${W()} ${H()}`);
+    grid.innerHTML = out.join('');
+  }
+  function drawPins() {   // the places closer than 18 px at this zoom are one pin: a list when clicked
+    const groups = [];
+    for (const p of points) {
+      let [x, y] = px(wx(p.lon), wy(p.lat));
+      x -= Math.round((x - W() / 2) / world()) * world();   // the copy of the world nearest the centre
+      const g = groups.find(g => Math.hypot(g.x - x, g.y - y) < 18);
+      if (g) g.ps.push(p); else groups.push({x, y, ps: [p]});
+    }
+    pins.innerHTML = groups.filter(g => g.x > -40 && g.x < W() + 40 && g.y > -40 && g.y < H() + 40).map((g, i) => {
+      const p = g.ps[0], many = g.ps.length > 1, camp = g.ps.some(q => q.kind === 'campaign');
+      return `<a class="map-pin${camp ? ' camp' : ''}" style="left:${g.x}px;top:${g.y}px" href="${many ? '#' : esc(p.href)}" data-pg="${i}"
+          title="${esc(g.ps.map(q => q.title).join(' · '))}"><span class="dot${many ? ' n' : ''}">${many ? g.ps.length : ''}</span><span class="lbl">${esc(many ? `${p.title} +${g.ps.length - 1}` : p.title)}</span></a>`;
+    }).join('');
+    const shown = groups.filter(g => g.x > -40 && g.x < W() + 40 && g.y > -40 && g.y < H() + 40);
+    for (const a of pins.querySelectorAll('[data-pg]')) a.onclick = e => {
+      const g = shown[+a.dataset.pg];
+      if (g.ps.length === 1) return;
+      e.preventDefault();
+      pop.innerHTML = g.ps.map(q => `<a href="${esc(q.href)}">${icon(q.kind === 'campaign' ? 'map-pin' : 'database', 'sm')}${esc(q.title)}${q.sub ? `<span class="muted">${esc(q.sub)}</span>` : ''}</a>`).join('');
+      pop.style.left = Math.min(W() - 260, Math.max(4, g.x + 10)) + 'px'; pop.style.top = Math.min(H() - 40, Math.max(4, g.y + 10)) + 'px';
+      pop.hidden = false;
+    };
+  }
+  function draw() {
+    if (!W()) return;
+    if (!fitted) { fit(); return; }
+    clamp();
+    pop.hidden = true;
+    if (tiles) drawTiles(); else drawGrid();
+    drawPins();
+    for (const b of host.querySelectorAll('[data-mz]')) b.disabled = +b.dataset.mz > 0 ? st.z >= maxZ : +b.dataset.mz < 0 ? st.z <= 1 : false;
+  }
+  for (const b of host.querySelectorAll('[data-mz]')) b.onclick = () => +b.dataset.mz ? zoomAt(+b.dataset.mz) : fit();
+  box.addEventListener('wheel', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const r = box.getBoundingClientRect();
+    zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
+  }, {passive: false});
+  box.addEventListener('keydown', e => {
+    const k = {'+': 1, '=': 1, '-': -1, '_': -1}[e.key], mv = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+    if (k) { zoomAt(k); e.preventDefault(); }
+    else if (mv) { st.cx += mv[0] * 80 / world(); st.cy += mv[1] * 80 / world(); draw(); e.preventDefault(); }
+  });
+  let drag = null;
+  box.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('.map-pin, .map-pop')) return;
+    drag = {x: e.clientX, y: e.clientY, cx: st.cx, cy: st.cy, moved: false};
+    box.setPointerCapture(e.pointerId);
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    st.cx = drag.cx - dx / world(); st.cy = drag.cy - dy / world();
+    draw();
+  });
+  const end = () => { drag = null; };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  new ResizeObserver(() => draw()).observe(box);
+  requestAnimationFrame(() => { if (W()) fit(); });   // else when the map gets its width (ResizeObserver)
+  return {fit};
+}
+
+// The places of a catalog: the campaigns that say where they were, and the datasets whose position says it and whose
+// campaign does not (cat: /api/catalog). only: the id of a campaign (its page): it and its datasets.
+export function placesOf(cat, only = null) {
+  const out = [], camps = cat.campaigns || {};
+  for (const [id, c] of Object.entries(camps)) {
+    if (only && id !== only) continue;
+    if (Number.isFinite(c.latitude) && Number.isFinite(c.longitude))
+      out.push({lat: c.latitude, lon: c.longitude, title: c.title, href: '/c/' + id, kind: 'campaign', sub: c.place || ''});
+  }
+  for (const d of cat.datasets || []) {
+    if (only && d.campaign !== only) continue;
+    const c = camps[d.campaign];
+    if (!only && c && Number.isFinite(c.latitude)) continue;   // its campaign stands for it on the map of the catalog
+    if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) out.push({lat: d.lat, lon: d.lon, title: d.title, href: '/d/' + d.id, kind: 'dataset', sub: d.platform || ''});
+  }
+  return out;
+}

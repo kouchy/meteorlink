@@ -27,7 +27,8 @@ PLATFORMS = ("ground", "aircraft", "balloon", "satellite")
 
 # key -> (type, required); a table is free: its content is shown as written
 CATALOG_KEYS = {"title": (str, True), "data_root": (str, True), "cache": (str, False), "summary": (str, False), "url": (str, False),
-                "publish_annotators": (bool, False), "accounts": (dict, False)}   # accounts: catalog/accounts.py
+                "publish_annotators": (bool, False), "accounts": (dict, False),   # accounts: catalog/accounts.py
+                "map": (dict, False)}   # the tiles of the map of the places (check_map)
 DATASET_KEYS = {"title": (str, True), "format": (str, True), "path": (str, True), "summary": (str, False),
                 "event": (str, False), "campaign": (str, False), "platform": (str, False), "license": (str, False),
                 "doi": (str, False), "cite": (str, False), "owner": (str, False), "visibility": ((str, list), False),
@@ -38,7 +39,37 @@ SESSION_KEYS = {"id": (str, True), "path": (str, True), "title": (str, False)}
 EVENT_KEYS = {"title": (str, True), "summary": (str, False), "start": ((dt.date, str), False), "end": ((dt.date, str), False),
               "kind": (str, False)}
 CAMPAIGN_KEYS = {"title": (str, True), "summary": (str, False), "start": ((dt.date, str), False), "end": ((dt.date, str), False),
-                 "place": (str, False), "team": (list, False), "publications": (list, False)}
+                 "place": (str, False), "team": (list, False), "publications": (list, False),
+                 "latitude": ((float, int), False), "longitude": ((float, int), False)}   # where: degrees, WGS84 (the map of the places)
+MAP_KEYS = {"tiles": (str, True), "attribution": (str, True), "max_zoom": (int, False)}
+TILES_RE = re.compile(r"https://[a-z0-9]([a-z0-9.-]{0,200}[a-z0-9])?(:\d{1,5})?/[A-Za-z0-9._~/{}@-]{0,300}")
+
+
+def check_map(m, where):
+    """[map] of catalog.toml: tiles (an https address with {z}, {x} and {y}, e.g. those of OpenStreetMap, whose terms
+    the site must follow), attribution (shown on the map, as the provider asks), max_zoom. Returns the origin of the
+    tiles (the only other address the pages may load images from)."""
+    _check(m, MAP_KEYS, where + " [map]")
+    t = m["tiles"]
+    if not TILES_RE.fullmatch(t) or not all(k in t for k in ("{z}", "{x}", "{y}")) or "{" in re.sub(r"\{[zxy]\}", "", t):
+        raise DescriptionError("%s [map]: tiles must be an https address with {z}, {x} and {y} (and no other {...})" % where)
+    if not 0 < m.get("max_zoom", 19) <= 22:
+        raise DescriptionError("%s [map]: max_zoom must be between 1 and 22" % where)
+    if len(m["attribution"]) > 300 or any(ord(c) < 32 for c in m["attribution"]):
+        raise DescriptionError("%s [map]: attribution: one line of 300 characters at most" % where)
+    return re.match(r"https://[^/]+", t).group(0)
+
+
+def coordinates(o, where):
+    """latitude and longitude of a campaign (or of the position table of a dataset): both or neither, in range.
+    Returns (lat, lon) or None."""
+    la, lo = o.get("latitude"), o.get("longitude")
+    if la is None and lo is None:
+        return None
+    ok = lambda v, m: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and -m <= v <= m
+    if not (ok(la, 90) and ok(lo, 180)):
+        raise DescriptionError("%s: latitude (-90 to 90) and longitude (-180 to 180) go together, in degrees" % where)
+    return float(la), float(lo)
 
 
 class DescriptionError(ValueError):
@@ -188,7 +219,11 @@ def load(catalog):
                cache=os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache")))))
     if cat["cache"] == data_root or cat["cache"].startswith(data_root + os.sep):
         raise DescriptionError("%s: the cache %s is inside the data: nothing is ever written there" % (cpath, cat["cache"]))
+    if "map" in cat:
+        check_map(cat["map"], cpath)
     events, campaigns = _folder(catalog, "events", EVENT_KEYS), _folder(catalog, "campaigns", CAMPAIGN_KEYS)
+    for oid, c in campaigns.items():
+        coordinates(c, os.path.join(catalog, "campaigns", oid + ".toml"))
     datasets = _folder(catalog, "datasets", DATASET_KEYS)
     for oid, d in datasets.items():
         where = os.path.join(catalog, "datasets", oid + ".toml")

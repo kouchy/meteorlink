@@ -12,7 +12,10 @@ at most ENTRIES_MAX objects, each a class of the list, its first and last frames
 the times of its frames and a note of NOTE_MAX characters; nothing else of the file. The queue is bounded (QUEUE_MAX
 waiting, FILES_MAX files decided ones included, PER_NAME of one name, PER_PLACE of one place); the address of the
 visitor is not kept, only a keyed hash of what place_of makes of it (an IPv6 address counts by its /56). The limits per
-address are kept by the site (web.py, PROPOSAL_LIMIT). Names and notes are NFKC, without control, invisible or
+address and day are the settings of the catalog (settings.py, counted by quota.py); a proposal whose objects are not
+those of a real night (too many per minute, or in a burst) is refused (plausible). A visitor may give an e-mail address
+to be thanked and a comment: both are seen by the team only, never published, never in the file for the ground truth
+nor in the audit log, and go with the proposal. Names and notes are NFKC, without control, invisible or
 direction characters; the folder is 0750, its files 0640. A file the queue cannot read is listed "unreadable": it
 counts as waiting, and an admin can only remove it.
 """
@@ -25,6 +28,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
 import unicodedata
 
@@ -37,11 +41,11 @@ QUEUE_MAX = 300         # proposals waiting at most, all visitors together
 FILES_MAX = 600         # proposals kept at most, decided ones included (an admin removes them): the disk stays small
 PER_NAME = 20           # waiting at most under one name
 PER_PLACE = 20          # waiting at most from one place (the keyed hash of the address, a /56 for IPv6: place_of)
-ENTRIES_MAX = 500       # objects in one proposal (a night has a few hundred labels at most)
+ENTRIES_MAX = 10000     # objects in one proposal (a night has a few hundred meteors, planes, satellites; its stars may be thousands)
 NAME_MAX = 40
 NOTE_MAX = 300
-BODY_MAX = 256 * 1024   # bytes of the request that sends one (web.py)
-FILE_MAX = 384 * 1024   # bytes of one proposal as kept (UTF-8, compact): a larger one is refused, never written
+BODY_MAX = 6 * 2 ** 20  # bytes of the request that sends one (web.py): ENTRIES_MAX objects as the page writes them
+FILE_MAX = 4 * 2 ** 20  # bytes of one proposal as kept (UTF-8, compact): a larger one is refused, never written
 FILE_ROOM = 1024        # what an admin's decision adds to it: a new proposal leaves that much room under FILE_MAX
 STATES = ("waiting", "accepted", "refused")
 
@@ -72,6 +76,11 @@ def _files(folder):
         return []
 
 
+def secret(folder):
+    """The key of the hashes of the addresses (the counts of quota.py use it too)."""
+    return _secret(folder)
+
+
 def _secret(folder):
     """A key of this catalog folder, made once, for the hash of the addresses (never the addresses themselves)."""
     path = os.path.join(_dir(folder), ".key")
@@ -83,7 +92,19 @@ def _secret(folder):
     except FileNotFoundError:
         pass   # any other error is said (a key made again would change every place)
     k = secrets.token_bytes(32)
-    admin.write_bytes(_dir(folder), ".key", k, 0o600)
+    os.makedirs(_dir(folder), mode=0o750, exist_ok=True)
+    try:   # made once: when two requests make it at the same time, the second reads the first's
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        for _ in range(50):
+            with open(path, "rb") as f:
+                got = f.read(64)
+            if len(got) >= 32:
+                return got
+            time.sleep(0.02)
+        raise OSError("%s: an empty key" % path)
+    with os.fdopen(fd, "wb") as f:
+        f.write(k)
     return k
 
 
@@ -116,6 +137,54 @@ def clean_name(v):
     if not 1 <= len(v) <= NAME_MAX or not any(c.isalnum() for c in v):
         raise ValueError("a name or pseudonym of 1 to %d characters, one line, with a letter or a digit" % NAME_MAX)
     return v
+
+
+EMAIL_MAX = 254
+EMAIL_RE = re.compile(r"[A-Za-z0-9._+'-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}")
+COMMENT_MAX = 1000
+COMMENT_LINES = 20
+
+
+def clean_email(v):
+    """The address a visitor may give to be thanked (never published, never in a file for the ground truth): None
+    when none is given, ValueError when it does not look like one."""
+    v = (v if isinstance(v, str) else "").strip()
+    if not v:
+        return None
+    if len(v) > EMAIL_MAX or not EMAIL_RE.fullmatch(v):
+        raise ValueError("this e-mail address does not look like one (or leave it empty)")
+    return v
+
+
+def clean_comment(v):
+    """What the visitor says of what they added or changed, and why: lines of text cleaned like a name (at most
+    COMMENT_LINES, COMMENT_MAX characters)."""
+    lines = [_text(x) for x in (v if isinstance(v, str) else "").replace("\r\n", "\n").split("\n")]
+    out = "\n".join(x for x in lines if x)[:COMMENT_MAX]
+    if out.count("\n") >= COMMENT_LINES:
+        out = "\n".join(out.split("\n")[:COMMENT_LINES])
+    return out.rstrip()
+
+
+def plausible(kept, s, limits):
+    """ValueError when the objects of a proposal are not those of a real night: more than max_per_minute on average
+    over the session, or more than max_in_10s starting within 10 seconds (a fake proposal, to fill the disk or the
+    work of the team). The stars are not counted: they are there all night, as many as the sky holds (max_objects
+    bounds them). limits: the settings of the catalog (settings.py)."""
+    fps = s.get("fps") or 25.0
+    minutes = s["frames"] / fps / 60.0
+    events = [o for o in kept if o.get("class") != "star"]
+    most = max(limits["max_in_10s"], math.ceil(limits["max_per_minute"] * minutes))
+    if len(events) > most:
+        raise ValueError("%d objects other than stars in %.0f minutes of recording: more than this site takes (%d at most here). "
+                         "A real night has far fewer" % (len(events), minutes, most))
+    starts = sorted(o["gbeg"] / fps for o in events)
+    n, j = limits["max_in_10s"], 0
+    for i, t in enumerate(starts):
+        while starts[j] < t - 10.0:
+            j += 1
+        if i - j + 1 > n:
+            raise ValueError("more than %d objects start within 10 seconds (at %.0f s of the session): not a real shower" % (n, t))
 
 
 def _num(v, lo, hi):
@@ -185,13 +254,48 @@ def read(folder, pid):
     return r if r and r.get("id") == pid else None
 
 
+def queue_full(every, limits):
+    """Why no proposal can be kept now (every: listing()), None when one can."""
+    waiting = sum(r.get("state") in ("waiting", "unreadable") for r in every)
+    if waiting >= min(QUEUE_MAX, limits["waiting_max"]):
+        return "the team has %d proposals to look at already, the most this site keeps waiting" % waiting
+    if len(every) >= FILES_MAX:
+        return "the queue holds %d proposals, the most this site keeps (decided ones included, until an admin removes them)" % len(every)
+    return None
+
+
+_SUMMARY = {}                     # (folder, id) -> ((mtime_ns, size, inode), the proposal without its objects)
+_SUMMARY_LOCK = threading.Lock()  # one reading of the queue at a time: the others then find it in _SUMMARY
+
+
 def listing(folder, entries=False):
     """The proposals of the queue, newest first; without their objects unless entries. A file that cannot be read is
-    listed too ({id, state: "unreadable"}): it counts in the limits and an admin can remove it."""
+    listed too ({id, state: "unreadable"}): it counts in the limits and an admin can remove it. Without entries, a
+    file read once is not read again while it does not change (a queue of large proposals stays cheap to list)."""
     out = []
-    for pid in _files(folder):
-        r = read(folder, pid)
-        out.append({"id": pid, "state": "unreadable"} if r is None else r if entries else {k: v for k, v in r.items() if k != "entries"})
+    if entries:
+        for pid in _files(folder):
+            r = read(folder, pid)
+            out.append({"id": pid, "state": "unreadable"} if r is None else r)
+        return out
+    with _SUMMARY_LOCK:
+        seen = set()
+        for pid in _files(folder):
+            seen.add((folder, pid))
+            try:
+                st = os.stat(os.path.join(_dir(folder), pid + ".json"), follow_symlinks=False)
+                sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+            except OSError:
+                sig = None
+            got = _SUMMARY.get((folder, pid))
+            if sig is None or got is None or got[0] != sig:
+                r = read(folder, pid)
+                got = (sig, {"id": pid, "state": "unreadable"} if r is None else {k: v for k, v in r.items() if k != "entries"})
+                if sig is not None:
+                    _SUMMARY[(folder, pid)] = got
+            out.append(dict(got[1]))
+        for k in [k for k in _SUMMARY if k[0] == folder and k not in seen]:   # removed from the queue
+            del _SUMMARY[k]
     return out
 
 
@@ -207,29 +311,50 @@ def _write(folder, r, most=None):
     admin.write_bytes(_dir(folder), r["id"] + ".json", data, 0o640)
 
 
-def submit(folder, d, s, file, name, address):
+LIMITS = {"max_objects": ENTRIES_MAX, "max_per_minute": 6.0, "max_in_10s": 12, "waiting_max": QUEUE_MAX}   # without settings
+
+
+def submit(folder, d, s, file, name, address, email=None, comment=None, limits=None, login=None):
     """Put the proposal of a visitor in the queue: d, s: the dataset and the session (of the index, with frames,
-    width, height); file: the parsed file of labels; name: as they typed it. ValueError: what is refused, said."""
+    width, height); file: the parsed file of labels; name: as they typed it; email: to thank them (optional, seen by
+    the team only); comment: what they added or changed and why; limits: the settings of the catalog (LIMITS); login:
+    the account that sends it (its proposals are counted by name, not by place). ValueError: what is refused, said."""
+    L = dict(LIMITS, **(limits or {}))
     name = clean_name(name)
+    email, comment = clean_email(email), clean_comment(comment)
     kept, left = entries_of(file, s["frames"], s["width"], s["height"])
+    if len(kept) > min(ENTRIES_MAX, L["max_objects"]):
+        raise ValueError("%d labels: %d at most in one proposal on this site" % (len(kept), min(ENTRIES_MAX, L["max_objects"])))
+    plausible(kept, s, L)
     with _lock(folder):
         every = listing(folder)
         waiting = [r for r in every if r.get("state") in ("waiting", "unreadable")]
-        if len(waiting) >= QUEUE_MAX or len(every) >= FILES_MAX:
-            raise ValueError("the queue of proposals is full: try again in a few days")
-        if sum(str(r.get("name", "")).casefold() == name.casefold() for r in waiting) >= PER_NAME:
+        full = queue_full(every, L)
+        if full:
+            raise ValueError(full + ": nothing was sent. Your labels stay in this browser (Export saves them to a file): "
+                             "propose them again in a few days")
+        # an account by its login; a visitor by the name, among the visitors (a visitor cannot take the place of an account)
+        same = (lambda r: r.get("login") == login) if login else (lambda r: not r.get("login") and str(r.get("name", "")).casefold() == name.casefold())
+        if sum(same(r) for r in waiting) >= PER_NAME:
             raise ValueError("%d proposals of this name wait already: wait until the team has looked at them" % PER_NAME)
         place = hmac.new(_secret(folder), place_of(address).encode(), hashlib.sha256).hexdigest()[:12]
-        if sum(r.get("place") == place for r in waiting) >= PER_PLACE:
+        if not login and sum(r.get("place") == place for r in waiting) >= PER_PLACE:
             raise ValueError("%d proposals from this place wait already: wait until the team has looked at them" % PER_PLACE)
         pid = "p%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), secrets.token_hex(4))
         if os.path.lexists(os.path.join(_dir(folder), pid + ".json")):
             raise ValueError("try again")
         r = {"id": pid, "utc": admin._now(), "dataset": d["id"], "session": s["id"], "name": name, "place": place,
              "count": len(kept), "left_out": left, "state": "waiting", "entries": kept}
+        if login:
+            r["login"] = login
+        if email:
+            r["email"] = email
+        if comment:
+            r["comment"] = comment
         _write(folder, r)
-    admin.audit(folder, "visitor", "proposal.add", proposal=pid, dataset=d["id"], session=s["id"], name=name, count=len(kept), place=place)
-    return {k: v for k, v in r.items() if k not in ("entries", "place")}
+    # never the e-mail address in the audit log: it is for the team, in the proposal only, and goes with it
+    admin.audit(folder, login or "visitor", "proposal.add", proposal=pid, dataset=d["id"], session=s["id"], name=name, count=len(kept), place=place)
+    return {k: v for k, v in r.items() if k not in ("entries", "place", "email")}
 
 
 def set_state(folder, pid, state, who):

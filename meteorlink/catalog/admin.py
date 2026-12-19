@@ -11,7 +11,9 @@
   run-requests`). The site itself never runs a command.
 """
 
+import calendar
 import contextlib
+import copy
 import fcntl
 import json
 import os
@@ -25,7 +27,7 @@ import tomllib
 
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model
-from meteorlink.review.fmdtparams import FMDT_PARAMS, check_fmdt_params
+from meteorlink.review.fmdtparams import EXTRA_MAX as FMDT_EXTRA_MAX, FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options
 
 LOCK = threading.Lock()
 # field -> (longest, what it is): a string written by a person; empty removes an optional field
@@ -34,6 +36,31 @@ FIELDS = {"title": (200, "the title, on the cards and the page"), "summary": (20
           "cite": (1000, "how to cite, as the owner writes it (else one is made from the description)"),
           "owner": (200, "who answers for these recordings")}
 REQUIRED = ("title",)
+# field -> the table of the index whose id it names ("" removes it): the event and the campaign of a dataset
+CHOICES = {"event": "events", "campaign": "campaigns"}
+# the free tables of a dataset (sensor, optics, settings, position): one key at a time, a text, a number or yes/no
+TABLES = ("sensor", "optics", "settings", "position")
+# The keys the page offers first in each table (its own keys may be added too): key -> (kind, unit, what, example).
+# The position: degrees WGS84, latitude and longitude put the dataset on the map of the places.
+TABLE_KEYS = {
+    "sensor": [("model", "text", "", "the camera", "Basler acA1920-40um"), ("manufacturer", "text", "", "who makes it", "Basler"),
+               ("serial", "text", "", "its serial number", "24123456"), ("chip", "text", "", "the image sensor", "Sony IMX249"),
+               ("pixel_um", "number", "µm", "size of a pixel", "5.86"), ("width_px", "number", "px", "width of the sensor", "1920"),
+               ("height_px", "number", "px", "height of the sensor", "1200"), ("bit_depth", "number", "bits", "bits of the converter", "12"),
+               ("shutter", "text", "", "global or rolling", "global"), ("cooling", "text", "", "how it is cooled", "none")],
+    "optics": [("lens", "text", "", "the lens", "Computar M1214-MP2"), ("focal_mm", "number", "mm", "focal length", "12"),
+               ("f_number", "number", "", "aperture (f/…)", "1.4"), ("fov_h_deg", "number", "°", "horizontal field of view", "50.4"),
+               ("fov_v_deg", "number", "°", "vertical field of view", "32.6"), ("filter", "text", "", "a filter, if any", "none")],
+    "settings": [("exposure_ms", "number", "ms", "exposure of a frame", "30"), ("gain_db", "number", "dB", "gain", "12"),
+                 ("fps", "number", "frames/s", "frame rate", "25"), ("pixel_format", "text", "", "as recorded", "Mono12p"),
+                 ("gamma", "number", "", "gamma of the camera", "1"), ("black_level", "number", "", "black level", "0")],
+    "position": [("latitude", "number", "°", "north (negative: south), WGS84: on the map", "44.6366"),
+                 ("longitude", "number", "°", "east (negative: west), WGS84: on the map", "5.9036"),
+                 ("altitude_m", "number", "m", "above the sea", "1270"), ("azimuth_deg", "number", "°", "where it looks, from north to east", "45"),
+                 ("elevation_deg", "number", "°", "how high it looks, above the horizon", "60"), ("site", "text", "", "the place", "Observatoire de Haute-Provence")],
+}
+TKEY_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+TVALUE_MAX = 200
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>]{1,200}")
 QUEUE_MAX = 50          # requests waiting at most
 AUDIT_READ = 500        # lines shown
@@ -112,6 +139,12 @@ def toml_set(text, key, value):
 
 def check_field(key, value):
     """The value to write (None: remove), or ValueError."""
+    if key in CHOICES:
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str) or not model.ID_RE.match(value):
+            raise ValueError("%s: the id of one" % key)
+        return value
     if key not in FIELDS:
         raise ValueError("this field cannot be changed here: %s" % key)
     if not isinstance(value, str):
@@ -137,6 +170,13 @@ def set_field(folder, did, key, value, who):
     if not model.ID_RE.match(did or ""):
         raise ValueError("bad dataset id")
     value = check_field(key, value)
+    if key in CHOICES and value is not None:   # an event or a campaign of the catalog, nothing else
+        try:
+            known = cindex.read(folder)[0][CHOICES[key]]
+        except (model.DescriptionError, OSError, ValueError):
+            raise ValueError("the index of the catalog cannot be read: run catalog.py index, then try again")
+        if value not in known:
+            raise ValueError("%s: no %s %r in this catalog" % (key, key, value))
     path = os.path.join(folder, "datasets", did + ".toml")
     with LOCK:
         with open(path, encoding="utf-8") as f:
@@ -189,6 +229,152 @@ def set_field(folder, did, key, value, who):
     if stale:
         raise ValueError("the description is changed, not the index: run catalog.py index to show it")
     return before, value
+
+
+def _toml_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return repr(v)
+    return _toml_string(v)
+
+
+def check_table_value(value):
+    """A value of a free table as kept: a text of one line, a finite number, yes/no; None removes the key."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and value != value or value in (float("inf"), float("-inf")) or abs(value) > 1e15:
+            raise ValueError("a finite number")
+        return value
+    if not isinstance(value, str):
+        raise ValueError("a text, a number or yes/no")
+    value = value.strip()
+    if len(value) > TVALUE_MAX or "\n" in value or any(ord(c) < 32 for c in value):
+        raise ValueError("one line of %d characters at most" % TVALUE_MAX)
+    return value or None
+
+
+def _comment_of(line):
+    """The comment at the end of a line "key = value  # ..." (with the spaces before it), "" when none: the first #
+    after which the line before it is still valid TOML (a # inside a text is not one)."""
+    for m in re.finditer("#", line):
+        try:
+            tomllib.loads(line[:m.start()])
+        except tomllib.TOMLDecodeError:
+            continue
+        head = line[:m.start()]
+        return line[len(head.rstrip()):]
+    return ""
+
+
+def toml_table_set(text, table, key, value):
+    """The text with key of the top-level table [table] set to value (None: removed), the rest as it was. A table
+    written another way (dotted keys, inline) or a value over several lines: ValueError (edit the file by hand)."""
+    lines = text.split("\n")
+    heads = [i for i, x in enumerate(lines) if re.match(r"\s*\[", x)]
+    at = next((i for i in heads if re.fullmatch(r"\s*\[\s*%s\s*\]\s*(#.*)?" % re.escape(table), lines[i])), None)
+    new = None if value is None else "%s = %s" % (key, _toml_value(value))
+    if at is None:
+        if re.search(r"(?m)^\s*%s\s*[.=]" % re.escape(table), text):
+            raise ValueError("[%s] is written another way in this file: edit it by hand" % table)
+        if new is None:
+            return text
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return "\n".join(lines + ["", "[%s]" % table, new, ""])
+    end = next((i for i in heads if i > at), len(lines))
+    row = next((i for i in range(at + 1, end) if re.match(r"\s*%s\s*=" % re.escape(key), lines[i])), None)
+    if row is not None:
+        rest = lines[row].split("=", 1)[1].lstrip()
+        if rest.startswith(('"""', "'''", "[", "{")):
+            raise ValueError("%s.%s is written over several lines or as a list: edit it by hand" % (table, key))
+        lines[row:row + 1] = [] if new is None else [new + _comment_of(lines[row])]   # its comment stays
+        return "\n".join(lines)
+    if new is None:
+        return text
+    j = end
+    while j > at + 1 and not lines[j - 1].strip():
+        j -= 1
+    lines.insert(j, new)
+    return "\n".join(lines)
+
+
+def set_table_key(folder, did, table, key, value, who):
+    """Change one key of a free table of datasets/<did>.toml (sensor, optics, settings, position) and of the index,
+    as set_field does for a field. Returns (before, after)."""
+    if not model.ID_RE.match(did or ""):
+        raise ValueError("bad dataset id")
+    if table not in TABLES:
+        raise ValueError("table: one of %s" % ", ".join(TABLES))
+    if not isinstance(key, str) or not TKEY_RE.fullmatch(key):
+        raise ValueError("a name of lower-case letters, digits and _ (40 at most)")
+    value = check_table_value(value)
+    path = os.path.join(folder, "datasets", did + ".toml")
+    with LOCK:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        old = tomllib.loads(text)
+        new_text = toml_table_set(text, table, key, value)
+        try:
+            new = tomllib.loads(new_text)
+        except tomllib.TOMLDecodeError as e:
+            raise ValueError("the file would not be valid: %s" % e)
+        want = copy.deepcopy(old)
+        t = want.setdefault(table, {})
+        if value is None:
+            t.pop(key, None)
+            if not t and table not in old:
+                want.pop(table)
+        else:
+            t[key] = value
+        if not isinstance(old.get(table, {}), dict) or new != want:
+            raise ValueError("the file could not be changed safely: edit datasets/%s.toml by hand" % did)
+        before = (old.get(table) or {}).get(key)
+        if before == value:
+            return before, value
+        try:
+            cindex.read(folder)
+        except (model.DescriptionError, OSError, ValueError):
+            raise ValueError("the index of the catalog cannot be read: run catalog.py index, then try again")
+        _replace(path, did, new_text)
+        stale = False
+        try:
+            idx, _ = cindex.read(folder)
+            d = idx["datasets"].get(did)
+            if d is not None:
+                t = d.setdefault(table, {})
+                if value is None:
+                    t.pop(key, None)
+                else:
+                    t[key] = value
+                cindex.write(idx)
+        except (model.DescriptionError, OSError, ValueError):
+            stale = True
+    audit(folder, who, "dataset.%s.%s" % (table, key), dataset=did, before=before, after=value, **({"index": "not updated"} if stale else {}))
+    if stale:
+        raise ValueError("the description is changed, not the index: run catalog.py index to show it")
+    return before, value
+
+
+def _replace(path, did, text):
+    """The file written at once (a reader never sees half of it), with the mode it had."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + did + ".", suffix=".toml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 # ---- the requests of computation ----
@@ -325,8 +511,33 @@ def requests(folder):
     return out
 
 
-def add_request(folder, d, sid, params, note, who):
-    """Put a request in the queue: the dataset and the session (ids from the index), the four settings checked."""
+RUNNER_ALIVE_S = 180   # a runner that looked at the queue less than this ago is waiting for requests
+
+
+def runner_info(folder):
+    """What the runner said of itself in runs/runner.json (runner.say_runner): its FMDT (program, version line, tag,
+    commits since, commit, sha256, its options from --help), its fixed options, when it last looked at the queue
+    (age_s). None when no runner ever started on this catalog. Only a file: every value is checked here."""
+    j = read_request(os.path.join(folder, "runs", "runner.json"), 256 * 1024)
+    if not isinstance(j, dict):
+        return None
+    txt = lambda v, n=300: str(v)[:n] if isinstance(v, (str, int)) and not isinstance(v, bool) else None
+    out = {k: txt(j.get(k)) for k in ("program", "version_line", "tag", "commit", "sha256", "seen_utc")}
+    out["since_tag"] = j["since_tag"] if isinstance(j.get("since_tag"), int) and not isinstance(j.get("since_tag"), bool) else None
+    out["opts"] = [x[:100] for x in j.get("opts") or [] if isinstance(x, str)][:100] if isinstance(j.get("opts"), list) else []
+    o = j.get("options")
+    out["options"] = {k: bool(v) for k, v in o.items() if isinstance(k, str) and re.fullmatch(r"--?[a-z0-9-]{1,40}", k)} if isinstance(o, dict) else None
+    try:
+        out["age_s"] = max(0, int(time.time() - calendar.timegm(time.strptime(out["seen_utc"][:19], "%Y-%m-%dT%H:%M:%S"))))
+    except (TypeError, ValueError, OverflowError):
+        out["age_s"] = None
+    return out
+
+
+def add_request(folder, d, sid, params, note, who, more=None, fmdt_extra=None, live_tracks=False):
+    """Put a request in the queue: the dataset and the session (ids from the index), the four settings checked, the
+    optional ones of FMDT_MORE (more), FMDT_EXTRA (fmdt_extra: options checked against the --help of the FMDT of the
+    runner, runner_info), and whether its tracks are drawn live (FMDT then writes a log per frame)."""
     if not any(s["id"] == sid for s in d["sessions"]):
         raise ValueError("no such session")
     if d.get("format", "meteorlink-segments") != "meteorlink-segments":   # FMDT runs on the frames of the segments
@@ -334,6 +545,14 @@ def add_request(folder, d, sid, params, note, who):
     vals, err = check_fmdt_params(params if isinstance(params, dict) else {})
     if err:
         raise ValueError(err)
+    extra, err = check_fmdt_more(more)
+    if err:
+        raise ValueError(err)
+    toks, err = check_fmdt_extra(fmdt_extra if fmdt_extra is not None else "", (runner_info(folder) or {}).get("options"), field_options(extra))
+    if err:
+        raise ValueError(err)
+    if not isinstance(live_tracks, bool):
+        raise ValueError("live_tracks: yes or no")
     note = (note or "").strip() if isinstance(note, str) else ""
     if len(note) > 300 or any(ord(c) < 32 for c in note):
         raise ValueError("note: one line of 300 characters at most")
@@ -344,9 +563,16 @@ def add_request(folder, d, sid, params, note, who):
         if os.path.exists(os.path.join(_qdir(folder), rid + ".json")):
             raise ValueError("try again")   # the same second and the same 32 random bits: never overwritten
         r = {"id": rid, "utc": _now(), "created_ns": time.time_ns(), "who": who, "dataset": d["id"], "session": sid, "fmdt": vals, "note": note,
-             "state": "waiting", "options": " ".join("%s %s" % (opt, vals[k]) for k, _, opt, _, _ in FMDT_PARAMS)}
+             "state": "waiting", "options": " ".join(["%s %s" % (opt, vals[k]) for k, _, opt, _, _ in FMDT_PARAMS]
+                                                     + ["%s %s" % (opt, extra[k]) for k, opt, *_ in FMDT_MORE if k in extra] + toks),
+             "live_tracks": live_tracks}
+        if extra:
+            r["fmdt_more"] = extra
+        if toks:
+            r["fmdt_extra"] = " ".join(toks)
         write_request(folder, r)
-    audit(folder, who, "request.add", request=rid, dataset=d["id"], session=sid, fmdt=vals)
+    audit(folder, who, "request.add", request=rid, dataset=d["id"], session=sid, fmdt=vals, **({"fmdt_more": extra} if extra else {}),
+          **({"fmdt_extra": " ".join(toks)} if toks else {}))
     return r
 
 
