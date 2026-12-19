@@ -391,6 +391,12 @@ Nothing written by FMDT is modified.
   object never goes in twice (↻ compares again after an undo). A proposal never removes a label and never writes by
   itself: the comparison (`POST /api/gt/proposal`, `meteorlink/review/proposal.py`) only reads. Tests:
   `python3 dev/test_proposal.py`.
+- **Video…**: an MP4 of frames of a recorded night as they are shown (gain, levels and curve of *Image*; the levels
+  taken once, on the middle frame, so that the sky does not flicker): the object selected with a second before and
+  after, else two seconds around the frame shown, the whole image or the part around the object, at the speed of the
+  night or slowed ×½, ×¼, at most a minute. Made by ffmpeg (H.264) on the machine, one at a time; to look at and to
+  show, never to measure. The module is shared with MeteorLink Catalog (`meteorlink/review/video.py`,
+  `static/app/replay/video.js`). Tests: `python3 dev/test_video.py`.
 
 Files (module `meteorlink/review/groundtruth.py`), written atomically at every change:
 
@@ -442,7 +448,9 @@ Ground truth: `GET /api/gt?folder=<night>` or `?src=demo`, `GET /api/gt/export?f
 `?src=demo&video=<file>`; `POST /api/gt/save` (`{"folder"|"src", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend,
 yend, note}}`, frames of the timeline), `/api/gt/delete` (`{"id"}`), `/api/gt/undo`, `/api/gt/proposal`
 (`{"folder", "file": <the parsed JSON of a file of labels>}` → `{rows: [{status: new|changed|same, entry, id, num,
-changes, was}], missing, count, skipped, about}`, writes nothing).
+changes, was}], missing, count, skipped, about}`, writes nothing). `GET /api/replay/video.mp4?folder=<night>&a=&b=`
+with the display settings (`gain`, `stretch`, `auto`, `black`, `white`, `scale`, `x y w h`, `speed`): the video;
+`&check=1`: what it would be (frames, size), or why it cannot be made.
 
 ## Options typed by hand (tab Start)
 

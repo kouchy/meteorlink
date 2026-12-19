@@ -12,6 +12,7 @@ from meteorlink.review import groundtruth
 from meteorlink.review import host
 from meteorlink.review import proposal
 from meteorlink.review import replay
+from meteorlink.review import video
 
 from meteorlink.core import DEMO, STATE_DIR, read_json, run
 from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_display
@@ -122,6 +123,33 @@ def replay_frame(q):
     meta["total"] = n.total
     hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
     return display_png(hi, lo, meta, q)
+
+
+def replay_video(q, out=None):
+    """A video (MP4) of frames a..b of a recorded night as the page shows them (video.py). out None: what it would be
+    ({first, last, frames, width, height, codec}), without making it. ValueError: what cannot be made, said."""
+    folder = q.get("folder", [""])[0]
+    codec = video.available()
+    if not codec:
+        raise video.VideoError("no video on this machine: ffmpeg is not installed")
+    try:
+        a, b = int(q.get("a", [""])[0]), int(q.get("b", [""])[0])
+    except ValueError:
+        raise video.VideoError("bad parameter")
+    n = get_night(folder)
+    n.refresh(max_age=5)
+    s = video.settings(q)
+    a0, b0, vw, vh, _ = video.plan(n, a, b, s)
+    if out is None:
+        return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
+    u0 = n.frame(a0)[1].get("utc")
+    name = os.path.basename(os.path.normpath(folder))
+    about = {"title": "Night %s: frames %d to %d" % (name, a0 + 1, b0 + 1),
+             "comment": "First frame %s UTC. Shown as the dashboard showed it (8 bits, display settings), not the data."
+                        % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(u0)) + ".%03d" % (round(u0 * 1000) % 1000) if u0 else "?")}
+    info = video.make(n, a0, b0, s, out, about)
+    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name), a0 + 1, b0 + 1)
+    return info
 
 
 def demo_frame(q):

@@ -1,0 +1,56 @@
+// A video (MP4) of frames of the source shown, as the viewer shows them: what both pages ask their server
+// (/api/replay/video.mp4, meteorlink/review/video.py). The frames of the object selected with a second before and
+// after (else two seconds around the frame shown), the whole image or the part around the object, at the speed of
+// the night or slowed. The page offers it its own way: MeteorLink Campaign a button of the ground truth bar
+// (app/video.js), MeteorLink Catalog its Download menu.
+
+import {$} from '../base/core.js';
+import {GT} from './groundtruth.js';
+import {R, rFps, rWhere} from './source.js';
+
+export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
+
+// the object selected, when it has its two points (a part of the image can be taken around it)
+export function videoObject() {
+  const o = GT.sel || GT.trk;
+  return o && o.xbeg != null && o.xend != null && o.ybeg != null && o.yend != null ? o : null;
+}
+
+// [first, last] frames: the object selected with a second before and after, else two seconds around the frame shown
+export function videoRange() {
+  const f = Math.round(rFps()), total = R.info ? R.info.total : 0, o = GT.sel || GT.trk;
+  const [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
+  return [Math.max(0, a), Math.max(0, Math.min(total - 1, b))];
+}
+
+// the part of the image around the object: its first and last positions with a margin, 4:3, inside the image
+export function videoCrop(o) {
+  const W = R.info.w, H = R.info.h;
+  const m = 80, x0 = Math.min(o.xbeg, o.xend) - m, x1 = Math.max(o.xbeg, o.xend) + m, y0 = Math.min(o.ybeg, o.yend) - m, y1 = Math.max(o.ybeg, o.yend) + m;
+  let w = Math.max(x1 - x0, (y1 - y0) * 4 / 3, 320), h = w * 3 / 4;   // 320 wide at least: a short object still has its sky
+  if (w > W) { w = W; h = Math.min(H, w * 3 / 4); }
+  if (h > H) { h = H; w = Math.min(W, h * 4 / 3); }
+  const x = Math.max(0, Math.min(W - w, (x0 + x1) / 2 - w / 2)), y = Math.max(0, Math.min(H - h, (y0 + y1) / 2 - h / 2));
+  return [Math.round(x), Math.round(y), Math.floor(w), Math.floor(h)];
+}
+
+// the query of /api/replay/video.mp4: the source, the frames, the display settings of Image, the part, the speed
+export function videoParams(a, b, part, speed) {
+  const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o) : null;
+  const p = new URLSearchParams({...rWhere(), a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
+                                 speed, scale: c ? '1' : String(Math.max(1, Math.ceil(R.info.w / 1920)))});
+  if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }
+  return p;
+}
+
+// what the server says of it: {frames, width, height, codec} or {error}
+export async function videoCheck(p) {
+  const r = await fetch('/api/replay/video.mp4?' + p + '&check=1').catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
+  return r && r.ok ? j : {error: j.error || 'cannot be made now'};
+}
+
+export function videoNote(j, speed) {
+  const sp = +speed;
+  return `${j.frames.toLocaleString('en')} frames · ${j.width}×${j.height} · ${(j.frames / (rFps() * sp)).toFixed(1)} s of video${sp < 1 ? ` (slowed ×${sp === 0.5 ? '½' : '¼'})` : ''}`;
+}

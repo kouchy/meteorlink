@@ -1,10 +1,13 @@
 """HTTP side of the dashboard: who sends a request, the routes, the answers."""
 
+import contextlib
 import ipaddress
 import json
 import os
 import re
 import socket
+import tempfile
+import threading
 import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
@@ -30,10 +33,12 @@ from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.review.review import (
     clip_allowed, demo_frame, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
-    replay_sources, web_clip,
+    replay_sources, replay_video, web_clip,
 )
+from meteorlink.review import video
 from meteorlink.campaign.status import build_status
 
+VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
 
 
@@ -262,6 +267,29 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
 
+    def get_replay_video(self, q):
+        """/api/replay/video.mp4?folder=&a=&b= and the display settings (video.py): the frames as the page shows them,
+        in MP4; &check=1: what it would be. One made at a time; the file is removed once sent."""
+        try:
+            if q.get("check") == ["1"]:
+                return self.send_json(200, replay_video(q))
+        except (ValueError, OSError) as e:   # VideoError is a ValueError
+            return self.send_json(400 if isinstance(e, video.VideoError) else 404, {"error": str(e)})
+        if not VIDEO_LOCK.acquire(blocking=False):
+            return self.send_json(503, {"error": "another video is being made: try again in a moment"})
+        fd, path = tempfile.mkstemp(dir=STATE_DIR, prefix=".video-", suffix=".mp4")
+        os.close(fd)
+        try:
+            try:
+                info = replay_video(q, path)
+            except (ValueError, OSError, RuntimeError) as e:
+                return self.send_json(400 if isinstance(e, video.VideoError) else 503, {"error": str(e)})
+            self.send_file(path, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % info["name"]})
+        finally:
+            VIDEO_LOCK.release()
+            with contextlib.suppress(OSError):
+                os.remove(path)
+
     def get_clip(self, q):
         path = q.get("path", [""])[0]
         if not clip_allowed(path):
@@ -285,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/demo/info": get_demo_info, "/api/demo/frame.png": get_demo_frame,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress,
-        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame,
+        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/video.mp4": get_replay_video,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }
 

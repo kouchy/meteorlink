@@ -45,6 +45,7 @@ sys.path.insert(0, ROOT)
 from meteorlink import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
 from meteorlink.review import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
 from meteorlink.review import proposal     # noqa: E402  (the real comparison of a proposal of labels with the ground truth)
+from meteorlink.review import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
 sys.path.insert(0, HERE)
@@ -1850,6 +1851,43 @@ def replay_frame(w, now, q):
     return render(n.sky, n.w, n.h, n.active(g), g, q, meta)
 
 
+class VideoNight:
+    """A night of the demo as video.py reads one: its frames at full size, 8 bits (the sky and the objects drawn)."""
+
+    def __init__(self, n, now):
+        self.n, self.total = n, n.total(now)
+        self.segs = [types.SimpleNamespace(fps=25.0)]
+
+    def frame(self, g):
+        n = self.n
+        buf = bytearray(sky(n.sky, n.w, n.h, 1, (g * 7 + g // 3) % VARIANTS))
+        draw_objects(buf, n.w, n.h, 1, n.active(g), g)
+        return bytes(buf), {"w": n.w, "h": n.h, "fmt": "Mono8", "utc": n.utc_of(g)}
+
+
+VIDEO_LOCK = threading.Lock()
+
+
+def replay_video(w, now, q, out=None):
+    """The real video of meteorlink/review/video.py, of the frames of a demo night (as review.replay_video)."""
+    codec = video.available()
+    if not codec:
+        raise video.VideoError("no video on this machine: ffmpeg is not installed")
+    try:
+        a, b = int(q.get("a", [""])[0]), int(q.get("b", [""])[0])
+    except ValueError:
+        raise video.VideoError("bad parameter")
+    folder = q.get("folder", [""])[0]
+    n = VideoNight(get_night(w, folder), now)
+    s = video.settings(q)
+    a0, b0, vw, vh, _ = video.plan(n, a, b, s)
+    if out is None:
+        return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
+    info = video.make(n, a0, b0, s, out, {"title": "Night %s (demo): frames %d to %d" % (os.path.basename(folder), a0 + 1, b0 + 1)})
+    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", os.path.basename(folder)), a0 + 1, b0 + 1)
+    return info
+
+
 def demo_frame(w, now, q):
     lib = w.lib
     g = max(0, min(lib.total - 1, int(q.get("g", ["0"])[0])))
@@ -2641,6 +2679,26 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, KeyError, OSError) as e:
                     return self.send_json(404, {"error": str(e)})
                 return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+            if path == "/api/replay/video.mp4":   # no lock: made apart, one at a time
+                try:
+                    if q.get("check") == ["1"]:
+                        return self.send_json(200, replay_video(w, now, q))
+                    if not VIDEO_LOCK.acquire(blocking=False):
+                        return self.send_json(503, {"error": "another video is being made: try again in a moment"})
+                    try:
+                        fd, out = tempfile.mkstemp(dir=TMP, suffix=".mp4")
+                        os.close(fd)
+                        try:
+                            info = replay_video(w, now, q, out)
+                            with open(out, "rb") as f:
+                                body = f.read()
+                        finally:
+                            os.remove(out)
+                    finally:
+                        VIDEO_LOCK.release()
+                    return self.send_bytes(body, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % info["name"]})
+                except (ValueError, OSError, RuntimeError) as e:
+                    return self.send_json(400, {"error": str(e)})
             m = re.match(r"^/api/sounds/([a-z_]+)\.wav$", path)
             if m:
                 b = wav_bytes(m.group(1))

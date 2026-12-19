@@ -25,6 +25,7 @@ import './replay/list.js';
 import './replay/draw.js';
 import {init as replayOverlays} from './replay/overlays.js';
 import {init as replayNavigate} from './replay/navigate.js';
+import './replay/video.js';
 
 // ---- the campaign ----
 import {init as machine} from './machine.js';
@@ -46,6 +47,7 @@ import './start/camera.js';
 import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
 import {init as proposal, propImage, propTimeline, srcChanged} from './proposal.js';
+import {init as videoButton} from './video.js';
 
 // What base/ and replay/ ask of the campaign (see base/hooks.js): given before anything runs.
 up.updActions = updActions;
@@ -87,6 +89,7 @@ monitorEnd();
 startOptions();
 clip();
 proposal();
+videoButton();
 
 // For the console of the browser and the regression bench (dev/regress): the state of the Replay, the values of a form.
 window.__meteorlink = {R, formData};
