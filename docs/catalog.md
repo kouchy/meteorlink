@@ -305,7 +305,11 @@ users_base = "ou=Users,dc=dalek"    # optional: the names of the members (posixA
 itself its first and last name, or a pseudonym, in the menu of its account (the header). It is the name written with
 the labels it proposes that the team accepts ("(proposed by NAME)"), else its login, and the box of a proposal says
 so and offers to give one before sending. Kept in `people.json` of the catalog folder (`people.dev.json` with
-`--dev-roles`); not the login of another of the team; each change in the audit log (`POST /api/me/name`).
+`--dev-roles`); each change in the audit log (`POST /api/me/name`). A name is compared as written (NFKC, invisible
+characters out, spaces and case aside): it may not be the login, the chosen name or the name in the directory of
+someone else of the team, nor may a visitor propose under one (the members of the groups are read once at start, in
+the background). Its parentheses close, one level: it is written as "(proposed by NAME)", and a credit is always
+found to be masked, even an older one with parentheses that do not close.
 
 *Administration > Accounts and roles* also lists **who is in the groups** of the roles (those of `roles.yaml` and the
 three `meteorlink_*`), with their names when `users_base` is given and the role each one gets; read from the
@@ -759,8 +763,12 @@ such a folder the same way, but its list of nights shows ours only. The extract 
 A folder of videos is read the same way (`VideoNight`, on `formats/video.py`): ffprobe says the size, the rate, the
 number of frames of each file and the time written in it (`creation_time`), else a date and time in its name
 (`cam_20251213_213015.mp4`, `2025-12-13T21-30-15`), else the date of the file (approximate: `time_from` says which).
-Its files follow each other in time order; ffmpeg decodes 32 frames at a time (one seek) as 8-bit gray, the last
-blocks kept. ffmpeg and ffprobe must be installed (`apt install ffmpeg`); they get their arguments as a list, never
+Its files follow each other in time order; ffmpeg decodes up to 32 frames at a time (64 MB at most) as 8-bit gray,
+the last blocks kept (256 MB at most a session). In a container with an index (MP4, MKV, MOV, AVI, MPG, WebM) it
+seeks first; a transport stream (`.ts`, `.mts`, `.m2ts`) or a bare stream (`.h264`, `.h265`, `.mjpeg`) has none and
+ffmpeg's seek lands on the wrong frame there: such a file is decoded from its start, its process kept to read on
+(going back starts again), exact but slower on long files. What ffprobe says of a file is kept while it does not
+change. ffmpeg and ffprobe must be installed (`apt install ffmpeg`); they get their arguments as a list, never
 through a shell, and a name starting with `-` is given with its folder. Colour videos are read as their gray.
 
 An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of

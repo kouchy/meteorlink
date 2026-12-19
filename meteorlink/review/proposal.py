@@ -46,24 +46,46 @@ CREDIT_RE = re.compile(r"\s*\(proposed by (?:[^()\n]|\([^()\n]*\)){1,80}\)$")   
 ANONYMOUS = "a visitor"   # the credit of a name that is not shown
 
 
+CREDIT_OPEN = "(proposed by "
+
+
+def _credit_span(note):
+    """(start, name) of the credit at the end of a note, None when there is none. The usual form (CREDIT_RE); else,
+    whatever follows the last "(proposed by " when the note ends with ")": a name with unbalanced parentheses written
+    before they were refused is still found, so that it can be masked (never shown for want of being recognised)."""
+    if not isinstance(note, str):
+        return None
+    m = CREDIT_RE.search(note)
+    if m:
+        return m.start(), m.group(0).strip()[len(CREDIT_OPEN):-1]
+    body = note.rstrip()
+    i = body.rfind(CREDIT_OPEN)
+    if i < 0 or not body.endswith(")") or "\n" in body[i:]:
+        return None
+    j = i
+    while j and note[j - 1] in " \t":
+        j -= 1
+    return j, body[i + len(CREDIT_OPEN):-1]
+
+
 def credit(note):
     """The name credited at the end of a note ("... (proposed by NAME)"), None when there is none."""
-    m = CREDIT_RE.search(note or "") if isinstance(note, str) else None
-    return m.group(0).strip()[len("(proposed by "):-1] if m else None
+    c = _credit_span(note)
+    return c[1] if c else None
 
 
 def mask_credit(note, publish=True, withdrawn=()):
     """The note as the site shows it: the credit kept, or "(proposed by a visitor)" when names are not shown or when
     this one was withdrawn on its owner's request (withdrawn: names, compared without case nor extra spaces). The
     data are never changed: only what is served."""
-    name = credit(note)
-    if name is None:
+    c = _credit_span(note)
+    if c is None:
         return note
+    start, name = c
     norm = lambda x: " ".join(x.split()).casefold()
     if publish and norm(name) not in {norm(w) for w in withdrawn}:
         return note
-    m = CREDIT_RE.search(note)
-    return note[:m.start()] + (" " if m.start() else "") + "(proposed by %s)" % ANONYMOUS
+    return note[:start] + (" " if start else "") + "(proposed by %s)" % ANONYMOUS
 
 
 # what the team of MeteorLink Catalog decided of an object it proposes ("decision" of an entry of its file): Campaign

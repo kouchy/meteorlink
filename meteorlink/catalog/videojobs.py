@@ -37,6 +37,7 @@ class Jobs:
         self.jobs = {}       # id -> job (dict)
         self.order = []      # ids waiting, oldest first
         self.workers = 0     # threads alive
+        self.want = 1        # threads wanted (videos.workers, as the last job found it)
         self.making = 0
 
     # ---- asking ----
@@ -58,16 +59,17 @@ class Jobs:
                        path=os.path.join(self.dir, jid + ".mp4"))
             self.jobs[jid] = job
             self.order.append(jid)
-            self._spawn(limits["workers"])
+            self.want = limits["workers"]
+            self._spawn(self.want)
             self.lock.notify_all()
             return self._public(job)
 
     def _spawn(self, n):
         while self.workers < n:
             self.workers += 1
-            threading.Thread(target=self._work, args=(n,), daemon=True, name="video-worker").start()
+            threading.Thread(target=self._work, daemon=True, name="video-worker").start()
 
-    def _work(self, n):
+    def _work(self):
         while True:
             with self.lock:
                 while not self.order:
@@ -75,7 +77,7 @@ class Jobs:
                         if not self.order:
                             self.workers -= 1
                             return
-                if self.making >= n:   # the setting was lowered: this one ends
+                if self.making >= self.want:   # the setting was lowered: this one ends
                     self.workers -= 1
                     return
                 jid = self.order.pop(0)
@@ -174,7 +176,7 @@ class Jobs:
         """At start: the videos a former run left in cache/videos/ go (nobody can ask them any more)."""
         with contextlib.suppress(OSError):
             for n in os.listdir(self.dir):
-                if n.endswith(".mp4") or n.startswith("."):
+                if n.endswith((".mp4", ".mp4.part")) or n.startswith("."):   # made, or cut short by a stop
                     with contextlib.suppress(OSError):
                         os.remove(os.path.join(self.dir, n))
 

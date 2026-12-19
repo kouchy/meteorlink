@@ -24,6 +24,14 @@ const latOf = y => 180 / Math.PI * Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
 // host: an element (its content is replaced). points: [{lat, lon, title, href, kind ('campaign' | 'dataset'), sub}].
 // tiles: {tiles, attribution, max_zoom} or null. Returns {fit(), only(a, b)} or null when no point has coordinates:
 // only(a, b) shows the places of that period only (seconds UTC; null: all), as the timeline above shows it.
+const MAPS = new Set();   // WeakRefs to the hosts of the maps made (theme changes)
+new MutationObserver(() => {
+  for (const r of MAPS) {
+    const h = r.deref();
+    if (!h || !h.isConnected || !h._repaint) MAPS.delete(r); else h._repaint();
+  }
+}).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+
 export function placesMap(host, points, {tiles = null, title = 'Places', note = ''} = {}) {
   points = points.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
   if (!points.length) { host.hidden = true; return null; }
@@ -64,7 +72,10 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   const gcv = host.querySelector('.map-globe'), gs = {lon: 0, lat: 20, zoom: 1};   // the globe: the point in the middle, its zoom
   let G;   // made when first shown (null: no WebGL here, the button says so)
   const globe = () => { if (G === undefined) G = makeGlobe(gcv); return G; };
-  const gst = () => Object.assign({W: W(), H: H()}, gs);
+  const gst = () => {   // its state for globe.js: the longitude back in -180..180 (turned many times, it would leave the textures)
+    gs.lon = ((gs.lon + 180) % 360 + 360) % 360 - 180;
+    return Object.assign({W: W(), H: H()}, gs);
+  };
   if (view === 'globe' && !globe()) view = 'world';
   const W = () => box.clientWidth, H = () => box.clientHeight, world = () => TILE * 2 ** st.z;
   const px = (x, y) => [(x - st.cx) * world() + W() / 2, (y - st.cy) * world() + H() / 2];
@@ -289,12 +300,10 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   split.addEventListener('dblclick', () => setH(null));
   split.addEventListener('keydown', e => { const d = {ArrowUp: -24, ArrowDown: 24}[e.key]; if (d) { setH(box.getBoundingClientRect().height + d); e.preventDefault(); } });
   new ResizeObserver(() => draw()).observe(box);
-  // the globe is painted in the colours of the theme (a texture, not CSS): painted again when the theme changes
-  const themes = new MutationObserver(() => {
-    if (!host.isConnected) { themes.disconnect(); return; }   // another page: this map is gone
-    if (view === 'globe' && G) requestAnimationFrame(draw);
-  });
-  themes.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+  // the globe is painted in the colours of the theme (a texture, not CSS): painted again when the theme changes. One
+  // observer for the page; each map holds its own callback (host._repaint): a map gone keeps nothing alive
+  host._repaint = () => { if (view === 'globe' && G) requestAnimationFrame(draw); };
+  MAPS.add(new WeakRef(host));
   requestAnimationFrame(() => { if (W()) fit(); });   // else when the map gets its width (ResizeObserver)
   const at = href => points.find(p => p.href === href);
   return {fit, only(a, b) {

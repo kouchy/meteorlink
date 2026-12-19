@@ -136,6 +136,8 @@ def clean_name(v):
     v = _text(raw)
     if not 1 <= len(v) <= NAME_MAX or not any(c.isalnum() for c in v):
         raise ValueError("a name or pseudonym of 1 to %d characters, one line, with a letter or a digit" % NAME_MAX)
+    if not re.fullmatch(r"(?:[^()]|\([^()]*\))*", v):   # written as "(proposed by NAME)": its parentheses close, one level
+        raise ValueError("parentheses in a name must close, one level only: e.g. Jane D. (FR)")
     return v
 
 

@@ -98,9 +98,9 @@ def check(key, value):
         if not isinstance(value, bool):
             raise SettingsError("%s: true or false" % key)
         return value
-    if typ is list:   # names: a list of texts (or one text, a name a line or after a comma), kept without repeats
+    if typ is list:   # names: a list of texts (or one text, a name a line: "Dupont, Jean" is one name), kept without repeats
         if isinstance(value, str):
-            value = [x for ln in value.splitlines() for x in ln.split(",")]
+            value = value.splitlines()
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise SettingsError("%s: a list of names" % key)
         out = []

@@ -1632,6 +1632,15 @@ def test_names_directory(tmp, cat):
     check("credit: hidden when names are not shown", compare.mask_credit(n, False, []) == "bright, long (proposed by a visitor)")
     check("credit: hidden when withdrawn (case and spaces ignored)", compare.mask_credit(n, True, ["  jane   DOE "]) == "bright, long (proposed by a visitor)")
     check("credit: a note that is only a credit", compare.mask_credit("(proposed by X (FR))", False) == "(proposed by a visitor)")
+    for odd in ("Bob :)", "a (b", "A ((B))"):   # parentheses that do not close, written before they were refused: still masked
+        nn = "faint (proposed by %s)" % odd
+        check("credit: an odd name is masked all the same: " + odd, compare.mask_credit(nn, False) == "faint (proposed by a visitor)"
+              and compare.mask_credit(nn, True, [odd.upper()]) == "faint (proposed by a visitor)" and compare.mask_credit(nn, True, []) == nn)
+    from meteorlink.catalog import people as cpeople, proposals
+    check("names: parentheses must close, one level", _refused(lambda: proposals.clean_name("Bob :)")) and _refused(lambda: proposals.clean_name("A ((B))"))
+          and proposals.clean_name("Jane (FR)") == "Jane (FR)")
+    check("names compared as written: full-width letters, soft hyphens, spaces, case", cpeople.name_key("\uff41\uff43a\u00adssagne") == "acassagne"
+          and cpeople.name_key("  Jane   DOE ") == "jane doe")
     # settings: yes / no, and lists of names
     folder = os.path.join(tmp, "names_settings")
     os.makedirs(folder)
@@ -1642,7 +1651,8 @@ def test_names_directory(tmp, cat):
                        ("a name on two lines", "names.withdrawn", ["a\x07b"]), ("a name too long", "names.withdrawn", ["x" * 81]),
                        ("not a list", "names.withdrawn", {"a": 1})]:
         check("settings refused: " + what, _refused(lambda: settings.check(k, v)))
-    check("settings: names one a line or after a comma, without repeats", settings.check("names.withdrawn", "Jane Doe\n jane doe, Zed ") == ["Jane Doe", "Zed"])
+    check("settings: names one a line (a comma is part of a name), without repeats",
+          settings.check("names.withdrawn", "Jane Doe\n jane doe\nDupont, Jean ") == ["Jane Doe", "Dupont, Jean"])
     try:
         st.set("names.withdrawn", ["Jane Doe"])
         st.set("names.publish_proposers", False)
@@ -1710,7 +1720,11 @@ def test_names_directory(tmp, cat):
         check("demo: a request for another host name (DNS rebinding) is refused", get(base, "/api/catalog", headers={"Host": "evil.example:80"})[0] == 421
               and get(base, "/api/catalog", headers={"Host": "localhost:1"})[0] == 200)
         r = get(base, "/api/proposal", "POST", json.dumps({"d": "gem26-a", "s": "12", "name": " BOSS ", "file": {}}).encode(), {"Content-Type": "application/json"})
-        check("demo: a visitor may not propose under a login of the team", r[0] == 400 and b"login" in r[2], r)
+        check("demo: a visitor may not propose under a login of the team", r[0] == 400 and b"someone of the team" in r[2], r)
+        r = get(base, "/api/proposal", "POST", json.dumps({"d": "gem26-a", "s": "12", "name": "\uff42\uff4f\uff53\uff53", "file": {}}).encode(), {"Content-Type": "application/json"})
+        check("demo: nor under it in full-width letters", r[0] == 400 and b"someone of the team" in r[2], r)
+        r = get(base, "/api/proposal", "POST", json.dumps({"d": "gem26-a", "s": "12", "name": "The Boss", "file": {}}).encode(), {"Content-Type": "application/json"})
+        check("demo: nor under the name of the directory of one of the team", r[0] == 400 and b"someone of the team" in r[2], r)
         get(base, "/api/session?d=gem26-a&s=12")
         keys = [k for k in web.BODIES if k[:2] == ("gem26-a", "12")]
         check("the answer of a session is kept per settings of the names (a name withdrawn is never served from the cache)",
@@ -1737,6 +1751,12 @@ def test_names_directory(tmp, cat):
         check("a name with a control character is refused (400)", get(base, "/api/me/name", "POST", json.dumps({"name": "a\u0007b"}).encode(), NJ)[0] == 400)
         m = json.loads(get(base, "/api/admin", headers=L("boss"))[2])["members"]
         check("the admin sees the name an account gave itself", m["chosen"].get("ann") == "Ann Annotator", m.get("chosen"))
+        BJ = dict(L("boss"), **{"Content-Type": "application/json"})
+        check("a name may not be the name another account gave itself (400)", get(base, "/api/me/name", "POST", json.dumps({"name": "ann  ANNOTATOR"}).encode(), BJ)[0] == 400)
+        check("a name may not be the name of someone else in the directory (400)", get(base, "/api/me/name", "POST", json.dumps({"name": "Ann A."}).encode(), BJ)[0] == 400)
+        check("a login written in full-width letters is that login (400)", get(base, "/api/me/name", "POST", json.dumps({"name": "\uff41\uff4e\uff4e"}).encode(), BJ)[0] == 400)
+        check("its own name of the directory is free for an account", get(base, "/api/me/name", "POST", json.dumps({"name": "The Boss"}).encode(), BJ)[0] == 200
+              and get(base, "/api/me/name", "POST", json.dumps({"name": ""}).encode(), BJ)[0] == 200)
         check("back to the login: an empty name", get(base, "/api/me/name", "POST", json.dumps({"name": ""}).encode(), NJ)[0] == 200
               and json.loads(get(base, "/api/catalog", headers=L("ann"))[2])["dev_account"]["name"] is None)
         check("demo: the audit log names the account", get(base, "/api/admin/settings", "POST", json.dumps({"key": "names.publish_proposers", "value": False}).encode(),

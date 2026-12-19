@@ -20,6 +20,16 @@ _LOCK = threading.Lock()
 _CACHE = {}   # path -> (signature, names)
 
 
+def name_key(name):
+    """A name as it is compared with others: cleaned as a visitor's (proposals.clean_name: NFKC, invisible characters
+    out; as it is written), spaces collapsed, case folded."""
+    try:
+        name = proposals.clean_name(name)
+    except ValueError:
+        pass
+    return " ".join(str(name or "").split()).casefold()
+
+
 def _path(folder, dev):
     return os.path.join(folder, DEV_FILE if dev else FILE)
 
@@ -54,13 +64,13 @@ def name_of(folder, login, dev=False):
 
 def set_name(folder, login, name, dev=False, taken=()):
     """Write the name of login (None or "": no name, its login is used). The name is cleaned as a visitor's
-    (proposals.clean_name); it may not be another login of the team (taken: logins, case folded). Returns (before,
-    after)."""
+    (proposals.clean_name); it may not be the login or the name of someone else (taken: name_key forms). Returns
+    (before, after)."""
     if name is not None and not isinstance(name, str):
         raise ValueError("a name: a text")
     name = proposals.clean_name(name) if name and name.strip() else None
-    if name and name.casefold() != login.casefold() and " ".join(name.split()).casefold() in taken:
-        raise ValueError("this name is the login of someone else of the team: choose another")
+    if name and name_key(name) != login.casefold() and name_key(name) in taken:
+        raise ValueError("this name is that of someone else (a login or a name of the team): choose another")
     p = _path(folder, dev)
     with _LOCK:
         try:

@@ -464,6 +464,7 @@ function dlFill() {
     localStorage.setItem('catalog_video_ov', DL.ov.join(',')); vidCheck();
   };
   if ($('#dlv_go')) $('#dlv_go').onclick = vidAsk;
+  vidJobShow();   // the menu made again: the video being made, or made (its link), still there
   if (DL.crop === 'object' && !videoObject()) DL.crop = 'whole';
   dlCheck(); vidCheck();
 }
@@ -490,7 +491,7 @@ async function vidCheck() {
   if (!Q.overlays) for (const x of document.querySelectorAll('[data-vov]')) { x.disabled = true; x.title = 'Needs numpy on the server'; }
   vidQueue(Q);
   const left = Q.daily ? Q.daily - Q.daily_used : 0;
-  go.disabled = !Q.daily || left <= 0 || Q.full || !!DL.job;
+  go.disabled = !Q.daily || left <= 0 || Q.full || vidBusy();
   DL.params = p;
 }
 
@@ -505,20 +506,23 @@ function vidQueue(Q) {
     ${Q.daily ? `${left} video${left === 1 ? '' : 's'} left today.` : 'No video for a visitor on this site.'}`;
 }
 
+// a video being made (waiting or making) holds the button; a video made does not (its link stays, another may be asked)
+const vidBusy = () => !!DL.job && ['waiting', 'making'].includes(DL.job.state);
+
 async function vidAsk() {
   const p = DL.params;
-  if (!p || DL.job) return;
+  if (!p || vidBusy()) return;
   $('#dlv_go').disabled = true;
   try {
     const r = await CTX.post('api/video/job', Object.fromEntries(p));
-    DL.job = r.job; vidFollow();
+    DL.job = r.job; DL.jobOf = CTX.d + '/' + CTX.s; vidFollow();
   } catch (e) { notify('error', 'No video: ' + e.message, 8000); $('#dlv_go').disabled = false; }
 }
 
 function vidJobShow() {
   const el = $('#dlv_job'), J = DL.job;
   if (!el) return;
-  if (!J) { el.innerHTML = ''; return; }
+  if (!J || DL.jobOf !== CTX.d + '/' + CTX.s) { el.innerHTML = ''; return; }   // none, or of another session
   const pct = J.total ? Math.round(100 * J.done / J.total) : 0;
   el.innerHTML = J.state === 'waiting' ? `<span class="note">${icon('clock', 'sm')} waiting: ${J.position === 1 ? 'next' : `${J.position}th in the queue`}</span> <button class="btn small" type="button" id="dlv_cancel">Cancel</button>`
     : J.state === 'making' ? `<span class="note">${icon('refresh-cw', 'sm')} being made: ${pct} %</span> <button class="btn small" type="button" id="dlv_cancel">Cancel</button>`

@@ -99,7 +99,8 @@ HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
 VIEWER_FORMATS = ("meteorlink-segments", "rms-ff", "video")   # what the viewer and the videos read (review/rmsnight.py for RMS and videos); the others: their files
 EXTRACT_FORMATS = ("meteorlink-segments",)   # what the extracts and the runner read (the frames as the camera gave them)
-FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.-]{1,80})")   # names compared, never joined
+JOBS_LOCK = threading.Lock()
+FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([^/]{1,765})")   # names compared, never joined
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
 ADMIN_TAB_RE = re.compile(r"/admin/(datasets|proposals|computations|downloads|settings|roles|audit)/?")   # the tabs of the page
 
@@ -439,6 +440,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.can("admin"):
             return "all"
         return self.accounts.groups(login) or None
+
+    def unseen(self, path, oid, c):
+        """True when the request or proposal oid belongs to a dataset this request may not see (hidden())."""
+        if not isinstance(oid, str):
+            return False
+        if "/request/" in path:
+            r = admin.read_request(os.path.join(c.folder, "requests", oid + ".json")) if admin.RID_RE.fullmatch(oid) else None
+        else:
+            r = proposals.read(c.folder, oid)
+        return bool(r) and self.hidden(r.get("dataset"), c)
 
     def hidden(self, did, c=None):
         """True when the dataset did exists but this request may not see it: its requests, runs and proposals are not
@@ -980,10 +991,11 @@ class Handler(BaseHTTPRequestHandler):
 
     @classmethod
     def video_jobs(cls):
-        if cls.jobs is None:
-            cls.jobs = videojobs.Jobs(cls.catalog.cache, make_video)
-            cls.jobs.sweep()
-        return cls.jobs
+        with JOBS_LOCK:   # made once, by the first request that needs it
+            if cls.jobs is None:
+                cls.jobs = videojobs.Jobs(cls.catalog.cache, make_video)
+                cls.jobs.sweep()
+            return cls.jobs
 
     def get_video(self, q):
         """/api/video.mp4?d=&s=&a=&b= and the display settings of the viewer (video.settings: gain, black, white,
@@ -1063,6 +1075,22 @@ class Handler(BaseHTTPRequestHandler):
             download.LOG.add(self.cat().folder, what="video", fmt="mp4", bytes=size)
             self.counted(self.send_stream(f, size, "video/mp4", name))
 
+    def taken_names(self, me=None):
+        """The names nobody may propose under but their owner (people.name_key forms): the logins of the team, the names
+        the accounts gave themselves, the names of the directory. me: a login, whose own names stay free for it."""
+        acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
+        mine = (me or "").casefold()
+        out = set()
+        if acc is not None:
+            out |= acc.known_logins()
+            hit = acc.members_cache
+            if hit:
+                out |= {people.name_key(v) for k, v in hit[2][1].items() if k.casefold() != mine and isinstance(v, str)}
+        out |= {people.name_key(v) for k, v in people.names(self.cat().folder, dev=self.accounts is None).items() if k.casefold() != mine}
+        out.discard(mine)
+        out.discard("")
+        return out
+
     def post_my_name(self):
         """{name}: the first and last name, or the pseudonym, a signed-in account gives itself (people.py): written
         with the labels it proposes that the team accepts, instead of its login. "" : back to the login."""
@@ -1075,8 +1103,7 @@ class Handler(BaseHTTPRequestHandler):
         acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
         c = self.cat()
         try:
-            before, after = people.set_name(c.folder, login, body.get("name"), dev=self.accounts is None,
-                                            taken=(acc.known_logins() if acc else set()) - {login.casefold()})
+            before, after = people.set_name(c.folder, login, body.get("name"), dev=self.accounts is None, taken=self.taken_names(login))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         admin.audit(c.folder, login, "account.name", before=before, after=after)
@@ -1097,7 +1124,13 @@ class Handler(BaseHTTPRequestHandler):
         ds = c.session({"d": [m.group(1)], "s": [m.group(2)]}, any_format=True) if m else None
         if not ds:
             return self.not_found()
-        folder, name, fmt = ds[1]["folder"], m.group(3), ds[0]["format"]   # listed from the folder: no night is opened
+        try:   # the name as the folder has it (a video file may hold spaces, accents...: percent-encoded in the address)
+            name = urllib.parse.unquote(m.group(3), errors="strict")
+        except UnicodeDecodeError:
+            return self.not_found()
+        if not name or len(name) > 255 or any(ord(ch) < 32 or ch in "/\\" for ch in name):
+            return self.not_found()
+        folder, fmt = ds[1]["folder"], ds[0]["format"]   # listed from the folder: no night is opened
         if fmt == download.SEGMENTS and name in download.session_files(folder):
             try:
                 body = json.dumps(download.session_json(os.path.join(folder, name)), indent=1).encode()
@@ -1167,7 +1200,8 @@ class Handler(BaseHTTPRequestHandler):
             if not c.session({"d": [d["id"]], "s": [s["id"]]}, any_format=True):
                 continue
             fl = download.files(s["folder"], d["format"])   # from the folder: no night is opened
-            out += [{"url": base + "/f/%s/%s/%s" % (d["id"], s["id"], n), "path": "%s/%s/%s" % (d["id"], s["id"], n), "bytes": b} for n, b in fl]
+            out += [{"url": base + "/f/%s/%s/%s" % (d["id"], s["id"], urllib.parse.quote(n, safe="")), "path": "%s/%s/%s" % (d["id"], s["id"], n), "bytes": b}
+                    for n, b in fl]
         name = "%s%s_manifest.%s" % (d["id"], "_" + sid if sid else "", fmt)
         if fmt == "json":
             body = json.dumps({"dataset": d["id"], "title": d["title"], "license": d.get("license"), "files": out,
@@ -1578,9 +1612,8 @@ class Handler(BaseHTTPRequestHandler):
         login = self.login() if signed else None
         # an account proposes under the name it gave itself (the menu of its account), else its login
         name = (people.name_of(c.folder, login, dev=self.accounts is None) or login) if login else body.get("name")
-        acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
-        if not login and isinstance(name, str) and acc is not None and " ".join(name.split()).casefold() in acc.known_logins():
-            return self.send_json(400, {"error": "this name is the login of someone of the team: choose another (or sign in)"})
+        if not login and isinstance(name, str) and people.name_key(name) in self.taken_names():
+            return self.send_json(400, {"error": "this name is that of someone of the team: choose another (or sign in)"})
         try:
             r = proposals.submit(c.folder, ds[0], ds[1], body.get("file"), name, self.visitor(), email=body.get("email"),
                                  comment=body.get("comment"), limits=limits, login=login)
@@ -1682,6 +1715,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not d:
                     return self.not_found()
                 return self.send_json(200, fmdt_preview(c.folder, d, body))
+            if path in ("/api/admin/request/cancel", "/api/admin/proposal/state", "/api/admin/proposal/decide") and self.unseen(path, body.get("id"), c):
+                return self.send_json(404, {"error": "no such " + ("request" if "request" in path else "proposal")})   # as if absent
+            if path == "/api/admin/proposal/remove" and isinstance(body.get("ids"), list) and any(self.unseen(path, x, c) for x in body["ids"]):
+                return self.send_json(404, {"error": "no such proposal"})
             if path == "/api/admin/request/cancel":
                 return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.who())})
             if path == "/api/admin/proposal/state":
@@ -1832,6 +1869,9 @@ def prepare(folder, dev_roles=False, accounts_=None):
     Handler.dev_roles = bool(dev_roles)
     Handler.dev_acc = accounts.dev_accounts(folder) if dev_roles else None
     Handler.accounts = accounts_
+    acc = accounts_ or (Handler.dev_acc[0] if Handler.dev_acc else None)
+    if acc is not None:   # the members of the groups read once at start (in the background): their logins and names are taken
+        threading.Thread(target=lambda: acc.members(pause=False), name="members", daemon=True).start()
     host.set_host(CatalogHost(c))
     replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:
     replay.set_follow(False)    # the tracks are those the recording left (tracks.txt, saved trajectories)

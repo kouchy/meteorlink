@@ -3,8 +3,14 @@ of the datasets of the inventory of the laboratory are in such files (design, se
 
 One file is one piece of the session (a segment of the timeline of the viewer); its frames follow those of the file
 before. What is known of each file comes from ffprobe (size, frame rate, number of frames, pixel format, the time
-written in it); its frames are decoded by ffmpeg, as 8-bit gray (Mono8), a block of BLOCK frames at a time (one seek,
-one process: the viewer asks the frames one after the other), the last blocks kept in memory.
+written in it; kept per file, read again when the file changes); its frames are decoded by ffmpeg, as 8-bit gray
+(Mono8), a block of frames at a time (BLOCK_BYTES at most), the last blocks kept in memory (KEPT_BYTES at most).
+
+Finding frame k: in a container with an index (MP4, MKV, MOV, AVI, MPG, WebM...) ffmpeg seeks before decoding (fast,
+exact to the frame). A transport stream (.ts, .mts, .m2ts) or a bare stream (.h264, .h265, .mjpeg) has no index and
+ffmpeg's seek there lands on the wrong frame: such a file is decoded from its start, the frames before k dropped
+inside ffmpeg, and the process is kept to read on (the viewer goes forward); going back starts again from the start.
+Exact, slower on long files.
 
 The time of the first frame of a file: the creation_time written in it; else a date and time in its name
 (20251213_213015, 2025-12-13T21-30-15...); else the date of the file, said approximate (`time_from`).
@@ -20,10 +26,17 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 
 EXT_RE = re.compile(r"^[^.].*\.(mp4|m4v|mov|mkv|avi|mpg|mpeg|mts|m2ts|ts|webm|h264|264|h265|265|hevc|mjpeg|mjpg|wmv|flv)$", re.IGNORECASE)
-BLOCK = 32           # frames decoded at once
-BLOCKS_KEPT = 6      # blocks kept in memory per session
+BLOCK = 32                     # frames decoded at once, at most
+BLOCK_BYTES = 64 * 2 ** 20     # ... and at most this many bytes (a 4K frame is 8 MB: 8 frames)
+KEPT_BYTES = 256 * 2 ** 20     # blocks kept in memory per session, in bytes
+NO_INDEX_RE = re.compile(r".*\.(ts|mts|m2ts|h264|264|h265|265|hevc|mjpeg|mjpg)$", re.IGNORECASE)   # no seek: read from the start
+FORWARD_MAX = 5000             # a kept reader goes forward this many frames at most (else: from the start again)
+_PROBED = {}                   # (path, size, mtime) -> what ffprobe said: a folder read again probes only what changed
+_PROBED_MAX = 4096
+_PROBE_LOCK = threading.Lock()
 PROBE_TIMEOUT = 60
 DECODE_TIMEOUT = 60
 # a date and time in a file name: 20251213_213015, 2025-12-13_21-30-15, 2025-12-13T21:30:15, with or without separators
@@ -70,7 +83,29 @@ def name_time(name):
 
 def probe_file(path):
     """What ffprobe says of one video file: {w, h, fps, frames, pix_fmt, codec, utc, time_from}. ValueError when it is
-    not a video ffprobe reads."""
+    not a video ffprobe reads. Kept while the file does not change."""
+    st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime_ns)
+    with _PROBE_LOCK:
+        hit = _PROBED.get(key)
+    if hit is not None:
+        if isinstance(hit, str):
+            raise ValueError(hit)
+        return dict(hit)
+    try:
+        got = _probe_file(path)
+    except ValueError as e:
+        got = str(e)
+    with _PROBE_LOCK:
+        if len(_PROBED) >= _PROBED_MAX:
+            _PROBED.clear()
+        _PROBED[key] = got
+    if isinstance(got, str):
+        raise ValueError(got)
+    return dict(got)
+
+
+def _probe_file(path):
     _, fp = tools()
     if not fp:
         raise ValueError("ffprobe is not installed: no video can be read")
@@ -124,22 +159,94 @@ class File:
         self.w, self.h, self.fps, self.frames = m["w"], m["h"], m["fps"], m["frames"]
         self.pix_fmt, self.codec, self.start, self.time_from = m["pix_fmt"], m["codec"], m["utc"], m["time_from"]
 
-    def decode(self, k0, n):
-        """Frames k0..k0+n-1 of the file, 8-bit gray, as a list of bytes (fewer at its end)."""
+        self.seekable = not NO_INDEX_RE.match(self.name)
+        self.reader, self.reader_k, self.reader_lock = None, 0, threading.Lock()   # a file without index: the process kept
+
+    def _start(self, k0, count=None):
+        """ffmpeg giving the frames of the file from k0 on (8-bit gray), count of them (None: to its end)."""
         ff, _ = tools()
         if not ff:
             raise ValueError("ffmpeg is not installed: no video can be read")
         cmd = [ff, "-v", "error", "-nostdin"]
-        if k0:
-            cmd += ["-ss", "%.6f" % (k0 / self.fps)]   # before -i: a fast seek, exact to the frame (ffmpeg decodes from the key frame)
-        cmd += ["-i", _arg(self.path), "-map", "0:v:0", "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+        if k0 and self.seekable:
+            cmd += ["-ss", "%.6f" % (k0 / self.fps)]   # before -i: a fast seek, exact to the frame where there is an index
+        cmd += ["-i", _arg(self.path), "-map", "0:v:0"]
+        if k0 and not self.seekable:   # no index: decoded from the start, the frames before k0 dropped in ffmpeg
+            cmd += ["-vf", "select=gte(n\\,%d),setpts=N/FRAME_RATE/TB" % k0]   # times from 0 again: no frame repeated to fill
+        if count is not None:
+            cmd += ["-frames:v", str(count)]
+        cmd += ["-f", "rawvideo", "-pix_fmt", "gray", "-"]
         try:
-            out = subprocess.run(cmd, capture_output=True, timeout=DECODE_TIMEOUT, stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError) as e:
+            return subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,   # a kept reader never blocks on its messages
+                                    stderr=subprocess.PIPE if count is not None else subprocess.DEVNULL)
+        except OSError as e:
             raise ValueError("ffmpeg could not decode %s: %s" % (self.name, type(e).__name__))
-        fb = self.w * self.h
-        data = out.stdout or b""
-        return [data[i:i + fb] for i in range(0, len(data) - fb + 1, fb)]
+
+    def _read(self, proc, n, deadline):
+        fb, out = self.w * self.h, []
+        while len(out) < n:
+            if time.monotonic() > deadline:
+                raise ValueError("ffmpeg took too long to decode %s" % self.name)
+            data = proc.stdout.read(fb)
+            if len(data) < fb:
+                break
+            out.append(data)
+        return out
+
+    def decode(self, k0, n):
+        """Frames k0..k0+n-1 of the file, 8-bit gray, as a list of bytes (fewer at its end only). ValueError when
+        ffmpeg fails before the end of the file: a frame is never another one."""
+        deadline = time.monotonic() + DECODE_TIMEOUT
+        if not self.seekable:
+            return self._decode_forward(k0, n, deadline)
+        proc = self._start(k0, n)
+        try:
+            got = self._read(proc, n, deadline)
+        finally:
+            proc.kill()
+            _, err = proc.communicate()
+        if len(got) < n and k0 + len(got) < self.frames and proc.returncode not in (0, -9):
+            raise ValueError("ffmpeg could not decode %s at frame %d: %s" % (self.name, k0 + len(got), (err or b"").decode("utf-8", "replace")[-200:]))
+        return got
+
+    def _decode_forward(self, k0, n, deadline):
+        with self.reader_lock:
+            p = self.reader
+            if p is None or p.poll() is not None or not (self.reader_k <= k0 <= self.reader_k + FORWARD_MAX):
+                self.close()
+                p, self.reader_k = self._start(k0), k0
+                self.reader = p
+            try:
+                if k0 > self.reader_k:   # forward: the frames between read and dropped
+                    skip = self._read(p, k0 - self.reader_k, deadline)
+                    self.reader_k += len(skip)
+                    if self.reader_k < k0:
+                        return []
+                got = self._read(p, n, deadline)
+                self.reader_k += len(got)
+            except BaseException:
+                self.close()
+                raise
+            if len(got) < n and k0 + len(got) < self.frames - 1:   # stopped before its end
+                self.close()
+                if not got:
+                    raise ValueError("ffmpeg could not decode %s at frame %d" % (self.name, k0))
+            return got
+
+    def __del__(self):   # a session read again (a file changed) or let go: its kept ffmpeg ends with it
+        try:
+            self.close()
+        except Exception:   # noqa: BLE001 (at the end of the interpreter, anything may be gone)
+            pass
+
+    def close(self):
+        p, self.reader = getattr(self, "reader", None), None
+        if p is not None:
+            p.kill()
+            p.wait()
+            for f in (p.stdout, p.stderr):
+                if f:
+                    f.close()
 
     def stream(self):
         """Every frame of the file, in order, 8-bit gray (one process: for the fingerprint)."""
@@ -195,7 +302,8 @@ class Session:
         self.start_utc = self.vids[0].start
         self.end_utc = self.time_of(self.frames - 1)
         self.time_from = sorted({x.time_from for x in self.vids})
-        self.lock, self.blocks = threading.Lock(), {}   # (file index, block) -> [frames], newest last
+        self.lock, self.blocks, self.kept = threading.Lock(), {}, 0   # (file index, block) -> [frames], newest last; their bytes
+        self.block = max(1, min(BLOCK, BLOCK_BYTES // (self.width * self.height)))   # frames a block
 
     def locate(self, i):
         self._check(i)
@@ -214,18 +322,22 @@ class Session:
     def frame(self, i):
         """Frame i, 8-bit gray (width * height bytes)."""
         b, x, k = self.locate(i)
-        key = (b, k // BLOCK)
+        B = self.block
+        key = (b, k // B)
         with self.lock:
             got = self.blocks.pop(key, None)
             if got is not None:
                 self.blocks[key] = got
         if got is None:
-            got = x.decode(key[1] * BLOCK, BLOCK)
+            got = x.decode(key[1] * B, B)
             with self.lock:
+                old = self.blocks.pop(key, None)
+                self.kept -= sum(map(len, old)) if old else 0
                 self.blocks[key] = got
-                while len(self.blocks) > BLOCKS_KEPT:
-                    self.blocks.pop(next(iter(self.blocks)))
-        j = k % BLOCK
+                self.kept += sum(map(len, got))
+                while self.kept > KEPT_BYTES and len(self.blocks) > 1:
+                    self.kept -= sum(map(len, self.blocks.pop(next(iter(self.blocks)))))
+        j = k % B
         if j >= len(got):   # fewer frames decoded than counted (a count from the duration): the last one
             if not got:
                 raise IndexError("frame %d of %s cannot be decoded" % (k, x.name))

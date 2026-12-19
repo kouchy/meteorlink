@@ -35,7 +35,7 @@ def frame_value(k):
     return (k * 7) % 200 + 20   # the gray of frame k: each frame its own, far from its neighbours
 
 
-def make(path, frames, codec, creation=None):
+def make(path, frames, codec, creation=None, rate=str(FPS)):
     """A video of `frames` frames, each one flat gray at frame_value(k) with a white square moving: lossless codecs
     give the values back exactly."""
     raw = bytearray()
@@ -45,7 +45,7 @@ def make(path, frames, codec, creation=None):
         for y in range(10, 14):
             img[y * W + x:y * W + x + 4] = b"\xff" * 4
         raw += img
-    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (W, H), "-r", str(FPS), "-i", "-"]
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (W, H), "-r", rate, "-i", "-"]
     cmd += codec
     if creation:
         cmd += ["-metadata", "creation_time=" + creation]
@@ -194,6 +194,19 @@ def main():
             os.chdir(cwd)
         from meteorlink.review import rmsnight
         check("the viewer takes it for a folder of videos", rmsnight.is_video(folder) and not rmsnight.is_rms(folder))
+        # files without an index (transport streams, bare streams): ffmpeg's seek lands on the wrong frame there, the
+        # reader decodes from the start: every frame asked is that frame, going forward, jumping and going back
+        for name, codec, rate in (("m2.ts", ["-c:v", "mpeg2video", "-q:v", "1", "-g", "12", "-bf", "2"], "25"),
+                                  ("h.ts", ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-g", "10"], "30000/1001"),
+                                  ("raw.h264", ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-g", "10", "-f", "h264"], "25")):
+            d2 = os.path.join(tmp, "noindex_" + name.replace(".", "_"))
+            os.makedirs(d2)
+            make(os.path.join(d2, name), 150, codec, rate=rate)
+            sv = video.Session(d2)
+            order = [0, 1, 33, 34, 70, 140, 149, 5, 64, 100, 31]   # forward, a jump, its end, back, again
+            bad = [(g, sv.frame(g)[0]) for g in order if abs(sv.frame(g)[0] - frame_value(g)) > 4]
+            sv.vids[0].close()
+            check("no index (%s): the frame asked is that frame, forward, jumping and back" % name, sv.frames == 150 and not bad, (sv.frames, bad))
         site(tmp, folder, before)
     finally:
         import shutil

@@ -356,11 +356,12 @@ class Accounts:
                     best = role
         return best
 
-    def members(self, extra=(), fresh=False):
+    def members(self, extra=(), fresh=False, pause=True):
         """Who is in the groups of the roles (those of DEFAULT_GROUPS, those of roles.yaml, extra): {"groups": {group:
         [logins] or None when the directory does not have it}, "names": {login: name}, "error": what the directory said,
         "roles": {login: role}, "utc": when it was read}. Kept MEMBERS_TTL (fresh: read again); one reading at a
-        time, the directory's pause after a failure respected."""
+        time, the directory's pause after a failure respected (pause=False: a failure here starts none, as the reading at
+        start, which must never keep the accounts from their groups)."""
         self.reload()
         with self.lock:
             roles = {r: {"users": set(e["users"]), "groups": set(e["groups"])} for r, e in self.roles.items()}
@@ -378,10 +379,12 @@ class Accounts:
                         got = self._members_of(want)
                     except Exception as e:   # ldap3 raises its own errors: any of them means "no answer"
                         err = "%s: %s" % (type(e).__name__, str(e)[:200])
-                        with self.lock:
-                            self.down_until = time.monotonic() + LDAP_PAUSE
+                        if pause:
+                            with self.lock:
+                                self.down_until = time.monotonic() + LDAP_PAUSE
                         got = hit[2] if hit else got
-                hit = self.members_cache = (time.monotonic(), want, got, err, time.time())
+                # a failure at start (pause=False) is kept stale: the next asking reads the directory again
+                hit = self.members_cache = (time.monotonic() - (MEMBERS_TTL if err and not pause else 0), want, got, err, time.time())
         members, names = hit[2]
         out_roles = {}
         for login in sorted({m for ms in members.values() for m in ms} | {u for e in roles.values() for u in e["users"]}):
