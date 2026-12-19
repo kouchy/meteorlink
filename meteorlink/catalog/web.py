@@ -12,6 +12,7 @@
 import json
 import os
 import re
+import stat
 import tempfile
 import threading
 import time
@@ -859,10 +860,17 @@ class Handler(BaseHTTPRequestHandler):
         rid, name = q.get("id", [""])[0], q.get("f", [""])[0]
         if not admin.RID_RE.fullmatch(rid) or name not in runner.RESULT_FILES:
             return self.not_found()
-        path = os.path.join(self.catalog.fresh().folder, "runs", rid, name)
-        if os.path.islink(path) or os.path.islink(os.path.dirname(path)) or not os.path.isfile(path) or os.path.getsize(path) > RUN_FILE_MAX:
+        d = os.path.join(self.catalog.fresh().folder, "runs", rid)
+        if os.path.islink(d):
             return self.not_found()
-        with open(path, "rb") as f:
+        try:   # never through a link, even one put there after a check
+            fd = os.open(os.path.join(d, name), os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return self.not_found()
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > RUN_FILE_MAX:
+                return self.not_found()
             body = f.read()
         self._send(200, body, "text/plain; charset=utf-8", extra={"Content-Disposition": 'attachment; filename="%s_%s"' % (rid, name)})
 

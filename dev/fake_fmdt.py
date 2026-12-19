@@ -10,6 +10,7 @@ that moved is a meteor, anything else noise.
     fake_fmdt.py --vid-in-dec RAW-STREAM --vid-in-path PIPE --ccl-hyst-lo 55 --ccl-hyst-hi 80 --knn-d 10 --trk-ddev 4 [other options, ignored]
 
 FAKE_FMDT_EXIT=<n> in the environment: read 2 frames, then end with that exit code (a failing FMDT).
+FAKE_FMDT_SLEEP=<s>: read the header, then wait that long without reading (an FMDT that hangs).
 Standard library; numpy when it is there.
 """
 
@@ -41,6 +42,10 @@ def main(args):
             print("(EE) fake FMDT: not a RAW-STREAM", file=sys.stderr)
             return 2
         w, h = struct.unpack("<II", head[8:])
+        if os.environ.get("FAKE_FMDT_SLEEP"):
+            import time
+            time.sleep(float(os.environ["FAKE_FMDT_SLEEP"]))
+            return 0
         print("(II) fake FMDT: %dx%d, hyst-hi %g, knn-d %g" % (w, h, hi, knn), file=sys.stderr)
         while True:
             fr = f.read(w * h)

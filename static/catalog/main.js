@@ -392,8 +392,8 @@ const GT_VAR = {'meteor': '--c-meteor', 'false positive': '--c-false', 'plane': 
 // a request as the runner (runner.py) left it: its state, how far it went, what it found or why it failed
 function runState(r) {
   const tone = {waiting: 'warn', running: 'warn', done: 'ok', failed: 'err'}[r.state] || '';
-  const more = r.state === 'running' ? ` <span class="mono muted">${esc(String(r.progress ?? 0))} %</span>`
-    : r.state === 'done' ? `<br><span class="muted">${num(r.tracks ?? 0)} tracks · ${num(r.meteors ?? 0)} meteors · ${esc(String(Math.round(r.seconds ?? 0)))} s</span>`
+  const more = r.state === 'running' ? ` <span class="mono muted">${+r.progress || 0} %</span>`
+    : r.state === 'done' ? `<br><span class="muted">${num(+r.tracks || 0)} tracks · ${num(+r.meteors || 0)} meteors · ${Math.round(+r.seconds || 0)} s</span>`
     : r.state === 'failed' ? `<br><span class="muted wrap">${esc(r.error || '')}</span>` : '';
   return chip(r.state, tone) + more + runFiles(r);
 }
@@ -404,7 +404,7 @@ function runFiles(r) {   // the files of its run, fetched with the role of the p
 }
 async function runFile(b) {
   const r = await fetch(`/api/admin/run?id=${encodeURIComponent(b.dataset.run)}&f=${encodeURIComponent(b.dataset.f)}`, {headers: roleHeaders()});
-  if (!r.ok) { b.classList.add('danger'); b.title = 'not available (' + r.status + ')'; return; }
+  if (!r.ok) { b.classList.add('err'); b.title = 'not available (' + r.status + ')'; return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(await r.blob()); a.download = b.dataset.run + '_' + b.dataset.f;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -438,7 +438,7 @@ async function adminView() {
         <div class="actions"><button class="btn primary" type="button" id="r_send">${icon('plus', 'sm')}Put in the queue</button><span class="note" id="r_msg"></span></div></div>
     </div><div>
       <h2>${icon('list', 'sm')}Queue of requests</h2><div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
-        ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(r.utc.slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
+        ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
           <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono nowrap" title="${esc(r.options)}">${r.fmdt ? `hyst ${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)}<br>knn ${esc(r.fmdt.knn_d)} · ddev ${esc(r.fmdt.trk_ddev)}` : esc(r.options)}</td>
           <td>${runState(r)}</td><td>${r.state === 'waiting' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
           || '<tr><td colspan="5" class="note">No request yet.</td></tr>'}</tbody></table></div>
@@ -471,7 +471,7 @@ async function adminView() {
     try { await post('api/admin/request', {d: $('#r_ds').value, session: $('#r_ss').value, fmdt: fm, note: $('#r_note').value}); route(); }
     catch (e) { $('#r_msg').textContent = e.message; $('#r_msg').classList.add('err'); }
   };
-  for (const b of document.querySelectorAll('[data-run]')) b.onclick = ev => { ev.preventDefault(); runFile(b); };
+  for (const b of document.querySelectorAll('[data-run]')) b.onclick = ev => { ev.preventDefault(); runFile(b).catch(e => { b.classList.add('err'); b.title = e.message; }); };
   for (const b of document.querySelectorAll('[data-cancel]')) b.onclick = async () => {
     try { await post('api/admin/request/cancel', {id: b.dataset.cancel}); route(); } catch (e) { b.title = e.message; b.classList.add('danger'); }
   };

@@ -92,13 +92,25 @@ def test_levels(night):
     lv = runner.black_levels(night)
     check("black levels: only the lines that carry one, by time", len(lv[0]) == N - 2 and lv[1][0] == 96 and lv[1][-1] == 99, lv[1])
     t0 = 20 * 3600 + 0.25 + replay.ts("20261213", "000000")
-    check("black level of a frame FMDT did not get during the night: the first one", runner.black_at(lv, t0) == 96)
-    check("black level of a frame sent: its own (to the microsecond of the csv)", runner.black_at(lv, t0 + 6 / 25.0) == 99 and runner.black_at(lv, t0 + 5 / 25.0) == 96)
+    check("black level of a frame before the first one sent: the first one", runner.black_at(lv, t0) == (96, "first"))
+    check("black level of a frame sent: its own (to the microsecond of the csv)", runner.black_at(lv, t0 + 6 / 25.0) == (99, "exact") and runner.black_at(lv, t0 + 5 / 25.0) == (96, "exact"))
+    check("black level of a frame FMDT did not get: the one before", runner.black_at(lv, t0 + 6.5 / 25.0) == (99, "before"))
     check("no index: no level", runner.black_levels(os.path.dirname(night)) == ([], []))
     f = frames()[4]
     b8, used = runner.gray8(f, W, H, "Mono12p", 96)
-    check("8 bits as the acquisition: (value - black) >> 4, within 0..255", used == 96 and len(b8) == W * H and b8[21 * W + 13] == (4000 - 96) >> 4
+    check("8 bits as the acquisition, its table when no shift is written: (value - black) >> 4, within 0..255", used == 96 and len(b8) == W * H and b8[21 * W + 13] == (4000 - 96) >> 4
           and max(b8[:21 * W]) == (104 - 96) >> 4, (b8[21 * W + 13], max(b8[:21 * W])))
+    b8, used = runner.gray8(f, W, H, "Mono12p", 96, 2)
+    check("8 bits with the shift of run_night.sh (2): clipped at 255", b8[21 * W + 13] == 255 and max(b8[:21 * W]) == (104 - 96) >> 2)
+    from meteorlink.review.frames import frame_to_hi_lo
+    hi, lo = frame_to_hi_lo(f, W, H, "Mono12p")
+    check("Mono12p unpacked as the reader of the night", list(runner.values(f, W, H, "Mono12p")) == [(a << 4) | b for a, b in zip(hi, lo)])
+    m12 = bytes(x for v in range(W * H) for x in ((v * 37) & 0xFF, ((v * 37) >> 8) & 0x0F | 0xF0))   # Mono12: 4 high bits of each word not used
+    check("Mono12: the 12 bits of each word", list(runner.values(m12, W, H, "Mono12"))[:3] == [0, 37, 74] and max(runner.values(m12, W, H, "Mono12")) <= 4095)
+    S = [(10.0, {"fmdt_shift": 2, "fmdt_black": "auto"}), (20.0, {"fmdt_shift": -1, "fmdt_black": 50}), (30.0, {"fmdt_shift": True})]
+    check("the shift of each segment: from the session file in force, else the table (said)", runner.settings_of(S, 12.0, "Mono12p") == (2, None, True)
+          and runner.settings_of(S, 22.0, "Mono12p") == (4, 50, False) and runner.settings_of(S, 31.0, "Mono12") == (4, None, False)
+          and runner.settings_of([], 1.0, "Mono8") == (0, None, False))
     b8, used = runner.gray8(f, W, H, "Mono12p", 200)
     check("8 bits: below the black level is 0", min(b8) == 0)
     b8, used = runner.gray8(f, W, H, "Mono12p", None)
@@ -125,6 +137,18 @@ def test_queue(cat):
           and next(x for x in admin.requests(cat) if x["id"] == a["id"])["state"] == "failed")
     admin.cancel_request(cat, b["id"], "admin")
     check("nothing waits once the other is cancelled", runner.claim(cat) is None)
+    q = os.path.join(cat, "requests")
+    bad = {"r20261219T000001Z-00000001": {"id": "../../x", "state": "waiting", "dataset": "ds", "session": "n1", "fmdt": fm},
+           "r20261219T000002Z-00000002": {"id": "r20261219T000009Z-00000009", "state": "waiting", "dataset": 3, "session": "n1", "fmdt": fm},
+           "r20261219T000003Z-00000003": {"state": "waiting", "session": "n1", "fmdt": [1]}}
+    for rid, r in bad.items():
+        json.dump(r, open(os.path.join(q, rid + ".json"), "w"))
+    check("malformed entries of the queue: failed one by one, never run, nothing else written", runner.claim(cat) is None
+          and all(json.load(open(os.path.join(q, rid + ".json")))["state"] == "failed" for rid in bad)
+          and json.load(open(os.path.join(q, "r20261219T000001Z-00000001.json")))["id"] == "r20261219T000001Z-00000001"
+          and not os.path.exists(os.path.join(q, "r20261219T000009Z-00000009.json")))
+    for rid in bad:
+        os.remove(os.path.join(q, rid + ".json"))
     return fm
 
 
@@ -189,6 +213,31 @@ def test_runs(cat, data, fm):
         check("no FMDT program: refused before anything", False)
     except runner.RunError:
         check("no FMDT program: refused before anything", True)
+    # FMDT that stops reading: the bound holds
+    hang = admin.add_request(cat, d, "n1", fm, "hangs", "admin")
+    os.environ["FAKE_FMDT_SLEEP"] = "60"
+    t = __import__("time").time()
+    try:
+        runner.serve(cat, FAKE, None, once=True, max_hours=2 / 3600, say=said.append)
+    finally:
+        del os.environ["FAKE_FMDT_SLEEP"]
+    r = next(x for x in admin.requests(cat) if x["id"] == hang["id"])
+    check("an FMDT that stops reading is stopped at the bound", r["state"] == "failed" and "longer than" in r["error"]
+          and __import__("time").time() - t < 30, (r, __import__("time").time() - t))
+    # one runner at a time
+    with runner.only_runner(cat):
+        try:
+            runner.serve(cat, FAKE, None, once=True, say=said.append)
+            check("a second runner on the same catalog is refused", False)
+        except runner.RunError:
+            check("a second runner on the same catalog is refused", True)
+    # a session outside the data root of the runner
+    out_req = admin.add_request(cat, d, "n1", fm, "elsewhere", "admin")
+    other = os.path.join(os.path.dirname(data), "other_root")
+    os.makedirs(other, exist_ok=True)
+    runner.serve(cat, FAKE, None, once=True, say=said.append, data_root=other)
+    r = next(x for x in admin.requests(cat) if x["id"] == out_req["id"])
+    check("a session outside the data root of the runner is not read", r["state"] == "failed" and "data root" in r["error"], r)
     check("the data are never written", tree_sum(data) == before)
     # the command line
     w = admin.add_request(cat, d, "n1", fm, "command line", "admin")

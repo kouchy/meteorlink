@@ -1,23 +1,35 @@
 """The runner of the requests of computation (design, section 14.4): FMDT again on a session of a dataset, with the
 four settings an admin chose on the site. The site never runs a command: it only puts requests in requests/ of the
-catalog folder. This program, started apart (`catalog.py run-requests`), runs them one at a time.
+catalog folder. This program, started apart (`catalog.py run-requests`), runs them one at a time, one runner at a
+time (a lock in runs/).
 
 On a public site it runs under an account of its own, which reads the data and writes only in runs/ and requests/ of
-the catalog folder: a compromised site gets no more than the right to put valid requests in the queue.
+the catalog folder: a compromised site gets no more than the right to put valid requests in the queue. For that, the
+runner trusts nothing the site writes beyond the request itself: a session folder must be under the data root the
+runner was given (--data-root), the entries of the queue are checked one by one, and at most QUEUE_MAX of them are
+looked at, the oldest first (by their id, which carries their time).
 
 What a run is. The frames of the session, every one, in their order, converted to 8 bits as the acquisition converted
-them for FMDT during the night (basler_meteor_night.cpp, to_gray8: value minus the black level, shifted to 8 bits,
-kept within 0..255), sent to FMDT through a named pipe in its RAW-STREAM format; FMDT writes its tracks on its output.
-The black level of each frame is the one the acquisition used (fmdt_index.csv, column FMDT_Black, found by the time
-of the frame); a frame FMDT did not get during the night takes the level of the frame before it. A session without
-those levels takes the median of each frame, and run.json says the run is then not the same as the night's.
+them for FMDT during the night (basler_meteor_night.cpp, to_gray8: value minus the black level, shifted right, kept
+within 0..255), sent to FMDT through a named pipe in its RAW-STREAM format; FMDT writes its tracks on its output.
+  - the shift is the one the acquisition wrote in the session_*.json in force for each segment (fmdt_shift; run_night.sh
+    gives 2 for Mono12 and Mono12p since 12 December 2026); -1 or nothing written: the table of the acquisition (Mono8
+    0, Mono10 2, Mono12 and Mono12p 4), and run.json says it was assumed;
+  - the black level of each frame is the one the acquisition used (fmdt_index.csv, column FMDT_Black, found by the
+    time of the frame); a frame FMDT did not get during the night takes the level of the frame before it, a frame
+    before the first level the first one (run.json counts each case). Without those levels: the fixed level of the
+    session file when it has one, else the median of each frame, and run.json says the run is then not the input FMDT
+    had during the night.
+What is not reproduced: the options changed live during the night (opts= of its fmdt_params.txt) and its restarts of
+FMDT (each one started its tracking again); this run is one FMDT over the whole session.
 FMDT's frame numbers are the frames of the session (0 = its first frame): its tracks need no index.
 
 Results, in runs/<request id>/ (nothing overwritten; removing a run touches nothing else):
     tracks.txt        what FMDT wrote (the format of the tracks of a night)
     stderr.log        what FMDT said
     fmdt_params.txt   the settings, written as run_night.sh writes them for a run of the night
-    run.json          the request, the command, the black level, frames sent, times, exit code, sha256 of tracks.txt
+    run.json          the request, the command, the shift and black levels used, frames sent, times, exit code,
+                      sha256 of tracks.txt
 
 A request goes waiting -> running -> done | failed (with the reason). One found running when the runner starts
 (it stopped during that run) becomes failed, "interrupted": never run twice without somebody asking again.
@@ -29,30 +41,41 @@ import bisect
 import contextlib
 import errno
 import fcntl
+import glob
 import hashlib
 import json
 import os
+import re
 import shlex
 import signal
 import struct
 import subprocess
+import threading
 import time
 
 from meteorlink.catalog import admin
 from meteorlink.catalog import index as cindex
+from meteorlink.catalog import model
 from meteorlink.review import replay
 from meteorlink.review.fmdtparams import FMDT_PARAMS, check_fmdt_params
 from meteorlink.review.frames import frame_to_hi_lo
 
-SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # what the acquisition shifts to get 8 bits (Mono16: not exact here)
+AUTO_SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # basler_meteor_night.cpp auto_shift, for the formats read here
 DEFAULT_OPTS = "--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6"   # FMDT_OPTS of run_night.sh, without the videos
 RAW_MAGIC = b"FMDTRAW1"
 OPEN_WAIT = 30.0          # seconds for FMDT to open the pipe
 PROGRESS_EVERY = 20.0     # seconds between two progress notes in the request
+MAX_SIDE = 16384          # pixels: a width or height beyond this is not a camera of ours
+RESULT_FILES = ("tracks.txt", "stderr.log", "fmdt_params.txt", "run.json")
 
 
 class RunError(Exception):
     """A run that cannot go on: the reason is written in the request (for the admin)."""
+
+
+def _plain(text):
+    """A message for the terminal: no control character (a field of a request could carry escape sequences)."""
+    return re.sub(r"[\x00-\x1f\x7f]", "?", str(text))
 
 
 # ---- the 8-bit frames FMDT got during the night ----
@@ -82,29 +105,85 @@ def black_levels(folder):
 
 
 def black_at(levels, utc):
-    """The level used at this time: that of the last frame sent at or before it (the first one before them all)."""
+    """(level, how): the level used at this time: that of the frame sent at it ('exact'), else of the last one before
+    ('before'), else the first one ('first')."""
     times, vals = levels
     i = bisect.bisect_right(times, utc + 1e-4) - 1
-    return vals[max(0, i)]
+    if i < 0:
+        return vals[0], "first"
+    return vals[i], "exact" if abs(times[i] - utc) <= 1e-4 else "before"
 
 
-def gray8(data, w, h, fmt, black):
-    """One frame as FMDT got it: (value - black) >> shift, within 0..255, one byte per pixel. black None: the median
-    of the frame. Returns (bytes, the black level used)."""
-    hi, lo = frame_to_hi_lo(data, w, h, fmt)
-    shift = SHIFT[fmt]
+def session_files(folder):
+    """[(utc, the session_*.json as written)] of a night, sorted: one per start of the acquisition."""
+    out = []
+    for p in glob.glob(os.path.join(folder, "session_*.json")):
+        m = replay.SESSION_RE.search(p)
+        if not m:
+            continue
+        try:
+            with open(p) as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(j, dict):
+            out.append((replay.ts(*m.groups()), j))
+    return sorted(out, key=lambda x: x[0])
+
+
+def settings_of(sessions, utc0, fmt):
+    """(shift, fixed black level or None, the shift was written by the acquisition) for a segment that starts at
+    utc0: from the session file in force then (the same rule as the reader of the night)."""
+    j = {}
+    for t0, s in sessions:
+        if t0 <= utc0 + 5:
+            j = s
+    sh, written = j.get("fmdt_shift"), True
+    if isinstance(sh, bool) or not isinstance(sh, int) or sh < 0 or sh > 16:
+        sh, written = AUTO_SHIFT[fmt], False
+    b = j.get("fmdt_black")
+    black = b if isinstance(b, int) and not isinstance(b, bool) and 0 <= b < 65536 else None
+    return sh, black, written
+
+
+def _numpy():
     try:
         import numpy as np
+        return np
     except ImportError:
-        np = None
+        return None
+
+
+def values(data, w, h, fmt):
+    """The pixels of a frame as integers (numpy int32 array, or array.array without numpy), as the acquisition reads
+    them: Mono12p unpacked (PFNC: p0 = b0 | (b1 & 0x0F) << 8, p1 = b1 >> 4 | b2 << 4), Mono12 the 12 bits of each
+    16-bit word, Mono8 as it is."""
+    np = _numpy()
     if np is not None:
-        v = np.frombuffer(hi, np.uint8).astype(np.int32)
-        if lo is not None:
-            v = (v << 4) | np.frombuffer(lo, np.uint8)
+        b = np.frombuffer(data, np.uint8)
+        if fmt == "Mono8":
+            return b[:w * h].astype(np.int32)
+        if fmt == "Mono12":
+            return (np.frombuffer(data, "<u2")[:w * h] & 0x0FFF).astype(np.int32)
+        t = b[:(w * h // 2) * 3].reshape(-1, 3).astype(np.int32)
+        v = np.empty(t.shape[0] * 2, np.int32)
+        v[0::2] = t[:, 0] | ((t[:, 1] & 0x0F) << 8)
+        v[1::2] = (t[:, 1] >> 4) | (t[:, 2] << 4)
+        return v
+    hi, lo = frame_to_hi_lo(data, w, h, fmt)
+    return array.array("i", list(hi)) if lo is None else array.array("i", ((a << 4) | b for a, b in zip(hi, lo)))   # list: bytes would be read as machine words
+
+
+def gray8(data, w, h, fmt, black, shift=None):
+    """One frame as FMDT got it: (value - black) >> shift, within 0..255, one byte per pixel. black None: the median
+    of the frame; shift None: the table of the acquisition. Returns (bytes, the black level used)."""
+    shift = AUTO_SHIFT[fmt] if shift is None else shift
+    v = values(data, w, h, fmt)
+    np = _numpy()
+    if np is not None:
         if black is None:
             black = int(np.median(v))
         return np.clip((v - black) >> shift, 0, 255).astype(np.uint8).tobytes(), black
-    v = array.array("i", list(hi)) if lo is None else array.array("i", ((a << 4) | b for a, b in zip(hi, lo)))
     if black is None:
         black = sorted(v)[len(v) // 2]
     return bytes(min(255, max(0, (x - black) >> shift)) for x in v), black
@@ -126,48 +205,98 @@ def update(folder, rid, **changes):
         r = _read(os.path.join(admin._qdir(folder), rid + ".json"))
         if r is None:
             raise RunError("the request %s is gone" % rid)
-        r.update(changes)
+        r.update(changes, id=rid)
         admin.write_request(folder, r)
         return r
+
+
+def _entries(folder):
+    """[(id, request)] of the queue, the id taken from the file name (never from the content), sorted by it."""
+    out = []
+    try:
+        names = os.listdir(admin._qdir(folder))
+    except OSError:
+        return out
+    for n in sorted(names):
+        if n.endswith(".json") and admin.RID_RE.fullmatch(n[:-5]):
+            r = _read(os.path.join(admin._qdir(folder), n))
+            if r is not None:
+                out.append((n[:-5], r))
+    return out
+
+
+def _bad(r, rid):
+    """Why a request cannot be run as it is written (None: it can). The site writes each one under its own id."""
+    if r.get("id") != rid:
+        return "its id is not the name of its file"
+    if not isinstance(r.get("dataset"), str) or not isinstance(r.get("session"), str):
+        return "dataset and session must be names"
+    if not isinstance(r.get("fmdt"), dict):
+        return "settings: not given"
+    return None
 
 
 def interrupted(folder):
     """The requests left running by a runner that stopped: failed, never run again by themselves."""
     out = []
     with admin.queue_lock(folder):
-        for r in admin.requests(folder):
+        for rid, r in _entries(folder):
             if r.get("state") == "running":
-                r.update(state="failed", ended_utc=admin._now(), error="interrupted: the runner stopped during this run")
+                r.update(id=rid, state="failed", ended_utc=admin._now(), error="interrupted: the runner stopped during this run")
                 admin.write_request(folder, r)
-                out.append(r["id"])
+                out.append(rid)
     return out
 
 
 def claim(folder):
-    """The oldest waiting request, now running; None when none waits."""
+    """The oldest waiting request (by its id, which carries its time), now running; None when none waits. An entry
+    that cannot be run as written fails at once, and the next one is looked at."""
+    while True:
+        with admin.queue_lock(folder):
+            waiting = [(rid, r) for rid, r in _entries(folder) if r.get("state") == "waiting"]
+            if not waiting:
+                return None
+            waiting.sort(key=lambda x: (x[0][1:17], x[1].get("created_ns") if isinstance(x[1].get("created_ns"), int) else 0, x[0]))
+            rid, r = waiting[0]
+            why = _bad(r, rid)
+            r = dict(r, id=rid)
+            if why:
+                r.update(state="failed", ended_utc=admin._now(), error=why)
+            else:
+                r.update(state="running", started_utc=admin._now(), progress=0)
+            admin.write_request(folder, r)
+            if not why:
+                return r
+
+
+def queue_beyond(folder):
+    """Waiting requests beyond the QUEUE_MAX oldest: failed (the site never makes that many)."""
     with admin.queue_lock(folder):
-        waiting = sorted((r for r in admin.requests(folder) if r.get("state") == "waiting"), key=lambda r: (str(r.get("utc", "")), r.get("created_ns") if isinstance(r.get("created_ns"), int) else 0, str(r.get("id", ""))))
-        if not waiting:
-            return None
-        r = waiting[0]
-        r.update(state="running", started_utc=admin._now(), progress=0)
-        admin.write_request(folder, r)
-        return r
+        waiting = sorted((rid for rid, r in _entries(folder) if r.get("state") == "waiting"), key=lambda rid: rid[1:17])
+        for rid in waiting[admin.QUEUE_MAX:]:
+            r = _read(os.path.join(admin._qdir(folder), rid + ".json")) or {}
+            r.update(id=rid, state="failed", ended_utc=admin._now(), error="more than %d requests waiting: not run" % admin.QUEUE_MAX)
+            admin.write_request(folder, r)
+        return waiting[admin.QUEUE_MAX:]
 
 
 # ---- one run ----
-def session_folder(catalog, r):
-    """The folder of the session a request names, from the index (a request never carries a path)."""
+def session_folder(catalog, r, data_root):
+    """The folder of the session a request names, from the index (a request never carries a path), under the data
+    root of the runner (the index is written by the site: it is not trusted to name any folder)."""
     idx, _ = cindex.read(catalog)
-    d = idx["datasets"].get(r.get("dataset"))
-    s = next((s for s in d["sessions"] if s["id"] == r.get("session")), None) if d else None
-    if not s or s.get("error"):
-        raise RunError("no readable session %s / %s in the index" % (r.get("dataset"), r.get("session")))
+    d = idx["datasets"].get(r["dataset"])
+    s = next((s for s in d["sessions"] if s.get("id") == r["session"]), None) if isinstance(d, dict) else None
+    if not s or s.get("error") or not isinstance(s.get("folder"), str):
+        raise RunError("no readable session %s / %s in the index" % (r["dataset"], r["session"]))
     if d.get("format") != "meteorlink-segments":
         raise RunError("FMDT runs on the segments of MeteorLink only (this dataset is %s)" % d.get("format"))
-    if os.path.realpath(s["folder"]) != s["folder"]:
+    real = os.path.realpath(s["folder"])
+    if real != s["folder"]:
         raise RunError("the folder of this session was replaced by a link since the index: not read")
-    return s["folder"]
+    if not real.startswith(data_root + os.sep):
+        raise RunError("the folder of this session is not under the data root of the runner: not read")
+    return real
 
 
 def command(fmdt, vals, pipe, opts):
@@ -204,10 +333,17 @@ def _write_all(fd, b):
         v = v[n:]
 
 
-def run(catalog, r, fmdt, opts, max_s, say=lambda m: None):
-    """Run one claimed request. Returns the changes of the request (state done or failed, and what to say)."""
+def _kill(proc):
+    if proc is not None and proc.poll() is None:
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+
+
+def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
+    """Run one claimed request. Returns the changes of the request (state done or failed, and what to say).
+    max_s None: twice the duration of the session, and an hour."""
     out = os.path.join(catalog, "runs", r["id"])
-    vals, err = check_fmdt_params(r.get("fmdt") or {})   # checked again: the file of the queue is only a file
+    vals, err = check_fmdt_params(r.get("fmdt") if isinstance(r.get("fmdt"), dict) else {})   # checked again: the file of the queue is only a file
     if err:
         return {"state": "failed", "error": "settings: " + err}
     try:
@@ -215,10 +351,10 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None):
     except FileExistsError:
         return {"state": "failed", "error": "runs/%s exists already: nothing overwritten" % r["id"]}
     os.chmod(out, 0o755)
-    t0, pipe, proc, fd = time.time(), os.path.join(out, ".frames"), None, None
+    t0, pipe, proc, fd, timer, expired = time.time(), os.path.join(out, ".frames"), None, None, None, []
     info = {"request": r["id"], "dataset": r["dataset"], "session": r["session"], "fmdt": vals, "started_utc": admin._now()}
     try:
-        folder = session_folder(catalog, r)
+        folder = session_folder(catalog, r, data_root or model_root(catalog))
         night = replay.Night(folder)
         night.refresh(max_age=0)
         if not night.segs:
@@ -227,44 +363,71 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None):
         if len(shapes) > 1:
             raise RunError("frames of several sizes or formats in this session: %s" % sorted(shapes))
         w, h, fmt = shapes.pop()
-        if fmt not in SHIFT:
+        if fmt not in AUTO_SHIFT:
             raise RunError("frames in %s: not converted to 8 bits as the acquisition did (Mono8, Mono12, Mono12p)" % fmt)
-        levels = black_levels(folder)
-        info.update(frames=night.total, width=w, height=h, pixel_format=fmt, shift=SHIFT[fmt],
+        if not (0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE):
+            raise RunError("frames of %d x %d: not a camera of ours" % (w, h))
+        sessions, levels = session_files(folder), black_levels(folder)
+        per_seg = [settings_of(sessions, s.utc0, fmt) for s in night.segs]
+        fps = night.segs[0].fps or 25.0
+        if max_s is None:
+            max_s = 2 * night.total / fps + 3600
+        info.update(frames=night.total, width=w, height=h, pixel_format=fmt,
+                    shift=sorted({p[0] for p in per_seg}), shift_from="the session files of the acquisition" if all(p[2] for p in per_seg)
+                    else "ASSUMED for %d of %d segments (the acquisition did not write it): the table of basler_meteor_night" % (sum(not p[2] for p in per_seg), len(per_seg)),
                     black="fmdt_index.csv of the night (FMDT_Black, by the time of each frame)" if levels[0]
-                    else "median of each frame: the night left no black levels, so this run is NOT the input FMDT had during the night")
+                    else "the fixed level of the session files" if all(p[1] is not None for p in per_seg)
+                    else "median of each frame: the night left no black levels, so this run is NOT the input FMDT had during the night",
+                    not_reproduced="the options changed live during the night and its restarts of FMDT: this is one FMDT over the whole session",
+                    max_hours=round(max_s / 3600, 2))
         cmd = command(fmdt, vals, pipe, opts)
         info["command"] = " ".join(shlex.quote(c) for c in cmd)
         with open(os.path.join(out, "fmdt_params.txt"), "w") as f:
             f.write("hyst=%s/%s knn=%s ddev=%s" % (vals["hyst_lo"], vals["hyst_hi"], vals["knn_d"], vals["trk_ddev"])
                     + (" opts=%s" % " ".join(opts) if opts else "") + "\n")
         os.mkfifo(pipe, 0o600)
-        say("%s: %s / %s, %d frames %dx%d %s -> FMDT" % (r["id"], r["dataset"], r["session"], night.total, w, h, fmt))
+        say("%s: %s / %s, %d frames %dx%d %s -> FMDT" % (r["id"], _plain(r["dataset"]), _plain(r["session"]), night.total, w, h, fmt))
         with open(os.path.join(out, "tracks.txt.part"), "w") as fo, open(os.path.join(out, "stderr.log"), "w") as fe:
             proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, cwd=out, start_new_session=True)
+        # the bound holds even when FMDT stops reading (a write would wait for ever): FMDT is ended, the write fails
+        timer = threading.Timer(max(1.0, max_s - (time.time() - t0)), lambda: (expired.append(1), _kill(proc)))
+        timer.daemon = True
+        timer.start()
         fd = _open_pipe(pipe, proc)
         _write_all(fd, RAW_MAGIC + struct.pack("<II", w, h))
-        last, blacks = time.monotonic(), set()
+        last, blacks, how = time.monotonic(), set(), {"exact": 0, "before": 0, "first": 0, "fixed": 0, "median": 0}
         for g in range(night.total):
+            i, s, k = night.locate(g)
+            shift, fixed, _ = per_seg[i]
             data, meta = night.frame(g)
-            b8, used = gray8(data, w, h, fmt, black_at(levels, meta["utc"]) if levels[0] else None)
+            if levels[0]:
+                black, hw = black_at(levels, meta["utc"])
+            else:
+                black, hw = fixed, ("fixed" if fixed is not None else "median")
+            how[hw] += 1
+            b8, used = gray8(data, w, h, fmt, black, shift)
             blacks.add(used)
             try:
                 _write_all(fd, b8)
             except BrokenPipeError:
+                if expired:
+                    raise RunError("longer than %g h: stopped at frame %d of %d" % (max_s / 3600, g, night.total))
                 raise RunError("FMDT stopped reading at frame %d of %d (exit %s): see stderr.log" % (g, night.total, proc.poll()))
-            if time.time() - t0 > max_s:
+            if expired:
                 raise RunError("longer than %g h: stopped at frame %d of %d" % (max_s / 3600, g, night.total))
             if time.monotonic() - last > PROGRESS_EVERY:
                 last = time.monotonic()
                 update(catalog, r["id"], progress=round(100.0 * g / night.total, 1))
         os.close(fd)
         fd = None
+        info.update(black_levels=[min(blacks), max(blacks)] if blacks else None, black_frames={k: v for k, v in how.items() if v})
         try:
             rc = proc.wait(timeout=max(60.0, max_s - (time.time() - t0)))
         except subprocess.TimeoutExpired:
             raise RunError("FMDT did not end after its last frame")
-        info.update(exit=rc, black_levels=[min(blacks), max(blacks)] if blacks else None)
+        if expired:
+            raise RunError("longer than %g h: FMDT was stopped after its last frame" % (max_s / 3600))
+        info["exit"] = rc
         if rc != 0:
             raise RunError("FMDT ended with exit code %d: see stderr.log" % rc)
         os.replace(os.path.join(out, "tracks.txt.part"), os.path.join(out, "tracks.txt"))
@@ -274,18 +437,22 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None):
         info.update(tracks=len(tr), meteors=sum(1 for t in tr if t["type"] == "meteor"), ended_utc=admin._now(),
                     seconds=round(time.time() - t0, 1))
         return {"state": "done", "progress": 100, "tracks": info["tracks"], "meteors": info["meteors"], "seconds": info["seconds"]}
-    except (RunError, OSError, ValueError) as e:
-        info.update(error=str(e), ended_utc=admin._now())
-        return {"state": "failed", "error": str(e)}
+    except Exception as e:   # whatever the data or FMDT do, the request fails with the reason; the runner goes on
+        msg = str(e) if isinstance(e, (RunError, OSError, ValueError)) else "%s: %s" % (type(e).__name__, e)
+        info.update(error=msg, ended_utc=admin._now())
+        return {"state": "failed", "error": msg}
     finally:
+        if timer is not None:
+            timer.cancel()
         if fd is not None:
             os.close(fd)
-        if proc is not None and proc.poll() is None:
-            with contextlib.suppress(OSError):
-                os.killpg(proc.pid, signal.SIGKILL)
+        if proc is not None:
+            _kill(proc)
             proc.wait()
         with contextlib.suppress(OSError):
             os.remove(pipe)
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(out, "tracks.txt.part"))
         with open(os.path.join(out, "run.json"), "w") as f:
             json.dump(info, f, indent=1)
         for n in os.listdir(out):
@@ -293,43 +460,74 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None):
                 os.chmod(os.path.join(out, n), 0o644)
 
 
-def serve(catalog, fmdt, opts=None, once=False, max_hours=12.0, poll=30.0, say=print):
-    """Run the requests as they come (once: those waiting now, then stop). Returns the number run."""
+def model_root(catalog):
+    """The data root catalog.toml names (when the runner is given none)."""
+    return model.load(catalog)["catalog"]["data_root"]
+
+
+@contextlib.contextmanager
+def only_runner(catalog):
+    """One runner at a time on a catalog: a lock held while it runs (runs/.runner.lock)."""
+    d = os.path.join(catalog, "runs")
+    os.makedirs(d, exist_ok=True)
+    with contextlib.suppress(OSError):
+        os.chmod(d, 0o755)
+    fd = os.open(os.path.join(d, ".runner.lock"), os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise RunError("another runner is running on this catalog")
+        yield
+    finally:
+        os.close(fd)
+
+
+def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=print, data_root=None):
+    """Run the requests as they come (once: those waiting now, then stop). Returns the number run.
+    max_hours None: twice the duration of each session, and an hour."""
     opts = shlex.split(DEFAULT_OPTS if opts is None else opts)
     if not (os.path.isfile(fmdt) and os.access(fmdt, os.X_OK)):
         raise RunError("FMDT not found or not executable: %s" % fmdt)
-    for rid in interrupted(catalog):
-        say("%s: was running when the runner stopped: failed (interrupted)" % rid)
-    stop = []
+    root = os.path.realpath(data_root) if data_root else model_root(catalog)
+    if not os.path.isdir(root) or root == os.sep:
+        raise RunError("data root %s: not a folder of data" % root)
+    with only_runner(catalog):
+        for rid in interrupted(catalog):
+            say("%s: was running when the runner stopped: failed (interrupted)" % rid)
 
-    def ask_stop(sig, frame):
-        stop.append(sig)
-        raise KeyboardInterrupt
+        def ask_stop(sig, frame):
+            raise KeyboardInterrupt
 
-    old = signal.signal(signal.SIGTERM, ask_stop)
-    n = 0
-    try:
-        while True:
-            r = claim(catalog)
-            if r is None:
-                if once:
-                    return n
-                time.sleep(poll)
-                continue
-            try:
-                ch = run(catalog, r, fmdt, opts, max_hours * 3600, say)
-            except KeyboardInterrupt:
-                update(catalog, r["id"], state="failed", ended_utc=admin._now(), error="interrupted: the runner was stopped")
-                raise
-            update(catalog, r["id"], ended_utc=admin._now(), **ch)
-            say("%s: %s%s" % (r["id"], ch["state"], (": " + ch["error"]) if ch.get("error") else
-                               " (%d tracks, %d meteors, %.0f s)" % (ch["tracks"], ch["meteors"], ch["seconds"])))
-            n += 1
-    except KeyboardInterrupt:
-        say("stopped")
-        return n
-    finally:
-        signal.signal(signal.SIGTERM, old)
+        old = signal.signal(signal.SIGTERM, ask_stop)
+        n = 0
+        try:
+            while True:
+                for rid in queue_beyond(catalog):
+                    say("%s: beyond the %d oldest waiting: failed" % (rid, admin.QUEUE_MAX))
+                r = claim(catalog)
+                if r is None:
+                    if once:
+                        return n
+                    time.sleep(poll)
+                    continue
+                try:
+                    ch = run(catalog, r, fmdt, opts, None if max_hours is None else max_hours * 3600, say, root)
+                except KeyboardInterrupt:
+                    update(catalog, r["id"], state="failed", ended_utc=admin._now(), error="interrupted: the runner was stopped")
+                    raise
+                try:
+                    update(catalog, r["id"], ended_utc=admin._now(), **ch)
+                except RunError as e:   # the file of the request went away meanwhile
+                    say(_plain(e))
+                say("%s: %s%s" % (r["id"], ch["state"], (": " + _plain(ch["error"])) if ch.get("error") else
+                                   " (%d tracks, %d meteors, %.0f s)" % (ch["tracks"], ch["meteors"], ch["seconds"])))
+                n += 1
+        except KeyboardInterrupt:
+            say("stopped")
+            return n
+        finally:
+            signal.signal(signal.SIGTERM, old)
 
 
 def results(catalog, rid):
@@ -340,6 +538,3 @@ def results(catalog, rid):
                 if n in RESULT_FILES and os.path.isfile(os.path.join(d, n)) and not os.path.islink(os.path.join(d, n))}
     except OSError:
         return {}
-
-
-RESULT_FILES = ("tracks.txt", "stderr.log", "fmdt_params.txt", "run.json")

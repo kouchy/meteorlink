@@ -202,13 +202,18 @@ def _qdir(folder):
 def queue_lock(folder):
     """The queue is changed by the site (add, cancel) and by the runner (claim, progress, end), two programs: one
     change at a time, through a lock file, and between the threads of the site."""
-    os.makedirs(_qdir(folder), exist_ok=True)
-    with LOCK, open(os.path.join(_qdir(folder), ".lock"), "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    q = _qdir(folder)
+    if not os.path.isdir(q):   # shared by two accounts on a public site: writable by their group (docs/catalog.md)
+        os.makedirs(q, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.chmod(q, 0o2775)
+    with LOCK:
+        fd = os.open(os.path.join(q, ".lock"), os.O_RDONLY | os.O_CREAT, 0o664)   # read only: either account may lock it
         try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            os.close(fd)   # releases the lock
 
 
 def write_request(folder, r):
