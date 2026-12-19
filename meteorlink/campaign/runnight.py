@@ -5,6 +5,7 @@ import os
 import re
 
 from meteorlink.core import CFG, STATE_DIR, run, utc_now
+from meteorlink.review.fmdtparams import parse_fmdt_help
 
 # as run_night.sh: the exposure comes from the .pfs of the camera (each one needs its own to keep 25 fps), 40000 us
 # without a .pfs
@@ -79,13 +80,17 @@ def help_options(binary, kind):
         return None
     if key not in _HELP_CACHE:
         rc, out = run([binary, "--help"], timeout=10)
-        opts = {}
-        for line in (out or "").splitlines():
-            m = re.match(r"\s+(--[a-z0-9-]+)(\s+<)?", line)
-            if m:
-                opts[m.group(1)] = bool(m.group(2)) if kind == "acq" else line.rstrip().endswith("]")
+        if kind == "acq":
+            opts = {}
+            for line in (out or "").splitlines():
+                m = re.match(r"\s+(--[a-z0-9-]+)(\s+<)?", line)
+                if m:
+                    opts[m.group(1)] = bool(m.group(2))
+            opts = opts if len(opts) > 5 else None
+        else:   # the same reading as the runner of MeteorLink Catalog
+            opts = parse_fmdt_help(out)
         _HELP_CACHE.clear()
-        _HELP_CACHE[key] = opts if len(opts) > 5 else None
+        _HELP_CACHE[key] = opts
     return _HELP_CACHE[key]
 
 

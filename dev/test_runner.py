@@ -198,7 +198,8 @@ def test_runs(cat, data, fm):
     with open(os.path.join(out, "fmdt_params.txt")) as f:
         p = f.read()
     check("fmdt_params.txt as run_night.sh writes it", p.startswith("hyst=55/80 knn=10 ddev=4 opts=--mtn-no-reg"), p)
-    check("no pipe left, every file readable", ".frames" not in os.listdir(out) and runner.results(cat, ok["id"]).keys() == {"tracks.txt", "stderr.log", "fmdt_params.txt", "run.json"}
+    check("no pipe left, no log of the frames nor live.json, every file readable", ".frames" not in os.listdir(out) and runner.LIVE_DIR not in os.listdir(out)
+          and runner.LIVE_FILE not in os.listdir(out) and runner.results(cat, ok["id"]).keys() == {"tracks.txt", "stderr.log", "fmdt_params.txt", "run.json"}
           and all(os.stat(os.path.join(out, x)).st_mode & 0o004 for x in os.listdir(out)))
     # FMDT that fails
     bad = admin.add_request(cat, d, "n1", fm, "fails", "admin")
@@ -273,6 +274,83 @@ def test_runs(cat, data, fm):
     check("catalog.py run-requests --once", p.returncode == 0 and r["state"] == "done" and "1 request(s) run" in p.stdout, (p.stdout, p.stderr))
 
 
+LOG = """# Frame n°00007 (cur)
+# Regions of interest [0]:
+#
+# Tracks [2]:
+# -------|----------||---------|------------|------------||---------|------------|------------||---------||-------------------
+#     Id |    State || Frame # |          x |          y || Frame # |          x |          y ||    Type ||    object only)
+# -------|----------||---------|------------|------------||---------|------------|------------||---------||-------------------
+       1 |  updated ||       3 |     10.000 |     20.000 ||       7 |     22.500 |     24.000 ||  meteor ||               --
+       2 | finished ||       0 |      5.000 |      5.000 ||       1 |      5.000 |      5.000 ||   noise ||    too short
+   junk | line
+"""
+
+
+def test_live(cat):
+    tr = runner.parse_log_tracks(LOG)
+    check("the tracks table of a log of FMDT: id, type, first and last frame and place",
+          [(t["id"], t["type"], t["fbeg"], t["fend"], t["xend"]) for t in tr] == [(1, "meteor", 3, 7, 22.5), (2, "noise", 0, 1, 5.0)], tr)
+    check("a log without a table: no track", runner.parse_log_tracks("# Frame n°00000\n") == [])
+    out = os.path.join(cat, "runs", "rlive")
+    d = os.path.join(out, runner.LIVE_DIR)
+    os.makedirs(d)
+    j = runner.live_step(out, 10, 1)
+    check("no log nor stderr yet: how far is unknown, no track", j["frame"] is None and j["tracks"] == [] and j["live_tracks"] is True, j)
+    with open(os.path.join(out, "stderr.log"), "w") as f:
+        f.write("(II) fake\n" + "".join("(II) Frame n°%4d -- Tracks = ['meteor': %3d, 'star': 0]\r" % (i, i // 3) for i in range(7)))
+    check("how far FMDT went and its meteors, from the end of its stderr", runner.stderr_progress(out) == (6, 2), runner.stderr_progress(out))
+    for i in range(6):
+        with open(os.path.join(d, "%05d.txt" % i), "w") as f:
+            f.write(LOG if i == 4 else "# Frame\n")
+    j = runner.live_step(out, 10, 6)
+    check("live.json: its meteors from the newest complete log (not the one being written), the noise left out", j and j["frame"] == 6 and j["meteors"] == 2
+          and [t["id"] for t in json.load(open(os.path.join(out, runner.LIVE_FILE)))["tracks"]] == [1], j)
+    with open(os.path.join(d, "00006.txt"), "w") as f:
+        f.write("# Frame\n")
+    with open(os.path.join(d, "00007.txt"), "w") as f:
+        f.write("# Frame\n")
+    j2 = runner.live_step(out, 10, 8, j)
+    check("a log without its table: the meteors of the step before stay", [t["id"] for t in j2["tracks"]] == [1], j2)
+    check("the older logs are removed as it goes (a night would leave a million files)", sorted(os.listdir(d)) == ["00006.txt", "00007.txt"], os.listdir(d))
+    os.remove(os.path.join(out, "stderr.log"))
+    runner.live_end(out)
+    check("at the end: the logs and live.json removed", os.listdir(out) == [], os.listdir(out))
+    cmd = runner.command("fmdt", {"hyst_lo": "1", "hyst_hi": "2", "knn_d": "3", "trk_ddev": "4"}, "P", ["--trk-angle", "10", "--trk-all"], {"trk_angle": "25"}, "L",
+                         ["--trk-ext-d", "5"])
+    check("the more settings and FMDT_EXTRA come before the fixed options (FMDT keeps the first), then --log-path",
+          cmd.index("25") < cmd.index("10") and cmd.index("--trk-ext-d") < cmd.index("--trk-all") and cmd[cmd.index("--log-path") + 1] == "L", cmd)
+    me = runner.probe(FAKE)
+    check("the FMDT of the runner: its version (tag, commits since, commit) and its options from --help",
+          me["tag"] == "v1.0.0" and me["since_tag"] == 0 and me["commit"] == "00000000" and me["options"]["--knn-s"] is True and me["options"]["--trk-all"] is False, me)
+    runner.say_runner(cat, me, ["--trk-all"])
+    info = admin.runner_info(cat)
+    check("runs/runner.json read by the site: version, options, fixed options, seen just now",
+          info["commit"] == "00000000" and info["options"]["--knn-s"] is True and info["opts"] == ["--trk-all"] and info["age_s"] is not None and info["age_s"] < 5, info)
+    fm = {"hyst_lo": "55", "hyst_hi": "80", "knn_d": "10", "trk_ddev": "4"}
+    d = {"id": "ds", "sessions": [{"id": "n1"}]}
+    for what, x in [("a path", "--vid-out-path /tmp/x"), ("an option of the field", "--knn-d 3"), ("its alias", "--max-dist 3"),
+                    ("an unknown option", "--bogus 1"), ("the logs once", "--log-trk-end"), ("a quote", "--knn-s '1'")]:
+        try:
+            admin.add_request(cat, d, "n1", fm, "", "admin", None, x)
+            check("FMDT_EXTRA refused: " + what, False, "accepted")
+        except ValueError as e:
+            check("FMDT_EXTRA refused: " + what, "FMDT_EXTRA" in str(e), e)
+    r = admin.add_request(cat, d, "n1", fm, "extra", "admin", {"trk_angle": 30}, "--knn-s 0.2 --trk-ext-d 5", True)
+    check("FMDT_EXTRA kept as checked, said in the options", r["fmdt_extra"] == "--knn-s 0.2 --trk-ext-d 5" and r["options"].endswith("--trk-angle 30 --knn-s 0.2 --trk-ext-d 5")
+          and r["live_tracks"] is True, r)
+    runner.serve(cat, FAKE, None, once=True, say=lambda m: None)
+    done = next(x for x in admin.requests(cat) if x["id"] == r["id"])
+    j = json.load(open(os.path.join(cat, "runs", r["id"], "run.json")))
+    check("a run with FMDT_EXTRA and live tracks: done, the options on its command, its logs gone",
+          done["state"] == "done" and "--knn-s 0.2 --trk-ext-d 5" in j["command"] and "--log-path" in j["command"] and j["fmdt_extra"] == "--knn-s 0.2 --trk-ext-d 5"
+          and runner.LIVE_DIR not in os.listdir(os.path.join(cat, "runs", r["id"])), (done, j.get("command")))
+    r = admin.add_request(cat, d, "n1", fm, "light", "admin")
+    runner.serve(cat, FAKE, None, once=True, say=lambda m: None)
+    j = json.load(open(os.path.join(cat, "runs", r["id"], "run.json")))
+    check("without live tracks: no --log-path (no log per frame)", "--log-path" not in j["command"], j["command"])
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="runner_test_")
     try:
@@ -280,6 +358,7 @@ def main():
         test_levels(night)
         fm = test_queue(cat)
         test_runs(cat, data, fm)
+        test_live(cat)
     finally:
         shutil.rmtree(tmp)
     print("%d checks, %d failed" % (COUNT[0], len(FAILS)))

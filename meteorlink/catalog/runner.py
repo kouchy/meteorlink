@@ -57,7 +57,7 @@ from meteorlink.catalog import admin
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model
 from meteorlink.review import replay
-from meteorlink.review.fmdtparams import FMDT_PARAMS, check_fmdt_params
+from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options, parse_fmdt_help
 from meteorlink.review.frames import frame_to_hi_lo
 
 AUTO_SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # basler_meteor_night.cpp auto_shift, for the formats read here
@@ -68,6 +68,14 @@ PROGRESS_EVERY = 20.0     # seconds between two progress notes in the request
 MAX_SIDE = 16384          # pixels: a width or height beyond this is not a camera of ours
 SLOW_PIXELS = 640 * 480   # without numpy, larger frames convert far slower than real time: refused
 RESULT_FILES = ("tracks.txt", "stderr.log", "fmdt_params.txt", "run.json")
+LIVE_DIR = ".live"        # in the folder of a run: the logs FMDT writes for each frame (--log-path), read and removed as it goes
+LIVE_FILE = "live.json"   # what FMDT found so far (the tracks table of its newest log), for the viewer, while it runs
+LIVE_EVERY = 2.0          # seconds between two readings of the logs
+LIVE_TRACKS = 2000        # meteors written at most in live.json (the newest)
+STDERR_RE = re.compile(r"\(II\) Frame n\D{0,3}\s*(\d+)(?:.*?'meteor':\s*(\d+))?")
+LOG_RE = re.compile(r"(\d{1,9})\.txt")
+RUNNER_FILE = "runner.json"   # in runs/: the FMDT this runner runs (its version, its options), its fixed options, when it last looked
+VERSION_RE = re.compile(r"\b(v\d+\.\d+\.\d+)(?:-(\d+)-g([0-9a-f]{4,40}))?")
 
 
 class RunError(Exception):
@@ -274,6 +282,8 @@ def interrupted(folder):
                 r.update(id=rid, state="failed", ended_utc=admin._now(), error="interrupted: the runner stopped during this run")
                 admin.write_request(folder, r)
                 out.append(rid)
+                if admin.RID_RE.fullmatch(rid):   # the logs of its frames and its live.json, nothing else
+                    live_end(os.path.join(folder, "runs", rid))
     return out
 
 
@@ -334,12 +344,133 @@ def session_folder(catalog, r, data_root):
     return real
 
 
-def command(fmdt, vals, pipe, opts):
-    """FMDT's command line: a list, never a shell; the values are those check_fmdt_params let through (numbers)."""
+def probe(fmdt):
+    """What the FMDT of this runner says of itself: its version (fmdt-detect --version: "fmdt-detect-opt-no-fail (...)
+    v1.0.0-365-g0dd90916 (0dd90916)": the tag, the commits since, the commit) and its options (--help), the sha256 of
+    the program. Shown on the site to the team before they ask for a run; the options check FMDT_EXTRA."""
+    def out(arg):
+        try:
+            p = subprocess.run([fmdt, arg], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+            return (p.stdout + p.stderr).decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    first = next((ln.strip() for ln in out("--version").splitlines() if ln.strip()), "")
+    m = VERSION_RE.search(first)
+    h = hashlib.sha256()
+    try:
+        with open(fmdt, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h.update(b)
+    except OSError:
+        pass
+    return {"program": os.path.basename(fmdt), "version_line": _plain(first)[:300] or None,
+            "tag": m.group(1) if m else None, "since_tag": int(m.group(2)) if m and m.group(2) else (0 if m else None),
+            "commit": m.group(3) if m and m.group(3) else None, "sha256": h.hexdigest(), "options": parse_fmdt_help(out("--help"))}
+
+
+def say_runner(catalog, info, opts):
+    """runs/runner.json: what the site shows of the runner (and checks FMDT_EXTRA with); its time says it is alive."""
+    d = os.path.join(catalog, "runs")
+    with contextlib.suppress(OSError):
+        admin.write_json(d, RUNNER_FILE, dict(info, opts=list(opts), seen_utc=admin._now(), pid=os.getpid()), indent=None)
+
+
+def command(fmdt, vals, pipe, opts, extra=None, live=None, more_opts=None):
+    """FMDT's command line: a list, never a shell; the values are those check_fmdt_params and check_fmdt_more let
+    through (numbers), the more settings before the fixed options (FMDT keeps the first occurrence of an option). live:
+    the folder of its logs, one per frame (--log-path), read while it runs."""
     cmd = [fmdt, "--vid-in-dec", "RAW-STREAM", "--vid-in-path", pipe]
     for k, _, opt, _, _ in FMDT_PARAMS:
         cmd += [opt, vals[k]]
+    for k, opt, *_ in FMDT_MORE:
+        if extra and k in extra:
+            cmd += [opt, extra[k]]
+    cmd += list(more_opts or [])   # FMDT_EXTRA, checked against the --help of this FMDT
+    if live:
+        cmd += ["--log-path", live]
     return cmd + list(opts)
+
+
+def parse_log_tracks(text):
+    """The tracks table that FMDT writes at the end of the log of a frame (tracking_tracks_write_full: id | state ||
+    first frame | x | y || last frame | x | y || type || reason), as [{id, type, fbeg, xbeg, ybeg, fend, xend, yend}];
+    [] when the log has none. Frames: those of FMDT, from 0."""
+    at = text.rfind("# Tracks [")
+    if at < 0:
+        return []
+    out = []
+    for line in text[at:].split("\n")[1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("||")]
+        if len(parts) < 4:
+            continue
+        try:
+            tid = int(parts[0].split("|")[0])
+            b, e = [x.strip() for x in parts[1].split("|")], [x.strip() for x in parts[2].split("|")]
+            o = {"id": tid, "type": parts[3].strip().lower(), "fbeg": int(b[0]), "xbeg": round(float(b[1]), 1), "ybeg": round(float(b[2]), 1),
+                 "fend": int(e[0]), "xend": round(float(e[1]), 1), "yend": round(float(e[2]), 1)}
+        except (ValueError, IndexError):
+            continue
+        if o["type"] and re.fullmatch(r"[a-z]{1,16}", o["type"]):
+            out.append(o)
+    return out
+
+
+def stderr_progress(out):
+    """(frame, meteors) from the end of the stderr of FMDT: each frame it writes "(II) Frame n°N ... 'meteor': M"
+    (fmdt-detect, overwritten with \r): how far it went and how many meteors it has, at no cost. (None, None) else."""
+    try:
+        with open(os.path.join(out, "stderr.log"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None, None
+    found = [m for m in STDERR_RE.finditer(tail)]
+    frame = int(found[-1].group(1)) if found else None
+    meteors = next((int(m.group(2)) for m in reversed(found) if m.group(2)), None)
+    return frame, meteors
+
+
+def live_step(out, total, done, before=None):
+    """What FMDT found so far, in live.json (for the visitors of the session): how far it went and its meteors from its
+    stderr; with the logs of the frames (a request with live tracks: --log-path), the meteors of the newest complete
+    log (the one before the newest: the newest may be being written), and the older logs removed (a night would leave
+    a million files). done: frames sent so far. before: what the last step wrote (kept when a log has no table)."""
+    frame, meteors = stderr_progress(out)
+    j = {"frame": frame, "sent": done, "total": total, "utc": admin._now(), "meteors": meteors,
+         "tracks": (before or {}).get("tracks", []), "live_tracks": os.path.isdir(os.path.join(out, LIVE_DIR))}
+    d = os.path.join(out, LIVE_DIR)
+    names = []
+    with contextlib.suppress(OSError):
+        names = sorted((int(m.group(1)), n) for n in os.listdir(d) for m in [LOG_RE.fullmatch(n)] if m)
+    if len(names) >= 2:
+        lf, name = names[-2]
+        text = ""
+        with contextlib.suppress(OSError), open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+            text = f.read(64 * 2 ** 20)
+        if "# Tracks [" in text:   # else (a log cut, or none yet): the tracks of the step before stay
+            met = [t for t in parse_log_tracks(text) if t["type"] == "meteor"]
+            j.update(tracks=met[-LIVE_TRACKS:], frame=lf if frame is None else frame, meteors=len(met) if meteors is None else meteors)
+        for _, n in names[:-2]:
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(d, n))
+    with contextlib.suppress(OSError):
+        admin.write_json(out, LIVE_FILE, j, indent=None)
+    return j
+
+
+def live_end(out):
+    """The logs of a run that ended (well or not) and its live.json: removed, tracks.txt is what stays."""
+    d = os.path.join(out, LIVE_DIR)
+    with contextlib.suppress(OSError):
+        for n in os.listdir(d):
+            if LOG_RE.fullmatch(n) or n.endswith("_hexa.txt"):
+                os.remove(os.path.join(d, n))
+        os.rmdir(d)
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(out, LIVE_FILE))
 
 
 def _open_pipe(path, proc, wait=OPEN_WAIT):
@@ -374,11 +505,17 @@ def _kill(proc):
             os.killpg(proc.pid, signal.SIGKILL)
 
 
-def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
+def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None, known=None):
     """Run one claimed request. Returns the changes of the request (state done or failed, and what to say).
     max_s None: twice the duration of the session, and an hour."""
     out = os.path.join(catalog, "runs", r["id"])
     vals, err = check_fmdt_params(r.get("fmdt") if isinstance(r.get("fmdt"), dict) else {})   # checked again: the file of the queue is only a file
+    if err:
+        return {"state": "failed", "error": "settings: " + err}
+    extra, err = check_fmdt_more(r.get("fmdt_more"))
+    if err:
+        return {"state": "failed", "error": "settings: " + err}
+    more_opts, err = check_fmdt_extra(r.get("fmdt_extra") or "", known, field_options(extra))   # against the --help of this FMDT
     if err:
         return {"state": "failed", "error": "settings: " + err}
     try:
@@ -390,6 +527,10 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
         return {"state": "failed", "error": "runs/%s cannot be made: %s" % (r["id"], e.strerror or e)}
     t0, pipe, proc, fd, timer, expired = time.time(), os.path.join(out, ".frames"), None, None, None, []
     info = {"request": r["id"], "dataset": r["dataset"], "session": r["session"], "fmdt": vals, "started_utc": admin._now()}
+    if extra:
+        info["fmdt_more"] = extra
+    if more_opts:
+        info["fmdt_extra"] = " ".join(more_opts)
     try:
         folder = session_folder(catalog, r, data_root or model_root(catalog))
         night = replay.Night(folder)
@@ -423,10 +564,15 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
                     else "median of each frame: the night left no black levels, so this run is NOT the input FMDT had during the night",
                     not_reproduced="the options changed live during the night and its restarts of FMDT: this is one FMDT over the whole session",
                     max_hours=round(max_s / 3600, 2))
-        cmd = command(fmdt, vals, pipe, opts)
+        live_tracks = r.get("live_tracks") is True   # the tracks drawn live: FMDT writes a log per frame (slower)
+        if live_tracks:
+            os.makedirs(os.path.join(out, LIVE_DIR), exist_ok=True)
+        cmd = command(fmdt, vals, pipe, opts, extra, os.path.join(out, LIVE_DIR) if live_tracks else None, more_opts)
         info["command"] = " ".join(shlex.quote(c) for c in cmd)
         with open(os.path.join(out, "fmdt_params.txt"), "w") as f:
             f.write("hyst=%s/%s knn=%s ddev=%s" % (vals["hyst_lo"], vals["hyst_hi"], vals["knn_d"], vals["trk_ddev"])
+                    + "".join(" %s=%s" % (k, v) for k, v in (extra or {}).items())
+                    + (" extra=%s" % " ".join(more_opts) if more_opts else "")
                     + (" opts=%s" % " ".join(opts) if opts else "") + "\n")
         os.mkfifo(pipe, 0o600)
         say("%s: %s / %s, %d frames %dx%d %s -> FMDT" % (r["id"], _plain(r["dataset"]), _plain(r["session"]), night.total, w, h, fmt))
@@ -439,6 +585,7 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
         fd = _open_pipe(pipe, proc)
         _write_all(fd, RAW_MAGIC + struct.pack("<II", w, h))
         last, blacks, how = time.monotonic(), set(), {"exact": 0, "before": 0, "first": 0, "fixed": 0, "median": 0}
+        seen, lj = time.monotonic(), None
         for g in range(night.total):
             b8, used, hw = frame8(night, g, levels, per_seg, w, h, fmt)
             how[hw] += 1
@@ -453,6 +600,9 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
                 raise RunError("FMDT stopped reading at frame %d of %d (exit %s): see stderr.log" % (g, night.total, proc.poll()))
             if expired:
                 raise RunError("longer than %g h: stopped at frame %d of %d" % (max_s / 3600, g, night.total))
+            if time.monotonic() - seen > LIVE_EVERY:   # what FMDT found so far, for the viewers of the session
+                seen = time.monotonic()
+                lj = live_step(out, night.total, g + 1, lj)
             if time.monotonic() - last > PROGRESS_EVERY:
                 last = time.monotonic()
                 update(catalog, r["id"], progress=round(100.0 * g / night.total, 1))
@@ -491,12 +641,14 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None):
             os.remove(pipe)
         with contextlib.suppress(OSError):
             os.remove(os.path.join(out, "tracks.txt.part"))
+        live_end(out)   # the logs read while it ran: tracks.txt is what stays
         with contextlib.suppress(OSError):   # a full disk here must not stop the runner: the request says what happened
             with open(os.path.join(out, "run.json"), "w") as f:
                 json.dump(info, f, indent=1)
         for n in (os.listdir(out) if os.path.isdir(out) else []):
-            with contextlib.suppress(OSError):
-                os.chmod(os.path.join(out, n), 0o644)
+            if os.path.isfile(os.path.join(out, n)) and not os.path.islink(os.path.join(out, n)):
+                with contextlib.suppress(OSError):
+                    os.chmod(os.path.join(out, n), 0o644)
 
 
 def model_root(catalog):
@@ -534,6 +686,10 @@ def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=p
     with only_runner(catalog):
         for rid in interrupted(catalog):
             say("%s: was running when the runner stopped: failed (interrupted)" % rid)
+        me = probe(fmdt)
+        say("FMDT: %s" % (me["version_line"] or "no version said (--version)"))
+        if not me["options"]:
+            say("FMDT: its --help lists no options: requests with FMDT_EXTRA will fail")
 
         def ask_stop(sig, frame):
             raise KeyboardInterrupt
@@ -544,6 +700,7 @@ def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=p
             while True:
                 for rid in queue_beyond(catalog):
                     say("%s: beyond the %d oldest waiting: failed" % (rid, admin.QUEUE_MAX))
+                say_runner(catalog, me, opts)   # alive, and what it runs
                 r = claim(catalog)
                 if r is None:
                     if once:
@@ -551,7 +708,7 @@ def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=p
                     time.sleep(poll)
                     continue
                 try:
-                    ch = run(catalog, r, fmdt, opts, None if max_hours is None else max_hours * 3600, say, root)
+                    ch = run(catalog, r, fmdt, opts, None if max_hours is None else max_hours * 3600, say, root, me["options"])
                 except KeyboardInterrupt:
                     update(catalog, r["id"], state="failed", ended_utc=admin._now(), error="interrupted: the runner was stopped")
                     raise
