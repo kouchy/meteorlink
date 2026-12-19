@@ -25,6 +25,7 @@ from meteorlink.catalog import admin
 from meteorlink.catalog import composite
 from meteorlink.catalog import download
 from meteorlink.catalog import model
+from meteorlink.catalog import runner
 from meteorlink.catalog import thumbnail
 from meteorlink.core import HERE
 from meteorlink.review import formats
@@ -175,6 +176,9 @@ s = formats.open_session("<folder of the session>", "%s")
 print(s.frames, s.width, s.height, s.fps)
 pixels = s.pixels(0)        # first frame, one value per pixel
 utc = s.time_of(0)          # its UTC time, seconds since 1970'''
+
+
+RUN_FILE_MAX = 64 * 1000 * 1000   # bytes: a file of a run shown to an admin (the tracks of a night: a few MB)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -837,13 +841,30 @@ class Handler(BaseHTTPRequestHandler):
         if not self.dev_roles or not self.is_admin():
             return self.not_found()
         c = self.catalog.fresh()
-        self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": admin.requests(c.folder),
+        reqs = admin.requests(c.folder)
+        for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
+            r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
+        self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": reqs,
                              "downloads": admin.downloads(c.folder), "queue_max": admin.QUEUE_MAX,
                              "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
                              "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
                              "datasets": [dict({k: d.get(k) or "" for k in admin.FIELDS}, id=d["id"], sessions=[s["id"] for s in d["sessions"]])
                                           for _, d in sorted(c.datasets.items())],
                              "who": self.WHO})
+
+    def get_admin_run(self, q):
+        """One file a run of the runner left (tracks.txt, stderr.log, fmdt_params.txt, run.json), as text."""
+        if not self.dev_roles or not self.is_admin():
+            return self.not_found()
+        rid, name = q.get("id", [""])[0], q.get("f", [""])[0]
+        if not admin.RID_RE.fullmatch(rid) or name not in runner.RESULT_FILES:
+            return self.not_found()
+        path = os.path.join(self.catalog.fresh().folder, "runs", rid, name)
+        if os.path.islink(path) or os.path.islink(os.path.dirname(path)) or not os.path.isfile(path) or os.path.getsize(path) > RUN_FILE_MAX:
+            return self.not_found()
+        with open(path, "rb") as f:
+            body = f.read()
+        self._send(200, body, "text/plain; charset=utf-8", extra={"Content-Disposition": 'attachment; filename="%s_%s"' % (rid, name)})
 
     def post_admin(self, path):
         body = self.admin_body()
@@ -885,7 +906,7 @@ class Handler(BaseHTTPRequestHandler):
            "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite,
            "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
-           "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin}
+           "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run}
 
     def do_GET(self):
         try:

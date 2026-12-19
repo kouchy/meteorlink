@@ -7,10 +7,12 @@
   its keys). The file read back must be the old one with that field only changed, else nothing is written. The
   index is changed the same way at once (`catalog.py index` would give the same);
 - the **requests of computation** (14.4): a dataset, a session and the four settings of FMDT, checked against their
-  bounds, put in a queue (requests/ in the catalog folder) for a separate runner. The site itself never runs a
-  command; the runner is not part of this demonstration: the requests wait.
+  bounds, put in a queue (requests/ in the catalog folder) for a separate runner (runner.py, `catalog.py
+  run-requests`). The site itself never runs a command.
 """
 
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -189,8 +191,35 @@ def set_field(folder, did, key, value, who):
 
 
 # ---- the requests of computation ----
+RID_RE = re.compile(r"r\d{8}T\d{6}Z-[0-9a-f]{8}")
+
+
 def _qdir(folder):
     return os.path.join(folder, "requests")
+
+
+@contextlib.contextmanager
+def queue_lock(folder):
+    """The queue is changed by the site (add, cancel) and by the runner (claim, progress, end), two programs: one
+    change at a time, through a lock file, and between the threads of the site."""
+    os.makedirs(_qdir(folder), exist_ok=True)
+    with LOCK, open(os.path.join(_qdir(folder), ".lock"), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def write_request(folder, r):
+    """Write one request at once (a reader never sees half of it), readable by the other program (another account)."""
+    if not RID_RE.fullmatch(str(r.get("id", ""))):
+        raise ValueError("bad request id")
+    fd, tmp = tempfile.mkstemp(dir=_qdir(folder), prefix=".", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(r, f, indent=1)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, os.path.join(_qdir(folder), r["id"] + ".json"))
 
 
 def requests(folder):
@@ -200,7 +229,7 @@ def requests(folder):
     except OSError:
         return out
     for n in names:
-        if not re.fullmatch(r"r\d{8}T\d{6}Z-[0-9a-f]{8}\.json", n):
+        if not n.endswith(".json") or not RID_RE.fullmatch(n[:-5]):
             continue
         try:
             with open(os.path.join(_qdir(folder), n), encoding="utf-8") as f:
@@ -220,24 +249,24 @@ def add_request(folder, d, sid, params, note, who):
     note = (note or "").strip() if isinstance(note, str) else ""
     if len(note) > 300 or any(ord(c) < 32 for c in note):
         raise ValueError("note: one line of 300 characters at most")
-    with LOCK:
+    with queue_lock(folder):
         if sum(r.get("state") == "waiting" for r in requests(folder)) >= QUEUE_MAX:
             raise ValueError("%d requests are waiting already: cancel some first" % QUEUE_MAX)
-        os.makedirs(_qdir(folder), exist_ok=True)
         rid = "r%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), secrets.token_hex(4))
-        r = {"id": rid, "utc": _now(), "who": who, "dataset": d["id"], "session": sid, "fmdt": vals, "note": note,
+        if os.path.exists(os.path.join(_qdir(folder), rid + ".json")):
+            raise ValueError("try again")   # the same second and the same 32 random bits: never overwritten
+        r = {"id": rid, "utc": _now(), "created_ns": time.time_ns(), "who": who, "dataset": d["id"], "session": sid, "fmdt": vals, "note": note,
              "state": "waiting", "options": " ".join("%s %s" % (opt, vals[k]) for k, _, opt, _, _ in FMDT_PARAMS)}
-        with open(os.path.join(_qdir(folder), rid + ".json"), "x", encoding="utf-8") as f:
-            json.dump(r, f, indent=1)
+        write_request(folder, r)
     audit(folder, who, "request.add", request=rid, dataset=d["id"], session=sid, fmdt=vals)
     return r
 
 
 def cancel_request(folder, rid, who):
-    if not re.fullmatch(r"r\d{8}T\d{6}Z-[0-9a-f]{8}", rid or ""):
+    if not RID_RE.fullmatch(rid if isinstance(rid, str) else ""):
         raise ValueError("bad request id")
     path = os.path.join(_qdir(folder), rid + ".json")
-    with LOCK:
+    with queue_lock(folder):
         try:
             with open(path, encoding="utf-8") as f:
                 r = json.load(f)
@@ -246,10 +275,7 @@ def cancel_request(folder, rid, who):
         if r.get("state") != "waiting":
             raise ValueError("only a waiting request can be cancelled (this one is %s)" % r.get("state"))
         r.update(state="cancelled", cancelled_utc=_now(), cancelled_by=who)
-        fd, tmp = tempfile.mkstemp(dir=_qdir(folder), prefix=".", suffix=".json")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(r, f, indent=1)
-        os.replace(tmp, path)
+        write_request(folder, r)
     audit(folder, who, "request.cancel", request=rid)
     return r
 

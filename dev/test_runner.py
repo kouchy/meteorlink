@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Tests of the runner of the requests of computation of MeteorLink Catalog (meteorlink/catalog/runner.py), with the
+stand-in for FMDT (dev/fake_fmdt.py). Plain python3, no pytest; everything in a temporary folder:
+
+    python3 dev/test_runner.py
+
+A session of 12 frames (Mono12p, 64 x 48): a dark sky, and a bright point that moves from frame 3 to frame 8. Its
+fmdt_index.csv says the black level the acquisition used; frames 0 and 1 were not sent to FMDT during the night.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+sys.path.insert(0, HERE)
+from meteorlink.catalog import admin    # noqa: E402
+from meteorlink.catalog import index    # noqa: E402
+from meteorlink.catalog import runner   # noqa: E402
+from meteorlink.review import replay    # noqa: E402
+from meteorlink.review import segz      # noqa: E402
+import test_segz                        # noqa: E402
+
+W, H, N = 64, 48, 12
+FAKE = os.path.join(HERE, "fake_fmdt.py")
+FAILS, COUNT = [], [0]
+
+
+def check(what, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        FAILS.append(what)
+        print("FAIL", what, detail)
+
+
+def tree_sum(root):
+    h = hashlib.sha256()
+    for d, dirs, files in sorted(os.walk(root)):
+        dirs.sort()
+        for n in sorted(files):
+            p = os.path.join(d, n)
+            h.update(p.encode() + b"\0")
+            with open(p, "rb") as f:
+                h.update(f.read())
+    return h.hexdigest()
+
+
+def frames():
+    out = []
+    for k in range(N):
+        px = [100 + (i * 7 + k) % 5 for i in range(W * H)]   # dark sky, a little noise (12 bits)
+        if 3 <= k <= 8:
+            x, y = 10 + 3 * (k - 3), 20 + (k - 3)
+            px[y * W + x] = 4000
+        out.append(segz.pack_mono12p(px))
+    return out
+
+
+def make(tmp):
+    data, cat = os.path.join(tmp, "data"), os.path.join(tmp, "catalog")
+    night = os.path.join(data, "ds", "n1")
+    os.makedirs(night)
+    test_segz.session_json(night, "session_20261213_200000.000000.json", "Mono12p", W * H * 3 // 2)
+    name = "seg_20261213_200000.250000"
+    with open(os.path.join(night, name + ".bin"), "wb") as f:
+        f.write(b"".join(frames()))
+    test_segz.seg_csv(night, name, 20 * 3600 + 0.25, N, 500)
+    with open(os.path.join(night, "fmdt_index.csv"), "w") as f:
+        f.write("FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp\n")   # an old process: no level
+        f.write("0,0,1,1,20261213_195000.000000,0\n")
+        f.write("FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n")
+        for k in range(2, N):
+            t = 20 * 3600 + 0.25 + k / 25.0
+            f.write("0,%d,%d,%d,20261213_%02d%02d%02d.%06d,%d,%d\n" % (k - 2, 500 + k, 500 + k, t // 3600, t % 3600 // 60, int(t % 60),
+                                                                     round(t % 1 * 1e6) % 1000000, k * 40000, 96 if k < 6 else 99))
+    for d in ("datasets", "events", "campaigns"):
+        os.makedirs(os.path.join(cat, d))
+    with open(os.path.join(cat, "catalog.toml"), "w") as f:
+        f.write('title = "Runner test"\ndata_root = "../data"\n')
+    with open(os.path.join(cat, "datasets", "ds.toml"), "w") as f:
+        f.write('title = "A camera"\nformat = "meteorlink-segments"\npath = "ds"\n[[sessions]]\nid = "n1"\npath = "n1"\n')
+    index.write(index.build(cat))
+    return data, cat, night
+
+
+def test_levels(night):
+    lv = runner.black_levels(night)
+    check("black levels: only the lines that carry one, by time", len(lv[0]) == N - 2 and lv[1][0] == 96 and lv[1][-1] == 99, lv[1])
+    t0 = 20 * 3600 + 0.25 + replay.ts("20261213", "000000")
+    check("black level of a frame FMDT did not get during the night: the first one", runner.black_at(lv, t0) == 96)
+    check("black level of a frame sent: its own (to the microsecond of the csv)", runner.black_at(lv, t0 + 6 / 25.0) == 99 and runner.black_at(lv, t0 + 5 / 25.0) == 96)
+    check("no index: no level", runner.black_levels(os.path.dirname(night)) == ([], []))
+    f = frames()[4]
+    b8, used = runner.gray8(f, W, H, "Mono12p", 96)
+    check("8 bits as the acquisition: (value - black) >> 4, within 0..255", used == 96 and len(b8) == W * H and b8[21 * W + 13] == (4000 - 96) >> 4
+          and max(b8[:21 * W]) == (104 - 96) >> 4, (b8[21 * W + 13], max(b8[:21 * W])))
+    b8, used = runner.gray8(f, W, H, "Mono12p", 200)
+    check("8 bits: below the black level is 0", min(b8) == 0)
+    b8, used = runner.gray8(f, W, H, "Mono12p", None)
+    check("8 bits without a level: the median of the frame", 100 <= used <= 104)
+    b8, used = runner.gray8(bytes(range(256)) * 12, W, H, "Mono8", 10)
+    check("Mono8: no shift", b8[:12] == bytes([0] * 11 + [1]) and b8[255] == 245)
+
+
+def test_queue(cat):
+    d = {"id": "ds", "sessions": [{"id": "n1"}]}
+    fm = {"hyst_lo": "55", "hyst_hi": "80", "knn_d": "10", "trk_ddev": "4"}
+    a = admin.add_request(cat, d, "n1", fm, "first", "admin")
+    b = admin.add_request(cat, d, "n1", dict(fm, hyst_hi="90"), "second", "admin")
+    mode = oct(os.stat(os.path.join(cat, "requests", a["id"] + ".json")).st_mode & 0o777)
+    check("a request is readable by the other program (another account)", mode == "0o644", mode)
+    r = runner.claim(cat)
+    check("the oldest request first, now running", r["id"] == a["id"] and r["state"] == "running" and r["progress"] == 0)
+    try:
+        admin.cancel_request(cat, a["id"], "admin")
+        check("a running request cannot be cancelled from the site", False)
+    except ValueError:
+        check("a running request cannot be cancelled from the site", True)
+    check("a request left running by a runner that stopped: failed, never run again by itself", runner.interrupted(cat) == [a["id"]]
+          and next(x for x in admin.requests(cat) if x["id"] == a["id"])["state"] == "failed")
+    admin.cancel_request(cat, b["id"], "admin")
+    check("nothing waits once the other is cancelled", runner.claim(cat) is None)
+    return fm
+
+
+def test_runs(cat, data, fm):
+    before = tree_sum(data)
+    d = {"id": "ds", "sessions": [{"id": "n1"}]}
+    ok = admin.add_request(cat, d, "n1", fm, "with the fake FMDT", "admin")
+    said = []
+    n = runner.serve(cat, FAKE, None, once=True, say=said.append)
+    r = next(x for x in admin.requests(cat) if x["id"] == ok["id"])
+    check("a run: done, its tracks counted", n == 1 and r["state"] == "done" and r["tracks"] == 1 and r["meteors"] == 1, (r, said))
+    out = os.path.join(cat, "runs", ok["id"])
+    tr = replay.parse_tracks(os.path.join(out, "tracks.txt"))
+    check("FMDT's frames are the frames of the session: the point from frame 3 to 8", [(t["fbeg"], t["fend"], t["type"]) for t in tr] == [(3, 8, "meteor")]
+          and (tr[0]["xbeg"], tr[0]["ybeg"], tr[0]["xend"], tr[0]["yend"]) == (10.0, 20.0, 25.0, 25.0), tr)
+    j = json.load(open(os.path.join(out, "run.json")))
+    check("run.json: the request, the frames, the black levels of the night, the hash of the tracks",
+          j["frames"] == N and j["black_levels"] == [96, 99] and "fmdt_index.csv" in j["black"] and j["exit"] == 0
+          and j["tracks_sha256"] == hashlib.sha256(open(os.path.join(out, "tracks.txt"), "rb").read()).hexdigest(), j)
+    check("the command: a list of numbers checked, the fixed options of the night", "--ccl-hyst-hi 80" in j["command"] and "--trk-angle 10" in j["command"], j["command"])
+    with open(os.path.join(out, "fmdt_params.txt")) as f:
+        p = f.read()
+    check("fmdt_params.txt as run_night.sh writes it", p.startswith("hyst=55/80 knn=10 ddev=4 opts=--mtn-no-reg"), p)
+    check("no pipe left, every file readable", ".frames" not in os.listdir(out) and runner.results(cat, ok["id"]).keys() == {"tracks.txt", "stderr.log", "fmdt_params.txt", "run.json"}
+          and all(os.stat(os.path.join(out, x)).st_mode & 0o004 for x in os.listdir(out)))
+    # FMDT that fails
+    bad = admin.add_request(cat, d, "n1", fm, "fails", "admin")
+    os.environ["FAKE_FMDT_EXIT"] = "3"
+    try:
+        runner.serve(cat, FAKE, None, once=True, say=said.append)
+    finally:
+        del os.environ["FAKE_FMDT_EXIT"]
+    r = next(x for x in admin.requests(cat) if x["id"] == bad["id"])
+    check("FMDT that fails: the request failed, with the reason", r["state"] == "failed" and ("exit code 3" in r["error"] or "stopped reading" in r["error"]), r)
+    check("its run keeps what FMDT said, and no tracks.txt", os.path.exists(os.path.join(cat, "runs", bad["id"], "stderr.log"))
+          and not os.path.exists(os.path.join(cat, "runs", bad["id"], "tracks.txt")))
+    # a run folder that exists already is never overwritten
+    again = admin.add_request(cat, d, "n1", fm, "again", "admin")
+    os.makedirs(os.path.join(cat, "runs", again["id"]))
+    open(os.path.join(cat, "runs", again["id"], "tracks.txt"), "w").write("mine")
+    runner.serve(cat, FAKE, None, once=True, say=said.append)
+    r = next(x for x in admin.requests(cat) if x["id"] == again["id"])
+    check("a run folder that exists: failed, nothing overwritten", r["state"] == "failed" and open(os.path.join(cat, "runs", again["id"], "tracks.txt")).read() == "mine", r)
+    # settings changed by hand in the file of the queue: checked again
+    hand = admin.add_request(cat, d, "n1", fm, "edited", "admin")
+    with admin.queue_lock(cat):
+        hand["fmdt"]["knn_d"] = "1; rm -rf /"
+        admin.write_request(cat, hand)
+    runner.serve(cat, FAKE, None, once=True, say=said.append)
+    r = next(x for x in admin.requests(cat) if x["id"] == hand["id"])
+    check("settings that are not numbers in the queue: failed before any command", r["state"] == "failed" and r["error"].startswith("settings:")
+          and not os.path.exists(os.path.join(cat, "runs", hand["id"])), r)
+    # a session the index does not know
+    with admin.queue_lock(cat):
+        ghost = dict(hand, id="r20261219T000000Z-0000beef", session="n9", state="waiting", fmdt=fm, utc="2026-12-19T00:00:00Z")
+        admin.write_request(cat, ghost)
+    runner.serve(cat, FAKE, None, once=True, say=said.append)
+    r = next(x for x in admin.requests(cat) if x["id"] == ghost["id"])
+    check("a session the index does not know: failed", r["state"] == "failed" and "n9" in r["error"], r)
+    try:
+        runner.serve(cat, os.path.join(cat, "nothing"), None, once=True)
+        check("no FMDT program: refused before anything", False)
+    except runner.RunError:
+        check("no FMDT program: refused before anything", True)
+    check("the data are never written", tree_sum(data) == before)
+    # the command line
+    w = admin.add_request(cat, d, "n1", fm, "command line", "admin")
+    p = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "catalog.py"), "run-requests", cat, "--fmdt", FAKE, "--once"],
+                       capture_output=True, text=True, timeout=120)
+    r = next(x for x in admin.requests(cat) if x["id"] == w["id"])
+    check("catalog.py run-requests --once", p.returncode == 0 and r["state"] == "done" and "1 request(s) run" in p.stdout, (p.stdout, p.stderr))
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="runner_test_")
+    try:
+        data, cat, night = make(tmp)
+        test_levels(night)
+        fm = test_queue(cat)
+        test_runs(cat, data, fm)
+    finally:
+        shutil.rmtree(tmp)
+    print("%d checks, %d failed" % (COUNT[0], len(FAILS)))
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

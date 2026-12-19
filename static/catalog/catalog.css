@@ -72,6 +72,8 @@ main { max-width: 92rem; margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--
 .chip.ev { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-strong); }
 .chip.ok { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok); }
 .chip.warn { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn); }
+.chip.err { border-color: var(--err-border); background: var(--err-bg); color: var(--err); }
+td.nowrap { white-space: nowrap; }
 
 /* ---- one dataset ------------------------------------------------------------------------------------------------- */
 .dhead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 26rem); gap: var(--sp-5); align-items: start; margin-bottom: var(--sp-4); }

@@ -104,6 +104,7 @@ served: its page says what changed since.
 ./catalog.py index  CATALOG     # opens every session (read-only), writes CATALOG/cache/index.json
 ./catalog.py serve  CATALOG     # http://127.0.0.1:8080/ ; --bind and --port to change
 ./catalog.py serve  CATALOG --dev-roles   # development: the header of the page chooses Visitor or Admin
+./catalog.py run-requests CATALOG --fmdt /path/to/fmdt-detect-opt-no-fail [--once]   # the runner of the requests
 ```
 
 Run `index` again when data are added or a description changes: the running site takes the new index by itself.
@@ -195,11 +196,41 @@ no name of a visitor): what is used.
   `catalog.py index` would make it. The other fields (sessions, versions, sensor, visibility) are edited in the file;
 - **requests of computation**: FMDT again on a session with other settings. A request is the dataset, the session and
   the four settings of FMDT, checked against the bounds MeteorLink Campaign uses (`review/fmdtparams.py`), and a note
-  of one line. It waits in `requests/`, fifty at most, for a separate runner that reads it (design, section 14.4: the
-  site never runs a command). The runner is not written yet;
+  of one line. It waits in `requests/`, fifty at most, for the runner (below): the site never runs a command
+  (design, section 14.4). The queue shows the state of each request (waiting, running and how far, done with its
+  tracks and meteors, failed and why) and the files of its run;
 - **downloads**: what was taken away, per dataset;
 - **the audit log**: every action above and every thumbnail chosen, who, when, what it changed, written once the
   action is done; when the log cannot be written, the admin sees an error.
+
+### The runner of the requests
+
+`catalog.py run-requests CATALOG --fmdt FMDT` (`meteorlink/catalog/runner.py`) is a program apart from the site. It
+takes the waiting requests one at a time, the oldest first, and runs FMDT on the whole session:
+
+- the frames are sent to FMDT as the acquisition sent them during the night: through a named pipe in its RAW-STREAM
+  format, each frame converted to 8 bits as `basler_meteor_night` converts it (value minus the black level, shifted
+  by 4 bits for Mono12 and Mono12p, 0 for Mono8, within 0..255). The black level of each frame is the one the
+  acquisition used, read in `fmdt_index.csv` (column `FMDT_Black`, found by the time of the frame); a session that
+  has no such levels takes the median of each frame, and `run.json` says the run is then not the night's input;
+- the command is a list, never a shell: the program given by `--fmdt`, the four settings of the request (checked
+  again: the file of the queue is only a file), and the fixed options of the night (`--opts`, by default those of
+  `run_night.sh` without its videos: `--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6`);
+- FMDT's frames are the frames of the session (0 = its first frame): its tracks need no index;
+- the results go to `runs/<request id>/` of the catalog folder: `tracks.txt`, `stderr.log`, `fmdt_params.txt` (as a
+  run of the night), `run.json` (the request, the command, the black levels, frames, times, exit code, sha256 of the
+  tracks). Nothing is overwritten: a request whose folder exists fails; removing a run touches nothing else;
+- a run longer than `--max-hours` (12) is stopped and failed; a request left running by a runner that stopped is
+  failed ("interrupted") when it starts again, never run twice without somebody asking; stopping the runner (Ctrl+C,
+  SIGTERM) fails the request it was running.
+
+The site and the runner change the queue under one lock (`requests/.lock`). On a public site the runner runs under
+an account of its own, which reads the data and writes only in `runs/` and `requests/`: a site taken over gets no
+more than the right to put valid requests in the queue. `--once` runs what waits and stops (for a timer); without
+it the runner looks at the queue every 30 s (`--poll`).
+
+`dev/fake_fmdt.py` stands in for FMDT on a machine that has none (tests, demonstrations): it reads the same input
+and writes tracks in the same table, but it is not a detector.
 
 ## Thumbnails
 
@@ -341,6 +372,10 @@ the site shows, what it refuses, and that the data folder is byte-identical (nam
 the index and a walk through every address, with the data made read-only for the walk.
 The same goes for the downloads (an extract read back by `formats.open_session`, frame by frame) and the
 administration (a field changed in a description file, its comments kept).
+
+`python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the
+queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings
+changed by hand in the queue, and that the data are never written.
 
 `node dev/test_layer.mjs` checks the visitor's own labels (`static/catalog/layer.js`): its answers must be those the
 viewer expects from the server (save, delete, undo, redo), and an imported file keeps only what fits the session.

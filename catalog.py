@@ -7,29 +7,43 @@
                                        what is done is kept in the cache, an interrupted run goes on where it stopped)
     catalog.py index        CATALOG    open every session, write the index in the cache folder of the catalog
     catalog.py serve        CATALOG    serve the site (run `index` first, and again when data are added)
+    catalog.py run-requests CATALOG --fmdt FMDT-DETECT
+                                       run the requests of computation an admin put in the queue, one at a time:
+                                       FMDT again on a session (meteorlink/catalog/runner.py). A program apart from
+                                       the site, under an account that reads the data and writes only in runs/ and
+                                       requests/ of the catalog folder
 
 CATALOG is the folder holding catalog.toml, datasets/, events/ and campaigns/ (docs/catalog.md). The data
 themselves are never written: the index, the cache and the descriptions live elsewhere.
 """
 
 import argparse
+import os
 import sys
 from http.server import ThreadingHTTPServer
 
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index
 from meteorlink.catalog import model
+from meteorlink.catalog import runner
 from meteorlink.catalog import web
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "fingerprint", "index", "serve"):
+    for name in ("check", "fingerprint", "index", "serve", "run-requests"):
         p = sub.add_parser(name)
         p.add_argument("catalog")
         if name == "fingerprint":
             p.add_argument("--jobs", type=int, default=None, help="processes that read at the same time (default: every core)")
+        if name == "run-requests":
+            p.add_argument("--fmdt", required=True, help="the FMDT program (fmdt-detect-opt-no-fail of the night)")
+            p.add_argument("--opts", default=None, help="the fixed options of FMDT, as run_night.sh gives them "
+                           "(default: %s)" % runner.DEFAULT_OPTS)
+            p.add_argument("--once", action="store_true", help="run the requests waiting now, then stop (default: wait for more)")
+            p.add_argument("--max-hours", type=float, default=12.0, help="a run that takes longer is stopped and failed [12]")
+            p.add_argument("--poll", type=float, default=30.0, help="seconds between two looks at the queue [30]")
         if name == "serve":
             p.add_argument("--port", type=int, default=8080)
             p.add_argument("--bind", default="127.0.0.1", help="address to listen on (default: this machine only; "
@@ -69,8 +83,13 @@ def main():
             if bad:
                 print("%d session(s) could not be read: they are not shown on the site" % bad)
             return 1 if bad else 0
+        if a.cmd == "run-requests":
+            index.read(a.catalog)   # an index is there: the requests name sessions through it
+            n = runner.serve(os.path.realpath(a.catalog), os.path.realpath(a.fmdt), a.opts, a.once, a.max_hours, a.poll)
+            print("%d request(s) run" % n)
+            return 0
         c = web.prepare(a.catalog, dev_roles=a.dev_roles)
-    except model.DescriptionError as e:
+    except (model.DescriptionError, runner.RunError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
     srv = ThreadingHTTPServer((a.bind, a.port), web.Handler)

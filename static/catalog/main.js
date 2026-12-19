@@ -389,6 +389,26 @@ async function objectsView() {
 const GT_VAR = {'meteor': '--c-meteor', 'false positive': '--c-false', 'plane': '--c-plane', 'satellite': '--c-satellite', 'star': '--c-star', 'other': '--c-other'};
 
 // ---- administration (admin.py): descriptions, requests of computation, downloads, the audit log ----
+// a request as the runner (runner.py) left it: its state, how far it went, what it found or why it failed
+function runState(r) {
+  const tone = {waiting: 'warn', running: 'warn', done: 'ok', failed: 'err'}[r.state] || '';
+  const more = r.state === 'running' ? ` <span class="mono muted">${esc(String(r.progress ?? 0))} %</span>`
+    : r.state === 'done' ? `<br><span class="muted">${num(r.tracks ?? 0)} tracks · ${num(r.meteors ?? 0)} meteors · ${esc(String(Math.round(r.seconds ?? 0)))} s</span>`
+    : r.state === 'failed' ? `<br><span class="muted wrap">${esc(r.error || '')}</span>` : '';
+  return chip(r.state, tone) + more + runFiles(r);
+}
+const RUN_FILES = {'tracks.txt': 'tracks', 'run.json': 'run', 'stderr.log': 'log', 'fmdt_params.txt': 'settings'};
+function runFiles(r) {   // the files of its run, fetched with the role of the page (a plain link would not carry it)
+  const L = Object.keys(RUN_FILES).filter(f => r.files && f in r.files);
+  return L.length ? '<br>' + L.map(f => `<a href="#" class="mono" data-run="${esc(r.id)}" data-f="${esc(f)}" title="download ${esc(f)} (${size(r.files[f])})">${RUN_FILES[f]}</a>`).join(' · ') : '';
+}
+async function runFile(b) {
+  const r = await fetch(`/api/admin/run?id=${encodeURIComponent(b.dataset.run)}&f=${encodeURIComponent(b.dataset.f)}`, {headers: roleHeaders()});
+  if (!r.ok) { b.classList.add('danger'); b.title = 'not available (' + r.status + ')'; return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob()); a.download = b.dataset.run + '_' + b.dataset.f;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 async function adminView() {
   crumbs([['Datasets', '/'], ['Administration']]);
   if (!admin()) {
@@ -410,7 +430,7 @@ async function adminView() {
         <div id="a_fields"></div>
         <p class="note">Written in <span class="mono">datasets/&lt;id&gt;.toml</span>, the rest of the file as it was (comments too). The other fields (sessions, versions, sensor…) are edited in the file.</p></div>
       <h2>${icon('cpu', 'sm')}Request a computation</h2><div class="panel adminform">
-        <p class="note">FMDT again on a session, with other settings. The site never runs a command: the request waits in a queue for a separate runner (not part of this demonstration).</p>
+        <p class="note">FMDT again on a session, with other settings, on the frames as FMDT got them during the night. The site never runs a command: the request waits in a queue, and a separate runner takes them one at a time (<span class="mono">catalog.py run-requests</span>).</p>
         <div class="dlrow"><label>Dataset <select id="r_ds">${dsel()}</select></label><label>Session <select id="r_ss"></select></label></div>
         <div class="dlrow">${A.fmdt.map(p => `<label title="${esc(p.option)}: ${p.min} to ${p.max}${p.integer ? ', an integer' : ''}"><span class="mono">${esc(p.option)}</span>
           <input type="number" data-fmdt="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.integer ? 1 : 0.1}" required></label>`).join('')}</div>
@@ -419,8 +439,8 @@ async function adminView() {
     </div><div>
       <h2>${icon('list', 'sm')}Queue of requests</h2><div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
         ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(r.utc.slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
-          <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono">${esc(r.options)}</td>
-          <td>${chip(r.state, r.state === 'waiting' ? 'warn' : '')}</td><td>${r.state === 'waiting' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
+          <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono nowrap" title="${esc(r.options)}">${r.fmdt ? `hyst ${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)}<br>knn ${esc(r.fmdt.knn_d)} · ddev ${esc(r.fmdt.trk_ddev)}` : esc(r.options)}</td>
+          <td>${runState(r)}</td><td>${r.state === 'waiting' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
           || '<tr><td colspan="5" class="note">No request yet.</td></tr>'}</tbody></table></div>
       <h2>${icon('download', 'sm')}Downloads</h2><div class="scroll"><table class="data"><thead><tr><th>dataset</th><th class="num">extracts</th><th class="num">files</th><th class="num">bytes</th><th>last</th></tr></thead><tbody>
         ${A.downloads.map(o => `<tr><td>${esc(o.dataset)}</td><td class="num mono">${num(o.extracts)}</td><td class="num mono">${num(o.files)}</td><td class="num mono">${size(o.bytes)}</td><td class="mono">${esc((o.last || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('')
@@ -451,6 +471,7 @@ async function adminView() {
     try { await post('api/admin/request', {d: $('#r_ds').value, session: $('#r_ss').value, fmdt: fm, note: $('#r_note').value}); route(); }
     catch (e) { $('#r_msg').textContent = e.message; $('#r_msg').classList.add('err'); }
   };
+  for (const b of document.querySelectorAll('[data-run]')) b.onclick = ev => { ev.preventDefault(); runFile(b); };
   for (const b of document.querySelectorAll('[data-cancel]')) b.onclick = async () => {
     try { await post('api/admin/request/cancel', {id: b.dataset.cancel}); route(); } catch (e) { b.title = e.message; b.classList.add('danger'); }
   };

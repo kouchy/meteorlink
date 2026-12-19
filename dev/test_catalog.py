@@ -980,6 +980,19 @@ def test_admin(tmp, data, cat):
         check("a waiting request is cancelled", code == 200 and json.loads(b)["request"]["state"] == "cancelled")
         check("a cancelled request is not cancelled again", P("/api/admin/request/cancel", {"id": r.get("id")})[0] == 400)
         check("cancel: a bad id is refused", P("/api/admin/request/cancel", {"id": "../../x"})[0] == 400 and P("/api/admin/request/cancel", {"id": "r20260101T000000Z-00000000"})[0] == 404)
+        rd = os.path.join(cat, "runs", r["id"])   # what a run of the runner leaves (runner.py), shown to the admin
+        os.makedirs(rd)
+        with open(os.path.join(rd, "tracks.txt"), "w") as f:
+            f.write("   1 ||  3 | 1.0 | 2.0 ||  8 | 9.0 | 9.0 ||  meteor\n")
+        os.symlink(os.path.join(cat, "catalog.toml"), os.path.join(rd, "run.json"))   # a link: never served
+        q = next(x for x in J("/api/admin")["requests"] if x["id"] == r["id"])
+        check("the queue lists the files of a run, never a link", list(q["files"]) == ["tracks.txt"], q.get("files"))
+        code, hd, b = get(base, "/api/admin/run?id=%s&f=tracks.txt" % r["id"], headers=A)
+        check("an admin reads a file of a run, as an attachment", code == 200 and b.startswith(b"   1 ||") and "attachment" in hd.get("Content-Disposition", ""), (code, hd))
+        check("a file of a run: not for a visitor, not a link, not another name", get(base, "/api/admin/run?id=%s&f=tracks.txt" % r["id"])[0] == 404
+              and get(base, "/api/admin/run?id=%s&f=run.json" % r["id"], headers=A)[0] == 404
+              and get(base, "/api/admin/run?id=%s&f=../catalog.toml" % r["id"], headers=A)[0] == 404
+              and get(base, "/api/admin/run?id=../x&f=tracks.txt", headers=A)[0] == 404)
         log = J("/api/admin")["audit"]
         acts = [x["action"] for x in log]
         check("every action is in the audit log, newest first, with what it changed", acts[:2] == ["request.cancel", "request.add"]
