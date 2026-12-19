@@ -129,6 +129,10 @@ def test_proposal():
     check("proposal: where it comes from", r["about"]["dataset"] == "gem26-d12" and r["about"]["session"] == "n13")
     r2 = proposal.proposal(dict(doc, proposed_by="Ada L."), n, cur, (1920, 1200))
     check("proposal: who proposed it (a proposal of the queue of MeteorLink Catalog)", r2["about"].get("proposed_by") == "Ada L." and "proposed_by" not in r["about"])
+    dec = dict(doc, entries=[ent(100, 120, decision="accepted"), ent(1500, 1510, **{"class": "plane", "decision": "refused"}), ent(1600, 1610, decision="maybe")])
+    rd = {x["index"]: x["decision"] for x in proposal.proposal(dec, n, cur, (1920, 1200))["rows"]}
+    check("proposal: each row is an object of the file (its index) with what MeteorLink Catalog decided of it, if anything",
+          rd == {0: "accepted", 1: "refused", 2: None}, rd)
     new = [x for x in r["rows"] if x["status"] == "new"][0]["entry"]
     check("proposal: a new object keeps only what it may bring", sorted(new) == sorted(proposal.FIELDS) and new["gbeg"] == 1500)
     big = dict(doc, entries=[ent(1, 2, xbeg=1e9, ybeg=-5, note="n" * 900)])

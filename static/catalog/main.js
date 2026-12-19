@@ -424,6 +424,10 @@ async function datasetView(id) {
     <dl class="facts">${facts(Object.fromEntries(Object.entries(o).filter(([k]) => !['id', 'title', 'summary'].includes(k))))}</dl></div>` : '';
   const cite = citation(d), first = d.sessions[0], T = d.thumbnail;
   const wget = `wget -x -nH --cut-dirs=1 -c -i "${location.origin}/api/manifest?d=${d.id}"`;   // puts every file in <dataset>/<session>/
+  // the same with curl, which Windows 10 and 11 have (curl.exe: in PowerShell 5, "curl" is another command), as macOS and Linux
+  const curlCmd = exe => `${exe} -s "${location.origin}/api/manifest?d=${d.id}&fmt=curl" | ${exe} -K -`;
+  const DL = [['wget', 'Linux, macOS (wget installed)', wget], ['curl', 'macOS, Linux', curlCmd('curl')], ['windows', 'Windows 10 and 11 (PowerShell or the command prompt)', curlCmd('curl.exe')]];
+  const dlTool = DL.find(t => t[0] === localStorage.getItem('catalog_dltool')) || (/Windows/.test(navigator.userAgent) ? DL[2] : DL[0]);
   const thumbPanel = !can('describe') ? '' : !d.viewer ? `<h2>${icon('image', 'sm')}Thumbnail ${roleBadge(R)}</h2><div class="panel rolep r-${R}">
       <p class="note">The summary image the reader gives (${esc(d.reader.name)}): for RMS, the maxpixel image of the block with the most meteors. The viewer does not read this format, so it is not chosen there.</p></div>`
     : `<h2>${icon('image', 'sm')}Thumbnail ${roleBadge(R)}</h2><div class="panel rolep r-${R}">
@@ -473,9 +477,12 @@ async function datasetView(id) {
         <p class="note">${esc(size(d.sessions.reduce((a, s) => a + s.bytes, 0)))} in ${plural(d.sessions.reduce((a, s) => a + s.files, 0), 'file')}: too heavy for one
           archive.${d.extract ? ' An extract of frames (an object, a range) is in the <b>Download</b> menu of the viewer;' : d.viewer ? ' A video of a range is in the <b>Download</b> menu of the viewer;' : ''} The files themselves, one by one, with a
           download tool that resumes where it stopped:</p>
-        <div class="codebox"><pre class="code">${esc(wget)}</pre>${copyBtn(wget, 'Copy the command')}</div>
+        <div class="seg dltools" role="group" aria-label="Your system">${DL.map(([k, what]) => `<button type="button" data-dlt="${k}" title="${esc(what)}" aria-pressed="${k === dlTool[0]}">${k === 'windows' ? 'Windows' : k}</button>`).join('')}</div>
+        <div class="codebox"><pre class="code" id="dl_cmd">${esc(dlTool[2])}</pre>${copyBtn(dlTool[2], 'Copy the command')}</div>
+        <p class="note" id="dl_for">${esc(dlTool[1])}</p>
         <p class="note">This command is all you need: it asks the site for the <b>manifest</b>, the list of the addresses of every file, then fetches
-          them into <span class="mono">${esc(d.id)}/&lt;session&gt;/</span>; run it again to resume. The manifest itself is for other tools (a download
+          them into <span class="mono">${esc(d.id)}/&lt;session&gt;/</span>; run it again to resume. Without wget, curl does the same: it is part of
+          Windows 10 and 11 (<span class="mono">curl.exe</span>), macOS and Linux. The manifest itself is for other tools (a download
           manager, a script): one address per line, or JSON with the size of each file.</p>
         <div class="actions"><a class="btn small" href="/api/manifest?d=${esc(d.id)}" download>${icon('file-text', 'sm')}Manifest</a>
           <a class="btn small" href="/api/manifest?d=${esc(d.id)}&amp;fmt=json" download>${icon('file-text', 'sm')}Manifest (JSON)</a></div>
@@ -489,6 +496,12 @@ async function datasetView(id) {
     <p class="lead">Format <b class="mono">${esc(d.reader.name)}</b>: ${esc(d.reader.description)}. With the MeteorLink Python package:</p>
     <div class="codebox"><pre class="code">${esc(d.reader.example)}</pre>${copyBtn(d.reader.example, 'Copy the code')}</div>`;
   if (ED) { editWire(d); chrome(); }
+  for (const b of document.querySelectorAll('[data-dlt]')) b.onclick = () => {   // the command for the system of the visitor (kept)
+    const t = DL.find(x => x[0] === b.dataset.dlt);
+    localStorage.setItem('catalog_dltool', t[0]);
+    for (const o of document.querySelectorAll('[data-dlt]')) o.setAttribute('aria-pressed', String(o === b));
+    $('#dl_cmd').textContent = t[2]; $('#dl_cmd').parentElement.querySelector('[data-copy]').dataset.copy = t[2]; $('#dl_for').textContent = t[1];
+  };
   if ($('#t_preview')) $('#t_preview').onclick = () => { TABLES_PREVIEW.on = !TABLES_PREVIEW.on; const y = scrollY; route.keepPops = true; Promise.resolve(route()).then(() => scrollTo(0, y)); };
   quotaNote($('#q_dl'));
   const reset = $('#t_reset');
@@ -634,8 +647,8 @@ function propSection(A) {
         <td><div class="pact">${p.state === 'unreadable' ? '' : `<button class="btn small" type="button" data-pdiff="${esc(p.id)}">${icon('layers', 'sm')}Differences</button>
           <a class="btn small" href="/d/${esc(p.dataset)}/${esc(p.session)}?proposal=${encodeURIComponent(p.id)}" title="Its objects on the image and the timeline of the session, one after the other">${icon('play', 'sm')}In the viewer</a>
           <button class="btn small" type="button" data-pfile="${esc(p.id)}" title="the file for Proposal… of MeteorLink Campaign">${icon('download', 'sm')}File</button>
-          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="accepted"${p.state === 'accepted' ? ' disabled' : ''}>${icon('check', 'sm')}Accepted</button>
-          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>`}
+          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="accepted" title="Every object of the proposal accepted">${icon('circle-check', 'sm')}Accept all</button>
+          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="refused" title="Every object of the proposal refused">${icon('x', 'sm')}Refuse all</button>`}
           <button class="btn small danger" type="button" data-premove="${esc(p.id)}" title="remove it from the queue">${icon('trash-2', 'sm')}</button></div></td></tr>
       <tr class="pdiff" data-pfor="${esc(p.id)}" hidden><td colspan="6"></td></tr>`).join('')
       || '<tr><td colspan="6" class="note">No proposal yet.</td></tr>'}</tbody></table></div>
@@ -646,17 +659,35 @@ function propDiff(j) {   // what the comparison of review/proposal.py found, the
   const D = j.diff, p = j.proposal, c = D.count, at = g => `/d/${esc(p.dataset)}/${esc(p.session)}?g=${+g || 0}&proposal=${encodeURIComponent(p.id)}`;
   const rows = D.rows.filter(r => r.status !== 'same').slice(0, 200).map(r => `<li>${chip(r.status, r.status === 'new' ? 'ok' : 'warn')}
       <b>${esc(r.entry.class)}</b> <a class="mono" href="${at(r.entry.gbeg)}">frames ${num(r.entry.gbeg)}–${num(r.entry.gend)}</a>
-      ${r.status === 'changed' ? `<span class="muted">${esc((r.changes || []).join(', '))}</span>` : ''}${r.entry.note ? ` <span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}</li>`).join('');
+      ${r.status === 'changed' ? `<span class="muted">${esc((r.changes || []).join(', '))}</span>` : ''}${r.entry.note ? ` <span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}
+      <span class="pdec">${r.decision ? chip(r.decision, r.decision === 'accepted' ? 'ok' : 'err') : ''}
+        <button class="btn small" type="button" data-pdec="${+r.index}" data-v="accepted"${r.decision === 'accepted' ? ' disabled' : ''} title="Accept this object">${icon('check', 'sm')}</button>
+        <button class="btn small" type="button" data-pdec="${+r.index}" data-v="refused"${r.decision === 'refused' ? ' disabled' : ''} title="Refuse this object">${icon('x', 'sm')}</button>
+        ${r.decision ? `<button class="btn small" type="button" data-pdec="${+r.index}" data-v="" title="To decide again">${icon('undo-2', 'sm')}</button>` : ''}</span></li>`).join('');
+  const left = D.rows.filter(r => r.status !== 'same' && !r.decision).length;
   const skip = Object.entries(D.skipped || {}).map(([k, v]) => `${num(v)} ${esc(k)}`).join(', ');
   return `<div class="note">${num(c.new)} new · ${num(c.changed)} changed · ${num(c.same)} the same as published${D.missing.length ? ` · ${num(D.missing.length)} published label${D.missing.length === 1 ? '' : 's'} not in it` : ''}${skip ? ` · left out: ${skip}` : ''}</div>
-    ${rows ? `<ul class="plist">${rows}</ul>` : '<div class="note">Nothing new: every object is already published.</div>'}`;
+    ${rows ? `<div class="note">${num(D.rows.filter(r => r.decision === 'accepted').length)} accepted · ${num(D.rows.filter(r => r.decision === 'refused').length)} refused · <b>${num(left)} to decide</b></div><ul class="plist">${rows}</ul>` : '<div class="note">Nothing new: every object is already published.</div>'}`;
 }
 function propWire() {
   for (const b of document.querySelectorAll('[data-pdiff]')) b.onclick = async () => {
     const tr = document.querySelector(`tr[data-pfor="${CSS.escape(b.dataset.pdiff)}"]`);
     if (!tr.hidden) { tr.hidden = true; return; }
     tr.hidden = false; tr.firstElementChild.innerHTML = '<span class="note">comparing…</span>';
-    try { tr.firstElementChild.innerHTML = propDiff(await api('api/admin/proposal?id=' + encodeURIComponent(b.dataset.pdiff))); }
+    const show = async () => {
+      const j = await api('api/admin/proposal?id=' + encodeURIComponent(b.dataset.pdiff));
+      tr.firstElementChild.innerHTML = propDiff(j);
+      for (const x of tr.querySelectorAll('[data-pdec]')) x.onclick = async () => {   // one object, as in a merge
+        try {
+          const got = await post('api/admin/proposal/decide', {id: j.proposal.id, decisions: {[x.dataset.pdec]: x.dataset.v || null},
+            skip: j.diff.rows.filter(r => r.status === 'same').map(r => r.index)});
+          const c = tr.previousElementSibling && tr.previousElementSibling.querySelector('.chip');   // the state of the proposal, in its row
+          if (c) { c.textContent = got.proposal.state; c.className = 'chip ' + (got.proposal.state === 'accepted' ? 'ok' : got.proposal.state === 'refused' ? 'err' : 'warn'); }
+          await show();
+        } catch (e) { notify('error', e.message); }
+      };
+    };
+    try { await show(); }
     catch (e) { tr.firstElementChild.innerHTML = `<span class="note err">${esc(e.message)}</span>`; }
   };
   for (const b of document.querySelectorAll('[data-pfile]')) b.onclick = async () => {   // with the role of the page: a plain link would not carry it

@@ -1001,13 +1001,15 @@ class Handler(BaseHTTPRequestHandler):
             download.FILES.release()
 
     def get_manifest(self, q):
-        """/api/manifest?d=[&s=][&fmt=txt|json]: the addresses of every file of a session (or of every session of a
-        dataset), for a download tool: wget -x -nH --cut-dirs=1 -i manifest.txt puts them in <dataset>/<session>/."""
+        """/api/manifest?d=[&s=][&fmt=txt|json|curl]: the addresses of every file of a session (or of every session of a
+        dataset), for a download tool: wget -x -nH --cut-dirs=1 -i manifest.txt puts them in <dataset>/<session>/;
+        fmt=curl, a config of curl (curl -K) that does the same, resuming: curl is in Windows 10 and 11 (curl.exe), macOS
+        and Linux."""
         c = self.cat()
         d = c.dataset(q.get("d", [""])[0])
         sid = q.get("s", [None])[0]
         fmt = q.get("fmt", ["txt"])[0]
-        if not d or fmt not in ("txt", "json") or (sid is not None and not any(x["id"] == sid for x in d["sessions"])):
+        if not d or fmt not in ("txt", "json", "curl") or (sid is not None and not any(x["id"] == sid for x in d["sessions"])):
             return self.not_found()
         base, out = self.base_url(), []
         for s in d["sessions"]:
@@ -1022,6 +1024,11 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps({"dataset": d["id"], "title": d["title"], "license": d.get("license"), "files": out,
                                "bytes": sum(x["bytes"] or 0 for x in out)}, indent=1).encode()
             ctype = "application/json"
+        elif fmt == "curl":   # one url and its output per file; the folders made, a file already there resumed (or left as it is)
+            q = lambda v: '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
+            body = ("# MeteorLink Catalog: every file of %s, for curl -K (curl.exe -K on Windows)\ncreate-dirs\ncontinue-at = \"-\"\nfail\nretry = 3\n" % d["id"]
+                    + "".join("url = %s\noutput = %s\n" % (q(x["url"]), q(x["path"])) for x in out)).encode()
+            ctype = "text/plain; charset=utf-8"
         else:
             body = "".join(x["url"] + "\n" for x in out).encode()
             ctype = "text/plain; charset=utf-8"
@@ -1447,10 +1454,11 @@ class Handler(BaseHTTPRequestHandler):
     # what each route that writes needs (accounts.CAN): the server checks it, whatever the page shows
     POST_NEEDS = {"/api/admin/dataset": "describe", "/api/admin/dataset/table": "describe", "/api/admin/request": "fmdt",
                   "/api/admin/request/cancel": "fmdt", "/api/admin/fmdt/preview": "fmdt", "/api/admin/proposal/state": "review", "/api/admin/proposal/remove": "review",
+                  "/api/admin/proposal/decide": "review",
                   "/api/admin/settings": "admin", "/api/admin/roles": "admin"}
 
     def post_admin(self, path):
-        body = self.admin_body(64 * 1024 if path == "/api/admin/roles" else 4096,   # the roles: up to 500 logins and 500 groups
+        body = self.admin_body(64 * 1024 if path == "/api/admin/roles" else 512 * 1024 if path == "/api/admin/proposal/decide" else 4096,   # the roles: up to 500 logins and 500 groups; the decisions of 10 000 objects
                                need=accounts.CAN[self.POST_NEEDS[path]][0])
         if body is None:
             return
@@ -1494,6 +1502,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.who())})
             if path == "/api/admin/proposal/state":
                 return self.send_json(200, {"ok": True, "proposal": proposals.set_state(c.folder, body.get("id"), body.get("state"), self.who())})
+            if path == "/api/admin/proposal/decide":   # object by object, as a merge
+                skip = body.get("skip") if isinstance(body.get("skip"), list) else []
+                return self.send_json(200, {"ok": True, "proposal": proposals.decide(c.folder, body.get("id"), body.get("decisions"), self.who(), skip=skip[:proposals.ENTRIES_MAX])})
             if path == "/api/admin/proposal/remove":
                 return self.send_json(200, {"ok": True, "removed": proposals.remove(c.folder, body.get("ids"), self.who())})
         except csettings.SettingsError as e:

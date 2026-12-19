@@ -48,6 +48,9 @@ async function load(file) {
   if (tok !== P.tok || key !== rSrcValue()) return;   // another file picked, or another night shown, meanwhile
   if (r.error) { notify('error', `${file.name}: ${r.error}`); return; }
   Object.assign(P, {key, name: file.name, file: j, data: r, decided: new Map(), saving: new Set(), at: '', all: false});
+  // what the team of MeteorLink Catalog decided (row.decision): a refused object starts refused here; the accepted
+  // ones are still to accept here, where the ground truth is written ("Accept the N left" takes them)
+  for (const row of r.rows) if (row.status !== 'same' && row.decision === 'refused') P.decided.set(sig(row), 'refused');
   const c = r.count;
   notify(c.new + c.changed ? 'info' : 'ok', `${file.name}: ${c.new} new object${c.new === 1 ? '' : 's'}, ${c.changed} changed, ${c.same} already in the ground truth.`, 6000);
   render(); redraw();
@@ -139,12 +142,17 @@ function rowHtml(row, i) {
   const what = row.status === 'new' ? `<span class="pst new">new</span> <b>${esc(p.class)}</b>` : row.status === 'same' ? `<span class="pst">${esc(labelOf(row))}</span> <b>${esc(p.class)}</b>`
     : `<span class="pst chg">${esc(labelOf(row))}</span> ${change(row)}`;
   const acts = st ? `<span class="pdone ${st}">${st === 'gone' ? 'label gone' : st}</span>`
-    : `<button class="btn" data-pacc="${i}" data-op title="Save it into the ground truth (signed, undoable)"${P.all ? ' disabled' : ''}><ui-icon name="check" size="sm"></ui-icon>Accept</button>` +
+    : (row.decision === 'accepted' ? '<span class="muted" title="Accepted by the team of MeteorLink Catalog">catalog: accepted</span>' : '') +
+      `<button class="btn" data-pacc="${i}" data-op title="Save it into the ground truth (signed, undoable)"${P.all ? ' disabled' : ''}><ui-icon name="check" size="sm"></ui-icon>Accept</button>` +
       `<button class="btn" data-pref="${i}" title="Leave the ground truth as it is"${P.all ? ' disabled' : ''}><ui-icon name="x" size="sm"></ui-icon>Refuse</button>`;
   return `<div class="gtprow${s === P.at ? ' on' : ''}${st ? ' done' : ''}" style="--c:${col}"><span class="dot"></span>` +
     `<a href="#" class="mono pfr" data-pgo="${i}" title="Show this object (it is drawn dashed)">${p.gbeg}–${p.gend}</a>` +
     `<span class="pwhat">${what}${p.note && (row.status === 'new' || row.changes.includes('note')) ? ` <span class="muted">“${esc(p.note)}”</span>` : ''} <span class="muted mono">${n} fr · ${(n / rFps()).toFixed(2)} s</span></span>` +
     `<span class="acts">${acts}</span></div>`;
+}
+function catalogSaid(D) {   // what the team of MeteorLink Catalog already decided, said once
+  const a = D.rows.filter(r => r.decision === 'accepted').length, f = D.rows.filter(r => r.decision === 'refused').length;
+  return a + f ? ` The team of the catalog accepted ${a} and refused ${f} of its objects: the refused ones are refused here.` : '';
 }
 function render() {
   let box = $('#gt_prop_box');
@@ -159,7 +167,7 @@ function render() {
       `<button class="btn x" id="gt_prop_again" title="Compare again with the ground truth as it is now (after an undo, or a change made elsewhere)"${P.all ? ' disabled' : ''}><ui-icon name="refresh-cw" size="sm"></ui-icon></button>` +
       `<button class="btn x" id="gt_prop_x" title="Close the proposal (what was accepted stays in the ground truth)"><ui-icon name="x" size="sm"></ui-icon></button></div>` +
     `<div class="gtsec note">From ${from}${A.proposed_by ? `, proposed by <b>${esc(A.proposed_by)}</b> (named in the note of each new object accepted)` : ''}${A.exported_utc ? ', exported ' + esc(A.exported_utc.replace('T', ' ').replace('Z', ' UTC')) : ''}.` +
-      `${skip ? ` Left out: ${skip}.` : ''} A proposal never removes a label${D.missing.length ? `: ${D.missing.length} label${D.missing.length === 1 ? ' of the ground truth is' : 's of the ground truth are'} not in it` : ''}.</div>` +
+      `${skip ? ` Left out: ${skip}.` : ''}${catalogSaid(D)} A proposal never removes a label${D.missing.length ? `: ${D.missing.length} label${D.missing.length === 1 ? ' of the ground truth is' : 's of the ground truth are'} not in it` : ''}.</div>` +
     (rows ? `<div class="gtprows">${rows}</div>` : `<div class="gtsec note">Nothing to decide: every object of the file is already in the ground truth.</div>`) +
     `<div class="gtfoot">${L.length ? `<button class="btn primary" id="gt_prop_all" data-op${P.all ? ' disabled' : ''}><ui-icon name="check" size="sm"></ui-icon>Accept the ${L.length} left</button>` : '<span class="muted">all decided</span>'}</div></div>`;
   const at = i => sig(D.rows[i]);

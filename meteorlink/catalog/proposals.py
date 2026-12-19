@@ -366,8 +366,43 @@ def set_state(folder, pid, state, who):
             raise KeyError("no such proposal")
         before = r.get("state")
         r.update(state=state, decided_utc=admin._now(), decided_by=str(who)[:80])
+        # the whole proposal: every object accepted (accept all), refused (refuse all), or to decide again
+        r["decisions"] = {} if state == "waiting" else {str(i): state for i in range(len(r.get("entries") or []))}
         _write(folder, r, most=FILE_MAX)
     admin.audit(folder, who, "proposal.state", proposal=pid, before=before, after=state)
+    return {k: v for k, v in r.items() if k != "entries"}
+
+
+def decide(folder, pid, decisions, who, skip=()):
+    """The team decides objects of a proposal one by one, as a merge: decisions {index of the object in the proposal:
+    "accepted" | "refused" | None (to decide again)}; skip: the objects it need not decide (the same as published).
+    The proposal is then accepted when every other object is decided and one at least accepted, refused when all are
+    refused, waiting while one is left. Its file for Campaign carries the decisions (as_file)."""
+    if not isinstance(decisions, dict) or not decisions or len(decisions) > ENTRIES_MAX:
+        raise ValueError("decisions: {index of an object: accepted | refused | null}")
+    with _lock(folder):
+        r = read(folder, pid)
+        if r is None:
+            raise KeyError("no such proposal")
+        n = len(r.get("entries") or [])
+        got = dict(r.get("decisions") or {})
+        for k, v in decisions.items():
+            if not (isinstance(k, str) and k.isdigit() and int(k) < n) or v not in (None,) + compare.DECISIONS:
+                raise ValueError("decisions: {index of an object (0 to %d): accepted | refused | null}" % (n - 1))
+            if v is None:
+                got.pop(str(int(k)), None)
+            else:
+                got[str(int(k))] = v
+        rest = set(range(n)) - {int(k) for k in got} - {i for i in skip if isinstance(i, int) and not isinstance(i, bool)}
+        before = r.get("state")
+        state = "waiting" if rest else "accepted" if "accepted" in got.values() else "refused" if got else before
+        r["decisions"] = got
+        r["state"] = state
+        if state != "waiting":
+            r.update(decided_utc=admin._now(), decided_by=str(who)[:80])
+        _write(folder, r, most=FILE_MAX)
+    admin.audit(folder, who, "proposal.decide", proposal=pid, objects=len(decisions), before=before, after=state,
+                accepted=sum(v == "accepted" for v in got.values()), refused=sum(v == "refused" for v in got.values()))
     return {k: v for k, v in r.items() if k != "entries"}
 
 
@@ -400,4 +435,6 @@ def as_file(r, title=None, url=None):
             "title": title, "url": url, "proposed_by": r.get("name"), "proposed_utc": r.get("utc"), "proposal": r["id"],
             "note": "labels proposed by a visitor of MeteorLink Catalog, not the published ground truth. gbeg and gend: "
                     "frames of the session (0 = its first frame); utc_beg and utc_end: their times",
-            "entries": r.get("entries", [])}   # as proposed: Campaign names who proposed a new object when it accepts it
+            # as proposed (Campaign names who proposed a new object when it accepts it), with what the team decided here
+            "entries": [dict(e, decision=(r.get("decisions") or {}).get(str(i))) if (r.get("decisions") or {}).get(str(i)) else e
+                        for i, e in enumerate(r.get("entries", []))]}

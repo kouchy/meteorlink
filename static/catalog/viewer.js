@@ -347,9 +347,13 @@ function wireThumb() {
 
 // the crop drawn on the image, 4:3, from the point pressed to the point released. A pointer that goes down while
 // drawing is the page's: the viewer does not see it (no selection, no drag of a label).
+// The canvas of the image may hold more pixels than the image (a small image is drawn larger, replay/draw.js): what is
+// drawn over it is in pixels of the image (IW × IH), its sizes in pixels of the screen (IK: pixels of the image per pixel)
+const IW = () => R.meta ? R.meta.w : $('#r_img').width, IH = () => R.meta ? R.meta.h : $('#r_img').height;
+const IK = c => IW() / Math.max(1, c.getBoundingClientRect().width || c.clientWidth);
 function cropPointer() {
   const c = $('#r_img');
-  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * IW() / r.width, (e.clientY - r.top) * IH() / r.height]; };
   let p0 = null, before = null;
   c.addEventListener('pointerdown', e => {
     if (!T || !T.drawing) return;
@@ -358,11 +362,11 @@ function cropPointer() {
   c.addEventListener('pointermove', e => {
     if (!T || !T.drawing || !p0) return;
     const [x1, y1] = at(e);
-    if (Math.hypot(x1 - p0[0], y1 - p0[1]) * c.clientWidth / c.width < 24) { T.crop = before; rDrawImage(); return; }   // a click, not a frame
+    if (Math.hypot(x1 - p0[0], y1 - p0[1]) / IK(c) < 24) { T.crop = before; rDrawImage(); return; }   // a click, not a frame
     let w = Math.abs(x1 - p0[0]), h = Math.abs(y1 - p0[1]);
     if (w > h * 4 / 3) h = w * 3 / 4; else w = h * 4 / 3;
-    w = Math.min(w, c.width, c.height * 4 / 3); h = w * 3 / 4;
-    const x = Math.max(0, Math.min(c.width - w, x1 < p0[0] ? p0[0] - w : p0[0])), y = Math.max(0, Math.min(c.height - h, y1 < p0[1] ? p0[1] - h : p0[1]));
+    w = Math.min(w, IW(), IH() * 4 / 3); h = w * 3 / 4;
+    const x = Math.max(0, Math.min(IW() - w, x1 < p0[0] ? p0[0] - w : p0[0])), y = Math.max(0, Math.min(IH() - h, y1 < p0[1] ? p0[1] - h : p0[1]));
     T.crop = [Math.round(x), Math.round(y), Math.max(16, Math.round(w)), Math.max(16, Math.round(h))];
     rDrawImage();
   });
@@ -372,11 +376,11 @@ function cropPointer() {
 function thumbImage(x, c) {   // up.imageOver: the crop, the rest dimmed
   const cr = T && T.crop;
   if (!cr) return;
-  const k = c.width / Math.max(1, c.clientWidth);
+  const k = IK(c), W = IW(), H = IH();
   x.save();
   x.fillStyle = 'rgba(0, 0, 0, .5)';
-  x.fillRect(0, 0, c.width, cr[1]); x.fillRect(0, cr[1] + cr[3], c.width, c.height - cr[1] - cr[3]);
-  x.fillRect(0, cr[1], cr[0], cr[3]); x.fillRect(cr[0] + cr[2], cr[1], c.width - cr[0] - cr[2], cr[3]);
+  x.fillRect(0, 0, W, cr[1]); x.fillRect(0, cr[1] + cr[3], W, H - cr[1] - cr[3]);
+  x.fillRect(0, cr[1], cr[0], cr[3]); x.fillRect(cr[0] + cr[2], cr[1], W - cr[0] - cr[2], cr[3]);
   x.setLineDash([6 * k, 4 * k]); x.strokeStyle = tok('--warn'); x.lineWidth = 2 * k; x.strokeRect(cr[0], cr[1], cr[2], cr[3]);
   x.restore();
 }
@@ -645,9 +649,9 @@ function liveTimeline(x, X, h) {   // up.timelineOver: where FMDT is, what it fo
 function liveImage(x, c) {   // up.imageOver: the meteors FMDT found around the frame shown, a dashed line from begin to end
   const run = liveRun();
   if (!run || !R.info) return;
-  const g = R.g, k = c.width / Math.max(1, c.clientWidth), sx = c.width / R.info.w, sy = c.height / R.info.h;
+  const g = R.g, k = IK(c), sx = IW() / R.info.w, sy = IH() / R.info.h;
   x.save(); x.strokeStyle = tok('--ok'); x.fillStyle = tok('--ok'); x.lineWidth = 2 * k; x.setLineDash([6 * k, 4 * k]);
-  x.font = `${Math.round(12 * k)}px sans-serif`;
+  x.font = `${12 * k}px sans-serif`;
   for (const t of run.tracks || []) {
     if (t.type !== 'meteor' || g < t.fbeg - 10 || g > t.fend + 25) continue;
     x.beginPath(); x.moveTo(t.xbeg * sx, t.ybeg * sy); x.lineTo(t.xend * sx, t.yend * sy); x.stroke();
@@ -661,6 +665,10 @@ function liveImage(x, c) {   // up.imageOver: the meteors FMDT found around the 
 // changed: the published one dashed beside it, the same), a bar to go from one to the next and to decide.
 const PROP = {j: null, i: 0, seq: 0};
 const PCOL = {new: '--ok', changed: '--warn', same: '--text-muted'};
+document.addEventListener('keydown', e => {   // y: accept the object shown, x: refuse it (not while typing; a is "add a label")
+  if (!PROP.j || $('#v_prop').hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (e.key === 'y' || e.key === 'x') { e.preventDefault(); propDecide(e.key === 'y' ? 'accepted' : 'refused'); }
+});
 async function propOpen(ctx) {
   const Q = new URLSearchParams(location.search), id = Q.get('proposal'), bar = $('#v_prop'), my = ++PROP.seq;
   const g = Q.has('g') ? +Q.get('g') : null;   // a link to one of its objects (Differences on /admin): that one
@@ -695,23 +703,51 @@ function propBar(go) {
       <button class="btn small" type="button" data-pv="-1" title="The object before"${rows.length ? '' : ' disabled'}>${icon('chevron-left', 'sm')}</button>
       <span class="mono">${rows.length ? `${PROP.i + 1} / ${rows.length}` : '0'}</span>
       <button class="btn small" type="button" data-pv="1" title="The next object"${rows.length ? '' : ' disabled'}>${icon('chevron-right', 'sm')}</button>
-      <button class="btn small" type="button" data-pst="accepted"${p.state === 'accepted' ? ' disabled' : ''}>${icon('check', 'sm')}Accepted</button>
-      <button class="btn small" type="button" data-pst="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>
+      <button class="btn small" type="button" data-pst="accepted" title="Every object of the proposal accepted">${icon('circle-check', 'sm')}Accept all</button>
+      <button class="btn small" type="button" data-pst="refused" title="Every object of the proposal refused">${icon('x', 'sm')}Refuse all</button>
       <a class="btn small" href="/admin/proposals" title="The queue of the proposals">${icon('list', 'sm')}Queue</a>
       <button class="btn small hicon" type="button" data-pclose title="Close the proposal">${icon('x', 'sm')}</button></div>
     ${p.comment ? `<p class="note wrap">“${esc(p.comment)}”</p>` : ''}
+    <div class="note">${propCounts(rows)}</div>
     ${r ? `<div class="pcur"><span class="chip ${r.status === 'new' ? 'ok' : r.status === 'changed' ? 'warn' : ''}">${esc(r.status)}</span>
       <b>${esc(r.entry.class)}</b> <span class="mono">frames ${num(r.entry.gbeg)}–${num(r.entry.gend)}</span>
       ${r.status === 'changed' ? `<span class="muted">${esc((r.changes || []).join(', '))}${r.num != null ? ` · published as G${esc(r.num)}` : ''}</span>` : ''}
-      ${r.entry.note ? `<span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}</div>` : ''}
+      ${r.entry.note ? `<span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}
+      <span class="spacer"></span>${r.decision ? `<span class="chip ${r.decision === 'accepted' ? 'ok' : 'err'}">${esc(r.decision)}</span>` : r.status === 'same' ? '<span class="muted">already published</span>' : ''}
+      <button class="btn small" type="button" data-pobj="accepted"${r.decision === 'accepted' ? ' disabled' : ''} title="Accept this object, then the next one (y)">${icon('check', 'sm')}Accept</button>
+      <button class="btn small" type="button" data-pobj="refused"${r.decision === 'refused' ? ' disabled' : ''} title="Refuse this object, then the next one (x)">${icon('x', 'sm')}Refuse</button>
+      ${r.decision ? `<button class="btn small" type="button" data-pobj="" title="To decide again">${icon('undo-2', 'sm')}</button>` : ''}</div>` : ''}
     <p class="note">To accept objects into the ground truth: download the file from the queue and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign; then mark it here.</p>`;
   for (const b of bar.querySelectorAll('[data-pv]')) b.onclick = () => { PROP.i = (PROP.i + +b.dataset.pv + rows.length) % rows.length; propBar(true); };
   for (const b of bar.querySelectorAll('[data-pst]')) b.onclick = async () => {
-    try { await CTX.post('api/admin/proposal/state', {id: p.id, state: b.dataset.pst}); p.state = b.dataset.pst; propBar(); notify('ok', 'Marked ' + b.dataset.pst, 2500); }
-    catch (e) { notify('error', e.message); }
+    try {
+      await CTX.post('api/admin/proposal/state', {id: p.id, state: b.dataset.pst});
+      p.state = b.dataset.pst; for (const x of rows) x.decision = b.dataset.pst;
+      propBar(); notify('ok', `Every object ${b.dataset.pst}`, 2500);
+    } catch (e) { notify('error', e.message); }
   };
+  for (const b of bar.querySelectorAll('[data-pobj]')) b.onclick = () => propDecide(b.dataset.pobj || null);
   bar.querySelector('[data-pclose]').onclick = () => { PROP.j = null; PROP.seq++; bar.hidden = true; rDrawTimeline(); rDrawImage(); };
   if (go && r) rSeek(r.entry.gbeg); else { rDrawTimeline(); rDrawImage(); }
+}
+function propCounts(rows) {   // where the merge stands
+  const a = rows.filter(r => r.decision === 'accepted').length, f = rows.filter(r => r.decision === 'refused').length;
+  const left = rows.filter(r => !r.decision && r.status !== 'same').length;
+  return `${num(a)} accepted · ${num(f)} refused · <b>${num(left)} to decide</b>${left ? '' : ' · all decided'}`;
+}
+async function propDecide(v) {   // the object shown: accepted, refused or to decide again; then the next one to decide
+  const j = PROP.j, rows = j.diff.rows, r = rows[PROP.i];
+  try {
+    const got = await CTX.post('api/admin/proposal/decide', {id: j.proposal.id, decisions: {[r.index]: v},
+      skip: rows.filter(x => x.status === 'same').map(x => x.index)});
+    r.decision = v; j.proposal.state = got.proposal.state;
+  } catch (e) { notify('error', e.message); return; }
+  if (v) {
+    const k = rows.findIndex((x, i) => i > PROP.i && !x.decision && x.status !== 'same');
+    const k2 = k >= 0 ? k : rows.findIndex(x => !x.decision && x.status !== 'same');
+    if (k2 >= 0) { PROP.i = k2; propBar(true); return; }
+  }
+  propBar();
 }
 function propTimeline(x, X, h) {   // up.timelineOver: every proposed object, a band at the bottom of the timeline
   if (!PROP.j) return;
@@ -726,7 +762,7 @@ function propTimeline(x, X, h) {   // up.timelineOver: every proposed object, a 
 }
 function propImage(x, c) {   // up.imageOver: the proposed objects around the frame shown, and what is published for a changed one
   if (!PROP.j || !R.info) return;
-  const g = R.g, k = c.width / Math.max(1, c.clientWidth), sx = c.width / R.info.w, sy = c.height / R.info.h;
+  const g = R.g, k = IK(c), sx = IW() / R.info.w, sy = IH() / R.info.h;
   const line = (o, col, dash, label) => {
     if (o.xbeg == null || o.xend == null) return;
     x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 2 * k; x.setLineDash(dash.map(d => d * k));
@@ -734,7 +770,7 @@ function propImage(x, c) {   // up.imageOver: the proposed objects around the fr
     x.beginPath(); x.arc(o.xbeg * sx, o.ybeg * sy, 3 * k, 0, 7); x.fill();
     if (label) x.fillText(label, o.xend * sx + 6 * k, o.yend * sy - 6 * k);
   };
-  x.save(); x.font = `${Math.round(12 * k)}px sans-serif`;
+  x.save(); x.font = `${12 * k}px sans-serif`;
   PROP.j.diff.rows.forEach((r, i) => {
     const e = r.entry;
     if (g < e.gbeg - 10 || g > e.gend + 25) return;

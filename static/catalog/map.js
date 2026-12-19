@@ -26,9 +26,12 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   const maxZ = tiles ? Math.min(22, tiles.max_zoom || 19) : 14;
   host.innerHTML = `<div class="tl-bar"><h2>${icon('map-pin', 'sm')}${esc(title)}</h2>
       <span class="tl-legend">${esc(note || (points.length === 1 ? 'one place' : points.length + ' places'))}</span>
-      <span class="spacer"></span><span class="tl-zoom" role="group" aria-label="Zoom">
+      <span class="spacer"></span><span class="seg" role="group" aria-label="What the map shows first">
+      <button type="button" data-mv="places" title="Framed on the places">${icon('map-pin', 'sm')}Places</button>
+      <button type="button" data-mv="world" title="The whole world">${icon('orbit', 'sm')}World</button></span>
+      <span class="tl-zoom" role="group" aria-label="Zoom">
       <button class="btn hicon small" type="button" data-mz="-1" title="Zoom out">${icon('zoom-out', 'sm')}</button>
-      <button class="btn small" type="button" data-mz="0" title="Every place">${icon('maximize', 'sm')}All</button>
+      <button class="btn small" type="button" data-mz="0" title="Back to the view chosen (places or world)">${icon('maximize', 'sm')}All</button>
       <button class="btn hicon small" type="button" data-mz="1" title="Zoom in (or ⌘/Ctrl + wheel)">${icon('zoom-in', 'sm')}</button></span></div>
     <div class="mapv${tiles ? '' : ' grid'}" tabindex="0" aria-label="Map: drag to move, + and − to zoom">
       <div class="map-tiles"></div><svg class="map-grid" aria-hidden="true"></svg><div class="map-pins"></div><div class="map-pop" hidden></div>
@@ -37,10 +40,18 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
         pins = host.querySelector('.map-pins'), pop = host.querySelector('.map-pop');
   const st = {z: 2, cx: .5, cy: .5};   // zoom; the centre, in world units (0..1)
   let fitted = false;   // fitted to the places once the map has its width (it may have none yet when made)
+  let view = localStorage.getItem('catalog_map_view') === 'world' ? 'world' : 'places';   // what it shows first, kept for the next pages
   const W = () => box.clientWidth, H = () => box.clientHeight, world = () => TILE * 2 ** st.z;
   const px = (x, y) => [(x - st.cx) * world() + W() / 2, (y - st.cy) * world() + H() / 2];
 
   function fit() {
+    if (view === 'world') {   // the whole width of the world at the largest zoom where it fits, centred on the latitudes people live at
+      st.z = Math.max(1, Math.floor(Math.log2(Math.max(1, W()) / TILE)));
+      st.cx = .5; st.cy = wy(25);
+      fitted = true;
+      draw();
+      return;
+    }
     const xs = points.map(p => wx(p.lon)), ys = points.map(p => wy(p.lat));
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     st.cx = (x0 + x1) / 2; st.cy = (y0 + y1) / 2;
@@ -117,9 +128,11 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
     pop.hidden = true;
     if (tiles) drawTiles(); else drawGrid();
     drawPins();
+    for (const b of host.querySelectorAll('[data-mv]')) b.setAttribute('aria-pressed', String(b.dataset.mv === view));
     for (const b of host.querySelectorAll('[data-mz]')) b.disabled = +b.dataset.mz > 0 ? st.z >= maxZ : +b.dataset.mz < 0 ? st.z <= 1 : false;
   }
   for (const b of host.querySelectorAll('[data-mz]')) b.onclick = () => +b.dataset.mz ? zoomAt(+b.dataset.mz) : fit();
+  for (const b of host.querySelectorAll('[data-mv]')) b.onclick = () => { view = b.dataset.mv; localStorage.setItem('catalog_map_view', view); fit(); };
   box.addEventListener('wheel', e => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();

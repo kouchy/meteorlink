@@ -464,3 +464,5 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .licopt:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .licopt input[type="radio"] { margin-top: .25em; }
 .licopt .note { margin: 0; }
+.plist .pdec { display: inline-flex; gap: var(--sp-1); align-items: center; margin-left: var(--sp-2); }
+.dltools { margin-bottom: var(--sp-2); }

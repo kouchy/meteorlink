@@ -942,6 +942,20 @@ def test_downloads(tmp, data, cat):
         check("every file of the manifest is served, as it is on the disk", good)
         txt = get(base, "/api/manifest?d=gem26-a")[2].decode().split()
         check("manifest of a dataset: every session, one address per line (wget -i)", any("/f/gem26-a/13/" in x for x in txt) and any("/f/gem26-a/12/" in x for x in txt))
+        cfg = get(base, "/api/manifest?d=gem26-a&s=12&fmt=curl")[2].decode()
+        check("manifest for curl -K: the folders made, resumed, one url and its output per file", "create-dirs" in cfg and 'continue-at = "-"' in cfg
+              and cfg.count("url = ") == len(m["files"]) and 'output = "gem26-a/12/' in cfg, cfg[:300])
+        if shutil.which("curl"):   # the command the page gives, for real: curl -s manifest | curl -K -
+            into = os.path.join(tmp, "curl_dl")
+            os.makedirs(into)
+            for _ in range(2):   # twice: the second run resumes, and changes nothing
+                p1 = subprocess.run(["curl", "-s", base + "/api/manifest?d=gem26-a&s=12&fmt=curl"], capture_output=True, timeout=60)
+                p2 = subprocess.run(["curl", "-s", "-K", "-"], input=p1.stdout, cwd=into, capture_output=True, timeout=120)
+            # each file as the site serves it (a file the tests changed on the disk meanwhile is served as it is now)
+            got = all(open(os.path.join(into, f["path"]), "rb").read() == get(base, f["url"][len(base):])[2] for f in m["files"])
+            check("curl -K with it fetches every file into <dataset>/<session>/, run again it resumes without error", p2.returncode == 0 and got
+                  and len(os.listdir(os.path.join(into, "gem26-a", "12"))) == len(m["files"]),
+                  (p2.returncode, p2.stderr[:300], got, sorted(os.listdir(os.path.join(into, "gem26-a", "12"))) if os.path.isdir(os.path.join(into, "gem26-a", "12")) else "none", [f["path"] for f in m["files"]]))
         check("manifest of what is not public: 404", get(base, "/api/manifest?d=cam-b")[0] == 404 and get(base, "/api/manifest?d=gem26-a&s=99")[0] == 404)
         check("no manifest holds a path of the server", tmp not in json.dumps(m) and "2026_gem" not in json.dumps(m))
         seg = next(f for f in files if f["url"].endswith(".bin"))
@@ -1452,6 +1466,33 @@ def test_proposals(tmp, data, cat):
         check("the file for Proposal... of Campaign: its labels as proposed, and who proposed them", code == 200 and "attachment" in hdr.get("Content-Disposition", "")
               and ff["format"] == "meteorlink-catalog-labels" and ff["proposed_by"] == "Ada L." and len(ff["entries"]) == len(ents)
               and ff["entries"][0]["note"] == "a faint one", ff)
+        # object by object, as a merge: the new ones decided, the same ones skipped
+        rows = d["diff"]["rows"]
+        news = [x["index"] for x in rows if x["status"] == "new"]
+        same = [x["index"] for x in rows if x["status"] == "same"]
+        check("each row says which object of the proposal it is, none decided yet", sorted(x["index"] for x in rows) == list(range(len(rows)))
+              and all(x["decision"] is None for x in rows), rows)
+        code, _, b = P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {str(news[0]): "accepted"}, "skip": same}, AJ)
+        check("one object accepted: the proposal still waits for the other", code == 200 and json.loads(b)["proposal"]["state"] == "waiting", b)
+        code, _, b = P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {str(news[1]): "refused"}, "skip": same}, AJ)
+        check("... the last one refused: the proposal is accepted (one object at least)", code == 200 and json.loads(b)["proposal"]["state"] == "accepted", b)
+        dd = J("/api/admin/proposal?id=" + r["id"])["diff"]["rows"]
+        check("... the comparison says the decision of each object", {x["index"]: x["decision"] for x in dd if x["status"] == "new"}
+              == {news[0]: "accepted", news[1]: "refused"}, dd)
+        ff = json.loads(get(base, "/api/admin/proposal/file?id=" + r["id"], headers=A)[2])
+        check("... and the file for Campaign carries them", ff["entries"][news[0]].get("decision") == "accepted" and ff["entries"][news[1]].get("decision") == "refused"
+              and "decision" not in ff["entries"][same[0]], ff["entries"])
+        check("... an object that is not one, or a decision that is not one, is refused (400)",
+              P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {"999": "accepted"}}, AJ)[0] == 400
+              and P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {str(news[0]): "maybe"}}, AJ)[0] == 400
+              and P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {"-1": "accepted"}}, AJ)[0] == 400)
+        check("... not for a visitor nor an annotator (403)", P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {"0": "accepted"}})[0] == 403
+              and P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {"0": "accepted"}}, dict(AJ, **{"X-Catalog-Role": "annotator"}))[0] == 403)
+        code, _, b = P("/api/admin/proposal/decide", {"id": r["id"], "decisions": {str(news[0]): None}, "skip": same}, AJ)
+        check("... to decide again: waiting again", code == 200 and json.loads(b)["proposal"]["state"] == "waiting", b)
+        P("/api/admin/proposal/state", {"id": r["id"], "state": "refused"}, AJ)
+        check("refuse all: every object refused", set((proposals.read(cat, r["id"]).get("decisions") or {}).values()) == {"refused"}
+              and len(proposals.read(cat, r["id"])["decisions"]) == len(proposals.read(cat, r["id"])["entries"]))
         code, _, b = P("/api/admin/proposal/state", {"id": r["id"], "state": "accepted"}, AJ)
         check("an admin marks it accepted", code == 200 and proposals.read(cat, r["id"])["state"] == "accepted", b)
         check("... a state that is not one is refused", P("/api/admin/proposal/state", {"id": r["id"], "state": "published"}, AJ)[0] == 400)
@@ -1459,8 +1500,9 @@ def test_proposals(tmp, data, cat):
         check("... an unknown proposal (404)", P("/api/admin/proposal/state", {"id": "p20261219T000000Z-00000000", "state": "refused"}, AJ)[0] == 404)
         code, _, b = P("/api/admin/proposal/remove", {"ids": [r["id"], "../x"]}, AJ)
         check("an admin removes it: its file goes", code == 200 and json.loads(b)["removed"] == [r["id"]] and proposals.read(cat, r["id"]) is None, b)
-        acts = [x["action"] for x in J("/api/admin")["audit"]][:3]
-        check("each step in the audit log", acts == ["proposal.remove", "proposal.state", "proposal.add"], acts)
+        acts = [x["action"] for x in J("/api/admin")["audit"]]
+        acts = [a for i, a in enumerate(acts) if i == 0 or a != acts[i - 1]][:4]
+        check("each step in the audit log", acts == ["proposal.remove", "proposal.state", "proposal.decide", "proposal.add"], acts)
         # what a crafted request may try
         fresh()
         for what, nm in [("a direction override", "Ada\u202eL"), ("zero-width characters only", "\u200b\u200b"), ("a byte order mark", "\ufeffAda"),

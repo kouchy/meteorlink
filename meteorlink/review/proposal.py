@@ -45,6 +45,11 @@ PTS = ("xbeg", "ybeg", "xend", "yend")
 CREDIT_RE = re.compile(r"\s*\(proposed by (?:[^()\n]|\([^()\n]*\)){1,80}\)$")   # a name may hold "(FR)"
 
 
+# what the team of MeteorLink Catalog decided of an object it proposes ("decision" of an entry of its file): Campaign
+# starts from it (a refused object is shown refused; the others are to accept there, where the ground truth is written)
+DECISIONS = ("accepted", "refused")
+
+
 class ProposalError(ValueError):
     """The file cannot be read as a proposal (the message says why, for the operator)."""
 
@@ -262,7 +267,8 @@ def proposal(doc, night, current, size):
     w, h = size
     skipped = {"not an object": n - len(entries), "class unknown": 0, "not in this night": 0, "twice in the file": 0}
     proposed, cells = [], {}   # cells: _cell -> the objects kept there (the twins are looked up in it and its neighbours)
-    for e in entries:
+    src = {}                   # id of an object kept -> (its place among the objects of the file, what MeteorLink Catalog decided)
+    for i, e in enumerate(entries):
         if e.get("class") not in groundtruth.CLASSES:
             skipped["class unknown"] += 1
             continue
@@ -272,9 +278,10 @@ def proposal(doc, night, current, size):
             continue
         o = clean(e, at[0], at[1], w, h)
         c = _cell(o)
-        if any(_alike(o, x) for n in _near_cells(c) for x in cells.get(n, ())[-CANDIDATES:]):
+        if any(_alike(o, x) for nc in _near_cells(c) for x in cells.get(nc, ())[-CANDIDATES:]):
             skipped["twice in the file"] += 1
             continue
+        src[id(o)] = (i, e.get("decision") if e.get("decision") in DECISIONS else None)
         proposed.append(o)
         cells.setdefault(c, []).append(o)
     why = ", ".join("%s: %d" % kv for kv in skipped.items() if kv[1])
@@ -284,6 +291,8 @@ def proposal(doc, night, current, size):
         raise ProposalError("most objects of this file are not in this night (%s, %d in it): the labels of another "
                             "recording?" % (why, len(proposed)))
     rows, missing = compare(proposed, current)
+    for r in rows:   # index: the object of the file (as the team of the catalog decides it); decision: theirs, if any
+        r["index"], r["decision"] = src[id(r["entry"])]
     count = {s: sum(1 for r in rows if r["status"] == s) for s in ("new", "changed", "same")}
     about = {k: str(doc.get(k))[:300] for k in ("dataset", "session", "title", "url", "exported_utc", "night", "modified_utc", "proposed_by")
              if doc.get(k) is not None}
