@@ -40,9 +40,9 @@ function cssColor(el, name, fallback) {
 
 // equirectangular: x = longitude, y = latitude, the ocean, the land, the grid. win: [lon0, lat0, lon1, lat1] (the whole
 // Earth by default; lon may pass ±180), W x H pixels; px: the pixels of the texture for one pixel of the screen
-function texture(el, win = [-180, -90, 180, 90], W = 2048, H = 1024, px = 1) {
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
+function texture(el, win = [-180, -90, 180, 90], W = 2048, H = 1024, px = 1, c = document.createElement('canvas')) {
+  if (c.width !== W) c.width = W;
+  if (c.height !== H) c.height = H;
   const [lo0, la0, lo1, la1] = win;
   const x = c.getContext('2d'), X = lon => (lon - lo0) / (lo1 - lo0) * W, Y = lat => (la1 - lat) / (la1 - la0) * H;
   // the ocean: the background of the page (opaque), then its raised surface and a touch of the accent (the theme's
@@ -96,7 +96,10 @@ export function makeGlobe(canvas) {
   attr('p', buf(S.pos), 3);
   buf(S.idx, gl.ELEMENT_ARRAY_BUFFER);
   const tex = gl.createTexture(), det = gl.createTexture();
-  let theme = null, region = null;   // region: {win, zoom, theme} of the detailed texture
+  let theme = null, region = null;   // region: {win, zoom} of the detailed texture
+  let later = 0, lastSt = null;      // the detailed texture is drawn once the view rests (a zoom or a drag is fluid)
+  const detCanvas = document.createElement('canvas');   // reused: a large canvas is not made again at every change
+  const REST_MS = 150;
   const uM = gl.getUniformLocation(pr, 'M'), uS = gl.getUniformLocation(pr, 'S'), uR = gl.getUniformLocation(pr, 'R');
   gl.uniform1i(gl.getUniformLocation(pr, 'T'), 0); gl.uniform1i(gl.getUniformLocation(pr, 'D'), 1);
   const maxTex = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048);
@@ -109,7 +112,7 @@ export function makeGlobe(canvas) {
   // the region seen (degrees), with a margin: none while the whole texture is sharp enough
   const seen = (st, R, dpr) => {
     if (R * 2 * Math.PI * dpr < 2048 * 1.3) return null;   // about one pixel of the texture a pixel of the screen
-    const a = Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(st.W, st.H) / 2 / R)) * 1.6);   // the angle from the middle to a corner
+    const a = Math.min(Math.PI / 2, Math.asin(Math.min(1, Math.hypot(st.W, st.H) / 2 / R)) * 1.3);   // the angle from the middle to a corner
     const la0 = Math.max(-90, st.lat - a / RAD), la1 = Math.min(90, st.lat + a / RAD);
     const cl = Math.max(.05, Math.min(Math.cos(la0 * RAD), Math.cos(la1 * RAD)));   // a degree of longitude, at its narrowest
     const dl = Math.min(180, a / RAD / cl);
@@ -127,16 +130,22 @@ export function makeGlobe(canvas) {
     const now = document.documentElement.dataset.theme || '';
     if (theme !== now) { theme = now; upload(0, tex, texture(canvas)); region = null; }   // the colors of the theme (again when it changes)
     const R0 = radius(st), want = seen(st, R0, dpr);
+    lastSt = Object.assign({}, st);
+    clearTimeout(later);
     if (!want) region = null;
-    else {   // the region seen, drawn again when the view leaves the middle of it or the zoom changed much
+    else {   // the region seen, drawn again when the view leaves the middle of it or the zoom changed much: once it rests
       const r = region, inside = r && st.lon > r.win[0] + (r.win[2] - r.win[0]) * .25 && st.lon < r.win[2] - (r.win[2] - r.win[0]) * .25
         && st.lat > r.win[1] + (r.win[3] - r.win[1]) * .25 && st.lat < r.win[3] - (r.win[3] - r.win[1]) * .25;
-      if (!r || !inside || st.zoom / r.zoom > 1.4 || st.zoom / r.zoom < 1 / 1.4) {
-        const lonPx = R0 * dpr * RAD * Math.cos(Math.min(80, Math.abs(st.lat)) * RAD), latPx = R0 * dpr * RAD;   // screen pixels a degree
-        const tw = Math.min(maxTex, Math.ceil((want[2] - want[0]) * lonPx)), th = Math.min(maxTex, Math.ceil((want[3] - want[1]) * latPx));
-        upload(1, det, texture(canvas, want, Math.max(64, tw), Math.max(64, th), Math.max(.5, tw / ((want[2] - want[0]) * lonPx)) * dpr));
-        region = {win: want, zoom: st.zoom};
-      }
+      if (!r || !inside || st.zoom / r.zoom > 1.4 || st.zoom / r.zoom < 1 / 1.4) later = setTimeout(() => {
+        if (!canvas.isConnected || !lastSt) return;
+        const s1 = lastSt, d1 = window.devicePixelRatio || 1, R1 = radius(s1), w1 = seen(s1, R1, d1);
+        if (!w1) return;
+        const lonPx = R1 * d1 * RAD * Math.cos(Math.min(80, Math.abs(s1.lat)) * RAD), latPx = R1 * d1 * RAD;   // screen pixels a degree
+        const tw = Math.min(maxTex, Math.ceil((w1[2] - w1[0]) * lonPx)), th = Math.min(maxTex, Math.ceil((w1[3] - w1[1]) * latPx));
+        upload(1, det, texture(canvas, w1, Math.max(64, tw), Math.max(64, th), Math.max(.5, tw / ((w1[2] - w1[0]) * lonPx)) * d1, detCanvas));
+        region = {win: w1, zoom: s1.zoom};
+        draw(s1);
+      }, REST_MS);
     }
     const rw = region ? region.win : [1, 0, 0, 0];
     gl.uniform4f(uR, rw[0], rw[1], rw[2], rw[3]);
