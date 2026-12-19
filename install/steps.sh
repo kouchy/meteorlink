@@ -14,7 +14,7 @@
 
 # id | title | campaign | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
 STEPS='
-packages|Base packages (python3, numpy, ffmpeg, git, tmux)|req|req|root|
+packages|Base packages (python3, numpy, ffmpeg, git, tmux; Campaign: udisks2, usbutils; Catalog: ldap3, ruamel.yaml)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
 pylon|Basler Pylon SDK (checked only, never downloaded)|req|-||
 basleracq-src|Acquisition program basleracq: sources (git clone)|req|-||
@@ -60,8 +60,9 @@ FMDT_REF="${FMDT_REF-develop}"                   # the branch that builds fmdt-d
 BASLERACQ_REPO="${BASLERACQ_REPO:-https://gitlab.com/kouchy/basleracq.git}"
 BASLERACQ_REF="${BASLERACQ_REF-}"
 PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of basleracq
-UNIT=meteor-dashboard.service
-UNIT_FILE="$HOME/.config/systemd/user/$UNIT"
+# the service of the profile (step dashboard-service): known once the profile is, so asked through functions
+dash_unit() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service; else echo meteor-dashboard.service; fi; }
+dash_unit_file() { printf '%s' "$HOME/.config/systemd/user/$(dash_unit)"; }
 POLKIT_FILE="$ETC/polkit-1/rules.d/50-meteor-disks.rules"
 USBFS_UNIT="$ETC/systemd/system/usbfs-memory.service"
 USBFS_PARAM="$R/sys/module/usbcore/parameters/usbfs_memory_mb"
@@ -90,6 +91,7 @@ APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
 PKGS_BASE="python3 python3-numpy ffmpeg git tmux"
 PKGS_CAMPAIGN="udisks2 usbutils"
+PKGS_CATALOG="python3-ldap3 python3-ruamel.yaml"           # the accounts: groups from the LDAP, roles.yaml
 PKGS_BUILD="build-essential cmake libopencv-dev"
 
 # ---------------------------------------------------------------------------------------------------------------- #
@@ -321,7 +323,7 @@ git_desc() {                                            # one line about a clone
 # ================================================================================================================ #
 # packages, build-tools
 # ================================================================================================================ #
-pkgs_of_profile() { if [ "$PROFILE" = campaign ]; then echo "$PKGS_BASE $PKGS_CAMPAIGN"; else echo "$PKGS_BASE"; fi; }
+pkgs_of_profile() { if [ "$PROFILE" = campaign ]; then echo "$PKGS_BASE $PKGS_CAMPAIGN"; else echo "$PKGS_BASE $PKGS_CATALOG"; fi; }
 check_packages() { pkgs_state $(pkgs_of_profile); }
 apply_packages() { apt_install packages $(pkgs_of_profile); }
 remove_packages() { rm_pkgs packages; }
@@ -713,41 +715,62 @@ $(mf_lines linger linger)
 EOF
 }
 
-# The unit is the one of the repository; only its ExecStart line follows where this copy really is (and the
-# arguments asked for), so that a machine installed by hand from ~/workspace/meteorlink is seen as already installed.
+# The unit is the one of the repository (system/): meteor-dashboard.service for Campaign, meteorlink-catalog.service
+# for the Catalog. Only its ExecStart line follows where this copy really is (and, for the Catalog, the catalog
+# folder), with the arguments asked for, so that a machine installed by hand is seen as already installed.
+home_rel() { case "$1" in "$HOME"/*) printf '%%h/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+catalog_dir() { local d; d="$(answer_get CATALOG_DIR || true)"; printf '%s' "${d:-$HOME/catalog}"; }
 gen_dashboard_unit() {
-    local p="$HERE/campaign.py" args
-    args="$(answer_get SERVER_ARGS || true)"
-    case "$p" in "$HOME"/*) p="%h/${p#"$HOME"/}" ;; esac
-    if [ "$PROFILE" = campaign ] && [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
-    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$UNIT"
+    local p args
+    if [ "$PROFILE" = catalog ]; then
+        p="$(home_rel "$HERE/catalog.py")"; args="$(answer_get CATALOG_ARGS || true)"
+        sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve $(home_rel "$(catalog_dir)")${args:+ $args}|" "$HERE/system/$(dash_unit)"
+        return
+    fi
+    p="$(home_rel "$HERE/campaign.py")"; args="$(answer_get SERVER_ARGS || true)"
+    if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
+    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_unit)"
 }
 check_dashboard_service() {
-    local rc=0 en
-    en="$(unit_state --user is-enabled "$UNIT")"
-    file_cmp "$UNIT_FILE" "$(gen_dashboard_unit)" || rc=$?
+    local rc=0 en u uf
+    u="$(dash_unit)"; uf="$(dash_unit_file)"
+    en="$(unit_state --user is-enabled "$u")"
+    file_cmp "$uf" "$(gen_dashboard_unit)" || rc=$?
     case "$rc" in
-        0) if [ "$en" = enabled ]; then st installed "$UNIT enabled, $(probe systemctl --user is-active "$UNIT" 2> /dev/null || true)"
-           else st differs "$UNIT_FILE is there but the service is '${en:-not enabled}'"; fi ;;
-        1) st differs "$UNIT_FILE differs from what this script writes (service: ${en:-not enabled})" ;;
-        *) st missing "no $UNIT_FILE" ;;
+        0) if [ "$en" = enabled ]; then st installed "$u enabled, $(probe systemctl --user is-active "$u" 2> /dev/null || true)"
+           else st differs "$uf is there but the service is '${en:-not enabled}'"; fi ;;
+        1) st differs "$uf differs from what this script writes (service: ${en:-not enabled})" ;;
+        *) st missing "no $uf" ;;
     esac
 }
-preview_dashboard_service() { show_diff "$UNIT_FILE" "$(gen_dashboard_unit)"; }
+preview_dashboard_service() { show_diff "$(dash_unit_file)" "$(gen_dashboard_unit)"; }
 apply_dashboard_service() {
-    local src rc=0 was
-    was="$(unit_state --user is-active "$UNIT")"
-    case "$HERE" in *[[:space:]]*) info "the path of the dashboard contains a space: the unit cannot be written for it"; return 1 ;; esac
-    ask_value SERVER_ARGS "Extra arguments of campaign.py serve (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
+    local src rc=0 was u uf now=--now dir
+    u="$(dash_unit)"; uf="$(dash_unit_file)"
+    was="$(unit_state --user is-active "$u")"
+    case "$HERE" in *[[:space:]]*) info "the path of MeteorLink contains a space: the unit cannot be written for it"; return 1 ;; esac
+    if [ "$PROFILE" = catalog ]; then
+        ask_value CATALOG_DIR "Catalog folder (the one with catalog.toml and datasets/)" "$HOME/catalog"; dir="$VALUE"
+        case "$dir" in /*) ;; *) info "an absolute path is expected: $dir"; return 1 ;; esac
+        case "$dir" in *[[:space:]]*) info "the catalog folder cannot contain a space: the unit cannot be written for it"; return 1 ;; esac
+        ask_value CATALOG_ARGS "Extra arguments of catalog.py serve (e.g. --port 8080; empty: none)" ""
+        if [ ! -f "$dir/catalog.toml" ]; then
+            now=""   # enabled for the next boot, not started: it would stop at once without its catalog.toml
+            info "no $dir/catalog.toml yet: the service is enabled, not started"
+            next "Catalog: describe the datasets in $dir (catalog.toml, datasets/: see 'Install a Catalog server'), then: systemctl --user start $u"
+        fi
+    else
+        ask_value SERVER_ARGS "Extra arguments of campaign.py serve (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
+    fi
     src="$(tmpf unit)"; gen_dashboard_unit > "$src"
-    write_file dashboard-service "$src" "$UNIT_FILE" 644 || rc=$?
+    write_file dashboard-service "$src" "$uf" 644 || rc=$?
     [ "$rc" = 0 ] || return "$rc"
     # a dashboard started by hand in tmux (start_dashboard.sh without the service) holds the port: stop that one only
-    if probe tmux -L geminids has-session -t dashboard 2> /dev/null; then run tmux -L geminids kill-session -t dashboard || true; fi
+    if [ "$PROFILE" != catalog ] && probe tmux -L geminids has-session -t dashboard 2> /dev/null; then run tmux -L geminids kill-session -t dashboard || true; fi
     run systemctl --user daemon-reload || return 1
-    enable_units dashboard-service user --now "$UNIT" || return 1
-    # KillMode=process: restarting the web server never stops a running night
-    if [ "$WF" = written ] && [ "$was" = active ]; then run systemctl --user restart "$UNIT" || return 1; fi
+    enable_units dashboard-service user $now "$u" || return 1
+    # KillMode=process (Campaign): restarting the web server never stops a running night
+    if [ -n "$now" ] && [ "$WF" = written ] && [ "$was" = active ]; then run systemctl --user restart "$u" || return 1; fi
 }
 remove_dashboard_service() {
     rm_units dashboard-service; rm_files dashboard-service
@@ -1230,7 +1253,8 @@ dash_port() {                                           # the port of the dashbo
     printf '%s' "$port"
 }
 fw_ports() {                                            # the ports of the services that are enabled now
-    printf '%s/tcp ' "$(dash_port)"
+    # the Catalog listens on this machine only (127.0.0.1:8080): the ports are those of its front server (nginx)
+    if [ "$PROFILE" = catalog ]; then printf '80/tcp 443/tcp '; else printf '%s/tcp ' "$(dash_port)"; fi
     if [ "$(unit_state is-enabled ssh.service)" = enabled ] || [ "$(unit_state is-enabled ssh.socket)" = enabled ]; then printf '22/tcp '; fi
     if [ "$(unit_state is-enabled gnome-remote-desktop.service)" = enabled ]; then printf '3389/tcp '; fi
 }

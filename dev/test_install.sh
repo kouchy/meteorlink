@@ -258,9 +258,15 @@ echo "2. catalog profile: --yes, then a second run"
 new_scn catalog
 go "" -- install/install.sh --yes --profile catalog
 is "catalog --yes: exit code 0" "$RC" 0
-yes_f "catalog: the unit is installed" "$S/home/.config/systemd/user/meteor-dashboard.service"
+yes_f "catalog: the unit of the Catalog is installed" "$S/home/.config/systemd/user/meteorlink-catalog.service"
+no_f "catalog: not the one of Campaign" "$S/home/.config/systemd/user/meteor-dashboard.service"
+is "catalog: the unit serves the catalog folder" "$(grep -c '^ExecStart=/usr/bin/python3 .*/catalog.py serve %h/catalog$' "$S/home/.config/systemd/user/meteorlink-catalog.service")" 1
 yes_f "catalog: linger is on" "$S/root/var/lib/systemd/linger/$(id -un)"
-is "catalog: the service is enabled" "$(cat "$S/stub/systemd/user/meteor-dashboard.service")" enabled
+is "catalog: the service is enabled" "$(cat "$S/stub/systemd/user/meteorlink-catalog.service")" enabled
+has "catalog: no catalog.toml yet, so enabled but not started" 'no .*/catalog/catalog.toml yet: the service is enabled, not started'
+yes_f "catalog: the packages of the accounts are installed (LDAP)" "$S/stub/dpkg/python3-ldap3"
+yes_f "catalog: the packages of the accounts are installed (roles.yaml)" "$S/stub/dpkg/python3-ruamel.yaml"
+no_f "catalog: none of Campaign (udisks2)" "$S/stub/dpkg/udisks2"
 no_f "catalog: FMDT is optional and was not cloned" "$S/ws/fmdt"
 no_f "catalog: no sleep masking, no polkit rule (optional)" "$S/stub/systemd/system/sleep.target"
 hasnt "catalog: no Pylon, camera, GPS or access point step at all" '^\[(pylon|basleracq-src|usbfs|gps|chrony-gps|wifi-ap|rdp)\]'
@@ -500,18 +506,18 @@ yes_f "--purge-data never lists the nights of the disks" "$S/root/run/media/me/S
 echo "6. what was there before the installation is not recorded, so never removed"
 new_scn byhand
 go "" -- install/install.sh --yes --profile catalog
-cp "$S/home/.config/systemd/user/meteor-dashboard.service" "$T/unit.ref"
+cp "$S/home/.config/systemd/user/meteorlink-catalog.service" "$T/unit.ref"
 new_scn byhand2
 mkdir -p "$S/home/.config/systemd/user" "$S/root/var/lib/systemd/linger" "$S/stub/systemd/user" "$S/stub/dpkg"
-cp "$T/unit.ref" "$S/home/.config/systemd/user/meteor-dashboard.service"
+cp "$T/unit.ref" "$S/home/.config/systemd/user/meteorlink-catalog.service"
 touch "$S/root/var/lib/systemd/linger/$(id -un)" "$S/stub/dpkg/python3" "$S/stub/dpkg/git"
-echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
+echo enabled > "$S/stub/systemd/user/meteorlink-catalog.service"
 go "" -- install/install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
 MF="$S/home/.local/state/meteor_dashboard/install-manifest"
-is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|ffmpeg packages|pkg|tmux '
+is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|ffmpeg packages|pkg|tmux packages|pkg|python3-ldap3 packages|pkg|python3-ruamel.yaml '
 go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
-yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteor-dashboard.service"
+yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteorlink-catalog.service"
 yes_f "by hand first: linger that was on before stays" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "by hand first: a package that was there before stays" "$S/stub/dpkg/git"
 no_f "by hand first: a package installed by install.sh is removed" "$S/stub/dpkg/ffmpeg"

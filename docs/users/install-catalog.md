@@ -19,26 +19,30 @@ flowchart LR
 The Python server reads the recordings, never writes in them, and listens on the machine only. A front server in
 front of it gives the site its HTTPS address, limits the connections and, for the team, signs people in.
 
-## 1. Get MeteorLink and its packages
+## 1. Get MeteorLink and install it
 
 ```bash
 mkdir -p ~/workspace && cd ~/workspace
 git clone https://github.com/kouchy/meteorlink
 cd meteorlink
-install/install.sh --check --profile catalog
-install/install.sh --profile catalog --only packages,linger
+install/install.sh --check --profile catalog     # what is there, what is missing; changes nothing
+install/install.sh --profile catalog
 ```
 
-`packages` installs Python, numpy, ffmpeg (the videos made on request) and git; `linger` lets the service of step 5
-start at boot. For accounts and roles (step 6), also install the two packages that read the LDAP and the roles:
+Three steps are required, and the installer asks before each:
 
-```bash
-sudo apt install python3-ldap3 python3-ruamel.yaml
-```
+| Step | What it does |
+|------|--------------|
+| `packages` | Python, numpy, ffmpeg (the videos made on request), git, and the two packages of the accounts: `python3-ldap3` (the groups of a login) and `python3-ruamel.yaml` (`roles.yaml`) |
+| `linger` | the services of your user start at boot, without anyone logged in |
+| `dashboard-service` | the service `meteorlink-catalog`: `catalog.py serve` on your catalog folder, at every boot |
 
-!!! note "The step `dashboard-service` is for Campaign"
-    In the catalog profile, `install.sh` still proposes `dashboard-service`, which starts MeteorLink **Campaign**.
-    Leave it out (`--only` as above): the service of the Catalog is set up at step 5.
+`dashboard-service` asks for the catalog folder (`~/catalog` by default) and for extra arguments of `catalog.py serve`
+(empty is fine: it listens on `127.0.0.1:8080`). While that folder has no `catalog.toml`, the service is enabled
+but not started: it is started at step 5.
+
+The optional steps (FMDT to run detections from the site, SSH, firewall…) are proposed after, and can be added later
+with `--only`.
 
 ## 2. Describe your datasets
 
@@ -95,29 +99,19 @@ It listens on the server only. From your computer, through SSH:
 ssh -L 8080:127.0.0.1:8080 you@server    # then open http://localhost:8080/ on your computer
 ```
 
-## 5. Run it as a service
+## 5. Start the service
 
-So that it starts at boot and comes back after a crash, a systemd user unit (an example to adapt: paths, port):
-
-`~/.config/systemd/user/meteorlink-catalog.service`
-```ini
-[Unit]
-Description=MeteorLink Catalog
-After=network-online.target
-
-[Service]
-ExecStart=/usr/bin/python3 %h/workspace/meteorlink/catalog.py serve %h/catalog --port 8080
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
+The installer of step 1 set up the service: start it, now that the catalog is described.
 
 ```bash
-systemctl --user daemon-reload
-systemctl --user enable --now meteorlink-catalog
-journalctl --user -u meteorlink-catalog -f      # what it prints; its own logs: see below
+systemctl --user start meteorlink-catalog
+systemctl --user status meteorlink-catalog       # active (running)
+journalctl --user -u meteorlink-catalog -f      # what it prints
 ```
+
+From now on it starts at boot and comes back after a crash. It does not need a restart when the index changes.
+To change its folder or its port, run `install/install.sh --profile catalog --only dashboard-service` again: it
+shows the difference and asks before writing.
 
 What the site itself records (actions of the team, downloads, runs of FMDT) goes to plain files of the catalog
 folder: [The logs of the Catalog](catalog-logs.md).
@@ -139,5 +133,6 @@ folder: [The logs of the Catalog](catalog-logs.md).
 | `check`: *cannot be read: no segment with a session_*.json* | `path` of the dataset or of the session does not lead to a recorded night | check `data_root`, `path` and the session `path`; `ls` the folder |
 | `check`: *unknown key* | a typing mistake in a description | the message names the file and the key |
 | the site shows nothing new | the index was made before the change | `./catalog.py index ~/catalog` |
-| *Address already in use* | something else listens on 8080 | `--port 8081`, and the same port in the front server |
-| every account is a reader | `python3-ldap3` or `python3-ruamel.yaml` is missing | install them (step 1); the server says why when it starts |
+| the service is *inactive (dead)* after the installation | there was no `catalog.toml` yet | describe the catalog (step 2), then `systemctl --user start meteorlink-catalog` |
+| *Address already in use* | something else listens on 8080 | `install/install.sh --profile catalog --only dashboard-service`, extra arguments `--port 8081`; the same port in the front server |
+| every account is a reader | `python3-ldap3` or `python3-ruamel.yaml` is missing | `install/install.sh --profile catalog --only packages`; the server says why when it starts |
