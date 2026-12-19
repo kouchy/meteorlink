@@ -171,8 +171,11 @@ def test_manifests(tmp):
     bad["settings"] = [s for s in bad["settings"] if s["name"] != "pixel_format"]
     bad["kind"] = "events"
     bad["fmdt"] = "yes"
+    next(x for x in bad["settings"] if x["name"] == "width")["files"] = ["*.pfs"]   # files: string settings only
+    bad["save_file"] = "width"
     p = mldriver.check_manifest(bad)
-    for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind", "fmdt: true"):
+    for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind", "fmdt: true",
+                 "setting width: files", "save_file:"):
         assert any(what in x for x in p), (what, p)
     return "%d settings, %d checks (v4l2)" % (len(m["settings"]), len(m["checks"]))
 
@@ -882,6 +885,8 @@ if "--help" in a:
 if os.environ.get("FAKE_REFUSE"):
     say("(EE) camera configuration failed: PixelFormat not available"); sys.exit(1)
 if "--configure-only" in a:
+    if "--save-pfs" in a:
+        open(a[a.index("--save-pfs") + 1], "w").write("# saved by the fake\nExposureTime\t40000\n")
     say("(II) camera settings: acA1920-40um SN 40123456 | 1920x1200 Mono12p | exposure=40000 us"); sys.exit(0)
 night = a[a.index("--night-dir") + 1]
 stop = []
@@ -956,6 +961,13 @@ def test_basler_probe_check_configure(tmp):
     assert not os.path.exists(opt(a, "--config"))                        # the copy is gone
     rc, _, err = run([BASLER, "configure", "--camera", "40123456"], env=dict(env, FAKE_REFUSE="1"))
     assert rc == 1 and "PixelFormat not available" in err, err
+    # configure --save: the configuration the camera took, as a .pfs (save_file = "pfs" of the manifest)
+    saved = os.path.join(tmp, "mine.pfs")
+    rc, out, err = run([BASLER, "configure", "--camera", "40123456", "--settings", s, "--save", saved], env=env)
+    assert rc == 0 and json.loads(out)["saved"] == saved and os.path.isfile(saved), (out, err)
+    assert opt(basler_calls(env)[-1]["argv"], "--save-pfs") == saved
+    rc, _, err = run([BASLER, "configure", "--camera", "40123456", "--save", os.path.join(tmp, "mine.txt")], env=env)
+    assert rc == 1 and ".pfs file is needed" in err, err
 
 
 def test_basler_acquire(tmp):

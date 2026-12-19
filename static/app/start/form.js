@@ -4,7 +4,7 @@ import {store} from '../base/theme.js';
 import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack} from './camera.js';
-import {camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setValues} from './drivers.js';
+import {camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {effPix, fillCodecs, rateNow, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
@@ -32,7 +32,12 @@ export function camsChanged(want) {   // the camera lists of Start and of Camera
   camFill($('#f_cam'), want || $('#f_cam').value);
   camFill($('#c_cam'), $('#c_cam').value || $('#f_cam').value);
   camChanged();
+  cCamChanged();
+}
+function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, and saving its file when it has one
   setFields($('#c_set'), $('#c_cam').value, updActions);
+  const d = driverOf($('#c_cam').value);
+  $('#c_saveRow').style.display = d && d.save_file ? '' : 'none';
 }
 export function camChanged() {   // another camera in Start: its driver's settings, codecs, presets
   const key = $('#f_cam').value, d = driverOf(key), c = camOf(key);
@@ -99,7 +104,7 @@ export function init() {
   $('#f_cam').addEventListener('change', camChanged);
   $('#f_cmp').addEventListener('change', () => { localStorage.setItem('compress', $('#f_cmp').value); updPix(); });
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
-  $('#c_cam').addEventListener('change', () => { setFields($('#c_set'), $('#c_cam').value, updActions); updActions(); });
+  $('#c_cam').addEventListener('change', () => { cCamChanged(); updActions(); });
   $('#cmpBtn').onclick = cmpMeasure;
   $('#blkCal').onclick = blackCalibrate;
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);
@@ -146,5 +151,17 @@ export function init() {
     $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK' : 'FAILED'}`;
     if (r.error || !r.ok) notify('error', 'Camera not configured: ' + (r.error || 'the driver refused, see the output'));
     else notify('ok', 'Camera configured');
+  });
+  $('#camSave').onclick = () => busy($('#camSave'), async () => {   // configure, then its file (a .pfs) saved
+    const key = $('#c_cam').value, d = driverOf(key), name = $('#c_saveName').value.trim();
+    if (!d || !name) { notify('error', 'Type a name for the file'); return; }
+    $('#camOut').textContent = 'configuring the camera, then saving its configuration…';
+    const r = await api('/api/configure', {camera: key, settings: setValues($('#c_set')), save_name: name});
+    $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK, saved: ' + r.saved : 'FAILED'}`;
+    if (r.error || !r.ok) { notify('error', 'Not saved: ' + (r.error || 'the driver refused, see the output')); return; }
+    if (r.files) d.files = r.files;
+    setSetting(d.name, r.save_setting, r.saved);   // the file saved becomes the one used, in Start too
+    camChanged(); cCamChanged();
+    notify('ok', 'Camera configuration saved: ' + r.saved);
   });
 }

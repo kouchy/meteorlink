@@ -98,7 +98,7 @@ def plan_of(p):
             return None, "FMDT %s is not built (install/install.sh, steps fmdt-*): build it, or turn the detection off" % fm["bin"]
         fm.update(enabled=True, preset=pre)
     plan = {"out": out, "night": nightn or os.path.basename(out), "until": until or None, "duration_min": dur or None,
-            "driver": {"name": m["name"], "binary": d["binary"]}, "camera": cam["id"],
+            "driver": {"name": m["name"], "binary": d["binary"], "probe_args": drivers.search_args(m["name"])}, "camera": cam["id"],
             "camera_label": "%s%s" % (cam.get("model") or cam["id"], " SN %s" % cam["serial"] if cam.get("serial") else ""),
             "settings": settings, "compress": comp, "gps_log": p.get("gps_log", True) is not False,
             "force": bool(p.get("force")), "allow_internal": bool(p.get("allow_internal")),

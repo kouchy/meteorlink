@@ -26,6 +26,7 @@ import argparse
 import bisect
 import os
 import re
+import signal
 import struct
 import sys
 import time
@@ -340,6 +341,8 @@ def _night_one(job):
     try:
         if not os.path.isdir(folder):
             return run, "skip", "its log folder %s is not there" % folder
+        if not os.path.exists(dst) and not log_files(folder):
+            return run, "skip", "no frame log in %s (FMDT ended before its first frame)" % folder
         if os.path.exists(dst):
             return run, "ok", "already there, verified again: %d frames" % verify(dst, folder)
         if not os.path.isdir(os.path.dirname(dst)):
@@ -394,15 +397,33 @@ def cmd_cat(a):
 
 def cmd_pack_night(a):
     import multiprocessing
-    jobs = [j + (a.frames, a.level, a.dry_run) for j in night_jobs(a.night, a.out)]
+    jobs = [j + (a.frames, a.level, a.dry_run) for j in night_jobs(a.night, a.out) if not a.run or j[0] in a.run]
     if not jobs:
-        raise LogzError("%s: no run with a log_path.txt under fmdt/live/" % a.night)
+        raise LogzError("%s: no run with a log_path.txt under fmdt/live/%s" % (a.night, " named %s" % ", ".join(a.run) if a.run else ""))
     print("%d run(s)%s" % (len(jobs), ", dry run: nothing is written" if a.dry_run else ""), flush=True)
     bad = 0
-    with multiprocessing.Pool(max(1, a.jobs)) as pool:
-        for run, state, note in pool.imap_unordered(_night_one, sorted(jobs, key=lambda j: j[0])):
+    jobs.sort(key=lambda j: j[0])
+    pool = None
+    if a.jobs <= 1:   # one at a time, in this process: a SIGTERM ends it cleanly (its .part removed)
+        def _term(signum, frame):
+            raise SystemExit(143)
+        signal.signal(signal.SIGTERM, _term)
+        results = map(_night_one, jobs)
+    else:
+        pool = multiprocessing.Pool(max(1, a.jobs))
+        results = pool.imap_unordered(_night_one, jobs)
+    try:
+        for run, state, note in results:
             bad += state == "FAIL"
             print("%-4s %-28s %s" % (state, run, note), flush=True)
+    except BaseException:
+        if pool:
+            pool.terminate()
+        raise
+    finally:
+        if pool:
+            pool.close()
+            pool.join()
     print("%d run(s), %d failed. The log folders are untouched." % (len(jobs), bad))
     return 1 if bad else 0
 
@@ -424,6 +445,7 @@ def main(argv=None):
         if name == "pack-night":
             p.add_argument("--jobs", type=int, default=4, help="runs packed at the same time (default 4)")
             p.add_argument("--dry-run", action="store_true", help="say what would be packed; write nothing")
+            p.add_argument("--run", action="append", default=[], help="only this run (fmdt/live/<run>), may be repeated")
         p.set_defaults(fn=cmd_pack if name == "pack" else cmd_pack_night)
     p = sub.add_parser("verify", help="a .logz holds exactly the files of a folder, byte for byte")
     p.add_argument("file")

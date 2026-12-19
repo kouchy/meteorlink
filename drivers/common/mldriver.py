@@ -190,6 +190,9 @@ def check_manifest(m):
         if s.get("applies") not in ("camera", "start"):
             p.append("setting %s: applies must be camera (configure sets it in the camera) or start (read when "
                      "frames start)" % n)
+        if "files" in s and not (s["type"] == "string" and isinstance(s["files"], list) and s["files"] and
+                                 all(isinstance(x, str) and x and "/" not in x for x in s["files"])):
+            p.append("setting %s: files is a list of file name patterns (*.ext) of a string setting" % n)
         if s["type"] == "enum" and not (isinstance(s.get("choices"), list) and s["choices"]):
             p.append("setting %s: choices needed" % n)
             continue
@@ -202,6 +205,9 @@ def check_manifest(m):
             p.append("default of %s" % e)
     if "pixel_format" not in names:
         p.append("settings: a pixel_format setting is needed")
+    sf = m.get("save_file")
+    if sf is not None and not any(s.get("name") == sf and s.get("type") == "string" and s.get("files") for s in m.get("settings", [])):
+        p.append("save_file: the name of a string setting that has files (configure --save writes such a file)")
     cnames = set()
     for c in m.get("checks", []):
         if not isinstance(c.get("name"), str) or c.get("name") in cnames:
@@ -324,6 +330,11 @@ class Driver:
         """Apply the settings of 'applies = camera' to the camera and change nothing else; returns what the camera
         took. Default: nothing to set (a camera without controls)."""
         return {}
+
+    def save(self, cam_id, settings, path):
+        """configure --save PATH (a manifest with save_file): apply the settings as configure does, then write what
+        the camera took into PATH, a file of the setting save_file names; returns what configure returns."""
+        raise DriverError("this driver writes no file of settings")
 
     def camera(self, cam_id, settings, stop):
         """A Camera for acquire and preview; stop is a threading.Event set when the command must end."""
@@ -962,6 +973,7 @@ def parser(manifest):
     q.add_argument("--search", action="append", default=[])
     q = sub.add_parser("configure", help="apply the camera settings, change nothing else (JSON on stdout)")
     common(q)
+    q.add_argument("--save", help="then write what the camera took into this file (a manifest with save_file)")
     for name in ("preview", "acquire"):
         pv = name == "preview"
         q = sub.add_parser(name, help="frames for the live view, no night" if pv else "record a night")
@@ -1030,9 +1042,16 @@ def main(manifest_path, driver, argv=None):
             return run_check(args, manifest, driver)
         if args.command == "configure":
             settings = read_settings(args.settings, manifest)
-            applied = driver.configure(args.camera, settings)
+            if args.save:
+                if not manifest.get("save_file"):
+                    raise DriverError("--save: this driver writes no file of settings (no save_file in its manifest)")
+                applied = driver.save(args.camera, settings, os.path.abspath(args.save))
+                if not os.path.isfile(args.save):
+                    raise DriverError("--save: %s was not written" % args.save)
+            else:
+                applied = driver.configure(args.camera, settings)
             print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "camera": args.camera,
-                              "applied": applied}, indent=2))
+                              "applied": applied, "saved": os.path.abspath(args.save) if args.save else None}, indent=2))
             return EXIT_OK
         return driver.acquire(args, manifest, preview=args.command == "preview")
     except DriverError as e:

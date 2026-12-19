@@ -57,7 +57,8 @@ export function setEffective(key, values) {   // what the camera will get: the v
   ((d || {}).settings || []).forEach(s => o[s.name] = values[s.name] !== undefined ? values[s.name] : s.default);
   return o;
 }
-function field(drv, s, v) {
+let DL = 0;   // ids of the lists of files (one per field: the same setting is in Start and in Camera / Replay)
+function field(drv, s, v, files) {
   const t = esc((s.help || '') + (s.applies === 'camera' ? '\n(written into the camera)' : '')), lab = esc(s.label || s.name) + (s.unit ? ` (${esc(s.unit)})` : '');
   const data = `data-drv="${esc(drv)}" data-set="${esc(s.name)}" data-def="${esc(String(s.default))}"`;
   if (s.type === 'enum')
@@ -67,14 +68,16 @@ function field(drv, s, v) {
   if (s.type === 'int' || s.type === 'float')
     return `<label title="${t}">${lab}<input type="number" ${data} size="8" step="${s.type === 'int' ? 1 : 'any'}"` +
       `${s.min != null ? ` min="${s.min}"` : ''}${s.max != null ? ` max="${s.max}"` : ''} placeholder="${esc(String(s.default))}" value="${v !== undefined ? esc(String(v)) : ''}"></label>`;
-  return `<label title="${t}">${lab}<input ${data} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(String(s.default || '(none)'))}" value="${v !== undefined ? esc(String(v)) : ''}"></label>`;
+  const dl = files && files.length ? 'drvfiles' + (++DL) : '';   // a setting that names a file: the files known, or any path typed
+  return `<label title="${t}${dl ? '\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.' : ''}">${lab}<input ${data}${dl ? ` list="${dl}"` : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(String(s.default || '(none)'))}" value="${v !== undefined ? esc(String(v)) : ''}">` +
+    (dl ? `<datalist id="${dl}">${files.map(f => `<option value="${esc(f.value)}">${esc(f.label)}</option>`).join('')}</datalist>` : '') + '</label>';
 }
 export function setFields(box, key, onChange) {   // the fields of the driver of this camera, in a box
   const d = driverOf(key);
   if (!d) { box.innerHTML = ''; box.dataset.drv = ''; return; }
   const cur = setStored(d.name), S = d.settings || [];
   box.dataset.drv = d.name;
-  box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name])).join('')}</div>` : '<p class="note">this driver has no setting</p>';
+  box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name], (d.files || {})[s.name])).join('')}</div>` : '<p class="note">this driver has no setting</p>';
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
     const v = setStored(d.name), x = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (el.type === 'checkbox' ? x === (el.dataset.def === 'true') : x === '') delete v[el.dataset.set]; else v[el.dataset.set] = x;

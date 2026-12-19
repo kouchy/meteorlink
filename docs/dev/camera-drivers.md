@@ -83,6 +83,7 @@ disk from it. Every key is required unless said otherwise.
 | `[[rates]]` | at least one: `pixel_format`, `width`, `height`, `fps`, `gb_per_hour`: the raw data per hour, for the disk plan before a night. `gb_per_hour` must be `width × height × bytes per pixel × fps × 3600 / 10⁹` (checked) |
 | `[[settings]]` | the settings the driver takes, one table each (below); `pixel_format` always |
 | `[[checks]]` | the pre-flight checks the driver runs (below) |
+| `save_file` | optional: the name of a `string` setting that has `files`: `configure --save FILE` writes such a file ([configure](#configure)) |
 
 A **setting** is what the Camera tab shows as one field, without knowing the camera:
 
@@ -96,6 +97,7 @@ A **setting** is what the Camera tab shows as one field, without knowing the cam
 | `min`, `max` | optional, numbers |
 | `choices` | `enum` only: the values |
 | `pattern` | optional, `string` only: a regular expression the whole value must match |
+| `files` | optional, `string` only: the value names a file (relative: to the folder of the driver); a list of name patterns, `["*.pfs"]`. Campaign offers the files of the driver's folder and those saved from its page (`save_file`) |
 | `applies` | `camera`: `configure` sets it in the camera (exposure, gain); `start`: read when frames start (size, rate, format) |
 
 A **check** is a line of the pre-flight list of the Start tab: `name`, `level` (`error` or `warn`: what a failure
@@ -172,8 +174,12 @@ on the camera.
 ### configure
 
 Applies the settings of `applies = "camera"` to the camera and **changes nothing else**: no frame is read, no file is
-written. Prints what the camera took (read back from it), in JSON. This is `--configure-only` of today; `--save-pfs`
-becomes the driver's own business (a `string` setting, or a file it writes where the settings say).
+written. Prints what the camera took (read back from it), in JSON. This is `--configure-only` of `basler_meteor_night`.
+
+`configure --save FILE`, for a driver whose manifest has `save_file`: applies the settings in the same way, then writes
+what the camera took into `FILE`, a file of the kind the setting `save_file` names (a `.pfs` for the Basler driver,
+`--save-pfs` of its program); `"saved"` in the JSON gives its path. Campaign puts it in
+`~/.config/meteorlink/drivers/<driver>/` and lists it in that setting from then on.
 
 ```json
 {"contract": 1, "driver": "v4l2", "camera": "/dev/video0",
@@ -518,12 +524,22 @@ Its own log is `acquisition/night_runner.log`.
   (`Restart=on-failure`); same `boot_id`, so it resumes the night where it was (a new launch in the same folder).
   Without systemd, the new runner stops first the driver, FMDT and `gpspipe` of the last launch, when they still run
   (checked by their command line). **Reboot**: another `boot_id`; with `restart_after_reboot` the
-  runner resumes until the planned end (if it is not past), else the night is marked `interrupted`. A shutdown
-  (SIGTERM from systemd, no `stop.json`) is `interrupted` too.
+  runner resumes until the planned end (if it is not past), else the night is `failed` (an error: it was not
+  restarted). A shutdown (SIGTERM from systemd, no `stop.json`) is `interrupted`.
+- **On a resume** the runner waits, saying so in `run.json` (`waiting`, shown in Monitor): for the folder of the night
+  on its disk (up to 15 min: after a reboot, Campaign mounts the disk when it starts), then for the camera in
+  `<driver> probe` (up to 5 min: USB after a reboot), then for the clock (up to 10 min, then records anyway). The
+  disk or the camera not there in time, or the end of the night first: `failed`, with why. A stop meanwhile ends it.
+- **The per-frame logs of FMDT** of a run that has ended are packed into `fmdt/live/<run>/frame_logs.logz`
+  (`logz.py pack-night --run`, verified, the folder of the internal disk left as it is), one run at a time at a low
+  priority. At the end of the night the runs left go to a process of their own (a transient systemd unit
+  `meteorlink-pack-<launch>`), so that the runner ends at once; on a resume, the runs of the launches before that are
+  not packed yet are packed first.
 - **A driver with `fmdt = false`**: the night records without FMDT (`fmdt.why_off`), a warning in Campaign.
 
 `dev/test_nightrun.py` runs the runner with fake drivers and a fake FMDT: end of the night, stop, failure, refusal,
-the FMDT crash loop, live values and pause, a crash of the runner, a reboot, a shutdown.
+the FMDT crash loop, live values and pause, a crash of the runner, a reboot (with a disk and a camera that come late,
+or a disk that never comes), a stop while waiting, a shutdown, the packing of the per-frame logs.
 
 ## Open questions
 

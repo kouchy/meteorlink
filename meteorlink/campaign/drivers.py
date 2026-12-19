@@ -6,8 +6,10 @@ The manifest and a settings file are checked by drivers/common/mldriver.py, the 
 here from its file: one reading of the contract for the drivers and for Campaign.
 """
 
+import glob
 import importlib.util
 import json
+import re
 import os
 import sys
 import threading
@@ -133,10 +135,57 @@ def camera(key, fresh=False):
 
 
 def view(d):
-    """What the page needs of a driver: its manifest as is (settings with their types, bounds, defaults)."""
+    """What the page needs of a driver: its manifest as is (settings with their types, bounds, defaults), and the
+    files the settings that name a file may take."""
     m = d["manifest"]
-    return {k: m.get(k) for k in ("name", "label", "description", "simulated", "pixel_formats", "fmdt", "codecs",
-                                  "settings", "rates", "frame", "checks")}
+    v = {k: m.get(k) for k in ("name", "label", "description", "simulated", "pixel_formats", "fmdt", "codecs",
+                               "settings", "rates", "frame", "checks", "save_file")}
+    v["files"] = setting_files(d)
+    return v
+
+
+def user_files_dir(name):
+    """Where the page saves the files of a driver (configure --save): <config folder>/drivers/<driver>/."""
+    from meteorlink.campaign.disks import config_path   # disks.py is heavier: only here
+    return os.path.join(os.path.dirname(config_path()), "drivers", name)
+
+
+def setting_files(d):
+    """{setting: [{"value", "label", "source"}]} for the settings of the manifest that name a file (key files):
+    the files of the folder of the driver (value relative to it, as the driver reads it), then those saved from the
+    page (absolute value)."""
+    m, res = d["manifest"], {}
+    for s in m["settings"]:
+        if not s.get("files"):
+            continue
+        found = []
+        for folder, source in ((d["dir"], "driver"), (user_files_dir(m["name"]), "saved")):
+            names = sorted({f for pat in s["files"] for f in glob.glob(os.path.join(glob.escape(folder), pat))})
+            for f in names:
+                if os.path.isfile(f):
+                    found.append({"value": os.path.basename(f) if source == "driver" else f,
+                                  "label": os.path.basename(f) + (" (saved from this page)" if source == "saved" else ""),
+                                  "source": source})
+        res[s["name"]] = found
+    return res
+
+
+SAVE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+
+
+def save_path(d, name):
+    """(path, error) of a file the page saves for this driver (configure --save), from the name typed."""
+    m = d["manifest"]
+    spec = next((s for s in m["settings"] if s["name"] == m.get("save_file")), None)
+    if not spec:
+        return None, "the %s driver writes no file of settings" % m["name"]
+    name = (name or "").strip()
+    if not SAVE_NAME_RE.fullmatch(name):
+        return None, "file name: letters, digits, _ . - only (80 at most)"
+    ext = os.path.splitext(spec["files"][0])[1]   # "*.pfs" -> ".pfs"
+    if ext and not name.endswith(ext):
+        name += ext
+    return os.path.join(user_files_dir(m["name"]), name), None
 
 
 def check_settings(d, values):
@@ -181,9 +230,11 @@ def check(d, cam_id, settings_path):
                                            "detail": last_line(out) or "check failed (exit %s)" % rc}]}
 
 
-def configure(d, cam_id, settings_path):
-    """<driver> configure: (ok, applied or error)."""
+def configure(d, cam_id, settings_path, save=None):
+    """<driver> configure [--save FILE]: (ok, applied or error)."""
     cmd = [d["binary"], "configure"] + (["--camera", cam_id] if cam_id else []) + ["--settings", settings_path]
+    if save:
+        cmd += ["--save", save]
     rc, js, out = _json_of(cmd, 120)
     if rc == 0 and js:
         return True, js.get("applied") or {}

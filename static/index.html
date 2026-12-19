@@ -412,6 +412,10 @@
         <div class="row"><label>Camera<select name="camera" id="c_cam" class="wide"></select></label></div>
         <div id="c_set" class="drvset"></div>
         <div class="row"><button class="btn primary" id="camBtn" data-op>Apply &amp; read back</button></div>
+        <div class="row" id="c_saveRow" style="display:none">
+          <label title="Applies these settings to the camera, then saves the configuration it took in a file of its driver (a .pfs for a Basler camera), in the configuration folder of this machine. The file is then offered in the list of its setting, in Start and here.">Save the camera configuration as<input id="c_saveName" size="24" placeholder="name (letters, digits, _ . -)"></label>
+          <button class="btn" type="button" id="camSave" data-op>Apply &amp; save</button>
+        </div>
       </form>
       <pre id="camOut">—</pre>
     </div>

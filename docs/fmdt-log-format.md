@@ -162,8 +162,12 @@ python3 logz.py pack-night /path/to/night --jobs 8
 
 Every run gets its `fmdt/live/<run>/frame_logs.logz`, verified against its folder right after it is written. A run whose
 file is already there is verified again and not rewritten, so the command can be run again after an interruption. A
-run whose log folder is gone is skipped. `--out OTHER_NIGHT` writes in another copy of the night (same `fmdt/live/<run>/`
-folders). The exit status is 1 when a run failed.
+run whose log folder is gone, or holds no frame log, is skipped. `--out OTHER_NIGHT` writes in another copy of the night
+(same `fmdt/live/<run>/` folders). `--run NAME` (repeated) packs only these runs. The exit status is 1 when a run failed.
+
+During a night recorded by Campaign this is done by itself: the night runner packs each run once it has ended
+(`--run`, one at a time, at a low priority), and hands the runs left at the end of the night to a process of its own.
+The command is for the nights recorded before, and for a run left unpacked (a shutdown during the night).
 
 **Getting the text files back, or one frame:**
 

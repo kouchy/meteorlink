@@ -1559,9 +1559,21 @@ CAMERAS = [   # what the drivers see on the simulated machine (probe)
 ]
 
 
+SAVED_FILES = {}   # driver -> [path] of the files saved from the page (configure --save), in memory
+
+
 def manifests():
-    """The real manifests of drivers/ (read only: no driver is run here)."""
-    return {n: drivers.view(d) for n, d in drivers.manifests().items() if d["manifest"]}
+    """The real manifests of drivers/ (read only: no driver is run here); the files saved are those of this run."""
+    res = {}
+    for n, d in drivers.manifests().items():
+        if not d["manifest"]:
+            continue
+        v = drivers.view(d)
+        for s, files in v["files"].items():
+            v["files"][s] = [f for f in files if f["source"] == "driver"] + [
+                {"value": f, "label": os.path.basename(f) + " (saved from this page)", "source": "saved"} for f in SAVED_FILES.get(n, [])]
+        res[n] = v
+    return res
 
 
 def cameras():
@@ -1840,7 +1852,19 @@ def configure_camera(w, now, p):
     m = manifests()[cam["driver"]]
     eff = {s["name"]: (p.get("settings") or {}).get(s["name"], s["default"]) for s in m["settings"] if s.get("applies") == "camera"}
     cmd = "%s/%s/meteorlink-%s configure --camera %s --settings %s/configure_settings.toml" % (DRIVERS_DIR, cam["driver"], cam["driver"], cam["id"], STATE_DIR)
-    return 200, {"ok": True, "applied": eff, "output": "\n".join("%s = %s" % kv for kv in eff.items()) or "(nothing to write into this camera)", "cmd": cmd}
+    save = None
+    if str(p.get("save_name") or "").strip():
+        name = p["save_name"].strip()
+        if not m.get("save_file"):
+            return 400, {"error": "the %s driver writes no file of settings" % cam["driver"]}
+        if not drivers.SAVE_NAME_RE.fullmatch(name):
+            return 400, {"error": "file name: letters, digits, _ . - only (80 at most)"}
+        save = "%s/drivers/%s/%s" % (os.path.dirname(USER_PRESETS), cam["driver"], name if name.endswith(".pfs") else name + ".pfs")
+        if save not in SAVED_FILES.setdefault(cam["driver"], []):
+            SAVED_FILES[cam["driver"]].append(save)
+        cmd += " --save " + save
+    return 200, {"ok": True, "applied": eff, "output": "\n".join("%s = %s" % kv for kv in eff.items()) or "(nothing to write into this camera)", "cmd": cmd,
+                 "saved": save, "save_setting": m.get("save_file") if save else None, "files": manifests()[cam["driver"]]["files"] if save else None}
 
 
 def start_preview(w, now, p):

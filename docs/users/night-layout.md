@@ -49,8 +49,10 @@ a night names a path outside of it.
   **Machine → Disks and folders** (empty: the one of the machine); only the names of the nights use it. Nothing
   depends on the name: the identity of the night is in `night.json`.
 - **During the night**, each `fmdt/live/<run>/` holds a `log_path.txt`: the folder of the FMDT per-frame logs on the
-  internal disk (one file per frame is too much for the data disk), read while the run goes on. `logz.py pack-night`
-  packs them in `frame_logs.logz` afterwards; the migration removes `log_path.txt` from the nights whose logs are packed.
+  internal disk (one file per frame is too much for the data disk), read while the run goes on. Once the run has
+  ended, the night runner packs them in `fmdt/live/<run>/frame_logs.logz` and verifies it (the folder on the internal
+  disk is left as it is); `logz.py pack-night` does the same by hand for older nights. The migration removes
+  `log_path.txt` from the nights whose logs are packed.
 
 ## `night.json`
 

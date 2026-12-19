@@ -179,10 +179,10 @@ class BaslerDriver(mldriver.Driver):
             r["pfs"] = (False, str(e))
         return r
 
-    def configure(self, cam_id, settings):
+    def configure(self, cam_id, settings, save=None):
         with tempfile.TemporaryDirectory(prefix="meteorlink-basler-") as tmp:
             args, env = camera_args(cam_id, settings, tmp)
-            cmd = [program(), "--configure-only"] + args
+            cmd = [program(), "--configure-only"] + args + (["--save-pfs", save] if save else [])
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=env)
             except subprocess.TimeoutExpired:
@@ -192,6 +192,12 @@ class BaslerDriver(mldriver.Driver):
             raise DriverError("camera configuration failed: %s" % last_error(out))
         m = re.search(r"\(II\) camera settings: (.*)", out)
         return {"camera_settings": m.group(1).strip() if m else None}
+
+    def save(self, cam_id, settings, path):
+        """configure, then the configuration of the camera saved as a .pfs (--save-pfs of basler_meteor_night)."""
+        if not path.endswith(".pfs"):
+            raise DriverError("--save: a .pfs file is needed (%s)" % path)
+        return self.configure(cam_id, settings, save=path)
 
     def acquire(self, args, manifest, preview):
         if args.until and args.duration_min is not None:

@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 from meteorlink.campaign import nightrun  # noqa: E402
+from meteorlink.review import logz  # noqa: E402
 
 FAKE_FMDT = os.path.join(HERE, "fake_fmdt.py")
 VERBOSE = "-v" in sys.argv
@@ -32,6 +33,10 @@ a = sys.argv[1:]
 opt = lambda n, d=None: a[a.index(n) + 1] if n in a else d
 mode = os.environ.get("FAKE_DRIVER", "ok")
 log = lambda m: print("[%s] %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m), file=sys.stderr, flush=True)
+if a[0] == "probe":   # FAKE_CAMERA_GATE: the camera is seen only once this file exists (USB after a restart)
+    gate = os.environ.get("FAKE_CAMERA_GATE")
+    print('{"cameras": %s}' % ('[]' if gate and not os.path.exists(gate) else '[{"id": "cam0", "model": "fake"}]'))
+    sys.exit(0)
 if a[0] != "acquire":
     sys.exit(1)
 if mode == "refuse":
@@ -153,6 +158,12 @@ def test_to_its_end(tmp):
     assert "--ccl-hyst-lo 12" in cmd and "--trk-angle 10" in cmd and "--mtn-no-reg" in cmd, cmd
     assert open(os.path.join(run1, "fmdt_params.txt")).read().startswith("hyst=12/22 knn=40 ddev=7")
     assert "night finished" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    # the per-frame logs of the last run: packed after the night by a process of its own, verified, folder kept
+    packed = os.path.join(run1, "frame_logs.logz")
+    wait_for(lambda: os.path.exists(packed) and "verified" in open(os.path.join(out, "acquisition", "night_runner.log")).read(),
+             what="frame_logs.logz of the last run")
+    folder = open(os.path.join(run1, "log_path.txt")).read().strip()
+    assert logz.verify(packed, folder) > 0 and os.path.isdir(folder)
     assert "(II) camera fake opened" in open(os.path.join(out, "acquisition", "acquisition.log")).read()
     assert not os.path.exists(r["fifo"]), "FIFO left"
     settings = open(nightrun.files(state)["settings"]).read()
@@ -223,6 +234,8 @@ def test_fmdt_live_and_pause(tmp):
     pr.send_signal(signal.SIGUSR1)
     r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 2 and run_of(state), what="FMDT run 2")
     assert r["fmdt"]["params"]["hyst_lo"] == "30" and r["fmdt"]["quick_failures"] == 0, r["fmdt"]
+    run1 = os.path.join(out, "fmdt", "live", r["launch"] + "_run_1", "frame_logs.logz")
+    wait_for(lambda: os.path.exists(run1), what="run 1 packed during the night")   # by the runner, while it records
     cmd = open(os.path.join(r["fmdt"]["dir"], "command.txt")).read()
     assert cmd.index("--trk-angle 15") < cmd.index("--trk-angle 10"), cmd   # live first: FMDT keeps the first one
     open(f["paused"], "w").close()
@@ -261,6 +274,7 @@ def test_reboot(tmp):
         f = nightrun.files(state)
         nightrun.write_json(f["run"], {"plan_id": "p1", "status": "running", "boot_id": "another-boot", "launch": "20261220_200000",
                                        "launches": ["20261220_200000"], "resumes": 0, "updated": "2026-12-20T21:00:00Z"})
+        os.makedirs(out, exist_ok=True)   # the folder of the night, from before the restart
         pr = start(state)
         if not restart:
             assert pr.wait(30) == 0
@@ -272,6 +286,55 @@ def test_reboot(tmp):
             assert "machine restarted" in r["events"][-1]["msg"], r
             ask_stop(state, pr)
             assert pr.wait(30) == 0
+
+
+def rebooted(state):
+    nightrun.write_json(nightrun.files(state)["run"], {
+        "plan_id": "p1", "status": "running", "boot_id": "another-boot", "launch": "20261220_200000",
+        "launches": ["20261220_200000"], "resumes": 0, "updated": "2026-12-20T21:00:00Z"})
+
+
+def test_reboot_waits_for_disk_and_camera(tmp):
+    """After a restart of the machine: the disk is mounted late (Campaign mounts it), the camera comes late on USB."""
+    state, out, _ = setup(tmp, restart_after_reboot=True)
+    rebooted(state)
+    gate = os.path.join(tmp, "camera_plugged")
+    pr = start(state, env={"FAKE_CAMERA_GATE": gate})
+    r = wait_for(lambda: "disk" in (run_of(state).get("waiting") or "") and run_of(state), what="waiting for the disk")
+    assert r["status"] == "starting", r
+    time.sleep(1)
+    os.makedirs(out)   # the disk is mounted
+    r = wait_for(lambda: "camera" in (run_of(state).get("waiting") or "") and run_of(state), timeout=20, what="waiting for the camera")
+    assert not os.path.exists(os.path.join(out, "args.txt")), "the driver was started before its camera was seen"
+    open(gate, "w").close()   # the camera is seen
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), timeout=20, what="resumed")
+    assert not r.get("waiting"), r
+    log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert "waiting for the camera" in log and "the camera: ready" in log, log
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+
+
+def test_reboot_disk_never_comes(tmp):
+    """The disk is not there and the end of the night comes: failed, with why (no driver started)."""
+    state, out, _ = setup(tmp, restart_after_reboot=True, until=until_in(64))
+    rebooted(state)
+    pr = start(state)
+    assert pr.wait(40) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and "could not resume" in r["error"] and "not there" in r["error"], r
+    assert not r.get("waiting"), r
+
+
+def test_stop_while_waiting(tmp):
+    """Stop from Campaign while the runner waits for the disk: finished at once."""
+    state, out, _ = setup(tmp, restart_after_reboot=True)
+    rebooted(state)
+    pr = start(state)
+    wait_for(lambda: run_of(state).get("waiting"), what="waiting")
+    ask_stop(state, pr)
+    assert pr.wait(15) == 0
+    assert run_of(state)["status"] == "finished", run_of(state)
 
 
 def test_shutdown_interrupts(tmp):
@@ -310,7 +373,8 @@ def test_fmdt_args():
 
 
 TESTS = [test_to_its_end, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
-         test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_shutdown_interrupts,
+         test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
+         test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
          test_end_passed_while_down, test_without_fmdt, test_fmdt_args]
 
 

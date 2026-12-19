@@ -23,6 +23,7 @@ export function updActions() {
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';
   setDis('#camBtn', off || (run ? 'a night is running: the camera is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
+  setDis('#camSave', off || (run ? 'a night is running: the camera is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
   setDis('#prevStart', off || (run ? 'a night is running: watch it with its own live view' : pv ? 'the preview is already running' : noCam));
   $('#prevMsg').textContent = !run && !pv && noCam ? '⚠ ' + noCam : '';
   setDis('#prevStop', off || (pv ? '' : 'no preview is running'));

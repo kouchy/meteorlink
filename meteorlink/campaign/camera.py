@@ -30,24 +30,36 @@ def _camera(p):
 
 
 def configure_camera(p):
-    """POST /api/configure {camera, settings}: <driver> configure, the settings that apply to the camera, nothing
-    recorded."""
+    """POST /api/configure {camera, settings, save_name?}: <driver> configure, the settings that apply to the camera,
+    nothing recorded; with save_name, the configuration the camera took is also saved in a file of the driver
+    (configure --save, a manifest with save_file), in the configuration folder, listed then in its setting."""
     night, procs, _ = current_night()
     if night["running"] or procs["configure"]:
         return 409, {"error": "camera busy: a night is running" if night["running"] else "a configuration is in progress"}
     d, cam, path, err = _camera(p)
     if err:
         return 400, {"error": err}
+    save = None
+    if str(p.get("save_name") or "").strip():
+        save, err = drivers.save_path(d, p.get("save_name"))
+        if err:
+            return 400, {"error": err}
+        try:
+            os.makedirs(os.path.dirname(save), exist_ok=True)
+        except OSError as e:
+            return 500, {"error": "cannot create %s: %s" % (os.path.dirname(save), e)}
     if procs["preview"]:
         stop_preview(wait=True)
     P.CONFIGURING["on"] = True
     try:
-        ok, res = drivers.configure(d, cam["id"], path)
+        ok, res = drivers.configure(d, cam["id"], path, save)
     finally:
         P.CONFIGURING["on"] = False
     return 200, {"ok": ok, "applied": res if ok else None, "output": res if not ok else
-                 "\n".join("%s = %s" % kv for kv in res.items()), "cmd": "%s configure --camera %s --settings %s"
-                 % (d["binary"], cam["id"], path)}
+                 "\n".join("%s = %s" % kv for kv in res.items()), "cmd": "%s configure --camera %s --settings %s%s"
+                 % (d["binary"], cam["id"], path, " --save %s" % save if save else ""),
+                 "saved": save if ok and save else None, "save_setting": d["manifest"].get("save_file") if save else None,
+                 "files": drivers.setting_files(d) if save else None}
 
 
 def preview_info():

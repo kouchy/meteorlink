@@ -51,9 +51,12 @@ the header. Without a password everybody can do everything (open mode). See [Sev
 
 - Back by themselves: the dashboard, gpsd, chrony, the USB memory setting. Wait for the GPS fix and the clock sync.
 - A night that was running comes back only if it was started with **Restart acquisition automatically after
-  reboot** (Start, section 5): the night runner starts again at boot, in the same night folder (a new launch), waits
-  for the clock (up to 10 min), and goes on until the planned end. Without it the night ends, marked *interrupted*
-  (an error in the notification centre): start it again from Start.
+  reboot** (Start, section 5): the night runner starts again at boot, in the same night folder (a new launch). It
+  waits for the disk of the night to be mounted (up to 15 min: the dashboard mounts it when it starts), then for the
+  camera to be seen by its driver (up to 5 min), then for the clock (up to 10 min), and goes on until the planned end;
+  Monitor says what it waits for. If the disk or the camera does not come, the night stops with an error in the
+  notification centre. Without the option the night ends, with an error in the notification centre: start it again
+  from Start.
 - An external disk is mounted by GNOME only when a desktop session is open. The dashboard mounts the known disks
   marked *automatic* at start and whenever they are plugged in (**Machine → Disks and folders**); without a desktop
   session this needs the polkit rule of the install step `polkit-disks`.
@@ -157,7 +160,10 @@ With no night running, **Camera / Replay → Source: Camera preview** shows the 
 short acquisition into RAM (the `preview` command of its driver), nothing kept, that stops by itself after the
 minutes chosen. A banner says whether it is the REAL CAMERA or a simulated one. The **Camera settings** panel next
 to it chooses the camera and shows the settings of its driver (the same values as in Start); **Apply & read back**
-writes them into the camera (the `configure` command of the driver) and shows the values it took.
+writes them into the camera (the `configure` command of the driver) and shows the values it took. For a driver that
+keeps its settings in a file of its own (a `.pfs` for a Basler camera), **Apply & save** also saves the configuration
+the camera took in a new file, in `~/.config/meteorlink/drivers/<driver>/`: the field of that file (**Camera file
+(.pfs)**) then lists it, with the files of the driver, here and in Start; any path can still be typed.
 
 ### Set the night: the Start tab
 

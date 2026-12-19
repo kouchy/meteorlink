@@ -13,6 +13,7 @@ pixel_formats = ["Mono12p", "Mono8", "Mono12", "Mono16"]
 fmdt = true                         # basler_meteor_night feeds FMDT in real time (--fmdt-fifo)
 codecs = ["none", "zstd", "lz4"]    # those built into basler_meteor_night (libzstd-dev, liblz4 when make ran): check says
 needs = []                          # basler_meteor_night and the pylon SDK: see the check "program"
+save_file = "pfs"                   # configure --save FILE.pfs: the configuration the camera took, as a .pfs
 
 [frame]
 size = "camera"                     # from the .pfs and the camera (Width, Height)
@@ -49,6 +50,7 @@ default = "acA1920-40um_meteor.pfs"
 pattern = "[^\\n]*"
 applies = "camera"
 help = "A pylon .pfs file loaded first (relative to drivers/basler/, or an absolute path); empty: none. Each camera model needs its own, to keep its frame rate (exposure)."
+files = ["*.pfs"]                   # Campaign lists the .pfs of this folder and those saved from its page
 
 [[settings]]
 name = "pixel_format"

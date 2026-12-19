@@ -45,6 +45,11 @@ FMDT_GIVE_UP = 5           # quick failures in a row: FMDT is given up for the n
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
 GPS_RETRY_S = 30
 CLOCK_WAIT_S = 600         # after a restart of the machine: time left to chrony to synchronize before recording anyway
+DISK_WAIT_S = 900          # on a resume: time left to the disk of the night to be mounted (Campaign mounts it at its start)
+CAMERA_WAIT_S = 300        # on a resume: time left to the camera to be seen by its driver (USB after a restart)
+WAIT_STEP_S = 5
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
+LOGZ = os.path.join(ROOT, "logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
 TICK_S = 0.5
 EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2   # of a driver (contract 1)
 
@@ -215,6 +220,9 @@ class Runner:
         self.term = False          # SIGTERM / SIGINT received
         self.usr1 = self.usr2 = False
         self.log_f = None
+        self.pack_queue = []       # runs of FMDT ended, whose per-frame logs are to be packed (fmdt/live/<run>/frame_logs.logz)
+        self.packer = None         # the packing running (one at a time, at a low priority), and its run
+        self.packing = None
 
     # --- what is written -------------------------------------------------------------------------------------------
     def say(self, msg):
@@ -271,6 +279,61 @@ class Runner:
                         "automatically after reboot\" was not chosen: the night was not restarted" % prev.get("updated"),
                   error_id="reboot-%s" % prev.get("launch"))
         return None
+
+    # --- waiting, on a resume --------------------------------------------------------------------------------------
+    def wait_for(self, what, ready, limit_s, launch):
+        """Waits until ready() gives None (ready) or limit_s, the end of the night or a stop: None, or why not."""
+        t0, said = time.time(), False
+        end = plan_end(self.plan)
+        while not self.term:
+            why = ready()
+            if why is None:
+                if said:
+                    self.say("(II) %s: ready after %d s" % (what, time.time() - t0))
+                    self.save(waiting=None)
+                return None
+            if not said:
+                said = True
+                self.say("(WW) waiting for %s (at most %d min): %s" % (what, limit_s // 60, why))
+                self.save(waiting="%s: %s" % (what, why))
+            if time.time() - t0 >= limit_s:
+                return "%s, still after %d min: %s" % (what, limit_s // 60, why)
+            if end is not None and time.time() >= end - 60:
+                return "%s until the end of the night: %s" % (what, why)
+            for _ in range(int(WAIT_STEP_S / TICK_S)):
+                if self.term:
+                    break
+                time.sleep(TICK_S)
+        return "stopped while waiting for %s" % what
+
+    def disk_ready(self):
+        """None when the folder of the night is there, on an external disk (or allowed elsewhere), else why not."""
+        out = self.plan["out"]
+        if not os.path.isdir(out):
+            return "%s is not there (disk not mounted yet?)" % out
+        if not self.plan.get("allow_internal") and not self.plan.get("simulated"):
+            return internal_disk(out)
+        return None
+
+    def camera_ready(self):
+        """None when the driver sees the camera of the night (probe), else why not."""
+        p = self.plan
+        cmd = [p["driver"]["binary"], "probe"] + list(p["driver"].get("probe_args") or [])
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                               cwd=os.path.dirname(p["driver"]["binary"]), env=dict(os.environ, **(p["driver"].get("env") or {})))
+        except (OSError, subprocess.SubprocessError) as e:
+            return "probe of the driver: %s" % e
+        try:
+            cams = (json.loads(r.stdout) or {}).get("cameras") or []
+        except ValueError:
+            cams = None
+        if r.returncode != 0 or cams is None:
+            lines = [l for l in (r.stderr + r.stdout).splitlines() if l.strip()]
+            return "probe of the driver failed (exit %s): %s" % (r.returncode, lines[-1][:200] if lines else "no output")
+        if not p.get("camera") or any(str(c.get("id")) == str(p["camera"]) for c in cams):
+            return None
+        return "camera %s not seen by the %s driver (%d other camera(s))" % (p["camera"], p["driver"].get("name"), len(cams))
 
     # --- checks before the driver ----------------------------------------------------------------------------------
     def check(self, resume):
@@ -411,6 +474,7 @@ class Runner:
         took = time.monotonic() - self.fmdt_started
         asked = time.monotonic() - self.restart_asked < 15
         self.fmdt = None
+        self.pack_queue.append("%s_run_%d" % (self.run.get("launch"), self.fmdt_n))
         self.say("(II) FMDT run %d ended (exit code %s, %.0f s)" % (self.fmdt_n, rc, took))
         if asked or took >= FMDT_QUICK_S:
             self.fmdt_quick = 0
@@ -431,6 +495,71 @@ class Runner:
             self.say("(WW) FMDT ended after %.0f s (%d quick failure(s) in a row): started again in %d s"
                      % (took, self.fmdt_quick, wait))
         self.save(fmdt=dict(self.run.get("fmdt") or {}, state="waiting", quick_failures=self.fmdt_quick))
+
+    # --- the per-frame logs of FMDT: packed after each run ---------------------------------------------------------
+    # FMDT writes one file per frame on the internal disk (fmdt/live/<run>/log_path.txt says where). Once a run has
+    # ended, `logz.py pack-night --run` packs them into fmdt/live/<run>/frame_logs.logz and verifies it, at a low
+    # priority; the log folder is left as it is. What is not packed at the end of the night is handed to a unit of its
+    # own (the runner ends, the packing goes on); a run left unpacked is packed later by hand: logz.py pack-night.
+    def pack_cmd(self, out, runs):
+        cmd = [sys.executable, "-B", LOGZ, "pack-night", out, "--jobs", "1"]
+        for r in runs:
+            cmd += ["--run", r]
+        return cmd
+
+    def tend_pack(self, out):
+        if self.packer is not None:
+            if self.packer.poll() is None:
+                return
+            if self.packer.returncode:
+                self.say("(WW) per-frame logs of FMDT run %s not packed (exit code %s): logz.py pack-night later"
+                         % (self.packing, self.packer.returncode))
+            self.packer = self.packing = None
+        if not self.pack_queue or not os.path.isfile(LOGZ):
+            return
+        self.packing = self.pack_queue.pop(0)
+        nice = ["nice", "-n", "15"] if shutil.which("nice") else []
+        try:
+            self.packer = subprocess.Popen(nice + self.pack_cmd(out, [self.packing]), stdin=subprocess.DEVNULL,
+                                           stdout=self.log_f or subprocess.DEVNULL, stderr=subprocess.STDOUT, cwd=ROOT)
+        except OSError as e:
+            self.say("(WW) per-frame logs of FMDT run %s not packed: %s" % (self.packing, e))
+            self.packer = self.packing = None
+
+    def hand_over_packing(self, out):
+        """At the end of the night: the packing running and the runs not packed yet, in a process that outlives this
+        one (a transient systemd unit when this runs in one, else a session of its own)."""
+        if self.packer is not None and self.packer.poll() is None:
+            self.packer.terminate()   # SIGTERM: it removes its .part; its run is packed again below
+            try:
+                self.packer.wait(10)
+            except subprocess.TimeoutExpired:
+                self.packer.kill()
+            self.pack_queue.insert(0, self.packing)
+        self.packer = self.packing = None
+        runs = [r for r in dict.fromkeys(self.pack_queue) if r]
+        self.pack_queue = []
+        if not runs or not os.path.isfile(LOGZ):
+            return
+        log = os.path.join(out, "acquisition", "night_runner.log")
+        cmd = self.pack_cmd(out, runs)
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # this runner is a systemd unit
+            unit = "meteorlink-pack-%s" % (self.run.get("launch") or utc_tag())
+            r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, "-p", "Nice=15",
+                                "-p", "IOSchedulingClass=idle", "-E", "MLPACK_LOG=" + log, "--",
+                                "/bin/sh", "-c", 'exec "$@" >> "$MLPACK_LOG" 2>&1', "sh"] + cmd,
+                               capture_output=True, text=True, timeout=30)
+            if r.returncode == 0:
+                self.say("(II) per-frame logs of FMDT: %d run(s) packed by the unit %s" % (len(runs), unit))
+                return
+            self.say("(WW) systemd-run: %s: packed by a process of its own" % (r.stderr.strip()[-200:] or r.returncode))
+        try:
+            with open(log, "ab") as lf:
+                subprocess.Popen((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd, stdin=subprocess.DEVNULL,
+                                 stdout=lf, stderr=subprocess.STDOUT, cwd=ROOT, start_new_session=True)
+            self.say("(II) per-frame logs of FMDT: %d run(s) packed by a process of its own" % len(runs))
+        except OSError as e:
+            self.say("(WW) per-frame logs of FMDT not packed (%s): logz.py pack-night %s" % (e, out))
 
     # --- the night ---------------------------------------------------------------------------------------------------
     def main(self):
@@ -457,6 +586,19 @@ class Runner:
         signal.signal(signal.SIGUSR1, self._on_usr1)
         signal.signal(signal.SIGUSR2, self._on_usr2)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        if how == "resume":   # after a restart of the machine the disk may not be mounted yet
+            why = self.wait_for("the disk of the night", self.disk_ready, DISK_WAIT_S, launch)
+            if why and self.term:   # stopped while waiting: from Campaign (finished), or a shutdown (interrupted)
+                asked = (read_json(self.f["stop"], {}) or {}).get("plan_id") == p["plan_id"]
+                self.say("(II) %s" % why)
+                self.save(status="finished" if asked else "interrupted", waiting=None,
+                          **({"ended": iso(time.time()), "outcome": "stopped from Campaign"} if asked else {}))
+                return 0
+            if why:
+                self.say("(EE) " + why)
+                self.save(status="failed", ended=iso(time.time()), error="the night could not resume: " + why,
+                          error_id="resume-%s" % launch, waiting=None)
+                return 0
         why = self.check(how == "resume")
         if why:
             self.say("(EE) " + why)
@@ -474,6 +616,12 @@ class Runner:
             return 0
         self.log_f = open(os.path.join(P.acquisition, "night_runner.log"), "a")
         self.run["console_log"] = self.log_f.name
+        if how == "resume":   # runs of the launches before, not packed yet (a crash, a restart of the machine)
+            try:
+                self.pack_queue = sorted(r for r in os.listdir(P.runs) if os.path.isfile(os.path.join(P.runs, r, "log_path.txt"))
+                                         and not os.path.exists(os.path.join(P.runs, r, "frame_logs.logz")))
+            except OSError:
+                pass
         if how == "resume" and prev_boot == boot_id():
             reap(prev_run, p, self.say)
         if how == "resume":
@@ -487,6 +635,15 @@ class Runner:
             write_json(os.path.join(P.config, "fmdt_preset.json"), p["fmdt"]["preset"])   # the preset of the night
         with open(self.f["settings"], "w") as fo:
             fo.write(toml_text(p.get("settings") or {}, "settings of the camera, written by the night runner of MeteorLink"))
+        if how == "resume" and p.get("camera"):   # after a restart of the machine the camera may not be seen yet
+            why = self.wait_for("the camera", self.camera_ready, CAMERA_WAIT_S, launch)
+            if why:
+                if self.term:
+                    return self.finish(out, launch, None)
+                self.say("(EE) " + why)
+                self.save(status="failed", ended=iso(time.time()), error="the night could not resume: " + why,
+                          error_id="resume-%s" % launch, waiting=None)
+                return 0
         why = self.clock(out, launch, how == "resume")
         if why:
             self.say("(EE) " + why)
@@ -534,6 +691,7 @@ class Runner:
                     self.save(fmdt=dict(self.run["fmdt"], state="waiting", error=None, quick_failures=0))
             if fifo:
                 self.tend_fmdt(out, launch, fifo, now)
+                self.tend_pack(out)
             if self.plan.get("gps_log") and (self.gps is None or self.gps.poll() is not None) and time.time() >= self.gps_next:
                 if self.gps is not None:
                     self.say("(WW) the GPS log ended (exit code %s): started again" % self.gps.returncode)
@@ -583,6 +741,7 @@ class Runner:
                 except subprocess.TimeoutExpired:
                     self.fmdt.kill()
             self.say("(II) FMDT run %d ended (exit code %s)" % (self.fmdt_n, self.fmdt.returncode))
+            self.pack_queue.append("%s_run_%d" % (launch, self.fmdt_n))
         if self.gps is not None and self.gps.poll() is None:
             self.gps.terminate()
             try:
@@ -603,6 +762,10 @@ class Runner:
                 pass
         stop = read_json(self.f["stop"], {}) or {}
         asked = stop.get("plan_id") == self.plan["plan_id"]
+        if not (self.term and not asked):   # not during a shutdown: the runs left are packed at the resume, or by hand
+            self.hand_over_packing(out)
+        elif self.packer is not None and self.packer.poll() is None:
+            self.packer.terminate()
         fm = dict(self.run.get("fmdt") or {}, state="ended" if self.run.get("fmdt", {}).get("state") != "off" else "off")
         if self.term and not asked:
             # SIGTERM that Campaign did not ask for: the machine shuts down, or systemd stops the unit
