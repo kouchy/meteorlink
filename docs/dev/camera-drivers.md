@@ -523,12 +523,14 @@ then `running`: a driver that refuses at once makes the start fail in the page. 
   error (`refused` too), repeated by sound until acknowledged. What decides is how the driver ended: a stop or a
   shutdown that comes while FMDT finishes changes nothing.
 - **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
-  tracks, chrony is recorded at the end. A second SIGTERM (Campaign: **Force the stop**), or the driver still there
+  tracks, chrony is recorded at the end. A second SIGTERM (Campaign sends it only for **Force the stop**: a second
+  plain Stop, from another page, signals nothing), or the driver still there
   240 s after the first, kills its process group (SIGKILL). A driver still running 300 s after the end of the night
   is stopped. SIGUSR1 reaches a driver only once it has lived 5 s (its handlers installed).
 - **FMDT that cannot start** (its folders on a full internal disk): a quick failure of FMDT, the recording goes on.
 - **The runner gone** (a crash that systemd does not start again: 5 in 10 min): its night is not final, it is not
-  alive and `run.json` is a minute old: Campaign raises **THE NIGHT STOPPED**. A plan of another boot whose runner
+  alive and `run.json` is two minutes old (not in the first 90 s of Campaign: at boot the runner may not have written
+  yet): Campaign raises **THE NIGHT STOPPED**. A plan of another boot whose runner
   never started (a start that failed, then a reboot) never starts a night by itself: it is `failed`.
 - **Crash of the runner**: systemd stops what it had started (the unit's processes) and starts it again
   (`Restart=on-failure`); same `boot_id`, so it resumes the night where it was (a new launch in the same folder).

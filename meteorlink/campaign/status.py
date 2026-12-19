@@ -452,7 +452,7 @@ def build_status():
     if night.get("runner_lost"):
         eid = "runner-lost-%s" % night.get("launch")
         alert("warn" if eid in acked else "error", "THE NIGHT STOPPED: its night runner is gone (status %s, nothing written "
-              "for a minute): see systemctl --user status meteorlink-night" % night.get("status"), key="night-failed|" + eid)
+              "for two minutes): see systemctl --user status meteorlink-night" % night.get("status"), key="night-failed|" + eid)
     if night.get("status") == "interrupted" and not running and night.get("end") and now < night["end"]:
         alert("error" if not night.get("restart_after_reboot") else "warn",
               "the night was interrupted by the system (shutdown, or its unit stopped)%s" %
@@ -468,7 +468,7 @@ def build_status():
             alert("error" if night.get("elapsed_s", 0) and night["elapsed_s"] > 30 else "warn",
                   "the night runner runs but the camera driver does not", key="no-driver")
         if last is None:
-            if night.get("elapsed_s") and night["elapsed_s"] > 40:
+            if night.get("elapsed_s") and night["elapsed_s"] > 40 and not night.get("waiting"):
                 alert("error", "no status line in acquisition.log yet")
         else:
             if acq.get("age_s") is not None and acq["age_s"] > 3 * STATUS_PERIOD_S + 5:
@@ -516,10 +516,10 @@ def build_status():
                       % (fmt_left(rem / 3600) if rem >= 60 else "%d s" % rem, time.strftime("%H:%M", time.gmtime(night["end"])),
                          "moved earlier from the dashboard" if night.get("end_override") else "end set at the start"),
                       key="end-soon|%d" % step)
-        if not night.get("simulated") and seen is False:
+        if not night.get("simulated") and seen is False and not night.get("waiting"):   # waiting: said above
             alert("error", "camera %s no longer seen by its driver (unplugged?)" % night.get("camera"), key="camera-gone")
     if not disk["mounted"] and (running or not any(d["mounted"] for d in disk["disks"])):
-        alert("error" if running else "warn", ("DISK LOST: %s is no longer mounted (%s): nothing is recorded" if running
+        alert("error" if running and not night.get("waiting") else "warn", ("DISK LOST: %s is no longer mounted (%s): nothing is recorded" if running
                                                 else "disk %s not mounted (%s)") % (disk["label"], dmount), key="disk-unmounted")
     if running and out:
         cur = next((d for d in disk["disks"] if d["mount"] == dmount), None)
@@ -533,7 +533,7 @@ def build_status():
             el = night.get("elapsed_s") or 0
             lr = acq.get("last") or {}
             ending = night.get("stopping") or (night.get("end") and now > night["end"] - 10)
-            if not lr.get("raw_disabled") and not ending and el > 60 and (mt is None or now - mt > 30):
+            if not lr.get("raw_disabled") and not ending and el > 60 and (mt is None or now - mt > 30) and not night.get("waiting"):
                 alert("error", "raw segments not written for %s on %s (disk lost? write error?)"
                       % ("ever" if mt is None else "%d s" % (now - mt), disk["label"]), key="seg-stale")
     if clock.get("available"):

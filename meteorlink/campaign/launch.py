@@ -172,7 +172,7 @@ def stop_night(p):
     night, _, state = current_night()
     if not night["running"]:
         return 409, {"error": "no night running"}
-    pid = nightctl.stop()
+    pid = nightctl.stop(force=bool(p.get("escalate")))
     return 200, {"ok": True, "signalled": [pid] if pid else []}
 
 

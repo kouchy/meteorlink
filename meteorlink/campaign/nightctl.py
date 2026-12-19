@@ -130,11 +130,14 @@ def wait_started(plan_id, timeout=20):
     return r if r.get("plan_id") == plan_id else {}
 
 
-def stop():
-    """Ask the runner to stop the night: stop.json, then SIGTERM. Returns the pid signalled or None."""
+def stop(force=False):
+    """Ask the runner to stop the night: stop.json, then SIGTERM. Returns the pid signalled or None. Once asked, only
+    force (Force the stop) signals it again: a second SIGTERM kills the driver at once."""
     p, r = plan(), state()
     if not p:
         return None
+    if not force and ((nightrun.read_json(files()["stop"], {}) or {}).get("plan_id") == p.get("plan_id")):
+        return (r.get("pids") or {}).get("runner")   # asked already (another page, end_watch): nothing more
     nightrun.write_json(files()["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
     pid = (r.get("pids") or {}).get("runner")
     if nightrun.alive(pid):

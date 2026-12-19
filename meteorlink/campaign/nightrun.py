@@ -696,7 +696,7 @@ class Runner:
         end = plan_end(p)
         while self.driver.poll() is None:
             now = time.monotonic()
-            if not up and now - self.driver_t0 >= DRIVER_UP_S:
+            if not up and stop_sent is None and now - self.driver_t0 >= DRIVER_UP_S:
                 up = self.up = True
                 self.save(status="running")
             if self.term and stop_sent is None and now - self.driver_t0 >= 1.0:
@@ -713,7 +713,10 @@ class Runner:
                 self.say("(EE) the camera driver %s: killed" % ("did not stop %d s after SIGTERM" % STOP_KILL_S
                                                                if not self.force else "is stopped by force (asked again)"))
                 self.kill_driver()
-                self.driver.wait(10)
+                try:
+                    self.driver.wait(10)
+                except subprocess.TimeoutExpired:   # stuck in the kernel (USB): its status is written anyway
+                    self.say("(EE) the camera driver does not end even killed (stuck in the kernel?)")
                 break
             if self.usr1 and now - self.driver_t0 >= SIGNAL_AFTER_S:
                 self.usr1 = False
@@ -824,8 +827,18 @@ class Runner:
         try:   # never in the way of the status of the night
             if not (self.term and not stop_asked):   # not during a shutdown: the runs left are packed at the resume, or by hand
                 self.hand_over_packing(out)
-            elif self.packer is not None and self.packer.poll() is None:
-                self.packer.terminate()
+            else:   # a shutdown: what is left is packed by hand (its .part removed before systemd kills the rest)
+                if self.packer is not None and self.packer.poll() is None:
+                    self.packer.terminate()
+                    try:
+                        self.packer.wait(5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    self.pack_queue.insert(0, self.packing)
+                left = [r for r in self.pack_queue if r]
+                if left:
+                    self.say("(WW) per-frame logs of FMDT of %d run(s) not packed (shutdown): python3 logz.py pack-night '%s'"
+                             % (len(left), out))
         except Exception as e:   # noqa: BLE001 (a timeout of systemd-run, anything)
             self.say("(WW) per-frame logs of FMDT not handed over (%s): python3 logz.py pack-night '%s'" % (e, out))
         fm = dict(self.run.get("fmdt") or {}, state="ended" if self.run.get("fmdt", {}).get("state") != "off" else "off")

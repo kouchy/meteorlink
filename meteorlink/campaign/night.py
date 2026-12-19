@@ -27,10 +27,16 @@ def end_override_file():
     return os.path.join(nightctl.files()["dir"], "end_override.json")
 
 
-def runner_lost(run, quiet_s=60):
+CAMPAIGN_START = time.time()
+
+
+def runner_lost(run, quiet_s=120, settle_s=90):
     """The runner of a night that has not ended is gone (a crash that systemd did not or could not start again): the
-    status it wrote last is not final, it is not alive, and it has written nothing for quiet_s."""
+    status it wrote last is not final, it is not alive, and it has written nothing for quiet_s. Not in the first
+    settle_s of Campaign: at boot the runner may not have written yet (it resumes, or says why not)."""
     if not run or run.get("status") in nightrun.STATUS_FINAL + ("interrupted",) or nightctl.runner_alive(run):
+        return False
+    if time.time() - CAMPAIGN_START < settle_s:
         return False
     try:
         t = dt.datetime.strptime(run.get("updated") or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()

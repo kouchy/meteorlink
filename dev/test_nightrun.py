@@ -384,10 +384,14 @@ def test_runner_lost(tmp):
     old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 120))
     new = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     gone = 2 ** 22 + 12345   # a pid that is not there
+    old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 300))
+    night.CAMPAIGN_START -= 600   # Campaign up for a while
     assert night.runner_lost({"status": "running", "updated": old, "pids": {"runner": gone}})
     assert not night.runner_lost({"status": "running", "updated": new, "pids": {"runner": gone}})   # systemd restarts it
     assert not night.runner_lost({"status": "finished", "updated": old, "pids": {"runner": gone}})
     assert not night.runner_lost({"status": "running", "updated": old, "pids": {"runner": os.getpid()}})
+    night.CAMPAIGN_START += 600   # Campaign just started (a boot): not yet
+    assert not night.runner_lost({"status": "running", "updated": old, "pids": {"runner": gone}})
 
 
 def rebooted(state):
