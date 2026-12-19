@@ -913,11 +913,52 @@ def test_downloads(tmp, data, cat):
         if video.available():
             ck = J("/api/video.mp4?d=gem26-a&s=12&a=2&b=12&check=1")
             check("video: what it would be, told before", ck["frames"] == 11 and ck["width"] == w & ~1 and ck["codec"] in ("H.264", "MPEG-4"), ck)
-            code, hdr, body = get(base, "/api/video.mp4?d=gem26-a&s=12&a=2&b=12&gain=1&stretch=sqrt&speed=0.5")
-            check("video: an MP4 of the frames, as an attachment", code == 200 and body[4:8] == b"ftyp" and hdr.get("Content-Type") == "video/mp4"
-                  and "gem26-a_12_3-13.mp4" in hdr.get("Content-Disposition", ""), (code, hdr))
-            code, hdr, body = get(base, "/api/video.mp4?d=gem26-a&s=12&a=0&b=5&x=0&y=0&w=%d&h=%d" % (min(w, 64), min(h, 48)))
-            check("video: a part of the image", code == 200 and body[4:8] == b"ftyp", (code, body[:80]))
+            JH = {"Content-Type": "application/json"}
+
+            def job(**o):   # a video asked, followed until made (or not), then its file
+                code, _, body = get(base, "/api/video/job", "POST", json.dumps(dict({"d": "gem26-a", "s": "12"}, **o)).encode(), JH)
+                if code != 200:
+                    return code, json.loads(body), None
+                jj = json.loads(body)["job"]
+                for _ in range(200):
+                    st = J("/api/video/job?id=" + jj["id"])["job"]
+                    if st["state"] not in ("waiting", "making"):
+                        break
+                    time.sleep(0.05)
+                return code, st, (get(base, "/api/video/file?id=" + jj["id"]) if st["state"] == "done" else None)
+
+            check("video: the queue told before asking (free: it starts at once)", ck["queue"]["start_now"] is True and ck["queue"]["daily"] == 10
+                  and ck["queue"]["mine"] == [], ck.get("queue"))
+            code, st, got = job(a=2, b=12, gain=1, stretch="sqrt", speed=0.5)
+            check("video: asked, made in the queue, then an MP4 as an attachment", code == 200 and st["state"] == "done" and got and got[0] == 200
+                  and got[2][4:8] == b"ftyp" and got[1].get("Content-Type") == "video/mp4" and "gem26-a_12_3-13.mp4" in got[1].get("Content-Disposition", ""), (code, st))
+            plain = got[2] if got else b""
+            code, st, got = job(a=0, b=5, x=0, y=0, w=min(w, 64), h=min(h, 48))
+            check("video: a part of the image", code == 200 and got and got[2][4:8] == b"ftyp", (code, st))
+            code, st, got = job(a=2, b=12, gain=1, stretch="sqrt", speed=0.5, ov="gt,fmdt,time")
+            check("video: with the labels, the detections and the time drawn over the frames (another file)", code == 200 and got and got[2][4:8] == b"ftyp"
+                  and got[2] != plain, (code, st))
+            check("video refused: an overlay unknown (400)", job(a=0, b=3, ov="gt,secret")[0] == 400)
+            S = web.Handler.settings.values
+            S["videos.per_visitor"] = 1
+            jid = json.loads(get(base, "/api/video/job", "POST", json.dumps({"d": "gem26-a", "s": "12", "a": 0, "b": 3}).encode(), JH)[2])["job"]["id"]
+            for _ in range(200):
+                if J("/api/video/job?id=" + jid)["job"]["state"] == "done":
+                    break
+                time.sleep(0.05)
+            code, _, b2 = get(base, "/api/video/job", "POST", json.dumps({"d": "gem26-a", "s": "12", "a": 0, "b": 3}).encode(), JH)
+            check("video: one asked and not downloaded yet per address: the next refused until it is (429)", code == 429 and b"download" in b2, (code, b2[:90]))
+            check("video: a video of another visitor is not theirs (404)", get(base, "/api/video/file?id=" + jid, headers={"X-Real-IP": "192.0.2.77"})[0] == 404)
+            check("video: cancelled (or taken), the next may be asked", get(base, "/api/video/job/cancel", "POST", json.dumps({"id": jid}).encode(), JH)[0] == 200
+                  and job(a=0, b=3)[0] == 200)
+            S["videos.visitor_daily"] = 1
+            check("video: the videos of a day are counted (429 beyond)", job(a=0, b=3)[0] == 429)
+            del S["videos.visitor_daily"], S["videos.per_visitor"]
+            S["videos.max_frames"] = 25
+            check("video: no more frames than the settings say (400)", job(a=0, b=40)[0] == 400)
+            del S["videos.max_frames"]
+            Q.counts["videos"].clear()
+            check("video: GET without check says to ask it (400)", get(base, "/api/video.mp4?d=gem26-a&s=12&a=0&b=3")[0] == 400)
             for what, path, want in [("not public", "/api/video.mp4?d=cam-b&s=12&a=0&b=3", 404), ("a curve unknown", "/api/video.mp4?d=gem26-a&s=12&a=0&b=3&stretch=x", 400),
                                      ("a crop outside", "/api/video.mp4?d=gem26-a&s=12&a=0&b=3&x=%d&y=0&w=64&h=48" % w, 400), ("empty range", "/api/video.mp4?d=gem26-a&s=12&a=5&b=2", 400),
                                      ("huge number", "/api/video.mp4?d=gem26-a&s=12&a=0&b=" + "9" * 30, 400)]:

@@ -44,6 +44,20 @@ SPEC = {
                              "objects that start within any 10 seconds of a proposal: a burst no shower gives"),
     "proposals.waiting_max": (300, int, 1, 300, "",
                               "proposals waiting for the team, all senders together (300 at most)"),
+    "videos.workers": (1, int, 1, 4, "",
+                       "videos made at the same time on the server (each one: ffmpeg on two cores, and the frames read)"),
+    "videos.queue_max": (20, int, 1, 200, "",
+                         "videos waiting to be made, all visitors together"),
+    "videos.per_visitor": (1, int, 1, 10, "",
+                           "videos one address may have asked and not downloaded yet, without an account"),
+    "videos.per_account": (3, int, 1, 20, "",
+                           "the same for someone signed in"),
+    "videos.visitor_daily": (10, int, 0, 1000, "",
+                             "videos one address may ask in a day without an account (0: none)"),
+    "videos.account_daily": (50, int, 0, 10000, "",
+                             "the same for someone signed in"),
+    "videos.max_frames": (1500, int, 25, 1500, "frames",
+                          "frames in one video (1500: a minute at 25 frames a second)"),
     "names.publish_annotators": (False, bool, 0, 1, "",
                                  "show who made and who last changed each label of the ground truth (the logins of the team); "
                                  "default: publish_annotators of catalog.toml"),
@@ -54,7 +68,7 @@ SPEC = {
                         "names or pseudonyms withdrawn on their owner's request: shown as \"a visitor\" everywhere the site "
                         "shows a label (the data are not changed: the site hides them when it serves them)"),
 }
-GROUPS = {"downloads": "Downloads", "proposals": "Proposals of labels", "names": "Names of the people"}
+GROUPS = {"downloads": "Downloads", "videos": "Videos", "proposals": "Proposals of labels", "names": "Names of the people"}
 
 
 class SettingsError(ValueError):

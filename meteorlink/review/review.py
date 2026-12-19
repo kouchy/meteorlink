@@ -10,6 +10,7 @@ import time
 
 from meteorlink.review import groundtruth
 from meteorlink.review import host
+from meteorlink.review import overlay
 from meteorlink.review import proposal
 from meteorlink.review import replay
 from meteorlink.review import rmsnight
@@ -142,6 +143,9 @@ def replay_video(q, out=None):
     n = get_night(folder)
     n.refresh(max_age=5)
     s = video.settings(q)
+    ov = overlay.parse((q.get("ov") or [""])[0])
+    if ov and not overlay.available():
+        raise video.VideoError("no overlay on this machine: numpy is not installed")
     a0, b0, vw, vh, _ = video.plan(n, a, b, s)
     if out is None:
         return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
@@ -150,7 +154,12 @@ def replay_video(q, out=None):
     about = {"title": "Night %s: frames %d to %d" % (name, a0 + 1, b0 + 1),
              "comment": "First frame %s UTC. Shown as the dashboard showed it (8 bits, display settings), not the data."
                         % video.utc_text(u0)}
-    info = video.make(n, a0, b0, s, out, about)
+    objs = []
+    if ov & {"gt", "fmdt"}:   # the labels of the night and its tracks, as the page draws them
+        labels = GtContext({"folder": folder}).markers() if "gt" in ov else []
+        tracks = replay_info({"folder": [folder], "all": ["1"]})["detected"] if "fmdt" in ov else []
+        objs = overlay.objects(labels, tracks, ov)
+    info = video.make(n, a0, b0, s, out, about, objs=objs, show_time="time" in ov)
     info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name, flags=re.ASCII), a0 + 1, b0 + 1)   # ASCII: a header
     return info
 

@@ -239,8 +239,16 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   margin, 320 pixels wide at least), at the
   speed of the night or slowed ×½, ×¼. At most a minute of frames. Its metadata say which frames, the UTC time of the
   first, the address of the viewer at that frame and the licence. To look at and to show, not to measure: the data
-  are the extracts. Same limits as an extract (`meteorlink/review/video.py` on the server, `app/replay/video.js` in the
-  page: shared by both applications, MeteorLink Campaign offers it from its ground truth bar);
+  are the extracts (`meteorlink/review/video.py` on the server, `app/replay/video.js` in the page: shared by both
+  applications, MeteorLink Campaign offers it from its ground truth bar).
+  **Drawn over the frames**, as the visitor chooses (`ov=gt,fmdt,time`, `review/overlay.py`, needs numpy): the labels
+  (a box, G1..., the way it went, in the colour of its class), the meteors FMDT detected (T12..., orange), the UTC
+  time of each frame. **Made in a queue** (`catalog/videojobs.py`): transcoding costs, so the server makes
+  `videos.workers` at a time and keeps `videos.queue_max` waiting; the menu says whether it starts at once or how
+  many wait, then follows the video (its place, how far it went) and downloads it when made (`POST /api/video/job`,
+  `GET /api/video/job?id=`, `GET /api/video/file?id=`, `POST /api/video/job/cancel`). One address may have
+  `videos.per_visitor` asked and not downloaded (an account `videos.per_account`), and ask `videos.visitor_daily` a
+  day (`videos.account_daily`); a video made waits an hour in `cache/videos/`, then goes;
 - **the whole session**, file by file, for a download tool that resumes: a manifest of their addresses
   (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
   `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
@@ -443,8 +451,16 @@ downloads:
   visitor_daily_gb: 20       # what one place (address) may download a day without an account; 0: no limit
   account_daily_gb: 0        # the same for an account; 0: no limit
   extract_max_gb: 2          # the frames of one extract (or video) at most (10 at most: four are made at once, in the cache)
-  extracts_per_10min: 20     # extracts and videos per place in ten minutes
+  extracts_per_10min: 20     # extracts per place in ten minutes
   files_per_10min: 600       # files of a session per place in ten minutes
+videos:
+  workers: 1                 # videos made at the same time (ffmpeg on two cores each, and the frames read)
+  queue_max: 20              # videos waiting, all visitors together
+  per_visitor: 1             # asked and not downloaded yet, per place without an account
+  per_account: 3             # the same for an account
+  visitor_daily: 10          # videos a place may ask a day (0: none)
+  account_daily: 50          # the same for an account
+  max_frames: 1500           # frames in one video (a minute at 25 fps)
 proposals:
   visitor_daily: 10          # proposals a place may send a day without an account
   account_daily: 50          # the same for an account

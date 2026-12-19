@@ -25,7 +25,7 @@ import { rList } from '/app/replay/list.js';
 import { rDrawImage, rDrawTimeline } from '/app/replay/draw.js';
 import { init as overlays, ovRows, rFitCanvas, rPause, rSeek } from '/app/replay/overlays.js';
 import { init as navigate } from '/app/replay/navigate.js';
-import { VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange } from '/app/replay/video.js';
+import { VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange } from '/app/replay/video.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -397,7 +397,8 @@ function thumbTimeline(x, X, h) {   // up.timelineOver: the stretch of the thumb
 
 // ---- downloads: an extract of frames (download.py on the server), the files of the session, its small files ----
 const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' kB';
-const DL = {fmt: 'bin', t: 0, seq: 0, crop: 'whole', speed: '1', vseq: 0, vt: 0};
+const DL = {fmt: 'bin', t: 0, seq: 0, crop: 'whole', speed: '1', vseq: 0, vt: 0, job: null, poll: 0,
+  ov: (localStorage.getItem('catalog_video_ov') ?? 'gt,time').split(',').filter(x => VIDEO_OVERLAYS.some(o => o[0] === x))};
 
 function dlRange() {   // the object selected, with a second before and after; else two seconds around the frame shown
   return [...videoRange(), GT.sel || GT.trk];
@@ -427,8 +428,11 @@ function dlFill() {
         and to show, not to measure.</p>
       <span class="seg" role="group" aria-label="Part of the image"><button type="button" data-vcrop="whole" title="The whole image">Whole image</button><button type="button" data-vcrop="object" title="Around the object selected"${videoObject() ? '' : ' disabled'}>Around the object</button></span>
       <span class="seg" role="group" aria-label="Speed">${VIDEO_SPEEDS.map(([v, t]) => `<button type="button" data-vspeed="${v}">${t}</button>`).join('')}</span>
+      <div class="vov"><span class="muted">Drawn over the frames</span><span class="seg" role="group" aria-label="Drawn over the frames">${VIDEO_OVERLAYS.map(([v, t, h]) =>
+        `<button type="button" data-vov="${v}" title="${esc(h)}">${esc(t)}</button>`).join('')}</span></div>
       <p class="note" id="dlv_note">…</p>
-      <a class="btn" id="dlv_go" download>${icon('film')}Download the video</a></div>` : ''}
+      <p class="note" id="dlv_queue"></p>
+      <div class="dlrow"><button class="btn" type="button" id="dlv_go">${icon('film')}Make the video</button><span id="dlv_job"></span></div></div>` : ''}
     <div class="setgrp"><span class="t">The whole session</span>
       <p class="note">Too heavy for one file: its segments one by one, for a download tool that resumes where it stopped. The ${toolName} command${toolFor}
         is all you need: it reads the manifest (the list of the addresses of the files) itself. Another system: the page of the dataset gives each command.</p>
@@ -444,6 +448,12 @@ function dlFill() {
   for (const id of ['#dl_a', '#dl_b']) $(id).oninput = () => { clearTimeout(DL.t); DL.t = setTimeout(() => { dlCheck(); vidCheck(); }, 250); };
   for (const b of document.querySelectorAll('[data-vcrop]')) b.onclick = () => { DL.crop = b.dataset.vcrop; vidCheck(); };
   for (const b of document.querySelectorAll('[data-vspeed]')) b.onclick = () => { DL.speed = b.dataset.vspeed; vidCheck(); };
+  for (const b of document.querySelectorAll('[data-vov]')) b.onclick = () => {   // what is drawn: kept for the next videos
+    const v = b.dataset.vov;
+    DL.ov = DL.ov.includes(v) ? DL.ov.filter(x => x !== v) : [...DL.ov, v];
+    localStorage.setItem('catalog_video_ov', DL.ov.join(',')); vidCheck();
+  };
+  if ($('#dlv_go')) $('#dlv_go').onclick = vidAsk;
   if (DL.crop === 'object' && !videoObject()) DL.crop = 'whole';
   dlCheck(); vidCheck();
 }
@@ -456,16 +466,78 @@ async function vidCheck() {
   const a = (+$('#dl_a').value | 0) - 1, b = (+$('#dl_b').value | 0) - 1, my = ++DL.vseq;
   for (const x of document.querySelectorAll('[data-vcrop]')) x.setAttribute('aria-pressed', String(x.dataset.vcrop === DL.crop));
   for (const x of document.querySelectorAll('[data-vspeed]')) x.setAttribute('aria-pressed', String(x.dataset.vspeed === DL.speed));
-  const p = videoParams(a, b, DL.crop, DL.speed);
-  go.removeAttribute('href'); go.classList.add('disabled');
+  for (const x of document.querySelectorAll('[data-vov]')) x.setAttribute('aria-pressed', String(DL.ov.includes(x.dataset.vov)));
+  const p = videoParams(a, b, DL.crop, DL.speed, DL.ov);
+  go.disabled = true;
   if (b < a || a < 0) { note.textContent = 'The end comes before the start.'; note.classList.add('err'); return; }
-  const j = await videoCheck(p);
+  const j = await videoCheck(p, CTX.headers());
   if (my !== DL.vseq) return;
   note.classList.toggle('err', !!j.error);
   if (j.error) { note.textContent = j.error; return; }
   note.textContent = videoNote(j, DL.speed);
   if (j.over_daily) { note.textContent += ' · nothing left of the downloads of today (starts again at 00:00 UTC)'; note.classList.add('err'); return; }
-  go.href = VIDEO_URL + '?' + p; go.classList.remove('disabled');
+  const Q = j.queue || {};
+  if (!Q.overlays) for (const x of document.querySelectorAll('[data-vov]')) { x.disabled = true; x.title = 'Needs numpy on the server'; }
+  vidQueue(Q);
+  const left = Q.daily ? Q.daily - Q.daily_used : 0;
+  go.disabled = !Q.daily || left <= 0 || Q.full || !!DL.job;
+  DL.params = p;
+}
+
+// the queue of the videos of the site (catalog/videojobs.py): free (it starts at once) or busy (its place), what is
+// left today; and the video being made for this visitor, followed until it can be downloaded
+function vidQueue(Q) {
+  const el = $('#dlv_queue');
+  if (!el || !Q) return;
+  const left = Q.daily ? Math.max(0, Q.daily - Q.daily_used) : 0;
+  el.innerHTML = `${icon(Q.start_now ? 'circle-check' : 'clock', 'sm')} ${Q.full ? `The queue is full (${Q.waiting} waiting): try again in a few minutes.`
+    : Q.start_now ? 'The server is free: a video starts at once.' : `The server is busy: ${Q.making} being made, ${Q.waiting} waiting before a new one.`}
+    ${Q.daily ? `${left} video${left === 1 ? '' : 's'} left today.` : 'No video for a visitor on this site.'}`;
+}
+
+async function vidAsk() {
+  const p = DL.params;
+  if (!p || DL.job) return;
+  $('#dlv_go').disabled = true;
+  try {
+    const r = await CTX.post('api/video/job', Object.fromEntries(p));
+    DL.job = r.job; vidFollow();
+  } catch (e) { notify('error', 'No video: ' + e.message, 8000); $('#dlv_go').disabled = false; }
+}
+
+function vidJobShow() {
+  const el = $('#dlv_job'), J = DL.job;
+  if (!el) return;
+  if (!J) { el.innerHTML = ''; return; }
+  const pct = J.total ? Math.round(100 * J.done / J.total) : 0;
+  el.innerHTML = J.state === 'waiting' ? `<span class="note">${icon('clock', 'sm')} waiting: ${J.position === 1 ? 'next' : `${J.position}th in the queue`}</span> <button class="btn small" type="button" id="dlv_cancel">Cancel</button>`
+    : J.state === 'making' ? `<span class="note">${icon('refresh-cw', 'sm')} being made: ${pct} %</span> <button class="btn small" type="button" id="dlv_cancel">Cancel</button>`
+    : J.state === 'done' ? `<a class="btn small primary" href="/api/video/file?id=${esc(J.id)}" download>${icon('download', 'sm')}Download (${size(J.bytes || 0)})</a>`
+    : `<span class="note err">${esc(J.error || J.state)}</span>`;
+  const c = $('#dlv_cancel');
+  if (c) c.onclick = async () => { try { await CTX.post('api/video/job/cancel', {id: J.id}); } catch (e) { /* gone already */ } DL.job = null; vidJobShow(); vidCheck(); };
+}
+
+async function vidFollow() {   // asked again every second and a half until made (or failed); then downloaded once
+  const my = ++DL.poll;
+  vidJobShow();
+  while (DL.job && my === DL.poll && ['waiting', 'making'].includes(DL.job.state)) {
+    await new Promise(r => setTimeout(r, 1500));
+    try {
+      const r = await fetch('/api/video/job?id=' + encodeURIComponent(DL.job.id), {headers: CTX.headers()});
+      if (!r.ok) { DL.job = null; break; }
+      const j = await r.json();
+      DL.job = j.job; vidQueue(j.queue); vidJobShow();
+    } catch (e) { /* the next try */ }
+  }
+  const J = DL.job;
+  if (J && J.state === 'done') {
+    notify('ok', 'The video is ready: it is downloading (it stays an hour in the Download menu).', 6000);
+    const a = document.createElement('a');
+    a.href = '/api/video/file?id=' + encodeURIComponent(J.id); a.download = '';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => { if (DL.job === J) { DL.job = null; vidJobShow(); vidCheck(); } }, 3600e3);
+  } else if (J && J.state !== 'done') { notify('error', 'No video: ' + (J.error || J.state), 8000); DL.job = null; vidCheck(); }
 }
 
 async function dlCheck() {   // what the extract weighs, asked to the server (which also says when it is too heavy)

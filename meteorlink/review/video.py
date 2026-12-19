@@ -107,9 +107,12 @@ def plan(night, a, b, s):
     return a, b, vw, vh, (x, y, w, h)
 
 
-def make(night, a, b, s, out, about=None, say=None):
+def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False):
     """Write the MP4 of frames a..b (settings s, from settings()) to the file out. about: {title, comment, ...}
-    written in its metadata. Returns what it is: frames, size, fps, levels, codec, seconds."""
+    written in its metadata. objs: the objects drawn over the frames (overlay.objects), show_time: the UTC time of
+    each frame written in a corner (both need numpy; the frames then go to ffmpeg in colour). say(done, total): how
+    far it went. Returns what it is: frames, size, fps, levels, codec, seconds."""
+    drawn = bool(objs) or show_time
     path = ffmpeg()
     enc = encoder(path) if path else None
     if not enc:
@@ -121,7 +124,10 @@ def make(night, a, b, s, out, about=None, say=None):
     _, st = to_display(hi, lo, s["gain"], s["black"], s["white"], s["auto"], s["stretch"])
     black, white = st["black"], st["white"]
     fps = round(((night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0) * s["speed"], 3)
-    cmd = [path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (vw, vh),
+    if drawn:
+        import numpy as np
+        from meteorlink.review import overlay
+    cmd = [path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24" if drawn else "gray", "-s", "%dx%d" % (vw, vh),
            "-r", "%g" % fps, "-i", "pipe:0", "-an"]
     cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-tune", "grain"] if enc == "libx264"
             else ["-c:v", "mpeg4", "-q:v", "2"])
@@ -154,8 +160,12 @@ def make(night, a, b, s, out, about=None, say=None):
                 img = b"".join(rows)
             elif w != vw or h != vh:   # odd sizes: one column or row less
                 img = b"".join(img[r * W:r * W + vw] for r in range(vh))
+            if drawn:
+                rgb = np.repeat(np.frombuffer(img, np.uint8).reshape(vh, vw, 1), 3, axis=2)
+                overlay.draw(rgb, g, objs or [], (x, y), f, (utc_text(m.get("utc")) + " UTC") if show_time else None)
+                img = rgb.tobytes()
             proc.stdin.write(img)
-            if say and (g - a) % 250 == 0:
+            if say and (g - a) % 25 == 0:
                 say(g - a, b - a + 1)
         proc.stdin.close()
         rc = proc.wait()

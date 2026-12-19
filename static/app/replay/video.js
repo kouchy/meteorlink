@@ -9,6 +9,9 @@ import {GT} from './groundtruth.js';
 import {R, rFps, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
+// what may be drawn over the frames (meteorlink/review/overlay.py): needs numpy on the server
+export const VIDEO_OVERLAYS = [['gt', 'Labels', 'The labels of the ground truth: a box, its name (G1...) and the way it went, in the colour of its class'],
+  ['fmdt', 'FMDT', 'The meteors FMDT detected: a box and its name (T12...), in orange'], ['time', 'UTC time', 'The UTC time of each frame, in a corner']];
 export const VIDEO_URL = '/api/replay/video.mp4';   // both servers answer it
 const MAX_PIXELS = 1920 * 1200;                     // as meteorlink/review/video.py
 
@@ -43,17 +46,18 @@ export function videoCrop(o) {
 }
 
 // the query of /api/replay/video.mp4: the source, the frames, the display settings of Image, the part, the speed
-export function videoParams(a, b, part, speed) {
+export function videoParams(a, b, part, speed, ov = []) {
   const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o) : null;
   const p = new URLSearchParams({...rWhere(), a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
                                  speed, scale: String(c ? videoScale(c[2], c[3]) : videoScale(R.info.w, R.info.h))});
   if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }
+  if (ov.length) p.set('ov', ov.join(','));
   return p;
 }
 
 // what the server says of it: {frames, width, height, codec} or {error}
-export async function videoCheck(p) {
-  const r = await fetch(VIDEO_URL + '?' + p + '&check=1').catch(() => null);
+export async function videoCheck(p, headers = {}) {
+  const r = await fetch(VIDEO_URL + '?' + p + '&check=1', {headers}).catch(() => null);
   const j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
   return r && r.ok ? j : {error: j.error || 'cannot be made now'};
 }

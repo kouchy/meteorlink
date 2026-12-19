@@ -36,6 +36,7 @@ from meteorlink.catalog import quota
 from meteorlink.catalog import settings as csettings
 from meteorlink.catalog import runner
 from meteorlink.catalog import thumbnail
+from meteorlink.catalog import videojobs
 from meteorlink.core import HERE
 from meteorlink.review import formats
 from meteorlink.review import groundtruth
@@ -44,6 +45,7 @@ from meteorlink.review import proposal as compare
 from meteorlink.review import segz
 from meteorlink.review import replay
 from meteorlink.review import review
+from meteorlink.review import overlay
 from meteorlink.review import video
 
 STATIC = os.path.join(HERE, "static")
@@ -334,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30            # a connection that sends nothing is closed
     catalog = None          # set by serve()
     dev_roles = False       # serve --dev-roles: the page says its role (development only, before LDAP)
+    jobs = None             # the queue of the videos (videojobs.Jobs)
     dev_acc = None          # with it: (accounts.Accounts, accounts.SimDirectory): the accounts of the simulated directory
     accounts = None         # accounts.Accounts of [accounts] in catalog.toml: the login from the front server, its role
     settings = None         # settings.Settings of the catalog folder (settings.yaml): the limits an admin changes
@@ -923,16 +926,26 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             download.SENDING.release()
 
-    def get_video(self, q):
-        """/api/video.mp4?d=&s=&a=&b= and the display settings of the viewer (video.settings: gain, black, white,
-        auto, stretch, scale, x y w h, speed): the frames a..b as the viewer shows them, in MP4, made by ffmpeg.
-        &check=1: only what it would be. The limits of the extracts: one per address, a few at a time."""
+    # ---- videos: asked, made in a queue (videojobs.py), then downloaded ---- #
+    def video_limits(self):
+        S, signed = self.settings, self.signed()
+        return {"workers": S.get("videos.workers"), "queue_max": S.get("videos.queue_max"),
+                "per_owner": S.get("videos.per_account" if signed else "videos.per_visitor"),
+                "daily": S.get("videos.account_daily" if signed else "videos.visitor_daily")}
+
+    def video_owner(self):
+        """Whose a video is: the account, else the place (an IPv6 /56 is one place)."""
+        login = self.login()
+        return "account:" + login if login else "place:" + proposals.place_of(self.visitor())
+
+    def video_plan(self, q):
+        """(dataset, session, night, settings, first, last, width, height, overlays) of a video asked (the query of the
+        viewer: d, s, a, b, the display settings of video.settings, ov), None when refused (answered)."""
         c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
-        codec = video.available()
-        if not codec:
+        if not video.available():
             return self.send_json(404, {"error": "no video on this site (ffmpeg is not installed)"})
         a, b = q.get("a", [""])[0], q.get("b", [""])[0]
         if not (INT_RE.fullmatch(a) and INT_RE.fullmatch(b) and len(a) < 10 and len(b) < 10):
@@ -940,64 +953,119 @@ class Handler(BaseHTTPRequestHandler):
         d, s = ds
         night = review.get_night(s["folder"])
         try:
+            ov = overlay.parse(q.get("ov", [""])[0])
+            if ov and not overlay.available():
+                raise video.VideoError("no overlay on this site (numpy is not installed)")
             st = video.settings(q)
             night.refresh(max_age=60)
+            most = self.settings.get("videos.max_frames")
+            if int(b) - int(a) + 1 > most:
+                raise video.VideoError("%d frames: at most %d in one video on this site" % (int(b) - int(a) + 1, most))
             a0, b0, vw, vh, _ = video.plan(night, int(a), int(b), st)
-        except video.VideoError as e:
-            return self.send_json(400, {"error": str(e)})
-        except (ValueError, OSError):   # a message of the readers may name a path: never sent
+        except (video.VideoError, ValueError) as e:
+            return self.send_json(400, {"error": str(e) if isinstance(e, video.VideoError) or str(e).startswith("overlays") else "bad parameter"})
+        except OSError:   # a message of the readers may name a path: never sent
             return self.send_busy(503, "these frames cannot be read now")
+        return d, s, night, st, a0, b0, vw, vh, ov
+
+    def video_state(self):
+        L = self.video_limits()
+        st = self.video_jobs().state(self.video_owner(), L)
+        used = self.quota.used("videos", self.prop_key())
+        st.update(daily=L["daily"], daily_used=used, overlays=overlay.available(), max_frames=self.settings.get("videos.max_frames"))
+        return st
+
+    @classmethod
+    def video_jobs(cls):
+        if cls.jobs is None:
+            cls.jobs = videojobs.Jobs(cls.catalog.cache, make_video)
+            cls.jobs.sweep()
+        return cls.jobs
+
+    def get_video(self, q):
+        """/api/video.mp4?d=&s=&a=&b= and the display settings of the viewer (video.settings: gain, black, white,
+        auto, stretch, scale, x y w h, speed; ov: overlays) &check=1: what it would be, and the state of the queue of
+        the videos. A video is asked with POST /api/video/job (made in the queue, then downloaded)."""
+        got = self.video_plan(q)
+        if got is None:
+            return
+        d, s, night, st, a0, b0, vw, vh, ov = got
         left = self.daily_left()
         if q.get("check") == ["1"] or self.command == "HEAD":
-            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec,
-                                        "max_frames": video.MAX_FRAMES, "daily_left": left, "over_daily": left is not None and left <= 0})
-        if self.over_daily(1):   # its size is known once made: refused when nothing is left, counted once sent
+            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": video.available(),
+                                        "max_frames": self.settings.get("videos.max_frames"), "daily_left": left,
+                                        "over_daily": left is not None and left <= 0, "queue": self.video_state()})
+        return self.send_json(400, {"error": "a video is asked with POST /api/video/job, made in turn, then downloaded"})
+
+    def post_video_job(self):
+        """{d, s, a, b, display settings, ov}: a video asked; it waits its turn in the queue of the videos."""
+        body = self.json_body(4096)
+        if body is None:
             return
-        who, L = proposals.place_of(self.visitor()), download.EXTRACT_LIMIT   # an IPv6 /56 is one place
-        L.n = self.settings.get("downloads.extracts_per_10min")
-        if not download.SENDING.acquire(blocking=False):
-            return self.send_busy(503, "other extracts are being made: try again in a minute")
+        q = {k: [str(v)] for k, v in body.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+        got = self.video_plan(q)
+        if got is None:
+            return
+        d, s, night, st, a0, b0, vw, vh, ov = got
+        L, key = self.video_limits(), self.prop_key()
+        if L["daily"] == 0 or self.quota.used("videos", key) >= L["daily"]:
+            return self.send_busy(429, "%s: thank you! It starts again at 00:00 UTC" % ("%d videos a day at most" % L["daily"] if L["daily"]
+                                  else "no video for a visitor on this site"), int(86400 - time.time() % 86400) + 1)
+        left = self.daily_left()
+        if left is not None and left <= 0:
+            return self.send_busy(429, "the downloads of today are used up: it starts again at 00:00 UTC", int(86400 - time.time() % 86400) + 1)
+        objs = []
+        if ov & {"gt", "fmdt"}:
+            seen = self.read_session(self.cat(), d, s)   # the labels as visitors may see them (names as the settings say)
+            if seen is None:
+                return
+            objs = overlay.objects(seen[1], seen[0].get("detected"), ov)
+        url = self.base_url() + "/d/%s/%s?g=%d" % (d["id"], s["id"], a0)
+        u0 = night.frame(a0)[1].get("utc")
+        about = {"title": "%s, %s: frames %d to %d" % (d["title"], s.get("title") or s["id"], a0 + 1, b0 + 1),
+                 "comment": "%s. First frame %s UTC. Shown as the viewer showed it (8 bits, display settings%s), not the data: "
+                            "the frames themselves are in the extracts." % (url, video.utc_text(u0), ", " + ", ".join(sorted(ov)) if ov else ""),
+                 "copyright": d.get("license") or "not stated", "artist": d.get("owner") or ""}
+        what = {"d": d["id"], "s": s["id"], "folder": s["folder"], "a": a0, "b": b0, "st": st, "objs": objs, "time": "time" in ov,
+                "about": about, "name": "%s_%s_%d-%d.mp4" % (d["id"], s["id"], a0 + 1, b0 + 1), "catalog": self.cat().folder}
         try:
-            with L.lock:
-                taken = who in L.busy
-                L.busy.add(who)
-            if taken:
-                return self.send_busy(429, "one extract at a time: wait until the one being made or sent is done")
-            try:
-                if not L.allow(who):
-                    return self.send_busy(429, "too many extracts from this address: try again in a few minutes", download.EXTRACT_LIMIT.s)
-                url = self.base_url() + "/d/%s/%s?g=%d" % (d["id"], s["id"], a0)
-                u0 = night.frame(a0)[1].get("utc")
-                about = {"title": "%s, %s: frames %d to %d" % (d["title"], s.get("title") or s["id"], a0 + 1, b0 + 1),
-                         "comment": "%s. First frame %s UTC. Shown as the viewer showed it (8 bits, display settings), not the data: "
-                                    "the frames themselves are in the extracts." % (url, video.utc_text(u0)),
-                         "copyright": d.get("license") or "not stated", "artist": d.get("owner") or ""}
-                tmp = os.path.join(c.cache, "tmp")
-                os.makedirs(tmp, exist_ok=True)
-                fd, path = tempfile.mkstemp(dir=tmp, suffix=".mp4")
-                os.close(fd)
-                try:
-                    if not download.EXTRACTS.acquire(timeout=10):
-                        return self.send_busy(503, "other extracts are being made: try again in a minute")
-                    try:
-                        info = video.make(night, a0, b0, st, path, about)
-                    except video.VideoError as e:
-                        return self.send_json(400, {"error": str(e)})
-                    except (ValueError, OSError, RuntimeError):
-                        return self.send_busy(503, "this video cannot be made now")
-                    finally:
-                        download.EXTRACTS.release()
-                    download.LOG.add(c.folder, what="video", dataset=d["id"], session=s["id"], first=a0, last=b0, fmt="mp4", bytes=info["bytes"])
-                    with open(path, "rb") as f:
-                        self.counted(self.send_stream(f, info["bytes"], "video/mp4", "%s_%s_%d-%d.mp4" % (d["id"], s["id"], a0 + 1, b0 + 1)))
-                finally:
-                    with contextlib.suppress(OSError):
-                        os.remove(path)
-            finally:
-                with L.lock:
-                    L.busy.discard(who)
-        finally:
-            download.SENDING.release()
+            job = self.video_jobs().submit(self.video_owner(), what, L)
+        except videojobs.JobError as e:
+            return self.send_busy(e.code, str(e), e.retry or 60) if e.code in (429, 503) else self.send_json(e.code, {"error": str(e)})
+        self.quota.add("videos", key, 1)
+        self.send_json(200, {"job": job, "queue": self.video_state()})
+
+    def get_video_job(self, q):
+        """/api/video/job?id=: where a video asked is (waiting: its place; making: how far; done; failed)."""
+        j = self.video_jobs().get(q.get("id", [""])[0], self.video_owner())
+        return self.send_json(200, {"job": j, "queue": self.video_state()}) if j else self.not_found()
+
+    def get_video_queue(self, q):
+        """/api/video/queue: is the queue busy, may a video start now, the videos of who asks."""
+        self.send_json(200, self.video_state())
+
+    def get_video_file(self, q):
+        """/api/video/file?id=: the video made (counted in the downloads of the day), until it goes (an hour)."""
+        got = self.video_jobs().take(q.get("id", [""])[0], self.video_owner())
+        if not got:
+            return self.not_found()
+        path, size, name = got
+        if self.over_daily(size):
+            return
+        try:
+            f = open(path, "rb")
+        except OSError:
+            return self.not_found()
+        with f:
+            download.LOG.add(self.cat().folder, what="video", fmt="mp4", bytes=size)
+            self.counted(self.send_stream(f, size, "video/mp4", name))
+
+    def post_video_cancel(self):
+        body = self.json_body(1024)
+        if body is None:
+            return
+        ok = self.video_jobs().cancel(body.get("id"), self.video_owner())
+        return self.send_json(200, {"ok": True}) if ok else self.not_found()
 
     def get_file(self, u):
         """/f/<dataset>/<session>/<file>: a segment of a session or the times of one, by byte ranges when asked; and
@@ -1614,6 +1682,7 @@ class Handler(BaseHTTPRequestHandler):
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
            "/api/admin/runs": get_admin_runs, "/api/admin/fmdt": get_admin_fmdt, "/api/video.mp4": get_video,
+           "/api/video/job": get_video_job, "/api/video/queue": get_video_queue, "/api/video/file": get_video_file,
            "/api/admin/proposal": get_admin_proposal, "/api/admin/proposal/file": get_admin_proposal_file,
            "/api/replay/video.mp4": get_video, "/api/quota": get_quota, "/api/run/live": get_run_live}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
 
@@ -1683,6 +1752,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.post_admin(path)
             if path == "/api/proposal":
                 return self.post_proposal()
+            if path == "/api/video/job":
+                return self.post_video_job()
+            if path == "/api/video/job/cancel":
+                return self.post_video_cancel()
             return self.refuse()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -1695,6 +1768,22 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = refuse
+
+
+def make_video(job, say):
+    """A video of the queue (videojobs.py), in a worker: made to a file beside, then given its name (a download never
+    sees half of it)."""
+    night = review.get_night(job["folder"])
+    night.refresh(max_age=60)
+    tmp = job["path"] + ".part"
+    try:
+        info = video.make(night, job["a"], job["b"], job["st"], tmp, job["about"], say, job["objs"], job["time"])
+        os.replace(tmp, job["path"])
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+    return info
 
 
 def prepare(folder, dev_roles=False, accounts_=None):
@@ -1713,4 +1802,5 @@ def prepare(folder, dev_roles=False, accounts_=None):
     replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:
     replay.set_follow(False)    # the tracks are those the recording left (tracks.txt, saved trajectories)
     Handler.catalog = c
+    Handler.jobs = None   # the queue of the videos of this catalog, made when first asked
     return c

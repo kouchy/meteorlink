@@ -22,7 +22,7 @@ from meteorlink.catalog import proposals
 FILE = "quota.json"
 WRITE_S = 30
 PLACES = 20000
-KINDS = ("bytes", "proposals")
+KINDS = ("bytes", "proposals", "videos")
 
 
 def today():
