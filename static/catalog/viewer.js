@@ -407,7 +407,12 @@ function dlFill() {
   if (!CTX || !R.info) return;
   const [a, b, o] = dlRange(), q = `d=${encodeURIComponent(CTX.d)}&s=${encodeURIComponent(CTX.s)}`, origin = location.origin;
   const link = (href, ic, text, title) => `<a class="btn small" href="${href}" download title="${esc(title)}">${icon(ic, 'sm')}${text}</a>`;
-  const wget = `wget -x -nH --cut-dirs=1 -c -i "${origin}/api/manifest?${q}"`;
+  // the command of this system: wget, else curl.exe on Windows (10 and 11 have it; in PowerShell 5 "curl" is another
+  // command); the tool chosen on the page of the dataset, when one was (catalog_dltool)
+  const tool = localStorage.getItem('catalog_dltool') || (/Windows/.test(navigator.userAgent) ? 'windows' : 'wget');
+  const exe = tool === 'windows' ? 'curl.exe' : tool === 'curl' ? 'curl' : null;
+  const wget = exe ? `${exe} -s "${origin}/api/manifest?${q}&fmt=curl" | ${exe} -K -` : `wget -x -nH --cut-dirs=1 -c -i "${origin}/api/manifest?${q}"`;
+  const toolName = exe ? 'curl' : 'wget', toolFor = tool === 'windows' ? ' (Windows: PowerShell or the command prompt)' : '';
   $('#v_dlPop').innerHTML = `<div class="setgrp"><span class="t">Frames</span>
       <p class="note">${o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.'}
         ${CTX.extract === false ? 'The frames of this recording are its own files (below): no extract is made of them; the range is the one of the video.'
@@ -425,10 +430,10 @@ function dlFill() {
       <p class="note" id="dlv_note">…</p>
       <a class="btn" id="dlv_go" download>${icon('film')}Download the video</a></div>` : ''}
     <div class="setgrp"><span class="t">The whole session</span>
-      <p class="note">Too heavy for one file: its segments one by one, for a download tool that resumes where it stopped. The wget command is all
-        you need: it reads the manifest (the list of the addresses of the files) itself.</p>
+      <p class="note">Too heavy for one file: its segments one by one, for a download tool that resumes where it stopped. The ${toolName} command${toolFor}
+        is all you need: it reads the manifest (the list of the addresses of the files) itself. Another system: the page of the dataset gives each command.</p>
       <div class="dlrow">${link(`/api/manifest?${q}`, 'file-text', 'Manifest', 'The addresses of every file of the session, one per line')}${link(`/api/manifest?${q}&fmt=json`, 'file-text', 'Manifest (JSON)', 'The same, with the size of every file')}
-        <button class="btn small" type="button" data-copy="${esc(wget)}" title="${esc(wget)}">${icon('terminal', 'sm')}Copy the wget command</button></div></div>
+        <button class="btn small" type="button" data-copy="${esc(wget)}" title="${esc(wget)}">${icon('terminal', 'sm')}Copy the ${toolName} command</button></div></div>
     <div class="setgrp"><span class="t">Detections and labels</span>
       <div class="dlrow">${link(`/api/detections.csv?${q}`, 'table', CTX.extract === false ? 'Detections (CSV)' : 'FMDT detections (CSV)', 'Every track found during the night (FMDT, or the meteors of RMS): kind, frames, positions')}
         ${link(`/api/ground_truth.json?${q}`, 'tag', 'Ground truth (JSON)', 'The published labels, frames of the session')}

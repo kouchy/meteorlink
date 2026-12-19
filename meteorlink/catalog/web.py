@@ -73,6 +73,7 @@ CSP_TILES = {"origin": ""}
 def csp():
     return CSP % (" " + CSP_TILES["origin"] if CSP_TILES["origin"] else "")
 DECODERS = threading.BoundedSemaphore(4)   # frames decoded at the same time: a crawler cannot take every core
+BODY_DEADLINE = 30.0   # seconds to send the body of a POST, in all
 PROPOSAL_READ = threading.BoundedSemaphore(2)   # proposals read and parsed at once (up to a few MB of JSON each)
 PROPOSAL_TRIES = download.Limits(30, 3600)   # proposals tried per address and hour, kept or not (the kept ones: settings, per day)
 SESSIONS = threading.BoundedSemaphore(2)   # sessions whose tracks and labels are being read at the same time
@@ -435,6 +436,11 @@ class Handler(BaseHTTPRequestHandler):
             return "all"
         return self.accounts.groups(login) or None
 
+    def hidden(self, did, c=None):
+        """True when the dataset did exists but this request may not see it: its requests, runs and proposals are not
+        shown either (a validator of one group never reads the embargoed work of another)."""
+        return did in self.catalog.fresh().everything and (c or self.cat()).dataset(did) is None
+
     def cat(self):
         """The catalog as this request may see it: the one place where what is not visible stops existing."""
         return self.catalog.fresh().view(self.seen())
@@ -651,7 +657,8 @@ class Handler(BaseHTTPRequestHandler):
         if not ds:
             return self.not_found()
         d, s = ds
-        key = (d["id"], s["id"], c.mtime)
+        nm = self.names()   # the names shown change with the settings, not with the index: part of the key
+        key = (d["id"], s["id"], c.mtime, (nm[0], nm[1], tuple(nm[2])))
         with BODIES_LOCK:
             hit = BODIES.get(key)
         if hit:   # the data do not change between two indexes: the answer is made once
@@ -857,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
         d, s = ds
         night = review.get_night(s["folder"])
         try:
-            a0, b0, _, size, _ = download.prepare(night, int(a), int(b), fmt)   # what extract() would refuse, refused now
+            a0, b0, _, size, _ = download.prepare(night, int(a), int(b), fmt, self.extract_max())   # what extract() would refuse, refused now
         except download.DownloadError as e:
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent
@@ -872,7 +879,7 @@ class Handler(BaseHTTPRequestHandler):
                                         "daily_left": left, "over_daily": left is not None and size > left})
         if self.over_daily(size):
             return
-        who, L = self.visitor(), download.EXTRACT_LIMIT
+        who, L = proposals.place_of(self.visitor()), download.EXTRACT_LIMIT   # an IPv6 /56 is one place
         L.n = self.settings.get("downloads.extracts_per_10min")
         if not download.SENDING.acquire(blocking=False):
             return self.send_busy(503, "other extracts are being made: try again in a minute")
@@ -946,7 +953,7 @@ class Handler(BaseHTTPRequestHandler):
                                         "max_frames": video.MAX_FRAMES, "daily_left": left, "over_daily": left is not None and left <= 0})
         if self.over_daily(1):   # its size is known once made: refused when nothing is left, counted once sent
             return
-        who, L = self.visitor(), download.EXTRACT_LIMIT
+        who, L = proposals.place_of(self.visitor()), download.EXTRACT_LIMIT   # an IPv6 /56 is one place
         L.n = self.settings.get("downloads.extracts_per_10min")
         if not download.SENDING.acquire(blocking=False):
             return self.send_busy(503, "other extracts are being made: try again in a minute")
@@ -1012,7 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path:
             return self.not_found()
         download.FILE_LIMIT.n = self.settings.get("downloads.files_per_10min")
-        if not download.FILE_LIMIT.allow(self.visitor()):
+        if not download.FILE_LIMIT.allow(proposals.place_of(self.visitor())):
             return self.send_busy(429, "too many downloads from this address: try again in a few minutes", download.FILE_LIMIT.s)
         if not download.FILES.acquire(timeout=5):
             return self.send_busy(503, "busy, try again")
@@ -1240,9 +1247,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.catalog.url or "")
         return bool(u.netloc) and (o.scheme, o.netloc.lower()) == (u.scheme, u.netloc.lower())
 
-    def json_body(self, most, before=None):
+    def json_body(self, most, before=None, parse_lock=None):
         """The JSON object of a POST of a page of this site (Origin, JSON, at most `most` bytes); None when refused
-        (answered)."""
+        (answered). The body is read within BODY_DEADLINE seconds in all (a client that sends it a byte at a time is
+        cut), before parse_lock is taken: only the parsing waits for it, never a slow sender."""
         origin = self.headers.get("Origin")
         if origin and not self.same_site(origin):
             return self.send_json(403, {"error": "from another site"})
@@ -1267,10 +1275,30 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
             return self.send_json(400, {"error": ("too large: %d MB at most" % (most // 2 ** 20) if most >= 2 ** 20 else "too large: %d kB at most"
                                                   % max(1, most // 1024)) if n > most else "bad length"})
+        raw, end = [], time.monotonic() + BODY_DEADLINE
+        left = n
+        while left > 0:
+            got = self.rfile.read1(min(left, 1 << 16))
+            if not got:
+                break
+            raw.append(got)
+            left -= len(got)
+            if left > 0 and time.monotonic() > end:
+                self.close_connection = True
+                return self.send_json(408, {"error": "the request came too slowly"})
+        if left > 0:
+            self.close_connection = True
+            return self.send_json(400, {"error": "bad length"})
+        if parse_lock is not None and not parse_lock.acquire(timeout=15):
+            self.close_connection = True
+            return self.send_busy(503, "busy reading other proposals: try again in a minute", 60)
         try:
-            body = json.loads(self.rfile.read(n))
+            body = json.loads(b"".join(raw))
         except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
             return self.send_json(400, {"error": "not JSON"})
+        finally:
+            if parse_lock is not None:
+                parse_lock.release()
         if not isinstance(body, dict):
             return self.send_json(400, {"error": "a JSON object expected"})
         return body
@@ -1309,11 +1337,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.roles_on() or not self.is_admin():
             return self.not_found()
         c = self.cat()
-        reqs = admin.requests(c.folder)
+        reqs = [r for r in admin.requests(c.folder) if not self.hidden(r.get("dataset"), c)]
         for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
             r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
         top = self.may("admin")
-        out = {"requests": reqs, "proposals": proposals.listing(c.folder),
+        out = {"requests": reqs, "proposals": [p for p in proposals.listing(c.folder) if not self.hidden(p.get("dataset"), c)],
                "proposals_max": min(proposals.QUEUE_MAX, self.settings.get("proposals.waiting_max")), "proposals_files_max": proposals.FILES_MAX,
                "queue_max": admin.QUEUE_MAX,
                "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
@@ -1396,6 +1424,9 @@ class Handler(BaseHTTPRequestHandler):
         rid, name = q.get("id", [""])[0], q.get("f", [""])[0]
         if not admin.RID_RE.fullmatch(rid) or name not in runner.RESULT_FILES:
             return self.not_found()
+        req = next((r for r in admin.requests(self.cat().folder) if r.get("id") == rid), None)
+        if req is None or self.hidden(req.get("dataset")):   # the run of a dataset this account may not see: none
+            return self.not_found()
         try:   # never through a link, the folder of the run included, even one put there after a check
             dfd = os.open(os.path.join(self.cat().folder, "runs", rid), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         except OSError:
@@ -1435,13 +1466,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
         # what max_objects objects take as the page writes them (about 600 bytes each), never more than BODY_MAX
         cap = min(proposals.BODY_MAX, 64 * 1024 + 600 * int(self.settings.get("proposals.max_objects")))
-        if not PROPOSAL_READ.acquire(timeout=15):
-            self.close_connection = True
-            return self.send_busy(503, "busy reading other proposals: try again in a minute", 60)
-        try:
-            body = self.json_body(cap, before=allowed)
-        finally:
-            PROPOSAL_READ.release()
+        body = self.json_body(cap, before=allowed, parse_lock=PROPOSAL_READ)   # read first: a slow sender holds no slot
         if body is None:
             return
         c = self.cat()
@@ -1453,6 +1478,9 @@ class Handler(BaseHTTPRequestHandler):
         limits = {k: S.get("proposals." + k) for k in ("max_objects", "max_per_minute", "max_in_10s", "waiting_max")}
         login = self.login() if signed else None
         name = login or body.get("name")   # an account proposes under its login
+        acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
+        if not login and isinstance(name, str) and acc is not None and " ".join(name.split()).casefold() in acc.known_logins():
+            return self.send_json(400, {"error": "this name is the login of someone of the team: choose another (or sign in)"})
         try:
             r = proposals.submit(c.folder, ds[0], ds[1], body.get("file"), name, self.visitor(), email=body.get("email"),
                                  comment=body.get("comment"), limits=limits, login=login)
@@ -1469,7 +1497,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         c = self.cat()
         r = proposals.read(c.folder, q.get("id", [""])[0])
-        if r is None:
+        if r is None or self.hidden(r.get("dataset"), c):
             return self.not_found()
         return c, r, c.session({"d": [r.get("dataset", "")], "s": [r.get("session", "")]})
 
@@ -1589,8 +1617,22 @@ class Handler(BaseHTTPRequestHandler):
            "/api/admin/proposal": get_admin_proposal, "/api/admin/proposal/file": get_admin_proposal_file,
            "/api/replay/video.mp4": get_video, "/api/quota": get_quota, "/api/run/live": get_run_live}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
 
+    def foreign_host(self):
+        """--dev-roles (anyone may say admin): a request whose Host is not this machine is refused (answered), so that
+        a page of another site whose name was pointed at 127.0.0.1 (DNS rebinding) cannot use the demonstration."""
+        if not self.dev_roles:
+            return False
+        h = (self.headers.get("Host") or "").strip().lower()
+        name = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+        if name in ("localhost", "127.0.0.1", "::1") or name.endswith(".localhost"):
+            return False
+        self.send_json(421, {"error": "a demonstration answers on this machine only (Host: localhost or 127.0.0.1)"})
+        return True
+
     def do_GET(self):
         try:
+            if self.foreign_host():
+                return
             u = urllib.parse.urlsplit(self.path)
             if len(self.path) > 2000:
                 return self.send_json(414, {"error": "address too long"})
@@ -1632,6 +1674,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if self.foreign_host():
+                return
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/thumbnail":
                 return self.post_thumbnail()

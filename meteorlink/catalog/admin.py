@@ -73,9 +73,9 @@ def _now():
 # ---- the audit log ----
 def audit(folder, who, action, **what):
     """Append one action, once done. Raises OSError when it cannot be written: the admin sees an error."""
-    os.makedirs(os.path.join(folder, "logs"), exist_ok=True)
+    from meteorlink.catalog.download import log_file
     line = json.dumps(dict(utc=_now(), who=who, action=action, **what), ensure_ascii=False, separators=(",", ":"))
-    with LOCK, open(os.path.join(folder, "logs", "audit.jsonl"), "a", encoding="utf-8") as f:
+    with LOCK, log_file(os.path.join(folder, "logs", "audit.jsonl")) as f:
         f.write(line + "\n")
 
 
@@ -461,13 +461,14 @@ def read_request(path, most=None):
 
 
 def write_json(dirpath, name, obj, indent=1):
-    """Write a small JSON file at once (a reader never sees half of it), readable by another program (another
-    account): the requests of computation, the proposals of labels."""
+    """Write a small JSON file at once (a reader never sees half of it), readable by another program of the group of
+    the catalog (the runner may be another account of it), not by the other accounts of the machine: the requests of
+    computation (who asked, their note), the proposals of labels."""
     fd, tmp = tempfile.mkstemp(dir=dirpath, prefix=".", suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(obj, f, indent=indent)
-        os.chmod(tmp, 0o644)
+        os.chmod(tmp, 0o640)
         os.replace(tmp, os.path.join(dirpath, name))
     except BaseException:
         with contextlib.suppress(OSError):

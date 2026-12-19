@@ -346,8 +346,10 @@ request goes through the view of the catalog it may see (`Handler.cat()`). With 
 only the public datasets exist.
 
 **Trust.** The login is taken from a connection of this machine only, and, with `proxy_secret_file`, only when the
-front server sends that secret in `X-Catalog-Proxy`: without it, any process or account of the machine may say any
-login (the server warns when it starts). The groups are as trustworthy as the way to the directory: `ldap://` is not
+front server sends that secret in `X-Catalog-Proxy`. Without it any process or account of the machine, and any
+visitor if the front server passes their own header on (nginx does by default), could say any login: the server
+refuses to start with `[accounts]` and no `proxy_secret_file`, unless `no_proxy_secret = "any process of this machine
+may say any login"` says it in words (a test machine). The groups are as trustworthy as the way to the directory: `ldap://` is not
 encrypted; `ldaps://` with `ldap_ca` is checked. When the directory fails, nobody asks it again for a minute (the groups
 known before are used, else none) and one search at a time is made for a login, so a slow directory never holds every
 request; a login whose own role is already the highest is never looked up. Group names are compared without case, as
@@ -365,6 +367,13 @@ RequestHeader unset X-Remote-User early
 RequestHeader unset X-Catalog-Proxy early
 RequestHeader set X-Remote-User "expr=%{REMOTE_USER}"
 RequestHeader set X-Catalog-Proxy "the secret of proxy.secret"
+RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"   # SET, never passed on: the limits per address count on it
+RequestHeader unset X-Forwarded-Proto early        # give url in catalog.toml instead
+RequestHeader unset X-Catalog-Role early
+RequestHeader unset X-Catalog-Login early
+RequestReadTimeout header=10-20,MinRate=500 body=10,MinRate=500   # mod_reqtimeout: a slow body never holds the catalog
+LimitRequestBody 8388608                            # a proposal of labels: 6 MB at most
+# and MaxRequestWorkers (mpm) to bound the connections: the catalog makes a thread for each
 <LocationMatch "^/(?!dologin|login)">
   AuthType form
   AuthName team

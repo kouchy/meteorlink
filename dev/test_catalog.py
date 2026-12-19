@@ -1664,6 +1664,28 @@ def test_names_directory(tmp, cat):
         a = json.loads(get(base, "/api/admin", headers=L("boss"))[2])
         check("demo: the admin sees the members of the groups, from the simulated directory", a["members"]["groups"]["meteorlink_admin"] == ["boss"]
               and a["directory"].startswith("simulated"), a.get("members"))
+        # the review (15th audit): a demonstration answers this machine only; no visitor under a login of the team;
+        # the answer of a session kept per settings of the names; a body sent too slowly is cut
+        check("demo: a request for another host name (DNS rebinding) is refused", get(base, "/api/catalog", headers={"Host": "evil.example:80"})[0] == 421
+              and get(base, "/api/catalog", headers={"Host": "localhost:1"})[0] == 200)
+        r = get(base, "/api/proposal", "POST", json.dumps({"d": "gem26-a", "s": "12", "name": " BOSS ", "file": {}}).encode(), {"Content-Type": "application/json"})
+        check("demo: a visitor may not propose under a login of the team", r[0] == 400 and b"login" in r[2], r)
+        get(base, "/api/session?d=gem26-a&s=12")
+        keys = [k for k in web.BODIES if k[:2] == ("gem26-a", "12")]
+        check("the answer of a session is kept per settings of the names (a name withdrawn is never served from the cache)",
+              keys and all(len(k) == 4 and isinstance(k[3], tuple) for k in keys), keys)
+        import socket
+        old_deadline, web.BODY_DEADLINE = web.BODY_DEADLINE, 1.0
+        try:
+            so = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=10)
+            so.sendall(b"POST /api/proposal HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2000\r\n\r\n" + b" " * 10)
+            time.sleep(1.5)
+            so.sendall(b" " * 10)
+            answer = so.recv(200)
+            so.close()
+        finally:
+            web.BODY_DEADLINE = old_deadline
+        check("a body sent a few bytes at a time is cut (408), holding no slot of the proposals", answer.startswith(b"HTTP/1.0 408") or answer.startswith(b"HTTP/1.1 408"), answer[:40])
         check("demo: the audit log names the account", get(base, "/api/admin/settings", "POST", json.dumps({"key": "names.publish_proposers", "value": False}).encode(),
                                                             dict(L("boss"), **{"Content-Type": "application/json"}))[0] == 200
               and json.loads(get(base, "/api/admin", headers=L("boss"))[2])["audit"][0]["who"] == "boss")

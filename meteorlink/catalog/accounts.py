@@ -44,7 +44,8 @@ GROUP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}")
 GROUPS_TTL = 600.0      # seconds the groups of a login are kept
 GROUPS_KEPT = 500       # logins whose groups are kept at most
 CONFIG_KEYS = {"header": str, "ldap": str, "groups_base": str, "rescue_admin": str, "login_url": str, "logout_url": str,
-               "roles": str, "proxy_secret_file": str, "ldap_ca": str, "users_base": str}
+               "roles": str, "proxy_secret_file": str, "ldap_ca": str, "users_base": str, "no_proxy_secret": str}
+NO_SECRET = "any process of this machine may say any login"   # no_proxy_secret = this: a site without the secret (tests)
 PROXY_HEADER = "X-Catalog-Proxy"   # the secret of the front server (proxy_secret_file): a local process cannot say a login
 LDAP_TIMEOUT = 3.0      # seconds to reach the directory and to get its answer
 LDAP_PAUSE = 60.0       # after a failure of the directory, nobody asks it again for this long (its own roles meanwhile)
@@ -392,6 +393,19 @@ class Accounts:
         return {"groups": {g: members.get(g) for g in want}, "names": dict(names), "error": hit[3], "roles": out_roles,
                 "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(hit[4]))}
 
+    def known_logins(self):
+        """The logins of the team this catalog knows without asking the directory (case folded): the rescue admin,
+        the logins of the roles file, the members of the groups last read. A visitor may not propose under one."""
+        self.reload()
+        with self.lock:
+            out = {self.rescue} if self.rescue else set()
+            for e in self.roles.values():
+                out |= set(e["users"])
+        hit = self.members_cache
+        if hit:
+            out |= {m for ms in hit[2][0].values() for m in ms}
+        return {x.casefold() for x in out}
+
     def status(self):
         """What an admin sees of the accounts: the roles file, its error, the directory."""
         self.reload()
@@ -440,6 +454,11 @@ def from_catalog(folder, groups_of=None):
         return None
     if not isinstance(conf, dict):
         raise AccountsError("[accounts] of catalog.toml: a table")
+    if not conf.get("proxy_secret_file") and conf.get("no_proxy_secret") != NO_SECRET:
+        # without the secret, the login header is believed from any connection of this machine: a front server that
+        # passes the visitor's own header on (the default of nginx) makes anyone admin. Refused unless said in words.
+        raise AccountsError("[accounts]: proxy_secret_file is needed (the secret the front server sends in %s); "
+                            "without it, write no_proxy_secret = \"%s\"" % (PROXY_HEADER, NO_SECRET))
     return Accounts(folder, conf, groups_of)
 
 

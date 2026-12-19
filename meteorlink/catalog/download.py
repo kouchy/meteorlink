@@ -19,6 +19,7 @@ import hashlib
 import io
 import json
 import math
+import contextlib
 import os
 import re
 import shutil
@@ -84,16 +85,26 @@ EXTRACT_LIMIT = Limits(20, 600)
 FILE_LIMIT = Limits(600, 600)
 
 
+def log_file(path):
+    """A log of the catalog opened to append: logs/ is 0750 and a new log 0640 (names of the team, of visitors who
+    proposed, places: for the catalog and its group only, never the other accounts of the machine)."""
+    d = os.path.dirname(path)
+    if not os.path.isdir(d):
+        os.makedirs(d, mode=0o750, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.chmod(d, 0o750)
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640), "a", encoding="utf-8")
+
+
 def append(path, line, lock):
     """One line at the end of a log of the catalog; past LOG_MAX the log becomes <name>.1 (the one before goes)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
     with lock:
         try:
             if os.path.getsize(path) > LOG_MAX:
                 os.replace(path, path + ".1")
         except OSError:
             pass
-        with open(path, "a", encoding="utf-8") as f:
+        with log_file(path) as f:
             f.write(line + "\n")
 
 
@@ -277,7 +288,7 @@ def fits_bytes(w, h, n):
     return FITS_HEAD + data + (-data % FITS_BLOCK)
 
 
-def prepare(night, a, b, fmt):
+def prepare(night, a, b, fmt, max_read=None):
     """What an extract of the frames a..b would be, refused (DownloadError) before anything is made when it cannot:
     (first, last, pieces, bytes of frames, the description of its frames)."""
     a, b, pieces, size = plan(night, a, b)
@@ -299,9 +310,10 @@ def prepare(night, a, b, fmt):
             import numpy  # noqa: F401
         except ImportError:
             raise DownloadError("an extract for RMS needs numpy on this server: take another format")
-        if size > RMS_READ_MAX:   # what is read and summed, before the first byte is sent: the FF files weigh 1/64 of it
-            raise DownloadError("%d frames: at most %d in one extract for RMS (%.0f GB of frames read)"
-                                % (b - a + 1, RMS_READ_MAX // max(1, s0.fb), RMS_READ_MAX / 1e9))
+        most = min(RMS_READ_MAX, max_read or RMS_READ_MAX)   # the frames read count, not the small FF files made of them
+        if size > most:   # what is read and summed, before the first byte is sent: the FF files weigh 1/64 of it
+            raise DownloadError("%d frames: at most %d in one extract for RMS (%.1f GB of frames read)"
+                                % (b - a + 1, most // max(1, s0.fb), most / 1e9))
         size = rms_bytes(s0.w, s0.h, b - a + 1)
     return a, b, pieces, size, desc
 

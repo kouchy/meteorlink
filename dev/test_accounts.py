@@ -9,6 +9,7 @@ roles.yaml, the rescue admin, and the site with them (what each role may see and
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -171,6 +172,15 @@ def test_roles(tmp):
     check("roles.yaml larger than the limit is refused, never read in part", d.role_of("boss") == "reader" and "larger" in (d.error or ""), d.error)
     check("roles.yaml: users: 0 is refused (not an empty list)", refused(lambda: accounts.parse_roles("roles:\n  admin: {users: 0}\n")))
     check("catalog.toml that cannot be read: no accounts here (the reading of the catalog says why)", accounts.from_catalog(os.path.join(folder, "nowhere")) is None)
+    tf = os.path.join(folder, "nosecret")
+    os.makedirs(tf, exist_ok=True)
+    with open(os.path.join(tf, "catalog.toml"), "w") as f:
+        f.write('[accounts]\nheader = "X-U"\n')
+    check("[accounts] refused without proxy_secret_file (a front server passing the header on would make anyone admin)",
+          refused(lambda: accounts.from_catalog(tf)))
+    with open(os.path.join(tf, "catalog.toml"), "w") as f:
+        f.write('[accounts]\nheader = "X-U"\nno_proxy_secret = "%s"\n' % accounts.NO_SECRET)
+    check("... unless said in words (no_proxy_secret)", accounts.from_catalog(tf) is not None)
     for what, conf in [("no header", {}), ("an ldap address with a path", {"header": "X-U", "ldap": "ldap://h/", "groups_base": "dc=x"}),
                        ("ldap_ca without ldaps", {"header": "X-U", "ldap": "ldap://h", "groups_base": "dc=x", "ldap_ca": "/etc/hosts"}),
                        ("a login address to another host (//host)", {"header": "X-U", "login_url": "//evil.example/x"}), ("a header not X-", {"header": "Remote-User"}), ("ldap without groups_base", {"header": "X-U", "ldap": "ldap://x"}),
@@ -211,7 +221,8 @@ def test_site(tmp):
                     '[[sessions]]\nid = "n1"\npath = "%s"\n' % (oid, vis, st))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://front.dalek"\n'
-                'groups_base = "ou=Groups,dc=dalek"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n' % data)
+                'groups_base = "ou=Groups,dc=dalek"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n'
+                'no_proxy_secret = "%s"\n' % (data, accounts.NO_SECRET))
     with open(os.path.join(cat, "catalog.toml")) as f:
         t = f.read()
     with open(os.path.join(cat, "catalog.toml"), "w") as f:   # the address of the site, above [accounts]
@@ -292,6 +303,29 @@ def test_site(tmp):
         log = admin.read_log(cat, "audit")
         check("site: the audit log names the login that acted", r[0] == 200 and log and log[0].get("who") == "alice"
               and log[0].get("action") == "proposal.remove", (r, log[:1]))
+        # the work of a dataset a validator may not see: its requests, runs and proposals do not exist for them
+        with open(os.path.join(cat, "roles.yaml"), "w") as fo:
+            fo.write(ROLES.replace("validator: {groups: [meteor]}", "validator: {groups: [meteor], users: [dave]}"))
+        rq = {"id": "r20261219T000000Z-0000beef", "dataset": "team", "session": "n1", "state": "done", "note": "embargoed", "who": "alice"}
+        os.makedirs(os.path.join(cat, "requests"), exist_ok=True)
+        admin.write_json(os.path.join(cat, "requests"), rq["id"] + ".json", rq)
+        os.makedirs(os.path.join(cat, "runs", rq["id"]), exist_ok=True)
+        with open(os.path.join(cat, "runs", rq["id"], "run.json"), "w") as fo:
+            fo.write("{}")
+        pid = "p20261219T000000Z-0000beef"
+        with open(os.path.join(cat, "proposals", pid + ".json"), "w") as fo:
+            json.dump({"id": pid, "dataset": "team", "session": "n1", "state": "waiting"}, fo)
+        Ad, Aa = json.loads(get(base, "/api/admin", U("dave"))[1]), json.loads(get(base, "/api/admin", U("alice"))[1])
+        check("visibility: the requests of a dataset seen by the group only, not by a validator outside it",
+              rq["id"] in [r["id"] for r in Aa["requests"]] and rq["id"] not in [r["id"] for r in Ad["requests"]], (Ad["role"], len(Ad["requests"])))
+        check("visibility: ... nor its proposals", all(p.get("dataset") != "team" for p in Ad["proposals"]))
+        check("visibility: ... nor the files of its runs, nor a proposal of it (404)",
+              get(base, "/api/admin/run?id=%s&f=run.json" % rq["id"], U("dave"))[0] == 404
+              and get(base, "/api/admin/run?id=%s&f=run.json" % rq["id"], U("alice"))[0] == 200
+              and get(base, "/api/admin/proposal?id=" + pid, U("dave"))[0] == 404)
+        check("logs and requests: for the catalog and its group only", stat.S_IMODE(os.stat(os.path.join(cat, "logs")).st_mode) & 0o007 == 0
+              and stat.S_IMODE(os.stat(os.path.join(cat, "logs", "audit.jsonl")).st_mode) & 0o007 == 0
+              and stat.S_IMODE(os.stat(os.path.join(cat, "requests", rq["id"] + ".json")).st_mode) & 0o007 == 0)
     finally:
         srv.shutdown()
         web.Handler.accounts = None
