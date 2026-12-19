@@ -909,7 +909,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "bad length"})
         try:
             body = json.loads(self.rfile.read(n))
-        except ValueError:
+        except (ValueError, RecursionError):   # RecursionError: JSON nested too deep
             return self.send_json(400, {"error": "not JSON"})
         if not isinstance(body, dict):
             return self.send_json(400, {"error": "a JSON object expected"})
@@ -1000,11 +1000,11 @@ class Handler(BaseHTTPRequestHandler):
         """{"d", "s", "name", "file"}: the labels of a visitor (layer.toFile), put in the queue of the admins."""
         if not self.dev_roles:
             return self.refuse()   # no admin to read them: the route does not exist
-        if not PROPOSAL_LIMIT.allow(self.visitor()):
-            return self.send_busy(429, "too many proposals from this address: try again in an hour", PROPOSAL_LIMIT.s)
-        body = self.json_body(proposals.BODY_MAX)
+        body = self.json_body(proposals.BODY_MAX)   # first: a page of another site cannot use up the limit of an address
         if body is None:
             return
+        if not PROPOSAL_LIMIT.allow(proposals.place_of(self.visitor())):   # an IPv6 address: its /64
+            return self.send_busy(429, "too many proposals from this address: try again in an hour", PROPOSAL_LIMIT.s)
         c = self.catalog.fresh()
         d, s = body.get("d"), body.get("s")
         ds = c.session({"d": [d], "s": [s]}) if isinstance(d, str) and isinstance(s, str) else None

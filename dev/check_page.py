@@ -135,8 +135,33 @@ def main():
                     bad += 1
                     print("%s:%s: %s" % (labels.get(m.group(1), m.group(1)), m.group(2), m.group(4)))
         bad += check_modules()
+    bad += check_selectors()
     print("%d problem(s)" % bad)
     return 1 if bad else 0
+
+
+SELECTOR_RE = re.compile(r"""(?:\$|querySelector(?:All)?|closest)\((['"])([^'"`$]*)\1\)""")
+
+
+def check_selectors():
+    """Every literal CSS selector of the pages (app/, catalog/): $('...'), querySelector('...'), closest('...') must
+    begin as a selector does. A wrong one throws only when its line runs (a '//' left by an edit: the box of the video
+    of Campaign never downloaded)."""
+    bad = 0
+    for root in (os.path.join(STATIC, "app"), os.path.join(STATIC, "catalog"), os.path.join(STATIC, "ui")):
+        for d, _, names in os.walk(root):
+            for n in sorted(names):
+                if not n.endswith(".js"):
+                    continue
+                path = os.path.join(d, n)
+                with open(path, encoding="utf-8") as f:
+                    for i, line in enumerate(f, 1):
+                        for m in SELECTOR_RE.finditer(line):
+                            sel = m.group(2).strip()
+                            if not sel or not re.match(r"[#.\[:*a-zA-Z]", sel) or "//" in sel:
+                                bad += 1
+                                print("%s:%d: not a CSS selector: %r" % (os.path.relpath(path, STATIC), i, sel))
+    return bad
 
 
 def ts_lib():

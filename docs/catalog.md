@@ -450,8 +450,11 @@ file, so this format is one to read and to exchange, never to keep recordings in
 the FF files (UTC) and the frame rate of their header; the meteors of FTPdetectinfo are its `tracks()`, their frames
 counted within their FF file. Its fingerprint reads one record per FF file, its four images as written.
 Opening a night reads the headers only (a night is thousands of FF files): the images of a file are read when a frame
-of it is asked, and only those of the last file read are kept. An FF file that cannot be read (cut short, being
-written, empty) or of another size than the others is set aside and named in `skipped`; the session is refused only
+of it is asked, and only those of the last file read are kept. An FF file that cannot be read and changed less than
+5 minutes ago is being written: the session waits for it (refused, no fingerprint without it). One that cannot be read
+for good (cut short, empty) or of another size than the others is set aside and named in `skipped` (the index, the
+output of `catalog.py index`), and its name is part of the fingerprint of the session: the fingerprint of an RMS
+session with such files differs from one computed before these files were set aside. The session is refused only
 when none can be read. The meteors are those of the final FTPdetectinfo of RMS
 (`FTPdetectinfo_<station>_<date>_<time>[_<fraction>].txt`) when the folder has it, not again those of its copies
 (`_uncalibrated`, `_unfiltered`...); without it, those of every one, each meteor once (FF file and number). A value

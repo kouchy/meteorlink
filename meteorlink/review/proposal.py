@@ -24,6 +24,7 @@ A label is never paired twice. Standard library only.
 import bisect
 import json
 import math
+import re
 
 from meteorlink.review import groundtruth
 
@@ -37,6 +38,10 @@ SHARE = 0.5                 # without points: the part of both windows (frames i
 CANDIDATES = 50             # labels looked at per proposed object (the nearest in time): a crafted file stays cheap
 FIELDS = ("class", "note", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend")
 PTS = ("xbeg", "ybeg", "xend", "yend")
+
+
+# what MeteorLink Campaign adds to the note of a new object it accepts from a proposal of MeteorLink Catalog
+CREDIT_RE = re.compile(r"\s*\(proposed by [^()\n]{1,80}\)$")
 
 
 class ProposalError(ValueError):
@@ -154,7 +159,7 @@ def changes(p, c):
     out = []
     if p["class"] != c.get("class"):
         out.append("class")
-    if p["note"] and p["note"] != (c.get("note") or ""):
+    if p["note"] and p["note"] != CREDIT_RE.sub("", c.get("note") or ""):   # the credit Campaign added is not a change
         out.append("note")
     for k in ("gbeg", "gend"):
         if abs(p[k] - c[k]) > FRAME_TOL:

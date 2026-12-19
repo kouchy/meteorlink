@@ -212,6 +212,9 @@ def main():
             check("an FF file that cannot be read and changed a moment ago (being written): the night waits for it", False)
         except ValueError as e:
             check("an FF file that cannot be read and changed a moment ago (being written): the night waits for it", "cannot be read yet" in str(e), e)
+        for n in os.listdir(mix):   # a date in the future (a clock wrong when it was copied): not being written
+            os.utime(os.path.join(mix, n), (time.time() + 86400,) * 2)
+        check("an FF file damaged with a date in the future is set aside, not waited for", len(formats.open_session(mix).skipped) == 2)
         for n in os.listdir(mix):   # an hour later: damaged for good
             os.utime(os.path.join(mix, n), (time.time() - 3600,) * 2)
         sm = formats.open_session(mix)

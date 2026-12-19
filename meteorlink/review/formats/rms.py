@@ -285,7 +285,8 @@ class Session:
                 ffs.append(FF(os.path.join(path, n)))
             except (OSError, ValueError, struct.error, OverflowError) as e:
                 try:
-                    fresh = time.time() - os.lstat(os.path.join(path, n)).st_mtime < SETTLED_S
+                    age = time.time() - os.lstat(os.path.join(path, n)).st_mtime
+                    fresh = -60 <= age < SETTLED_S   # a date in the future (a clock wrong when it was copied): not being written
                 except OSError:
                     fresh = False
                 if fresh:   # being written, most likely: the night is read later, whole, never without it

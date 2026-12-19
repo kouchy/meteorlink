@@ -1165,6 +1165,41 @@ def test_proposals(tmp, data, cat):
         check("an admin removes it: its file goes", code == 200 and json.loads(b)["removed"] == [r["id"]] and proposals.read(cat, r["id"]) is None, b)
         acts = [x["action"] for x in J("/api/admin")["audit"]][:3]
         check("each step in the audit log", acts == ["proposal.remove", "proposal.state", "proposal.add"], acts)
+        # what a crafted request may try
+        web.PROPOSAL_LIMIT.seen.clear()
+        for what, nm in [("a direction override", "Ada\u202eL"), ("zero-width characters only", "\u200b\u200b"), ("a byte order mark", "\ufeffAda"),
+                         ("no letter nor digit", "-- !")]:
+            check("name refused (400): " + what, P("/api/proposal", {"d": "gem26-a", "s": "12", "name": nm, "file": f})[0] == 400)
+        web.PROPOSAL_LIMIT.seen.clear()
+        odd = [dict(ents[0], xbeg=10 ** 400, utc_end=10 ** 400, note="bell\x07 and \u202edir\u202c"), dict(ents[1], utc_beg=None)]
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Ｂｏｂ", "file": dict(f, entries=odd)})
+        rr = json.loads(b).get("proposal", {})
+        kk = proposals.read(cat, rr.get("id", "")) or {}
+        check("huge numbers are no points; an object without its time is left out; notes without controls; the name NFKC",
+              code == 200 and rr.get("count") == 1 and rr.get("left_out") == 1 and rr.get("name") == "Bob"
+              and kk["entries"][0]["xbeg"] is None and kk["entries"][0]["note"] == "bell and dir", (code, b, kk.get("entries")))
+        deep = b'{"d":' + b'[' * 100000 + b']' * 100000 + b'}'
+        check("JSON nested deep: refused, never a 500", get(base, "/api/proposal", "POST", deep[:proposals.BODY_MAX], V)[0] in (400, 404))
+        old_max = proposals.FILE_MAX
+        proposals.FILE_MAX = 300
+        try:
+            web.PROPOSAL_LIMIT.seen.clear()
+            code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Big", "file": f})
+            check("a proposal larger than what is kept is refused, never written", code == 400 and b"too large" in b and not any(
+                x.get("name") == "Big" for x in proposals.listing(cat)), b)
+        finally:
+            proposals.FILE_MAX = old_max
+        junk = os.path.join(cat, "proposals", "p20261219T000000Z-0badf11e.json")
+        with open(junk, "w") as fo:
+            fo.write("{not json")
+        lst = J("/api/admin")["proposals"]
+        check("a file of the queue that cannot be read is listed, and an admin can remove it", any(x["id"] == "p20261219T000000Z-0badf11e" and x["state"] == "unreadable" for x in lst)
+              and P("/api/admin/proposal/remove", {"ids": ["p20261219T000000Z-0badf11e"]}, AJ)[0] == 200 and not os.path.exists(junk))
+        st = os.stat(os.path.join(cat, "proposals"))
+        check("the queue is not for the other accounts of the machine (0750, files 0640)", stat.S_IMODE(st.st_mode) & 0o007 == 0
+              and all(stat.S_IMODE(os.stat(os.path.join(cat, "proposals", n)).st_mode) & 0o007 == 0 for n in os.listdir(os.path.join(cat, "proposals")) if n.endswith(".json")))
+        check("an IPv6 address counts as its /64", proposals.place_of("2001:db8:1:2:3:4:5:6") == proposals.place_of("2001:db8:1:2:ffff::1") == "2001:db8:1:2::/64"
+              and proposals.place_of("::ffff:192.0.2.1") == "192.0.2.1" and proposals.place_of("192.0.2.1") == "192.0.2.1")
         old = proposals.PER_NAME
         proposals.PER_NAME = 1
         try:

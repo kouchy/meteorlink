@@ -100,6 +100,9 @@ def test_compare():
     check("compare: one label pairs with one proposal only", sorted(r["status"] for r in rows) == ["new", "same"])
     rows, _ = proposal.compare([obj("meteor", 100, 120, note="seen by eye")], cur[:1])
     check("compare: a new note is a change; a point the file does not give is not", rows[0]["changes"] == ["note"])
+    acc = [dict(cur[0], note="seen by eye (proposed by Ada L.)")]
+    rows, _ = proposal.compare([obj("meteor", 100, 120, note="seen by eye")], acc)
+    check("compare: the credit Campaign added when it accepted it is not a change", rows[0]["status"] == "same", rows)
 
 
 def test_proposal():

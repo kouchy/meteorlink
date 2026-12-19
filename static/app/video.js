@@ -38,7 +38,7 @@ async function open() {
   check();
   const yes = await ok;
   seq++;   // an answer still on its way is for a box closed: it changes nothing
-  $('//askYes').disabled = false;
+  $('#askYes').disabled = false;
   if (!yes) return;
   const v = read();
   const link = document.createElement('a');

@@ -69,7 +69,8 @@ function entryOf(row) {   // what is saved when the row is accepted (null: its l
   const p = row.entry;
   if (row.status === 'new') {   // a new object keeps the name of who proposed it (MeteorLink Catalog), in its note
     const by = P.data && P.data.about && P.data.about.proposed_by;
-    const note = by ? `${p.note ? p.note + ' ' : ''}(proposed by ${by})`.slice(0, 500) : p.note;
+    const credit = by ? `(proposed by ${by})` : '', room = 500 - credit.length - 1;   // the note is cut, never the credit
+    const note = by ? [Array.from(p.note || '').slice(0, Math.max(0, room)).join(''), credit].filter(Boolean).join(' ') : p.note;
     return {...p, note, origin: {kind: 'proposal'}};
   }
   const cur = gtEntries().find(x => x.id === row.id);

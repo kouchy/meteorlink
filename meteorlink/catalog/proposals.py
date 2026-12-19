@@ -16,11 +16,14 @@ proposals come from one place). The limits per address are kept by the site (web
 
 import hashlib
 import hmac
+import ipaddress
+import json
 import math
 import os
 import re
 import secrets
 import time
+import unicodedata
 
 from meteorlink.catalog import admin
 from meteorlink.review import groundtruth
@@ -28,12 +31,14 @@ from meteorlink.review import proposal as compare
 
 PID_RE = re.compile(r"p\d{8}T\d{6}Z-[0-9a-f]{8}")
 QUEUE_MAX = 300         # proposals waiting at most, all visitors together
+FILES_MAX = 600         # proposals kept at most, decided ones included (an admin removes them): the disk stays small
 PER_NAME = 20           # waiting at most under one name
+PER_PLACE = 20          # waiting at most from one place (the keyed hash of the address, a /64 for IPv6)
 ENTRIES_MAX = 500       # objects in one proposal (a night has a few hundred labels at most)
 NAME_MAX = 40
 NOTE_MAX = 300
 BODY_MAX = 256 * 1024   # bytes of the request that sends one (web.py)
-FILE_MAX = 200 * 1024   # bytes of one proposal as kept (read back with admin.read_request)
+FILE_MAX = 384 * 1024   # bytes of one proposal as kept (UTF-8, compact): a larger one is refused, never written
 STATES = ("waiting", "accepted", "refused")
 
 
@@ -42,11 +47,20 @@ def _dir(folder):
 
 
 def _lock(folder):
-    """The queue is changed by the site only: one change at a time, between its threads and two sites on one folder."""
+    """The queue is changed by the site only: one change at a time, between its threads and two sites on one folder.
+    The folder is not for the other accounts of the machine (names and notes of visitors): 0750, its files 0640."""
     d = _dir(folder)
     if not os.path.isdir(d):
-        os.makedirs(d, exist_ok=True)
+        os.makedirs(d, mode=0o750, exist_ok=True)
     return admin.locked(os.path.join(d, ".lock"))
+
+
+def _files(folder):
+    """The ids of every proposal file of the queue, readable or not, newest first."""
+    try:
+        return sorted((n[:-5] for n in os.listdir(_dir(folder)) if n.endswith(".json") and PID_RE.fullmatch(n[:-5])), reverse=True)
+    except OSError:
+        return []
 
 
 def _secret(folder):
@@ -57,23 +71,38 @@ def _secret(folder):
             k = f.read(64)
         if len(k) >= 32:
             return k
-    except OSError:
-        pass
+    except FileNotFoundError:
+        pass   # any other error is said (a key made again would change every place)
     k = secrets.token_bytes(32)
     admin.write_bytes(_dir(folder), ".key", k, 0o600)
     return k
 
 
+BAD_CATEGORIES = {"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"}   # controls, invisible and direction marks, unassigned
+
+
+def _text(v):
+    """A line of text as kept: NFKC, without control, format (bidi, zero width) or unassigned characters, one space
+    between words."""
+    v = unicodedata.normalize("NFKC", v if isinstance(v, str) else "")
+    return " ".join("".join(c if unicodedata.category(c) not in BAD_CATEGORIES else " " for c in v).split())
+
+
 def clean_name(v):
-    v = v.strip() if isinstance(v, str) else ""
-    v = " ".join(v.split())   # one line, one space between words
-    if not 1 <= len(v) <= NAME_MAX or any(ord(c) < 32 or 0x7f <= ord(c) < 0xa0 for c in v):
-        raise ValueError("a name or pseudonym of 1 to %d characters, one line" % NAME_MAX)
+    raw = v if isinstance(v, str) else ""
+    if any(unicodedata.category(c) in BAD_CATEGORIES - {"Cc"} for c in raw) or any(ord(c) < 32 and c not in " \t" for c in raw):
+        raise ValueError("a name or pseudonym without control or invisible characters")
+    v = _text(raw)
+    if not 1 <= len(v) <= NAME_MAX or not any(c.isalnum() for c in v):
+        raise ValueError("a name or pseudonym of 1 to %d characters, one line, with a letter or a digit" % NAME_MAX)
     return v
 
 
 def _num(v, lo, hi):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    try:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return None
+    except OverflowError:   # an integer too large for a float
         return None
     return round(min(hi, max(lo, float(v))), 1)
 
@@ -88,11 +117,12 @@ def clean_entry(e, frames, w, h):
     o = {"class": e["class"], "gbeg": gb, "gend": ge}
     for k, lim in (("xbeg", w), ("ybeg", h), ("xend", w), ("yend", h)):
         o[k] = _num(e.get(k), 0, lim)
-    for k in ("utc_beg", "utc_end"):
+    for k in ("utc_beg", "utc_end"):   # to the millisecond, as the viewer gives them
         u = e.get(k)
-        o[k] = round(float(u), 3) if isinstance(u, (int, float)) and not isinstance(u, bool) and math.isfinite(u) and 0 < u < 1e10 else None
-    note = e.get("note") if isinstance(e.get("note"), str) else ""
-    o["note"] = " ".join(note.split())[:NOTE_MAX]
+        o[k] = round(float(u), 3) if _num(u, 0, 1e10) is not None and 0 < float(u) < 1e10 else None
+    if o["utc_beg"] is None:   # an object is placed on the night by its time (review/proposal.py): without it, left out
+        return None
+    o["note"] = _text(e.get("note"))[:NOTE_MAX]
     if isinstance(e.get("id"), str) and re.fullmatch(r"[\w.-]{1,40}", e["id"]):
         o["id"] = e["id"]   # its id in the browser: the same object proposed again is known
     return o
@@ -113,6 +143,19 @@ def entries_of(file, frames, w, h):
     return kept, len(ents) - len(kept)
 
 
+def place_of(address):
+    """What the limits count of an address: the address, or its /64 for IPv6 (one machine has a whole /64)."""
+    try:
+        ip = ipaddress.ip_address(str(address).split("%")[0])
+    except ValueError:
+        return str(address)
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network("%s/64" % ip, strict=False))
+    return str(ip)
+
+
 def read(folder, pid):
     if not PID_RE.fullmatch(pid if isinstance(pid, str) else ""):
         return None
@@ -121,18 +164,21 @@ def read(folder, pid):
 
 
 def listing(folder, entries=False):
-    """The proposals of the queue, newest first; without their objects unless entries."""
+    """The proposals of the queue, newest first; without their objects unless entries. A file that cannot be read is
+    listed too ({id, state: "unreadable"}): it counts in the limits and an admin can remove it."""
     out = []
-    try:
-        names = sorted(os.listdir(_dir(folder)), reverse=True)
-    except OSError:
-        return out
-    for n in names:
-        if n.endswith(".json") and PID_RE.fullmatch(n[:-5]):
-            r = read(folder, n[:-5])
-            if r is not None:
-                out.append(r if entries else {k: v for k, v in r.items() if k != "entries"})
+    for pid in _files(folder):
+        r = read(folder, pid)
+        out.append({"id": pid, "state": "unreadable"} if r is None else r if entries else {k: v for k, v in r.items() if k != "entries"})
     return out
+
+
+def _write(folder, r):
+    """One proposal written at once, UTF-8 and compact (refused beyond FILE_MAX: never a file the queue cannot read)."""
+    data = json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(data) > FILE_MAX:
+        raise ValueError("this proposal is too large (%d kB): send fewer labels, or shorter notes" % (len(data) // 1024))
+    admin.write_bytes(_dir(folder), r["id"] + ".json", data, 0o640)
 
 
 def submit(folder, d, s, file, name, address):
@@ -141,18 +187,21 @@ def submit(folder, d, s, file, name, address):
     name = clean_name(name)
     kept, left = entries_of(file, s["frames"], s["width"], s["height"])
     with _lock(folder):
-        waiting = [r for r in listing(folder) if r.get("state") == "waiting"]
-        if len(waiting) >= QUEUE_MAX:
+        every = listing(folder)
+        waiting = [r for r in every if r.get("state") in ("waiting", "unreadable")]
+        if len(waiting) >= QUEUE_MAX or len(every) >= FILES_MAX:
             raise ValueError("the queue of proposals is full: try again in a few days")
         if sum(str(r.get("name", "")).casefold() == name.casefold() for r in waiting) >= PER_NAME:
             raise ValueError("%d proposals of this name wait already: wait until the team has looked at them" % PER_NAME)
+        place = hmac.new(_secret(folder), place_of(address).encode(), hashlib.sha256).hexdigest()[:12]
+        if sum(r.get("place") == place for r in waiting) >= PER_PLACE:
+            raise ValueError("%d proposals from this place wait already: wait until the team has looked at them" % PER_PLACE)
         pid = "p%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), secrets.token_hex(4))
-        if os.path.exists(os.path.join(_dir(folder), pid + ".json")):
+        if os.path.lexists(os.path.join(_dir(folder), pid + ".json")):
             raise ValueError("try again")
-        place = hmac.new(_secret(folder), str(address).encode(), hashlib.sha256).hexdigest()[:12]
         r = {"id": pid, "utc": admin._now(), "dataset": d["id"], "session": s["id"], "name": name, "place": place,
              "count": len(kept), "left_out": left, "state": "waiting", "entries": kept}
-        admin.write_json(_dir(folder), pid + ".json", r, indent=None)
+        _write(folder, r)
     admin.audit(folder, "visitor", "proposal.add", proposal=pid, dataset=d["id"], session=s["id"], name=name, count=len(kept), place=place)
     return {k: v for k, v in r.items() if k not in ("entries", "place")}
 
@@ -166,7 +215,7 @@ def set_state(folder, pid, state, who):
             raise KeyError("no such proposal")
         before = r.get("state")
         r.update(state=state, decided_utc=admin._now(), decided_by=who)
-        admin.write_json(_dir(folder), pid + ".json", r, indent=None)
+        _write(folder, r)
     admin.audit(folder, who, "proposal.state", proposal=pid, before=before, after=state)
     return {k: v for k, v in r.items() if k != "entries"}
 
@@ -177,8 +226,9 @@ def remove(folder, pids, who):
         raise ValueError("ids: a list of proposals")
     gone = []
     with _lock(folder):
+        there = set(_files(folder))   # readable or not: an admin can always take a file out
         for pid in pids:
-            if read(folder, pid) is None:
+            if pid not in there:
                 continue
             os.remove(os.path.join(_dir(folder), pid + ".json"))
             gone.append(pid)
