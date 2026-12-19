@@ -757,22 +757,16 @@ remove_dashboard_service() {
 # ================================================================================================================ #
 # polkit-disks: udisks mounts a disk for the user only in a desktop session, unless this rule says otherwise
 # ================================================================================================================ #
-gen_polkit_rule() {                                     # gen_polkit_rule "label 1,label 2"
-    local js="" l old="$IFS"
-    IFS=,
-    for l in $1; do
-        l="$(printf '%s' "$l" | sed 's/^ *//; s/ *$//')"
-        [ -z "$l" ] || js="$js${js:+, }\"$l\""
-    done
-    IFS="$old"
+gen_polkit_rule() {                                     # the rule, for the user running install.sh
     cat << EOF
-// Allow user $ME to mount the disks listed below through udisks without a desktop session (so that MeteorLink can
-// mount them at boot or from SSH). Written by the install.sh of MeteorLink; polkit reloads its rules by itself.
+// Allow user $ME to mount the external disks (USB, Thunderbolt...: removable or hot-plugged) through udisks without
+// a desktop session, so that MeteorLink Campaign mounts them at boot, from SSH and from its Machine tab. Never an
+// internal disk (udisks asks filesystem-mount-system for those), nor a disk for another user. Written by the
+// install.sh of MeteorLink; polkit reloads its rules by itself.
 polkit.addRule(function(action, subject) {
-    var labels = [$js];   // file system labels (lsblk -o NAME,LABEL)
     if (subject.user == "$ME" &&
-        action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 &&
-        labels.indexOf(action.lookup("id.label")) >= 0) {
+        (action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-other-seat")) {
         return polkit.Result.YES;
     }
 });
@@ -780,40 +774,33 @@ EOF
 }
 no_comments() { grep -v '^//' || true; }
 check_polkit_disks() {
-    local cur rc=0 labels others
+    local cur rc=0 others
     local d="$ETC/polkit-1/rules.d"
     others="$({ if [ -d "$d" ] && [ ! -r "$d" ] && [ "$SUDO_READ" = 1 ]; then sudo_probe ls "$d/"; else ls "$d/"; fi; } 2> /dev/null \
         | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v '^50-meteorlink-timesource.rules' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
     cur="$(read_file "$POLKIT_FILE")" || rc=$?
-    labels="$(answer_get DISK_LABELS || true)"
     case "$rc" in
         2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
         1) if [ -n "$others" ]; then st differs "only an older rule is there: ${others% } (one disk; this step writes 50-meteor-disks.rules)"
            else st missing "no $POLKIT_FILE"; fi ;;
         *) if ! printf '%s\n' "$cur" | grep -qF "subject.user == \"$ME\""; then st differs "$POLKIT_FILE is not for user $ME"
-           elif [ -n "$labels" ] && [ "$(printf '%s\n' "$cur" | no_comments)" != "$(gen_polkit_rule "$labels" | no_comments)" ]; then
-               st differs "$POLKIT_FILE differs from the saved answers (labels: $labels)"
-           else st installed "$(printf '%s\n' "$cur" | sed -n 's/^ *var labels = \(\[.*\]\);.*/labels \1/p' | head -1)${others:+; also there: ${others% }}"; fi ;;
+           elif [ "$(printf '%s\n' "$cur" | no_comments)" != "$(gen_polkit_rule | no_comments)" ]; then
+               if printf '%s\n' "$cur" | grep -q '^ *var labels'; then
+                   st differs "an older rule: only the disks labelled $(printf '%s\n' "$cur" | sed -n 's/^ *var labels = \[\(.*\)\];.*/\1/p' | head -1) (now: any external disk, chosen in the Machine tab)"
+               else st differs "$POLKIT_FILE is not the rule of this version"; fi
+           else st installed "any external disk, for $ME${others:+; also there: ${others% }}"; fi ;;
     esac
 }
 apply_polkit_disks() {
-    local def src
-    # default: the labels of the file systems mounted under /run/media now (udisks decodes \x20 as a space)
-    def="$(probe lsblk -rno LABEL,MOUNTPOINT 2> /dev/null | awk '$2 ~ "^/run/media/" { print $1 }' | while IFS= read -r l; do printf '%b,' "$l"; done || true)"
-    ask_value DISK_LABELS "Labels of the data disks the dashboard may mount, separated by commas (lsblk -o NAME,LABEL)" "${def%,}"
-    case "$VALUE" in "") info "no label given: plug the disks in and run the step again (or METEORLINK_DISK_LABELS='A,B')"; return 1 ;;
-                     *[\"\\]*) info "a label cannot contain a quote or a backslash"; return 1 ;; esac
-    src="$(tmpf polkit)"; gen_polkit_rule "$VALUE" > "$src"
+    local src
+    src="$(tmpf polkit)"; gen_polkit_rule > "$src"
     write_file --root polkit-disks "$src" "$POLKIT_FILE" 644 || return $?
     if [ -e "$ETC/polkit-1/rules.d/50-meteor-ssd.rules" ] || [ "$(path_state "$ETC/polkit-1/rules.d/50-meteor-ssd.rules")" = unknown ]; then
-        info "an older one-disk rule 50-meteor-ssd.rules, if it is still there, is left alone: the new rule replaces it (sudo rm it yourself)"
+        info "an older one-disk rule 50-meteor-ssd.rules, if it is still there, is left alone: the new rule replaces it (remove it yourself, with sudo)"
     fi
     info "polkit reloads its rules by itself; test: udisksctl mount -b /dev/<partition> from SSH, with no desktop session open"
 }
-preview_polkit_disks() {
-    local l; l="$(answer_get DISK_LABELS || true)"
-    [ -z "$l" ] || show_diff "$POLKIT_FILE" "$(gen_polkit_rule "$l")"
-}
+preview_polkit_disks() { show_diff "$POLKIT_FILE" "$(gen_polkit_rule)"; }
 remove_polkit_disks() { rm_files polkit-disks; }
 
 # ================================================================================================================ #

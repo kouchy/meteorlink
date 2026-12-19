@@ -24,7 +24,7 @@ from meteorlink.campaign.camera import configure_camera, start_preview, stop_pre
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
 from meteorlink.campaign.demomode import demo_analyze, demo_cleanup, demo_info, demo_prepare
-from meteorlink.campaign.disks import mount_ssd
+from meteorlink.campaign import disks
 from meteorlink.campaign.fmdt import (
     DEMO_PRESET, FMDT_PARAMS, CAMPAIGN_PRESET, PRESETS_FILE, apply_fmdt_live, fmdt_pause, load_presets,
     rn_fmdt_params, save_preset,
@@ -174,9 +174,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, defaults())
 
     def get_preflight(self, q):
-        """/api/preflight?pixfmt=&hours=&disk=&night=: the checks before a night (checks.preflight: disks and free
-        space for that pixel format and duration, camera, USB memory, clock and GPS, night folder). A bad hours is
-        ignored, not refused."""
+        """/api/preflight?pixfmt=&hours=&folder=&night=: the checks before a night (checks.preflight: folders of the
+        nights and free space for that pixel format and duration, camera, USB memory, clock and GPS, night folder). A
+        bad hours is ignored, not refused."""
         hours = q.get("hours", [None])[0]
         try:
             float(hours or 0)
@@ -184,8 +184,12 @@ class Handler(BaseHTTPRequestHandler):
             hours = None
         return self.send_json(200, {"checks": preflight(q.get("pixfmt", ["Mono12p"])[0],
                                                         float(hours) if hours else None,
-                                                        q.get("disk", [None])[0] or None,
+                                                        q.get("folder", [None])[0] or None,
                                                         q.get("night", [None])[0] or None)})
+
+    def get_storage(self, q):
+        """/api/storage: the external disks and the folders of the nights (disks.storage), for Machine."""
+        return self.send_json(200, disks.storage())
 
     def get_machine(self, q):
         """/api/machine: the Machine tab (machine.status: file indexer, audio outputs, Bluetooth, preferences)."""
@@ -358,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
     GET = {
         "/": get_page, "/index.html": get_page,
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/preflight": get_preflight, "/api/clock": get_clock,
-        "/api/machine": get_machine, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
+        "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
         "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
@@ -430,7 +434,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/api/gt/"):
             p["author"] = ROLES.author(who, p.get("author"))   # who signs a ground truth change: never the name as sent
         routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera,
-                  "/api/preview/start": start_preview, "/api/mount": mount_ssd,
+                  "/api/preview/start": start_preview, "/api/mount": disks.mount_known,
+                  "/api/storage/mount": disks.mount_disk, "/api/storage/unmount": disks.unmount_disk,
+                  "/api/storage/disk": disks.set_disk, "/api/storage/folder": disks.set_folder,
+                  "/api/storage/browse": disks.browse, "/api/storage/mkdir": disks.make_dir,
                   "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end, "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
                   "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,

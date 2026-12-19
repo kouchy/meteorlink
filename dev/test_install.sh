@@ -291,7 +291,8 @@ yes_f "campaign: FMDT cloned" "$S/ws/fmdt/.git"
 yes_f "campaign: FMDT built" "$S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail"
 yes_f "campaign: basleracq cloned" "$S/ws/basleracq/run_night.sh"
 no_f "campaign: basleracq not built without Pylon" "$S/ws/basleracq/basler_meteor_night"
-is "campaign: polkit rule for the user and the labels of the mounted disks" "$(grep -c 'var labels = \["SSD1", "HDD Backup"\];' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules")" 1
+is "campaign: polkit rule for the user, any external disk, never an internal one" "$(grep -cE 'subject.user == "'"$(id -un)"'"|filesystem-mount"|filesystem-mount-other-seat"' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules")" 3
+is "campaign: the rule does not allow the internal disks" "$(grep -v '^//' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" | grep -c 'filesystem-mount-system\|indexOf')" 0
 is "campaign: sleep targets masked" "$(cat "$S/stub/systemd/system/suspend.target")" masked
 is "campaign: optional steps not installed by --yes" "$(ls "$S/root/etc/udev/rules.d" 2> /dev/null | wc -l | tr -d ' ')" 0
 grep -q -- "--acq-dir $S/ws/basleracq" "$S/home/.config/systemd/user/meteor-dashboard.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
@@ -536,12 +537,9 @@ for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd
 before="$(snap)"
 FROM="$D"; WS="$S/home/workspace"
 go "" -- install/install.sh --check --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
-is "by hand: the four steps done by hand are seen as installed" "$(grep -cE '^(linger|dashboard-service|polkit-disks|sleep-off) +required +installed' "$OUT")" 4
-has "by hand: the labels of the rule are shown" 'labels \["ExtremePro", "HDD Backup"\]'
-is "by hand: --check exit code 0" "$RC" 0
-EXTRA_ENV="METEORLINK_DISK_LABELS=ExtremePro,HDD_Backup"; go "" -- install/install.sh --check --only polkit-disks; EXTRA_ENV=""
-has "by hand: other labels wanted than the ones of the rule = differs" '^polkit-disks +required +differs'
-go "" -- install/install.sh --yes --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
+is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(linger|dashboard-service|sleep-off) +required +installed' "$OUT")" 3
+has "by hand: the older rule of the labels differs, and says which disks it allows" '^polkit-disks +required +differs .*only the disks labelled "ExtremePro", "HDD Backup"'
+go "" -- install/install.sh --yes --profile campaign --only linger,dashboard-service,sleep-off
 is "by hand: --yes runs no command" "$(cmds)" 0
 no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteor_dashboard/install-manifest"
 FROM=""; WS=""

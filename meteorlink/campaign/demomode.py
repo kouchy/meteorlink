@@ -7,7 +7,7 @@ import shutil
 from meteorlink.campaign import demo
 
 from meteorlink.core import CFG, DEMO, DEMO_MAX_MIN
-from meteorlink.campaign.disks import DEMO_DIRNAME, demo_root, demo_roots
+from meteorlink.campaign.disks import DEMO_DIRNAME, demo_roots
 from meteorlink.campaign.fmdt import DEMO_PRESET, FMDT_PARAMS, check_fmdt_params, preset_values
 from meteorlink.campaign.night import current_night
 from meteorlink.campaign.runnight import expand_rn, run_night_defaults
@@ -51,7 +51,7 @@ def demo_info(q=None):
     return {"folder": lib.folder, "error": lib.error, "fps": demo.FPS, "videos": lib.summary(), "total": lib.total,
             "tracks": an.tracks(cmd), "analysis": an.state, "analyzed": done, "analyzable": total,
             "fmdt_cmd": " ".join(shlex.quote(c) for c in cmd), "frames_ready": prep.ready(), "prep": prep.state,
-            "frames_dir": prep.dir, "night_out": ", ".join(roots) or demo_root(), "night_outs": roots,
+            "frames_dir": prep.dir, "night_out": ", ".join(roots) or (demo_roots() or ["(no folder of the nights yet: Machine > Disks and folders)"])[0], "night_outs": roots,
             "night_data_gb": size / 1e9, "night_files": n,
             "max_min": DEMO_MAX_MIN, "params": params}
 

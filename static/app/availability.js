@@ -10,15 +10,15 @@ import {optErr, updMode} from './start/options.js';
 export function updActions() {
   const s = ST; if (!s) return;
   const n = s.night || {}, run = !!n.running, d = s.disk || {}, pv = !!(s.preview && s.preview.running), off = NET.down ? 'no answer from the dashboard' : '';
-  fillDisks(); const sd = selDisk();
+  fillFolders(); const sd = selFolder();
   const demo = $('#f_demo').checked, prep = (DEMOI && DEMOI.prep) || {};
   const why = off || (run ? `a ${n.demo ? 'demo ' : ''}night is already running: stop it first (header)` : '')
     || (demo ? (!DEMOI ? 'checking the demo night…' : !DEMOI.videos.length ? 'there is no demo video on meteor' : prep.state === 'running' ? 'the demo night is being prepared…' : !DEMOI.frames_ready ? 'the demo night is not prepared yet: click “Prepare demo night”' : '') : '')
-    || ((demo || !$('#f_out').value.trim()) && !(sd && sd.mounted) ? 'the chosen disk is not mounted (Machine → Mount disks)' : '')
+    || ((demo || !$('#f_out').value.trim()) && !(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
+      : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')
     || untilErr() || optErr();
   setDis('#startBtn', why);
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
-  setDis('#mountBtn', off || (diskList().length && diskList().every(x => x.mounted) ? 'every known disk is already mounted (a disk not plugged in cannot be mounted)' : ''));
   const noCam = s.camera_usb === false && !$('#c_emu').checked ? 'no camera on USB (2676:ba02): plug it in, or tick “Pylon camera emulator”' : '';
   setDis('#camBtn', off || (run ? 'a night is running: the camera is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
   setDis('#prevStart', off || (run ? 'a night is running: watch it with its own live view' : pv ? 'the preview is already running' : noCam));
@@ -32,23 +32,23 @@ export function updActions() {
   if (typeof rActions === 'function') rActions();
 }
 
-// ---------------- external disks (SSD, HDD...): the night is recorded on the one chosen in Start ----------------
-const diskList = () => (ST && ST.disk && ST.disk.disks) || (DEF && DEF.disks) || [];
-export const selDisk = () => diskList().find(d => d.mount === $('#f_disk').value) || null;
-export const nightBase = () => (selDisk() || {}).base || (DEF ? DEF.base : '');
-let DISK_SIG = '';
-export function fillDisks() {   // the list follows the disks plugged in; the choice is kept (this browser)
-  const L = diskList(), rate = GB_PER_H[effPix()] || 311;
-  const sig = JSON.stringify(L.map(d => [d.mount, d.mounted, Math.round(d.free_gb || 0)])) + rate;
-  if (sig === DISK_SIG) return; DISK_SIG = sig;
-  const want = $('#f_disk').value || store('f_disk');
-  const best = [...L].filter(d => d.mounted).sort((a, b) => (b.free_gb || 0) - (a.free_gb || 0))[0];
-  const cur = L.find(d => d.mount === want && d.mounted) ? want : (best ? best.mount : (L[0] || {}).mount);
-  $('#f_disk').innerHTML = L.map(d => `<option value="${esc(d.mount)}" ${d.mount === cur ? 'selected' : ''} ${d.mounted ? '' : 'disabled'}>` +
-    esc(d.name + (d.mounted ? ` · ${num(d.free_gb)} GB free · ≈ ${num(Math.max(0, d.free_gb - 20) / rate, 1)} h of ${effPix()}` : ' · NOT MOUNTED')) + '</option>').join('');
+// ---------------- folders of the nights (Machine > Disks and folders): the night is recorded in the one chosen in Start ----------------
+const folderList = () => ((ST && ST.disk && ST.disk.folders) || (DEF && DEF.folders) || []).filter(f => f.write);
+const fval = f => f.path || f.key;   // a folder whose disk is not there has no path: its key stands for it
+export const selFolder = () => folderList().find(f => fval(f) === $('#f_folder').value) || null;
+export const nightBase = () => (selFolder() || {}).path || (DEF && DEF.base) || '(no folder of the nights)';
+let FOLDER_SIG = '';
+export function fillFolders() {   // the list follows the disks plugged in; the choice is kept (this browser), else the default one
+  const L = folderList(), rate = GB_PER_H[effPix()] || 311;
+  const sig = JSON.stringify(L.map(f => [fval(f), f.state, f.default, Math.round(f.free_gb || 0)])) + rate;
+  if (sig === FOLDER_SIG) return; FOLDER_SIG = sig;
+  const want = $('#f_folder').value || store('f_folder'), ok = f => f.state === 'ok';
+  const cur = L.find(f => fval(f) === want && ok(f)) || L.find(f => f.default && ok(f)) || L.find(ok) || L[0];
+  $('#f_folder').innerHTML = !L.length ? '<option value="">none yet: Machine → Disks and folders</option>' : L.map(f => `<option value="${esc(fval(f))}" ${f === cur ? 'selected' : ''} ${ok(f) ? '' : 'disabled'}>` +
+    esc(f.name + (ok(f) ? ` · ${num(f.free_gb)} GB free · ≈ ${num(Math.max(0, f.free_gb - 20) / rate, 1)} h of ${effPix()}` : ' · ' + f.state.toUpperCase())) + '</option>').join('');
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  $('#f_disk').addEventListener('change', () => { store('f_disk', $('#f_disk').value); updDest(); updPix(); updMode(); });
+  $('#f_folder').addEventListener('change', () => { store('f_folder', $('#f_folder').value); updDest(); updPix(); updMode(); });
 }

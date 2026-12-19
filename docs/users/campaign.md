@@ -32,8 +32,8 @@ the process of the first (stop the service first, `systemctl --user stop meteor-
 |---|---|---|
 | `--port` | port of the page | `8765` |
 | `--bind` | address listened on (`127.0.0.1`: the machine itself only) | `0.0.0.0` |
-| `--disk` | mount point of the external disk | `$DISK`, else `/run/media/$USER/ExtremePro` |
-| `--base` | folder of the night folders | `<disk>/meteors/Geminids_2026/ground/basler_1920_12mm` |
+| `--config` | the folders of the nights and the disks, chosen in **Machine → Disks and folders** | `~/.config/meteorlink/campaign.toml` |
+| `--base` | one more folder of the nights, for this run only (written first by Start, never saved) | none |
 | `--acq-dir` | folder of the acquisition program | `../basleracq` |
 | `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the acquisition folder |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
@@ -48,9 +48,9 @@ the header. Without a password everybody can do everything (open mode). See [Sev
 
 - Back by themselves: the dashboard, gpsd, chrony, the USB memory setting. Wait for the GPS fix and the clock sync.
 - **Not** back: a night that was running. Start it again from Start: same night folder, new launch.
-- The external disk is mounted by GNOME only when a desktop session is open. The dashboard tries to mount it at
-  start, and **Mount disks** (Machine tab) does the same; without a desktop session this needs the polkit rule of
-  `system/` (see `README.md`, *After a reboot*).
+- An external disk is mounted by GNOME only when a desktop session is open. The dashboard mounts the known disks
+  marked *automatic* at start and whenever they are plugged in (**Machine → Disks and folders**); without a desktop
+  session this needs the polkit rule of the install step `polkit-disks`.
 
 !!! info "The night does not depend on the page"
     `run_night.sh` runs in its own tmux server (`tmux -L geminids`, session `night`) and its own systemd scope, not
@@ -86,18 +86,55 @@ night runs, the notifications (🔔), the people connected, the role button, the
 
 ### Check the machine
 
-Open **Machine → Pre-flight checks** (they also run when Start is clicked): disk mounted and its autonomy, data
-already in the night folders, chrony and GPS fix, camera on USB and free (Pylon Viewer not running), programs,
+Open **Machine → Pre-flight checks** (they also run when Start is clicked): the folders of the nights and the hours
+they hold, data already in the night folder, chrony and GPS fix, camera on USB and free (Pylon Viewer not running), programs,
 USB memory, tmux, linger. The other blocks of the tab:
 
 | Block | What |
 |---|---|
+| Disks and folders | where the nights are recorded and read, and the external disks; see below |
 | Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers; a change restarts chrony and is refused during a night |
 | Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker |
 | Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
 | File indexer | GNOME localsearch: costly, keep it off during a night |
 | Wi-Fi, Remote desktop | read only: how the machine is reached; what needs rights is shown as a command to type |
 | Configuration | the settings of the machine, checked read only |
+
+### Disks and folders
+
+Nothing about the disks or the folders is written in the code: they are chosen in **Machine → Disks and folders**
+and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the same at the next start.
+
+- **Folders of the nights.** Each one holds night folders (`<folder>/<night>`). Replay reads them all; Start records
+  in the one marked ★ unless another one is chosen in its list, and only in those ticked *write*. **Add a folder…**
+  opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
+  made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
+  wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
+  the list deletes nothing; it is refused while the night records in it.
+- **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one),
+  and the known ones that are not. **Mount** / **Unmount** (before unplugging; refused while the night records on
+  it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
+  again until it is unplugged. A disk is known by the UUID of its file system, not by its label.
+- Without a desktop session (at boot, over SSH) udisks needs the polkit rule of the install step `polkit-disks`,
+  which lets the user of the dashboard mount any external disk.
+
+```toml
+# ~/.config/meteorlink/campaign.toml (written by the page; edit it by hand only while Campaign is stopped)
+[[folders]]
+disk = "5E2C-91A0"                # on this external disk (UUID); path is inside it ("" for its root)
+path = "meteors/2026/cam1"
+write = true                      # Start may record in it
+default = true                    # the one Start offers first
+
+[[folders]]
+path = "/data/archive/nights"     # no disk: an absolute path
+write = false                     # Replay only
+
+[[disks]]
+uuid = "5E2C-91A0"
+label = "ExtremePro"              # as it was when added
+automount = true
+```
 
 ### Focus and frame: the camera preview
 
@@ -114,14 +151,14 @@ reference: a setting is passed to the script only when it is changed.
 
 | Section | Fields |
 |---|---|
-| 1 Destination | disk, night folder, or a custom output folder (the resulting paths are shown) |
+| 1 Destination | folder of the nights, night folder, or a custom output folder (the resulting paths are shown) |
 | 2 Duration | stop time in UTC (`--until`, default: next day 05:45 UTC), or a duration in minutes |
 | 3 Camera | `.pfs`, raw format, compression, black level, camera options (`CAM_OPTS`) |
 | 4 Detection | the 4 FMDT preset settings, `FMDT_OPTS`, `FMDT_SHIFT`, `FMDT_BLACK`, `FMDT_EXTRA` |
 | 5 Options | GPS log, demo night, and the closed **Advanced settings** box (extra `basler_meteor_night` arguments, `FORCE=1`, camera emulator, table of the `run_night.sh` defaults) |
 
 **Raw format.** 12-bit `Mono12p` (about 311 GB/h, the default) or 8-bit `Mono8` (about 207 GB/h). The line under it
-says how many hours the chosen disk holds and how much the night needs until its stop time. Demo and emulator nights
+says how many hours the chosen folder holds and how much the night needs until its stop time. Demo and emulator nights
 are always 8-bit; a `--pixel-format` in the camera options wins over the field.
 
 **Compression.** `none` writes `seg_*.bin`; `zstd` or `lz4` ask the acquisition program to write lossless

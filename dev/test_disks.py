@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""The disks and the folders of the nights of MeteorLink Campaign (meteorlink/campaign/disks.py), without a disk:
+lsblk and udisksctl are simulated, the "disks" are folders of a temporary folder.
+
+    python3 dev/test_disks.py
+"""
+
+import json
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from meteorlink.core import CFG  # noqa: E402
+from meteorlink.campaign import disks  # noqa: E402
+
+FAIL = 0
+
+
+def check(what, ok):
+    global FAIL
+    print(("ok   " if ok else "FAIL ") + what)
+    FAIL += not ok
+
+
+TMP = tempfile.mkdtemp()
+MEDIA = os.path.join(TMP, "media")
+CFG.update(config=os.path.join(TMP, "conf", "campaign.toml"), base=None)
+
+# the machine: an internal disk (never offered), a USB SSD with one partition, a USB stick with a file system on
+# the whole device, a swap; MOUNTS: uuid -> mount point (None: not mounted); PLUGGED: the uuids plugged in
+MOUNTS = {"AAAA-1111": os.path.join(MEDIA, "SSD"), "BBBB-2222": None}
+PLUGGED = {"AAAA-1111", "BBBB-2222"}
+CALLS = []
+
+
+def lsblk():
+    def part(uuid, label, name):
+        return {"name": name, "path": "/dev/" + name, "uuid": uuid, "label": label, "fstype": "exfat", "size": "2000000000000",
+                "mountpoint": MOUNTS.get(uuid), "rm": False, "hotplug": False, "type": "part", "ro": False}
+    devs = [{"name": "nvme0n1", "path": "/dev/nvme0n1", "uuid": None, "fstype": None, "rm": False, "hotplug": False, "type": "disk",
+             "children": [dict(part("INT-0001", "", "nvme0n1p2"), fstype="ext4", mountpoint="/")]}]
+    if "AAAA-1111" in PLUGGED:
+        devs.append({"name": "sda", "path": "/dev/sda", "uuid": None, "fstype": None, "rm": False, "hotplug": True, "type": "disk",
+                     "children": [part("AAAA-1111", "SSD", "sda1"), dict(part("SWAP-1", "", "sda2"), fstype="swap")]})
+    if "BBBB-2222" in PLUGGED:
+        devs.append(dict(part("BBBB-2222", "My Stick", "sdb"), rm="1", type="disk"))
+    return json.dumps({"blockdevices": devs})
+
+
+def fake_run(cmd, timeout=10, env=None):
+    CALLS.append(cmd)
+    if cmd[0] == "lsblk":
+        return 0, lsblk() if "-J" in cmd else "lsblk 2.41"
+    if cmd[:2] == ["udisksctl", "mount"]:
+        uuid = cmd[-1].rsplit("/", 1)[1]
+        if uuid == "BBBB-2222" and FAIL_MOUNT:
+            return 1, "Error mounting: GDBus.Error:org.freedesktop.UDisks2.Error.NotAuthorized: Not authorized"
+        MOUNTS[uuid] = os.path.join(MEDIA, uuid)
+        os.makedirs(MOUNTS[uuid], exist_ok=True)
+        return 0, "Mounted /dev/x at %s" % MOUNTS[uuid]
+    if cmd[:2] == ["udisksctl", "unmount"]:
+        for u, d in (("AAAA-1111", "/dev/sda1"), ("BBBB-2222", "/dev/sdb")):
+            if cmd[-1] == d:
+                MOUNTS[u] = None
+        return 0, "Unmounted"
+    return 127, "not found"
+
+
+FAIL_MOUNT = False
+RUNNING = [None]
+disks.run = fake_run
+disks._running_out = lambda: RUNNING[0]
+os.makedirs(os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1", "12"))
+os.makedirs(os.path.join(TMP, "internal", "nights"))
+ext = lambda: disks.external_disks(fresh=True)   # lsblk is read at most every 2 s: again now, the test changed the disks
+
+# ---- what is plugged in
+e = ext()
+check("only the external file systems: the partition of the SSD and the stick (not the internal disk, not the swap)",
+      sorted(d["uuid"] for d in e) == ["AAAA-1111", "BBBB-2222"])
+check("an external disk says where it is mounted, or that it is not", {d["uuid"]: d["mount"] for d in e} == MOUNTS)
+
+# ---- no configuration yet
+check("no file: no folder, no default, no night folder, no error", disks.folders() == [] and disks.default_folder() is None
+      and disks.night_dir("12") is None and disks.load()[1] is None)
+
+# ---- folders added from the browser
+ssd_f = os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1")
+c, r = disks.set_folder({"action": "add", "path": ssd_f})
+check("a folder on an external disk is added", c == 200 and r["key"] == "AAAA-1111:meteors/cam1")
+conf = disks.load()[0]
+check("... kept as (UUID, path inside the disk), writable, the default, and its disk becomes known (automount)",
+      conf["folders"] == [{"disk": "AAAA-1111", "path": "meteors/cam1", "write": True, "default": True}]
+      and conf["disks"] == [{"uuid": "AAAA-1111", "label": "SSD", "automount": True}])
+c, r = disks.set_folder({"action": "add", "path": os.path.join(TMP, "internal", "nights")})
+check("a folder on no external disk: kept as an absolute path, not the default", c == 200
+      and disks.load()[0]["folders"][1] == {"disk": "", "path": os.path.realpath(os.path.join(TMP, "internal", "nights")), "write": True, "default": False})
+check("the same folder twice is refused", disks.set_folder({"action": "add", "path": ssd_f})[0] == 409)
+check("a relative path or a missing folder is refused", disks.set_folder({"action": "add", "path": "meteors"})[0] == 400
+      and disks.set_folder({"action": "add", "path": os.path.join(TMP, "nope")})[0] == 404)
+F = disks.folders()
+check("the folders as they are now: path, name with the label, state, nights", [(f["path"], f["name"], f["state"], f["nights"]) for f in F] ==
+      [(ssd_f, "SSD/meteors/cam1", "ok", 1), (os.path.realpath(os.path.join(TMP, "internal", "nights")), os.path.realpath(os.path.join(TMP, "internal", "nights")), "ok", 0)])
+check("default folder and night folder", disks.default_folder()["path"] == ssd_f and disks.night_dir("13") == os.path.join(ssd_f, "13"))
+check("Replay reads both, the default first", disks.night_bases() == [f["path"] for f in F])
+check("demo nights at the root of the external disk, or next to a folder off a disk",
+      disks.demo_roots() == [os.path.join(MOUNTS["AAAA-1111"], "dashboard_demo"), os.path.join(F[1]["path"], "dashboard_demo")])
+check("nights offered by Start: those found and today's", "12" in disks.campaign_nights())
+
+# ---- the file
+txt = open(CFG["config"]).read()
+check("the file is TOML read back the same", disks._clean(__import__("tomllib").loads(txt)) == disks.load()[0])
+check("a path with quotes, backslash and accents is written and read back",
+      disks._clean(__import__("tomllib").loads(disks.dumps({"folders": [{"disk": "", "path": '/a "b"\\c/é\x7f', "write": False, "default": False}], "disks": []})))["folders"][0]["path"] == '/a "b"\\c/é\x7f')
+check("a path inside a disk never goes above it", disks._clean({"folders": [{"disk": "AAAA-1111", "path": "../../etc"}]})["folders"][0]["path"] == "etc")
+
+# ---- write / default / remove
+k_int = F[1]["key"]
+check("default: only a folder Start may write", disks.set_folder({"action": "write", "key": k_int, "value": False})[0] == 200
+      and disks.set_folder({"action": "default", "key": k_int})[0] == 409)
+disks.set_folder({"action": "write", "key": k_int, "value": True})
+check("default moves", disks.set_folder({"action": "default", "key": k_int})[0] == 200 and disks.default_folder()["key"] == k_int)
+check("not writable any more: the default goes to another one", disks.set_folder({"action": "write", "key": k_int, "value": False})[0] == 200
+      and disks.default_folder()["key"] == "AAAA-1111:meteors/cam1")
+RUNNING[0] = os.path.join(ssd_f, "13")
+check("a folder the night records in cannot be removed", disks.set_folder({"action": "remove", "key": "AAAA-1111:meteors/cam1"})[0] == 409)
+RUNNING[0] = None
+check("an unknown folder or action is refused", disks.set_folder({"action": "remove", "key": "x"})[0] == 404
+      and disks.set_folder({"action": "shred", "key": k_int})[0] == 400)
+
+# ---- the disk goes away, comes back elsewhere
+MOUNTS["AAAA-1111"] = None
+ext()
+f0 = disks.folders()[0]
+check("its disk not mounted: no path, said so, not the default any more", f0["path"] is None and f0["state"] == "not mounted"
+      and disks.default_folder() is None)
+check("Start: no folder to write in", disks.night_dir("13") is None)
+PLUGGED.discard("AAAA-1111")
+ext()
+check("unplugged: said so, the label kept in the file", disks.folders()[0]["state"] == "not plugged in" and disks.folders()[0]["name"] == "SSD/meteors/cam1")
+check("a known disk not plugged in is still listed", any(d["uuid"] == "AAAA-1111" and not d["present"] for d in disks.disks_view()))
+PLUGGED.add("AAAA-1111")
+MOUNTS["AAAA-1111"] = os.path.join(MEDIA, "SSD1")   # mounted elsewhere (two disks with the same label, say)
+os.makedirs(os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1"), exist_ok=True)
+ext()
+check("found again where the disk is mounted now", disks.folders()[0]["path"] == os.path.join(MEDIA, "SSD1", "meteors", "cam1"))
+
+# ---- --base: for this run only
+CFG["base"] = os.path.join(TMP, "internal", "nights")
+F = disks.folders()
+check("--base comes first, is the default of this run, never twice", F[0]["source"] == "command line" and F[0]["default"]
+      and not any(f["default"] for f in F[1:]) and len([f for f in F if f["path"] == CFG["base"]]) == 1)
+check("--base is not in the file", "command line" not in open(CFG["config"]).read() and disks.set_folder({"action": "remove", "key": F[0]["key"]})[0] == 404)
+CFG["base"] = None
+
+# ---- mounting
+CALLS.clear()
+c, r = disks.mount_disk({"uuid": "BBBB-2222"})
+check("mount: udisks by UUID, without a question", c == 200 and ["udisksctl", "mount", "--no-user-interaction", "-b", "/dev/disk/by-uuid/BBBB-2222"] in CALLS)
+check("mount: a disk not plugged in, or internal, is refused", disks.mount_disk({"uuid": "INT-0001"})[0] == 404 and disks.mount_disk({"uuid": "ZZZ"})[0] == 404)
+RUNNING[0] = os.path.join(MOUNTS["BBBB-2222"], "x", "13")
+check("unmount: refused while the night records on it", disks.unmount_disk({"uuid": "BBBB-2222"})[0] == 409)
+RUNNING[0] = None
+c, r = disks.unmount_disk({"uuid": "BBBB-2222"})
+check("unmount: done, and held (not mounted again automatically)", c == 200 and MOUNTS["BBBB-2222"] is None and "BBBB-2222" in disks.HELD)
+check("set_disk: a disk plugged in becomes known, automount", disks.set_disk({"uuid": "BBBB-2222", "automount": True})[0] == 200
+      and {"uuid": "BBBB-2222", "label": "My Stick", "automount": True} in disks.load()[0]["disks"])
+check("automount: a disk unmounted from the page is left alone", disks.automount_once() == [])
+PLUGGED.discard("BBBB-2222"); disks.automount_once(); PLUGGED.add("BBBB-2222")
+check("automount: unplugged and plugged again, it is mounted", disks.automount_once() == ["BBBB-2222"] and MOUNTS["BBBB-2222"])
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear()
+FAIL_MOUNT = True
+c, r = disks.mount_disk({"uuid": "BBBB-2222"})
+check("mount refused by polkit: says which install step is missing", c == 500 and "polkit-disks" in r["error"])
+check("automount: a failure is not tried again before a minute", disks.automount_once() == [])
+FAIL_MOUNT = False
+check("forget: refused while folders are on it", disks.set_disk({"uuid": "AAAA-1111", "forget": True})[0] == 409)
+check("forget: done", disks.set_disk({"uuid": "BBBB-2222", "forget": True})[0] == 200
+      and all(d["uuid"] != "BBBB-2222" for d in disks.load()[0]["disks"]))
+check("a bad UUID is refused", disks.set_disk({"uuid": "../x"})[0] == 400)
+check("Mount disks: every known disk plugged in", disks.mount_known()[0] == 200)
+
+# ---- browse and make a folder
+c, r = disks.browse({})
+check("browse: the places to start from", c == 200 and r["roots"][0]["name"] == "Home folder" and r["roots"][-1]["path"] == "/")
+os.makedirs(os.path.join(TMP, "internal", ".hidden"))
+c, r = disks.browse({"path": os.path.join(TMP, "internal")})
+check("browse: the sub-folders, without the hidden ones, the parent, writable", c == 200 and r["dirs"] == ["nights"]
+      and r["parent"] == os.path.realpath(TMP) and r["writable"])
+check("browse: not a folder", disks.browse({"path": os.path.join(TMP, "nope")})[0] == 404 and disks.browse({"path": "x"})[0] == 400)
+c, r = disks.make_dir({"path": os.path.join(TMP, "internal"), "name": "campaign 2027"})
+check("mkdir: a new folder", c == 200 and os.path.isdir(r["path"]))
+check("mkdir: a slash, '..' or an existing name is refused", disks.make_dir({"path": TMP, "name": "a/b"})[0] == 400
+      and disks.make_dir({"path": TMP, "name": ".."})[0] == 400 and disks.make_dir({"path": os.path.join(TMP, "internal"), "name": "nights"})[0] == 409)
+
+# ---- a file that cannot be read
+with open(CFG["config"], "w") as f:
+    f.write("[[folders]\npath = ")
+conf, err = disks.load()
+check("a broken file: no folder, the error said", conf["folders"] == [] and err and "cannot be read" in err)
+disks.set_folder({"action": "add", "path": os.path.join(TMP, "internal", "nights")})
+check("... kept as .bak before the next save", os.path.exists(CFG["config"] + ".bak") and disks.load()[1] is None)
+
+check("storage(): everything the Machine tab shows", set(disks.storage()) >= {"disks", "folders", "config", "config_error", "cli"})
+
+import shutil  # noqa: E402
+shutil.rmtree(TMP)
+print("%d failure(s)" % FAIL)
+sys.exit(1 if FAIL else 0)

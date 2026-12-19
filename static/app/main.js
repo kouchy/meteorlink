@@ -29,6 +29,7 @@ import './replay/video.js';
 
 // ---- the campaign ----
 import {init as machine} from './machine.js';
+import {init as storage} from './storage.js';
 import {init as timesource} from './timesource.js';
 import {init as shell} from './shell.js';
 import {init as roles, roleDenied, setClose} from './roles.js';
@@ -69,6 +70,7 @@ replayMarkup();   // first: the other init() look up its elements
 core();
 datetime();
 machine();
+storage();
 timesource();
 shell();
 roles();

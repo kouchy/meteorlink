@@ -1,6 +1,6 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
-import {fillDisks, nightBase, selDisk, updActions} from '../availability.js';
+import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
 import {poll} from '../monitor/status.js';
 import {blackText, blackUncalibrated, updBlack} from './camera.js';
 import {demoFolder, demoRecentlyUsed, effPix, GB_PER_H, updPix} from './kind.js';
@@ -15,7 +15,7 @@ export async function loadDefaults() {
   const r = await api('/api/defaults');
   if (r.error) { setTimeout(loadDefaults, 5000); return; }
   setDEF(r);
-  fillDisks();
+  fillFolders();
   $('#f_night').innerHTML = [...new Set([...DEF.nights, DEF.night])].map(x => `<option ${x === DEF.night ? 'selected' : ''}>${x}</option>`).join('');
   if (!$('#f_until').value) $('#f_until').value = DEF.until;
   if (!$('#f_camopts').value) $('#f_camopts').value = DEF.cam_opts;
@@ -73,8 +73,8 @@ async function runPreflight() {   // checks for the raw format and the duration 
   const t = Date.parse((fd.until || '') + 'Z');
   const hours = fd.demo ? ((parseFloat(fd.duration_min) || 5) / 60).toFixed(2)   // a demo night lasts its duration, not until the stop time
     : !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : '';
-  const dk = (fd.out && !fd.demo ? '' : fd.disk) || '';   // a demo night goes to the chosen disk too
-  const r = await api(`/api/preflight?pixfmt=${encodeURIComponent(effPix())}&hours=${hours}` + (dk ? '&disk=' + encodeURIComponent(dk) : '') + (!fd.demo && fd.night ? '&night=' + encodeURIComponent(fd.night) : ''));
+  const dk = (fd.out && !fd.demo ? '' : fd.folder) || '';   // a demo night goes to the chosen folder too
+  const r = await api(`/api/preflight?pixfmt=${encodeURIComponent(effPix())}&hours=${hours}` + (dk ? '&folder=' + encodeURIComponent(dk) : '') + (!fd.demo && fd.night ? '&night=' + encodeURIComponent(fd.night) : ''));
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];
 }
@@ -94,15 +94,10 @@ export function init() {
   $('#f_out').oninput = updDest;
   $('#f_night').onchange = () => {
     const n = parseInt($('#f_night').value, 10);
-    if (n) $('#f_until').value = `2026-12-${String(n + 1).padStart(2, '0')}T05:45:00`; updUntil(); updDest();
+    const d = new Date(), end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), n + 1));   // the morning after the night n of this month
+    if (n) $('#f_until').value = end.toISOString().slice(0, 10) + 'T05:45:00'; updUntil(); updDest();
   };
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);
-  $('#mountBtn').onclick = () => busy($('#mountBtn'), async () => {
-    const t = notify('info', 'Mounting the disks…', 60000);
-    const r = await api('/api/mount', {}); t.remove();
-    if (r.error) notify('error', 'Disks: ' + r.error); else notify('ok', 'Disks: ' + (r.output || 'mounted'));
-    await poll(); preflight();
-  });
   $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
     const fd = formData($('#startForm'));
     $('#startMsg').textContent = 'running the pre-flight checks…';
@@ -116,7 +111,7 @@ export function init() {
     const real = !fd.demo && !fd.emulator, pix = effPix();
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
     const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${fd.demo ? 'DEMO NIGHT · recorded videos through the camera emulator · the real camera is NOT used'
-      : fd.emulator ? 'TEST NIGHT · camera emulator test pattern · the real camera is NOT used' : `⚠ REAL NIGHT · the REAL CAMERA records onto ${esc((selDisk() || {}).name || 'the chosen disk')}`}</div>` +
+      : fd.emulator ? 'TEST NIGHT · camera emulator test pattern · the real camera is NOT used' : `⚠ REAL NIGHT · the REAL CAMERA records into ${esc((selFolder() || {}).name || 'the chosen folder')}`}</div>` +
       (real && demoRecentlyUsed() ? '<p class="lvl warn">You were using the demo a moment ago: this starts the REAL camera, not the demo videos. For a demo, cancel and tick "Demo night".</p>' : '') +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED:</p><table>${pfRows(bad)}</table>` : '') +
       (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}:</p><table>${pfRows(warn)}</table>` : '') +

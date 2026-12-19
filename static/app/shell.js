@@ -2,6 +2,7 @@ import {$, CUR_TAB, setCUR_TAB, ST} from './base/core.js';
 import {palLoad, store, US} from './base/theme.js';
 import {loadLog} from './logs.js';
 import {mcChecks, mcLoad, mixLoad, netLoad} from './machine.js';
+import {stLoad} from './storage.js';
 import {tsLoad} from './timesource.js';
 import {drawCharts, render} from './monitor/status.js';
 import {rDrawImage, rDrawTimeline} from './replay/draw.js';
@@ -40,7 +41,7 @@ export function init() {
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
     document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
-    if (b.dataset.tab === 'pre') { preflight(); mcLoad(); mcChecks(); mixLoad(); netLoad(); tsLoad(); }
+    if (b.dataset.tab === 'pre') { preflight(); stLoad(); mcLoad(); mcChecks(); mixLoad(); netLoad(); tsLoad(); }
     if (b.dataset.tab === 'mon') drawCharts(ST);
     if (b.dataset.tab === 'logs') loadLog();
     if (b.dataset.tab === 'replay') rOnEnter();

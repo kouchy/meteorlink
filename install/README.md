@@ -68,7 +68,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `timesource` | req | - | yes | `/usr/local/sbin/meteorlink-timesource` (from `system/`, owned by root) and `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through `pkexec` without a password, as root and as nobody else (the rule checks the target user too). It is how the Machine tab chooses the time source (GPS or NTP servers); the program accepts nothing else. Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. |
 | `linger` | req | req | no | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
 | `dashboard-service` | req | req | no | `~/.config/systemd/user/meteor-dashboard.service`, enabled and started. The unit of the repository, with `ExecStart` following where this copy is. |
-| `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount the disks with the given labels without a desktop session (at boot, from SSH). |
+| `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount any external disk (never an internal one) without a desktop session: at boot, from SSH, from the Machine tab. |
 | `sleep-off` | req | opt | yes | Masks `sleep`, `suspend`, `hibernate`, `hybrid-sleep`: nothing inhibits sleep during a night. |
 | `hostname` | req | - | yes | **Dangerous.** The name of the machine (proposed: `meteorlink`; lower case letters, digits, dashes), set with `hostnamectl` and given to `127.0.1.1` in `/etc/hosts`. It is how a computer or a phone on its Wi-Fi reaches it: `http://NAME.local` for the dashboard, `ssh USER@NAME.local`; the Wi-Fi network of `wifi-ap` takes this name by default. An existing Wi-Fi network is not renamed: the step prints the `nmcli` command that does it. Uninstalling gives the former name back. |
 | `ssh` | req | opt | yes | `openssh-server`, enabled (`deploy.sh` goes through it). |
@@ -131,9 +131,9 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
 - **Secrets** (Wi-Fi passphrase, RDP password) are typed without echo, twice, and are never printed, logged or stored.
   The Wi-Fi passphrase is given to `nmcli` without sudo (the arguments of a sudo command go to the system journal);
   the RDP password is given to `grdctl` on its standard input.
-- **Answers that are not secret** (device of the GPS, disk labels, interface, SSID...) are saved in
+- **Answers that are not secret** (device of the GPS, interface, SSID...) are saved in
   `~/.local/state/meteor_dashboard/install-answers` and proposed again. They can be given in advance:
-  `METEORLINK_GPS_DEVICE`, `METEORLINK_GPS_OPTIONS`, `METEORLINK_GPS_OFFSET`, `METEORLINK_DISK_LABELS`,
+  `METEORLINK_GPS_DEVICE`, `METEORLINK_GPS_OPTIONS`, `METEORLINK_GPS_OFFSET`,
   `METEORLINK_SERVER_ARGS`, `METEORLINK_AP_IFACE`, `METEORLINK_AP_SSID`, `METEORLINK_AP_NAME`, `METEORLINK_AP_ADDRESS`,
   `METEORLINK_RDP_USER`, `METEORLINK_GREETER_CONFIG`. No machine, user, disk, network or interface name is built in.
 - **What was put in place is recorded** in `~/.local/state/meteor_dashboard/install-manifest` (one line per file,

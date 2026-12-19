@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MeteorLink Campaign · night control and review: web dashboard of the whole-night meteor acquisition.
 
-    python3 campaign.py serve [--port 8765] [--bind 0.0.0.0] [--base NIGHTS] ...   the dashboard (what the service runs)
+    python3 campaign.py serve [--port 8765] [--bind 0.0.0.0] [--config FILE] ...   the dashboard (what the service runs)
     python3 campaign.py set-operator-password                                       define it, or remove it (empty)
 
 Python 3.11 or newer and numpy. Serves a single page (static/index.html) and a small JSON API:
@@ -30,7 +30,7 @@ from meteorlink.review import replay
 from meteorlink import roles
 
 from meteorlink.core import CFG, DEMO, HERE, STATE_DIR, hold_lock
-from meteorlink.campaign.disks import DISK_LABELS, mount_ssd, mounted_disks
+from meteorlink.campaign.disks import automount_loop, load as config_error, night_bases
 from meteorlink.campaign.launch import end_watch
 from meteorlink.campaign.procs import scan_procs
 from meteorlink.campaign.status import SYSMON, build_status
@@ -45,8 +45,9 @@ def main(argv=None):
     ap = sub.add_parser("serve", help="start the dashboard")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--bind", default="0.0.0.0")
-    ap.add_argument("--disk", default=os.environ.get("DISK", "/run/media/%s/ExtremePro" % os.environ.get("USER", "")))
-    ap.add_argument("--base", default=None, help="folder holding the night folders (default: <disk>/meteors/...)")
+    ap.add_argument("--config", default=None,
+                    help="the folders of the nights and the disks, chosen in the Machine tab (default: ~/.config/meteorlink/campaign.toml)")
+    ap.add_argument("--base", default=None, help="a folder of the nights for this run only, written first by Start (not saved)")
     ap.add_argument("--acq-dir", default=os.path.join(os.path.dirname(HERE), "basleracq"),
                     help="basleracq folder holding run_night.sh (default: ../basleracq)")
     ap.add_argument("--fmdt-bin", default=None)
@@ -57,7 +58,7 @@ def main(argv=None):
     a = top.parse_args(argv)
     if a.cmd == "set-operator-password":
         raise SystemExit(roles.set_password_cli(ROLES.path))
-    CFG.update(disk=a.disk, base=a.base or os.path.join(a.disk, "meteors/Geminids_2026/ground/basler_1920_12mm"),
+    CFG.update(config=a.config and os.path.abspath(a.config), base=a.base and os.path.abspath(a.base),
                acq_dir=os.path.abspath(a.acq_dir), preview_root=a.preview_root, verbose=a.verbose,
                fmdt_bin=a.fmdt_bin or os.path.normpath(os.path.join(os.path.abspath(a.acq_dir), "..", "fmdt", "build", "bin",
                                                                     "fmdt-detect-opt-no-fail")))
@@ -79,13 +80,14 @@ def main(argv=None):
     sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
     machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
     sounds.start()
-    if not all(d["mounted"] for d in mounted_disks()) or len(mounted_disks()) < len(DISK_LABELS):
-        code, r = mount_ssd()  # at boot no desktop session has automounted the disks yet
-        print("disk mount attempt: %s" % (r.get("output") or r.get("error")), flush=True)
+    threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     srv = ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.daemon_threads = True
-    print("Meteor dashboard on http://%s:%d/  (acq dir %s, nights in %s)" % (a.bind, a.port, CFG["acq_dir"],
-                                                                         CFG["base"]), flush=True)
+    _, err = config_error()
+    print("MeteorLink Campaign on http://%s:%d/  (acq dir %s, folders of the nights: %s)" % (
+        a.bind, a.port, CFG["acq_dir"], ", ".join(night_bases()) or "none yet, choose them in Machine > Disks and folders"), flush=True)
+    if err:
+        print("WARNING: " + err, flush=True)
     print("roles: %s" % ("operator password defined, the others only read" if ROLES.enabled() else
                          "OPEN MODE, no operator password: everybody can do everything (page: header, or campaign.py set-operator-password)"), flush=True)
     try:

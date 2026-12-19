@@ -11,7 +11,7 @@ import time
 
 from meteorlink.campaign.camera import list_pfs, pfs_black, stop_preview, with_black_level
 from meteorlink.core import CFG, DEMO, DEMO_MAX_MIN, PFS_DIR, RAW_FORMATS, STATE_DIR, STATE_FILE, iso, run, utc_now, write_json
-from meteorlink.campaign.disks import DEMO_DIRNAME, SUBDIR, demo_root, disk_of, campaign_nights, mounted_disks, night_dir
+from meteorlink.campaign.disks import DEMO_DIRNAME, campaign_nights, default_folder, disk_of, folders, fs_root, night_dir, write_folder
 from meteorlink.campaign.fmdt import (
     DEMO_PRESET, FMDT_PARAMS, FMDT_PAUSE, CAMPAIGN_PRESET, check_fmdt_params, fmdt_live_wrapper, live_files,
     preset_values, rn_fmdt_params,
@@ -61,28 +61,25 @@ def _start_night(p):
             dur = min(DEMO_MAX_MIN, float(p.get("duration_min") or 5))
         except ValueError:
             return 400, {"error": "duration must be a number of minutes"}
-        ddisk = (p.get("disk") or "").strip() or CFG["disk"]
-        dk = next((d for d in mounted_disks() if d["mount"] == ddisk), None)
-        if not dk or not dk["mounted"]:
-            return 400, {"error": "disk %s is not mounted" % ddisk}
-        p = dict(p, out=(p.get("out") or "").strip() or os.path.join(demo_root(ddisk), utc_now().strftime("%Y%m%d_%H%M%S")),
+        dfold = _chosen_folder(p)
+        if not (p.get("out") or "").strip() and not dfold:
+            return 400, {"error": NO_FOLDER if not (p.get("folder") or "").strip() else "the chosen folder of the nights cannot be written now"}
+        p = dict(p, out=(p.get("out") or "").strip() or os.path.join(dfold["demo_root"], utc_now().strftime("%Y%m%d_%H%M%S")),
                  until="", duration_min="%g" % dur, cam_pfs=DEMO["prep"].pfs, cam_opts="--fps 25", fmdt_shift="", fmdt_black="",
                  pixel_format="Mono8",
                  emulator=True, force=True)
     nightn = str(p.get("night", "")).strip()
     out = (p.get("out") or "").strip()
-    disk = (p.get("disk") or "").strip() or CFG["disk"]
     if not out:
         if not re.fullmatch(r"\d{1,2}", nightn):
             return 400, {"error": "night must be a day number (e.g. 12)"}
-        dk = next((d for d in mounted_disks() if d["mount"] == disk), None)
-        if not dk:
-            return 400, {"error": "unknown disk: %s" % disk}
-        if not dk["mounted"]:
-            return 400, {"error": "disk %s is not mounted" % disk}
-        out = night_dir(nightn, disk)
+        fold = _chosen_folder(p)
+        if not fold:
+            return 400, {"error": NO_FOLDER if not (p.get("folder") or "").strip() and not folders() else
+                         "the chosen folder of the nights cannot be written now (Machine > Disks and folders)"}
+        out = night_dir(nightn, fold["path"])
     out = os.path.abspath(os.path.expanduser(out))
-    disk = disk_of(out) or disk   # run_night.sh checks itself that OUT is on an external disk
+    disk = disk_of(out) or fs_root(out)   # DISK of run_night.sh: the disk of the night (it only checks it)
     args = []
     until = (p.get("until") or "").strip()
     dur = str(p.get("duration_min") or "").strip()
@@ -280,12 +277,23 @@ def stop_night(p):
     return 200, {"ok": True, "signalled": targets}
 
 
+NO_FOLDER = "no folder of the nights yet: choose one in Machine > Disks and folders"
+
+
+def _chosen_folder(p):
+    """The folder of the nights a start records in: the one sent (folder), else the default one; None when it
+    cannot be written now."""
+    want = (p.get("folder") or "").strip()
+    return write_folder(want) if want else default_folder()
+
+
 def defaults():
     day = default_day()
     nightn = day.strftime("%d")
     end = (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00")
     rnd = run_night_defaults()
-    return {"night": nightn, "nights": campaign_nights(), "base": CFG["base"], "until": end,
+    df = default_folder()
+    return {"night": nightn, "nights": campaign_nights(), "base": df["path"] if df else None, "until": end,
             "cam_opts": rnd.get("CAM_OPTS", DEFAULT_CAM_OPTS), "fmdt_opts": rnd.get("FMDT_OPTS", DEFAULT_FMDT_OPTS),
             "fmdt_extra": rnd.get("FMDT_EXTRA", ""), "fmdt_shift": rnd.get("FMDT_SHIFT", "auto"),
             "pixel_format": rnd.get("PIXEL_FORMAT", "Mono12p"), "raw_formats": RAW_FORMATS,
@@ -299,4 +307,4 @@ def defaults():
             "run_night_vars": [{"name": k, "default": v, "value": expand_rn(v)} for k, v in rnd.items()],
             "logs_base": expand_rn(rnd.get("LOGS", "$HOME/workspace/mission/output/$NIGHT")),
             "state_dir": STATE_DIR, "acq_dir": CFG["acq_dir"],
-            "pfs_dir": PFS_DIR, "disk": CFG["disk"], "disks": mounted_disks(), "subdir": SUBDIR, "tmux": "tmux -L geminids attach -t %s" % TMUX_SESSION}
+            "pfs_dir": PFS_DIR, "folders": folders(), "tmux": "tmux -L geminids attach -t %s" % TMUX_SESSION}

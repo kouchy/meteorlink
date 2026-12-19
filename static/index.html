@@ -141,16 +141,16 @@
 
 <!-- ============================== START ============================== -->
 <section class="tab" id="tab-start">
-  <p class="intro">Launch a whole-night acquisition (camera → raw segments on the chosen external disk + real-time FMDT). Pick the disk, the night, the stop time (UTC) and the settings; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed.</p>
+  <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time (UTC) and the settings; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed.</p>
   <form id="startForm" onsubmit="return false">
     <div class="fsec"><div class="fsk"><span class="n">1</span>Destination<span class="sub">where the night is written</span></div>
     <div class="row">
-      <label>Disk (raw data, clips)
-        <select name="disk" id="f_disk"></select></label>
+      <label title="The folders Start may write, chosen in Machine &gt; Disks and folders">Folder of the nights (raw data, clips)
+        <select name="folder" id="f_folder"></select></label>
       <label>Night (folder)
         <select name="night" id="f_night"></select></label>
       <label>Custom output folder (optional, overrides the night)
-        <input name="out" id="f_out" class="wide" placeholder="(default: base/night)"></label>
+        <input name="out" id="f_out" class="wide" placeholder="(default: folder/night)"></label>
     </div>
     <p class="note mono" id="destInfo"></p>
     </div>
@@ -244,13 +244,30 @@
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
-  <p class="intro">The machine meteor: <b>pre-flight checks</b> to pass before a night (chosen disk mounted with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), <b>Mount disks</b> after a reboot if no desktop session did it, then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>Wi-Fi</b> access point and the <b>remote desktop</b> (both read-only), and the <b>configuration</b> of the machine.</p>
-  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
+  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>Wi-Fi</b> access point and the <b>remote desktop</b> (both read-only), and the <b>configuration</b> of the machine.</p>
+  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
   <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
-  <div class="row"><button class="btn" id="pfBtn">Refresh</button><button class="btn" id="mountBtn" data-op>Mount disks</button>
+  <div class="row"><button class="btn" id="pfBtn">Refresh</button>
     <span class="muted" id="pfTime"></span></div>
   <table id="pf"></table>
+  </div>
+  <div class="msec" id="mc-storage">
+  <h2><ui-icon name="hard-drive"></ui-icon>Disks and folders</h2>
+  <p class="note">Where the nights are recorded (Start) and read (Replay), and the external disks Campaign mounts: kept in
+    <span class="mono" id="stConf">—</span>, the same at the next start. A folder on an external disk is found again wherever
+    the disk is mounted next time; a disk is known by the UUID of its file system, not by its label. Only external disks
+    (USB...) are offered, never an internal one.</p>
+  <p class="note lvl error" id="stErr" hidden></p>
+  <h3>Folders of the nights</h3>
+  <table id="stFolders"><tr><td class="muted">—</td></tr></table>
+  <div class="row"><button type="button" class="btn" id="stAdd" data-op><ui-icon name="plus" size="sm"></ui-icon>Add a folder…</button>
+    <span class="note">Start records <span class="mono">&lt;folder&gt;/&lt;night&gt;</span> in the folder marked ★ unless another one is chosen there.</span></div>
+  <h3>External disks</h3>
+  <table id="stDisks"><tr><td class="muted">—</td></tr></table>
+  <div class="row"><button type="button" class="btn" id="mountBtn" data-op><ui-icon name="hard-drive" size="sm"></ui-icon>Mount the known disks</button>
+    <button type="button" class="btn" id="stRefresh"><ui-icon name="refresh-cw" size="sm"></ui-icon>Refresh</button>
+    <span class="note" id="stMsg"></span></div>
   </div>
   <div class="msec" id="mc-clock">
   <h2><ui-icon name="clock"></ui-icon>Chrony</h2>

@@ -106,9 +106,9 @@ export function render(s) {
   const drow = (mark, name, free, hrs, cls, title) => `<tr class="${cls || ''}" title="${esc(title)}"><td>${esc(name)}</td><td>${free}</td><td>${hrs}</td></tr>`;
   const rows = [drow(main.current ? '●' : '', main.name, main.mounted ? num(main.free_gb) : '—', main.mounted ? (main.hours_left != null ? num(main.hours_left, 1) : '') : 'not mounted',
       'lvl ' + dlvl, `${main.mount || ''}: disk of the night (raw segments, clips, ground truth)`)]
-    .concat(DL.slice(1).map(x => drow('', x.name, x.mounted ? num(x.free_gb) : '—', x.mounted ? (x.hours_left != null ? num(x.hours_left, 1) : '') : 'not mounted',
-      x.mounted ? '' : 'lvl error', `${x.mount} (${x.fs || '?'}): other external disk`)))
-    .concat(drow('', 'Internal', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', 'Internal disk of meteor: FMDT per-frame logs, console logs, dashboard files'));
+    .concat(DL.slice(1).map(x => drow('', x.name, x.mounted ? num(x.free_gb) : '—', x.mounted ? (x.hours_left != null ? num(x.hours_left, 1) : '') : (x.state || 'not mounted'),
+      x.mounted ? '' : 'lvl error', `${x.mount}: another disk with a folder of the nights (Machine > Disks and folders)`)))
+    .concat(drow('', 'Internal', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', 'Internal disk of the machine: FMDT per-frame logs, console logs, dashboard files'));
   const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : ''].filter(Boolean).join(' · ');
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab"><colgroup><col><col style="width:3.4em"><col style="width:3em"></colgroup><tr><th>disk</th><th>GB</th><th title="hours of recording left at the current rate">h</th></tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');

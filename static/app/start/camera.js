@@ -1,6 +1,6 @@
 import {$, api, ask, DEF, notify, num} from '../base/core.js';
 import {formData} from '../base/datetime.js';
-import {selDisk} from '../availability.js';
+import {selFolder} from '../availability.js';
 import {effPix, updPix} from './kind.js';
 
 // Black level of the camera: one value for the Start form and the camera settings of Camera / Replay, kept in
@@ -18,7 +18,7 @@ export async function cmpMeasure() {
   try {
     const r = await (await fetch('/api/compress/estimate')).json();
     if (r.error) { info.textContent = r.error; info.classList.add('warnc'); return; }
-    const d = selDisk(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
+    const d = selFolder(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
     for (const k of ['zstd', 'lz4']) if (r.codecs[k] && r.codecs[k].available) CMP[k] = r.codecs[k].ratio;
     const one = (name, c) => !c.available ? `${name}: ${c.why}` :
       `${name} ÷${num(c.ratio, 2)} → ${num(rate / c.ratio)} GB/h` + (d && d.free_gb != null ? `, ${d.name} holds ≈ ${num(Math.max(0, d.free_gb - 20) / (rate / c.ratio), 1)} h` : '') +

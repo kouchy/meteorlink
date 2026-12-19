@@ -11,9 +11,9 @@ from meteorlink.campaign.acqlog import ACQ_LOG
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CAM_USB, CLOCK, GPS
 from meteorlink.core import (
-    CFG, GB_PER_HOUR, STATE_FILE, STATUS_PERIOD_S, disk_free_gb, is_mountpoint, iso, read_json, tail_lines,
+    CFG, GB_PER_HOUR, STATE_FILE, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines,
 )
-from meteorlink.campaign.disks import disk_of, mounted_disks, night_dir
+from meteorlink.campaign.disks import default_folder, disk_of, folders, fs_root, night_dir
 from meteorlink.campaign.fmdt import (
     FMDT_PARAMS, FMDT_PAUSE, CAMPAIGN_PRESET, PRESETS_FILE, fmdt_info, live_files, preset_values, rn_fmdt_params,
 )
@@ -105,7 +105,7 @@ def paths_info(night, procs, fmdt):
     r.append(("FMDT program", get("FMDT_BIN"), ""))
     r.append(("Camera -> FMDT pipe (FIFO)", get("FIFO"), ""))
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
-    return {"write": fmt(w), "read": fmt(r), "base": CFG["base"], "planned": planned, "night": nightn}
+    return {"write": fmt(w), "read": fmt(r), "base": (default_folder() or {}).get("path"), "planned": planned, "night": nightn}
 
 
 class SysMonitor:
@@ -350,10 +350,14 @@ def build_status():
         r["console_tail"] = tail_lines(night["console_log"], 40)
 
     # disk
-    dmount = (disk_of(out) if out else None) or CFG["disk"]
-    disk = {"mount": dmount, "name": os.path.basename(dmount), "label": os.path.basename(dmount.rstrip("/")) or dmount,
-            "mounted": is_mountpoint(dmount)}
-    free, total = disk_free_gb(out or CFG["base"])
+    fl = folders()
+    df = next((f for f in fl if f["write"] and f["state"] == "ok" and f["default"]), None) or \
+        next((f for f in fl if f["write"] and f["state"] == "ok"), None)
+    where = out or (df or {}).get("path")
+    dmount = (disk_of(where) or fs_root(where)) if where else None
+    disk = {"mount": dmount, "name": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "",
+            "label": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "", "mounted": bool(dmount)}
+    free, total = disk_free_gb(where) if where else (None, None)
     disk.update(free_gb=free, total_gb=total)
     ifree, itotal = disk_free_gb(os.path.expanduser("~"))  # internal disk: FMDT per-frame logs, dashboard state, console logs
     disk.update(int_free_gb=ifree, int_total_gb=itotal)
@@ -371,12 +375,26 @@ def build_status():
                 disk.update(rate_raw_gb_h=rate, compress_ratio=round(ratio, 2), compression=acq["session"]["compression"])
                 rate /= ratio
     disk["rate_gb_h"] = rate
-    disks = mounted_disks()
+    disks, seen = [], set()
+    for f in fl:   # one line per disk that holds a writable folder of the nights (its free space is shared)
+        if not f["write"]:
+            continue
+        if f["state"] in ("ok", "read-only"):
+            m = disk_of(f["path"]) or fs_root(f["path"])
+            if m in seen:
+                continue
+            seen.add(m)
+            disks.append({"mount": m, "name": f["label"] or os.path.basename(m.rstrip("/")) or m, "mounted": True,
+                          "free_gb": f["free_gb"], "total_gb": f["total_gb"], "current": m == dmount})
+        elif f["key"] not in seen:
+            seen.add(f["key"])
+            disks.append({"mount": f["name"], "name": f["label"] or f["name"], "mounted": False, "free_gb": None,
+                          "current": False, "state": f["state"]})
     for d in disks:   # hours of recording each disk can still hold (at the current rate, else Mono12p)
-        d["current"] = d["mount"] == dmount
         r_ = rate or GB_PER_HOUR["Mono12p"]
         d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / r_ if d["free_gb"] is not None else None
     disk["disks"] = disks
+    disk["folders"] = fl   # Start: the folders it may record in, refreshed with the status
     if rate and free is not None:
         usable = max(0.0, free - 20.0)  # --min-free-gb default
         disk["hours_left"] = usable / rate

@@ -649,16 +649,17 @@ class World:
                     self.problems, self.psince = True, now - 12 * 60
                 self.scenario = name
 
-    def start_run(self, started, until, duration_min, name=None, emulator=False, demo=False, disk=DISK, free0=3620.0, pixfmt="Mono12p"):
+    def start_run(self, started, until, duration_min, name=None, emulator=False, demo=False, disk=DISK, free0=3620.0, pixfmt="Mono12p", base=None):
         name = name or default_day(started).strftime("%d")
         if demo:
             folder = "%s/%s/%s" % (disk, DEMO_DIRNAME, ut(started, "%Y%m%d_%H%M%S"))
             n = SimNight(os.path.basename(folder), folder, started + 3, kind="demo night", seg_frames=3000, fps=DEMO_FPS, w=DW, h=DH,
                          fmt="Mono8", seed=SEED + 5, sky=2, disk=disk)
         else:
-            folder = "%s/%s/%s" % (disk, SUBDIR, name)
+            base = base or "%s/%s" % (disk, SUBDIR)
+            folder = "%s/%s" % (base, name)
             if folder in self.nights and not self.nights[folder].live:   # never replace a recorded sample night
-                folder = "%s/%s/%s" % (disk, SUBDIR, "20" if name != "20" else "21")
+                folder = "%s/%s" % (base, "20" if name != "20" else "21")
             n = SimNight(os.path.basename(folder), folder, started + 3, seed=SEED + 4, disk=disk, fmt=pixfmt)
         end = None
         if until:
@@ -803,17 +804,250 @@ class Acq:
 # ------------------------------------------------------------------------------------------------------------------ #
 
 def disks(w, now, acq=None):
-    cur = (w.last[0].disk if w.last else None) or DISK
-    free = {DISK: 3620.0, DISK2: 12950.0}
+    """The disks holding a writable folder of the nights, as the Monitor shows them, and the mount of the night."""
+    cur = (w.last[0].disk if w.last else None) or (stor_default() or {}).get("at") or DISK
+    free = stor_free(w, now, acq)
+    out, seen = [], set()
+    for f in stor_folders(w, now, acq):
+        if not f["write"]:
+            continue
+        if f["state"] == "ok":
+            if f["at"] in seen:
+                continue
+            seen.add(f["at"])
+            out.append({"mount": f["at"], "name": f["label"], "mounted": True, "fs": "exfat", "ro": False,
+                        "free_gb": free.get(f["at"]), "total_gb": f["total_gb"]})
+        else:
+            out.append({"mount": f["name"], "name": f["label"], "mounted": False, "free_gb": None, "state": f["state"]})
+    return out, cur
+
+
+# ---- the disks and the folders of the nights (Machine > Disks and folders), as meteorlink/campaign/disks.py ----
+SDISKS = {   # uuid -> a simulated external file system
+    "5E2C-91A0": {"label": "ExtremePro", "dev": "/dev/sda1", "fs": "exfat", "size_gb": 7681.4, "at": DISK},
+    "7A1F-0C33": {"label": "HDD Backup", "dev": "/dev/sdb1", "fs": "exfat", "size_gb": 16000.9, "at": DISK2},
+    "3C9D-55E1": {"label": "KINGSTON", "dev": "/dev/sdc1", "fs": "vfat", "size_gb": 31.9, "at": "/demo/media/KINGSTON"},
+}
+STOR = {"mounted": {"5E2C-91A0", "7A1F-0C33"}, "held": set(), "made": set(), "last": {},
+        "folders": [{"disk": "5E2C-91A0", "path": SUBDIR, "write": True, "default": True},
+                    {"disk": "7A1F-0C33", "path": SUBDIR, "write": True, "default": False}],
+        "disks": [{"uuid": "5E2C-91A0", "label": "ExtremePro", "automount": True},
+                  {"uuid": "7A1F-0C33", "label": "HDD Backup", "automount": True}]}
+CONFIG_FILE = HOME + "/.config/meteorlink/campaign.toml"
+
+
+def stor_key(f):
+    return "%s:%s" % (f["disk"], f["path"]) if f["disk"] else f["path"]
+
+
+def stor_mount_of(uuid):
+    return SDISKS[uuid]["at"] if uuid in SDISKS and uuid in STOR["mounted"] else None
+
+
+def stor_free(w, now, acq=None):
+    free = {DISK: 3620.0, DISK2: 12950.0, "/demo/media/KINGSTON": 28.4, HOME: 61.3}
     if acq and acq.count and acq.n.live:
         free[acq.n.disk] = acq.line(acq.count - 1)["free_gb"]
     elif w.live and not w.run and w.last and w.last[0] is w.live:   # the night that was stopped: its data stays on the disk
         free[w.live.disk] = w.last[1]["free0"] - w.live.total(now) * w.live.frame_bytes() / 1e9
+    return free
+
+
+def stor_dirs(w):
+    """Every folder of the simulated machine: those of the nights and their parents, the home folder, the ones made."""
+    s = {HOME + "/Videos", HOME + "/workspace/basleracq", HOME + "/workspace/fmdt", HOME + "/workspace/mission/output"}
+    s |= {n.folder for n in w.nights.values() if any(n.folder.startswith(stor_mount_of(u) or "\0") for u in SDISKS)}
+    s |= {stor_mount_of(u) for u in SDISKS if stor_mount_of(u)}
+    s |= {d for d in STOR["made"] if any(d.startswith((stor_mount_of(u) or "\0") + "/") for u in SDISKS) or d.startswith(HOME + "/")}
+    for f in STOR["folders"]:
+        m = stor_mount_of(f["disk"]) if f["disk"] else ""
+        if m or not f["disk"]:
+            s.add((m + "/" + f["path"]).rstrip("/") if f["disk"] else f["path"])
+    out = set()
+    for d in s:
+        while d and d != "/":
+            out.add(d)
+            d = os.path.dirname(d)
+    return out
+
+
+def stor_folders(w, now, acq=None):
+    free = stor_free(w, now, acq)
+    res = []
+    for f in STOR["folders"]:
+        d = SDISKS.get(f["disk"]) if f["disk"] else None
+        at = stor_mount_of(f["disk"]) if f["disk"] else os.path.dirname(f["path"])
+        if f["disk"]:
+            path = (at + "/" + f["path"]).rstrip("/") if at else None
+            state = "ok" if at else "not mounted"
+            label, name = d["label"], (d["label"] + "/" + f["path"]).rstrip("/")
+        else:
+            path, state, label, name = f["path"], "ok", "", f["path"]
+        if path and path not in stor_dirs(w):
+            state = "missing"
+        nights = len({n.folder for n in w.nights.values() if path and os.path.dirname(n.folder) == path})
+        root = at if f["disk"] else HOME
+        res.append({"key": stor_key(f), "path": path, "name": name, "disk": f["disk"], "label": label, "write": f["write"],
+                    "default": f["default"], "state": state, "free_gb": free.get(root) if state == "ok" else None,
+                    "total_gb": (d or {}).get("size_gb", 467.9) if state == "ok" else None, "nights": nights + len(
+                        [m for m in STOR["made"] if path and os.path.dirname(m) == path]) if state == "ok" else 0,
+                    "source": "file", "at": at, "demo_root": ((at if f["disk"] else path) + "/" + DEMO_DIRNAME) if path else None})
+    return res
+
+
+def stor_default(w=None, now=None):
+    if w is None:
+        f = next((f for f in STOR["folders"] if f["default"] and f["write"]), None)
+        return {"at": stor_mount_of(f["disk"])} if f and f["disk"] else None
+    ok = [f for f in stor_folders(w, now) if f["write"] and f["state"] == "ok"]
+    return next((f for f in ok if f["default"]), ok[0] if ok else None)
+
+
+def stor_disks(w, now):
+    free = stor_free(w, now)
+    known = {d["uuid"]: d for d in STOR["disks"]}
     out = []
-    for mnt, total in ((DISK, 7681.4), (DISK2, 16000.9)):
-        out.append({"mount": mnt, "name": os.path.basename(mnt), "mounted": True, "default": mnt == DISK, "fs": "exfat", "ro": False,
-                    "free_gb": free[mnt], "total_gb": total, "base": mnt + "/" + SUBDIR})
-    return out, cur
+    for u, d in SDISKS.items():
+        at = stor_mount_of(u)
+        k = known.get(u)
+        out.append({"uuid": u, "label": d["label"], "dev": d["dev"], "fs": d["fs"], "size_gb": d["size_gb"], "mount": at, "ro": False,
+                    "present": True, "known": bool(k), "automount": bool(k and k["automount"]), "held": u in STOR["held"],
+                    "folders": sum(1 for f in STOR["folders"] if f["disk"] == u), "free_gb": free.get(at) if at else None,
+                    "total_gb": d["size_gb"] if at else None, "last": STOR["last"].get(u)})
+    return out
+
+
+def storage_get(w, now):
+    return {"disks": stor_disks(w, now), "folders": stor_folders(w, now), "config": CONFIG_FILE, "config_error": None,
+            "cli": None, "lsblk": True}
+
+
+def stor_mount(w, now, p):
+    u = str(p.get("uuid") or "")
+    if u not in SDISKS:
+        return 404, {"error": "no external disk with this UUID is plugged in"}
+    if u in STOR["mounted"]:
+        return 200, {"ok": True, "output": "%s is already mounted on %s" % (SDISKS[u]["label"], SDISKS[u]["at"])}
+    STOR["mounted"].add(u)
+    STOR["held"].discard(u)
+    out = "Mounted %s at %s" % (SDISKS[u]["dev"], SDISKS[u]["at"])
+    STOR["last"][u] = {"t": now, "ok": True, "msg": out}
+    return 200, {"ok": True, "output": out}
+
+
+def stor_unmount(w, now, p):
+    u = str(p.get("uuid") or "")
+    if u not in STOR["mounted"]:
+        return 404, {"error": "this disk is not mounted"}
+    if w.run and w.live and w.live.disk == SDISKS[u]["at"]:
+        return 409, {"error": "the night running records on this disk: stop it first"}
+    STOR["mounted"].discard(u)
+    STOR["held"].add(u)
+    STOR["last"][u] = {"t": now, "ok": True, "msg": "Unmounted %s." % SDISKS[u]["dev"]}
+    return 200, {"ok": True, "output": "Unmounted %s." % SDISKS[u]["dev"]}
+
+
+def stor_mount_known(w, now, p):
+    todo = [d["uuid"] for d in STOR["disks"] if d["uuid"] in SDISKS and d["uuid"] not in STOR["mounted"]]
+    if not STOR["disks"]:
+        return 404, {"error": "no disk is known yet: add one in Machine, Disks and folders"}
+    if not todo:
+        return 200, {"ok": True, "output": "every known disk plugged in is already mounted"}
+    return 200, {"ok": True, "output": "\n".join("%s: %s" % (SDISKS[u]["label"], stor_mount(w, now, {"uuid": u})[1]["output"]) for u in todo)}
+
+
+def stor_disk(w, now, p):
+    u = str(p.get("uuid") or "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}", u):
+        return 400, {"error": "bad UUID"}
+    k = next((d for d in STOR["disks"] if d["uuid"] == u), None)
+    if p.get("forget"):
+        if any(f["disk"] == u for f in STOR["folders"]):
+            return 409, {"error": "folders of the nights are on this disk: remove them first"}
+        STOR["disks"] = [d for d in STOR["disks"] if d["uuid"] != u]
+        return 200, {"ok": True}
+    if not k:
+        if u not in SDISKS:
+            return 404, {"error": "no external disk with this UUID is plugged in"}
+        k = {"uuid": u, "label": SDISKS[u]["label"], "automount": False}
+        STOR["disks"].append(k)
+    k["automount"] = p.get("automount") is True
+    return 200, {"ok": True}
+
+
+def stor_folder(w, now, p):
+    act, F = p.get("action"), STOR["folders"]
+    if act == "add":
+        path = os.path.normpath(str(p.get("path") or "/x/"))
+        if not path.startswith("/"):
+            return 400, {"error": "an absolute path is expected"}
+        if path not in stor_dirs(w):
+            return 404, {"error": "%s is not a folder" % path}
+        u = next((u for u in SDISKS if stor_mount_of(u) and (path == stor_mount_of(u) or path.startswith(stor_mount_of(u) + "/"))), None)
+        disk, sub = (u, path[len(stor_mount_of(u)):].strip("/")) if u else ("", path)
+        if any(stor_key(f) == stor_key({"disk": disk, "path": sub}) for f in F):
+            return 409, {"error": "this folder is already in the list"}
+        writable = bool(u) or path.startswith(HOME + "/")
+        F.append({"disk": disk, "path": sub, "write": writable, "default": writable and not any(f["default"] and f["write"] for f in F)})
+        if u and not any(d["uuid"] == u for d in STOR["disks"]):
+            STOR["disks"].append({"uuid": u, "label": SDISKS[u]["label"], "automount": True})
+        return 200, {"ok": True, "key": stor_key(F[-1])}
+    f = next((x for x in F if stor_key(x) == str(p.get("key") or "")), None)
+    if not f:
+        return 404, {"error": "no such folder in the list"}
+    if act == "remove":
+        now_f = next((x for x in stor_folders(w, now) if x["key"] == stor_key(f)), {})
+        if w.run and w.live and now_f.get("path") and w.live.folder.startswith(now_f["path"] + "/"):
+            return 409, {"error": "the night running records in this folder: stop it first"}
+        F.remove(f)
+    elif act == "write":
+        f["write"] = p.get("value") is True
+        if not f["write"]:
+            f["default"] = False
+    elif act == "default":
+        if not f["write"]:
+            return 409, {"error": "Start records only in a folder it may write: tick “write” first"}
+        for x in F:
+            x["default"] = x is f
+    else:
+        return 400, {"error": "action: add, remove, write or default"}
+    if not any(x["default"] for x in F):
+        nxt = next((x for x in F if x["write"]), None)
+        if nxt:
+            nxt["default"] = True
+    return 200, {"ok": True}
+
+
+def stor_browse(w, now, p):
+    roots = [{"path": HOME, "name": "Home folder"}] + \
+        [{"path": stor_mount_of(u), "name": "%s (external disk)" % SDISKS[u]["label"]} for u in SDISKS if stor_mount_of(u)] + \
+        [{"path": "/", "name": "Whole machine"}]
+    path = str(p.get("path") or "")
+    if not path:
+        return 200, {"path": None, "roots": roots}
+    path = os.path.normpath(path)
+    dirs = stor_dirs(w)
+    if path != "/" and path not in dirs:
+        return 404, {"error": "%s cannot be read: No such file or directory" % path}
+    names = sorted({d[len(path):].strip("/").split("/")[0] for d in dirs if d.startswith(path.rstrip("/") + "/")}, key=str.lower)
+    u = next((u for u in SDISKS if stor_mount_of(u) and (path == stor_mount_of(u) or path.startswith(stor_mount_of(u) + "/"))), None)
+    free = stor_free(w, now)
+    return 200, {"path": path, "parent": os.path.dirname(path) if path != "/" else None, "roots": roots, "dirs": names, "more": 0,
+                 "writable": bool(u) or path.startswith(HOME), "disk": SDISKS[u]["label"] if u else None,
+                 "free_gb": free.get(stor_mount_of(u)) if u else free[HOME], "total_gb": SDISKS[u]["size_gb"] if u else 467.9}
+
+
+def stor_mkdir(w, now, p):
+    path, name = os.path.normpath(str(p.get("path") or "")), str(p.get("name") or "").strip()
+    if not path.startswith("/") or not name or "/" in name or name in (".", "..") or re.search(r"[\x00-\x1f\x7f]", name):
+        return 400, {"error": "a name without a slash is expected"}
+    new = path.rstrip("/") + "/" + name
+    if new in stor_dirs(w):
+        return 409, {"error": "%s already exists" % new}
+    if not stor_browse(w, now, {"path": path})[1].get("writable"):
+        return 403, {"error": "%s cannot be made: Permission denied" % new}
+    STOR["made"].add(new)
+    return 200, {"ok": True, "path": new}
 
 
 UBUNTU_NTP = ["1.ntp.ubuntu.com", "2.ntp.ubuntu.com", "3.ntp.ubuntu.com", "4.ntp.ubuntu.com", "ntp-bootstrap.ubuntu.com"]
@@ -1036,17 +1270,17 @@ def build_status(w, now):
         r["console_tail"] = console_lines(w, n, run, now)[-40:]
 
     dl, dmount = disks(w, now, a if running else None)
-    cur = next(d for d in dl if d["mount"] == dmount)
+    cur = next((d for d in dl if d["mount"] == dmount), {"free_gb": None, "total_gb": None})
     disk = {"mount": dmount, "name": os.path.basename(dmount), "label": os.path.basename(dmount), "mounted": True,
             "free_gb": cur["free_gb"], "total_gb": cur["total_gb"], "int_free_gb": 17.6 if w.scenario == "finished" else 61.3,
-            "int_total_gb": 467.9}
+            "int_total_gb": 467.9, "folders": stor_folders(w, now, a if running else None)}
     rate = last["disk_fps"] * n.frame_bytes() * 3600 / 1e9 if running and last and last["disk_fps"] > 0 else None
     disk["rate_gb_h"] = rate
     for d in dl:
         d["current"] = d["mount"] == dmount
-        d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / (rate or GB_PER_HOUR["Mono12p"])
+        d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / (rate or GB_PER_HOUR["Mono12p"]) if d["free_gb"] is not None else None
     disk["disks"] = dl
-    if rate:
+    if rate and cur["free_gb"] is not None:
         disk["hours_left"] = max(0.0, cur["free_gb"] - 20.0) / rate
         if night.get("end"):
             disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
@@ -1128,7 +1362,8 @@ def build_status(w, now):
 
 def paths_info(w, n, run, fmdt, now):
     planned = n is None
-    out = n.folder if n else "%s/%s" % (BASE, default_day(now).strftime("%d"))
+    df = stor_default(w, now)
+    out = n.folder if n else "%s/%s" % (df["path"] if df else "(no folder of the nights)", default_day(now).strftime("%d"))
     nightn = os.path.basename(out)
     wr = [("Night folder (%s)" % os.path.basename(n.disk if n else DISK), out, "")]
     if n:
@@ -1169,7 +1404,7 @@ def paths_info(w, n, run, fmdt, now):
           ("FMDT program", FMDT_BIN, ""),
           ("Camera -> FMDT pipe (FIFO)", "/run/user/1000/fmdt_meteor.fifo", "")]
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
-    return {"write": fmt(wr), "read": fmt(rd), "base": BASE, "planned": planned, "night": nightn}
+    return {"write": fmt(wr), "read": fmt(rd), "base": df["path"] if df else None, "planned": planned, "night": nightn}
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -1314,8 +1549,8 @@ RND = {k: v for k, v, _ in RN_VARS}
 def defaults(w, now):
     day = default_day(now)
     nights = sorted({os.path.basename(n.folder).zfill(2) for n in w.nights.values() if n.kind == "night"} | {day.strftime("%d")})
-    dl, _ = disks(w, now)
-    return {"night": day.strftime("%d"), "nights": nights, "base": BASE, "until": (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
+    df = stor_default(w, now)
+    return {"night": day.strftime("%d"), "nights": nights, "base": df["path"] if df else None, "until": (day + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cam_opts": RND["CAM_OPTS"], "fmdt_opts": RND["FMDT_OPTS"], "fmdt_extra": "", "fmdt_shift": "auto",
             "pixel_format": "Mono12p", "raw_formats": RAW_FORMATS, "fmdt_black": "auto", "demo_dirname": DEMO_DIRNAME,
             "demo_format": "%dx%d Mono8" % (DW, DH), "cam_pfs": ACQ_DIR + "/acA1920-40um_meteor.pfs",
@@ -1326,7 +1561,7 @@ def defaults(w, now):
             "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%d") if k == "NIGHT" else (x if x is not None else v)}
                                for k, v, x in RN_VARS],
             "logs_base": HOME + "/workspace/mission/output/<night>", "state_dir": STATE_DIR, "acq_dir": ACQ_DIR,
-            "pfs_dir": STATE_DIR + "/pfs", "disk": DISK, "disks": dl, "subdir": SUBDIR, "tmux": TMUX_CMD}
+            "pfs_dir": STATE_DIR + "/pfs", "folders": stor_folders(w, now), "tmux": TMUX_CMD}
 
 
 def preflight(w, now, q):
@@ -1337,21 +1572,27 @@ def preflight(w, now, q):
         hours = float(q.get("hours", [""])[0] or 0) or None
     except ValueError:
         hours = None
-    disk = q.get("disk", [""])[0] or DISK
+    want = q.get("folder", [""])[0]
     night = q.get("night", [""])[0] or default_day(now).strftime("%d")
     rate = GB_PER_HOUR.get(pixfmt, 308)
     a = Acq(w.live, w.run, now, w.psince) if w.run else None
-    dl, _ = disks(w, now, a)
-    for dk in dl:
-        chosen = dk["mount"] == disk
-        h = max(0.0, dk["free_gb"] - 20) / rate
-        lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
-        add("Disk %s%s" % (dk["name"], " (chosen)" if chosen else ""), lvl if chosen else "ok",
-            "%s mounted (%s), %.0f GB free of %.0f GB -> %.1f h of %s at ~%d GB/h%s"
-            % (dk["mount"], dk["fs"], dk["free_gb"], dk["total_gb"], h, pixfmt, rate, "" if hours is None or not chosen else " (needed: %.1f h)" % hours))
-    if disk not in [d["mount"] for d in dl]:
-        add("Disk", "error", "%s is not a mounted external disk" % disk)
-    nf = w.nights.get("%s/%s/%s" % (disk, SUBDIR, night))
+    fl = [f for f in stor_folders(w, now, a) if f["write"]]
+    chosen = next((f for f in fl if f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)
+    for f in fl:
+        is_chosen = bool(chosen) and f["key"] == chosen["key"]
+        name = "Folder %s%s" % (f["name"], " (chosen)" if is_chosen else "")
+        if f["state"] == "ok":
+            h = max(0.0, f["free_gb"] - 20) / rate
+            lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
+            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%d GB/h%s"
+                % (f["path"], f["free_gb"], f["total_gb"], h, pixfmt, rate, "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
+        elif f["default"] or f["path"] == want:
+            add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
+    if not fl:
+        add("Folder of the nights", "error", "none can be written: choose one in Machine > Disks and folders")
+    elif not chosen:
+        add("Folder of the nights", "error", "%s cannot be written now" % (want or "the default folder"))
+    nf = w.nights.get("%s/%s" % (chosen["path"], night)) if chosen else None
     if nf:
         add("Night folder %s" % night, "warn", "%s already contains %d raw segments (a new launch appends)" % (nf.folder, nf.nseg(nf.total(now))))
     c, g = clock_state(w), gps_state(w, now)
@@ -1445,9 +1686,12 @@ def start_night(w, now, p):
     demo = bool(p.get("demo"))
     until, dur = str(p.get("until") or "").strip(), p.get("duration_min")
     night = str(p.get("night") or default_day(now).strftime("%d")).strip()
-    disk = p.get("disk") or DISK
-    if disk not in (DISK, DISK2):
-        return 400, {"error": "unknown disk: %s" % disk}
+    want = str(p.get("folder") or "").strip()
+    fold = next((f for f in stor_folders(w, now) if f["write"] and f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)
+    if not fold:
+        return 400, {"error": "no folder of the nights yet: choose one in Machine > Disks and folders" if not STOR["folders"] else
+                     "the chosen folder of the nights cannot be written now (Machine > Disks and folders)"}
+    disk = fold["at"] if fold["disk"] else HOME
     if not demo and not re.fullmatch(r"\d{1,2}", night):
         return 400, {"error": "night must be a day number (e.g. 12)"}
     if until:
@@ -1479,8 +1723,8 @@ def start_night(w, now, p):
         w.fmdt_params = vals
     w.problems, w.psince, w.fmdt_applied, w.fmdt_live_opts, w.fmdt_paused = False, None, [], "", None
     dl, _ = disks(w, now)
-    free0 = next(d["free_gb"] for d in dl if d["mount"] == disk)
-    n = w.start_run(now, until or None, dur, name=night.zfill(2), emulator=bool(p.get("emulator")), demo=demo, disk=disk,
+    free0 = fold["free_gb"]
+    n = w.start_run(now, until or None, dur, name=night.zfill(2), emulator=bool(p.get("emulator")), demo=demo, disk=disk, base=fold["path"],
                     free0=free0, pixfmt=p.get("pixel_format") or "Mono12p")
     return 200, {"ok": True, "out": n.folder, "console_log": w.run["console_log"], "tmux": TMUX_CMD}
 
@@ -1743,7 +1987,7 @@ def demo_info(w, now, q):
     prep = {k: v for k, v in (w.prep or {"state": "idle", "done": 0, "total": 0, "error": None}).items() if k != "t0"}
     if prep["state"] == "running":
         prep["done"] = min(nv, int(nv * (now - w.prep["t0"]) / 5))
-    roots = [DISK + "/" + DEMO_DIRNAME, DISK2 + "/" + DEMO_DIRNAME]
+    roots = list(dict.fromkeys(f["demo_root"] for f in stor_folders(w, now) if f["write"] and f["demo_root"]))
     dn = [n for n in w.nights.values() if n.kind == "demo night"]
     gb = sum(n.total(now) * n.frame_bytes() for n in dn) / 1e9
     return {"folder": lib.folder, "error": None, "fps": DEMO_FPS, "videos": lib.summary(), "total": lib.total,
@@ -2556,17 +2800,15 @@ def indexer_flush(w, now, p):
     return 200, dict(ix, freed_bytes=freed)
 
 
-def mount_ssd(w, now, p):
-    return 200, {"ok": True, "output": "ExtremePro: already mounted on %s\nHDD Backup: already mounted on %s" % (DISK, DISK2)}
-
-
 # ------------------------------------------------------------------------------------------------------------------ #
 # HTTP
 # ------------------------------------------------------------------------------------------------------------------ #
 
 POST_ROUTES = {
     "/api/start": start_night, "/api/start/check": lambda w, now, p: (200, {"issues": check_options(p)}), "/api/stop": stop_night,
-    "/api/configure": configure_camera, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview, "/api/mount": mount_ssd,
+    "/api/configure": configure_camera, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview, "/api/mount": stor_mount_known,
+    "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
+    "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end,
     "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
@@ -2713,6 +2955,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, {"checks": preflight(w, now, q)})
                 if path == "/api/machine":
                     return self.send_json(200, machine_status(w, now))
+                if path == "/api/storage":
+                    return self.send_json(200, storage_get(w, now))
                 if path == "/api/machine/checks":
                     return self.send_json(200, {"checks": machine_checks(w)})
                 if path == "/api/black/measure":

@@ -43,8 +43,10 @@ def run_night_defaults():
 
 def expand_rn(value, night=None, extra=None):
     """Expand the few shell variables used in run_night.sh defaults, for display."""
-    v = {"HERE": CFG["acq_dir"], "HOME": os.path.expanduser("~"), "DISK": CFG["disk"], "BASE": CFG["base"],
-         "NIGHT": night or "<night>"}
+    from meteorlink.campaign.disks import DEFAULT, fs_root   # disks.py imports this module
+    base = (DEFAULT.get() or {}).get("path")
+    v = {"HERE": CFG["acq_dir"], "HOME": os.path.expanduser("~"), "DISK": fs_root(base) if base else "<disk>",
+         "BASE": base or "<folder of the nights>", "NIGHT": night or "<night>"}
     v.update(extra or {})
     value = value.replace("$(id -u)", str(os.getuid())).replace("$(date -u +%d)", utc_now().strftime("%d"))
     for _ in range(3):

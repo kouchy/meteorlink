@@ -65,7 +65,8 @@ Open `http://NAME.local/` from a device on the Wi-Fi of the machine (install ste
 Over SSH only: `ssh -L 8765:localhost:8765 meteor`, then `http://localhost:8765/`.
 Who can do what is set by the roles below (`--bind 127.0.0.1` restricts the dashboard to meteor itself).
 
-Options of `campaign.py serve`: `--port`, `--bind`, `--disk` (SSD mount point), `--base` (folder of the night folders),
+Options of `campaign.py serve`: `--port`, `--bind`, `--config` (the folders of the nights and the disks, chosen in Machine >
+Disks and folders; default `~/.config/meteorlink/campaign.toml`), `--base` (one more folder of the nights, for this run only),
 `--acq-dir` (default `../basleracq`), `--fmdt-bin`, `--preview-root` (default `/dev/shm/meteor_preview`).
 `campaign.py set-operator-password` defines the operator password (see below).
 
@@ -102,10 +103,11 @@ lists the operators by name and counts the observers.
 
 - Back automatically: linger, gpsd, chrony, usbfs (1000 MB), the dashboard. Wait for the GPS fix / chrony sync.
 - **Not** back: a night that was running (restart it from the dashboard: same night folder, new launch id).
-- **The SSD**: it is automounted by GNOME only when a desktop session is opened (RDP). At startup the dashboard tries
-  `udisksctl mount` (also the "Mount SSD" button in Pre-flight), but polkit refuses it without a desktop session
-  unless the polkit rule of the install step `polkit-disks` is there (`install/install.sh --only polkit-disks`): it
-  lets the user of the dashboard mount the disks whose labels it was given, at the usual `/run/media/<user>/<label>`.
+- **The external disks**: GNOME mounts them only when a desktop session is opened (RDP). The dashboard mounts the
+  known disks marked *automatic* (Machine > Disks and folders) at start and whenever they are plugged in, with
+  `udisksctl mount`, which polkit refuses without a desktop session unless the rule of the install step
+  `polkit-disks` is there (`install/install.sh --only polkit-disks`): it lets the user of the dashboard mount any
+  external disk, at the usual `/run/media/<user>/<label>`.
 
 ## Why the acquisition survives the dashboard
 

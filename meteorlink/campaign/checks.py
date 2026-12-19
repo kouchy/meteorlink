@@ -9,7 +9,7 @@ from meteorlink.review import segz
 from meteorlink.machine import timesource
 
 from meteorlink.core import CFG, Cached, GB_PER_HOUR, run
-from meteorlink.campaign.disks import mounted_disks, night_dir
+from meteorlink.campaign.disks import default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.procs import scan_procs
 from meteorlink.campaign.runnight import default_night
 
@@ -96,35 +96,35 @@ NO_CAMERA = "camera 2676:ba02 not seen on USB: plug it in (or tick the Pylon cam
 GPS = Cached(20, check_gps)
 
 
-def preflight(pixfmt="Mono12p", hours=None, disk=None, night=None):
+def preflight(pixfmt="Mono12p", hours=None, folder=None, night=None):
     checks = []
 
     def add(name, level, detail):
         checks.append({"name": name, "level": level, "detail": detail})
 
     procs = scan_procs()
-    disk = disk or CFG["disk"]
     rate = GB_PER_HOUR.get(pixfmt, 308)
-    disks = mounted_disks()
-    for dk in disks:   # the chosen disk (checked), the others for information
-        chosen = dk["mount"] == disk
-        if not chosen and not dk["mounted"]:
-            continue
-        name = "Disk %s%s" % (dk["name"], " (chosen)" if chosen else "")
-        if dk["mounted"]:
-            h = max(0.0, dk["free_gb"] - 20) / rate
+    fl = [f for f in folders() if f["write"]]
+    chosen = write_folder(folder) if folder else default_folder()
+    for f in fl:   # the chosen folder of the nights (checked), the others for information
+        is_chosen = bool(chosen) and f["key"] == chosen["key"]
+        name = "Folder %s%s" % (f["name"], " (chosen)" if is_chosen else "")
+        if f["state"] == "ok":
+            h = max(0.0, f["free_gb"] - 20) / rate if f["free_gb"] is not None else 0.0
             lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
-            add(name, lvl if chosen else "ok", "%s mounted (%s), %.0f GB free of %.0f GB -> %.1f h of %s at ~%d GB/h%s"
-                % (dk["mount"], dk["fs"], dk["free_gb"], dk["total_gb"], h, pixfmt, rate,
-                   "" if hours is None or not chosen else " (needed: %.1f h)" % hours))
-        else:
-            add(name, "error", "%s is NOT mounted (Machine -> Mount disks)" % dk["mount"])
-    if disk not in [d["mount"] for d in disks]:
-        add("Disk", "error", "%s is not a mounted external disk" % disk)
+            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%d GB/h%s"
+                % (f["path"], f["free_gb"] or 0, f["total_gb"] or 0, h, pixfmt, rate,
+                   "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
+        elif f["default"] or (folder and f["path"] == folder):
+            add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
+    if not fl:
+        add("Folder of the nights", "error", "none can be written: choose one in Machine > Disks and folders")
+    elif not chosen:
+        add("Folder of the nights", "error", "%s cannot be written now" % (folder or "the default folder"))
     # the night folder the launch would write to (Start form; by default the night of today)
     for n in [night if night and re.match(r"^[\w-]{1,32}$", night) else default_night()]:
-        d = night_dir(n, disk)
-        segs = len(segz.list_segments(d))
+        d = night_dir(n, chosen["path"]) if chosen else None
+        segs = len(segz.list_segments(d)) if d else 0
         if segs:
             add("Night folder %s" % n, "warn", "%s already contains %d raw segments (a new launch appends)" % (d, segs))
     c = check_clock()
