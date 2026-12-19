@@ -74,6 +74,15 @@ class Segment:
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
         self.fis, self.uts, self.csv_size, self.csv_t = None, None, -1, 0.0
 
+def session_info(j):
+    """{w, h, fmt, fb, fps} of a session_*.json as read (a dict), None when it is not the file of an acquisition: the
+    one rule of what a session file is (the reader of the night, the runner of the catalog)."""
+    try:
+        return {"w": int(j["width"]), "h": int(j["height"]), "fmt": j.get("pixel_format", "Mono8"),
+                "fb": int(j["frame_bytes"]), "fps": float(str(j.get("resulting_frame_rate") or 25).split()[0])}
+    except (KeyError, ValueError, TypeError, AttributeError, IndexError, OverflowError):
+        return None
+
 
 class Night:
     """Index of one night folder; refreshed cheaply (only the last segment grows)."""
@@ -85,19 +94,15 @@ class Night:
         self.sessions = []  # (utc, info)
         self.fidx = FmdtIndex(os.path.join(folder, "fmdt_index.csv"))
 
-    def _sessions(self):
+    def _sessions(self):   # [(utc, session_info)] of the session files of the night, in time order
         out = []
         for p in glob.glob(os.path.join(self.folder, "session_*.json")):
             m = SESSION_RE.search(p)
             if not m:
                 continue
-            j = read_json(p)
-            try:
-                info = {"w": int(j["width"]), "h": int(j["height"]), "fmt": j.get("pixel_format", "Mono8"),
-                        "fb": int(j["frame_bytes"]), "fps": float(str(j.get("resulting_frame_rate") or 25).split()[0])}
-            except (KeyError, ValueError, TypeError, AttributeError, IndexError):   # not the file of an acquisition
-                continue
-            out.append((ts(*m.groups()), info))
+            info = session_info(read_json(p))
+            if info:
+                out.append((ts(*m.groups()), info))
         return sorted(out, key=lambda x: x[0])
 
     def refresh(self, max_age=1.0):

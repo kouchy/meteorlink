@@ -146,7 +146,7 @@ def replay_video(q, out=None):
     name = os.path.basename(os.path.normpath(folder))
     about = {"title": "Night %s: frames %d to %d" % (name, a0 + 1, b0 + 1),
              "comment": "First frame %s UTC. Shown as the dashboard showed it (8 bits, display settings), not the data."
-                        % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(u0)) + ".%03d" % (round(u0 * 1000) % 1000) if u0 else "?")}
+                        % video.utc_text(u0)}
     info = video.make(n, a0, b0, s, out, about)
     info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name), a0 + 1, b0 + 1)
     return info

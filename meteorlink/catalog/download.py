@@ -22,6 +22,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -479,13 +480,27 @@ def files(folder, fmt=SEGMENTS):
     return out
 
 
+def open_plain(path):
+    """The file at path, opened to be read, when it is a plain file and not a link (one put there since the listing
+    is not followed, a named pipe does not block). OSError otherwise."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("%s: not a plain file" % os.path.basename(path))
+        os.set_blocking(fd, True)
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def file_path(folder, name, fmt=SEGMENTS):
     """The path of the file of this session called name, None when it has none: the name is compared, never joined."""
-    if fmt == "rms-ff":
-        try:
-            return next((os.path.join(folder, n) for n, _ in _rms_names(folder) if n == name), None)
-        except OSError:
+    if fmt == "rms-ff":   # the name of an FF or FTPdetectinfo file (no "/" can match): only that one is looked at
+        if not (rms.FF_RE.match(name or "") or rms.FTP_RE.match(name or "")):
             return None
+        p = os.path.join(folder, name)
+        return p if os.path.isfile(p) and not os.path.islink(p) else None   # opened with open_plain() all the same
     if not FILE_RE.fullmatch(name or ""):
         return None
     for p in segz.list_segments(folder):

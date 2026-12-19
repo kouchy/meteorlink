@@ -220,7 +220,10 @@ def queue_lock(folder):
 def lock_file(path, mode):
     """A file to lock, opened read only (flock needs no more), never through a link; given its mode whatever the
     umask, so that the other account can open it too."""
-    fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, mode)
+    fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, mode)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):   # a named pipe put there would block every lock
+        os.close(fd)
+        raise OSError("%s: not a plain file" % path)
     with contextlib.suppress(OSError):
         if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
             os.fchmod(fd, mode)
@@ -283,6 +286,8 @@ def add_request(folder, d, sid, params, note, who):
     """Put a request in the queue: the dataset and the session (ids from the index), the four settings checked."""
     if not any(s["id"] == sid for s in d["sessions"]):
         raise ValueError("no such session")
+    if d.get("format", "meteorlink-segments") != "meteorlink-segments":   # FMDT runs on the frames of the segments
+        raise ValueError("FMDT runs on the sessions of MeteorLink, not on those of %s" % d.get("format"))
     vals, err = check_fmdt_params(params if isinstance(params, dict) else {})
     if err:
         raise ValueError(err)

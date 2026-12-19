@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,6 +62,8 @@ def site(tmp, folder, made, before):
                 '[[sessions]]\nid = "n13"\npath = "%s"\n' % os.path.basename(folder))
     import subprocess
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    r0 = subprocess.run([sys.executable, os.path.join(root, "catalog.py"), "fingerprint", cat], capture_output=True, text=True)
+    check("site: catalog.py fingerprint reads the RMS dataset", r0.returncode == 0, r0.stdout + r0.stderr)
     r = subprocess.run([sys.executable, os.path.join(root, "catalog.py"), "index", cat], capture_output=True, text=True)
     check("site: catalog.py index reads the RMS dataset", r.returncode == 0 and "rms-a/n13: 1280 frames" in r.stdout, r.stdout + r.stderr)
     web.prepare(cat)
@@ -84,9 +87,46 @@ def site(tmp, folder, made, before):
         check("site: no viewer, no extract, no video for it (404)", all(get(base, p)[0] == 404 for p in
               ("/api/session?d=rms-a&s=n13", "/api/replay/info?d=rms-a&s=n13", "/api/extract?d=rms-a&s=n13&a=0&b=3&check=1",
                "/api/video.mp4?d=rms-a&s=n13&a=0&b=3&check=1", "/api/replay/frame.png?d=rms-a&s=n13&g=0")))
+        # files put in the folder since the index: a link is not followed, a named pipe does not block, a "-" is served
+        extra = [os.path.join(folder, n) for n in ("FTPdetectinfo_link.txt", "FTPdetectinfo_pipe.txt", "FTPdetectinfo_FR0001_a-b.txt")]
+        try:
+            os.symlink(os.path.join(folder, ff), extra[0])
+            os.mkfifo(extra[1])
+            with open(extra[2], "w") as fo:
+                fo.write("x\n")
+            check("site: a link put there since is not followed", get(base, "/f/rms-a/n13/FTPdetectinfo_link.txt")[0] == 404)
+            t = time.time()
+            check("site: a named pipe is not served, and does not block", get(base, "/f/rms-a/n13/FTPdetectinfo_pipe.txt")[0] == 404 and time.time() - t < 5)
+            check("site: a name with a dash is served", get(base, "/f/rms-a/n13/FTPdetectinfo_FR0001_a-b.txt")[:3:2] == (200, b"x\n"))
+        finally:
+            for x in extra:
+                if os.path.lexists(x):
+                    os.remove(x)
+        import http.client
+        with open(os.path.join(cat, "cache", "index.json")) as fo:   # the fingerprint the index computed
+            fp = json.load(fo)["datasets"]["rms-a"]["sessions"][0].get("fingerprint")
+        hc = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+        hc.request("GET", "/h/" + (fp or "0" * 16).split(":")[-1])
+        r = hc.getresponse()
+        check("site: the fingerprint of an RMS session leads to its dataset (its sessions have no page)",
+              fp and r.status == 302 and r.getheader("Location", "").endswith("/d/rms-a"), (fp, r.status, r.getheader("Location")))
+        hc.close()
+        s0 = json.loads(get(base, "/api/catalog")[2])
+        check("site: the list says it has no viewer (its nights on the timeline lead to it)", [x["viewer"] for x in s0["datasets"]] == [False], s0["datasets"])
+        from meteorlink.catalog import admin
+        try:
+            admin.add_request(cat, {"id": "rms-a", "format": "rms-ff", "sessions": [{"id": "n13"}]}, "n13", {}, "", "tests")
+            check("an FMDT request on an RMS dataset is refused", False)
+        except ValueError as e:
+            check("an FMDT request on an RMS dataset is refused", "not on those of rms-ff" in str(e), e)
         check("site: the files of RMS are never written", tree(folder) == before)
     finally:
         srv.shutdown()
+
+
+def cindex_measure(folder):
+    from meteorlink.catalog import index as cindex
+    return cindex.measure(folder, "rms-ff")
 
 
 def main():
@@ -95,6 +135,8 @@ def main():
         folder = os.path.join(tmp, "data", "FR0001_20261213_210000")
         t0 = 1797195600.0   # 2026-12-13 21:00:00 UTC
         made = rms_fixture.night(folder, files=5, w=64, h=48, start=t0, bins=1)
+        for n in os.listdir(folder):   # written an hour ago: the fingerprint reads only files that no longer change
+            os.utime(os.path.join(folder, n), (time.time() - 3600,) * 2)
         before = tree(folder)
         check("an RMS folder is recognised as such", formats.probe(folder) == "rms-ff", formats.probe(folder))
         s = formats.open_session(folder)
@@ -156,6 +198,42 @@ def main():
         got = rms.parse_ftpdetectinfo(os.path.join(tmp, "FTPdetectinfo_x.txt"))
         check("... a meteor keeps its readable points", list(got) == [made[1][0]] and [p[:3] for p in got[made[1][0]][0]["points"]] == [(11.0, 11.0, 21.0)], got)
         check("the files of RMS are never written", tree(folder) == before)
+        # a folder as RMS leaves it: a file being written, an empty .bin, other FTPdetectinfo files of the same meteors
+        mix = os.path.join(tmp, "mix")
+        shutil.copytree(folder, mix)
+        late = made[0][0].replace("_210000_", "_235959_")
+        with open(os.path.join(mix, late), "wb") as fo:
+            fo.write(open(os.path.join(folder, made[0][0]), "rb").read()[:6000])
+        open(os.path.join(mix, made[0][0].replace("_210000_", "_235958_").replace(".fits", ".bin")), "wb").close()
+        ftp = [n for n in names if n.startswith("FTP")][0]
+        shutil.copy(os.path.join(folder, ftp), os.path.join(mix, ftp.replace(".txt", "_uncalibrated.txt")))
+        sm = formats.open_session(mix)
+        check("an FF file cut short or empty is set aside, said, the others read", len(sm.ffs) == 5 and sm.frames == 5 * 256
+              and sorted(n for n, _ in sm.skipped) == sorted([late, made[0][0].replace("_210000_", "_235958_").replace(".fits", ".bin")]), sm.skipped)
+        check("the meteors of the final FTPdetectinfo only, not again those of its copies", len(sm.tracks()) == len(tr), len(sm.tracks()))
+        os.remove(os.path.join(mix, ftp))
+        check("... without it, those of the others, each meteor once", len(sm.tracks()) == len(tr), len(sm.tracks()))
+        check("the index measures it all the same", cindex_measure(mix).get("frames") == 1280, cindex_measure(mix))
+        check("the images of an FF file are read when asked, never kept", not any(hasattr(x, "_planes") or hasattr(x, "_hdus") for x in sm.ffs))
+        empty = os.path.join(tmp, "empty")
+        os.makedirs(empty)
+        open(os.path.join(empty, made[0][0].replace(".fits", ".bin")), "wb").close()
+        m0 = cindex_measure(empty)
+        check("a folder of an empty .bin only: an error of its session, not of the whole index", "error" in m0 and "cut short" in m0["error"], m0)
+        # values that are not finite
+        with open(os.path.join(tmp, "FTPdetectinfo_inf.txt"), "w") as fo:
+            fo.write("Meteor Count = 000001\nPer segment:  Frame#\n" + "-" * 53 + "\n" + made[1][0] + "\nUncalibrated\n"
+                     + "FR0001 0001 0002 0025.00 000.0 000.0  00.0   1.0 000.0 000.0\n"
+                     + "0010.0000 0010.00 0020.00 000.000000 +00.000000 000.000000 +00.000000 inf +00.00\n"
+                     + "0011.0000 0011.00 0021.00 000.000000 +00.000000 000.000000 +00.000000 1e400 +00.00\n"
+                     + "0012.0000 0012.00 0022.00 000.000000 +00.000000 000.000000 +00.000000 000001000 inf\n")
+        got = rms.parse_ftpdetectinfo(os.path.join(tmp, "FTPdetectinfo_inf.txt"))
+        check("an intensity that is not finite: its point left out; a magnitude: unknown", [p[:4] for p in got[made[1][0]][0]["points"]] == [(12.0, 12.0, 22.0, 1000)]
+              and got[made[1][0]][0]["points"][0][4] is None, got)
+        frac = os.path.join(tmp, made[0][0].replace("_210000_000_", "_210000_1234_"))
+        shutil.copy(os.path.join(folder, made[0][0]), frac)
+        check("the fraction of a second of a name, whatever its digits", "_1234_" in frac and abs(rms.FF(frac).start - (t0 + 0.1234)) < 1e-9,
+              rms.FF(frac).start - t0)
         # the catalog: an RMS dataset is indexed and fingerprinted
         from meteorlink.catalog import index as cindex
         m = cindex.measure(folder, "rms-ff")

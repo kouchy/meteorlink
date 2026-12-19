@@ -335,6 +335,10 @@ async function sessionView(did, sid, g0, me) {
   if (me !== route.seq) return;   // another page was asked meanwhile
   const s = d.sessions.find(x => x.id === sid);
   if (!s) throw new Error('not found');
+  if (!d.viewer) {   // a format the viewer does not read: its sessions have no page, the dataset says what it has
+    history.replaceState(null, '', '/d/' + d.id);
+    return datasetView(d.id);
+  }
   if (d.id !== did) history.replaceState(null, '', `/d/${d.id}/${sid}` + location.search);   // a former id: the address it has now
   crumbs([['Datasets', '/'], [d.title, '/d/' + d.id], [s.title || s.id]]);
   const i = d.sessions.indexOf(s), prev = d.sessions[i - 1], next = d.sessions[i + 1];

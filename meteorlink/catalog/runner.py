@@ -131,7 +131,7 @@ def session_files(folder):
                 j = json.load(f)
         except (OSError, ValueError):
             continue
-        if isinstance(j, dict) and "width" in j and "height" in j:   # as the reader of the night keeps them
+        if isinstance(j, dict) and replay.session_info(j):   # the files the reader of the night keeps, no other
             out.append((replay.ts(*m.groups()), j))
     return sorted(out, key=lambda x: x[0])
 
@@ -146,7 +146,8 @@ def settings_of(sessions, utc0, fmt):
         if t0 <= utc0 + 5:
             k = i
     j = sessions[k][1] if sessions else {}
-    since = sessions[k][0] if sessions else float("-inf")
+    # from the start of this segment when the session file came a little after it (its levels are of this run)
+    since = min(sessions[k][0], utc0) if sessions else float("-inf")
     until = sessions[k + 1][0] if k + 1 < len(sessions) else float("inf")
     sh, written = j.get("fmdt_shift"), True
     if isinstance(sh, bool) or not isinstance(sh, int) or sh < -1 or sh > 16:

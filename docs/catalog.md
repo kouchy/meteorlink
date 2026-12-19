@@ -181,10 +181,12 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
 - **a video** (MP4, H.264 when ffmpeg has it, else MPEG-4), when the server has `ffmpeg` (a program apart, on the
   PATH; without it the menu offers none): the same frames as the viewer shows them, 8 bits with the gain, the curve
   and the automatic levels of *Image* (taken once, on the middle frame, so that the sky does not flicker), the whole
-  image (reduced to at most 1920 pixels wide) or the part around the object selected (4:3, with a margin), at the
+  image (reduced as little as needed to fit 1920×1200 pixels) or the part around the object selected (4:3, with a
+  margin, 320 pixels wide at least), at the
   speed of the night or slowed ×½, ×¼. At most a minute of frames. Its metadata say which frames, the UTC time of the
   first, the address of the viewer at that frame and the licence. To look at and to show, not to measure: the data
-  are the extracts. Same limits as an extract (`meteorlink/review/video.py`, shared by both applications);
+  are the extracts. Same limits as an extract (`meteorlink/review/video.py` on the server, `app/replay/video.js` in the
+  page: shared by both applications, MeteorLink Campaign offers it from its ground truth bar);
 - **the whole session**, file by file, for a download tool that resumes: a manifest of their addresses
   (`/f/<dataset>/<session>/<file>`, byte ranges served), and the command
   `wget -x -nH --cut-dirs=1 -c -i "<site>/api/manifest?d=<dataset>&s=<session>"` which puts them in
@@ -323,7 +325,7 @@ so when it starts). Without `--dev-roles`, no route of an admin exists.
 | `/api/ground_truth.json?d=&s=` | the published ground truth as JSON |
 | `/api/detections.csv?d=&s=` | the FMDT detections of a session as CSV |
 | `/api/extract?d=&s=&a=&b=&fmt=` | an extract: frames `a` to `b`, `fmt` `bin` or `binz`, as a ZIP; `&check=1`: its weight only |
-| `/api/video.mp4?d=&s=&a=&b=` | a video of frames `a` to `b`, with `gain`, `stretch`, `auto`, `black`, `white`, `scale`, `x y w h`, `speed`; `&check=1`: its size only; 404 without ffmpeg |
+| `/api/video.mp4?d=&s=&a=&b=` (or `/api/replay/video.mp4`, the address of the page shared with Campaign) | a video of frames `a` to `b`, with `gain`, `stretch`, `auto`, `black`, `white`, `scale`, `x y w h`, `speed`; `&check=1`: its size only; 404 without ffmpeg |
 | `/api/manifest?d=[&s=][&fmt=json]` | the addresses of the files of a session, or of every session of a dataset |
 | `/f/<dataset>/<session>/<file>` | one file of a session: a segment, its times, `session_<time>.json` (made, not copied). Byte ranges |
 
@@ -379,7 +381,7 @@ requests. Without a front server, listen on this machine only (the default).
 The limits per address (extracts, files) use the address of the connection. Behind a front server on the same
 machine (a connection from 127.0.0.1 or ::1) they use `X-Real-IP`, which the front server must **set itself**, never
 pass on: with nginx, `proxy_set_header X-Real-IP $remote_addr;`. An extract may take minutes to make before its
-first byte: `proxy_read_timeout 600s;` on `/api/extract` and `/api/video.mp4`, and `proxy_max_temp_file_size 0;` so that nginx does not
+first byte: `proxy_read_timeout 600s;` on `/api/extract`, `/api/video.mp4` and `/api/replay/video.mp4`, and `proxy_max_temp_file_size 0;` so that nginx does not
 copy 2 GB a second time. Set `url` in `catalog.toml`: the links of a manifest are then never made from the `Host`
 a visitor sent.
 
@@ -419,6 +421,16 @@ rebuilds it: the largest value where it came at that frame, the mean elsewhere; 
 file, so this format is one to read and to exchange, never to keep recordings in. Its times come from the names of
 the FF files (UTC) and the frame rate of their header; the meteors of FTPdetectinfo are its `tracks()`, their frames
 counted within their FF file. Its fingerprint reads one record per FF file, its four images as written.
+Opening a night reads the headers only (a night is thousands of FF files): the images of a file are read when a frame
+of it is asked, and only those of the last file read are kept. An FF file that cannot be read (cut short, being
+written, empty) or of another size than the others is set aside and named in `skipped`; the session is refused only
+when none can be read. The meteors are those of the final FTPdetectinfo of RMS
+(`FTPdetectinfo_<station>_<date>_<time>[_<fraction>].txt`) when the folder has it, not again those of its copies
+(`_uncalibrated`, `_unfiltered`...); without it, those of every one, each meteor once (FF file and number). A value
+that is not finite leaves its point out. An FMDT request is refused for a dataset of another format than MeteorLink's,
+and a session of such a dataset has no page: its address, its fingerprint and its pill on the timeline lead to the
+dataset. `/f/` opens the file it serves without following a link (one put there since the index is not served) and
+never waits on a named pipe.
 `dev/rms_fixture.py FOLDER` makes up a small RMS night (for the tests and the demonstration).
 
 ## Tests

@@ -150,7 +150,7 @@ def compute(sessions, cache, jobs=None, say=lambda msg: None, settled=SETTLED_S)
     for label, folder, fmt in sessions:
         try:
             s = opened[folder] = formats.open_session(folder, fmt)
-        except (OSError, ValueError, KeyError, IndexError) as e:
+        except (OSError, ValueError, KeyError, IndexError, struct.error, OverflowError) as e:
             say("%s: cannot be read: %s: %s" % (label, type(e).__name__, e))
             continue
         fp, todo = known(s, folder, c)

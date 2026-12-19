@@ -48,7 +48,7 @@ STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catal
                      "/ui/icons.js": JS, "/ui/glyphs.js": JS, "/ui/settings.js": JS,
                      "/catalog/theme.js": JS, "/catalog/favicon.svg": "image/svg+xml"},
                     **{"/app/base/%s.js" % n: JS for n in ("core", "hooks", "theme")},
-                    **{"/app/replay/%s.js" % n: JS for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup")})
+                    **{"/app/replay/%s.js" % n: JS for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup", "video")})
 OBJECTS_MAX = 500                          # labelled objects in one answer of the search
 THUMB_W = 640                              # width of a thumbnail of a dataset, at most (px)
 THUMBS = {}                                # dataset -> (what it shows, PNG, or None and the time of a failure)
@@ -78,7 +78,7 @@ EVENT_RE = re.compile(r"/e/([a-z0-9][a-z0-9-]{0,63})/?")
 HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
 VIEWER_FORMATS = ("meteorlink-segments",)   # what the viewer, the extracts and the videos read; the others: their files
-FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.]{1,80})")
+FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([A-Za-z0-9_.-]{1,80})")   # names compared, never joined
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
 
 
@@ -105,7 +105,9 @@ class Catalog:
             former.update((f, i) for f in d.get("former_ids", []))
             # what an address /h/<fingerprint> may lead to, the first found wins: what is served now (in every
             # dataset), then the versions
-            prints += [(s["fingerprint"], "/d/%s/%s" % (i, s["id"])) for s in d["sessions"] if s.get("fingerprint")]
+            # (a session of a format the viewer does not read has no page of its own: its dataset)
+            prints += [(s["fingerprint"], "/d/%s/%s" % (i, s["id"]) if d.get("format", VIEWER_FORMATS[0]) in VIEWER_FORMATS else "/d/" + i)
+                       for s in d["sessions"] if s.get("fingerprint")]
             if d.get("fingerprint"):
                 prints.append((d["fingerprint"], "/d/" + i))
         for i, d in ds.items():
@@ -169,6 +171,7 @@ def _summary(d):
     ss = d["sessions"]
     out = {k: d[k] for k in ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "version_now") if k in d}
     out["fingerprint"] = fingerprint.short(d.get("fingerprint"))
+    out["viewer"] = d.get("format", VIEWER_FORMATS[0]) in VIEWER_FORMATS   # its sessions open in the viewer (else: their files)
     out.update(sessions=len(ss), frames=sum(s["frames"] for s in ss), bytes=sum(s["bytes"] for s in ss),
                start_utc=min((s["start_utc"] for s in ss), default=None), end_utc=max((s["end_utc"] for s in ss), default=None),
                labels=sum(s["labels"] for s in ss))
@@ -631,7 +634,7 @@ class Handler(BaseHTTPRequestHandler):
                 u0 = night.frame(a0)[1].get("utc")
                 about = {"title": "%s, %s: frames %d to %d" % (d["title"], s.get("title") or s["id"], a0 + 1, b0 + 1),
                          "comment": "%s. First frame %s UTC. Shown as the viewer showed it (8 bits, display settings), not the data: "
-                                    "the frames themselves are in the extracts." % (url, time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(u0)) + ".%03d" % (round(u0 * 1000) % 1000) if u0 else "?"),
+                                    "the frames themselves are in the extracts." % (url, video.utc_text(u0)),
                          "copyright": d.get("license") or "not stated", "artist": d.get("owner") or ""}
                 tmp = os.path.join(c.cache, "tmp")
                 os.makedirs(tmp, exist_ok=True)
@@ -684,7 +687,11 @@ class Handler(BaseHTTPRequestHandler):
         if not download.FILES.acquire(timeout=5):
             return self.send_busy(503, "busy, try again")
         try:
-            with open(path, "rb") as f:
+            try:
+                f = download.open_plain(path)
+            except OSError:
+                return self.not_found()
+            with f:
                 st = os.fstat(f.fileno())
                 tag = '"%x-%x"' % (st.st_size, st.st_mtime_ns)
                 rng = download.parse_range(self.headers.get("Range"), st.st_size)
@@ -825,7 +832,7 @@ class Handler(BaseHTTPRequestHandler):
                         except (IndexError, ValueError, OSError, KeyError, TypeError, RuntimeError, MemoryError):
                             png = thumbnail.middle(s, THUMB_W)   # a composite that cannot be made: a plain frame
                     hit = (what, png, time.time())
-                except (IndexError, ValueError, OSError, KeyError, TypeError):
+                except Exception:   # whatever went wrong is kept THUMB_RETRY_S, not tried again at every visit
                     hit = (what, None, time.time())
                 finally:
                     DECODERS.release()
@@ -1019,7 +1026,8 @@ class Handler(BaseHTTPRequestHandler):
            "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
-           "/api/admin/runs": get_admin_runs, "/api/video.mp4": get_video}
+           "/api/admin/runs": get_admin_runs, "/api/video.mp4": get_video,
+           "/api/replay/video.mp4": get_video}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
 
     def do_GET(self):
         try:

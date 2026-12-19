@@ -32,7 +32,10 @@ import struct
 
 BLOCK = 2880
 FF_RE = re.compile(r"^FF_?([A-Za-z0-9]+)_(\d{8})_(\d{6})_(\d{3,6})_(\d+)\.(fits|bin)$")
-FTP_RE = re.compile(r"^FTPdetectinfo_.*\.txt$")
+FTP_RE = re.compile(r"^FTPdetectinfo_[A-Za-z0-9_.-]+\.txt$")
+# the one RMS writes at the end of the night: FTPdetectinfo_<station>_<date>_<time>_<fraction>.txt; the others of the
+# folder (_uncalibrated, _unfiltered, before the confirmation...) hold the same meteors again
+FTP_MAIN_RE = re.compile(r"^FTPdetectinfo_[A-Za-z0-9]+_\d{8}_\d{6}(_\d{3,6})?\.txt$")
 PLANES = ("maxpixel", "maxframe", "avepixel", "stdpixel")
 MAX_SIDE = 16384
 
@@ -57,39 +60,62 @@ def _value(raw):
             return v
 
 
+MAX_HEADER_BLOCKS = 36   # 36 x 2880 bytes: far more than the header of an FF file
+
+
+def _header(f, name):
+    """The header of the HDU at the position of f: {key: value}; f is left at the start of its data."""
+    head = {}
+    for _ in range(MAX_HEADER_BLOCKS):
+        block = f.read(BLOCK)
+        if len(block) < BLOCK:
+            raise ValueError("%s: a header is cut short" % name)
+        for i in range(0, BLOCK, 80):
+            card = block[i:i + 80].decode("ascii", "replace")
+            key = card[:8].strip()
+            if key == "END":
+                return head
+            if card[8:10] == "= ":
+                head[key] = _value(card[10:])
+    raise ValueError("%s: a header without its END" % name)
+
+
+def _data_size(head, name):
+    bitpix, naxis = head.get("BITPIX"), head.get("NAXIS", 0)
+    if not isinstance(bitpix, int) or bitpix not in (8, 16, 32, -32, -64) or not isinstance(naxis, int) or not 0 <= naxis <= 3:
+        raise ValueError("%s: not a FITS image of this reader" % name)
+    n = abs(bitpix) // 8 if naxis else 0
+    for k in range(1, naxis + 1):
+        d = head.get("NAXIS%d" % k)
+        if not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= MAX_SIDE:
+            raise ValueError("%s: a size of %r" % (name, d))
+        n *= d
+    return n
+
+
+def fits_layout(path, hdus=None):
+    """[(header, position of its data, bytes of its data)] of the first `hdus` HDUs of a FITS file (all: None),
+    reading the headers only."""
+    name, out = os.path.basename(path), []
+    with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        while f.tell() < size and (hdus is None or len(out) < hdus):
+            head = _header(f, name)
+            pos, n = f.tell(), _data_size(head, name)
+            if pos + n > size:
+                raise ValueError("%s: the data are cut short" % name)
+            out.append((head, pos, n))
+            f.seek(pos + -(-n // BLOCK) * BLOCK)
+    return out
+
+
 def read_fits(path):
     """[(header dict, bytes of its data)] of every HDU of a FITS file."""
+    out = []
     with open(path, "rb") as f:
-        data = f.read()
-    pos, out = 0, []
-    while pos < len(data):
-        head, done = {}, False
-        while not done:
-            block = data[pos:pos + BLOCK]
-            if len(block) < BLOCK:
-                raise ValueError("%s: a header is cut short" % os.path.basename(path))
-            pos += BLOCK
-            for i in range(0, BLOCK, 80):
-                card = block[i:i + 80].decode("ascii", "replace")
-                key = card[:8].strip()
-                if key == "END":
-                    done = True
-                    break
-                if card[8:10] == "= ":
-                    head[key] = _value(card[10:])
-        bitpix, naxis = head.get("BITPIX"), head.get("NAXIS", 0)
-        if not isinstance(bitpix, int) or bitpix not in (8, 16, 32, -32, -64) or not isinstance(naxis, int) or not 0 <= naxis <= 3:
-            raise ValueError("%s: not a FITS image of this reader" % os.path.basename(path))
-        n = abs(bitpix) // 8 if naxis else 0
-        for k in range(1, naxis + 1):
-            d = head.get("NAXIS%d" % k)
-            if not isinstance(d, int) or not 0 <= d <= MAX_SIDE:
-                raise ValueError("%s: a size of %r" % (os.path.basename(path), d))
-            n *= d
-        if pos + n > len(data):
-            raise ValueError("%s: the data are cut short" % os.path.basename(path))
-        out.append((head, data[pos:pos + n]))
-        pos += -(-n // BLOCK) * BLOCK
+        for head, pos, n in fits_layout(path):
+            f.seek(pos)
+            out.append((head, f.read(n)))
     return out
 
 
@@ -101,14 +127,16 @@ def _plane8(head, data, w, h, name):
     if bp == 8:
         return data
     if bp == 16:   # 16-bit values (BZERO 32768 for unsigned ones): kept within 0..255
-        z = int(head.get("BZERO", 0) or 0)
+        z = head.get("BZERO", 0)
+        z = int(z) if isinstance(z, (int, float)) and math.isfinite(z) and abs(z) < 1e6 else 0
         vals = struct.unpack(">%dh" % (w * h), data)
         return bytes(min(255, max(0, v + z)) for v in vals)
     raise ValueError("%s: %d bits a value, not read" % (name, bp))
 
 
 class FF:
-    """One FF file: its size, frames, frame rate, start (UTC), and its four images (bytes, row after row)."""
+    """One FF file: its size, frames, frame rate, start (UTC); its four images (bytes, row after row) are read when
+    asked, never kept (a night is thousands of files)."""
 
     def __init__(self, path):
         self.path, self.name = path, os.path.basename(path)
@@ -118,57 +146,73 @@ class FF:
         self.station = m.group(1)
         day, hms, frac = m.group(2), m.group(3), m.group(4)
         t = calendar.timegm((int(day[:4]), int(day[4:6]), int(day[6:]), int(hms[:2]), int(hms[2:4]), int(hms[4:]), 0, 0, 0))
-        self.start = t + (int(frac) / 1000.0 if len(frac) == 3 else int(frac) / 1e6)
+        self.start = t + int(frac) / 10.0 ** len(frac)   # ms (3 digits) or µs (6), as RMS writes it
         self.counter = int(m.group(5))
-        self._planes = None
-        if m.group(6) == "fits":
-            hdus = read_fits(path)
-            h0 = hdus[0][0]
+        self.fits = m.group(6) == "fits"
+        if self.fits:   # the primary header only: the images are found when they are read
+            with open(path, "rb") as f:
+                h0 = _header(f, self.name)
             self.h, self.w = h0.get("NROWS"), h0.get("NCOLS")
             nf, fps, self.first = h0.get("NFRAMES", -1), h0.get("FPS", -1), h0.get("FIRST", 0)
-            self._hdus = hdus[1:5]
-            if len(self._hdus) < 4:
-                raise ValueError("%s: %d images, not 4" % (self.name, len(self._hdus)))
         else:
             with open(path, "rb") as f:
                 head = f.read(36)
+            if len(head) < 20:
+                raise ValueError("%s: a header is cut short" % self.name)
             (flag,) = struct.unpack("<i", head[:4])
             if flag == -1:   # the newer .bin: nrows ncols nframes first camno decimation interleave fps*1000
+                if len(head) < 36:
+                    raise ValueError("%s: a header is cut short" % self.name)
                 self.h, self.w, nf, self.first, _, _, _, fps1000 = struct.unpack("<8I", head[4:36])
                 fps, self._off = fps1000 / 1000.0, 36
             else:            # the older one: nrows ncols nbits first camno, 2^nbits frames
                 self.h = flag
                 self.w, nbits, self.first, _ = struct.unpack("<4I", head[4:20])
                 nf, fps, self._off = 2 ** nbits if nbits < 16 else -1, -1, 20
-            self._hdus = None
         if not (isinstance(self.w, int) and isinstance(self.h, int) and 0 < self.w <= MAX_SIDE and 0 < self.h <= MAX_SIDE):
             raise ValueError("%s: a size of %rx%r" % (self.name, self.w, self.h))
-        self.frames = nf if isinstance(nf, int) and 0 < nf <= 65536 else 256
-        self.fps = float(fps) if isinstance(fps, (int, float)) and 0 < fps < 10000 else 25.0
+        # maxframe is 8 bits: a block holds 256 frames at most, whatever its header says
+        self.frames = nf if isinstance(nf, int) and not isinstance(nf, bool) and 0 < nf <= 256 else 256
+        self.fps = float(fps) if isinstance(fps, (int, float)) and math.isfinite(fps) and 0 < fps < 10000 else 25.0
+        if self.fits:
+            self.planes_at()   # the four images are where they should be, else the file is set aside
+
+    def planes_at(self):
+        """The headers and places of the four images of a FITS FF file (its first five HDUs, headers read only)."""
+        lay = fits_layout(self.path, 5)[1:]
+        if len(lay) < 4:
+            raise ValueError("%s: %d images, not 4" % (self.name, len(lay)))
+        for (hd, _, _), k in zip(lay, PLANES):
+            if (hd.get("NAXIS1"), hd.get("NAXIS2")) != (self.w, self.h):
+                raise ValueError("%s %s: %sx%s, not %dx%d" % (self.name, k, hd.get("NAXIS1"), hd.get("NAXIS2"), self.w, self.h))
+        return lay
 
     def planes(self):
-        """{maxpixel, maxframe, avepixel, stdpixel}: w*h bytes each."""
-        if self._planes is None:
-            n = self.w * self.h
-            if self._hdus is not None:
-                self._planes = {k: _plane8(hd, d, self.w, self.h, "%s %s" % (self.name, k)) for k, (hd, d) in zip(PLANES, self._hdus)}
-            else:
-                with open(self.path, "rb") as f:
-                    f.seek(self._off)
-                    data = f.read(4 * n)
-                if len(data) != 4 * n:
-                    raise ValueError("%s: the images are cut short" % self.name)
-                self._planes = {k: data[i * n:(i + 1) * n] for i, k in enumerate(PLANES)}
-        return self._planes
+        """{maxpixel, maxframe, avepixel, stdpixel}: w*h bytes each, read now."""
+        n = self.w * self.h
+        if self.fits:
+            out = {}
+            with open(self.path, "rb") as f:
+                for (hd, pos, size), k in zip(self.planes_at(), PLANES):
+                    f.seek(pos)
+                    out[k] = _plane8(hd, f.read(size), self.w, self.h, "%s %s" % (self.name, k))
+            return out
+        with open(self.path, "rb") as f:
+            f.seek(self._off)
+            data = f.read(4 * n)
+        if len(data) != 4 * n:
+            raise ValueError("%s: the images are cut short" % self.name)
+        return {k: data[i * n:(i + 1) * n] for i, k in enumerate(PLANES)}
 
     def record(self):
         """What the fingerprint reads of this file: its four images, as written."""
         p = self.planes()
         return b"".join(p[k] for k in PLANES)
 
-    def frame(self, k):
-        """Frame k of the block, rebuilt: the largest value where it came at frame k, the mean elsewhere."""
-        p = self.planes()
+    def frame(self, k, p=None):
+        """Frame k of the block, rebuilt: the largest value where it came at frame k, the mean elsewhere. p: its
+        images when they are read already."""
+        p = p or self.planes()
         mx, mf, av = p["maxpixel"], p["maxframe"], p["avepixel"]
         try:
             import numpy as np
@@ -206,13 +250,12 @@ def parse_ftpdetectinfo(path):
             if len(v) < 8 or "nan" in lines[i - 1].lower():
                 continue
             try:
-                fr, x, y = float(v[0]), float(v[1]), float(v[2])
-                inten = int(float(v[7]))
+                fr, x, y, iv = float(v[0]), float(v[1]), float(v[2]), float(v[7])
                 mag = float(v[8]) if len(v) > 8 else None
             except ValueError:
                 continue
-            if all(math.isfinite(t) for t in (fr, x, y)):
-                pts.append((fr, x, y, inten, mag))
+            if all(math.isfinite(t) and abs(t) < 1e9 for t in (fr, x, y, iv)):
+                pts.append((fr, x, y, int(iv), mag if mag is not None and math.isfinite(mag) else None))
         try:
             num, fps = int(head[1]), float(head[3])
         except (IndexError, ValueError):
@@ -232,12 +275,21 @@ class Session:
         names = sorted(n for n in os.listdir(path) if FF_RE.match(n))
         if not names:
             raise ValueError("no FF file in %s" % path)
-        ffs = [FF(os.path.join(path, n)) for n in names]
-        ffs.sort(key=lambda x: x.start)
-        sizes = {(x.w, x.h) for x in ffs}
-        if len(sizes) > 1:
-            raise ValueError("FF files of several sizes: %s" % sorted(sizes))
-        self.ffs = ffs
+        ffs, self.skipped = [], []   # skipped: [(name, why)]: a file cut short, being written, of another size
+        for n in names:
+            try:
+                ffs.append(FF(os.path.join(path, n)))
+            except (OSError, ValueError, struct.error, OverflowError) as e:
+                self.skipped.append((n, str(e)))
+        if not ffs:
+            raise ValueError("no readable FF file in %s%s" % (path, ": " + self.skipped[0][1] if self.skipped else ""))
+        sizes = {}
+        for x in ffs:
+            sizes[(x.w, x.h)] = sizes.get((x.w, x.h), 0) + 1
+        size = max(sizes, key=lambda k: sizes[k])
+        self.skipped += [(x.name, "%dx%d, not %dx%d as the others" % (x.w, x.h) + size) for x in ffs if (x.w, x.h) != size]
+        ffs = sorted((x for x in ffs if (x.w, x.h) == size), key=lambda x: x.start)
+        self.ffs, self._last = ffs, (None, None)
         self.width, self.height = ffs[0].w, ffs[0].h
         self.fps = ffs[0].fps
         self.starts, n = [], 0
@@ -254,9 +306,12 @@ class Session:
         return self.ffs[b], i - self.starts[b]
 
     def frame(self, i):
-        """Frame i rebuilt from the summary of its block (Mono8, width * height bytes)."""
+        """Frame i rebuilt from the summary of its block (Mono8, width * height bytes). The images of the last block
+        read are kept: the frames of one block are read one after the other."""
         x, k = self.locate(i)
-        return x.frame(k)
+        if self._last[0] is not x:
+            self._last = (x, x.planes())
+        return x.frame(k, self._last[1])
 
     def pixels(self, i):
         data = self.frame(i)
@@ -265,7 +320,7 @@ class Session:
             return np.frombuffer(data, np.uint8).astype(np.uint16).reshape(self.height, self.width)
         except ImportError:
             import array
-            return array.array("H", data)
+            return array.array("H", list(data))   # list: bytes would be read as 16-bit words
 
     def time_of(self, i):
         x, k = self.locate(i)
@@ -280,21 +335,29 @@ class Session:
         """The meteors RMS detected (FTPdetectinfo_*.txt), placed on the frames of this session, in the form of the
         detections of MeteorLink: [{tid, type, gbeg, gend, pts: [[g, x, y]], xbeg, ybeg, xend, yend, source}]."""
         by = {x.name: (b, x) for b, x in enumerate(self.ffs)}
-        out = []
-        for n in sorted(os.listdir(self.path)):
-            if not FTP_RE.match(n):
-                continue
+        out, seen = [], set()
+        for n in self.detect_files():
             for ff, meteors in parse_ftpdetectinfo(os.path.join(self.path, n)).items():
                 if ff not in by:
                     continue
                 b, x = by[ff]
                 for m in meteors:
+                    if (ff, m["num"]) in seen:   # the same meteor in another file of the folder
+                        continue
+                    seen.add((ff, m["num"]))
                     pts = [[self.starts[b] + min(x.frames - 1, max(0, int(round(fr)))), round(px, 2), round(py, 2)] for fr, px, py, _, _ in m["points"]]
                     pts.sort()
                     out.append({"tid": len(out) + 1, "type": "meteor", "gbeg": pts[0][0], "gend": pts[-1][0], "pts": pts,
                                 "xbeg": pts[0][1], "ybeg": pts[0][2], "xend": pts[-1][1], "yend": pts[-1][2],
                                 "source": "RMS %s, meteor %d" % (n, m["num"]), "approx": False})
         return sorted(out, key=lambda t: t["gbeg"])
+
+    def detect_files(self):
+        """The FTPdetectinfo files whose meteors are taken: the final one(s) of RMS when the folder has them, else every
+        one (their meteors are then taken once by FF file and number)."""
+        names = sorted(n for n in os.listdir(self.path) if FTP_RE.match(n) and os.path.isfile(os.path.join(self.path, n)))
+        main = [n for n in names if FTP_MAIN_RE.match(n)]
+        return main or names
 
     def summary_image(self):
         """(width, height, bytes): the maxpixel image of the FF file with the most meteors detected, else of the

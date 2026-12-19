@@ -9,6 +9,14 @@ import {GT} from './groundtruth.js';
 import {R, rFps, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
+export const VIDEO_URL = '/api/replay/video.mp4';   // both servers answer it
+const MAX_PIXELS = 1920 * 1200;                     // as meteorlink/review/video.py
+
+// the reduction of the whole image: the smallest that fits in MAX_PIXELS (even sizes, as the server takes them)
+export function videoScale(W, H) {
+  for (let f = 1; f < 8; f++) if (((W / f | 0) & ~1) * ((H / f | 0) & ~1) <= MAX_PIXELS) return f;
+  return 8;
+}
 
 // the object selected, when it has its two points (a part of the image can be taken around it)
 export function videoObject() {
@@ -38,14 +46,14 @@ export function videoCrop(o) {
 export function videoParams(a, b, part, speed) {
   const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o) : null;
   const p = new URLSearchParams({...rWhere(), a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
-                                 speed, scale: c ? '1' : String(Math.max(1, Math.ceil(R.info.w / 1920)))});
+                                 speed, scale: c ? '1' : String(videoScale(R.info.w, R.info.h))});
   if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }
   return p;
 }
 
 // what the server says of it: {frames, width, height, codec} or {error}
 export async function videoCheck(p) {
-  const r = await fetch('/api/replay/video.mp4?' + p + '&check=1').catch(() => null);
+  const r = await fetch(VIDEO_URL + '?' + p + '&check=1').catch(() => null);
   const j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
   return r && r.ok ? j : {error: j.error || 'cannot be made now'};
 }

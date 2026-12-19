@@ -357,8 +357,8 @@ export function lanes(host, camp, title = 'Nights of the campaign') {
       for (const s of d.nights) {
         if (s.start_utc == null) continue;
         const x = st.X(s.start_utc), w = Math.max(8, st.X(s.end_utc) - x);
-        html += `<a class="tl-pill night" data-tip="${esc(d.id)}/${esc(s.id)}" href="/d/${esc(d.id)}/${esc(s.id)}" style="left:${x.toFixed(1)}px;top:${y + (LH - 18) / 2}px;width:${w.toFixed(1)}px;--c:var(${color(i)})"
-          aria-label="${esc(d.title)}, ${esc(s.title || s.id)}: open the viewer">${w > st.text(s.title || s.id) + 14 ? `<span>${esc(s.title || s.id)}</span>` : ''}</a>`;
+        html += `<a class="tl-pill night" data-tip="${esc(d.id)}/${esc(s.id)}" href="/d/${esc(d.id)}${d.viewer === false ? '' : '/' + esc(s.id)}" style="left:${x.toFixed(1)}px;top:${y + (LH - 18) / 2}px;width:${w.toFixed(1)}px;--c:var(${color(i)})"
+          aria-label="${esc(d.title)}, ${esc(s.title || s.id)}: ${d.viewer === false ? 'its dataset' : 'open the viewer'}">${w > st.text(s.title || s.id) + 14 ? `<span>${esc(s.title || s.id)}</span>` : ''}</a>`;
       }
     });
     const ax = st.axis();

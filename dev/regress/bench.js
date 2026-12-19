@@ -28,7 +28,7 @@
   const since = (n, e) => [...H.log.slice(n), ...H.err.slice(e).map(x => '!! ' + x)];
   const tab = async id => { q(`nav button[data-tab=${id}]`).click(); await W(1500); };
   const open = R => { R.querySelectorAll('details').forEach(d => d.open = true); R.querySelectorAll('.pop[hidden]').forEach(p => p.hidden = false); };
-  const SKIP = /^(fsBtn|r_imgFs|gt_export|r_play)$/;   // full screen and downloads: the browser asks the person
+  const SKIP = /^(fsBtn|r_imgFs|gt_export|gt_video|r_play)$/;   // full screen and downloads: the browser asks the person
 
   // every control WITH an id inside root: {id: [what was done, requests..., errors...]}
   const runIds = async (root, opt = {}) => {

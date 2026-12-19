@@ -6,6 +6,7 @@ folders while it answers a visitor. Building the index opens every file for read
 
 import json
 import os
+import struct
 import time
 
 import datetime as dt
@@ -32,7 +33,7 @@ def measure(folder, fmt, fcache=None):
                 "end_utc": round(s.end_utc, 3), "files": len(files), "bytes": sum(n for _, n in files),
                 "labels": len(s.ground_truth()), "kind": s.kind,
                 "objects": s.objects() if hasattr(s, "objects") else []}   # the search of the catalog (web.py, /api/objects)
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:   # FormatError is a ValueError
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, struct.error, OverflowError) as e:   # FormatError is a ValueError
         return {"error": "%s: %s" % (type(e).__name__, e)}
 
 

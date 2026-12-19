@@ -25,6 +25,7 @@ import { rList } from '/app/replay/list.js';
 import { rDrawImage, rDrawTimeline } from '/app/replay/draw.js';
 import { init as overlays, ovRows, rFitCanvas, rPause, rSeek } from '/app/replay/overlays.js';
 import { init as navigate } from '/app/replay/navigate.js';
+import { VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange } from '/app/replay/video.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -341,9 +342,7 @@ const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6)
 const DL = {fmt: 'bin', t: 0, seq: 0, crop: 'whole', speed: '1', vseq: 0, vt: 0};
 
 function dlRange() {   // the object selected, with a second before and after; else two seconds around the frame shown
-  const f = Math.round(CTX.fps || 25), total = R.info.total, o = GT.sel || GT.trk;
-  const [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
-  return [Math.max(0, a), Math.min(total - 1, b), o];
+  return [...videoRange(), GT.sel || GT.trk];
 }
 
 function dlFill() {
@@ -362,8 +361,8 @@ function dlFill() {
     ${CTX.video ? `<div class="setgrp"><span class="t">Video</span>
       <p class="note">The same frames as the viewer shows them (gain, levels and curve of <b>Image</b>), in MP4 (${esc(CTX.video)}): to look at
         and to show, not to measure.</p>
-      <span class="seg" role="group" aria-label="Part of the image"><button type="button" data-vcrop="whole" title="The whole image">Whole image</button><button type="button" data-vcrop="object" title="Around the object selected"${o && o.xbeg != null && o.xend != null ? '' : ' disabled'}>Around the object</button></span>
-      <span class="seg" role="group" aria-label="Speed"><button type="button" data-vspeed="1">×1</button><button type="button" data-vspeed="0.5">×½</button><button type="button" data-vspeed="0.25">×¼</button></span>
+      <span class="seg" role="group" aria-label="Part of the image"><button type="button" data-vcrop="whole" title="The whole image">Whole image</button><button type="button" data-vcrop="object" title="Around the object selected"${videoObject() ? '' : ' disabled'}>Around the object</button></span>
+      <span class="seg" role="group" aria-label="Speed">${VIDEO_SPEEDS.map(([v, t]) => `<button type="button" data-vspeed="${v}">${t}</button>`).join('')}</span>
       <p class="note" id="dlv_note">…</p>
       <a class="btn" id="dlv_go" download>${icon('film')}Download the video</a></div>` : ''}
     <div class="setgrp"><span class="t">The whole session</span>
@@ -378,40 +377,27 @@ function dlFill() {
   for (const id of ['#dl_a', '#dl_b']) $(id).oninput = () => { clearTimeout(DL.t); DL.t = setTimeout(() => { dlCheck(); vidCheck(); }, 250); };
   for (const b of document.querySelectorAll('[data-vcrop]')) b.onclick = () => { DL.crop = b.dataset.vcrop; vidCheck(); };
   for (const b of document.querySelectorAll('[data-vspeed]')) b.onclick = () => { DL.speed = b.dataset.vspeed; vidCheck(); };
-  if (DL.crop === 'object' && !(o && o.xbeg != null && o.xend != null)) DL.crop = 'whole';
+  if (DL.crop === 'object' && !videoObject()) DL.crop = 'whole';
   dlCheck(); vidCheck();
 }
 
-// the part of the image around the object selected: its first and last positions, with a margin, 4:3, in the image
-function vidCrop() {
-  const o = GT.sel || GT.trk, W = R.info.w, H = R.info.h;
-  if (DL.crop !== 'object' || !o || o.xbeg == null || o.xend == null) return null;
-  const m = 80, x0 = Math.min(o.xbeg, o.xend) - m, x1 = Math.max(o.xbeg, o.xend) + m, y0 = Math.min(o.ybeg, o.yend) - m, y1 = Math.max(o.ybeg, o.yend) + m;
-  let w = Math.max(x1 - x0, (y1 - y0) * 4 / 3, 160), h = w * 3 / 4;
-  if (w > W) { w = W; h = Math.min(H, w * 3 / 4); }
-  if (h > H) { h = H; w = Math.min(W, h * 4 / 3); }
-  const x = Math.max(0, Math.min(W - w, (x0 + x1) / 2 - w / 2)), y = Math.max(0, Math.min(H - h, (y0 + y1) / 2 - h / 2));
-  return [Math.round(x), Math.round(y), Math.floor(w), Math.floor(h)];
-}
-
-async function vidCheck() {   // what the video would be: the server says it, or why it cannot be made
+// what the video would be: the server says it, or why it cannot be made (the request: app/replay/video.js, shared
+// with MeteorLink Campaign)
+async function vidCheck() {
   const go = $('#dlv_go'), note = $('#dlv_note');
   if (!go || !CTX.video) return;
-  const a = (+$('#dl_a').value | 0) - 1, b = (+$('#dl_b').value | 0) - 1, my = ++DL.vseq, c = vidCrop();
+  const a = (+$('#dl_a').value | 0) - 1, b = (+$('#dl_b').value | 0) - 1, my = ++DL.vseq;
   for (const x of document.querySelectorAll('[data-vcrop]')) x.setAttribute('aria-pressed', String(x.dataset.vcrop === DL.crop));
   for (const x of document.querySelectorAll('[data-vspeed]')) x.setAttribute('aria-pressed', String(x.dataset.vspeed === DL.speed));
-  const p = new URLSearchParams({d: CTX.d, s: CTX.s, a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
-                                 speed: DL.speed, scale: c ? '1' : String(Math.max(1, Math.ceil(R.info.w / 1920)))});
-  if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }
+  const p = videoParams(a, b, DL.crop, DL.speed);
   go.removeAttribute('href'); go.classList.add('disabled');
   if (b < a || a < 0) { note.textContent = 'The end comes before the start.'; note.classList.add('err'); return; }
-  const r = await fetch('/api/video.mp4?' + p + '&check=1').catch(() => null), j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
+  const j = await videoCheck(p);
   if (my !== DL.vseq) return;
-  note.classList.toggle('err', !r || !r.ok);
-  if (!r || !r.ok) { note.textContent = j.error || 'cannot be made now'; return; }
-  const sp = +DL.speed;
-  note.textContent = `${j.frames.toLocaleString('en')} frames · ${j.width}×${j.height} · ${(j.frames / ((CTX.fps || 25) * sp)).toFixed(1)} s of video${sp < 1 ? ` (slowed ×${sp === 0.5 ? '½' : '¼'})` : ''}`;
-  go.href = '/api/video.mp4?' + p; go.classList.remove('disabled');
+  note.classList.toggle('err', !!j.error);
+  if (j.error) { note.textContent = j.error; return; }
+  note.textContent = videoNote(j, DL.speed);
+  go.href = VIDEO_URL + '?' + p; go.classList.remove('disabled');
 }
 
 async function dlCheck() {   // what the extract weighs, asked to the server (which also says when it is too heavy)

@@ -5,7 +5,7 @@
 import {$, ask, notify} from './base/core.js';
 import {R, rIsDemo, rRecorded} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
-import {VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange} from './replay/video.js';
+import {VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange} from './replay/video.js';
 
 let seq = 0;
 
@@ -41,7 +41,7 @@ async function open() {
   if (!yes) return;
   const v = read();
   const link = document.createElement('a');
-  link.href = '/api/replay/video.mp4?' + videoParams(v.a, v.b, v.part, v.speed);
+  link.href = VIDEO_URL + '?' + videoParams(v.a, v.b, v.part, v.speed);
   link.download = '';
   document.body.appendChild(link); link.click(); link.remove();
   notify('info', 'The video is being made: the download starts when it is ready (a few seconds).', 5000);
@@ -51,7 +51,7 @@ const GT_NOTE = o => o ? 'The object selected, with a second before and after.' 
 
 export function init() {
   const b = document.createElement('button');
-  b.className = 'btn'; b.id = 'gt_video';
+  b.className = 'btn'; b.id = 'gt_video'; b.type = 'button';
   b.title = 'A video (MP4) of these frames as they are shown: the object selected, or around the frame shown';
   b.innerHTML = '<ui-icon name="film" size="sm"></ui-icon> Video…';
   $('#gt_export').after(b);

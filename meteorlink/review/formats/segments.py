@@ -46,7 +46,7 @@ class Session:
         except ImportError:
             np = None
         if lo is None:   # 8 bits
-            return np.frombuffer(hi, np.uint8).astype(np.uint16).reshape(self.height, self.width) if np else array.array("H", hi)
+            return np.frombuffer(hi, np.uint8).astype(np.uint16).reshape(self.height, self.width) if np else array.array("H", list(hi))   # list: bytes would be read as 16-bit words
         if np:
             v = (np.frombuffer(hi, np.uint8).astype(np.uint16) << 4) | np.frombuffer(lo, np.uint8)
             return v.reshape(self.height, self.width)

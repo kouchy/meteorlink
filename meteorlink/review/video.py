@@ -14,7 +14,9 @@ A video is for looking and showing, not for measuring: the data are the frames o
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
+import time
 
 from meteorlink.review.frames import frame_to_hi_lo, to_display
 
@@ -28,6 +30,14 @@ _ENC = {}                     # ffmpeg path -> the encoder it has (cached: askin
 class VideoError(ValueError):
     """A video that cannot be made as asked: the reason is for the visitor."""
 
+
+
+def utc_text(t):
+    """A time to the millisecond, "YYYY-MM-DD HH:MM:SS.mmm" (rounded once: 40.9996 s is 41.000), "?" when unknown."""
+    if not isinstance(t, (int, float)) or t != t or t in (float("inf"), float("-inf")):
+        return "?"
+    ms = round(t * 1000)
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(ms // 1000)) + ".%03d" % (ms % 1000)
 
 def ffmpeg():
     """The path of ffmpeg, None when there is none (MeteorLink then offers no video)."""
@@ -119,7 +129,8 @@ def make(night, a, b, s, out, about=None, say=None):
     for k, v in (about or {}).items():
         cmd += ["-metadata", "%s=%s" % (k, str(v).replace("\n", " ")[:300])]
     cmd += ["-f", "mp4", out]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    errf = tempfile.TemporaryFile()   # what ffmpeg says, in a file: never a pipe it could fill while frames are written
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errf)
     timer = threading.Timer(TIMEOUT_S, proc.kill)
     timer.daemon = True
     timer.start()
@@ -140,17 +151,19 @@ def make(night, a, b, s, out, about=None, say=None):
             if say and (g - a) % 250 == 0:
                 say(g - a, b - a + 1)
         proc.stdin.close()
-        err = proc.stderr.read().decode("utf-8", "replace")
         rc = proc.wait()
     except BrokenPipeError:
         rc = proc.wait()
-        err = proc.stderr.read().decode("utf-8", "replace")
     except BaseException:
         proc.kill()
         proc.wait()
+        errf.close()
         raise
     finally:
         timer.cancel()
+    with errf:
+        errf.seek(0)
+        err = errf.read(65536).decode("utf-8", "replace")
     if rc != 0:
         raise RuntimeError("ffmpeg ended with %d: %s" % (rc, err.strip()[-300:]))
     return {"first": a, "last": b, "frames": b - a + 1, "width": vw, "height": vh, "fps": fps, "codec": enc,
