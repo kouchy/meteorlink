@@ -242,6 +242,9 @@ tr.selrow td, tr.selrow:hover td { background: var(--sel-bg); box-shadow: inset 
 :root[data-theme="indoor"] .modal { background: #050a18b3; backdrop-filter: blur(.6rem); -webkit-backdrop-filter: blur(.6rem); }
 .modalBox { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--r-lg); padding: var(--sp-4);
   box-shadow: var(--shadow-pop), var(--glass-hi); }
+/* a text field of a dialog grows downwards only, within the box (dragged sideways it would leave it) */
+.modalBox textarea { resize: vertical; max-width: 100%; box-sizing: border-box; max-height: 50vh; }
+.modalBox label.wide textarea, .modalBox label.wide input[type="text"], .modalBox label.wide input[type="email"] { width: 100%; }
 
 .loadbar { color: var(--text-muted); font-size: var(--fs-sm); }
 .loadbar .track { background: var(--surface-3); }
