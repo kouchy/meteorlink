@@ -425,7 +425,9 @@ export function init() {
   };
   (() => {   // image: click = point of the armed end; drag a handle = move a point
     const c = $('#r_img'); let drag = null, moved = false, line = null;
-    const at = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * c.width, (ev.clientY - r.top) / r.height * c.height, c.width / r.width]; };
+    // in pixels of the image (the canvas may hold more: a small image is drawn larger, draw.js); k: of the image per pixel of the screen
+    const IW = () => R.meta ? R.meta.w : c.width, IH = () => R.meta ? R.meta.h : c.height;
+    const at = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * IW(), (ev.clientY - r.top) / r.height * IH(), IW() / r.width]; };
     c.addEventListener('mousedown', ev => {
       if (!R.meta || !R.info || R.src.kind === 'preview') return;
       const [x, y, k] = at(ev);
@@ -476,10 +478,10 @@ export function init() {
       if (line) {   // projection of the mouse on the line, kept inside the image and on its side of the other point
         const {ox, oy, ux, uy} = line;
         const lim = (o, u, m) => u > 0 ? (m - o) / u : u < 0 ? -o / u : Infinity;   // where the line leaves the image
-        const t = Math.max(1, Math.min((x - ox) * ux + (y - oy) * uy, lim(ox, ux, c.width), lim(oy, uy, c.height)));
+        const t = Math.max(1, Math.min((x - ox) * ux + (y - oy) * uy, lim(ox, ux, IW()), lim(oy, uy, IH())));
         const r1 = v => Math.round(v * 10) / 10;
-        GT.sel['x' + drag] = r1(cl(ox + t * ux, c.width)); GT.sel['y' + drag] = r1(cl(oy + t * uy, c.height));
-      } else { GT.sel['x' + drag] = cl(x, c.width); GT.sel['y' + drag] = cl(y, c.height); }
+        GT.sel['x' + drag] = r1(cl(ox + t * ux, IW())); GT.sel['y' + drag] = r1(cl(oy + t * uy, IH()));
+      } else { GT.sel['x' + drag] = cl(x, IW()); GT.sel['y' + drag] = cl(y, IH()); }
       rDrawImage();
     });
     window.addEventListener('mouseup', () => {

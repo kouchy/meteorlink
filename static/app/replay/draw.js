@@ -119,37 +119,45 @@ function rDrawTimelineNow() {
 export function rDrawImage() {
   const c = $('#r_img'); if (!R.img || !R.meta) return;
   const m = R.meta;
-  if (c.width !== m.w || c.height !== m.h) { c.width = m.w; c.height = m.h; rFitCanvas(); }
-  const x = c.getContext('2d'); x.drawImage(R.img, 0, 0, m.w, m.h);
+  // An image smaller than it is shown (64×48 on a 1000 px wide panel) is drawn S times larger, its pixels kept square,
+  // so that the names and lines drawn over it are sharp; everything is drawn in pixels of the image (setTransform).
+  // A large image (the camera: 1920 px) keeps S = 1. k: pixels of the image per pixel of the screen, so that the
+  // sizes of the drawings (text, lines, margins) are those of the screen, whatever the resolution of the image.
+  const shown = c.getBoundingClientRect().width || c.clientWidth || m.w;
+  const S = Math.max(1, Math.min(8, Math.floor(2048 / m.w), Math.round(shown * (window.devicePixelRatio || 1) / m.w)));
+  if (c.width !== m.w * S || c.height !== m.h * S) { c.width = m.w * S; c.height = m.h * S; rFitCanvas(); }
+  const k = m.w / Math.max(1, c.getBoundingClientRect().width || shown);
+  const x = c.getContext('2d');
+  x.setTransform(S, 0, 0, S, 0, 0); x.imageSmoothingEnabled = false; x.drawImage(R.img, 0, 0, m.w, m.h); x.imageSmoothingEnabled = true;
   if (OV.hide) return up.imageOver(x, c);   // key h: the bare image (and what the page draws)
-  const box = $('#r_ovstyle').value === 'box', txt = $('#r_ovtxt').checked, pad = Math.max(28, c.width / 50);
-  const thin = Math.max(1.5, c.width / 900);   // the opacity: per type of object (ovAlphaOf), light: the object stays visible   // light drawings: the object stays visible through them
+  const box = $('#r_ovstyle').value === 'box', txt = $('#r_ovtxt').checked, pad = 19 * k;
+  const thin = 1.1 * k;   // the opacity: per type of object (ovAlphaOf), light: the object stays visible   // light drawings: the object stays visible through them
   const frame = (pts, on) => {   // dashed rectangle around the points, with a margin: nothing is drawn on the object itself
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, x1 = Math.max(...xs) + pad, y1 = Math.max(...ys) + pad;
     x.lineWidth = thin; x.strokeRect(x0, y0, x1 - x0, y1 - y0);
-    return [x0, y0 > ovTxtSize() + 10 ? y0 - 10 : y1 + ovTxtSize() + 2];   // where the name goes
+    return [x0, y0 > ovTxtSize() * k + 5 * k ? y0 - 5 * k : y1 + ovTxtSize() * k + k];   // where the name goes
   };
   // names of the objects: always inside the image, never on top of another name. Tried in this order: the usual place,
   // left of the object, right of it, above, below (first one fully inside the image and free), then the same places
   // pushed inside the image, then moved up / down line by line
   const TXT = [];
   const putName = (text, tx, ty, pts, color, alpha) => {
-    const h = ovTxtSize();
+    const h = ovTxtSize() * k;   // the size chosen, in pixels of the screen
     x.font = h + 'px sans-serif';
-    const w = x.measureText(text).width, W = c.width, H = c.height, M = 6;
+    const w = x.measureText(text).width, W = m.w, H = m.h, M = 3 * k;
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys), cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
-    const cand = [[tx, ty], [bx0 - 40 - w, cy + 12], [bx1 + 40, cy + 12], [cx - w / 2, by0 - 40], [cx - w / 2, by1 + 40 + h]];
+    const cand = [[tx, ty], [bx0 - 20 * k - w, cy + 6 * k], [bx1 + 20 * k, cy + 6 * k], [cx - w / 2, by0 - 20 * k], [cx - w / 2, by1 + 20 * k + h]];
     const inside = ([a, b]) => a >= M && a + w <= W - M && b - h >= M && b <= H - M;
     const fit = ([a, b]) => [Math.max(M, Math.min(W - w - M, a)), Math.max(h + M, Math.min(H - M, b))];
-    const free = ([a, b]) => !TXT.some(r => a < r[2] && a + w > r[0] && b - h < r[3] && b + 6 > r[1]);
+    const free = ([a, b]) => !TXT.some(r => a < r[2] && a + w > r[0] && b - h < r[3] && b + 3 * k > r[1]);
     let at = cand.find(q => inside(q) && free(q)) || cand.map(fit).find(free);
     for (let k = 1; !at && k <= 10; k++) for (const d of [k, -k]) {
-      const q = fit([cand[0][0], cand[0][1] + d * (h + 6)]); if (!at && free(q)) at = q;
+      const q = fit([cand[0][0], cand[0][1] + d * (h + 3 * k)]); if (!at && free(q)) at = q;
     }
     at = at || fit(cand[0]);
-    TXT.push([at[0], at[1] - h, at[0] + w, at[1] + 6]);
+    TXT.push([at[0], at[1] - h, at[0] + w, at[1] + 3 * k]);
     x.globalAlpha = alpha; x.fillStyle = color; x.fillText(text, at[0], at[1]);
   };
   const draw = (t, color) => {
@@ -163,8 +171,8 @@ export function rDrawImage() {
     if (selT) A = ovSelAlpha(); else if (A <= 0) return;   // the selected object: its own level (never hidden); 0 % hides
     if (lab) color = GTC[lab.class] || color;
     if (t === GT.trk) color = PAL.select;   // detection being labelled
-    x.strokeStyle = color; x.globalAlpha = on ? A : A * 0.5; x.lineWidth = thin; x.setLineDash(on ? [] : [12, 10]);
-    let tx = t.xend + 34, ty = t.yend;
+    x.strokeStyle = color; x.globalAlpha = on ? A : A * 0.5; x.lineWidth = thin; x.setLineDash(on ? [] : [6 * k, 5 * k]);
+    let tx = t.xend + 17 * k, ty = t.yend;
     if (box) {
       [tx, ty] = frame(t.pts && t.pts.length > 1 ? t.pts.map(p => [p[1], p[2]]) : [[t.xbeg, t.ybeg], [t.xend, t.yend]], on);
     } else {
@@ -174,7 +182,7 @@ export function rDrawImage() {
       } else { x.moveTo(t.xbeg, t.ybeg); x.lineTo(t.xend, t.yend); }
       x.stroke();
       const cur = t.pts && t.pts.length ? (t.pts.filter(p => p[0] <= R.g).pop() || t.pts[0]) : [0, t.xend, t.yend];
-      x.beginPath(); x.arc(cur[1], cur[2], 28, 0, 2 * Math.PI); x.stroke();
+      x.beginPath(); x.arc(cur[1], cur[2], 14 * k, 0, 2 * Math.PI); x.stroke();
     }
     x.setLineDash([]);
     if (txt) putName(lab ? `${lab.class} ${gtName(lab)} (${rDet()} ${t.type} #${t.tid})` : `${t.type} #${t.tid}`, tx, ty,
@@ -189,14 +197,14 @@ export function rDrawImage() {
     if (R.g < e.gbeg - m || R.g > e.gend + m) return;
     let A = ovAlphaOf(ovTypeOf(e, true));
     if (sel) A = ovSelAlpha(); else if (A <= 0) return;
-    const E = sel ? GT.sel : e, col = sel ? PAL.select : (GTC[E.class] || GTC.plane), s = Math.max(10, c.width / 130);
+    const E = sel ? GT.sel : e, col = sel ? PAL.select : (GTC[E.class] || GTC.plane), s = 7.5 * k;
     x.strokeStyle = col; x.fillStyle = col; x.lineWidth = thin; x.globalAlpha = (R.g >= e.gbeg && R.g <= e.gend) || sel ? A : A * 0.5;
     const lx = E.xbeg != null ? E.xbeg : E.xend;
-    let tx = lx + s + 8, ty = (E.xbeg != null ? E.ybeg : E.yend) - s - 8;
+    let tx = lx + s + 4 * k, ty = (E.xbeg != null ? E.ybeg : E.yend) - s - 4 * k;
     if (box && !sel && lx != null) {
-      x.setLineDash([4, 8]);
+      x.setLineDash([2 * k, 4 * k]);
       [tx, ty] = frame([[E.xbeg, E.ybeg], [E.xend, E.yend]].filter(q => q[0] != null), true);
-      x.setLineDash([]); ty = ty < E.ybeg ? ty - 36 : ty + 36;   // one line further than the FMDT name
+      x.setLineDash([]); ty = ty < E.ybeg ? ty - 18 * k : ty + 18 * k;   // one line further than the FMDT name
     } else {
       // the point held with the mouse: a small dot in its middle to aim (the line stops at its edge, the dot stands alone)
       const hold = sel ? GT.hold : null, ga = x.globalAlpha;
@@ -214,7 +222,7 @@ export function rDrawImage() {
       const twice = f => f();   // (not held: exactly as the other drawings)
       if (E.xbeg != null) { pen('beg'); twice(() => x.strokeRect(E.xbeg - s, E.ybeg - s, 2 * s, 2 * s)); }
       if (E.xend != null) { pen('end'); twice(() => { x.beginPath(); x.arc(E.xend, E.yend, s, 0, 2 * Math.PI); x.stroke(); }); }
-      if (hold && E['x' + hold] != null) { pen(hold); x.beginPath(); x.arc(E['x' + hold], E['y' + hold], Math.max(1.5, s / 7), 0, 2 * Math.PI); x.fill(); }
+      if (hold && E['x' + hold] != null) { pen(hold); x.beginPath(); x.arc(E['x' + hold], E['y' + hold], Math.max(.75 * k, s / 7), 0, 2 * Math.PI); x.fill(); }
       pen(null); x.lineWidth = thin; x.globalAlpha = ga;
     }
     if (lx != null && txt) putName(gtName(E) + ' ' + E.class, tx, ty, [[E.xbeg, E.ybeg], [E.xend, E.yend]].filter(q => q[0] != null), col, Math.min(1, x.globalAlpha + 0.25));

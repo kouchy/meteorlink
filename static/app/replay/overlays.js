@@ -48,7 +48,7 @@ const OVT = [['fmdt_meteor', 'FMDT meteor, not reviewed', () => FKC.meteor], ['m
 const OV_SEL_DEF = 80;
 let OVTV;   // set in init()
 const ovGlobal = () => +$('#r_ovalpha').value || 45;
-export const ovTxtSize = () => +$('#r_ovtxtsz').value || 34;   // names on the image, in image pixels
+export const ovTxtSize = () => +$('#r_ovtxtsz').value || 16;   // names on the image, in pixels of the screen (draw.js: whatever the image)
 const ovMixed = () => OVT.some(([k]) => k !== 'selected' && OVTV[k] != null && OVTV[k] !== ovGlobal());
 export const ovSelAlpha = () => (OVTV.selected != null ? OVTV.selected : OV_SEL_DEF) / 100;
 export function ovTypeOf(o, isLabel) {   // the opacity key of an object: what it really is when labelled, else what FMDT says
@@ -186,13 +186,16 @@ export function init() {
   });
   document.addEventListener('mousedown', () => { DRAW.justDragged = false; }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_drawPop').hidden) drawPop(false); });
-  ['r_tracks', 'r_ovgt', 'r_ovtxt', 'r_ovstyle', 'r_ovalpha', 'r_ovtxtsz'].forEach(id => { const el = $('#' + id), cb = el.type === 'checkbox', v = store('ov_' + id);
+  ['r_tracks', 'r_ovgt', 'r_ovtxt', 'r_ovstyle', 'r_ovalpha'].forEach(id => { const el = $('#' + id), cb = el.type === 'checkbox', v = store('ov_' + id);
     if (v != null) { if (cb) el.checked = v === '1'; else el.value = v; }
     el.addEventListener('change', () => { store('ov_' + id, cb ? (el.checked ? '1' : '0') : el.value); if (OV.hide) ovHide(false); else rDrawImage(); }); });
   ovAlphaLbl();
   // text size: redrawn while the slider moves
-  (() => { const el = $('#r_ovtxtsz'), lbl = () => { $('#r_ovtxtszV').textContent = el.value + ' px'; }; lbl();
-    el.addEventListener('input', () => { lbl(); store('ov_r_ovtxtsz', el.value); rDrawImage(); }); })();
+  // (kept under another name than the former size, in pixels of the image: that one would be far too large now)
+  (() => { const el = $('#r_ovtxtsz'), v = store('ov_txt_px'), lbl = () => { $('#r_ovtxtszV').textContent = el.value + ' px'; };
+    if (v != null) el.value = v;
+    lbl();
+    el.addEventListener('input', () => { lbl(); store('ov_txt_px', el.value); rDrawImage(); }); })();
   $('#r_play').onclick = () => {
     if (R.playing) return rPause();
     if (!rTotal()) return;

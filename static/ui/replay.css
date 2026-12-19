@@ -67,10 +67,14 @@
 #r_imgPop label.setrow { width: 100%; color: var(--text); font-size: var(--fs-md); }
 #r_drawPop { min-width: 22rem; }
 #r_drawPop .chkgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1) var(--sp-4); }
-#r_drawPop .setrow input[type=range] { flex: 0 1 10rem; width: auto; }
-#r_ovRows { display: grid; grid-template-columns: auto minmax(6rem, auto) minmax(5rem, 1fr) 3.2rem; gap: var(--sp-1) var(--sp-2);
+/* every slider of the menu the same width, on one column, its value in one column at the right (Style and By type) */
+#r_drawPop { --dsl: 11rem; --dv: 3.6rem; }
+#r_drawPop .setrow { gap: var(--sp-2); }
+#r_drawPop .setrow input[type=range] { flex: 0 0 var(--dsl); width: var(--dsl); margin: 0; }
+#r_drawPop .setrow > input[type=range] + span { flex: 0 0 var(--dv); min-width: var(--dv); text-align: right; color: var(--text-strong); font: var(--fs-sm) var(--mono); }
+#r_ovRows { display: grid; grid-template-columns: auto minmax(6rem, 1fr) var(--dsl) var(--dv); gap: var(--sp-1) var(--sp-2);
   align-items: center; width: 100%; }
-#r_ovRows input[type=range] { width: 100%; }
+#r_ovRows input[type=range] { width: 100%; margin: 0; }
 #r_ovRows .v { text-align: right; color: var(--text-strong); font: var(--fs-sm) var(--mono); }
 #r_ovRows .rule { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
 .dot { display: inline-block; width: .714rem; height: .714rem; border-radius: 50%; background: var(--c); }
