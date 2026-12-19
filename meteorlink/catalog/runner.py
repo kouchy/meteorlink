@@ -530,6 +530,47 @@ def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=p
             signal.signal(signal.SIGTERM, old)
 
 
+def run_tracks(catalog, rid, dataset, session, total):
+    """(what the run was, its tracks placed on the frames of the session) for a run of this session that ended well,
+    None otherwise. FMDT's frames are the session's: no index. The tracks are those the run wrote (sha256 of run.json):
+    a tracks.txt changed since is not shown as the run's."""
+    d = os.path.join(catalog, "runs", rid)
+    if not admin.RID_RE.fullmatch(rid) or os.path.islink(d):
+        return None
+    info = _read(os.path.join(d, "run.json"))
+    if not info or info.get("dataset") != dataset or info.get("session") != session or not info.get("tracks_sha256"):
+        return None
+    tp = os.path.join(d, "tracks.txt")
+    try:
+        with open(tp, "rb") as f:
+            if os.path.islink(tp) or hashlib.sha256(f.read()).hexdigest() != info["tracks_sha256"]:
+                return None
+    except OSError:
+        return None
+    out = []
+    for t in replay.parse_tracks(tp):
+        if not 0 <= t["fbeg"] < total:
+            continue
+        gb, ge = t["fbeg"], min(max(t["fend"], t["fbeg"]), total - 1)
+        out.append(dict(t, gbeg=gb, gend=ge, launch=rid, run=1, approx=False, source="run " + rid,
+                        pts=[[gb, t["xbeg"], t["ybeg"]], [ge, t["xend"], t["yend"]]]))
+    what = {"id": rid, "utc": info.get("started_utc"), "fmdt": info.get("fmdt"), "black": info.get("black"),
+            "shift_from": info.get("shift_from"), "tracks": len(out), "meteors": sum(1 for t in out if t["type"] == "meteor")}
+    return what, sorted(out, key=lambda t: t["gbeg"])
+
+
+def session_runs(catalog, dataset, session):
+    """The runs of a session that ended well, the newest first: what a viewer can show next to the night's tracks."""
+    out = []
+    for r in admin.requests(catalog):
+        rid = str(r.get("id", ""))
+        if r.get("state") == "done" and r.get("dataset") == dataset and r.get("session") == session and admin.RID_RE.fullmatch(rid) \
+                and "tracks.txt" in results(catalog, rid):
+            out.append({"id": rid, "utc": r.get("utc"), "fmdt": r.get("fmdt"), "note": r.get("note"),
+                        "tracks": r.get("tracks"), "meteors": r.get("meteors")})
+    return sorted(out, key=lambda r: r["id"][1:17], reverse=True)
+
+
 def results(catalog, rid):
     """The files of a run (name -> size), {} when it has none."""
     d = os.path.join(catalog, "runs", rid)

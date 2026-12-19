@@ -357,6 +357,9 @@ export function rActions() {   // buttons of the player and of the ground truth 
   const lg = (c, on) => document.querySelectorAll('#r_legend .' + c).forEach(e => e.style.display = on ? '' : 'none');
   lg('lg-night', rRecorded()); lg('lg-live', !!(I && I.live)); lg('lg-demo', !!(R.src && R.src.kind === 'demo'));
   lg('lg-stars', $('#r_stars').checked);
+  // the tracks of another run of FMDT on this night (Catalog: a run of the runner, info.run), not those of the night
+  const lgn = $('#r_lgNight');
+  if (lgn) lgn.textContent = I && I.run ? `meteor detected by FMDT in the run ${I.run.id}` : 'meteor detected by FMDT during the night';
 }
 export async function rLoadSources(keep) {
   const S0 = await api('/api/replay/sources');

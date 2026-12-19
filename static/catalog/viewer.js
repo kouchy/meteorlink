@@ -5,6 +5,10 @@
 //
 // The viewer is mounted once, in #tab-replay, and kept: going back to it keeps its settings and the panels where they
 // were put. Its modules run their init() once, in the order of MeteorLink Campaign (static/app/main.js).
+//
+// For an admin, the tracks drawn may be those of a run of the runner (catalog.py run-requests: FMDT again on the
+// session, with other settings) instead of the night's: chosen in the bar under the labels, never kept for the next
+// session (a run is of one session).
 
 import { icon } from '/ui/icons.js';
 import { uiSettings } from '/ui/settings.js';
@@ -16,7 +20,7 @@ import { R, rFps, rUtcOf } from '/app/replay/source.js';
 import * as layer from '/catalog/layer.js';
 import { dockLayout, init as panels } from '/app/replay/panels.js';
 import { GT, gtBar, gtLoad, init as groundtruth, rActions, rOpen } from '/app/replay/groundtruth.js';
-import '/app/replay/load.js';
+import { rLoadInfo } from '/app/replay/load.js';
 import { rList } from '/app/replay/list.js';
 import { rDrawImage, rDrawTimeline } from '/app/replay/draw.js';
 import { init as overlays, ovRows, rFitCanvas, rPause, rSeek } from '/app/replay/overlays.js';
@@ -27,6 +31,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const num = n => (n || 0).toLocaleString('en');
 const dur = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s';
 let started = false, CTX = null;   // CTX: what the page gave to open(): {d, s, admin(), headers(), post(), composites, onSaved()}
+const RUN = {d: null, s: null, id: null, list: []};   // the run whose tracks are shown instead of the night's, for the session d/s
 
 function start() {
   if (started) return;
@@ -35,6 +40,8 @@ function start() {
   up.timelineOver = thumbTimeline;    // its frames over the timeline
   up.gtApi = (path, body) => mine() ? layer.answer(path, body || {}, lctx()) : null;   // my labels: kept in this browser
   up.gtExport = () => { if (!mine()) return false; myExport(); return true; };
+  up.headers = () => CTX ? CTX.headers() : {};   // the role the page says (--dev-roles), on the requests of the viewer too
+  up.infoQuery = () => runShown() ? '&run=' + encodeURIComponent(RUN.id) : '';
   NET.server = 'the site';   // in the messages of the viewer (MeteorLink Campaign says 'the dashboard')
   mountReplay($('#r_mount'));
   core(); palLoad(); panels(); groundtruth(); overlays(); navigate();
@@ -66,9 +73,11 @@ export async function open(ctx, head, g) {
     dockLayout(); rFitCanvas(); rDrawTimeline();
     return;
   }
+  RUN.d = ctx.d; RUN.s = ctx.s; RUN.id = null; RUN.list = []; $('#v_runs').hidden = true;   // a new session: its night's tracks
   await rOpen(source(ctx));
   if (CTX !== ctx || !R.info) return;   // another session was asked meanwhile
   layerBar();
+  runsBar(ctx);
   if (g) rSeek(g);
   thumbPanel();
 }
@@ -145,6 +154,53 @@ function layerBar() {
   $('#l_import').onclick = () => $('#l_file').click();
   $('#l_file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) myImport(f); };
   $('#l_restart').onclick = async () => { await myStart(false); GT.undo = []; GT.redo = []; GT.sel = null; GT.raw = ''; await gtLoad(); rActions(); };
+}
+
+// ---- the tracks of a run of the runner, for an admin ----
+const runShown = () => !!(RUN.id && R.src && R.src.kind === 'catalog' && R.src.d === RUN.d && R.src.s === RUN.s);
+const runTxt = r => `${String(r.utc || '').slice(0, 16).replace('T', ' ')} · hyst ${r.fmdt ? `${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)} knn ${esc(r.fmdt.knn_d)} ddev ${esc(r.fmdt.trk_ddev)}` : '?'}`
+  + ` · ${num(+r.meteors || 0)} meteor${+r.meteors === 1 ? '' : 's'} of ${num(+r.tracks || 0)} track${+r.tracks === 1 ? '' : 's'}`;
+
+async function runsBar(ctx) {
+  const box = $('#v_runs');
+  if (!ctx.admin()) { box.hidden = true; return; }
+  const j = await fetch(`/api/admin/runs?d=${encodeURIComponent(ctx.d)}&s=${encodeURIComponent(ctx.s)}`, {headers: ctx.headers()})
+    .then(r => r.ok ? r.json() : null).catch(() => null);
+  if (CTX !== ctx) return;
+  RUN.list = j && Array.isArray(j.runs) ? j.runs : [];
+  if (!RUN.list.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<span class="l">${icon('activity', 'sm')}Tracks</span>
+    <select id="v_run" aria-label="Whose tracks are drawn">
+      <option value="">of the night (FMDT during the acquisition)</option>
+      ${RUN.list.map(r => `<option value="${esc(r.id)}">run ${runTxt(r)}${r.note ? ' · ' + esc(r.note) : ''}</option>`).join('')}
+    </select>
+    <span class="chip warn">${icon('shield-check', 'sm')}admin</span><span class="note" id="v_runnote"></span>`;
+  $('#v_run').value = RUN.id || '';
+  $('#v_run').onchange = () => showRun($('#v_run').value || null);
+  runNote();
+}
+
+function runNote() {
+  const n = $('#v_runnote');
+  if (!n) return;
+  const r = R.info && R.info.run;
+  n.textContent = !runShown() ? 'a run of the runner draws its tracks instead of these' :
+    r ? `begin and end of each track (tracks.txt of the run)${/^median/.test(r.black || '') ? ' · black level: the median of each frame, not the input of the night' : ''}` : 'reading the run…';
+  n.title = r && runShown() ? [r.black && 'Black level: ' + r.black, r.shift_from && 'Shift: ' + r.shift_from].filter(Boolean).join('\n') : '';
+}
+
+async function showRun(id) {
+  RUN.id = id;
+  GT.trk = null;   // a track of the other set is not one of these
+  $('#v_run').disabled = true;
+  try {
+    await rLoadInfo(false);
+    if (id && !(R.info && R.info.run && R.info.run.id === id)) {   // refused or gone: back to the night's
+      notify('error', 'The tracks of this run cannot be read');
+      RUN.id = null; $('#v_run').value = ''; await rLoadInfo(false);
+    }
+  } finally { if ($('#v_run')) $('#v_run').disabled = false; runNote(); }
 }
 
 // ---- the thumbnail of the dataset, chosen by an admin: a stretch of frames, a crop, a composite ----

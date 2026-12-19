@@ -993,9 +993,44 @@ def test_admin(tmp, data, cat):
               and get(base, "/api/admin/run?id=%s&f=run.json" % r["id"], headers=A)[0] == 404
               and get(base, "/api/admin/run?id=%s&f=../catalog.toml" % r["id"], headers=A)[0] == 404
               and get(base, "/api/admin/run?id=../x&f=tracks.txt", headers=A)[0] == 404)
+        # a run that ended well: its tracks in the viewer of an admin, instead of the night's
+        code, _, b = P("/api/admin/request", {"d": "gem26-a", "session": "12", "fmdt": good, "note": "for the viewer"})
+        r2 = json.loads(b)["request"]
+        rd2 = os.path.join(cat, "runs", r2["id"])
+        os.makedirs(rd2)
+        tt = "   1 ||  3 | 1.0 | 2.0 ||  8 | 9.0 | 9.0 ||  meteor\n   2 ||  0 | 5.0 | 5.0 ||  2 | 6.0 | 5.0 ||    star\n   3 || 99999999 | 0 | 0 || 99999999 | 0 | 0 || meteor\n"
+        with open(os.path.join(rd2, "tracks.txt"), "w") as f:
+            f.write(tt)
+        with open(os.path.join(rd2, "run.json"), "w") as f:
+            json.dump({"request": r2["id"], "dataset": "gem26-a", "session": "12", "fmdt": good, "started_utc": "2026-12-19T00:00:00Z",
+                       "tracks_sha256": hashlib.sha256(tt.encode()).hexdigest()}, f)
+        rq = os.path.join(cat, "requests", r2["id"] + ".json")
+        with open(rq) as f:
+            j = json.load(f)
+        j.update(state="done", tracks=2, meteors=1)
+        with open(rq, "w") as f:
+            json.dump(j, f)
+        runs = J("/api/admin/runs?d=gem26-a&s=12")["runs"]
+        check("the runs of a session that ended well, for its viewer", [x["id"] for x in runs] == [r2["id"]] and runs[0]["meteors"] == 1, runs)
+        check("the runs of a session: not for a visitor", get(base, "/api/admin/runs?d=gem26-a&s=12")[0] == 404 and get(base, "/api/admin/runs?d=gem26-a&s=x", headers=A)[0] == 404)
+        code, _, b = get(base, "/api/replay/info?d=gem26-a&s=12&all=1&run=" + r2["id"], headers=A)
+        I = json.loads(b) if code == 200 else {}
+        check("the viewer of an admin draws the tracks of a run: its frames are the session's, a track beyond them left out",
+              code == 200 and I["run"]["id"] == r2["id"] and [(t["tid"], t["gbeg"], t["gend"], t["type"]) for t in I["detected"]] == [(2, 0, 2, "star"), (1, 3, 8, "meteor")]
+              and I["detected"][1]["pts"] == [[3, 1.0, 2.0], [8, 9.0, 9.0]], (code, b[:300]))
+        code, _, b = get(base, "/api/replay/info?d=gem26-a&s=12&run=" + r2["id"], headers=A)
+        check("... the meteors only, unless all are asked", code == 200 and [t["tid"] for t in json.loads(b)["detected"]] == [1])
+        check("the tracks of a run: not for a visitor, not of another session, not a bad id", get(base, "/api/replay/info?d=gem26-a&s=12&run=" + r2["id"])[0] == 404
+              and get(base, "/api/replay/info?d=gem26-a&s=13&run=" + r2["id"], headers=A)[0] in (404,)
+              and get(base, "/api/replay/info?d=gem26-a&s=12&run=../x", headers=A)[0] == 404)
+        with open(os.path.join(rd2, "tracks.txt"), "a") as f:
+            f.write("   4 ||  1 | 1.0 | 1.0 ||  2 | 2.0 | 2.0 ||  meteor\n")
+        check("tracks changed since the run are not shown as its tracks", get(base, "/api/replay/info?d=gem26-a&s=12&run=" + r2["id"], headers=A)[0] == 404)
+        code, _, b = get(base, "/api/replay/info?d=gem26-a&s=12", headers=A)
+        check("without a run, the night's tracks", code == 200 and json.loads(b).get("run") is None)
         log = J("/api/admin")["audit"]
         acts = [x["action"] for x in log]
-        check("every action is in the audit log, newest first, with what it changed", acts[:2] == ["request.cancel", "request.add"]
+        check("every action is in the audit log, newest first, with what it changed", acts[:3] == ["request.add", "request.cancel", "request.add"]
               and "dataset.title" in acts and any(x.get("before") == "Camera A" and x.get("after") == "Camera A, renamed" for x in log), acts)
         srv.shutdown()
     finally:

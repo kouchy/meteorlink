@@ -34,7 +34,7 @@ export async function rLoadInfo(reset) {
     // stars & noise are loaded when the image / timeline shows them ("other objects") OR when the list asks for them
     const all = rWantOthers();
     const bar = reset ? rLoadBar() : null;   // opening a night: several seconds the first time
-    try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}`); }
+    try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}${up.infoQuery()}`); }
     finally { if (bar) bar(); }
     if (!I.error) I.allLoaded = all;
   }

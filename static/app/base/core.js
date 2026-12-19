@@ -126,7 +126,7 @@ export function setNet(down) {
 export const ROLE = {p: null, asking: false, deniedAt: 0, mine: 0};   // mine: when this page last changed its own role (login, logout, password)
 const DENIED_MSG = 'reserved to the operators';
 export async function api(path, body, opt) {   // never throws: {error} when the dashboard cannot be reached or refuses. opt.quiet: no dialog when an observer is refused
-  const req = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  const req = body === undefined ? {headers: up.headers()} : {method: 'POST', headers: {'Content-Type': 'application/json', ...up.headers()}, body: JSON.stringify(body)};
   let r;
   try { r = await fetch(path, req); } catch (e) { setNet(true); return {error: 'no answer from ' + NET.server, offline: true}; }
   setNet(false);

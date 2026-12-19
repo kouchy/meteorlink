@@ -101,7 +101,7 @@ const HTML = `
   <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
   <div class="note" id="r_legend" style="display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px">
-    <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected by FMDT during the night</span>
+    <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> <span id="r_lgNight">meteor detected by FMDT during the night</span></span>
     <span class="lg-live"><span style="display:inline-block;width:12px;height:7px;border:1.5px solid var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected, approximate (only its clip is known yet)</span>
     <span class="lg-demo"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> meteor found by FMDT (offline analysis of the demo videos)</span>
     <span><span style="display:inline-block;width:14px;height:9px;background:var(--c-meteor);vertical-align:middle"></span> ground truth: meteor</span>

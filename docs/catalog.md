@@ -146,9 +146,14 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
   first and last frame. Sent to the team, this file is what MeteorLink Campaign takes as a **proposal** (Camera /
   Replay, *Proposal…*): compared with the ground truth of the night, every object accepted or refused by an operator,
   never written by itself;
+- *Tracks* (an admin, when the session has runs of the runner): the tracks drawn, listed and paired with the labels
+  are those of a run instead of the night's, to see what other settings of FMDT find. FMDT's frames are the
+  session's, so a run needs no index; only the begin and end of each track are known (`tracks.txt`), and a run whose
+  tracks changed since it ended (sha256 of `run.json`) is not shown. The legend of the timeline names the run;
 - two hooks of `static/app/base/hooks.js` let a page draw over the image and the timeline (`imageOver`,
   `timelineOver`): in the Catalog the crop and the frames of the thumbnail being chosen, in MeteorLink Campaign the
-  objects of a proposal.
+  objects of a proposal. Two more are the Catalog's: `headers` (the role the page says, on every request of the
+  viewer) and `infoQuery` (the run whose tracks are shown).
 
 `dev/check_page.py` checks the modules of both pages: a hook that only the Catalog gives, an export that only it
 imports, are known to it (`static/catalog/viewer.js`).
@@ -322,6 +327,9 @@ With `--dev-roles`, for an admin (header `X-Catalog-Role: admin`, sent by the pa
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
 | `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`: a request of computation |
 | `POST /api/admin/request/cancel` | `{"id"}`: a waiting request cancelled |
+| `/api/admin/run?id=&f=` | one file a run left (`tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json`), as an attachment |
+| `/api/admin/runs?d=&s=` | the runs of a session that ended well, the newest first (the viewer of an admin offers them) |
+| `/api/replay/info?d=&s=&run=` | an admin's: the tracks of that run instead of the night's (404 for a visitor, another session, or tracks changed since the run) |
 | `/api/dataset?id=` | also gives the choice kept, as `thumbnail` |
 The names of the annotators are sent only with `publish_annotators = true`.
 

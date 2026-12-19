@@ -417,9 +417,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         info, _, _ = got
         d, s = ds
+        run, rid = None, q.get("run", [""])[0]
+        if rid:   # the tracks of a run of the runner instead of the night's: an admin's (its results are not published)
+            if not self.is_admin():
+                return self.not_found()
+            got = runner.run_tracks(c.folder, rid, d["id"], s["id"], info["total"])
+            if got is None:
+                return self.not_found()
+            run, tracks = got
+            info = dict(info, detected=tracks)
         det = info["detected"] if q.get("all", ["0"])[0] == "1" else [t for t in info["detected"] if t.get("type") == "meteor"]
         self.send_json(200, dict(info, kind="night", name=s.get("title") or s["id"], live=False, detected=det, expected=[],
-                                 expected_note=None, demo=False, dataset=d["id"], session=s["id"]))
+                                 expected_note=None, demo=False, dataset=d["id"], session=s["id"], run=run))
 
     def get_replay_progress(self, q):
         ds = self.catalog.fresh().session(q)
@@ -853,6 +862,16 @@ class Handler(BaseHTTPRequestHandler):
                                           for _, d in sorted(c.datasets.items())],
                              "who": self.WHO})
 
+    def get_admin_runs(self, q):
+        """The runs of one session that ended well, for the viewer of an admin (its tracks next to the night's)."""
+        if not self.dev_roles or not self.is_admin():
+            return self.not_found()
+        c = self.catalog.fresh()
+        ds = c.session(q)
+        if not ds:
+            return self.not_found()
+        self.send_json(200, {"runs": runner.session_runs(c.folder, ds[0]["id"], ds[1]["id"])})
+
     def get_admin_run(self, q):
         """One file a run of the runner left (tracks.txt, stderr.log, fmdt_params.txt, run.json), as text."""
         if not self.dev_roles or not self.is_admin():
@@ -914,7 +933,8 @@ class Handler(BaseHTTPRequestHandler):
            "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite,
            "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
-           "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run}
+           "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
+           "/api/admin/runs": get_admin_runs}
 
     def do_GET(self):
         try:
