@@ -31,7 +31,7 @@ function gtPos(o, f) {   // where the object is at frame f, along the straight l
 function gtDist(t, e) {
   if (e.gend < t.gbeg - 5 || e.gbeg > t.gend + 5) return Infinity;
   const o = e.origin || {};
-  if (o.kind === 'fmdt' && rRecorded() && !R.info.demo && o.launch === t.launch && o.run === t.run && o.tid === t.tid) return -1;
+  if ((o.kind === 'fmdt' || o.kind === 'catalog-run') && rRecorded() && !R.info.demo && o.launch === t.launch && o.run === t.run && o.tid === t.tid) return -1;
   if (t.xbeg == null || t.xend == null || e.xbeg == null || e.xend == null) return 1e6;
   let f0 = Math.max(t.gbeg, e.gbeg), f1 = Math.min(t.gend, e.gend);
   if (f0 > f1) f0 = f1 = (f0 + f1) / 2;
@@ -164,7 +164,8 @@ export async function gtLabelTrack(cls) {   // verdict on a detection: the label
 }
 async function gtLabelTrackSave(t, cls) {
   await gtSave({class: cls, gbeg: t.gbeg, gend: t.gend, xbeg: t.xbeg, ybeg: t.ybeg, xend: t.xend, yend: t.yend,
-    origin: {kind: 'fmdt', launch: t.launch, run: t.run, tid: t.tid, night: R.info.name},
+    // a track of another run of FMDT on this night (Catalog: a run of the runner) is not a detection of the night
+    origin: {kind: R.info.run ? 'catalog-run' : 'fmdt', launch: t.launch, run: t.run, tid: t.tid, night: R.info.name},
     fmdt: {type: t.type, gbeg: t.gbeg, gend: t.gend, xbeg: t.xbeg, ybeg: t.ybeg, xend: t.xend, yend: t.yend}});
 }
 export async function gtAdd() {

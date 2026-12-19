@@ -108,9 +108,19 @@ def test_levels(night):
     m12 = bytes(x for v in range(W * H) for x in ((v * 37) & 0xFF, ((v * 37) >> 8) & 0x0F | 0xF0))   # Mono12: 4 high bits of each word not used
     check("Mono12: the 12 bits of each word", list(runner.values(m12, W, H, "Mono12"))[:3] == [0, 37, 74] and max(runner.values(m12, W, H, "Mono12")) <= 4095)
     S = [(10.0, {"fmdt_shift": 2, "fmdt_black": "auto"}), (20.0, {"fmdt_shift": -1, "fmdt_black": 50}), (30.0, {"fmdt_shift": True})]
-    check("the shift of each segment: from the session file in force, else the table (said)", runner.settings_of(S, 12.0, "Mono12p") == (2, None, True)
-          and runner.settings_of(S, 22.0, "Mono12p") == (4, 50, False) and runner.settings_of(S, 31.0, "Mono12") == (4, None, False)
-          and runner.settings_of([], 1.0, "Mono8") == (0, None, False))
+    so = lambda *a: (lambda p: (p["shift"], p["black"], p["written"]))(runner.settings_of(*a))
+    check("the shift of each segment: from the session file in force (-1: the table of the acquisition), else the table (said)",
+          so(S, 12.0, "Mono12p") == (2, None, True) and so(S, 22.0, "Mono12p") == (4, 50, True) and so(S, 31.0, "Mono12") == (4, None, False)
+          and so([], 1.0, "Mono8") == (0, None, False))
+    p = runner.settings_of(S, 22.0, "Mono12p")
+    check("the run of the acquisition of a segment: from its session file to the next one", (p["since"], p["until"]) == (20.0, 30.0))
+    lv2 = ([5.0, 15.0, 25.0], [70, 80, 90])
+    check("a black level is taken within the run of the acquisition only", runner.black_at(lv2, 22.0, 20.0, 30.0) == (90, "first")
+          and runner.black_at(lv2, 26.0, 20.0, 30.0) == (90, "before") and runner.black_at(lv2, 12.0, 10.0, 20.0) == (80, "first")
+          and runner.black_at(lv2, 32.0, 31.0, 40.0) == (None, None))
+    import array as _a
+    mid = runner.gray8(bytes([10, 20, 30, 40]) * (W * H // 4), W, H, "Mono8", None, 0)[1]
+    check("the median black level is the upper middle value, as the acquisition takes it", mid == 30, mid)
     b8, used = runner.gray8(f, W, H, "Mono12p", 200)
     check("8 bits: below the black level is 0", min(b8) == 0)
     b8, used = runner.gray8(f, W, H, "Mono12p", None)
@@ -149,6 +159,22 @@ def test_queue(cat):
           and not os.path.exists(os.path.join(q, "r20261219T000009Z-00000009.json")))
     for rid in bad:
         os.remove(os.path.join(q, rid + ".json"))
+    import signal as _sig
+    os.mkfifo(os.path.join(q, "r20261219T000004Z-00000004.json"))                         # would block an open()
+    with open(os.path.join(q, "r20261219T000005Z-00000005.json"), "w") as f:
+        f.write("[" * 200000)                                                               # too deep to read
+    os.symlink("/dev/zero", os.path.join(q, "r20261219T000006Z-00000006.json"))            # a link to an endless file
+    _sig.signal(_sig.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError("blocked")))
+    _sig.alarm(10)
+    try:
+        got = (runner.claim(cat), runner.interrupted(cat), len(admin.requests(cat)) >= 0)
+        check("a pipe, a file too deep, a link in the queue: left aside, never blocking", got[0] is None and got[1] == [], got)
+    except (TimeoutError, RecursionError) as e:
+        check("a pipe, a file too deep, a link in the queue: left aside, never blocking", False, e)
+    finally:
+        _sig.alarm(0)
+    for n in ("r20261219T000004Z-00000004", "r20261219T000005Z-00000005", "r20261219T000006Z-00000006"):
+        os.remove(os.path.join(q, n + ".json"))
     return fm
 
 

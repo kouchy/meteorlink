@@ -71,6 +71,8 @@ export async function open(ctx, head, g) {
   if (R.src && R.src.kind === 'catalog' && R.src.d === ctx.d && R.src.s === ctx.s && R.info) {   // the same session: at the frame asked
     if (g != null && g !== R.g) rSeek(g);
     dockLayout(); rFitCanvas(); rDrawTimeline();
+    if (!ctx.admin() && RUN.id) { RUN.id = null; rLoadInfo(false); }   // the role changed: the tracks of a run are an admin's
+    runsBar(ctx);
     return;
   }
   RUN.d = ctx.d; RUN.s = ctx.s; RUN.id = null; RUN.list = []; $('#v_runs').hidden = true;   // a new session: its night's tracks
@@ -158,7 +160,7 @@ function layerBar() {
 
 // ---- the tracks of a run of the runner, for an admin ----
 const runShown = () => !!(RUN.id && R.src && R.src.kind === 'catalog' && R.src.d === RUN.d && R.src.s === RUN.s);
-const runTxt = r => `${String(r.utc || '').slice(0, 16).replace('T', ' ')} · hyst ${r.fmdt ? `${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)} knn ${esc(r.fmdt.knn_d)} ddev ${esc(r.fmdt.trk_ddev)}` : '?'}`
+const runTxt = r => `${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))} · hyst ${r.fmdt ? `${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)} knn ${esc(r.fmdt.knn_d)} ddev ${esc(r.fmdt.trk_ddev)}` : '?'}`
   + ` · ${num(+r.meteors || 0)} meteor${+r.meteors === 1 ? '' : 's'} of ${num(+r.tracks || 0)} track${+r.tracks === 1 ? '' : 's'}`;
 
 async function runsBar(ctx) {
@@ -194,8 +196,10 @@ async function showRun(id) {
   RUN.id = id;
   GT.trk = null;   // a track of the other set is not one of these
   $('#v_run').disabled = true;
+  const at = R.src;
   try {
     await rLoadInfo(false);
+    if (R.src !== at || RUN.id !== id) return;   // another session or another run was asked meanwhile
     if (id && !(R.info && R.info.run && R.info.run.id === id)) {   // refused or gone: back to the night's
       notify('error', 'The tracks of this run cannot be read');
       RUN.id = null; $('#v_run').value = ''; await rLoadInfo(false);

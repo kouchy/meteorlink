@@ -149,7 +149,8 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
 - *Tracks* (an admin, when the session has runs of the runner): the tracks drawn, listed and paired with the labels
   are those of a run instead of the night's, to see what other settings of FMDT find. FMDT's frames are the
   session's, so a run needs no index; only the begin and end of each track are known (`tracks.txt`), and a run whose
-  tracks changed since it ended (sha256 of `run.json`) is not shown. The legend of the timeline names the run;
+  tracks changed since it ended (sha256 of `run.json`), or of a session whose frames changed since, is not shown. A
+  label made from a track of a run says so (`origin.kind` `catalog-run`). The legend of the timeline names the run;
 - two hooks of `static/app/base/hooks.js` let a page draw over the image and the timeline (`imageOver`,
   `timelineOver`): in the Catalog the crop and the frames of the thumbnail being chosen, in MeteorLink Campaign the
   objects of a proposal. Two more are the Catalog's: `headers` (the role the page says, on every request of the
@@ -228,9 +229,12 @@ on the whole session:
   (`fmdt_shift`: `run_night.sh` gives 2 for Mono12 and Mono12p since 12 December 2026); when it wrote none, the table
   of the acquisition (Mono8 0, Mono12 and Mono12p 4), and `run.json` says it was assumed. The black level of each
   frame is the one the acquisition used, read in `fmdt_index.csv` (column `FMDT_Black`, found by the time of the
-  frame; a frame FMDT did not get takes the level before it, `run.json` counts each case). Without those levels:
-  the fixed level of the session files when they have one, else the median of each frame, and `run.json` says the
-  run is then not the night's input;
+  frame, among the levels of its own run of the acquisition, from its session file to the next one; a frame FMDT
+  did not get takes the level before it, `run.json` counts each case). Without those levels: the fixed level of the
+  session file when it has one, else the median of each frame (its upper middle value, as the acquisition takes
+  it), and `run.json` says the run is then not the night's input;
+- numpy is needed for frames larger than 640 × 480: without it the conversion is about ten times slower than the
+  night, and the run is refused at once rather than failing after hours;
 - not reproduced: the options changed live during the night and its restarts of FMDT (each one started its tracking
   again). A run is one FMDT over the whole session;
 - the command is a list, never a shell: the program given by `--fmdt`, the four settings of the request (checked
@@ -249,7 +253,8 @@ on the whole session:
 What the runner trusts. It reads only the sessions under its data root (`--data-root`, by default the `data_root`
 of `catalog.toml`): the index and the descriptions are written by the site, so on a public site give it on the
 command line. An entry of the queue that cannot be run as written (its id is not its file name, a dataset or a
-session that is not a name, settings out of bounds) fails at once; only the fifty oldest waiting entries are looked
+session that is not a name, settings out of bounds) fails at once; a file of the queue that is not a plain file (a
+link, a named pipe), larger than 64 KB or too deep to read is left aside, by the site too; only the fifty oldest waiting entries are looked
 at (the site never makes more), the others fail. One runner at a time on a catalog (`runs/.runner.lock`): a second
 one stops at once.
 

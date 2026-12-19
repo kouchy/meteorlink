@@ -1023,7 +1023,9 @@ def test_admin(tmp, data, cat):
         with open(os.path.join(rd2, "tracks.txt"), "w") as f:
             f.write(tt)
         with open(os.path.join(rd2, "run.json"), "w") as f:
+            info12 = J("/api/replay/info?d=gem26-a&s=12")
             json.dump({"request": r2["id"], "dataset": "gem26-a", "session": "12", "fmdt": good, "started_utc": "2026-12-19T00:00:00Z",
+                       "frames": info12["total"], "width": info12["w"], "height": info12["h"],
                        "tracks_sha256": hashlib.sha256(tt.encode()).hexdigest()}, f)
         rq = os.path.join(cat, "requests", r2["id"] + ".json")
         with open(rq) as f:
@@ -1044,6 +1046,15 @@ def test_admin(tmp, data, cat):
         check("the tracks of a run: not for a visitor, not of another session, not a bad id", get(base, "/api/replay/info?d=gem26-a&s=12&run=" + r2["id"])[0] == 404
               and get(base, "/api/replay/info?d=gem26-a&s=13&run=" + r2["id"], headers=A)[0] in (404,)
               and get(base, "/api/replay/info?d=gem26-a&s=12&run=../x", headers=A)[0] == 404)
+        rj = os.path.join(rd2, "run.json")
+        keep_rj = open(rj).read()
+        j = json.loads(keep_rj)
+        j["frames"] += 1
+        with open(rj, "w") as f:
+            json.dump(j, f)
+        check("a run of a session that changed since (other frames) is not shown", get(base, "/api/replay/info?d=gem26-a&s=12&run=" + r2["id"], headers=A)[0] == 404)
+        with open(rj, "w") as f:
+            f.write(keep_rj)
         with open(os.path.join(rd2, "tracks.txt"), "a") as f:
             f.write("   4 ||  1 | 1.0 | 1.0 ||  2 | 2.0 | 2.0 ||  meteor\n")
         check("tracks changed since the run are not shown as its tracks", get(base, "/api/replay/info?d=gem26-a&s=12&run=" + r2["id"], headers=A)[0] == 404)

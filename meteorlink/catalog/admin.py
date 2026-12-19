@@ -17,6 +17,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import tempfile
 import threading
 import time
@@ -208,12 +209,48 @@ def queue_lock(folder):
         with contextlib.suppress(OSError):
             os.chmod(q, 0o2775)
     with LOCK:
-        fd = os.open(os.path.join(q, ".lock"), os.O_RDONLY | os.O_CREAT, 0o664)   # read only: either account may lock it
+        fd = lock_file(os.path.join(q, ".lock"), 0o664)   # read only: either account may lock it
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:
             os.close(fd)   # releases the lock
+
+
+def lock_file(path, mode):
+    """A file to lock, opened read only (flock needs no more), never through a link; given its mode whatever the
+    umask, so that the other account can open it too."""
+    fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, mode)
+    with contextlib.suppress(OSError):
+        if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+            os.fchmod(fd, mode)
+    return fd
+
+
+REQUEST_MAX = 65536   # bytes: a request is a few hundred
+
+
+def read_request(path):
+    """One request of the queue as a dict, None when it is not one: never through a link, never a file that is not a
+    plain file (a named pipe would block), never more than REQUEST_MAX bytes, never JSON too deep to read."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > REQUEST_MAX:
+            return None
+        data = os.read(fd, REQUEST_MAX + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    try:
+        r = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):   # UnicodeDecodeError is a ValueError
+        return None
+    return r if isinstance(r, dict) else None
 
 
 def write_request(folder, r):
@@ -236,11 +273,9 @@ def requests(folder):
     for n in names:
         if not n.endswith(".json") or not RID_RE.fullmatch(n[:-5]):
             continue
-        try:
-            with open(os.path.join(_qdir(folder), n), encoding="utf-8") as f:
-                out.append(json.load(f))
-        except (OSError, ValueError):
-            pass
+        r = read_request(os.path.join(_qdir(folder), n))
+        if r is not None:
+            out.append(r)
     return out
 
 

@@ -423,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if rid:   # the tracks of a run of the runner instead of the night's: an admin's (its results are not published)
             if not self.is_admin():
                 return self.not_found()
-            got = runner.run_tracks(c.folder, rid, d["id"], s["id"], info["total"])
+            got = runner.run_tracks(c.folder, rid, d["id"], s["id"], info["total"], (info["w"], info["h"]))
             if got is None:
                 return self.not_found()
             run, tracks = got
@@ -953,13 +953,16 @@ class Handler(BaseHTTPRequestHandler):
         rid, name = q.get("id", [""])[0], q.get("f", [""])[0]
         if not admin.RID_RE.fullmatch(rid) or name not in runner.RESULT_FILES:
             return self.not_found()
-        d = os.path.join(self.catalog.fresh().folder, "runs", rid)
-        if os.path.islink(d):
-            return self.not_found()
-        try:   # never through a link, even one put there after a check
-            fd = os.open(os.path.join(d, name), os.O_RDONLY | os.O_NOFOLLOW)
+        try:   # never through a link, the folder of the run included, even one put there after a check
+            dfd = os.open(os.path.join(self.catalog.fresh().folder, "runs", rid), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         except OSError:
             return self.not_found()
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        except OSError:
+            return self.not_found()
+        finally:
+            os.close(dfd)
         with os.fdopen(fd, "rb") as f:
             st = os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_size > RUN_FILE_MAX:
