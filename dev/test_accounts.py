@@ -117,7 +117,63 @@ def test_roles(tmp):
         f.write("roles:\n  admin: {users: [carol]}\n")
     os.utime(os.path.join(folder, "roles.yaml"), (time.time() + 10, time.time() + 10))
     check("roles: a new good roles.yaml is taken at once", a.role_of("carol") == "admin" and a.role_of("boss") == "reader" and a.status()["roles_error"] is None)
-    for what, conf in [("no header", {}), ("a header not X-", {"header": "Remote-User"}), ("ldap without groups_base", {"header": "X-U", "ldap": "ldap://x"}),
+    # a directory slow or down: one search for a login at a time, then a pause for everybody
+    import threading as th
+    slow_calls = []
+
+    def slow(login):
+        slow_calls.append(login)
+        time.sleep(0.4)
+        return {"Meteor"}
+
+    b = accounts.Accounts(folder, {"header": "X-U", "ldap": "ldap://x", "groups_base": "dc=x"}, slow)
+    with open(os.path.join(folder, "roles.yaml"), "w") as f:
+        f.write("roles:\n  admin: {users: [boss]}\n  validator: {groups: [METEOR]}\n")
+    os.utime(os.path.join(folder, "roles.yaml"), (time.time() + 20, time.time() + 20))
+    got = []
+    ts = [th.Thread(target=lambda: got.append(b.role_of("ann"))) for _ in range(6)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    check("directory: six requests of one login at once make one search; group names without case", slow_calls == ["ann"] and got == ["validator"] * 6,
+          (slow_calls, got))
+    check("directory: a login whose own role is the highest is not looked up", b.role_of("boss") == "admin" and slow_calls == ["ann"])
+    calls = []
+
+    def down(login):
+        calls.append(login)
+        raise TimeoutError("no answer")
+
+    b._groups_of = down
+    b.cache["ann"] = (time.monotonic() - 2 * accounts.GROUPS_TTL, {"meteor"}, None)   # known, but old
+    r1, r2, r3 = b.role_of("ann"), b.role_of("zoe"), b.role_of("ann")
+    check("directory down: the groups known before are kept, and nobody asks it again for a while", r1 == r3 == "validator" and r2 == "reader"
+          and calls == ["ann"] and "no answer" in (b.status()["ldap_error"] or ""), (r1, r2, r3, calls))
+    # the secret of the front server
+    sec = os.path.join(folder, "proxy.secret")
+    with open(sec, "w") as f:
+        f.write("0123456789abcdef-secret\n")
+    os.chmod(sec, 0o644)
+    check("[accounts] refused: a proxy secret others may read", refused(lambda: accounts.Accounts(folder, {"header": "X-U", "proxy_secret_file": "proxy.secret"})))
+    os.chmod(sec, 0o600)
+    c = accounts.Accounts(folder, {"header": "X-U", "proxy_secret_file": "proxy.secret"})
+    check("identity: with a proxy secret, a login is taken only with it (a local process cannot say one)",
+          c.login({"X-U": "alice", "X-Catalog-Proxy": "0123456789abcdef-secret"}, "127.0.0.1") == "alice"
+          and c.login({"X-U": "alice"}, "127.0.0.1") is None and c.login({"X-U": "alice", "X-Catalog-Proxy": "wrong"}, "127.0.0.1") is None)
+    with open(sec, "w") as f:
+        f.write("short")
+    check("[accounts] refused: a proxy secret too short", refused(lambda: accounts.Accounts(folder, {"header": "X-U", "proxy_secret_file": "proxy.secret"})))
+    big = os.path.join(folder, "big.yaml")
+    with open(big, "w") as f:
+        f.write("roles:\n  admin: {users: [boss]}\n" + "# x\n" * (accounts.ROLES_MAX // 4 + 10))
+    d = accounts.Accounts(folder, {"header": "X-U", "roles": "big.yaml"})
+    check("roles.yaml larger than the limit is refused, never read in part", d.role_of("boss") == "reader" and "larger" in (d.error or ""), d.error)
+    check("roles.yaml: users: 0 is refused (not an empty list)", refused(lambda: accounts.parse_roles("roles:\n  admin: {users: 0}\n")))
+    check("catalog.toml that cannot be read: no accounts here (the reading of the catalog says why)", accounts.from_catalog(os.path.join(folder, "nowhere")) is None)
+    for what, conf in [("no header", {}), ("an ldap address with a path", {"header": "X-U", "ldap": "ldap://h/", "groups_base": "dc=x"}),
+                       ("ldap_ca without ldaps", {"header": "X-U", "ldap": "ldap://h", "groups_base": "dc=x", "ldap_ca": "/etc/hosts"}),
+                       ("a login address to another host (//host)", {"header": "X-U", "login_url": "//evil.example/x"}), ("a header not X-", {"header": "Remote-User"}), ("ldap without groups_base", {"header": "X-U", "ldap": "ldap://x"}),
                        ("an unknown key", {"header": "X-U", "password": "x"}), ("a rescue admin that is no login", {"header": "X-U", "rescue_admin": "a b"}),
                        ("a logout address elsewhere in http", {"header": "X-U", "logout_url": "http://evil.example/"}),
                        ("a roles file elsewhere", {"header": "X-U", "roles": "../roles.yaml"})]:
@@ -156,6 +212,10 @@ def test_site(tmp):
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://front.dalek"\n'
                 'groups_base = "ou=Groups,dc=dalek"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n' % data)
+    with open(os.path.join(cat, "catalog.toml")) as f:
+        t = f.read()
+    with open(os.path.join(cat, "catalog.toml"), "w") as f:   # the address of the site, above [accounts]
+        f.write(t.replace("[accounts]", 'url = "https://catalog.example.org"\n[accounts]'))
     with open(os.path.join(cat, "roles.yaml"), "w") as f:
         f.write(ROLES)
     import subprocess
@@ -207,6 +267,13 @@ def test_site(tmp):
         check("site: an admin's request goes past the role (here: no such dataset)", r[0] == 404, r)
         r = get(base, "/api/admin/proposal/remove", U("alice"), {"ids": ["p20261219T000000Z-00000000"]})
         check("site: a validator decides on proposals", r[0] == 200, r)
+        r = get(base, "/api/admin/proposal/remove", dict(U("alice"), Origin="https://catalog.example.org"), {"ids": []})
+        r2 = get(base, "/api/admin/proposal/remove", dict(U("alice"), Origin="https://evil.example"), {"ids": []})
+        check("site: behind a front server, a POST from the address of the site (url) passes, from another one not",
+              r[0] != 403 and r2[0] == 403, (r, r2))
+        rq = urllib.request.Request(base + "/api/catalog", headers=U("alice"))
+        check("site: with accounts, an answer is never kept by a cache between (private, no-store)",
+              urllib.request.urlopen(rq, timeout=10).headers.get("Cache-Control") == "private, no-store")
         r = get(base, "/api/admin/proposal/remove", U("carol"), {"ids": ["p20261219T000000Z-00000000"]})
         check("site: an annotator does not (403)", r[0] == 403, r)
         rq = urllib.request.Request(base + "/api/admin", headers={"X-Remote-User": "boss"})

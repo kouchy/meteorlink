@@ -32,6 +32,7 @@ ldap3 reads the directory, ruamel.yaml the roles (python3-ldap3, python3-ruamel.
 without them, every account is a reader, the rescue admin excepted, and the server says why.
 """
 
+import hmac
 import os
 import re
 import threading
@@ -43,7 +44,11 @@ GROUP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}")
 GROUPS_TTL = 600.0      # seconds the groups of a login are kept
 GROUPS_KEPT = 500       # logins whose groups are kept at most
 CONFIG_KEYS = {"header": str, "ldap": str, "groups_base": str, "rescue_admin": str, "login_url": str, "logout_url": str,
-               "roles": str}
+               "roles": str, "proxy_secret_file": str, "ldap_ca": str}
+PROXY_HEADER = "X-Catalog-Proxy"   # the secret of the front server (proxy_secret_file): a local process cannot say a login
+LDAP_TIMEOUT = 3.0      # seconds to reach the directory and to get its answer
+LDAP_PAUSE = 60.0       # after a failure of the directory, nobody asks it again for this long (its own roles meanwhile)
+ROLES_MAX = 256 * 1024  # bytes of roles.yaml at most (a larger one is refused, never read in part)
 HEADER_RE = re.compile(r"X-[A-Za-z0-9-]{1,40}")
 
 
@@ -82,31 +87,42 @@ def parse_roles(text):
             raise ValueError("%s: users and groups only" % role)
         ent = {}
         for key, rx in (("users", LOGIN_RE), ("groups", GROUP_RE)):
-            v = who.get(key) or []
+            v = who.get(key, [])
+            if v is None:
+                v = []
             if not isinstance(v, list) or not all(isinstance(x, str) and rx.fullmatch(x) for x in v):
                 raise ValueError("%s.%s: a list of names (letters, digits, . _ -)" % (role, key))
-            ent[key] = set(v)
+            ent[key] = set(v) if key == "users" else {x.casefold() for x in v}   # group names: without case, as LDAP
         out[role] = ent
     return out
 
 
-def ldap_groups(url, base, login, connection=None):
-    """The cn of the posixGroup entries under base whose memberUid is login (an anonymous search). connection: an
-    ldap3 Connection already made (the tests give a mock one). Raises on any failure of the directory."""
+def ldap_groups(url, base, login, connection=None, ca=None):
+    """The cn of the posixGroup entries under base whose memberUid is login (an anonymous search), case folded (the
+    names of LDAP are compared without case). connection: an ldap3 Connection already made (the tests give a mock one).
+    ca: the certificates that sign the directory's: ldaps:// is then checked (else it is encrypted, not authenticated).
+    Raises on any failure of the directory."""
     import ldap3
     from ldap3.utils.conv import escape_filter_chars
-    conn = connection or ldap3.Connection(ldap3.Server(url, connect_timeout=5), auto_bind=True, receive_timeout=10,
-                                          read_only=True)
+    if connection is None:
+        tls = None
+        if ca:
+            import ssl
+            tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=ca)
+        conn = ldap3.Connection(ldap3.Server(url, connect_timeout=LDAP_TIMEOUT, tls=tls), auto_bind=True,
+                                receive_timeout=LDAP_TIMEOUT, read_only=True)
+    else:
+        conn = connection
     try:
         ok = conn.search(base, "(&(objectClass=posixGroup)(memberUid=%s))" % escape_filter_chars(login),
                          search_scope=ldap3.SUBTREE, attributes=["cn"], size_limit=1000)
-        if not ok and conn.result.get("result") not in (0, 4, 32):   # 4: more than size_limit; 32: no such base
-            raise RuntimeError("LDAP search failed: %s" % conn.result.get("description"))
+        if not ok and conn.result.get("result") not in (0, 4):   # 4: more than size_limit (the first ones are taken)
+            raise RuntimeError("LDAP search failed under %s: %s" % (base, conn.result.get("description")))
         out = set()
         for e in conn.entries:
             for v in e.entry_attributes_as_dict.get("cn", []):
                 if isinstance(v, str):
-                    out.add(v)
+                    out.add(v.casefold())
         return out
     finally:
         if connection is None:
@@ -133,22 +149,42 @@ class Accounts:
         self.ldap, self.base = conf.get("ldap", ""), conf.get("groups_base", "")
         if bool(self.ldap) != bool(self.base):
             raise AccountsError("[accounts]: ldap and groups_base go together")
-        if self.ldap and not re.fullmatch(r"ldaps?://[A-Za-z0-9.-]+(:\d{1,5})?/?", self.ldap):
-            raise AccountsError("[accounts] ldap: ldap://host or ldaps://host[:port]")
+        if self.ldap and not re.fullmatch(r"ldaps?://[A-Za-z0-9.-]+(:\d{1,5})?", self.ldap):
+            raise AccountsError("[accounts] ldap: ldap://host or ldaps://host[:port], nothing after")
+        self.ca = conf.get("ldap_ca", "")
+        if self.ca and not (os.path.isabs(self.ca) and os.path.isfile(self.ca)):
+            raise AccountsError("[accounts] ldap_ca: the absolute path of the certificates (PEM) that sign the directory's")
+        if self.ca and not self.ldap.startswith("ldaps://"):
+            raise AccountsError("[accounts] ldap_ca goes with ldaps://")
+        sf = conf.get("proxy_secret_file", "")
+        self.secret = b""
+        if sf:
+            sp = sf if os.path.isabs(sf) else os.path.join(folder, sf)
+            try:
+                st = os.stat(sp)
+                with open(sp, "rb") as f:
+                    self.secret = f.read(4096).strip()
+            except OSError as e:
+                raise AccountsError("[accounts] proxy_secret_file %s cannot be read: %s" % (sp, type(e).__name__))
+            if st.st_mode & 0o077:
+                raise AccountsError("[accounts] proxy_secret_file %s: for its owner only (chmod 600)" % sp)
+            if len(self.secret) < 16:
+                raise AccountsError("[accounts] proxy_secret_file %s: 16 characters at least" % sp)
         for k in ("login_url", "logout_url"):
             v = conf.get(k, "")
-            if v and not re.fullmatch(r"/[A-Za-z0-9._~/?=&%-]{0,200}|https://[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/?=&%-]{0,200})?", v):
+            if v and not re.fullmatch(r"/(?!/)[A-Za-z0-9._~/?=&%-]{0,200}|https://[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/?=&%-]{0,200})?", v):
                 raise AccountsError("[accounts] %s: a path of this site (/...) or an https:// address" % k)
         self.login_url, self.logout_url = conf.get("login_url", ""), conf.get("logout_url", "")
         name = conf.get("roles", "roles.yaml")
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}\.ya?ml", name):
             raise AccountsError("[accounts] roles: a file name of the catalog folder (roles.yaml)")
         self.path = os.path.join(folder, name)
-        self._groups_of = groups_of or (lambda login: ldap_groups(self.ldap, self.base, login) if self.ldap else set())
+        self._groups_of = groups_of or (lambda login: ldap_groups(self.ldap, self.base, login, ca=self.ca or None) if self.ldap else set())
         self.lock = threading.Lock()
         self.roles, self.error, self.sig = {}, None, None
         self.cache = {}   # login -> (time, groups or None, error)
-        self.ldap_error = None
+        self.asking = {}  # login -> threading.Event: one search at a time for a login, the others wait for it
+        self.ldap_error, self.down_until = None, 0.0
         self.reload()
 
     # ---- roles.yaml: read again when it changes; a bad one is never taken ----
@@ -165,15 +201,21 @@ class Accounts:
         with self.lock:
             if sig == self.sig:
                 return
+            before = self.sig
         if sig is None:
             roles, err = {}, None   # no file: no role but the rescue admin's
         else:
             try:
+                if sig[1] > ROLES_MAX:
+                    raise ValueError("larger than %d kB" % (ROLES_MAX // 1024))
                 with open(self.path, encoding="utf-8") as f:
-                    roles, err = parse_roles(f.read(256 * 1024)), None
+                    roles, err = parse_roles(f.read(ROLES_MAX + 1)), None
             except (OSError, ValueError, UnicodeDecodeError) as e:
-                roles, err = None, "%s is not used (the last good one is): %s" % (os.path.basename(self.path), e)
+                roles, err = None, "%s is not used (%s): %s" % (os.path.basename(self.path), "the last good one is" if self.roles
+                                                                 else "no role but the rescue admin's", e)
         with self.lock:
+            if self.sig != before:   # another thread read a newer file meanwhile: its result stays
+                return
             self.sig = sig
             if roles is not None:
                 self.roles = roles
@@ -181,28 +223,57 @@ class Accounts:
 
     # ---- who asks ----
     def login(self, headers, peer):
-        """The login the front server gives, None for a visitor without an account (or a header not from it)."""
+        """The login the front server gives, None for a visitor without an account (or a header not from it): from a
+        connection of this machine, with the secret of the front server when there is one (else any process of this
+        machine may say a login)."""
         if peer not in ("127.0.0.1", "::1"):   # only the front server on this machine says who it is
+            return None
+        if self.secret and not hmac.compare_digest((headers.get(PROXY_HEADER) or "").strip().encode("utf-8", "replace"), self.secret):
             return None
         v = (headers.get(self.header) or "").strip()
         return v if LOGIN_RE.fullmatch(v) else None
 
     def groups(self, login):
-        now = time.monotonic()
-        with self.lock:
-            hit = self.cache.get(login)
-        if hit and now - hit[0] < (GROUPS_TTL if hit[1] is not None else 30.0):   # a failure is tried again sooner
-            return hit[1] or set()
-        try:
-            g, err = set(self._groups_of(login)), None
-        except Exception as e:   # the directory cannot be reached or answers wrong: no group (the lowest roles)
-            g, err = None, "%s: %s" % (type(e).__name__, str(e)[:200])
-        with self.lock:
-            if len(self.cache) >= GROUPS_KEPT:
-                self.cache.pop(next(iter(self.cache)))
-            self.cache[login] = (now, g, err)
-            self.ldap_error = err
-        return g or set()
+        """The groups of the login (case folded): kept GROUPS_TTL; one search at a time for a login; when the directory
+        failed, nobody asks it for LDAP_PAUSE (the groups known before are used meanwhile, else none)."""
+        while True:
+            now = time.monotonic()
+            with self.lock:
+                hit = self.cache.get(login)
+                if hit and hit[1] is not None and now - hit[0] < GROUPS_TTL:
+                    return hit[1]
+                if now < self.down_until:   # the directory failed a moment ago: not asked again yet
+                    return hit[1] if hit and hit[1] is not None else set()
+                ev = self.asking.get(login)
+                if ev is None:
+                    ev = self.asking[login] = threading.Event()
+                    mine = True
+                else:
+                    mine = False
+            if not mine:
+                ev.wait(2 * LDAP_TIMEOUT + 1)
+                continue   # its answer is in the cache now (or the directory is paused)
+            try:
+                try:
+                    g, err = {x.casefold() for x in self._groups_of(login)}, None
+                except Exception as e:   # the directory cannot be reached or answers wrong: the groups known, else none
+                    g, err = None, "%s: %s" % (type(e).__name__, str(e)[:200])
+                with self.lock:
+                    if g is None:
+                        self.down_until = time.monotonic() + LDAP_PAUSE
+                        old = self.cache.get(login)
+                        g_kept = old[1] if old and old[1] is not None else None
+                    else:
+                        if login not in self.cache and len(self.cache) >= GROUPS_KEPT:
+                            self.cache.pop(next(iter(self.cache)))
+                        self.cache[login] = (time.monotonic(), g, None)
+                        g_kept = g
+                    self.ldap_error = err
+                return g_kept or set()
+            finally:
+                with self.lock:
+                    self.asking.pop(login, None)
+                ev.set()
 
     def role_of(self, login):
         """The highest role of the login and of its groups; reader when none."""
@@ -214,11 +285,15 @@ class Accounts:
         with self.lock:
             roles = self.roles
         best = "reader"
-        need_groups = any(ent["groups"] for ent in roles.values())
-        groups = self.groups(login) if need_groups else set()
-        for role, ent in roles.items():
-            if (login in ent["users"] or groups & ent["groups"]) and rank(role) > rank(best):
+        for role, ent in roles.items():   # its own roles first: the directory is asked only when a group may give more
+            if login in ent["users"] and rank(role) > rank(best):
                 best = role
+        more = [ent["groups"] for role, ent in roles.items() if rank(role) > rank(best) and ent["groups"]]
+        if more:
+            groups = self.groups(login)
+            for role, ent in roles.items():
+                if groups & ent["groups"] and rank(role) > rank(best):
+                    best = role
         return best
 
     def status(self):
@@ -234,16 +309,25 @@ def startup_notes(acc, bind):
     """What the server says when it starts with accounts: how the login reaches it, what is missing."""
     out = ["Accounts: the login comes from the front server in %s (taken from this machine only: 127.0.0.1, ::1); "
            "the roles from %s%s." % (acc.header, acc.path, " and the groups from " + acc.ldap if acc.ldap else "")]
-    for mod, pkg in (("ruamel.yaml", "python3-ruamel.yaml"), ("ldap3", "python3-ldap3")):
+    for mod, pkg, what in (("ruamel.yaml", "python3-ruamel.yaml", "roles.yaml cannot be read: every account is a reader"),
+                           ("ldap3", "python3-ldap3", "no group is known: the roles given to groups are given to nobody")):
         if mod == "ldap3" and not acc.ldap:
             continue
         try:
             __import__(mod)
         except ImportError:
-            out.append("WARNING: %s is missing (%s): every account is a reader%s." % (mod, pkg, ", the rescue admin excepted" if acc.rescue else ""))
+            out.append("WARNING: %s is missing (%s): %s%s." % (mod, pkg, what, ", the rescue admin excepted" if acc.rescue else ""))
     if acc.error:
         out.append("WARNING: " + acc.error)
-    if bind not in ("127.0.0.1", "::1", "localhost"):
+    if not acc.secret:
+        out.append("WARNING: no proxy_secret_file: any process of this machine may say a login (%s). Give the front server "
+                   "a secret to send in %s." % (acc.header, PROXY_HEADER))
+    if acc.ldap.startswith("ldap://"):
+        out.append("NOTE: %s is not encrypted: the groups are as trustworthy as the network to the directory "
+                   "(ldaps:// with ldap_ca checks it)." % acc.ldap)
+    elif acc.ldap and not acc.ca:
+        out.append("NOTE: %s without ldap_ca: encrypted, but the directory is not checked." % acc.ldap)
+    if bind not in ("127.0.0.1", "localhost"):
         out.append("WARNING: listening on %s: put the front server in front; a login is still taken from this machine only." % bind)
     return out
 
@@ -251,8 +335,11 @@ def startup_notes(acc, bind):
 def from_catalog(folder, groups_of=None):
     """The Accounts of the [accounts] table of catalog.toml, None when it has none."""
     import tomllib
-    with open(os.path.join(folder, "catalog.toml"), "rb") as f:
-        conf = tomllib.load(f).get("accounts")
+    try:
+        with open(os.path.join(folder, "catalog.toml"), "rb") as f:
+            conf = tomllib.load(f).get("accounts")
+    except (OSError, tomllib.TOMLDecodeError):
+        return None   # said by the reading of the catalog, which follows (model.load)
     if conf is None:
         return None
     if not isinstance(conf, dict):

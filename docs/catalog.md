@@ -224,6 +224,8 @@ header = "X-Remote-User"            # the header the front server sets
 ldap = "ldap://front.dalek"         # the groups of a login: posixGroup entries with memberUid = the login
 groups_base = "ou=Groups,dc=dalek"  # (the directory gives no memberOf; an anonymous search is enough)
 rescue_admin = "acassagne"          # always an admin, whatever roles.yaml says: nobody is ever locked out
+proxy_secret_file = "proxy.secret"  # a secret (16+ characters, chmod 600) the front server sends in X-Catalog-Proxy
+ldap_ca = "/etc/ssl/certs/lab-ca.pem"   # with ldaps://: the directory is checked (else its answers are not authenticated)
 login_url = "/login"                # where the front server signs in and out (links in the header of the page)
 logout_url = "/logout"
 ```
@@ -251,11 +253,43 @@ nor by its fingerprint (`/h/`) or a guessed address (404). The rule is one funct
 request goes through the view of the catalog it may see (`Handler.cat()`). With `--dev-roles` (anyone may say admin)
 only the public datasets exist.
 
-The front server: protect `/login` (and `/admin` if wanted) with the LDAP, keep the session in a cookie
-(`SameSite=Strict; Secure; HttpOnly`), and on every path set the header from the session when there is one, after
-removing the visitor's. With Apache: `mod_authnz_ldap`, `mod_auth_form`, `mod_session_cookie`,
-`RequestHeader unset X-Remote-User early` then `RequestHeader set X-Remote-User "%{REMOTE_USER}s" env=REMOTE_USER`.
-Not tried on the server of the laboratory yet.
+**Trust.** The login is taken from a connection of this machine only, and, with `proxy_secret_file`, only when the
+front server sends that secret in `X-Catalog-Proxy`: without it, any process or account of the machine may say any
+login (the server warns when it starts). The groups are as trustworthy as the way to the directory: `ldap://` is not
+encrypted; `ldaps://` with `ldap_ca` is checked. When the directory fails, nobody asks it again for a minute (the groups
+known before are used, else none) and one search at a time is made for a login, so a slow directory never holds every
+request; a login whose own role is already the highest is never looked up. Group names are compared without case, as
+LDAP does; logins as written: make the front server give the `uid` of the entry, not what the user typed.
+
+**The front server** (tried by the review on Apache 2.4 with these modules, not yet on the server of the laboratory):
+the session must be known on every path (the role is asked by `/api/...`), and a POST comes from the address of the
+site, so give `url` in `catalog.toml` (the Origin of the page is compared with it) or keep the Host
+(`ProxyPreserveHost On`; nginx: `proxy_set_header Host $host`).
+
+```apache
+# mod_authnz_ldap, mod_auth_form, mod_session_cookie, mod_session_crypto, mod_headers, mod_proxy_http
+ProxyPreserveHost On
+RequestHeader unset X-Remote-User early
+RequestHeader unset X-Catalog-Proxy early
+RequestHeader set X-Remote-User "expr=%{REMOTE_USER}"
+RequestHeader set X-Catalog-Proxy "the secret of proxy.secret"
+<LocationMatch "^/(?!dologin|login)">
+  AuthType form
+  AuthName team
+  AuthFormProvider ldap
+  AuthLDAPURL "ldaps://front.dalek/ou=Users,dc=dalek?uid"
+  AuthLDAPRemoteUserAttribute uid           # the uid of the entry, whatever case was typed
+  Session On
+  SessionCookieName session path=/;Secure;HttpOnly;SameSite=Strict
+  SessionCryptoPassphrase "a long secret"    # mandatory: else the cookie holds the password in clear
+  SessionMaxAge 28800
+  <If "%{HTTP_COOKIE} =~ /(^|;) *session=./"> Require valid-user </If>
+  <Else> Require all granted </Else>         # a visitor without a session: public, no login
+</LocationMatch>
+# /login: the form of mod_auth_form (AuthFormLoginRequiredLocation, /dologin: its handler); /logout: SessionMaxAge -1
+```
+
+`RequestHeader set ... env=REMOTE_USER` does not work (REMOTE_USER is not in the environment there); `expr=` does.
 
 ## Administration
 

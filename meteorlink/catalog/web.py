@@ -277,11 +277,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, body, "application/json", extra={"Retry-After": str(wait)})
 
     def send_body(self, code, body, packed=None):
-        """A JSON answer already encoded; packed: the same, gzipped (kept by the caller for the next visitor)."""
+        """A JSON answer already encoded; packed: the same, gzipped (kept by the caller for the next visitor). With
+        accounts, what is answered may depend on who asks: never kept by a cache between (private, no-store)."""
         extra = {"Vary": "Accept-Encoding"}
         if len(body) > 65536 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             body, extra["Content-Encoding"] = packed or gzip_bytes(body), "gzip"
-        self._send(code, body, "application/json", extra=extra)
+        self._send(code, body, "application/json", "private, no-store" if self.accounts is not None else "no-cache", extra=extra)
 
     def not_found(self):
         self.send_json(404, {"error": "not found"})
@@ -993,11 +994,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(403, {"error": "for a%s %s only" % ("n" if need[0] in "aeiou" else "", need)})
         return self.json_body(most)
 
+    def same_site(self, origin):
+        """The page that sends a POST is one of this site: its Origin is the Host asked, or the address of the site
+        (url of catalog.toml: behind a front server, the Host the catalog gets may be its own, 127.0.0.1:port)."""
+        o = urllib.parse.urlsplit(origin)
+        if o.netloc and o.netloc == self.headers.get("Host"):
+            return True
+        u = urllib.parse.urlsplit(self.catalog.url or "")
+        return bool(u.netloc) and (o.scheme, o.netloc.lower()) == (u.scheme, u.netloc.lower())
+
     def json_body(self, most):
         """The JSON object of a POST of a page of this site (Origin, JSON, at most `most` bytes); None when refused
         (answered)."""
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+        if origin and not self.same_site(origin):
             return self.send_json(403, {"error": "from another site"})
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             return self.send_json(415, {"error": "JSON only"})

@@ -545,7 +545,7 @@ async function adminView() {
       <h2>${icon('list', 'sm')}Queue of requests</h2><div class="scroll"><table class="data"><thead><tr><th>request</th><th>session</th><th>FMDT</th><th>state</th><th></th></tr></thead><tbody>
         ${A.requests.map(r => `<tr><td class="mono" title="${esc(r.note || '')}">${esc(String(r.utc || '').slice(0, 16).replace('T', ' '))}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</td>
           <td><a href="/d/${esc(r.dataset)}/${esc(r.session)}">${esc(r.dataset)} / ${esc(r.session)}</a></td><td class="mono nowrap" title="${esc(r.options)}">${r.fmdt ? `hyst ${esc(r.fmdt.hyst_lo)}/${esc(r.fmdt.hyst_hi)}<br>knn ${esc(r.fmdt.knn_d)} · ddev ${esc(r.fmdt.trk_ddev)}` : esc(r.options)}</td>
-          <td>${runState(r)}</td><td>${r.state === 'waiting' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
+          <td>${runState(r)}</td><td>${r.state === 'waiting' && A.role === 'admin' ? `<button class="btn small" type="button" data-cancel="${esc(r.id)}">${icon('x', 'sm')}Cancel</button>` : ''}</td></tr>`).join('')
           || '<tr><td colspan="5" class="note">No request yet.</td></tr>'}</tbody></table></div>
       <h2>${icon('download', 'sm')}Downloads</h2><div class="scroll"><table class="data"><thead><tr><th>dataset</th><th class="num">extracts</th><th class="num">files</th><th class="num">bytes</th><th>last</th></tr></thead><tbody>
         ${A.downloads.map(o => `<tr><td>${esc(o.dataset)}</td><td class="num mono">${num(o.extracts)}</td><td class="num mono">${num(o.files)}</td><td class="num mono">${size(o.bytes)}</td><td class="mono">${esc((o.last || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('')

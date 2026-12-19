@@ -62,6 +62,9 @@ def main():
             m = index.build(a.catalog)   # reads only: the index is not written
             print("%d dataset(s), %d event(s), %d campaign(s): the descriptions are valid"
                   % (len(m["datasets"]), len(m["events"]), len(m["campaigns"])))
+            acc = accounts.from_catalog(a.catalog)   # [accounts] is checked too: a bad table is said here, not at serve
+            if acc is not None:
+                print("accounts: %s" % ("; ".join(accounts.startup_notes(acc, "127.0.0.1"))))
             bad = 0
             for oid, d in sorted(m["datasets"].items()):
                 for s in d["sessions"]:
