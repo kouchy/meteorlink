@@ -1,19 +1,80 @@
+---
+title: Installation
+---
+
 # Installation
 
-MeteorLink runs on **Ubuntu 26.04** with Python 3.11 or newer (3.14 or newer reads the compressed segments without
-any extra package). The scripts of `install/` set up a machine for one of two profiles:
+MeteorLink runs on **Ubuntu 26.04** with Python 3.11 or newer. One script, `install/install.sh`, sets up a machine;
+it shows what it will do before it does it, asks before changing anything that exists, and can be run again at any
+time to see where the machine stands.
 
-| Profile | For | What is installed |
-|---|---|---|
-| `campaign` | the machine at the telescope | MeteorLink, the acquisition program (basleracq), FMDT, the GPS clock, the Wi-Fi access point, the remote desktop, the settings that keep a night alive |
-| `catalog` | a server that only browses recorded nights | MeteorLink alone |
+## Which installation?
+
+<div class="grid cards" markdown>
+
+-   :lucide-telescope: **The machine at the telescope**
+
+    ---
+
+    MeteorLink Campaign, the acquisition program, real-time detection (FMDT), the GPS clock, a Wi-Fi network of
+    its own. About an hour, most of it waiting for builds.
+
+    [:lucide-arrow-right: Install the field machine](install-campaign.md)
+
+-   :lucide-server: **A server that publishes the nights**
+
+    ---
+
+    MeteorLink Catalog alone: no camera, no GPS. Ten minutes, then the description of your datasets.
+
+    [:lucide-arrow-right: Install a Catalog server](install-catalog.md)
+
+-   :lucide-laptop: **Just read the data**
+
+    ---
+
+    The Python package that reads the segments, the logs and the ground truth, on any computer (Linux, macOS,
+    Windows), without the web applications.
+
+    [:lucide-arrow-right: The Python package](python.md)
+
+-   :lucide-wrench: **Reference of the scripts**
+
+    ---
+
+    Every step of `install.sh`, every option, what is recorded, how to undo it.
+
+    [:lucide-arrow-right: Installer reference](install-reference.md)
+
+</div>
+
+```mermaid
+flowchart LR
+    Q{What is the machine for?}
+    Q -->|records at the telescope| C["install.sh --profile campaign"]
+    Q -->|publishes recorded nights| K["install.sh --profile catalog"]
+    Q -->|reads the files| P["pip install -r requirements.txt"]
+    C --> CK["install.sh --check: every line 'installed'"]
+    K --> KK["catalog.py check, index, serve"]
+```
+
+## What every installation has in common
+
+- **A normal user, never root.** The script refuses to run as root. The few steps that need root call `sudo` on one
+  precise command at a time, and print it first (`#` with sudo, `$` as the user).
+- **Look before you leap.** `install/install.sh --check` changes nothing and prints one line per step with its state;
+  `--dry-run` prints every command a run would make, and runs none.
+- **Nothing is replaced without a question.** A file that exists and differs is shown as a diff; the default answer
+  keeps it; when you replace it, a backup is made next to it first.
+- **Everything can be undone.** What the script put in place is listed in a manifest; `install/uninstall.sh` follows
+  it, asks before each removal, and never touches the recorded nights.
 
 !!! info "Raspberry Pi 5"
     An installation on a Raspberry Pi 5 is planned and will be described here once it has been tried.
 
-## Python packages
+## Python packages only
 
-On the field machine, `install/install.sh` installs them from Ubuntu (`python3-numpy`, ...). Anywhere else, in a
+On the field machine, `install.sh` installs the packages from Ubuntu (`python3-numpy`, ...). Anywhere else, in a
 virtual environment of its own:
 
 ```bash
@@ -21,10 +82,5 @@ python3 -m venv ~/.venv/meteorlink
 ~/.venv/meteorlink/bin/pip install -r requirements.txt
 ```
 
-`requirements.txt` says what each package is for: [Cameras and dependencies](cameras.md#python-packages).
-
-## The installation scripts
-
-The rest of this page is `install/README.md`, the reference of the scripts.
-
---8<-- "install/README.md:3:"
+`requirements.txt` says what each package is for: [Cameras and dependencies](cameras.md#python-packages). Python
+3.14 or newer reads the compressed segments without any extra package.

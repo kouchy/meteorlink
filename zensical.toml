@@ -15,12 +15,18 @@ docs_dir = "docs"
 site_dir = "site"
 copyright = "Code under the MIT licence · documentation under CC-BY-4.0"
 extra_css = ["assets/meteorlink.css"]
+extra_javascript = ["assets/carousel.js"]
 
 nav = [
   { "Home" = "index.md" },
   { "Users" = [
     "users/index.md",
-    "users/install.md",
+    { "Installation" = [
+      { "Overview" = "users/install.md" },
+      "users/install-campaign.md",
+      "users/install-catalog.md",
+      "users/install-reference.md",
+    ] },
     "users/cameras.md",
     { "MeteorLink Campaign" = [
       "users/campaign.md",

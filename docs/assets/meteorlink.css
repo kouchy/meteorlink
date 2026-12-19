@@ -86,3 +86,34 @@ body { background: var(--ml-page-bg); background-attachment: fixed; }
 
 /* a page not written yet */
 .md-typeset .admonition.todo { border-color: #a86500; }
+
+/* ---- the screenshots of the home page (docs/assets/carousel.js): one at a time, its caption under it ---- */
+.ml-carousel { position: relative; margin: 1.6rem 0 2rem; border-radius: 14px; overflow: hidden;
+  background: var(--ml-glass); border: 1px solid var(--ml-glass-border);
+  box-shadow: 0 18px 50px -20px #0a0f1c66; backdrop-filter: blur(10px); }
+.ml-carousel .ml-viewport { overflow: hidden; }
+.ml-carousel .ml-slides { display: flex; transition: transform .55s cubic-bezier(.2, .7, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .ml-carousel .ml-slides { transition: none; } }
+.ml-carousel .ml-slide { flex: 0 0 100%; margin: 0; }
+.ml-carousel .ml-slide img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover;
+  object-position: top; border-bottom: 1px solid var(--ml-glass-border); }
+.ml-carousel figcaption { padding: .8rem 1.1rem 2.6rem; font-size: .78rem; line-height: 1.5; color: var(--ml-text);
+  min-height: 4.2rem; text-align: left; font-style: normal; max-width: none; margin: 0; }
+.ml-carousel figcaption b { color: var(--ml-text-strong); display: block; font-size: .82rem; margin-bottom: .15rem; }
+.ml-carousel .ml-tag { display: inline-block; font-size: .62rem; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ml-accent); margin-right: .4rem; }
+.ml-carousel .ml-prev, .ml-carousel .ml-next { position: absolute; top: calc(50% - 3.2rem); width: 2.4rem; height: 2.4rem;
+  border-radius: 50%; border: 1px solid var(--ml-glass-border); background: var(--ml-glass); color: var(--ml-text-strong);
+  backdrop-filter: blur(8px); cursor: pointer; font-size: 1.1rem; line-height: 1; display: grid; place-items: center;
+  opacity: .85; transition: opacity .2s, transform .2s; }
+.ml-carousel .ml-prev { left: .8rem; } .ml-carousel .ml-next { right: .8rem; }
+.ml-carousel .ml-prev:hover, .ml-carousel .ml-next:hover { opacity: 1; transform: scale(1.06); }
+.ml-carousel .ml-dots { position: absolute; bottom: .9rem; left: 0; right: 0; display: flex; justify-content: center; gap: .45rem; }
+.ml-carousel .ml-dots button { width: .55rem; height: .55rem; padding: 0; border-radius: 99px; border: 0; cursor: pointer;
+  background: var(--ml-faint); opacity: .55; transition: width .3s, opacity .3s, background .3s; }
+.ml-carousel .ml-dots button[aria-current="true"] { width: 1.6rem; opacity: 1; background: var(--ml-accent); }
+.ml-carousel :focus-visible { outline: 2px solid var(--ml-accent); outline-offset: 2px; }
+.ml-carousel .ml-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* one picture per colour scheme of the site, when the application has both (the Catalog) */
+[data-md-color-scheme="default"] .ml-carousel img[src$="#only-dark"],
+[data-md-color-scheme="slate"] .ml-carousel img[src$="#only-light"] { display: none; }
