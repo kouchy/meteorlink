@@ -58,6 +58,7 @@ using steady = chrono::steady_clock;
 struct Options {
     string config;             // camera .pfs file
     string out_dir;            // output directory (on the external disk)
+    string night_dir;          // the folder of a night, layout 2: the files go into its sub-folders (out_file)
     string serial;             // camera serial number (empty = first camera found)
     double duration_s = 0;     // 0 = no limit
     time_t until = 0;          // UTC stop time (0 = no limit)
@@ -100,6 +101,9 @@ static void usage(const char* prog) {
          << "  --save-pfs <path>      Save the resulting camera configuration (.pfs)\n"
          << "Acquisition:\n"
          << "  --duration-min <m>     Stop after m minutes (default: until Ctrl+C / SIGTERM)\n"
+         << "  --night-dir <dir>      Instead of --out-dir: the folder of a night, files in its sub-folders (layout 2\n"
+         << "                         of MeteorLink): recording/ (segments), acquisition/ (session, summary), config/\n"
+         << "                         (.pfs), time/ (clock_sync.csv), fmdt/live/ (fmdt_index.csv)\n"
          << "  --until <UTC>          Stop at this UTC time, format YYYY-mm-ddTHH:MM:SS\n"
          << "  --segment-s <s>        Raw segment duration in seconds [60]\n"
          << "  --fmdt-fifo <path>     Named pipe to feed FMDT (RAW-STREAM). Disabled if not set\n"
@@ -142,6 +146,7 @@ static bool parse_args(int argc, char** argv, Options& o) {
         };
         if (a == "--config") o.config = next();
         else if (a == "--out-dir") o.out_dir = next();
+        else if (a == "--night-dir") o.night_dir = next();
         else if (a == "--serial") o.serial = next();
         else if (a == "--duration-min") o.duration_s = stod(next()) * 60.0;
         else if (a == "--until") {
@@ -177,6 +182,10 @@ static bool parse_args(int argc, char** argv, Options& o) {
         else if (a == "--save-pfs") o.save_pfs = next();
         else if (a == "--help" || a == "-h") return false;
         else throw runtime_error("unknown option " + a);
+    }
+    if (!o.night_dir.empty()) {
+        if (!o.out_dir.empty()) throw runtime_error("give --out-dir or --night-dir, not both");
+        o.out_dir = o.night_dir + "/recording";
     }
     if (!o.configure_only && o.out_dir.empty()) return false;
     if (!o.gain.empty() && o.gain != "max") stod(o.gain); // throws if not a number
@@ -219,6 +228,21 @@ static string fmt_iso_now() {
 
 static long long ns_since_epoch(sys_clock::time_point tp) {
     return chrono::duration_cast<chrono::nanoseconds>(tp.time_since_epoch()).count();
+}
+
+// mkdir -p: every missing folder of the path
+static void mkdirs(const string& path) {
+    for (size_t i = 1; i <= path.size(); i++)
+        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0755);
+}
+
+// Where a file of the acquisition goes: with --night-dir, its folder of layout 2 of a night (docs/users/night-layout.md
+// of MeteorLink), created when missing; else --out-dir, as before
+static string out_file(const Options& o, const char* sub, const string& name) {
+    if (o.night_dir.empty()) return o.out_dir + "/" + name;
+    const string d = o.night_dir + "/" + sub;
+    mkdirs(d);
+    return d + "/" + name;
 }
 
 static double free_gb(const string& path) {
@@ -635,7 +659,7 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     bool warned_fmt = false;
     auto last_try = steady::now() - chrono::seconds(10);
 
-    FILE* idx = fopen((o.out_dir + "/fmdt_index.csv").c_str(), "a");
+    FILE* idx = fopen(out_file(o, "fmdt/live", "fmdt_index.csv").c_str(), "a");
     if (idx)
         fprintf(idx, "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n");
 
@@ -883,12 +907,21 @@ static IPylonDevice* create_device(const Options& o) {
 
 static void write_session_json(const Options& o, CInstantCamera& cam, size_t frame_bytes, size_t pool_slots) {
     GenApi::INodeMap& nm = cam.GetNodeMap();
-    ofstream j(o.out_dir + "/session_" + fmt_ut(sys_clock::now()) + ".json");
+    ofstream j(out_file(o, "acquisition", "session_" + fmt_ut(sys_clock::now()) + ".json"));
+    // the pylon camera emulator gives test patterns or files, not observations
+    const bool emulator = string(cam.GetDeviceInfo().GetDeviceClass().c_str()) == "BaslerCamEmu";
     j << "{\n"
       << "  \"start_utc\": " << json_str(fmt_iso_now()) << ",\n"
+      << "  \"driver\": \"basler\",\n"
+      << "  \"driver_contract\": 1,\n"
+      << "  \"camera_id\": " << json_str(cam.GetDeviceInfo().GetSerialNumber().c_str()) << ",\n"
       << "  \"camera_model\": " << json_str(cam.GetDeviceInfo().GetModelName().c_str()) << ",\n"
       << "  \"camera_serial\": " << json_str(cam.GetDeviceInfo().GetSerialNumber().c_str()) << ",\n"
-      << "  \"config\": " << json_str(o.config) << ",\n"
+      << "  \"simulated\": " << (emulator ? "true" : "false") << ",\n"
+      << "  \"timestamp_source\": \"camera\",\n"
+      // layout 2: a path of the night, relative to it; else the file given, as before
+      << "  \"config\": " << json_str(o.night_dir.empty() || o.config.empty() ? o.config : "config/camera_config.pfs")
+      << ",\n"
       << "  \"width\": " << json_str(node_value(nm, {"Width"})) << ",\n"
       << "  \"height\": " << json_str(node_value(nm, {"Height"})) << ",\n"
       << "  \"pixel_format\": " << json_str(node_value(nm, {"PixelFormat"})) << ",\n"
@@ -908,7 +941,8 @@ static void write_session_json(const Options& o, CInstantCamera& cam, size_t fra
       << "  \"segment_s\": " << o.segment_s << ",\n"
       << "  \"compression\": " << json_str(o.compress) << ",\n"
       << "  \"compression_level\": " << o.compress_level << ",\n"
-      << "  \"fmdt_fifo\": " << json_str(o.fifo) << ",\n"
+      << "  \"fmdt_fifo\": " << json_str(o.night_dir.empty() ? o.fifo : "") << ",\n"
+      << "  \"fmdt_feed\": " << (o.fifo.empty() ? "false" : "true") << ",\n"
       << "  \"fmdt_shift\": " << o.fmdt_shift << ",\n"
       << "  \"fmdt_black\": " << (o.fmdt_black_auto ? json_str("auto") : to_string(o.fmdt_black)) << ",\n"
       << "  \"fmdt_black_offset\": " << o.fmdt_black_offset << ",\n"
@@ -985,19 +1019,19 @@ int main(int argc, char** argv) {
         return r;
     }
 
-    mkdir(o.out_dir.c_str(), 0755);
+    mkdirs(o.out_dir);
     if (!o.config.empty()) {
         ifstream src(o.config, ios::binary);
         if (!src) {
             cerr << "(EE) cannot read " << o.config << endl;
             return 1;
         }
-        ofstream dst(o.out_dir + "/camera_config.pfs", ios::binary);
+        ofstream dst(out_file(o, "config", "camera_config.pfs"), ios::binary);
         dst << src.rdbuf();
     }
     if (o.no_raw) g_stats.raw_enabled = false;
 
-    FILE* fsync_csv = fopen((o.out_dir + "/clock_sync.csv").c_str(), "a");
+    FILE* fsync_csv = fopen(out_file(o, "time", "clock_sync.csv").c_str(), "a");
     if (fsync_csv) fprintf(fsync_csv, "Host_UTC_Before_ns,Host_UTC_After_ns,Camera_Timestamp\n");
 
     const auto t_start = steady::now();
@@ -1027,11 +1061,11 @@ int main(int argc, char** argv) {
                 configure_camera(cam, o);
             } catch (const exception& e) { // a wrong configuration is fatal: do not record a whole night with it
                 logmsg(string("(EE) camera configuration failed: ") + e.what());
-                ret = 1;
+                ret = frame_bytes ? 2 : 1;   // contract of the drivers: 1 refused before recording, 2 failed after
                 break;
             }
             if (!o.save_pfs.empty()) CFeaturePersistence::Save(o.save_pfs.c_str(), &cam.GetNodeMap());
-            CFeaturePersistence::Save((o.out_dir + "/camera_config_applied.pfs").c_str(), &cam.GetNodeMap());
+            CFeaturePersistence::Save(out_file(o, "config", "camera_config_applied.pfs").c_str(), &cam.GetNodeMap());
 
             GenApi::CIntegerPtr payload(cam.GetNodeMap().GetNode("PayloadSize"));
             size_t fb = (size_t)payload->GetValue();
@@ -1046,7 +1080,7 @@ int main(int argc, char** argv) {
                 if (!o.fifo.empty()) th_fmdt = thread(fmdt_thread, cref(o), ref(pool), ref(q_fmdt));
             } else if (fb != frame_bytes) {
                 logmsg("(EE) payload size changed after reconnection, abort");
-                ret = 1;
+                ret = 2;
                 break;
             }
 
@@ -1163,6 +1197,6 @@ int main(int argc, char** argv) {
            << "FMDT frames offline:  " << g_stats.fmdt_offline << " (no FMDT reader)\n";
     ss << "========================================\n";
     cout << ss.str();
-    ofstream(o.out_dir + "/summary_" + fmt_ut(sys_clock::now()) + ".txt") << ss.str();
+    ofstream(out_file(o, "acquisition", "summary_" + fmt_ut(sys_clock::now()) + ".txt")) << ss.str();
     return ret;
 }
