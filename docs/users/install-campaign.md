@@ -185,6 +185,20 @@ In the dashboard, tab **Machine**:
 
 Then tab **Start**: [the night itself](campaign.md).
 
+## Update
+
+```bash
+cd ~/workspace/meteorlink
+git pull
+scripts/start_dashboard.sh       # restarts the dashboard; never stops a running night
+install/install.sh --check       # a new version may bring a new step
+```
+
+From a development copy on another computer, `./deploy.sh` sends the working tree to the machine over SSH, restarts
+the dashboard and checks that it answers; `./deploy.sh -n` lists what it would send. It refuses while a night runs
+(`--force`: a restart never stops a night). The machine, its folder and the address of the dashboard are given by
+`HOST`, `DEST` and `URL` (`./deploy.sh --help`).
+
 ## When something goes wrong
 
 | What you see | Why | What to do |

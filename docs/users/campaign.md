@@ -56,8 +56,10 @@ the header. Without a password everybody can do everything (open mode). See [Sev
     `run_night.sh` runs in its own tmux server (`tmux -L geminids`, session `night`) and its own systemd scope, not
     as a child of the web server. Closing the browser, restarting the dashboard or losing the RDP / SSH link does
     not stop it. The dashboard keeps no state of its own: it finds the night by scanning the processes, so it also
-    shows a night started by hand. Console of the night: `tmux -L geminids attach -t night` (detach with
-    ++ctrl+b++ then ++d++).
+    shows a night started by hand. The service stops only the web server (`KillMode=process`), and linger keeps
+    the processes of the user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is
+    off). Console of the night: `tmux -L geminids attach -t night` (detach with ++ctrl+b++ then ++d++); its output is
+    also in `~/.local/state/meteor_dashboard/run_night_<UTC>.log`.
 
 ## The page
 
@@ -198,7 +200,8 @@ where the night writes and what it reads.
 
 Alerts (gaps, FMDT off or dropping frames, disk full before the planned end, clock not locked on the GPS, GPS without
 fix, camera missing, memory short, ...) go to the notification center: the bell flashes and the alert shows a few
-seconds.
+seconds. The load of the machine raises one when less than 2 GB of memory is available (an error under 1 GB), when
+it swaps (more than 200 pages a second), when the CPU stays above 90 % for a minute, or above 90 °C.
 
 While a night runs, Monitor also offers:
 
@@ -268,6 +271,12 @@ two points (where the object is on its first and on its last frame) and a class:
 Each label gets a short name that follows the time (`G1`, `G2`, ...; `G3.2` is `G3` at the second pass of a demo
 loop): it shifts when an earlier object is added or deleted. The fixed reference is the `id` shown on hover.
 
+**How detections and labels are paired** (the statistics, the colours of the list). One to one, the closest pair
+first, so that two objects seen at once (two meteors, a meteor and a plane) stay apart. A label made from a
+detection stays tied to it; otherwise both must overlap in time (5 frames of margin) and be less than 100 px apart
+at the same frames. Tracks linked by hand (**Link track**) always win over this pairing, and the pieces of one
+meteor that FMDT cut count as one true positive. `fmdt-check` does its own matching and ignores the links.
+
 With an operator password defined, only operators change labels, and each change is signed with the operator's
 name. Every change is written at once, with its history, so several people can label the same night:
 see [Several people at once](multi-user.md).
@@ -288,8 +297,8 @@ Other buttons of the Ground truth panel:
   slowed down; at most a minute. To look at, not to measure.
 
 Where the files of a night are: [The folder of a night](night-layout.md). The compressed segments, and how to make
-them after a night with `segz.py compress`: [Raw segments](../segment-format.md) and `README.md`, *Compressed
-segments*.
+them after a night with `segz.py compress`: [Raw segments](../segment-format.md) and
+[Command line tools](python.md#command-line-tools).
 
 ## The demo mode
 
@@ -303,9 +312,31 @@ Everything can be tried without a camera and without a sky.
 - **Demo videos** (Camera / Replay source): the original videos, with the **FMDT tuning** box: the 4 preset settings
   and **Analyze the videos with FMDT** (about 15 s, results kept per set of values).
 - **Pylon camera emulator** (Start, Advanced settings): a test pattern instead of the real camera, for a test night.
+  The dashboard also gives the serial of the emulator, else Pylon would open the real camera, listed first. The
+  emulator does not take the `.pfs` of the real camera: make one in the Camera settings with the emulator ticked
+  (options `--fps 25 --pixel-format Mono12`, saved as `emu_test`), choose it in Start, with a custom output folder
+  and `FORCE=1` if needed.
 - **The page without the machine**: `dev/run.sh` serves the real page with simulated data, for development; a *demo*
   badge then shows in the header. See [Tests and local demos](../dev/testing.md#local-demos).
 
 ## The API
 
-The page talks to the dashboard in JSON over HTTP (`/api/...`). The routes are listed in `README.md`, section *API*.
+The page talks to the dashboard in JSON over HTTP. Every `GET` only reads and is open to everyone; every `POST` is
+for operators (403 `{"need": "operator"}` to an observer), except logging in and out and `/api/start/check`.
+
+| Routes | What |
+|---|---|
+| `GET /api/status` | everything Monitor shows; also `presence`: `{"mode": "open"\|"roles", "count", "operators": [{"name", "since"}], "observers", "me": {"role", "name"}}`. It is the heartbeat of the page |
+| `GET /api/defaults`, `/api/preflight?pixfmt=Mono12p&hours=11`, `/api/clock` | the defaults of Start, the pre-flight checks, the clock |
+| `GET /api/log?which=acq\|console\|fmdt\|preview&n=300` | the Logs tab |
+| `GET /api/frame.png?scale=2&gain=0&auto=1&stretch=linear`, `/api/clip?path=` | the latest frame, a meteor clip |
+| `POST /api/start`, `/api/stop` (`{"escalate": true}`), `/api/start/check` | start (`"fifo"` runs a test next to another acquisition), stop, check the options typed by hand |
+| `POST /api/configure`, `/api/preview/start`, `/api/preview/stop` | the camera settings, the camera preview |
+| `POST /api/auth/login` (`{"password", "name"}`), `/api/auth/logout`, `/api/auth/password` | the roles: 403 wrong password, 409 name already used, 429 too many attempts; `"password": ""` removes it |
+| `GET /api/machine/net` | Wi-Fi and remote desktop, read only, cached 5 s; `rows` are the lines of the page (`{key, name, level, value, detail, cmd}`) |
+| `GET /api/gt?folder=<night>` or `?src=demo`, `/api/gt/export` | the ground truth, and as an `fmdt-check` file |
+| `POST /api/gt/save` (`{"folder"\|"src", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend, yend, note}}`), `/api/gt/delete` (`{"id"}`), `/api/gt/undo` | change the ground truth; frames of the timeline |
+| `POST /api/gt/proposal` (`{"folder", "file"}`) | compare a file of labels with a night: `{rows: [{status: new\|changed\|same, entry, id, num, changes, was}], missing, count, skipped, about}`; writes nothing |
+| `GET /api/replay/video.mp4?folder=<night>&a=&b=` | a video of frames `a` to `b`, with the display settings; `&check=1`: what it would be, or why it cannot be made |
+
+The code of each route: [meteorlink.campaign](../dev/modules/campaign.md).

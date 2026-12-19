@@ -23,7 +23,7 @@ datasets.** MeteorLink is two web applications that share one Python package and
 </div>
 
 
-<div class="grid cards" markdown>
+<div class="grid cards ml-two" markdown>
 
 -   :lucide-telescope: **MeteorLink Campaign**
 
@@ -63,6 +63,50 @@ datasets.** MeteorLink is two web applications that share one Python package and
 
 </div>
 
+## Start here
+
+=== "Try it, no camera"
+
+    ```bash
+    git clone https://github.com/kouchy/meteorlink && cd meteorlink
+    dev/run.sh                      # http://127.0.0.1:8765/
+    ```
+
+    The real page of MeteorLink Campaign, with a simulated night that grows with the clock, its meteors and its
+    labels. Nothing is installed; `dev/run.sh --scenario running` (or `finished`, `idle`, `problems`) picks the
+    situation. More: [Tests and local demos](dev/testing.md#local-demos).
+
+=== "Install the field machine"
+
+    ```bash
+    install/install.sh --check                  # where the machine stands; changes nothing
+    install/install.sh --profile campaign       # asks before each step
+    ```
+
+    Ubuntu 26.04, a Basler camera, a GPS receiver and an external disk. About an hour, most of it waiting for the
+    builds: [Install the field machine](users/install-campaign.md).
+
+=== "Publish datasets"
+
+    ```bash
+    install/install.sh --profile catalog
+    ./catalog.py check ~/catalog && ./catalog.py index ~/catalog
+    ```
+
+    Two small files describe a dataset; the site never writes in the recordings:
+    [Install a Catalog server](users/install-catalog.md).
+
+=== "Read the data in Python"
+
+    ```python
+    from meteorlink.review import formats
+
+    s = formats.open_session("/data/nights/2026-12-13")
+    pix = s.pixels(0)               # the first frame, as 16-bit values
+    ```
+
+    No server needed: [The Python package](users/python.md).
+
 !!! note "Status"
-    MeteorLink is in **beta**. It recorded the Geminids 2026 from a Basler camera on an Ubuntu 26.04 mini PC. This
-    documentation is being written: pages marked *to be written* give their plan.
+    MeteorLink is in **beta**: it recorded its first campaign in December 2026, with a Basler camera on an Ubuntu
+    26.04 mini PC. New words are in the [Glossary](users/glossary.md).

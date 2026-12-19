@@ -121,3 +121,6 @@ body { background: var(--ml-page-bg); background-attachment: fixed; }
 /* ---- definition lists (the glossary): the term stands out from its definition ---- */
 .md-typeset dl dt { font-weight: 650; color: var(--ml-text-strong); margin-top: 1.1em; }
 .md-typeset dl dd { margin-top: .2em; }
+
+/* ---- four cards: two by two on a wide screen, rather than three and one ---- */
+@media (min-width: 45em) { .md-typeset .grid.cards.ml-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
