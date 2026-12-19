@@ -419,6 +419,9 @@ label.choose select { width: 100%; }
 .map-pin .lbl { transform: translateX(.2rem); font-size: var(--fs-xs); color: var(--text-strong); background: color-mix(in srgb, var(--bg) 75%, transparent);
   padding: 0 .3rem; border-radius: var(--r-sm); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; position: absolute; left: 100%; }
 .map-pin:hover .lbl, .map-pin:focus-visible .lbl { color: var(--accent); }
+.map-pin .lbl.hid { visibility: hidden; }   /* no free place for it (map.js spread): shown with its pin's pointer or focus */
+.map-pin:hover .lbl.hid, .map-pin:focus-visible .lbl.hid { visibility: visible; z-index: 6; }
+.map-pin:hover, .map-pin:focus-visible { z-index: 6; }
 .map-pop { position: absolute; z-index: 2; display: grid; gap: .2rem; padding: var(--sp-2); min-width: 14rem; max-width: 18rem; max-height: 12rem; overflow: auto;
   background: var(--surface); border: 1px solid var(--border-strong, var(--border)); border-radius: var(--r-md); box-shadow: var(--shadow-md, 0 4px 16px rgb(0 0 0 / .3)); }
 .map-pop a { display: flex; gap: .4rem; align-items: center; font-size: var(--fs-sm); }

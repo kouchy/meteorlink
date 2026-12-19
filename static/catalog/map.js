@@ -166,6 +166,7 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
           title="${esc(g.ps.map(q => q.title).join(' · '))}"><span class="dot${many ? ' n' : ''}">${many ? g.ps.length : ''}</span><span class="lbl">${esc(many ? `${p.title} +${g.ps.length - 1}` : p.title)}</span></a>`;
     }).join('');
     const shown = groups.filter(g => g.x > -40 && g.x < W() + 40 && g.y > -40 && g.y < H() + 40);
+    spread(shown);
     for (const a of pins.querySelectorAll('[data-pg]')) a.onclick = e => {
       const g = shown[+a.dataset.pg];
       if (g.ps.length === 1) return;
@@ -174,6 +175,36 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
       pop.style.left = Math.min(W() - 260, Math.max(4, g.x + 10)) + 'px'; pop.style.top = Math.min(H() - 40, Math.max(4, g.y + 10)) + 'px';
       pop.hidden = false;
     };
+  }
+  // the names of the pins never cover each other nor another pin: each one, in order of importance (the place shown
+  // by "Show on the map", the campaigns, the groups, the rest), takes the first free place among right, left, above,
+  // below of its pin; with none free it is hidden (shown when its pin has the pointer or the focus, and in its title)
+  function spread(shown) {
+    const els = [...pins.querySelectorAll('.map-pin')];
+    if (els.length > 300) return;   // a crowd: as they are (not measured at every frame)
+    const items = els.map((a, i) => {
+      const l = a.querySelector('.lbl'), d = a.querySelector('.dot');
+      l.style.translate = ''; l.classList.remove('hid');
+      return {a, l, i, d: d.getBoundingClientRect(), r: l.getBoundingClientRect(),
+              rank: (a.classList.contains('hl') ? 0 : 10) + (a.classList.contains('camp') ? 0 : 2) + (shown[i] && shown[i].ps.length > 1 ? 0 : 1)};
+    });
+    const o = pins.getBoundingClientRect(), pad = 3;
+    const box = (r, dx, dy) => ({x0: r.left - o.left + dx - pad, y0: r.top - o.top + dy - pad, x1: r.right - o.left + dx + pad, y1: r.bottom - o.top + dy + pad});
+    const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    const taken = items.map(it => box(it.d, 0, 0));   // every dot is in the way of the names
+    const w = W(), h = H();
+    for (const it of items.sort((a, b) => a.rank - b.rank || a.i - b.i)) {
+      const r = it.r, lw = r.width, lh = r.height, dw = it.d.width, gap = r.left - it.d.right;
+      const left = -(lw + dw + 2 * gap);   // the other side of the dot
+      const tries = [[0, 0], [left, 0], [0, -lh - 2], [0, lh + 2], [left, -lh - 2], [left, lh + 2], [0, -2 * lh - 4], [0, 2 * lh + 4]];
+      const ok = tries.find(([dx, dy]) => {
+        const b = box(r, dx, dy);
+        return b.x0 >= -pad && b.x1 <= w + pad && b.y0 >= -pad && b.y1 <= h + pad && !taken.some((t, k) => k !== it.i && hit(b, t));   // its own dot aside
+      });
+      if (!ok) { it.l.classList.add('hid'); continue; }
+      if (ok[0] || ok[1]) it.l.style.translate = `${ok[0]}px ${ok[1]}px`;
+      taken.push(box(r, ok[0], ok[1]));
+    }
   }
   function draw() {
     if (!W()) return;
