@@ -44,8 +44,8 @@ git clone https://github.com/kouchy/meteorlink
 cd meteorlink
 ```
 
-Keep this place: the installer puts the acquisition program and FMDT next to it (`~/workspace/basleracq`,
-`~/workspace/fmdt`), where MeteorLink looks for them. Every command below runs from `~/workspace/meteorlink`.
+Keep this place: the installer puts FMDT next to it (`~/workspace/fmdt`), where MeteorLink looks for it; the
+acquisition program of the Basler camera is part of MeteorLink (`drivers/basler/`) and is built where it is. Every command below runs from `~/workspace/meteorlink`.
 
 ## 2. Install the camera SDK (by hand)
 
@@ -75,14 +75,14 @@ detail. On a fresh machine almost everything is `missing`:
     packages           required  missing    packages to install: python3 python3-numpy ffmpeg git tmux udisks2 usbutils
     build-tools        required  missing    packages to install: build-essential cmake libopencv-dev
     pylon              required  installed  /opt/pylon/bin/pylon-config, version …
-    basleracq-src      required  missing    no /home/observer/workspace/basleracq (would be cloned from https://gitlab.com/kouchy/basleracq.git)
+    basler-build       required  missing    no /home/observer/workspace/meteorlink/drivers/basler/basler_meteor_night
     fmdt-src           required  missing    no /home/observer/workspace/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
     gps                required  missing    packages missing: gpsd gpsd-clients
     linger             required  missing    linger is off for observer: the service would not start at boot, and logging out of every session could kill a night
     wifi-ap            required  missing    no NetworkManager connection in access point mode
     firewall           optional  installed  ufw is not active: no port to open
     ...
-    19 required step(s) missing or different: install/install.sh --profile campaign (interactive; nothing is replaced without a confirmation)
+    18 required step(s) missing or different: install/install.sh --profile campaign (interactive; nothing is replaced without a confirmation)
     ```
 
 | State | Means | What the installation will do |
@@ -205,7 +205,7 @@ script, which git ignores (`./deploy.sh --help`).
 | What you see | Why | What to do |
 |---|---|---|
 | `refuses to run as root` | the script is run with `sudo` | run it as your user: it calls `sudo` itself where needed |
-| `basleracq-build` fails: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | install the SDK; `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
+| `basler-build` fails: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | install the SDK; `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
 | `gps` cannot be completed by `--yes` | `/etc/default/gpsd` exists with no device, and `--yes` never replaces a file | run it interactively: `install/install.sh --only gps` |
 | `cgps -s` shows no fix | the receiver needs an open sky, a few minutes the first time | wait outside; `chronyc sources` must then show `#* GPS` |
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |

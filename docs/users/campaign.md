@@ -1,7 +1,7 @@
 # MeteorLink Campaign
 
 MeteorLink Campaign is the dashboard of the night. It runs on the machine at the telescope and serves one web page
-from which an observer starts, watches and stops the whole-night acquisition (`run_night.sh` of *basleracq*: Basler
+from which an observer starts, watches and stops the whole-night acquisition (`drivers/basler/run_night.sh`: Basler
 camera → raw segments on the external disk + real-time detection by FMDT), then replays and labels what was
 recorded. The page needs no external resource: it works on the Wi-Fi of the machine, without Internet.
 
@@ -34,8 +34,8 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 | `--bind` | address listened on (`127.0.0.1`: the machine itself only) | `0.0.0.0` |
 | `--config` | the folders of the nights and the disks, chosen in **Machine → Disks and folders** | `~/.config/meteorlink/campaign.toml` |
 | `--base` | one more folder of the nights, for this run only (written first by Start, never saved) | none |
-| `--acq-dir` | folder of the acquisition program | `../basleracq` |
-| `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the acquisition folder |
+| `--acq-dir` | folder of the acquisition program (`run_night.sh`, `basler_meteor_night`, the `.pfs` files) | `drivers/basler` of MeteorLink |
+| `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the folder of MeteorLink |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
 | `--demo-videos` | the videos of the demo mode | `~/Videos/meteorlink-demo` |
 | `-v` | one line per request | off |

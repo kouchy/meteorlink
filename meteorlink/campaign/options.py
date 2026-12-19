@@ -1,5 +1,6 @@
 """Options typed by hand in the Start form: which ones the script sets itself, typos, missing values."""
 
+from meteorlink.core import CFG
 from meteorlink.campaign.runnight import DEFAULT_FMDT_OPTS, SAFE_OPTS_RE, expand_rn, help_options, run_night_defaults
 
 # ---- options typed by hand in the Start form: what run_night.sh already sets is refused, typos are caught ----
@@ -104,7 +105,7 @@ def check_options(p):
             add("warn", "the option names could not be checked (%s --help did not answer)" % what)
         return found
 
-    fmdt_known = help_options(expand_rn(rnd.get("FMDT_BIN", "")), "fmdt")
+    fmdt_known = help_options(expand_rn(rnd.get("FMDT_BIN", "")) or CFG["fmdt_bin"], "fmdt")
     acq_known = help_options(expand_rn(rnd.get("ACQ_BIN", "")), "acq")
     if acq_known is not None:
         acq_known = dict(acq_known, **{"--out-dir": True, "--config": True, "--configure-only": False, "--help": False})

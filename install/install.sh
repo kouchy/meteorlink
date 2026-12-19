@@ -13,10 +13,9 @@
 #   --optional                  with --yes: also install the optional steps that are missing
 #   --dry-run                   print every command that would be run, run none of them
 #   --sudo                      with --check: allow sudo, for READING the few files a user cannot read
-#   --fmdt-repo URL, --basleracq-repo URL   where to clone from (also FMDT_REPO, BASLERACQ_REPO; branch: FMDT_REF,
-#                               BASLERACQ_REF). Defaults: https://github.com/alsoc/fmdt.git (branch develop),
-#                               https://gitlab.com/kouchy/basleracq.git
-# Environment: METEORLINK_WORKSPACE (folder that receives basleracq/ and fmdt/, default: the parent of this folder),
+#   --fmdt-repo URL             where to clone FMDT from (also FMDT_REPO; branch: FMDT_REF). Default:
+#                               https://github.com/alsoc/fmdt.git (branch develop)
+# Environment: METEORLINK_WORKSPACE (folder that receives fmdt/, default: the parent of this folder),
 #   PYLON_ROOT (default /opt/pylon), METEORLINK_<KEY> to answer a question in advance (install/README.md lists them),
 #   METEORLINK_ROOT (tests only: prefix of every system path).
 # Exit code: 0 = done; 1 = a step failed (or, with --check, a required step is missing or differs); 2 = refused
@@ -39,9 +38,7 @@ while [ $# -gt 0 ]; do
         --only=*) ONLY="${1#*=}" ;;
         --fmdt-repo) FMDT_REPO="${2:-}"; shift ;;
         --fmdt-repo=*) FMDT_REPO="${1#*=}" ;;
-        --basleracq-repo) BASLERACQ_REPO="${2:-}"; shift ;;
-        --basleracq-repo=*) BASLERACQ_REPO="${1#*=}" ;;
-        -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
     shift

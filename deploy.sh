@@ -56,7 +56,9 @@ if [ "$RUNNING" -gt 0 ]; then
 fi
 
 # 3. copy (no file of the machine is deleted: its own state lives outside this folder)
-RS=(rsync -a --itemize-changes --exclude __pycache__ --exclude '*.pyc' --exclude .git --exclude dev/regress/res)
+# the programs built from drivers/ are built on the machine (install.sh, step basler-build), never sent from here
+RS=(rsync -a --itemize-changes --exclude __pycache__ --exclude '*.pyc' --exclude .git --exclude dev/regress/res
+    --exclude /drivers/basler/basler_meteor_night --exclude /drivers/basler/bin2binz)
 [ "$DRY" -eq 1 ] && RS+=(-n)
 "${RS[@]}" "$HERE/" "$HOST:$DEST/" || die "the copy failed: the dashboard was not restarted"
 if [ "$DRY" -eq 1 ]; then say "dry run: nothing changed on $HOST"; exit 0; fi
@@ -64,6 +66,10 @@ if [ "$OLD_UNIT" -eq 1 ]; then
     ssh "$HOST" "~/$DEST/scripts/start_dashboard.sh install > /dev/null && rm -f ~/$DEST/server.py" \
         || die "the unit of the service was not updated: see 'ssh $HOST ~/$DEST/scripts/start_dashboard.sh status'"
 fi
+
+# the acquisition program of the Basler driver: built there, and again when its sources changed
+ssh "$HOST" "b=~/$DEST/drivers/basler/basler_meteor_night; [ -x \$b ] && [ ! \$b -ot \${b%/*}/basler_meteor_night.cpp ] && [ ! \$b -ot \${b%/*}/segz.hpp ]" \
+    || say "(WW) drivers/basler/basler_meteor_night is missing or older than its sources on $HOST: no night can start before it is built (on $HOST: ~/$DEST/install/install.sh --profile campaign --only basler-build)"
 
 # 4. restart, then check that the new page and its components are served
 ssh "$HOST" "~/$DEST/scripts/start_dashboard.sh" || die "the dashboard did not restart: see 'ssh $HOST ~/$DEST/scripts/start_dashboard.sh status'"

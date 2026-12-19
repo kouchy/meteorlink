@@ -17,8 +17,7 @@ STEPS='
 packages|Base packages (python3, numpy, ffmpeg, git, tmux; Campaign: udisks2, usbutils; Catalog: ldap3, ruamel.yaml)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
 pylon|Basler Pylon SDK (checked only, never downloaded)|req|-||
-basleracq-src|Acquisition program basleracq: sources (git clone)|req|-||
-basleracq-build|Acquisition program basleracq: build|req|-||
+basler-build|Basler camera driver: build basler_meteor_night (drivers/basler)|req|-||
 fmdt-src|Detection software FMDT: sources (git clone)|req|opt||
 fmdt-build|Detection software FMDT: build (cmake)|req|opt||
 usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|req|-|root|
@@ -56,14 +55,13 @@ STATE_DIR="$(first_install "$HOME/.local/state/meteorlink" "$HOME/.local/state/m
 SHARE_DIR="$(first_install "$HOME/.local/share/meteorlink" "$HOME/.local/share/meteor_dashboard")"   # frames prepared for the demo
 MANIFEST="$STATE_DIR/install-manifest"
 ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (device names, labels...), reused as defaults
-WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../basleracq and ../fmdt by default
-ACQ_DIR="$WORKSPACE/basleracq"
+WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../fmdt by default
+# the Basler driver, in this folder (it was the repository basleracq, cloned next to it); METEORLINK_BASLER_DIR: tests only
+ACQ_DIR="${METEORLINK_BASLER_DIR:-$HERE/drivers/basler}"
 FMDT_DIR="$WORKSPACE/fmdt"
 FMDT_REPO="${FMDT_REPO:-https://github.com/alsoc/fmdt.git}"
 FMDT_REF="${FMDT_REF-develop}"                   # the branch that builds fmdt-detect-opt-no-fail; empty = default branch
-BASLERACQ_REPO="${BASLERACQ_REPO:-https://gitlab.com/kouchy/basleracq.git}"
-BASLERACQ_REF="${BASLERACQ_REF-}"
-PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of basleracq
+PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of drivers/basler
 # the service of the profile (step dashboard-service): known once the profile is, so asked through functions
 dash_unit() {
     if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service
@@ -365,7 +363,7 @@ apply_pylon() {
 remove_pylon() { :; }
 
 # ================================================================================================================ #
-# basleracq and FMDT: cloned, never re-cloned or reset; an existing folder is kept, pulled (fast-forward) or skipped
+# FMDT: cloned, never re-cloned or reset; an existing folder is kept, pulled (fast-forward) or skipped
 # ================================================================================================================ #
 clone_state() {                                         # clone_state DIR FILE_THAT_MUST_EXIST URL
     if [ ! -e "$1" ]; then st missing "no $1 (would be cloned from $3)"
@@ -379,7 +377,7 @@ clone_apply() {                                         # clone_apply STEP DIR U
     if [ ! -d "$(dirname "$dir")" ]; then run mkdir -p "$(dirname "$dir")" || return 1; fi
     if ! run git clone "$@" ${ref:+--branch "$ref"} "$url" "$dir"; then
         info "the clone failed. A git@ address needs an SSH key of this machine registered on that server;"
-        info "another address: --fmdt-repo / --basleracq-repo (or FMDT_REPO / BASLERACQ_REPO), branch: FMDT_REF / BASLERACQ_REF"
+        info "another address: --fmdt-repo (or FMDT_REPO), branch: FMDT_REF"
         return 1
     fi
     mf_add "$step" clone "$dir"
@@ -411,29 +409,29 @@ $(mf_lines "$1" clone)
 EOF
 }
 
-check_basleracq_src() { clone_state "$ACQ_DIR" run_night.sh "$BASLERACQ_REPO"; }
-apply_basleracq_src() { clone_apply basleracq-src "$ACQ_DIR" "$BASLERACQ_REPO" "$BASLERACQ_REF"; }
-installed_basleracq_src() { clone_installed "$ACQ_DIR"; }
-remove_basleracq_src() { clone_remove basleracq-src; }
-
-check_basleracq_build() {
+# ================================================================================================================ #
+# The Basler driver: its sources are in this folder (drivers/basler), only its acquisition program is built here.
+# A machine installed before kept its clone ../basleracq: it is not used any more and never removed by this script.
+# ================================================================================================================ #
+check_basler_build() {
     local b="$ACQ_DIR/basler_meteor_night"
     if [ ! -x "$b" ]; then st missing "no $b"
-    elif [ "$b" -ot "$ACQ_DIR/basler_meteor_night.cpp" ]; then st differs "$b is older than basler_meteor_night.cpp: rebuild"
+    elif [ "$b" -ot "$ACQ_DIR/basler_meteor_night.cpp" ] || [ "$b" -ot "$ACQ_DIR/segz.hpp" ]; then
+        st differs "$b is older than its sources: rebuild"
     else st installed "$b"; fi
 }
-apply_basleracq_build() {
+apply_basler_build() {
     local pc had=0; pc="$(pylon_config)"
     if [ "$DRY" = 0 ]; then
-        [ -f "$ACQ_DIR/Makefile" ] || { info "no $ACQ_DIR/Makefile: the step basleracq-src comes first"; return 1; }
-        [ -n "$pc" ] || { info "the Pylon SDK is missing (step pylon): basleracq cannot be built without it"; return 11; }
+        [ -f "$ACQ_DIR/Makefile" ] || { info "no $ACQ_DIR/Makefile: this copy of MeteorLink has no Basler driver"; return 1; }
+        [ -n "$pc" ] || { info "the Pylon SDK is missing (step pylon): basler_meteor_night cannot be built without it"; return 11; }
     fi
     pc="${pc:-$PYLON_DIR/bin/pylon-config}"
     [ ! -e "$ACQ_DIR/basler_meteor_night" ] || had=1     # a binary that was there before is not ours to remove later
     run make -C "$ACQ_DIR" PYLON_ROOT="$(dirname "$(dirname "$pc")")" basler_meteor_night || return 1
-    [ "$had" = 1 ] || mf_add basleracq-build build "$ACQ_DIR/basler_meteor_night"
+    [ "$had" = 1 ] || mf_add basler-build build "$ACQ_DIR/basler_meteor_night"
 }
-remove_basleracq_build() { rm_builds basleracq-build; }
+remove_basler_build() { rm_builds basler-build; }
 
 check_fmdt_src() {
     clone_state "$FMDT_DIR" CMakeLists.txt "$FMDT_REPO${FMDT_REF:+, branch $FMDT_REF}"
@@ -448,7 +446,7 @@ apply_fmdt_src() {
 installed_fmdt_src() { clone_installed "$FMDT_DIR"; }
 remove_fmdt_src() { clone_remove fmdt-src; }
 
-FMDT_BIN_REL=build/bin/fmdt-detect-opt-no-fail          # what campaign.py and run_night.sh start by default
+FMDT_BIN_REL=build/bin/fmdt-detect-opt-no-fail          # what campaign.py starts by default (--fmdt-bin)
 check_fmdt_build() {
     if [ -x "$FMDT_DIR/$FMDT_BIN_REL" ]; then st installed "$FMDT_DIR/$FMDT_BIN_REL"
     elif [ -d "$FMDT_DIR/build" ]; then st differs "$FMDT_DIR/build exists but has no bin/fmdt-detect-opt-no-fail (other branch, or build not finished)"
@@ -469,7 +467,7 @@ apply_fmdt_build() {
 remove_fmdt_build() { rm_builds fmdt-build; }
 
 # ================================================================================================================ #
-# usbfs memory (setup_meteor_root.sh of basleracq): Pylon needs more than the 16 MB default to stream in USB3
+# usbfs memory (setup_meteor_root.sh of basleracq, before): Pylon needs more than the 16 MB default to stream in USB3
 # ================================================================================================================ #
 gen_usbfs_unit() {
     cat << 'EOF'
@@ -736,7 +734,8 @@ gen_dashboard_unit() {
         return
     fi
     p="$(home_rel "$HERE/campaign.py")"; args="$(answer_get SERVER_ARGS || true)"
-    if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
+    if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--fmdt-bin $FMDT_DIR/$FMDT_BIN_REL${args:+ $args}"; fi
+    if [ "$ACQ_DIR" != "$HERE/drivers/basler" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
     sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_template)"
 }
 check_dashboard_service() {

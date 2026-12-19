@@ -57,7 +57,7 @@ import net_samples  # noqa: E402
 
 HOME = "/demo/home"
 STATE_DIR = HOME + "/.local/state/meteorlink"
-ACQ_DIR = HOME + "/workspace/basleracq"
+ACQ_DIR = HOME + "/workspace/meteorlink/drivers/basler"
 FMDT_BIN = HOME + "/workspace/fmdt/build/bin/fmdt-detect-opt-no-fail"
 DISK = "/demo/media/ExtremePro"
 DISK2 = "/demo/media/HDD Backup"
@@ -855,7 +855,7 @@ def stor_free(w, now, acq=None):
 
 def stor_dirs(w):
     """Every folder of the simulated machine: those of the nights and their parents, the home folder, the ones made."""
-    s = {HOME + "/Videos", HOME + "/workspace/basleracq", HOME + "/workspace/fmdt", HOME + "/workspace/mission/output"}
+    s = {HOME + "/Videos", HOME + "/workspace/meteorlink", HOME + "/workspace/fmdt", HOME + "/workspace/mission/output"}
     s |= {n.folder for n in w.nights.values() if any(n.folder.startswith(stor_mount_of(u) or "\0") for u in SDISKS)}
     s |= {stor_mount_of(u) for u in SDISKS if stor_mount_of(u)}
     s |= {d for d in STOR["made"] if any(d.startswith((stor_mount_of(u) or "\0") + "/") for u in SDISKS) or d.startswith(HOME + "/")}
@@ -1529,14 +1529,14 @@ def log_view(w, now, which, n_lines, run_name=""):
 # ------------------------------------------------------------------------------------------------------------------ #
 
 RN_VARS = [
-    ("DISK", "/run/media/user/ExtremePro", DISK), ("BASE", "$DISK/" + SUBDIR, BASE), ("NIGHT", "$(date -u +%d)", None),
+    ("DISK", "", DISK), ("BASE", "", BASE), ("NIGHT", "$(date -u +%d)", None),
     ("OUT", "$BASE/$NIGHT", BASE + "/<night>"), ("ACQ_BIN", "$HERE/basler_meteor_night", ACQ_DIR + "/basler_meteor_night"),
-    ("FMDT_BIN", "$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail", FMDT_BIN),
+    ("FMDT_BIN", "", FMDT_BIN),
     ("CAM_PFS", "$HERE/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA1920-40um_meteor.pfs"),
     ("CAM_OPTS", "--gain max --gamma 1 --fps 25", None), ("PIXEL_FORMAT", "Mono12p", None),
     ("SEGMENT_S", "120", None), ("FMDT_SHIFT", "auto", None), ("FMDT_BLACK", "auto", None), ("FMDT_HYST_LO", "12", None),
     ("FMDT_HYST_HI", "22", None), ("FMDT_KNN_D", "40", None), ("FMDT_TRK_DDEV", "7", None), ("FMDT_EXT_MARGIN", "15", None),
-    ("FMDT_LIVE", "$HOME/.local/state/meteor_dashboard/fmdt_live.env", HOME + "/.local/state/meteor_dashboard/fmdt_live.env"),   # a default of run_night.sh (basleracq)
+    ("FMDT_LIVE", "$HOME/.local/state/meteor_dashboard/fmdt_live.env", HOME + "/.local/state/meteor_dashboard/fmdt_live.env"),   # a default of run_night.sh (drivers/basler)
     ("ACQ_PIDFILE", "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meteor_acq.pid", "/run/user/1000/meteor_acq.pid"),
     ("FMDT_OPTS", "--mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend --trk-angle 10 --mrp-s-min 6", None),
     ("FMDT_EXTRA", "", None), ("FMDT_LIVE_OPTS", "", None), ("LOGS", "$HOME/workspace/mission/output/$NIGHT",
@@ -1554,10 +1554,10 @@ def defaults(w, now):
             "cam_opts": RND["CAM_OPTS"], "fmdt_opts": RND["FMDT_OPTS"], "fmdt_extra": "", "fmdt_shift": "auto",
             "pixel_format": "Mono12p", "raw_formats": RAW_FORMATS, "fmdt_black": "auto", "demo_dirname": DEMO_DIRNAME,
             "demo_format": "%dx%d Mono8" % (DW, DH), "cam_pfs": ACQ_DIR + "/acA1920-40um_meteor.pfs",
-            "pfs_files": [ACQ_DIR + "/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA1920-40um_roi.pfs", ACQ_DIR + "/acA2040-55um_meteor.pfs",
+            "pfs_files": [ACQ_DIR + "/acA1920-40um_meteor.pfs", ACQ_DIR + "/acA2040-55um_meteor.pfs",
                           STATE_DIR + "/pfs/saved_20261212.pfs"],
             "compress_codecs": ["none", "zstd", "lz4"],
-            "pfs_black": {ACQ_DIR + "/acA1920-40um_meteor.pfs": 0.0, ACQ_DIR + "/acA1920-40um_roi.pfs": 0.0, ACQ_DIR + "/acA2040-55um_meteor.pfs": 0.0},
+            "pfs_black": {ACQ_DIR + "/acA1920-40um_meteor.pfs": 0.0, ACQ_DIR + "/acA2040-55um_meteor.pfs": 0.0},
             "run_night_vars": [{"name": k, "default": v, "value": day.strftime("%d") if k == "NIGHT" else (x if x is not None else v)}
                                for k, v, x in RN_VARS],
             "logs_base": HOME + "/workspace/mission/output/<night>", "state_dir": STATE_DIR, "acq_dir": ACQ_DIR,

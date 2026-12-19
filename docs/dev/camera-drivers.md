@@ -354,6 +354,17 @@ already named for it), and its own detection. It will be a contract 2 when sampl
 
 ## The drivers of this repository
 
+| Driver | Written in | Built | Started by Campaign today |
+|---|---|---|---|
+| `basler` | Python (`meteorlink-basler`) around a C++ program (`basler_meteor_night`: pylon is a C++ SDK, and 25 frames/s of 1920 x 1200 in 12 bits is 86 MB/s to write without a loss) | on the machine, by the installer (step `basler-build`: `make -C drivers/basler basler_meteor_night`), again after a change of its sources; `deploy.sh` never sends a program built elsewhere and warns when it is missing or older than its sources | yes, the old way: `run_night.sh` of `drivers/basler` (`campaign.py --acq-dir`), not `meteorlink-basler` |
+| `demo` | Python (ffmpeg decodes the videos) | nothing to build | no |
+| `v4l2` | Python (ffmpeg, or the kernel through `ioctl` and `mmap`) | nothing to build | no |
+
+A driver is one executable, the `binary` of its manifest: Campaign will start each one the same way
+(`<binary> acquire --out NIGHT ...`), whatever its language. `run_night.sh` is not part of the contract: it is the
+night of the Geminids 2026 (acquisition, FMDT loop, GPS log), which Campaign starts until it does that work itself for
+any driver ([What Campaign will change](#what-campaign-will-change)).
+
 ### The demo driver
 
 `drivers/demo/meteorlink-demo`: a **camera that plays videos**. Its "cameras" are playlists, TOML files that list
@@ -466,13 +477,13 @@ driver in any language should.
 
 ## What Campaign will change
 
-Wiring Campaign to the drivers is the next step. The Python of Campaign is not changed by this page. Where Campaign
-calls basleracq today, and what it will call:
+Wiring Campaign to the drivers is the next step. Today Campaign only finds `run_night.sh` and `basler_meteor_night`
+in `drivers/basler` (`campaign.py --acq-dir`), built there by the installer. Where Campaign calls the Basler
+acquisition today, and what it will call:
 
 | Today | Where | Will be |
 |---|---|---|
-| `CFG["acq_dir"]`, the folder of basleracq (`campaign.py --acq-dir`, default `../basleracq`) | `campaign.py`, `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml`; basleracq itself is `drivers/basler/` |
-| The installer clones basleracq next to MeteorLink and builds it (steps `basleracq-src`, `basleracq-build`, `--basleracq-repo`) | `install/steps.sh`, `install/install.sh`, `dev/test_install.sh` | no clone: the step builds `drivers/basler/basler_meteor_night`; the repository basleracq is archived |
+| `CFG["acq_dir"]`, the folder of `run_night.sh` (`campaign.py --acq-dir`, default `drivers/basler`) | `campaign.py`, `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml` |
 | `lsusb` and `2676:ba02` (`check_camera_usb`, `NO_CAMERA`) | `checks.py`, `camera.py`, `status.py` | `<driver> check`; the "camera on USB" alert from `probe` |
 | `basler_meteor_night --configure-only ...`, `.pfs` lists, black level written in a `.pfs` copy | `camera.py` | `<driver> configure --settings <file>`; the `.pfs` and the black level become settings of the Basler driver |
 | `basler_meteor_night --out-dir <RAM> --segment-s 2 ...`, `_prune_preview` | `camera.py` | `<driver> preview --out <RAM folder> --duration-min M` (the driver keeps the 2 newest segments) |

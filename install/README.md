@@ -42,7 +42,7 @@ keeps what exists.
 
 ## Profiles
 
-- **`campaign`**: the machine at the telescope. Camera (Pylon SDK, `basleracq`), FMDT in real time, GPS and chrony,
+- **`campaign`**: the machine at the telescope. Camera (Pylon SDK, the Basler driver), FMDT in real time, GPS and chrony,
   Wi-Fi access point, remote desktop, data disks, no sleep, MeteorLink as a service.
 - **`catalog`**: a server that only browses recorded nights. MeteorLink alone: no Pylon, no camera, no GPS, no access
   point. FMDT is optional there (it is only needed to analyse again from the page).
@@ -56,10 +56,9 @@ The profile decides which steps are proposed and which ones are required. It is 
 | id | campaign | catalog | root | what it does, and why |
 |---|---|---|---|---|
 | `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils` for campaign, `python3-ldap3 python3-ruamel.yaml` for catalog: the accounts). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
-| `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build basleracq and FMDT (OpenCV draws the text in the clips). |
+| `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build the Basler driver and FMDT (OpenCV draws the text in the clips). |
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
-| `basleracq-src` | req | - | no | `git clone` of the acquisition program next to the dashboard (`../basleracq`, where `campaign.py` looks for it). |
-| `basleracq-build` | req | - | no | `make basler_meteor_night` (needs Pylon). |
+| `basler-build` | req | - | no | `make basler_meteor_night` in `drivers/basler/` of MeteorLink, where `campaign.py` looks for it (needs Pylon). A machine installed before keeps its clone `../basleracq`: it is no longer used, and never removed by `uninstall.sh`. |
 | `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `develop`. |
 | `fmdt-build` | req | opt | no | `cmake` with the options of the FMDT README, then `make`: `build/bin/fmdt-detect-opt-no-fail`. |
 | `usbfs` | req | - | yes | `usbfs-memory.service`: 1000 MB of usbfs memory at every boot (the 16 MB default cannot stream the USB3 camera). |
@@ -125,8 +124,8 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
   skips the optional steps (`--optional` installs them too). It never runs a dangerous step and never gives a secret.
 - **Dangerous steps** (`chrony-gps`, `hostname`, `wifi-ap`, `firewall`) print a warning and want the word `yes`.
 - **Cloned folders** are never cloned again or reset. When the folder exists: keep / pull (fast-forward only) / skip.
-  The addresses are parameters: `--fmdt-repo`, `--basleracq-repo` (or `FMDT_REPO`, `BASLERACQ_REPO`), branches
-  `FMDT_REF` (default `develop`, the branch that builds `fmdt-detect-opt-no-fail`) and `BASLERACQ_REF`. A `git@`
+  The address is a parameter: `--fmdt-repo` (or `FMDT_REPO`), branch `FMDT_REF` (default `develop`, the branch
+  that builds `fmdt-detect-opt-no-fail`). A `git@`
   address needs an SSH key of the machine registered on that server.
 - **Secrets** (Wi-Fi passphrase, RDP password) are typed without echo, twice, and are never printed, logged or stored.
   The Wi-Fi passphrase is given to `nmcli` without sudo (the arguments of a sudo command go to the system journal);

@@ -15,10 +15,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DISK="${DISK:-}"                                            # mount point of the external disk (SSD or HDD)
 BASE="${BASE:-}"                                            # the folder of the nights (on DISK)
 NIGHT="${NIGHT:-$(date -u +%d)}"                            # day of the evening (UTC): 12 = night 12->13
-OUT="${OUT:-${BASE:+$BASE/$NIGHT}}"                         # the folder of this night: OUT, or BASE/NIGHT
+OUT="${OUT:-$BASE/$NIGHT}"                                  # the folder of this night (Campaign gives it)
 LAUNCH="$(date -u +%Y%m%d_%H%M%S)"                          # unique id: the script can be restarted in a night
 ACQ_BIN="${ACQ_BIN:-$HERE/basler_meteor_night}"
-FMDT_BIN="${FMDT_BIN:-$HERE/../fmdt/build/bin/fmdt-detect-opt-no-fail}"
+FMDT_BIN="${FMDT_BIN:-}"                                    # the FMDT program: Campaign gives it (campaign.py --fmdt-bin)
 CAM_PFS="${CAM_PFS:-$HERE/acA1920-40um_meteor.pfs}"                                      # optional .pfs loaded before the settings below
 # the exposure comes from the .pfs, as each camera needs its own to keep 25 fps: acA1920-40um 40000 us, acA2040-55um
 # 39800 us (at 40000 us it gives 24.90 fps: the camera adds ~157 us per frame). Without a .pfs: 40000 us.
@@ -69,10 +69,11 @@ GPS_LOG="${GPS_LOG:-1}"
 FIFO="${FIFO:-/run/user/$(id -u)/fmdt_meteor.fifo}"
 
 die() { echo "(EE) $*" >&2; exit 1; }
-[ -n "$OUT" ] || die "OUT (the folder of the night) or BASE (the folder of the nights) must be set"
+[ -n "$BASE" ] || [ "$OUT" != "/$NIGHT" ] || die "OUT (the folder of the night) or BASE (the folder of the nights) must be set"
 
 # --- checks --------------------------------------------------------------------------------------------------------
 [ -x "$ACQ_BIN" ] || die "$ACQ_BIN not found (run 'make basler_meteor_night' in $HERE)"
+[ -n "$FMDT_BIN" ] || die "FMDT_BIN (the FMDT program) must be set"
 [ -x "$FMDT_BIN" ] || die "$FMDT_BIN not found (build FMDT first)"
 # the raw data (~300 GB/h) must go to an external disk: the output folder (or its nearest existing parent) must be on
 # a mounted file system other than the system ones (whatever the disk: SSD, HDD...)

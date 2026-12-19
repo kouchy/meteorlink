@@ -123,10 +123,7 @@ echo "git $*" >> "$STUB_LOG"
 if [ "$1" = clone ]; then
     for a in "$@"; do url="${dest:-}"; dest="$a"; done
     mkdir -p "$dest/.git"; echo "$url" > "$dest/.git/url"
-    case "$url" in
-        *fmdt*) mkdir -p "$dest/lib/streampu"; touch "$dest/CMakeLists.txt" "$dest/lib/streampu/CMakeLists.txt" ;;
-        *) touch "$dest/Makefile" "$dest/run_night.sh" "$dest/basler_meteor_night.cpp" ;;
-    esac
+    mkdir -p "$dest/lib/streampu"; touch "$dest/CMakeLists.txt" "$dest/lib/streampu/CMakeLists.txt"   # FMDT
 fi
 EOF
 stub make << 'EOF'
@@ -203,7 +200,8 @@ printf '#!/bin/bash\nexit 1\n' | stub python3          # "import numpy" fails: t
 # A scenario = its own fake root, home, workspace and stub state
 # ------------------------------------------------------------------------------------------------------------------ #
 new_scn() {
-    S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub"
+    S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub" "$S/basler"
+    touch "$S/basler/Makefile" "$S/basler/run_night.sh" "$S/basler/basler_meteor_night.cpp" "$S/basler/segz.hpp"   # drivers/basler
     printf 'PRETTY_NAME="Ubuntu 26.04 LTS"\n' > "$S/root/etc/os-release"
     echo testhost > "$S/root/etc/hostname"
     printf '127.0.0.1\tlocalhost\n127.0.1.1\ttesthost\n\n# The following lines are desirable for IPv6 capable hosts\n::1     ip6-localhost ip6-loopback\n' > "$S/root/etc/hosts"
@@ -214,7 +212,7 @@ go() {
     local input="${1:-}"; shift; [ "$1" != -- ] || shift
     local script="${FROM:-$HERE}/$1"; shift
     printf '%s\n' "$input" | env -i PATH="$STUBS:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$S/home" METEORLINK_ROOT="$S/root" \
-        METEORLINK_WORKSPACE="${WS:-$S/ws}" STUB="$S/stub" STUB_LOG="$LOG" STUB_T="$T" STUB_BIN="$STUBS" TMPDIR="$T" ${EXTRA_ENV:-} \
+        METEORLINK_WORKSPACE="${WS:-$S/ws}" METEORLINK_BASLER_DIR="${BASLER:-$S/basler}" STUB="$S/stub" STUB_LOG="$LOG" STUB_T="$T" STUB_BIN="$STUBS" TMPDIR="$T" ${EXTRA_ENV:-} \
         /bin/bash "$script" "$@" > "$OUT" 2>&1
     RC=$?
     { echo "=== $script $* (exit $RC)"; cat "$OUT"; } >> "$T/all.out"                # every output, for KEEP=1
@@ -231,13 +229,13 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 20 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 20
+is "--check campaign: the 19 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 19
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
 is "--check catalog: exit code 1" "$RC" 1
 is "--check catalog: 3 required steps" "$(grep -cE '^[a-z-]+ +required ' "$OUT")" 3
-hasnt "--check catalog: no camera, GPS, access point or remote desktop step" '^(pylon|basleracq-src|basleracq-build|usbfs|gps|chrony-gps|wifi-ap|rdp) '
+hasnt "--check catalog: no camera, GPS, access point or remote desktop step" '^(pylon|basler-build|usbfs|gps|chrony-gps|wifi-ap|rdp) '
 is "--check catalog: still byte-identical" "$(snap)" "$before"
 go "" -- install/install.sh --dry-run --yes --optional --profile campaign
 is "--dry-run campaign: byte-identical afterwards" "$(snap)" "$before"
@@ -269,7 +267,7 @@ yes_f "catalog: the packages of the accounts are installed (roles.yaml)" "$S/stu
 no_f "catalog: none of Campaign (udisks2)" "$S/stub/dpkg/udisks2"
 no_f "catalog: FMDT is optional and was not cloned" "$S/ws/fmdt"
 no_f "catalog: no sleep masking, no polkit rule (optional)" "$S/stub/systemd/system/sleep.target"
-hasnt "catalog: no Pylon, camera, GPS or access point step at all" '^\[(pylon|basleracq-src|usbfs|gps|chrony-gps|wifi-ap|rdp)\]'
+hasnt "catalog: no Pylon, camera, GPS or access point step at all" '^\[(pylon|basler-build|usbfs|gps|chrony-gps|wifi-ap|rdp)\]'
 go "" -- install/install.sh --check --profile catalog
 is "catalog: --check is now clean" "$RC" 0
 before="$(snap)"; : > "$LOG"
@@ -295,13 +293,14 @@ no_f "campaign: no access point made by --yes (dangerous)" "$S/stub/nm/meteorlin
 has "campaign: the dangerous steps say why they were not run" 'a dangerous step is never run with --yes'
 yes_f "campaign: FMDT cloned" "$S/ws/fmdt/.git"
 yes_f "campaign: FMDT built" "$S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail"
-yes_f "campaign: basleracq cloned" "$S/ws/basleracq/run_night.sh"
-no_f "campaign: basleracq not built without Pylon" "$S/ws/basleracq/basler_meteor_night"
+no_f "campaign: basler_meteor_night not built without Pylon" "$S/basler/basler_meteor_night"
+is "campaign: nothing cloned but FMDT" "$(ls "$S/ws")" fmdt
 is "campaign: polkit rule for the user, any external disk, never an internal one" "$(grep -cE 'subject.user == "'"$(id -un)"'"|filesystem-mount"|filesystem-mount-other-seat"' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules")" 3
 is "campaign: the rule does not allow the internal disks" "$(grep -v '^//' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" | grep -c 'filesystem-mount-system\|indexOf')" 0
 is "campaign: sleep targets masked" "$(cat "$S/stub/systemd/system/suspend.target")" masked
 is "campaign: optional steps not installed by --yes" "$(ls "$S/root/etc/udev/rules.d" 2> /dev/null | wc -l | tr -d ' ')" 0
-grep -q -- "--acq-dir $S/ws/basleracq" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
+grep -q -- "--acq-dir $S/basler" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --acq-dir" || bad "campaign: ExecStart has --acq-dir"
+grep -q -- "--fmdt-bin $S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --fmdt-bin" || bad "campaign: ExecStart has --fmdt-bin"
 # the SDK is now installed by the operator
 mkdir -p "$S/root/opt/pylon/bin"; printf '#!/bin/sh\necho 9.9.9\n' > "$S/root/opt/pylon/bin/pylon-config"; chmod +x "$S/root/opt/pylon/bin/pylon-config"
 go "$(printf 'y\n\n\ny\n')" -- install/install.sh --profile campaign --only gps
@@ -418,7 +417,7 @@ hasnt "rdp: the password is not in the output" 'rdp-pass'
 is "rdp: the password is not an argument of any command" "$(grep -c 'rdp-pass' "$LOG")" 0
 go "" -- install/install.sh --yes --profile campaign
 is "campaign --yes with Pylon and the interactive steps done: exit code 0" "$RC" 0
-yes_f "campaign: basleracq built" "$S/ws/basleracq/basler_meteor_night"
+yes_f "campaign: basler_meteor_night built in drivers/basler" "$S/basler/basler_meteor_night"
 go "" -- install/install.sh --check --profile campaign
 is "campaign: --check is clean" "$RC" 0
 is "campaign: no required step missing" "$(grep -cE ' required +(missing|differs|unknown)' "$OUT")" 0
@@ -437,8 +436,8 @@ is "a profile saved as 'mission' by an older version is read as campaign: --chec
 hasnt "a profile saved as 'mission': not refused" 'unknown profile'
 go "" -- install/install.sh --yes
 is "a profile saved as 'mission': the next run writes campaign" "$(grep -cE '^PROFILE[= ]campaign' "$f")" 1
-go "$(printf 'p\n')" -- install/install.sh --profile campaign --only basleracq-src
-has "an existing clone: pull is offered and is fast-forward only" 'git -C .*/ws/basleracq pull --ff-only'
+go "$(printf 'p\n')" -- install/install.sh --profile campaign --only fmdt-src
+has "an existing clone: pull is offered and is fast-forward only" 'git -C .*/ws/fmdt pull --ff-only'
 is "an existing clone is never cloned again" "$(grep -c 'git clone' "$LOG")" 0
 
 echo "4. a file edited by hand is not overwritten"
@@ -542,7 +541,7 @@ EOF
 touch "$S/root/var/lib/systemd/linger/$(id -un)"
 for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd/system/$t.target"; done
 before="$(snap)"
-FROM="$D"; WS="$S/home/workspace"
+FROM="$D"; WS="$S/home/workspace"; BASLER="$D/drivers/basler"   # where a copy of MeteorLink has its Basler driver
 go "" -- install/install.sh --check --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
 is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(linger|dashboard-service|sleep-off) +required +installed' "$OUT")" 3
 has "by hand: the older rule of the labels differs, and says which disks it allows" '^polkit-disks +required +differs .*only the disks labelled "ExtremePro", "HDD Backup"'
@@ -551,7 +550,7 @@ is "by hand: --yes runs no command" "$(cmds)" 0
 no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteor_dashboard/install-manifest"
 no_f "by hand: its folders keep their names, no new one is made" "$S/home/.local/state/meteorlink"
 no_f "by hand: its service keeps its name, no second one" "$S/home/.config/systemd/user/meteorlink-campaign.service"
-FROM=""; WS=""
+FROM=""; WS=""; BASLER=""
 
 echo "8. optional steps of the campaign profile (Bluetooth, audio, indexer, firewall), then their removal"
 new_scn optional

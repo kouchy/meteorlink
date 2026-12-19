@@ -48,9 +48,10 @@ def main(argv=None):
     ap.add_argument("--config", default=None,
                     help="the folders of the nights and the disks, chosen in the Machine tab (default: ~/.config/meteorlink/campaign.toml)")
     ap.add_argument("--base", default=None, help="a folder of the nights for this run only, written first by Start (not saved)")
-    ap.add_argument("--acq-dir", default=os.path.join(os.path.dirname(HERE), "basleracq"),
-                    help="basleracq folder holding run_night.sh (default: ../basleracq)")
-    ap.add_argument("--fmdt-bin", default=None)
+    ap.add_argument("--acq-dir", default=os.path.join(HERE, "drivers", "basler"),
+                    help="folder of run_night.sh and basler_meteor_night (default: drivers/basler of this folder)")
+    ap.add_argument("--fmdt-bin", default=os.path.join(os.path.dirname(HERE), "fmdt", "build", "bin", "fmdt-detect-opt-no-fail"),
+                    help="the FMDT program (default: ../fmdt/build/bin/fmdt-detect-opt-no-fail)")
     ap.add_argument("--preview-root", default="/dev/shm/meteor_preview")
     ap.add_argument("--demo-videos", default=first_install("~/Videos/meteorlink-demo", "~/Videos/meteors/basler_acA2040-55um"),
                     help="folder of the demo videos (uncompressed gray8 AVI); default ~/Videos/meteorlink-demo "
@@ -61,8 +62,7 @@ def main(argv=None):
         raise SystemExit(roles.set_password_cli(ROLES.path))
     CFG.update(config=a.config and os.path.abspath(a.config), base=a.base and os.path.abspath(a.base),
                acq_dir=os.path.abspath(a.acq_dir), preview_root=a.preview_root, verbose=a.verbose,
-               fmdt_bin=a.fmdt_bin or os.path.normpath(os.path.join(os.path.abspath(a.acq_dir), "..", "fmdt", "build", "bin",
-                                                                    "fmdt-detect-opt-no-fail")))
+               fmdt_bin=os.path.abspath(a.fmdt_bin))
     os.makedirs(STATE_DIR, exist_ok=True)
     lock = hold_lock(os.path.join(STATE_DIR, "campaign.lock"))   # one Campaign per user, held until the process ends
     reviewhost.install()   # review/ asks the campaign where the nights are and which one is running
