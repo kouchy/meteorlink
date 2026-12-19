@@ -40,12 +40,12 @@ function mcRender() {
   });
   const sk = s.sinks;
   $('#mcSinks').innerHTML = sk == null ? '<tr><td class="lvl error">PipeWire not reachable</td></tr>' :
-    '<colgroup><col><col style="width:9em"><col style="width:7em"><col style="width:16em"><col style="width:9em"></colgroup>' +
+    '<colgroup><col><col style="width:9em"><col style="width:7em"><col style="width:16em"><col style="width:10.5em"></colgroup>' +
     '<tr><th>output</th><th>kind</th><th>state</th><th>volume</th><th></th></tr>' + (sk.length ? sk.map(x => `<tr>
       <td>${x.default ? '🔊 <b>' : ''}${esc(x.desc)}${x.default ? '</b> <span class="note">(default)</span>' : ''}</td>
       <td>${KIND_LBL[x.kind]}${x.codec ? ' <span class="note">' + esc(x.codec) + '</span>' : ''}</td><td class="note">${esc(x.state)}</td>
       <td style="white-space:nowrap"><input type="range" min="0" max="100" value="${Math.round((x.volume || 0) * 100)}" data-vol="${x.id}" style="width:120px;vertical-align:middle"> <span class="note" data-volpc="${x.id}" style="display:inline-block;width:4.5em;text-align:right;font-variant-numeric:tabular-nums">${Math.round((x.volume || 0) * 100)} %</span>${x.muted ? ' <span class="note">muted</span>' : ''}</td>
-      <td><button class="btn" data-test="${x.id}">▶ test</button>${x.default ? '' : ` <button class="btn" data-def="${x.id}" title="Make it the output now (with automatic output, the order may change it back)">use</button>`}</td></tr>`).join('')
+      <td><div style="display:flex;gap:6px;align-items:center"><button class="btn" data-test="${x.id}">▶ test</button>${x.default ? '' : `<button class="btn" data-def="${x.id}" title="Make it the output now (with automatic output, the order may change it back)">use</button>`}</div></td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">no audio output: no speaker connected; jack / HDMI need the group audio (see Machine configuration)</td></tr>');
   $('#mcSinks').querySelectorAll('[data-test]').forEach(b => b.onclick = () => api('/api/machine/audio', {action: 'test', id: +b.dataset.test}));
   $('#mcSinks').querySelectorAll('[data-def]').forEach(b => b.onclick = async () => { await api('/api/machine/audio', {action: 'default', id: +b.dataset.def}); mcLoad(); });
@@ -57,10 +57,10 @@ function mcRender() {
   $('#mcBt').innerHTML = '<colgroup><col><col style="width:19em"><col style="width:22em"></colgroup><tr><th>device</th><th>state</th><th></th></tr>' + (dev.length ? dev.map(d => `<tr>
     <td>${d.mac === pref ? '★ ' : ''}${esc(d.name)} <span class="note mono">${d.mac}${d.rssi != null ? ' · ' + d.rssi + ' dBm' : ''}${d.audio ? '' : ' · not audio'}</span></td>
     <td>${d.connected ? '<span class="lvl ok">connected</span>' : d.paired ? 'paired, not connected' : '<span class="note">found</span>'}${d.mac === pref ? ' <span class="note">(preferred' + (s.reconnect.paused ? ', reconnection paused 10 min' : s.reconnect.fails ? ', ' + s.reconnect.fails + ' failed reconnection(s)' : '') + ')</span>' : ''}</td>
-    <td>${!d.paired ? `<button class="btn primary" data-bt="pair" data-mac="${d.mac}">Pair</button>` :
+    <td><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${!d.paired ? `<button class="btn primary" data-bt="pair" data-mac="${d.mac}">Pair</button>` :
       (d.connected ? `<button class="btn" data-bt="disconnect" data-mac="${d.mac}">Disconnect</button>` : `<button class="btn primary" data-bt="connect" data-mac="${d.mac}">Connect</button>`) +
-      (d.mac === pref ? '' : ` <button class="btn" data-bt="prefer" data-mac="${d.mac}" title="Reconnect this one automatically">★ preferred</button>`) +
-      ` <button class="btn danger" data-bt="remove" data-mac="${d.mac}">Forget</button>`}</td></tr>`).join('')
+      (d.mac === pref ? '' : `<button class="btn" data-bt="prefer" data-mac="${d.mac}" title="Reconnect this one automatically">★ preferred</button>`) +
+      `<button class="btn danger" data-bt="remove" data-mac="${d.mac}">Forget</button>`}</div></td></tr>`).join('')
     : '<tr><td colspan="3" class="muted">no device: put the speaker in pairing mode and search</td></tr>');
   $('#mcBt').querySelectorAll('[data-bt]').forEach(b => b.onclick = async () => {
     const act = b.dataset.bt, mac = b.dataset.mac, d = s.devices.find(x => x.mac === mac);
