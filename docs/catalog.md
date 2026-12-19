@@ -49,7 +49,7 @@ license = "CC-BY-4.0"
 doi = "10.xxxx/xxxxx"
 cite = "How to cite this dataset."
 owner = "Who to ask."
-visibility = "public"                # "public" (default) or a list of groups: then it does not exist for a visitor
+visibility = "public"                # "public" (default) or a list of groups of the LDAP: then it exists only for their accounts and the admins
 former_ids = ["geminids-2026-ground-basler-12mm"]   # optional: its former names, which lead to it
 
 [sensor]                             # sensor, optics, settings, position: free tables, shown as written
@@ -244,6 +244,12 @@ answer, the login has its own roles only, and the admins see why. `ldap3` and `r
 roles (`python3-ldap3`, `python3-ruamel.yaml` on Ubuntu; requirements.txt): without them every account is a reader,
 the rescue admin excepted, and the server says so when it starts. `--dev-roles` and `[accounts]` never go together.
 The audit log names the login that acted.
+
+**What an account sees.** A dataset whose `visibility` is a list of groups exists for the accounts of one of these
+groups and for the admins, and for nobody else: not in the lists, the timeline, the search, its files, its frames,
+nor by its fingerprint (`/h/`) or a guessed address (404). The rule is one function (`web._visible`), and every
+request goes through the view of the catalog it may see (`Handler.cat()`). With `--dev-roles` (anyone may say admin)
+only the public datasets exist.
 
 The front server: protect `/login` (and `/admin` if wanted) with the LDAP, keep the session in a cookie
 (`SameSite=Strict; Secure; HttpOnly`), and on every path set the header from the session when there is one, after

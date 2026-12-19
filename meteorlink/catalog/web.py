@@ -10,6 +10,7 @@
 """
 
 import contextlib
+import copy
 import json
 import os
 import re
@@ -92,21 +93,63 @@ def gzip_bytes(body):
     return c.compress(body) + c.flush()
 
 
+def _visible(d, groups):
+    """THE rule of what is seen (design 15.3): a public dataset by everyone; one with a list of groups by the accounts
+    of one of them (groups: their set, "all" for an admin, None for a visitor). What is not seen does not exist."""
+    vis = d.get("visibility", "public")
+    if vis == "public" or groups == "all":
+        return True
+    return bool(groups) and isinstance(vis, list) and bool(set(vis) & set(groups))
+
+
 class Catalog:
-    """The index in memory: only what a visitor without an account may see. Reloaded when `catalog.py index` rewrites it."""
+    """The index in memory: what a visitor without an account may see (datasets, events, campaigns, former ids,
+    fingerprints). view(groups) is the same for an account that sees more (its groups). Reloaded when `catalog.py index`
+    rewrites it."""
 
     def __init__(self, folder):
         self.folder, self.lock, self.mtime, self.checked = folder, threading.Lock(), 0, 0.0
         self.datasets, self.events, self.campaigns, self.info = {}, {}, {}, {}
         self.former, self.prints, self.url = {}, [], ""
+        self.everything, self.idx, self.views = {}, None, {}
         self.load()
+
+    def view(self, groups):
+        """The catalog as an account of these groups sees it ("all": an admin; None or nothing: a visitor's, self).
+        Made once per index and set of groups."""
+        if not groups:
+            return self
+        key = "all" if groups == "all" else frozenset(groups)
+        with self.lock:
+            v = self.views.get(key)
+            if v is not None and v.mtime == self.mtime:
+                return v
+            idx, everything = self.idx, self.everything
+        if idx is None or (key != "all" and not any(_visible(d, key) and d.get("visibility") != "public" for d in everything.values())):
+            return self   # nothing more for these groups: the public view
+        v = copy.copy(self)
+        v.load = self.load   # a change made through a view reloads the catalog itself
+        v._fill(idx, everything, lambda d: _visible(d, key))
+        with self.lock:
+            if len(self.views) > 50:
+                self.views.clear()
+            self.views[key] = v
+        return v
 
     def load(self):
         idx, mtime = cindex.read(self.folder)
-        ds = {i: d for i, d in idx["datasets"].items() if d.get("visibility") == "public"}
+        everything = {}
+        for i, d in idx["datasets"].items():
+            d["sessions"] = [s for s in d["sessions"] if not s.get("error")]
+            everything[i] = d
+        with self.lock:
+            self.idx, self.everything, self.views = idx, everything, {}
+        self._fill(idx, everything, lambda d: _visible(d, None), mtime)
+
+    def _fill(self, idx, everything, seen, mtime=None):
+        ds = {i: d for i, d in everything.items() if seen(d)}
         former, prints = {}, []
         for i, d in ds.items():
-            d["sessions"] = [s for s in d["sessions"] if not s.get("error")]
             former.update((f, i) for f in d.get("former_ids", []))
             # what an address /h/<fingerprint> may lead to, the first found wins: what is served now (in every
             # dataset), then the versions
@@ -130,7 +173,8 @@ class Catalog:
             c = idx["catalog"]
             self.info = {"title": c["title"], "summary": c.get("summary", ""), "built_utc": idx.get("built_utc"),
                          "publish_annotators": bool(c.get("publish_annotators"))}
-            self.cache, self.mtime, self.checked = c["cache"], mtime, time.time()
+            if mtime is not None:
+                self.cache, self.mtime, self.checked = c["cache"], mtime, time.time()
 
     def fresh(self):
         if time.time() - self.checked > 5:
@@ -169,7 +213,7 @@ class CatalogHost(host.Host):
         self.catalog = catalog
 
     def night_roots(self):
-        return sorted({(os.path.dirname(s["folder"]), "night") for d in self.catalog.datasets.values() for s in d["sessions"]})
+        return sorted({(os.path.dirname(s["folder"]), "night") for d in self.catalog.everything.values() for s in d["sessions"]})
 
 
 def _summary(d):
@@ -267,6 +311,22 @@ class Handler(BaseHTTPRequestHandler):
         page): a validator or an admin. Asking FMDT runs needs the admin role itself (can("admin"))."""
         return self.can("validator")
 
+    def seen(self):
+        """The groups whose datasets this request may see: "all" for an admin, the LDAP groups of the account, None
+        for a visitor (the public ones only)."""
+        if self.accounts is None:   # --dev-roles too: anyone may say admin there, so it never shows what is not public
+            return None
+        login = self.login()
+        if not login:
+            return None
+        if self.can("admin"):
+            return "all"
+        return self.accounts.groups(login) or None
+
+    def cat(self):
+        """The catalog as this request may see it: the one place where what is not visible stops existing."""
+        return self.catalog.fresh().view(self.seen())
+
     def who(self):
         """Who acts, for the audit log: the login; "admin (dev roles)" with --dev-roles."""
         return self.login() or ("admin (dev roles)" if self.dev_roles else "?")
@@ -286,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
     def page_at(self, u):
         """/d/..., /c/... and /h/...: the page when the address names something public, else the page with 404 (it says so).
         A former id leads to the present one (301: for good); a fingerprint to what has it (302: it may change)."""
-        c = self.catalog.fresh()
+        c = self.cat()
         m = PAGE_RE.fullmatch(u.path)
         if m:
             did, rest = m.group(1), m.group(2) or ""
@@ -307,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.redirect(to) if to else self.get_page({}, 404)
 
     def get_catalog(self, q):
-        c = self.catalog.fresh()
+        c = self.cat()
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
                                  events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles and self.accounts is None,
                                  account=self.account(), composites=composite.available(), video=video.available(),
@@ -321,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
                 "logout_url": self.accounts.logout_url or None}
 
     def get_dataset(self, q):
-        c = self.catalog.fresh()
+        c = self.cat()
         d = c.dataset(q.get("id", [""])[0])
         if not d:
             return self.not_found()
@@ -343,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_group(self, q, kind):
         """One campaign or one event: its description and its public datasets, with the times of their sessions (its
         timeline), and the events (of a campaign) or the campaigns (of an event) these datasets have."""
-        c = self.catalog.fresh()
+        c = self.cat()
         gid = q.get("id", [""])[0]
         g = (c.campaigns if kind == "campaign" else c.events).get(gid)
         if not g:
@@ -363,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/objects: the labelled objects of every public session (the search across the catalog): class=,
         min= and max= (duration, seconds), event=, campaign=, text= (words of the note or of the dataset), sort=
         duration|time. At most OBJECTS_MAX, the longest (or the newest) first, and how many there are in all."""
-        c = self.catalog.fresh()
+        c = self.cat()
         one = lambda k: q.get(k, [""])[0].strip()
         cls, ev, camp, sort = one("class"), one("event"), one("campaign"), one("sort") or "duration"
         words = one("text").lower().split()[:8]
@@ -431,7 +491,7 @@ class Handler(BaseHTTPRequestHandler):
         return hit
 
     def get_session(self, q):
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -459,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- the viewer of MeteorLink Campaign (app/replay/), on a session named by ids: the same answers as its server,
     # without what a visitor must not see (paths, files, history) ----
     def get_replay_info(self, q):
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -482,14 +542,14 @@ class Handler(BaseHTTPRequestHandler):
                                  expected_note=None, demo=False, dataset=d["id"], session=s["id"], run=run))
 
     def get_replay_progress(self, q):
-        ds = self.catalog.fresh().session(q)
+        ds = self.cat().session(q)
         if not ds:
             return self.not_found()
         p = replay.progress(ds[1]["folder"])
         self.send_json(200, {"frac": p["frac"], "what": "reading the times of the frames"} if p else {"frac": None})
 
     def get_gt(self, q):
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -503,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_gt_export(self, q):
         """The published ground truth of a session as an fmdt-check / fmdt-visu --gt-path file (frames of its timeline)."""
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -571,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
         (fits: one FITS cube and the times of its frames; rms: FF files and an FTPdetectinfo of the labels).
         &check=1: only what it would be (frames, bytes), without making it. Two are made at a time, four made or
         being sent, one per address; the ZIP waits in the cache of the catalog (cache/tmp/) until it is sent."""
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -638,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/video.mp4?d=&s=&a=&b= and the display settings of the viewer (video.settings: gain, black, white,
         auto, stretch, scale, x y w h, speed): the frames a..b as the viewer shows them, in MP4, made by ffmpeg.
         &check=1: only what it would be. The limits of the extracts: one per address, a few at a time."""
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -709,7 +769,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_file(self, u):
         """/f/<dataset>/<session>/<file>: a segment of a session or the times of one, by byte ranges when asked; and
         session_<time>.json, the image size and format of the session (made here: nothing of the machine)."""
-        c = self.catalog.fresh()
+        c = self.cat()
         m = FILE_PATH_RE.fullmatch(u.path)
         ds = c.session({"d": [m.group(1)], "s": [m.group(2)]}, any_format=True) if m else None
         if not ds:
@@ -764,7 +824,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_manifest(self, q):
         """/api/manifest?d=[&s=][&fmt=txt|json]: the addresses of every file of a session (or of every session of a
         dataset), for a download tool: wget -x -nH --cut-dirs=1 -i manifest.txt puts them in <dataset>/<session>/."""
-        c = self.catalog.fresh()
+        c = self.cat()
         d = c.dataset(q.get("d", [""])[0])
         sid = q.get("s", [None])[0]
         fmt = q.get("fmt", ["txt"])[0]
@@ -789,7 +849,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, ctype, extra={"Content-Disposition": 'attachment; filename="%s"' % name})
 
     def get_export(self, q, what):
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -815,7 +875,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.get_export(q, "labels")
 
     def get_frame(self, q):
-        ds = self.catalog.fresh().session(q)
+        ds = self.cat().session(q)
         if not ds:
             return self.not_found()
         ok = lambda k, rx: all(rx.fullmatch(v) for v in q.get(k, []))
@@ -844,7 +904,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_thumb(self, q):
         """The thumbnail of a dataset (thumbnail.py): the choice of an admin, else its first labelled meteor, else the
         middle of its first session. Made once, kept while neither the recordings nor the choice change."""
-        c = self.catalog.fresh()
+        c = self.cat()
         d = c.dataset(q.get("d", [""])[0])
         s = next((s for s in d["sessions"] if s["frames"] > 0), None) if d else None
         if not s or any(os.path.realpath(x["folder"]) != x["folder"] for x in d["sessions"]):
@@ -902,7 +962,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         if not composite.available():
             return self.send_busy(503, "composite images need numpy on the server (requirements.txt)")
-        ds = self.catalog.fresh().session(q)
+        ds = self.cat().session(q)
         if not ds:
             return self.not_found()
         d, s = ds
@@ -961,7 +1021,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self.admin_body()
         if body is None:
             return
-        c = self.catalog.fresh()
+        c = self.cat()
         did = body.get("d") if isinstance(body, dict) else None
         d = c.dataset(did) if isinstance(did, str) else None
         if not d:
@@ -986,7 +1046,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_admin(self, q):
         if not self.roles_on() or not self.is_admin():
             return self.not_found()
-        c = self.catalog.fresh()
+        c = self.cat()
         reqs = admin.requests(c.folder)
         for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
             r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
@@ -1004,7 +1064,7 @@ class Handler(BaseHTTPRequestHandler):
         """The runs of one session that ended well, for the viewer of an admin (its tracks next to the night's)."""
         if not self.roles_on() or not self.is_admin():
             return self.not_found()
-        c = self.catalog.fresh()
+        c = self.cat()
         ds = c.session(q)
         if not ds:
             return self.not_found()
@@ -1020,7 +1080,7 @@ class Handler(BaseHTTPRequestHandler):
         if not admin.RID_RE.fullmatch(rid) or name not in runner.RESULT_FILES:
             return self.not_found()
         try:   # never through a link, the folder of the run included, even one put there after a check
-            dfd = os.open(os.path.join(self.catalog.fresh().folder, "runs", rid), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            dfd = os.open(os.path.join(self.cat().folder, "runs", rid), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         except OSError:
             return self.not_found()
         try:
@@ -1046,7 +1106,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not PROPOSAL_LIMIT.allow(proposals.place_of(self.visitor())):   # an IPv6 address: its /64
             return self.send_busy(429, "too many proposals from this address: try again in an hour", PROPOSAL_LIMIT.s)
-        c = self.catalog.fresh()
+        c = self.cat()
         d, s = body.get("d"), body.get("s")
         ds = c.session({"d": [d], "s": [s]}) if isinstance(d, str) and isinstance(s, str) else None
         if not ds:
@@ -1063,7 +1123,7 @@ class Handler(BaseHTTPRequestHandler):
         """(catalog, proposal, (dataset, session) or None) for an admin; None when refused (answered)."""
         if not self.roles_on() or not self.is_admin():
             return self.not_found()
-        c = self.catalog.fresh()
+        c = self.cat()
         r = proposals.read(c.folder, q.get("id", [""])[0])
         if r is None:
             return self.not_found()
@@ -1107,7 +1167,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self.admin_body(need="admin" if path.startswith("/api/admin/request") else "validator")   # FMDT runs: an admin's
         if body is None:
             return
-        c = self.catalog.fresh()
+        c = self.cat()
         try:
             if path == "/api/admin/dataset":
                 d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")

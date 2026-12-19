@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # dev/rms_fixture.py
 
 from meteorlink.catalog import accounts  # noqa: E402
 
@@ -142,12 +143,24 @@ def test_site(tmp):
     from meteorlink.catalog import admin, index, web
     cat, data = os.path.join(tmp, "catalog"), os.path.join(tmp, "data")
     os.makedirs(os.path.join(cat, "datasets"))
-    os.makedirs(os.path.join(data, "empty"))
+    import rms_fixture
+    old = 1797195600.0 - 3600
+    for st in ("st0", "st1"):
+        rms_fixture.night(os.path.join(data, st), files=2, w=96, h=72, seed=int(st[-1]) + 3)   # two different nights
+        for n in os.listdir(os.path.join(data, st)):   # settled: read as a whole night
+            os.utime(os.path.join(data, st, n), (old, old))
+    for oid, vis, st in (("pub", '"public"', "st0"), ("team", '["meteor"]', "st1")):
+        with open(os.path.join(cat, "datasets", oid + ".toml"), "w") as f:
+            f.write('title = "Dataset %s"\nformat = "rms-ff"\npath = "."\nvisibility = %s\nlicense = "CC-BY-4.0"\nowner = "tests"\n'
+                    '[[sessions]]\nid = "n1"\npath = "%s"\n' % (oid, vis, st))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://front.dalek"\n'
                 'groups_base = "ou=Groups,dc=dalek"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n' % data)
     with open(os.path.join(cat, "roles.yaml"), "w") as f:
         f.write(ROLES)
+    import subprocess
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    subprocess.run([sys.executable, os.path.join(root, "catalog.py"), "fingerprint", cat], capture_output=True)
     index.write(index.build(cat))
     conn = mock_directory()
     acc = accounts.from_catalog(cat, lambda login: accounts.ldap_groups("", "ou=Groups,dc=dalek", login, connection=conn))
@@ -168,6 +181,21 @@ def test_site(tmp):
         for who, code in [(None, 404), ("eve", 404), ("carol", 404), ("alice", 200), ("boss", 200), ("rescue", 200)]:
             check("site: the administration for %s: %d" % (who or "a visitor", code), get(base, "/api/admin", U(who))[0] == code)
         check("site: the page /admin exists (the page says who may)", get(base, "/admin")[0] == 200)
+        ids = lambda who: sorted(d["id"] for d in json.loads(get(base, "/api/catalog", U(who))[1])["datasets"])
+        seen = {who: ids(who) for who in (None, "eve", "carol", "alice", "boss")}
+        check("visibility: a dataset of the group meteor exists for its accounts and the admins only", seen == {
+            None: ["pub"], "eve": ["pub"], "carol": ["pub"], "alice": ["pub", "team"], "boss": ["pub", "team"]}, seen)
+        for path in ("/api/dataset?id=team", "/api/session?d=team&s=n1", "/api/replay/frame.png?d=team&s=n1&g=3", "/api/thumb.png?d=team",
+                     "/api/manifest?d=team", "/d/team"):
+            codes = (get(base, path)[0], get(base, path, U("eve"))[0], get(base, path, U("alice"))[0])
+            check("visibility: %s: 404 for a visitor and an account of another group, 200 for the group" % path,
+                  codes[0] == codes[1] == 404 and codes[2] == 200, codes)
+        fp = json.loads(get(base, "/api/dataset?id=team", U("alice"))[1])["sessions"][0].get("fingerprint", "")
+        ff = sorted(n for n in os.listdir(os.path.join(data, "st1")) if n.startswith("FF_"))[0]
+        got = (get(base, "/f/team/n1/" + ff)[0], get(base, "/f/team/n1/" + ff, U("alice"))[0], bool(fp),
+               fp and get(base, "/h/" + fp.split(":")[-1][:16])[0])
+        check("visibility: its files and its fingerprint do not exist for a visitor", got == (404, 200, True, 404), (got, fp))
+        check("visibility: a public dataset stays public", get(base, "/f/pub/n1/" + ff)[0] == 200)
         A = json.loads(get(base, "/api/admin", U("alice"))[1])
         check("site: a validator sees its role, not the accounts (an admin's)", A["role"] == "validator" and A["who"] == "alice" and A["accounts"] is None)
         A = json.loads(get(base, "/api/admin", U("boss"))[1])
