@@ -142,8 +142,12 @@ change is not read again. It can be stopped and started again; it never writes i
 A **version** is declared by hand, in the description, when the recordings are ready to be cited: its number, its
 date, a note, and the fingerprint of each of its sessions. `catalog.py check` says where each dataset stands: the
 recordings served are version N, or they changed since the last one, and then it gives the `[[versions]]` block to
-paste to declare the next one. A version stays in the description for good, even when its recordings are no longer
-served: its page says what changed since.
+paste to declare the next one. An admin may also declare it from the page of the dataset (*Declare a version*, role
+`version`): the same block, dated today (UTC), with a note, added at the end of `datasets/<id>.toml` (the rest of the
+file as written; the file read back must be the old one with this version only, else nothing is written), refused
+while a fingerprint is not known, when the recordings already are a version, or when they changed since the page
+was shown; in the audit log (`POST /api/admin/version`). A version stays in the description for good, even when its
+recordings are no longer served: its page says what changed since.
 
 ## Commands
 
@@ -423,8 +427,8 @@ As much as possible is administered where a visitor looks, in the colour of the 
   event and the campaign chosen among those of the catalog; the keys of the sensor, the optics, the settings and the
   position added, changed or removed in their panels. Each change is written in `datasets/<id>.toml`, the rest of
   the file as written, comments included: the file read back must be the old one with that change only, else nothing
-  is written (then edit it by hand). The index changes at once, as `catalog.py index` would make it. The sessions,
-  the versions and the visibility are edited in the file;
+  is written (then edit it by hand). The index changes at once, as `catalog.py index` would make it. A version is
+  declared there by an admin (see Fingerprints and versions); the sessions and the visibility are edited in the file;
 - **the viewer**: the thumbnail of the dataset, and **FMDT on this session** (validator and admin): the four
   settings of FMDT checked against the bounds of MeteorLink Campaign (`review/fmdtparams.py`), and more of its
   options, numbers only, each within its bounds (`FMDT_MORE`: `--trk-angle`, `--mrp-s-min`, `--mrp-s-max`,

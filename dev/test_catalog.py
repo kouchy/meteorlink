@@ -1107,6 +1107,35 @@ def test_admin(tmp, data, cat):
         a = J("/api/admin")
         check("admin data: datasets with their fields, the FMDT bounds, the queue", any(d["id"] == "gem26-a" for d in a["datasets"])
               and len(a["fmdt"]) == 4 and a["requests"] == [] and "title" in a["fields"], a)
+        # a version declared from the page (admin): the block catalog.py check suggests, at the end of the file
+        ds_all = [J("/api/dataset?id=" + x["id"]) for x in a["datasets"]]
+        free = [x for x in ds_all if x.get("fingerprint") and not x.get("version_now")]
+        if free:
+            dv = free[0]
+            vpath = os.path.join(cat, "datasets", dv["id"] + ".toml")
+            vtext = open(vpath, encoding="utf-8").read()
+            n0 = len(dv.get("versions") or [])
+            V = lambda o, h=AJ: P("/api/admin/version", dict({"d": dv["id"]}, **o), h)
+            check("version: a validator may not declare one (403)", V({"note": "x"}, dict(AJ, **{"X-Catalog-Role": "validator"}))[0] == 403)
+            check("version: not when the recordings are not those shown (400)", V({"note": "x", "fingerprint": "sha256:" + "0" * 64})[0] == 400)
+            check("version: a note on two lines is refused (400)", V({"note": "a\u0007b"})[0] == 400)
+            code, _, b = V({"note": 'First "release"', "fingerprint": dv["fingerprint"]})
+            got = J("/api/dataset?id=" + dv["id"])
+            new_text = open(vpath, encoding="utf-8").read()
+            check("version: declared, the file the old one with the block added, the page shows it served now",
+                  code == 200 and json.loads(b)["version"]["version"] == n0 + 1 and new_text.startswith(vtext) and "[[versions]]" in new_text[len(vtext):]
+                  and got["version_now"] == n0 + 1 and got["versions"][-1]["note"] == 'First "release"', (code, b[:200], got.get("version_now")))
+            r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "check", cat], capture_output=True, text=True)
+            check("version: catalog.py check reads it back as the version served", r.returncode == 0 and ("%s: " % dv["id"]) in r.stdout
+                  and ("= version %d" % (n0 + 1)) in r.stdout.split("%s: " % dv["id"], 1)[1].split("\n", 1)[0], r.stdout[-600:] + r.stderr[-300:])
+            check("version: not twice for the same recordings (400)", V({"note": "again"})[0] == 400)
+            check("version: in the audit log", J("/api/admin")["audit"][0]["action"] == "dataset.version")
+            with open(vpath, "w", encoding="utf-8") as f:   # as it was, for the tests after
+                f.write(vtext)
+            subprocess.run([sys.executable, "-B", os.path.join(ROOT, "catalog.py"), "index", cat], capture_output=True, text=True)
+            web.Handler.catalog.load()
+        else:
+            check("version: a dataset whose fingerprint is known and not a version, for the test", False, [(x["id"], x.get("fingerprint"), x.get("version_now")) for x in ds_all])
         path = os.path.join(cat, "datasets", "gem26-a.toml")
         with open(path, "a") as f:
             f.write("# a comment the admin page must keep\n")

@@ -490,6 +490,17 @@ async function datasetView(id) {
   const curlCmd = exe => `${exe} -s "${location.origin}/api/manifest?d=${d.id}&fmt=curl" | ${exe} -K -`;
   const DL = [['wget', 'Linux, macOS (wget installed)', wget], ['curl', 'macOS, Linux', curlCmd('curl')], ['windows', 'Windows 10 and 11 (PowerShell or the command prompt)', curlCmd('curl.exe')]];
   const dlTool = DL.find(t => t[0] === localStorage.getItem('catalog_dltool')) || (/Windows/.test(navigator.userAgent) ? DL[2] : DL[0]);
+  // an admin declares the next version here: what is served now, frozen to be cited (admin.declare_version)
+  const RV = need('version'), nextV = vs.length + 1;
+  const verPanel = !can('version') ? '' : `<h2>${icon('history', 'sm')}Declare a version ${roleBadge(RV)}</h2><div class="panel rolep r-${RV}">`
+    + (d.version_now ? `<p class="note">The recordings served are version ${d.version_now}: nothing to declare. When they change (a session added,
+          removed or changed), the next version can be declared here.</p>`
+      : !d.fingerprint ? `<p class="note">The fingerprints of its sessions are not all known yet: <span class="mono">catalog.py fingerprint</span>,
+          then <span class="mono">catalog.py index</span>.</p>`
+      : `<p class="note">${vs.length ? `The recordings changed since version ${vs.length}.` : 'No version declared yet.'} Declaring version ${nextV}
+          freezes what is served now, to be cited: the fingerprint of each of its ${plural(d.sessions.length, 'session')}, dated today. It is written in
+          <span class="mono">datasets/${esc(d.id)}.toml</span> and stays there for good.</p>
+        <div class="actions"><button class="btn primary" type="button" id="v_declare">${icon('history')}Declare version ${nextV}</button></div>`) + '</div>';
   const thumbPanel = !can('describe') ? '' : !d.viewer ? `<h2>${icon('image', 'sm')}Thumbnail ${roleBadge(R)}</h2><div class="panel rolep r-${R}">
       <p class="note">The summary image the reader gives (${esc(d.reader.name)}): for RMS, the maxpixel image of the block with the most meteors. The viewer does not read this format, so it is not chosen there.</p></div>`
     : `<h2>${icon('image', 'sm')}Thumbnail ${roleBadge(R)}</h2><div class="panel rolep r-${R}">
@@ -524,6 +535,7 @@ async function datasetView(id) {
         <th class="num opt">sessions</th><th class="opt">fingerprint</th></tr></thead><tbody>
       ${vs.slice().reverse().map(v => `<tr><td><a class="open" href="/d/${esc(d.id)}/v${v.version}">v${v.version}</a> ${v.current ? chip('served now', 'ok') : ''}</td>
         <td class="mono">${esc(v.date)}</td><td>${esc(v.note)}</td><td class="num opt">${v.sessions.length}</td><td class="opt">${fpLink(v.fingerprint)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${verPanel}
     </div><div>
       <h2>${icon('file-text', 'sm')}How to cite</h2><div class="panel">
         <p class="cite">${esc(cite)}</p><div class="citebar">${copyBtn(cite, 'Copy the citation')}<span class="note">${d.cite ? 'as written by the owner of the dataset' : 'made from the description of the dataset'}</span>${ED ? pencil('cite', 'Write the citation') : ''}</div>
@@ -566,6 +578,25 @@ async function datasetView(id) {
   };
   if ($('#t_preview')) $('#t_preview').onclick = () => { TABLES_PREVIEW.on = !TABLES_PREVIEW.on; const y = scrollY; route.keepPops = true; Promise.resolve(route()).then(() => scrollTo(0, y)); };
   quotaNote($('#q_dl'));
+  const vd = $('#v_declare');
+  if (vd) vd.onclick = async () => {   // the version: its note asked, what it freezes shown, then written by the server
+    chrome();
+    const yes = await ask({title: `Declare version ${nextV} of ${d.title}`, yes: `Declare version ${nextV}`, html: `
+      <p>The recordings served now become <b>version ${nextV}</b>, dated today (UTC): their fingerprints, below, are written in the description.
+        A version cannot be taken back from the site: it is how the dataset is cited.</p>
+      <label class="wide">What this version holds, or what changed <span class="muted">(shown with it)</span>
+        <textarea id="v_note" rows="2" maxlength="500" placeholder="${vs.length ? 'e.g. night 14 added; night 12 compressed (the same frames)' : 'e.g. First release: the two nights.'}"></textarea></label>
+      <div class="scroll"><table class="data"><thead><tr><th>session</th><th>fingerprint</th></tr></thead><tbody>
+        ${d.sessions.map(s => `<tr><td>${esc(s.title || s.id)}</td><td class="mono">${esc(fpShort(s.fingerprint || ''))}…</td></tr>`).join('')}</tbody></table></div>
+      <p class="note">Fingerprint of the dataset: <span class="mono">${esc(fpShort(d.fingerprint))}…</span></p>`});
+    if (!yes) return;
+    vd.disabled = true;
+    try {
+      const r = await post('api/admin/version', {d: d.id, note: ($('#v_note') ? $('#v_note').value : '').trim(), fingerprint: d.fingerprint});
+      notify('ok', `Version ${r.version.version} is declared.`, 5000);
+      route();
+    } catch (e) { notify('error', 'Not declared: ' + e.message, 9000); vd.disabled = false; }
+  };
   const reset = $('#t_reset');
   if (reset) reset.addEventListener('click', async () => {
     try { await post('api/thumbnail', {d: d.id, reset: true}); THUMBV = Date.now(); route(); } catch (e) { reset.title = e.message; reset.classList.add('danger'); }

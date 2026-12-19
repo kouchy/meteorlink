@@ -14,6 +14,7 @@
 import calendar
 import contextlib
 import copy
+import datetime as dt
 import fcntl
 import json
 import os
@@ -359,6 +360,78 @@ def set_table_key(folder, did, table, key, value, who):
     if stale:
         raise ValueError("the description is changed, not the index: run catalog.py index to show it")
     return before, value
+
+
+NOTE_MAX = 500
+
+
+def declare_version(folder, did, note, who, expect=None):
+    """Declare the next version of a dataset: the [[versions]] block that `catalog.py check` suggests, added at the end
+    of datasets/<did>.toml (the rest of the file as written), dated today (UTC), with the fingerprint of each of its
+    sessions as the index has them now. Refused when a fingerprint is not known yet, when the recordings already are
+    a declared version, or when they are no longer those the admin saw (expect: the fingerprint of the dataset shown).
+    The file read back must be the old one with this version only, else nothing is written. Returns the version."""
+    if not model.ID_RE.match(did or ""):
+        raise ValueError("bad dataset id")
+    note = note if isinstance(note, str) else ""
+    note = " ".join(note.split())
+    if len(note) > NOTE_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in note):
+        raise ValueError("a note of %d characters at most, on one line" % NOTE_MAX)
+    path = os.path.join(folder, "datasets", did + ".toml")
+    with LOCK:
+        try:
+            idx, _ = cindex.read(folder)
+        except (model.DescriptionError, OSError, ValueError):
+            raise ValueError("the index of the catalog cannot be read: run catalog.py index, then try again")
+        d = idx["datasets"].get(did)
+        if d is None:
+            raise KeyError("no such dataset")
+        cindex.versions(d)
+        if not d.get("fingerprint"):
+            raise ValueError("the fingerprints of its sessions are not all known yet (catalog.py fingerprint, then index)")
+        if expect is not None and expect != d["fingerprint"]:
+            raise ValueError("its recordings changed since this page was shown: load it again")
+        if d.get("version_now"):
+            raise ValueError("its recordings already are version %d" % d["version_now"])
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        old = tomllib.loads(text)
+        vs = old.get("versions", [])
+        if not isinstance(vs, list) or len(vs) != len(d.get("versions", [])):
+            raise ValueError("the versions of datasets/%s.toml are not those of the index: run catalog.py index" % did)
+        n = len(vs) + 1
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        if vs and str(vs[-1].get("date")) > today:
+            raise ValueError("the last version is dated after today")
+        sessions = {s["id"]: s["fingerprint"] for s in d["sessions"]}
+        block = ("\n[[versions]]   # declared from the site by %s\nversion = %d\ndate = %s\nnote = %s\nsessions = { %s }\n"
+                 % (re.sub(r"[^A-Za-z0-9_.@-]", "?", str(who))[:64], n, today, _toml_string(note),
+                    ", ".join("%s = %s" % (_toml_string(k), _toml_string(v)) for k, v in sessions.items())))
+        new_text = text + ("" if text.endswith("\n") else "\n") + block
+        try:
+            new = tomllib.loads(new_text)
+        except tomllib.TOMLDecodeError as e:
+            raise ValueError("the file would not be valid (%s): add the version by hand (catalog.py check gives it)" % e)
+        want = dict(old)
+        want["versions"] = list(vs) + [{"version": n, "date": dt.date.fromisoformat(today), "note": note, "sessions": sessions}]
+        if new != want:
+            raise ValueError("the file could not be changed safely: add the version by hand in datasets/%s.toml" % did)
+        _replace(path, did, new_text)
+        stale = False
+        try:   # the index, as it is now, with this version
+            idx, _ = cindex.read(folder)
+            di = idx["datasets"].get(did)
+            if di is not None:
+                di.setdefault("versions", []).append({"version": n, "date": today, "note": note, "sessions": sessions})
+                cindex.versions(di)
+                cindex.write(idx)
+        except (model.DescriptionError, OSError, ValueError):
+            stale = True
+    audit(folder, who, "dataset.version", dataset=did, version=n, fingerprint=d["fingerprint"], note=note,
+          **({"index": "not updated"} if stale else {}))
+    if stale:
+        raise ValueError("version %d is declared in the description, not in the index: run catalog.py index to show it" % n)
+    return {"version": n, "date": today, "note": note, "fingerprint": d["fingerprint"]}
 
 
 def _replace(path, did, text):

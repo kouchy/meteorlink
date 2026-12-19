@@ -1669,7 +1669,7 @@ class Handler(BaseHTTPRequestHandler):
                                                          % (r["dataset"], r["session"], r["id"])})
 
     # what each route that writes needs (accounts.CAN): the server checks it, whatever the page shows
-    POST_NEEDS = {"/api/admin/dataset": "describe", "/api/admin/dataset/table": "describe", "/api/admin/request": "fmdt",
+    POST_NEEDS = {"/api/admin/dataset": "describe", "/api/admin/dataset/table": "describe", "/api/admin/version": "version", "/api/admin/request": "fmdt",
                   "/api/admin/request/cancel": "fmdt", "/api/admin/fmdt/preview": "fmdt", "/api/admin/proposal/state": "review", "/api/admin/proposal/remove": "review",
                   "/api/admin/proposal/decide": "review",
                   "/api/admin/settings": "admin", "/api/admin/roles": "admin"}
@@ -1691,6 +1691,14 @@ class Handler(BaseHTTPRequestHandler):
                     before, after = admin.set_table_key(c.folder, d["id"], body.get("table"), body.get("key"), body.get("value"), self.who())
                 c.load()   # the index just changed: every page shows it at once, not in 5 s
                 return self.send_json(200, {"ok": True, "before": before, "after": after})
+            if path == "/api/admin/version":   # the recordings as they are, declared the next version (to be cited)
+                d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
+                if not d:
+                    return self.not_found()
+                v = admin.declare_version(c.folder, d["id"], body.get("note"), self.who(),
+                                          body.get("fingerprint") if isinstance(body.get("fingerprint"), str) else None)
+                c.load()
+                return self.send_json(200, {"ok": True, "version": v})
             if path == "/api/admin/settings":
                 key = body.get("key")
                 before, after = self.settings.set(key, body.get("value"))
