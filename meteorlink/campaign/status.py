@@ -8,23 +8,19 @@ import time
 from meteorlink.review import layout
 from meteorlink.review import segz
 
+from meteorlink.campaign import nightctl, presets
 from meteorlink.campaign.acqlog import ACQ_LOG
 from meteorlink.campaign.camera import preview_state
-from meteorlink.campaign.checks import CAM_USB, CLOCK, GPS
-from meteorlink.core import (
-    CFG, GB_PER_HOUR, STATE_FILE, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines,
-)
+from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
+from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
 from meteorlink.campaign.disks import default_folder, disk_of, folders, fs_root, night_dir
-from meteorlink.campaign.fmdt import (
-    FMDT_PARAMS, FMDT_PAUSE, CAMPAIGN_PRESET, PRESETS_FILE, fmdt_info, live_files, preset_values, rn_fmdt_params,
-)
+from meteorlink.campaign.fmdt import FMDT_PARAMS, fmdt_info
 from meteorlink.campaign.live import black_clip
 from meteorlink.review.frames import recent_ratio, session_info
-from meteorlink.campaign.launch import START_GRACE_S
 from meteorlink.campaign.night import current_night, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
 from meteorlink.review.review import gt_count
-from meteorlink.campaign.runnight import default_night, expand_rn, run_night_defaults
+from meteorlink.campaign.nightname import default_night
 
 
 def dir_summary(pattern):
@@ -41,15 +37,13 @@ def dir_summary(pattern):
 def paths_info(night, procs, fmdt):
     """Where the night reads and writes (for the Files & folders panel)."""
     out = night.get("out")
-    rnd = run_night_defaults()
-    rn = procs["run_night"][0] if procs["run_night"] else None
-    env = rn["env"] if rn else (read_json(STATE_FILE, {}) or {}).get("env", {})
+    plan, run = nightctl.plan(), nightctl.state()
     planned = not out
     if planned:  # nothing started yet: show where the next night would go
-        env = {}
+        plan, run = {}, {}
         out = night_dir(default_night())
-    nightn = env.get("NIGHT") or os.path.basename(out)
-    get = lambda var: env.get(var) or expand_rn(rnd.get(var, ""), nightn)
+    nightn = plan.get("night") or (os.path.basename(out) if out else None)
+    fm = plan.get("fmdt") or {}
     w, r = [], []
     if out:
         p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
@@ -70,7 +64,8 @@ def paths_info(night, procs, fmdt):
                 pass
         else:
             w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), ""))
-            w.append(("FMDT per-frame logs (internal disk)", os.path.join(get("LOGS"), "<launch>_run_<N>", "log"), ""))
+            w.append(("FMDT per-frame logs (internal disk)", os.path.join(fm.get("logs_dir") or os.path.join(SHARE_DIR, "fmdt_logs", nightn or "<night>"),
+                                                                          "<launch>_run_<N>", "log"), ""))
         w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
         gtf = p.gt_file
         ngt = "%d labels" % gt_count(gtf)
@@ -79,34 +74,33 @@ def paths_info(night, procs, fmdt):
         w.append(("Acquisition log", os.path.join(p.acquisition, "acquisition.log"), ""))
         w.append(("Final summaries", os.path.join(p.acquisition, "summary_<UTC>.txt"), ""))
         w.append(("Camera settings applied", os.path.join(p.acquisition, "session_<UTC>.json") + ", "
-                  + os.path.join(p.config, "camera_config*.pfs"), ""))
+                  + os.path.join(p.config, "camera_config*"), ""))
+        w.append(("FMDT preset of the night", os.path.join(p.config, "fmdt_preset.json"), ""))
         w.append(("Clock / GPS", os.path.join(p.time, "clock_sync.csv, gps_<launch>.json, chrony_*.txt"), ""))
     if night.get("console_log"):
-        w.append(("run_night.sh console (internal disk)", night["console_log"], ""))
+        w.append(("Night runner log", night["console_log"], ""))
+    pre = fm.get("preset") or {}
+    fpv = (fmdt or {}).get("params") or pre.get("params") or {}
+    live = nightctl.files()["live"]
     if planned:
-        fpv, src = preset_values(CAMPAIGN_PRESET), "campaign preset (next start)"
+        src = "the preset chosen at the next start"
+    elif not fm.get("enabled"):
+        src = "no detection: %s" % (fm.get("why_off") or "FMDT off")
     else:
-        rnp = rn_fmdt_params()
-        fpv = {k: env.get(var) or rnp.get(k) for k, var, _, _, _ in FMDT_PARAMS}
-        if fmdt and fmdt.get("params"):  # values really used by the current FMDT run (fmdt_params.txt)
-            fpv = fmdt["params"]
-        st = read_json(STATE_FILE, {}) or {}
-        mine = env.get("DASHBOARD_LAUNCH") == st.get("tag")
-        src = "preset %s" % st["fmdt_preset"] if st.get("fmdt_preset") and mine else "run_night.sh"
-        if mine and st.get("fmdt_applied"):
-            src = "applied live at %s" % st["fmdt_applied"][-1]["t"][11:19]
-    r.append(("FMDT detection settings", " ".join("%s %s" % (o, fpv.get(k)) for k, _, o, _, _ in FMDT_PARAMS), src))
-    r.append(("FMDT presets (dashboard)", PRESETS_FILE,
-              "saved presets: " + (", ".join(sorted((read_json(PRESETS_FILE, {}) or {}).keys())) or "none")
-              if os.path.exists(PRESETS_FILE) else "not created yet: built-in values"))
-    live, _ = live_files(env)
-    r.append(("FMDT values applied live", live, "present (read at each FMDT start)" if os.path.exists(live)
-              else "none"))
-    r.append(("Camera .pfs loaded first", get("CAM_PFS"), ""))
-    r.append(("Acquisition script", os.path.join(CFG["acq_dir"], "run_night.sh"), ""))
-    r.append(("Acquisition program", get("ACQ_BIN"), ""))
-    r.append(("FMDT program", get("FMDT_BIN"), ""))
-    r.append(("Camera -> FMDT pipe (FIFO)", get("FIFO"), ""))
+        lj = read_json(live, {}) or {}
+        src = "applied live at %s" % lj["t"][11:19] if lj.get("t") else "preset %s" % pre.get("name")
+    r.append(("FMDT detection settings", " ".join("%s %s" % (o, fpv.get(k)) for k, _, o, _, _ in FMDT_PARAMS) if fpv else "-", src))
+    r.append(("FMDT presets", "%s, %s" % (presets.shipped_dir(), presets.user_dir()), "shipped with MeteorLink, made in Start"))
+    r.append(("FMDT values applied live", live, "present (read at each FMDT start)" if os.path.exists(live) else "none"))
+    r.append(("Plan of the night (night runner)", nightctl.files()["plan"], "%s, %s" % (run.get("status") or "-", nightctl.UNIT)))
+    if plan:
+        r.append(("Camera driver", (plan.get("driver") or {}).get("binary"), "camera %s" % plan.get("camera_label")))
+        r.append(("Camera settings", nightctl.files()["settings"], ""))
+        r.append(("FMDT program", fm.get("bin") or CFG.get("fmdt_bin"), ""))
+        if run.get("fifo"):
+            r.append(("Camera -> FMDT pipe (FIFO)", run["fifo"], ""))
+    else:
+        r.append(("FMDT program", CFG.get("fmdt_bin"), ""))
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
     return {"write": fmt(w), "read": fmt(r), "base": (default_folder() or {}).get("path"), "planned": planned, "night": nightn}
 
@@ -293,14 +287,6 @@ def build_status():
     night, procs, state = current_night()
     out = night.get("out")
     alerts = []
-    if not night["running"] and not procs["run_night"]:
-        # live FMDT values only make sense during a night: never let them leak into a later (manual) run_night.sh
-        live, _ = live_files()
-        if os.path.exists(live) and not (state.get("started") and now - state["started"] < START_GRACE_S):
-            try:
-                os.remove(live)
-            except OSError:
-                pass
 
     def alert(level, msg, key=None):   # key: stable id of the condition (the page flashes when a new one appears)
         alerts.append({"level": level, "msg": msg, "key": key or msg})
@@ -409,7 +395,9 @@ def build_status():
     r["clock"] = {k: v for k, v in clock.items() if k not in ("tracking", "sources")}
     sysm = SYSMON.status()
     r["sys"] = sysm
-    r["camera_usb"] = CAM_USB.get()["ok"]
+    seen = camera_seen((state["plan"] or {}).get("driver", {}).get("name", "") + ":" + str((state["plan"] or {}).get("camera"))) \
+        if night["running"] else None
+    r["camera_usb"] = seen is not False
     if sysm.get("ram_avail_gb") is not None and sysm.get("ram_total_gb"):
         if sysm["ram_avail_gb"] < 1.0:
             alert("error", "RAM almost exhausted: %.1f GB available" % sysm["ram_avail_gb"], key="ram|1")
@@ -440,18 +428,40 @@ def build_status():
 
     # --- alerts -------------------------------------------------------------------------------------------------
     running = night["running"]
-    paused_fmdt = running and os.path.exists(FMDT_PAUSE)
+    fstate = night.get("fmdt_state")
+    paused_fmdt = running and fstate == "paused"
+    acked = nightctl.acknowledged()
     if "fmdt" in r:
-        r["fmdt"]["paused"] = paused_fmdt
+        r["fmdt"].update(paused=paused_fmdt, state=fstate, enabled=night.get("fmdt_enabled"), why_off=night.get("fmdt_why_off"),
+                         error=night.get("fmdt_error"), preset=night.get("fmdt_preset"))
     if paused_fmdt:
-        alert("warn", "FMDT stopped from the dashboard since %s: no detection (the raw recording goes on); Start FMDT in Monitor"
-              % (open(FMDT_PAUSE).read().strip()[11:16] + " UTC"), key="fmdt-paused")
+        alert("warn", "FMDT stopped from the dashboard: no detection (the raw recording goes on); Start FMDT in Monitor",
+              key="fmdt-paused")
+    if running and fstate == "given_up":
+        eid = night.get("fmdt_error_id") or "fmdt-given-up"
+        alert("warn" if eid in acked else "error", night.get("fmdt_error") or "FMDT given up", key="night-failed|" + eid)
+    elif running and fstate == "waiting" and (state["run"].get("fmdt") or {}).get("quick_failures"):
+        q = state["run"]["fmdt"]["quick_failures"]
+        alert("warn", "FMDT ended after less than a minute, %d time(s) in a row (crash?): started again; given up at 5" % q,
+              key="fmdtrestart|%d" % q)
+    if running and not night.get("fmdt_enabled"):
+        alert("warn", "no detection during this night: %s" % (night.get("fmdt_why_off") or "FMDT off"), key="fmdt-off")
+    if night.get("status") in ("failed",) and night.get("error_id") and night["error_id"] not in acked:
+        alert("error", "THE NIGHT STOPPED: %s" % night.get("error"), key="night-failed|" + night["error_id"])
+    if night.get("status") == "interrupted" and not running and night.get("end") and now < night["end"]:
+        alert("error" if not night.get("restart_after_reboot") else "warn",
+              "the night was interrupted by the system (shutdown, or its unit stopped)%s" %
+              (": it resumes when the machine starts again" if night.get("restart_after_reboot") else
+               ": it is not restarted (start it again from Start)"), key="night-interrupted|%s" % night.get("launch"))
     if running:
-        if procs["run_night"] and not procs["acq"]:
+        if night.get("waiting"):
+            alert("warn", "the night waits for %s before recording" % night["waiting"], key="night-waiting")
+        for ev in night.get("events") or []:
+            if "resumed" in ev.get("msg", "") and ev.get("t", "") >= iso(now - 3600):
+                alert("warn", "%s at %s UTC" % (ev["msg"], ev["t"][11:16]), key="night-resumed|%s" % ev["t"])
+        if procs["run_night"] and not procs["acq"] and night.get("status") == "running":
             alert("error" if night.get("elapsed_s", 0) and night["elapsed_s"] > 30 else "warn",
-                  "run_night.sh is running but basler_meteor_night is not")
-        if procs["acq"] and not procs["run_night"]:
-            alert("warn", "basler_meteor_night runs without run_night.sh (FMDT will not be restarted)")
+                  "the night runner runs but the camera driver does not", key="no-driver")
         if last is None:
             if night.get("elapsed_s") and night["elapsed_s"] > 40:
                 alert("error", "no status line in acquisition.log yet")
@@ -472,11 +482,8 @@ def build_status():
                 alert("error", "RAW RECORDING DISABLED (disk full or write error), FMDT only")
             if last["pool_free"] < 0.5 * last["pool"]:
                 alert("warn", "RAM pool half full (%d/%d free): disk too slow?" % (last["pool_free"], last["pool"]), key="pool")
-            if last["fmdt"] == "OFF":
-                if paused_fmdt:
-                    pass
-                else:
-                    alert("error" if not procs["fmdt"] else "warn", "FMDT not connected to the FIFO")
+            if last["fmdt"] == "OFF" and fstate == "running":
+                alert("error" if not procs["fmdt"] else "warn", "FMDT not connected to the FIFO", key="fmdt-fifo")
             if acq["dropped_5min"] > 0:
                 tot = acq["dropped_5min"] + acq["sent_5min"]
                 alert("warn", "FMDT too slow: %d frames dropped in the last 5 min (%.1f%%)"
@@ -486,10 +493,6 @@ def build_status():
                 alert("warn", "low frame rate: %.1f fps" % gf, key="lowfps")
         for m in acq.get("recent_errors", [])[-2:]:
             alert("error", m)
-        applied = len(state.get("fmdt_applied", [])) if state and night.get("from_dashboard") else 0
-        unplanned = r.get("fmdt", {}).get("restarts", 0) - applied  # "Apply now" restarts FMDT on purpose
-        if unplanned > 0:
-            alert("warn", "FMDT restarted %d time(s) (crash?)" % unplanned, key="fmdtrestart|%d" % unplanned)
         hl = disk.get("hours_left")
         if hl is not None:   # one alert per threshold crossed: each new step is a new key, so the page flashes again
             full_at = time.strftime("%H:%M", time.gmtime(now + hl * 3600))
@@ -506,10 +509,10 @@ def build_status():
             if step is not None:
                 alert("warn", "the night stops in %s, at %s UTC (%s)"
                       % (fmt_left(rem / 3600) if rem >= 60 else "%d s" % rem, time.strftime("%H:%M", time.gmtime(night["end"])),
-                         "moved earlier from the dashboard" if night.get("end_override") else "--until given at the start"),
+                         "moved earlier from the dashboard" if night.get("end_override") else "end set at the start"),
                       key="end-soon|%d" % step)
-        if not night.get("emulator") and not CAM_USB.get()["ok"]:
-            alert("error", "camera 2676:ba02 not seen on USB")
+        if not night.get("simulated") and seen is False:
+            alert("error", "camera %s no longer seen by its driver (unplugged?)" % night.get("camera"), key="camera-gone")
     if not disk["mounted"] and (running or not any(d["mounted"] for d in disk["disks"])):
         alert("error" if running else "warn", ("DISK LOST: %s is no longer mounted (%s): nothing is recorded" if running
                                                 else "disk %s not mounted (%s)") % (disk["label"], dmount), key="disk-unmounted")
@@ -554,8 +557,8 @@ def build_status():
                   % (time.strftime("%H:%M", time.gmtime(ls)), fmt_left((now - ls) / 3600), why), key="gps-lost")
         else:
             alert("warn", "GPS: %s" % why, key="gps-none")
-    if running and procs["run_night"] and not procs["gps"] and (night.get("elapsed_s") or 0) > 60 \
-            and os.path.exists(os.path.join(out or "", "gps.log")):
+    if running and (state["plan"] or {}).get("gps_log") and not procs["gps"] and (night.get("elapsed_s") or 0) > 60 \
+            and not state["run"].get("gps_missing"):
         alert("warn", "GPS log stopped: gpspipe no longer runs (positions not recorded in gps_*.json)", key="gps-log")
     r["black"] = black = black_clip(night, procs)
     if black and black["real"] and black["clipped"]:
@@ -568,5 +571,7 @@ def build_status():
             alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % ifree, key="int-20")
     r["alerts"] = alerts
     r["phase"] = "stopping" if night.get("stopping") else ("running" if running else
-                                                           ("finished" if out and r.get("summary") else "idle"))
+                                                           ("failed" if night.get("status") == "failed" else
+                                                            "finished" if out and (r.get("summary") or night.get("status") == "finished")
+                                                            else "idle"))
     return r

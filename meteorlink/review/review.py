@@ -17,7 +17,7 @@ from meteorlink.review import replay
 from meteorlink.review import rmsnight
 from meteorlink.review import video
 
-from meteorlink.core import DEMO, STATE_DIR, read_json, run
+from meteorlink.core import STATE_DIR, read_json, run
 from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_display
 
 NIGHTS = {}  # folder -> replay.Night
@@ -55,16 +55,25 @@ def replay_sources(q):
             if os.path.isdir(d):
                 sm = replay.night_summary(d)
                 if sm:
-                    sm.update(labels=gt_count(gt_file(d)) if kind == "night" else 0)
+                    sm.update(labels=gt_count(gt_file(d)))
                     sm.update(disk=os.path.basename(host.host().disk_of(d) or "") or None)
                     sm.update(kind=kind, name=os.path.basename(d), running=bool(night["running"]) and
                               os.path.realpath(d) == os.path.realpath(night.get("out") or ""))
                     rec.append(sm)
     rec.sort(key=lambda x: x.get("start") or 0, reverse=True)
-    lib = DEMO.get("lib")   # the demo videos: only an application that has them
-    return {"running": night.get("out") if night["running"] else None,
-            "running_demo": bool(night.get("demo")), "nights": rec,
-            "demo_videos": {"folder": lib.folder, "labels": gt_count(GT_DEMO_FILE), "videos": len(lib.summary()), "frames": lib.total} if lib else None}
+    return {"running": night.get("out") if night["running"] else None, "nights": rec}
+
+
+def ext_margin(folder):
+    """Frames kept around a meteor in its clip: the FMDT preset of the night (config/fmdt_preset.json), else what the
+    application says."""
+    m = (read_json(os.path.join(layout.Paths(folder).config, "fmdt_preset.json"), {}) or {}).get("ext_margin")
+    return int(m) if isinstance(m, (int, float)) else host.host().ext_margin()
+
+
+def simulated(folder):
+    """The night was recorded with a simulated camera (the demo driver, the pylon emulator): its session files say so."""
+    return any(bool((read_json(s, {}) or {}).get("simulated")) for s in layout.Paths(folder).sessions()[-3:])
 
 
 def replay_info(q):
@@ -85,27 +94,17 @@ def replay_info(q):
         with DET_LOCK:
             c = DET_CACHE.get(folder)
             if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by a request we waited for
-                c = (sig, n.tracks() if isinstance(n, rmsnight.PiecesNight) else replay.detections(n, host.host().ext_margin()))
+                c = (sig, n.tracks() if isinstance(n, rmsnight.PiecesNight) else replay.detections(n, ext_margin(folder)))
                 DET_CACHE.pop(folder, None)
                 while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
                     DET_CACHE.pop(next(iter(DET_CACHE)))
                 DET_CACHE[folder] = c
     det = c[1] if q.get("all", ["0"])[0] == "1" else [t for t in c[1] if t["type"] == "meteor"]
-    exp, exp_note = [], None
-    if host.host().is_demo_folder(folder):
-        dm = [t for t in host.host().demo_tracks() if t["type"] == "meteor"]
-        if not dm:
-            exp_note = "no expected meteors: analyze the demo videos with the demo preset first"
-        else:
-            try:
-                exp = replay.expected_demo(n, DEMO["fp"], dm, DEMO["lib"].total)
-            except Exception as e:  # never break the replay for the blue markers
-                exp_note = "expected meteors unavailable: %s: %s" % (type(e).__name__, e)
     seg0 = n.segs[0] if n.segs else None
     return {"kind": "night", "folder": folder, "name": os.path.basename(folder), "total": n.total,
             "fps": seg0.fps if seg0 else 25.0, "w": seg0.w if seg0 else 0, "h": seg0.h if seg0 else 0,
-            "fmt": seg0.fmt if seg0 else None, "bands": n.bands(), "live": live, "detected": det, "expected": exp,
-            "expected_note": exp_note, "demo": bool(exp) or host.host().is_demo_folder(folder),
+            "fmt": seg0.fmt if seg0 else None, "bands": n.bands(), "live": live, "detected": det,
+            "simulated": simulated(folder),
             "detector": n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT"}   # what found the tracks (the page names it)
 
 
@@ -166,21 +165,7 @@ def replay_video(q, out=None):
     return info
 
 
-def demo_frame(q):
-    g = int(q.get("g", ["0"])[0])
-    data, meta = DEMO["lib"].frame(g)
-    gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
-    img, stats = to_display(data, None, gain, float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]),
-                            q.get("auto", ["1"])[0] == "1", q.get("stretch", ["linear"])[0])
-    f = max(1, min(8, int(q.get("scale", ["2"])[0])))
-    img, w, h = downscale(img, meta["w"], meta["h"], f)
-    meta.update(stats, scale=f)
-    return png_gray8(w, h, img), meta
-
-
 GT_DIR = os.path.join(STATE_DIR, "ground_truth")
-GT_DEMO_FILE = os.path.join(GT_DIR, "demo_videos.json")
-GT_PASSES = {}  # demo night folder -> (signature, emulator loop positions)
 
 
 def gt_count(path):
@@ -189,46 +174,25 @@ def gt_count(path):
 
 
 def gt_file(folder):
-    """Ground truth file used for a night folder (a demo night uses the ground truth of the demo videos)."""
-    return GT_DEMO_FILE if host.host().is_demo_folder(folder) else layout.Paths(folder).gt_file
+    """The ground truth file of a night folder."""
+    return layout.Paths(folder).gt_file
 
 
 class GtContext:
-    """Ground truth of one replay source, seen in the frames of its timeline (global frame g).
-    kind 'night': a real night, its own file. 'videos': the demo videos. 'demo night': the ground truth of the demo
-    videos, shown at every pass of the emulator loop."""
+    """Ground truth of one night, seen in the frames of its timeline (global frame g)."""
 
     def __init__(self, a):
         get = lambda k: (a.get(k)[0] if isinstance(a.get(k), list) else a.get(k)) or ""
         self.folder = get("folder")
-        if get("src") == "demo":
-            self.kind, self.night = "videos", None
-        else:
-            self.night = get_night(self.folder)
-            self.night.refresh(max_age=0)
-            self.kind = "demo night" if host.host().is_demo_folder(self.folder) else "night"
-        if self.kind == "night":
-            name = os.path.basename(os.path.normpath(self.folder))
-            self.store = groundtruth.store(layout.Paths(self.folder).gt_file,
-                                           os.path.join(GT_DIR, "night_%s.json" % name),
-                                           {"scope": "night", "night": name, "folder": self.folder})
-            self.total = self.night.total
-        else:
-            self.store = groundtruth.store(GT_DEMO_FILE, None, {"scope": "videos", "folder": DEMO["lib"].folder})
-            self.lib = DEMO["lib"]
-            self.lib.refresh()
-            self.total = self.lib.total if self.kind == "videos" else self.night.total
-        if self.kind == "demo night":
-            sig = (self.night.total, len(self.night.launches()))
-            c = GT_PASSES.get(self.folder)
-            if not c or c[0] != sig:
-                c = GT_PASSES[self.folder] = (sig, replay.demo_passes(self.night, DEMO["fp"]))
-            self.passes = c[1]
+        self.night = get_night(self.folder)
+        self.night.refresh(max_age=0)
+        self.kind = "night"
+        name = os.path.basename(os.path.normpath(self.folder))
+        self.store = groundtruth.store(layout.Paths(self.folder).gt_file, os.path.join(GT_DIR, "night_%s.json" % name),
+                                       {"scope": "night", "night": name, "folder": self.folder})
+        self.total = self.night.total
 
     def size(self):
-        if self.kind == "videos":
-            v = self.lib.videos[0] if self.lib.videos else None
-            return (v["w"], v["h"]) if v else (0, 0)
         s = self.night.segs[0] if self.night.segs else None
         return (s.w, s.h) if s else (0, 0)
 
@@ -238,34 +202,20 @@ class GtContext:
 
     def markers(self):
         """Labels as timeline markers. The number shown to the user (G1, G2, ...) follows the time: it is the rank of
-        the label by its first frame (position in the demo videos for the shared demo labels, so that an object keeps
-        its number from one demo night to the next); the order of creation separates objects that start together.
-        The stored id never changes: it is what the history, the undo and the links rely on."""
+        the label by its first frame; the order of creation separates objects that start together. The stored id never
+        changes: it is what the history, the undo and the links rely on."""
         out, when = [], {}
         self.absent = 0   # labels whose frames are not in the folder: kept in the file, not shown
         for e in self.store.load():
             base = {k: e.get(k) for k in ("id", "num", "class", "note", "origin", "fmdt", "links", "unlinks", "xbeg", "ybeg", "xend", "yend",
                                            "modified_utc", "author", "created_by")}
-            if self.kind == "night":
-                gb = self._night_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
-                ge = self._night_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
-                if gb is None:
-                    self.absent += 1
-                    continue
-                when[e["id"]] = (gb, e.get("num") or 0)
-                out.append(dict(base, gbeg=gb, gend=max(gb, ge if ge is not None else gb), utc=e.get("utc_beg")))
+            gb = self._night_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
+            ge = self._night_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
+            if gb is None:
+                self.absent += 1
                 continue
-            v = next((v for v in self.lib.videos if v["name"] == e.get("video")), None)
-            if not v:
-                continue  # label of a video that is not in the demo folder any more: kept in the file
-            d, dur = v["start"] + e["fbeg"], max(0, e["fend"] - e["fbeg"])
-            utc = v["utc"] + e["fbeg"] / host.host().demo_fps if v["utc"] else None
-            when[e["id"]] = (d, e.get("num") or 0)
-            if self.kind == "videos":
-                out.append(dict(base, gbeg=d, gend=d + dur, video=v["name"], utc=utc))
-            else:
-                for g in replay.demo_frame_to_g(self.night, self.passes, d, self.lib.total):
-                    out.append(dict(base, gbeg=g, gend=min(self.total - 1, g + dur), video=v["name"]))
+            when[e["id"]] = (gb, e.get("num") or 0)
+            out.append(dict(base, gbeg=gb, gend=max(gb, ge if ge is not None else gb), utc=e.get("utc_beg")))
         rank = {i: n + 1 for n, i in enumerate(sorted(when, key=when.get))}
         for m in out:
             m["num"] = rank[m["id"]]
@@ -273,22 +223,14 @@ class GtContext:
 
     # --- frames of the timeline -> what is stored ----------------------------------------------------------------- #
     def native(self, gbeg, gend):
-        if self.kind == "night":
-            out = {}
-            for tag, g in (("beg", gbeg), ("end", gend)):
-                _, s, k = self.night.locate(g)
-                utc = self.night.frame_utc(s, k)
-                out.update({"seg_" + tag: os.path.basename(s.path), "k_" + tag: k, "utc_" + tag: round(utc, 6),
-                            "time_" + tag: dt.datetime.fromtimestamp(utc, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
-                            "frame_" + tag: g})
-            return out
-        d = gbeg
-        if self.kind == "demo night":
-            d = replay.demo_frame_of(self.night, self.passes, gbeg, self.lib.total)
-            if d is None:
-                raise ValueError("this frame does not come from the demo videos")
-        v, k = self.lib.locate(d)
-        return {"video": v["name"], "fbeg": k, "fend": min(v["frames"] - 1, k + (gend - gbeg))}
+        out = {}
+        for tag, g in (("beg", gbeg), ("end", gend)):
+            _, s, k = self.night.locate(g)
+            utc = self.night.frame_utc(s, k)
+            out.update({"seg_" + tag: os.path.basename(s.path), "k_" + tag: k, "utc_" + tag: round(utc, 6),
+                        "time_" + tag: dt.datetime.fromtimestamp(utc, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+                        "frame_" + tag: g})
+        return out
 
 
 def gt_list(a):
@@ -298,7 +240,7 @@ def gt_list(a):
     return {"kind": c.kind, "entries": entries, "absent": getattr(c, "absent", 0), "file": c.store.path, "backup": c.store.backup,
             "history": c.store.history, "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(),
             "can_redo": c.store.can_redo(),
-            "shared": c.kind != "night", "w": w, "h": h}
+            "shared": False, "w": w, "h": h}
 
 
 GT_LINK_RE = re.compile(r"^[nv]:[A-Za-z0-9_.:\- ]{1,200}$")
@@ -390,8 +332,6 @@ def gt_proposal(p):
     Catalog, or a ground truth of another machine) and the ground truth of this night. Writes nothing: the operator
     accepts what they choose through /api/gt/save, one object at a time."""
     c = GtContext(p)
-    if c.kind != "night":
-        return 400, {"error": "a proposal is compared with the ground truth of a recorded night, not of the demo videos"}
     try:
         return 200, proposal.proposal(p.get("file"), c.night, c.markers(), c.size())
     except proposal.ProposalError as ex:
@@ -399,18 +339,10 @@ def gt_proposal(p):
 
 
 def gt_export(q):
-    """Ground truth as an fmdt-check / fmdt-visu --gt-path file. A night: frames of the night timeline (0 = first
-    stored frame). The demo videos: one video (frames of that video)."""
+    """Ground truth as an fmdt-check / fmdt-visu --gt-path file: frames of the night timeline (0 = first stored frame)."""
     c = GtContext(q)
-    video = q.get("video", [""])[0]
-    if c.kind == "videos":
-        if not video:
-            raise ValueError("video=<file name> is required for the demo videos")
-        objs = [dict(e, fbeg=e["fbeg"], fend=e["fend"]) for e in c.store.load() if e.get("video") == video]
-        name = os.path.splitext(video)[0] + "_gt.txt"
-    else:
-        objs = [dict(m, fbeg=m["gbeg"], fend=m["gend"]) for m in c.markers()]
-        name = "%s_gt.txt" % os.path.basename(os.path.normpath(c.folder))
+    objs = [dict(m, fbeg=m["gbeg"], fend=m["gend"]) for m in c.markers()]
+    name = "%s_gt.txt" % os.path.basename(os.path.normpath(c.folder))
     return groundtruth.fmdt_lines(objs), name
 
 

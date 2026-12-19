@@ -105,8 +105,6 @@ check("the folders as they are now: path, name with the label, state, nights", [
       [(ssd_f, "SSD/meteors/cam1", "ok", 1), (os.path.realpath(os.path.join(TMP, "internal", "nights")), os.path.realpath(os.path.join(TMP, "internal", "nights")), "ok", 0)])
 check("default folder and night folder", disks.default_folder()["path"] == ssd_f and disks.night_dir("2026-12-13") == os.path.join(ssd_f, "2026-12-13"))
 check("Replay reads both, the default first", disks.night_bases() == [f["path"] for f in F])
-check("demo nights at the root of the external disk, or next to a folder off a disk",
-      disks.demo_roots() == [os.path.join(MOUNTS["AAAA-1111"], "dashboard_demo"), os.path.join(F[1]["path"], "dashboard_demo")])
 check("nights offered by Start: those found and today's", "2026-12-12" in disks.campaign_nights()
       and disks.default_night() in disks.campaign_nights())
 

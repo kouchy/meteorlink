@@ -1,4 +1,4 @@
-"""State of the current night: session, running processes, meteors found, history of the counters."""
+"""State of the current night: what the night runner says, meteors found, history of the counters."""
 
 import datetime as dt
 import glob
@@ -6,8 +6,9 @@ import os
 import time
 
 from meteorlink.review import layout
-from meteorlink.core import STATE_FILE, iso, read_json
-from meteorlink.campaign.procs import arg_value, scan_procs
+from meteorlink.core import iso, read_json, write_json
+from meteorlink.campaign import nightctl, nightrun
+from meteorlink.campaign.procs import scan_procs
 
 
 def newest(pattern):
@@ -15,66 +16,63 @@ def newest(pattern):
     return max(files, key=lambda p: os.path.getmtime(p)) if files else None
 
 
+def tag_time(tag):
+    try:
+        return dt.datetime.strptime(tag, "%Y%m%d_%H%M%S").replace(tzinfo=dt.timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def end_override_file():
+    return os.path.join(nightctl.files()["dir"], "end_override.json")
+
+
 def current_night():
-    """Describe the running night (if any) or the last one started from the dashboard."""
-    procs = scan_procs()
-    state = read_json(STATE_FILE, {}) or {}
-    rn = procs["run_night"][0] if procs["run_night"] else None
-    acq = procs["acq"][0] if procs["acq"] else None
-    night = {"running": bool(rn or acq), "from_dashboard": False}
-    out = None
-    if rn:
-        env = rn["env"]
-        out = env.get("OUT")
-        night["run_night_pid"] = rn["pid"]
-        night["started"] = rn["start"]
-        night["from_dashboard"] = bool(state.get("tag")) and env.get("DASHBOARD_LAUNCH") == state.get("tag")
-        night["until"] = arg_value(rn["argv"], "--until")
-        night["duration_min"] = arg_value(rn["argv"], "--duration-min")
-        night["emulator"] = env.get("PYLON_CAMEMU") is not None
-        night["demo"] = env.get("DASHBOARD_DEMO") == "1"
-    if acq:
-        out = out or arg_value(acq["argv"], "--night-dir") or arg_value(acq["argv"], "--out-dir")
-        night["acq_pid"] = acq["pid"]
-        night["acq_started"] = acq["start"]
-        night.setdefault("started", acq["start"])
-        if not night.get("until"):
-            night["until"] = arg_value(acq["argv"], "--until")
-        if not night.get("duration_min"):
-            night["duration_min"] = arg_value(acq["argv"], "--duration-min")
-    if not night["running"] and state:
-        out = state.get("out")
-        night["from_dashboard"] = True
-        night.update(started=state.get("started"), until=state.get("until"), duration_min=state.get("duration_min"),
-                     emulator=state.get("emulator", False))
-    if night["running"] and night["from_dashboard"]:
-        night["console_log"] = state.get("console_log")
-    elif not night["running"] and state:
-        night["console_log"] = state.get("console_log")
-    night["out"] = out
-    night["stopping"] = bool(state.get("stop_requested") and night["running"]
-                             and state.get("stop_requested", 0) >= (night.get("started") or 0))
-    # end time
-    end = None
-    if night.get("until"):
-        try:
-            end = dt.datetime.strptime(night["until"], "%Y-%m-%dT%H:%M:%S").replace(
-                tzinfo=dt.timezone.utc).timestamp()
-        except ValueError:
-            pass
-    elif night.get("duration_min") and night.get("started"):
-        try:
-            end = night["started"] + float(night["duration_min"]) * 60
-        except ValueError:
-            pass
-    # end moved EARLIER from the dashboard (Monitor): valid for this acquisition process only
+    """The night planned last (plan.json) and what its runner says (run.json): (night, procs, state). state holds
+    the plan and the run as they are on the disk."""
+    plan, run = nightctl.plan(), nightctl.state()
+    procs = scan_procs(run)
+    running = nightctl.running(run)
+    night = {"running": running, "from_dashboard": bool(plan), "out": plan.get("out")}
+    if plan:
+        stop = read_json(nightctl.files()["stop"], {}) or {}
+        fm = run.get("fmdt") or {}
+        night.update(
+            status=run.get("status") or ("starting" if nightctl.runner_alive(run) else "not started"),
+            started=tag_time(run.get("launch")) or plan.get("created"),   # this launch: the log is read from it
+            night_started=tag_time((run.get("launches") or [None])[0]) or plan.get("created"),
+            until=plan.get("until"), duration_min=plan.get("duration_min"), launch=run.get("launch"),
+            resumes=run.get("resumes", 0), events=(run.get("events") or [])[-5:], error=run.get("error"),
+            error_id=run.get("error_id"), waiting=run.get("waiting"),
+            driver=(plan.get("driver") or {}).get("name"), camera=plan.get("camera_label") or plan.get("camera"),
+            simulated=bool(plan.get("simulated")), restart_after_reboot=bool(plan.get("restart_after_reboot")),
+            fmdt_state=fm.get("state"), fmdt_error=fm.get("error"), fmdt_error_id=fm.get("error_id"),
+            fmdt_preset=((plan.get("fmdt") or {}).get("preset") or {}).get("name"),
+            fmdt_enabled=bool((plan.get("fmdt") or {}).get("enabled")), fmdt_why_off=(plan.get("fmdt") or {}).get("why_off"),
+            console_log=run.get("console_log"),
+            stopping=running and (run.get("status") == "stopping" or stop.get("plan_id") == plan.get("plan_id")))
+    else:
+        night["stopping"] = False
+    end = nightrun.plan_end(plan) if plan else None
     night["end_planned"] = end
-    ov = state.get("end_override") or {}
-    if night["running"] and acq and ov.get("acq_pid") == acq["pid"] and ov.get("t") and (end is None or ov["t"] < end):
+    ov = read_json(end_override_file(), {}) or {}
+    if running and ov.get("plan_id") == plan.get("plan_id") and ov.get("t") and (end is None or ov["t"] < end):
         end = ov["t"]
         night["end_override"] = True
     night["end"] = end
-    return night, procs, state
+    return night, procs, {"plan": plan, "run": run}
+
+
+def set_end_override(t):
+    """The end moved earlier from Monitor (None: back to the planned end)."""
+    plan = nightctl.plan()
+    if t is None:
+        try:
+            os.remove(end_override_file())
+        except FileNotFoundError:
+            pass
+    else:
+        write_json(end_override_file(), {"plan_id": plan.get("plan_id"), "t": t, "set": iso(time.time())})
 
 
 def meteors_info(out, launch, n=12):

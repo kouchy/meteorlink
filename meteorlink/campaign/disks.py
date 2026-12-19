@@ -32,7 +32,7 @@ import threading
 import time
 
 from meteorlink.core import CFG, Cached, disk_free_gb, run
-from meteorlink.campaign.runnight import default_night
+from meteorlink.campaign.nightname import default_night
 from meteorlink.review import layout
 
 try:
@@ -41,7 +41,6 @@ except ImportError:   # Python < 3.11: Campaign needs 3.11, this only keeps the 
     tomllib = None
 
 MAX_FOLDERS = 32
-DEMO_DIRNAME = "dashboard_demo"   # demo nights: <disk>/dashboard_demo/<UTC start> (or <folder>/dashboard_demo off a disk)
 UUID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 NAME_RE = re.compile(r"^[^/\x00-\x1f\x7f]{1,128}$")   # a new folder: one name, no slash, no control character
 NO_FS = ("", "swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member")
@@ -294,7 +293,7 @@ def folders():
         res.append({"key": folder_key(f["disk"], f["path"]) if f["source"] == "file" else "cli:" + path,
                     "path": path, "name": name, "disk": f["disk"], "label": label, "write": f["write"],
                     "default": f["default"], "state": state, "free_gb": free, "total_gb": total, "nights": nights,
-                    "source": f["source"], "demo_root": demo_root(path, d["mount"] if d else None) if path else None})
+                    "source": f["source"]})
     if cli and res:   # --base is the default of this run
         for f in res[1:]:
             f["default"] = False
@@ -308,7 +307,7 @@ def default_folder():
     return next((f for f in ok if f["default"]), ok[0] if ok else None)
 
 
-DEFAULT = Cached(2, default_folder)   # for what asks it many times in a row (the defaults of run_night.sh)
+DEFAULT = Cached(2, default_folder)   # for what asks it many times in a row
 
 
 def write_folder(path):
@@ -320,25 +319,6 @@ def night_bases():
     """Folders holding the night folders, for Replay: every folder that can be read now (the default one first)."""
     fl = [f for f in folders() if f["state"] in ("ok", "read-only")]
     return [f["path"] for f in sorted(fl, key=lambda f: not f["default"])]
-
-
-def demo_root(folder, mount=None):
-    """Where the demo nights of a folder go: <its external disk>/dashboard_demo, else <folder>/dashboard_demo."""
-    return os.path.join(mount or folder, DEMO_DIRNAME)
-
-
-def demo_roots():
-    """Folders holding the demo nights: one per writable folder of the nights (the default one first)."""
-    out = []
-    for f in sorted(folders(), key=lambda f: not f["default"]):
-        if f["write"] and f["demo_root"] and f["demo_root"] not in out:
-            out.append(f["demo_root"])
-    return out
-
-
-def is_demo_folder(folder):
-    rp = os.path.realpath(folder)
-    return any(rp.startswith(os.path.realpath(r) + os.sep) for r in demo_roots())
 
 
 NIGHT_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}")   # the folder of a night: the date of its evening

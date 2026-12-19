@@ -23,22 +23,26 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign.demomode import demo_analyze, demo_cleanup, demo_info, demo_prepare
-from meteorlink.campaign import disks
-from meteorlink.campaign.fmdt import (
-    DEMO_PRESET, FMDT_PARAMS, CAMPAIGN_PRESET, PRESETS_FILE, apply_fmdt_live, fmdt_pause, load_presets,
-    rn_fmdt_params, save_preset,
-)
+from meteorlink.campaign import disks, drivers, nightctl, presets
+from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
 from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.review.review import (
-    clip_allowed, demo_frame, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
+    clip_allowed, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
     replay_sources, replay_video, web_clip,
 )
 from meteorlink.review import video
 from meteorlink.campaign.status import build_status
+
+def acknowledge(p):
+    """POST /api/sounds/ack: the operator has seen the errors (bell opened, or the mixer button): no repeat of their
+    sound; a failure of the night (or FMDT given up) is no longer shown as an error, also after a restart of Campaign."""
+    nightctl.acknowledge([a["key"].split("|", 1)[1] for a in build_status().get("alerts", [])
+                          if a.get("key", "").startswith("night-failed|")])
+    return sounds.acknowledge(p)
+
 
 VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
@@ -169,20 +173,32 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
 
     def get_defaults(self, q):
-        """/api/defaults: what the form of a new night starts with (launch.defaults: night, end time, options of the
-        camera and of FMDT, pixel format, .pfs files)."""
+        """/api/defaults: what the form of a new night starts with (launch.defaults: night, end time, folders, the
+        cameras and their drivers, the FMDT presets)."""
         return self.send_json(200, defaults())
 
+    def get_cameras(self, q):
+        """/api/cameras?fresh=1: the cameras every driver sees now (drivers.cameras), and the drivers."""
+        fresh = q.get("fresh", ["0"])[0] == "1"
+        return self.send_json(200, {"cameras": drivers.cameras(fresh),
+                                    "drivers": {n: drivers.view(d) for n, d in drivers.manifests().items() if d["manifest"]},
+                                    "broken": {n: d["error"] for n, d in drivers.manifests().items() if not d["manifest"]}})
+
     def get_preflight(self, q):
-        """/api/preflight?pixfmt=&hours=&folder=&night=: the checks before a night (checks.preflight: folders of the
-        nights and free space for that pixel format and duration, camera, USB memory, clock and GPS, night folder). A
-        bad hours is ignored, not refused."""
+        """/api/preflight?camera=&settings=<JSON>&hours=&folder=&night=: the checks before a night (checks.preflight:
+        folders of the nights and free space at the rate of that camera, the checks of its driver, clock and GPS,
+        night folder). A bad hours or settings is ignored, not refused."""
         hours = q.get("hours", [None])[0]
         try:
             float(hours or 0)
         except ValueError:
             hours = None
-        return self.send_json(200, {"checks": preflight(q.get("pixfmt", ["Mono12p"])[0],
+        try:
+            settings = json.loads(q.get("settings", ["{}"])[0] or "{}")
+        except ValueError:
+            settings = {}
+        return self.send_json(200, {"checks": preflight(q.get("camera", [None])[0] or None,
+                                                        settings if isinstance(settings, dict) else {},
                                                         float(hours) if hours else None,
                                                         q.get("folder", [None])[0] or None,
                                                         q.get("night", [None])[0] or None)})
@@ -239,21 +255,12 @@ class Handler(BaseHTTPRequestHandler):
                                             q.get("run", [""])[0]))
 
     def get_fmdt_presets(self, q):
-        """/api/fmdt/presets: the presets of the four settings of FMDT, the values of run_night.sh, the campaign and
-        demo presets, and the bounds of each setting (fmdtparams.FMDT_PARAMS)."""
-        return self.send_json(200, {"presets": load_presets(), "run_night": rn_fmdt_params(),
-                                    "campaign": CAMPAIGN_PRESET, "demo": DEMO_PRESET, "file": PRESETS_FILE,
-                                    "params": [{"key": k, "var": v, "opt": o, "min": r[0], "max": r[1]}
-                                               for k, v, o, r, _ in FMDT_PARAMS]})
-
-    def get_demo_info(self, q):
-        """/api/demo/info: the demo videos and how far FMDT went on them with the settings of the query
-        (demomode.demo_info)."""
-        return self.send_json(200, demo_info(q))
+        """/api/fmdt/presets: every FMDT preset (shipped, and made in Start), their folders, the bounds of the fields
+        (presets.listing)."""
+        return self.send_json(200, presets.listing())
 
     def get_replay_sources(self, q):
-        """/api/replay/sources: the nights that can be replayed (recorded or running) and the demo videos
-        (review.replay_sources)."""
+        """/api/replay/sources: the nights that can be replayed, recorded or running (review.replay_sources)."""
         return self.send_json(200, replay_sources(q))
 
     def get_replay_progress(self, q):
@@ -269,8 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": str(e)})
 
     def get_gt(self, q):
-        """/api/gt: the labels of a night or of the demo videos, their history and whether undo / redo is possible
-        (review.gt_list)."""
+        """/api/gt: the labels of a night, their history and whether undo / redo is possible (review.gt_list)."""
         try:
             return self.send_json(200, gt_list(q))
         except ValueError as e:
@@ -290,14 +296,6 @@ class Handler(BaseHTTPRequestHandler):
         facts in the X-Frame-Meta header."""
         try:
             png, meta = replay_frame(q)
-        except (ValueError, OSError) as e:
-            return self.send_json(404, {"error": str(e)})
-        return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
-
-    def get_demo_frame(self, q):
-        """/api/demo/frame.png?g=: one frame of the demo videos as the page shows it, its facts in X-Frame-Meta."""
-        try:
-            png, meta = demo_frame(q)
         except (ValueError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
@@ -361,13 +359,13 @@ class Handler(BaseHTTPRequestHandler):
 
     GET = {
         "/": get_page, "/index.html": get_page,
-        "/api/status": get_status, "/api/defaults": get_defaults, "/api/preflight": get_preflight, "/api/clock": get_clock,
+        "/api/status": get_status, "/api/defaults": get_defaults, "/api/cameras": get_cameras, "/api/preflight": get_preflight,
+        "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
         "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
-        "/api/demo/info": get_demo_info, "/api/demo/frame.png": get_demo_frame,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/video.mp4": get_replay_video,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
@@ -438,12 +436,13 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/storage/mount": disks.mount_disk, "/api/storage/unmount": disks.unmount_disk,
                   "/api/storage/disk": disks.set_disk, "/api/storage/folder": disks.set_folder,
                   "/api/storage/browse": disks.browse, "/api/storage/timezone": disks.set_time_zone, "/api/storage/mkdir": disks.make_dir,
-                  "/api/fmdt/preset": save_preset, "/api/fmdt/apply": apply_fmdt_live, "/api/fmdt/pause": fmdt_pause, "/api/night/end": set_night_end, "/api/demo/analyze": demo_analyze, "/api/demo/prepare": demo_prepare, "/api/demo/cleanup": demo_cleanup,
+                  "/api/fmdt/preset": presets.save, "/api/fmdt/preset/delete": presets.delete, "/api/fmdt/apply": apply_fmdt_live,
+                  "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": fmdt_retry, "/api/night/end": set_night_end,
                   "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,
-                  "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": sounds.acknowledge}
+                  "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": acknowledge}
         fn = routes.get(u.path)
         if not fn:
             return self.send_json(404, {"error": "not found"})

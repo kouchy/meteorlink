@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "label": "acA1920-40um, lens 12.5 mm f/1.4 (Geminids 2026)",
+  "description": "The settings of the nights of the Geminids 2026, tuned on the samples of the Geminids 2025 (8/8 meteors, 4 of them faint, no false positive; planes and satellites rejected) and on the replay of the night of 2026-12-12 (37/37 meteors, no false positive). Working ranges: ccl-hyst-lo 10..12, ccl-hyst-hi 20..25, knn-d 30..50, trk-ddev 5..10. trk-angle 10: FMDT jumping between twinkling stars made false meteors at about 19 degrees; mrp-s-min 6: false meteors made of 3-5 px star regions. The thresholds assume a background close to 0: the automatic black level subtracts the sky background, plus a margin max(0, 2 x noise - 8) gray levels for a noisy sky.",
+  "camera": "acA1920-40um",
+  "lens": "12.5 mm f/1.4",
+  "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"},
+  "more": {"trk_angle": "10", "mrp_s_min": "6"},
+  "options": "--mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend",
+  "ext_margin": 15,
+  "fmdt_shift": "auto",
+  "fmdt_black": "auto",
+  "fmdt_black_offset": 0,
+  "fmdt_black_sigma": 2,
+  "fmdt_black_noise_free": 8
+}

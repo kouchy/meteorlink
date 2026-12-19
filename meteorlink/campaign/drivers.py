@@ -1,0 +1,206 @@
+"""The camera drivers of this machine (docs/dev/camera-drivers.md): their manifests, the cameras they see, their
+checks, and the settings files Campaign gives them. A driver is a folder of drivers/ with a driver.toml; Campaign
+runs its binary, never imports it.
+
+The manifest and a settings file are checked by drivers/common/mldriver.py, the library of the Python drivers, loaded
+here from its file: one reading of the contract for the drivers and for Campaign.
+"""
+
+import importlib.util
+import json
+import os
+import sys
+import threading
+import time
+
+from meteorlink.core import CFG, HERE, run
+
+_LIB = {}
+_LOCK = threading.Lock()
+_PROBE = {}          # driver -> (time, result)
+PROBE_TTL_S = 10
+
+
+def lib():
+    """drivers/common/mldriver.py, loaded once."""
+    if "m" not in _LIB:
+        path = os.path.join(HERE, "drivers", "common", "mldriver.py")
+        spec = importlib.util.spec_from_file_location("meteorlink_mldriver", path)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _LIB["m"] = m
+    return _LIB["m"]
+
+
+def drivers_dir():
+    return CFG.get("drivers_dir") or os.path.join(HERE, "drivers")
+
+
+def manifests():
+    """{name: {"manifest", "dir", "binary", "error"}} of the drivers of drivers/ that run on this system. A manifest
+    that is wrong is listed with its error (shown in Start), never used."""
+    res = {}
+    try:
+        names = sorted(os.listdir(drivers_dir()))
+    except OSError:
+        return res
+    for d in names:
+        path = os.path.join(drivers_dir(), d, "driver.toml")
+        if not os.path.isfile(path):
+            continue
+        try:
+            m = lib().load_manifest(path)
+        except Exception as e:   # DriverError, or anything a broken file gives
+            res[d] = {"manifest": None, "dir": os.path.dirname(path), "binary": None, "error": str(e)}
+            continue
+        if sys.platform not in m["platforms"]:
+            continue
+        res[m["name"]] = {"manifest": m, "dir": os.path.dirname(path),
+                          "binary": os.path.join(os.path.dirname(path), m["binary"]), "error": None}
+    return res
+
+
+def get(name):
+    """The driver of this name, or None."""
+    d = manifests().get(name)
+    return d if d and d["manifest"] else None
+
+
+def search_args(name):
+    """--search folders for a driver that needs them (the playlists of the demo driver: campaign.py --demo-playlists)."""
+    return ["--search", CFG["demo_playlists"]] if name == "demo" and CFG.get("demo_playlists") else []
+
+
+def _json_of(cmd, timeout):
+    rc, out = run(cmd, timeout=timeout)
+    start = out.find("{")
+    try:
+        return rc, json.loads(out[start:out.rfind("}") + 1]) if start >= 0 else None, out
+    except ValueError:
+        return rc, None, out
+
+
+def probe(name, fresh=False):
+    """The cameras one driver sees now: {"cameras": [...], "error": None | str}, kept PROBE_TTL_S seconds."""
+    with _LOCK:
+        hit = _PROBE.get(name)
+        if hit and not fresh and time.time() - hit[0] < PROBE_TTL_S:
+            return hit[1]
+    d = get(name)
+    if not d:
+        return {"cameras": [], "error": "no driver %s" % name}
+    if not os.access(d["binary"], os.X_OK):
+        r = {"cameras": [], "error": "%s is not built or not executable (install/install.sh)" % d["binary"]}
+    else:
+        rc, js, out = _json_of([d["binary"], "probe"] + search_args(name), 20)
+        r = ({"cameras": js.get("cameras") or [], "error": None} if rc == 0 and js else
+             {"cameras": [], "error": last_line(out) or "probe failed (exit %s)" % rc})
+    with _LOCK:
+        _PROBE[name] = (time.time(), r)
+    return r
+
+
+def last_line(out):
+    lines = [l for l in (out or "").splitlines() if l.strip()]
+    errs = [l for l in lines if "(EE)" in l]
+    return (errs or lines or [""])[-1].strip()[:300]
+
+
+def cameras(fresh=False):
+    """Every camera of every driver, for the list of Start: key "driver:id"."""
+    res = []
+    for name, d in manifests().items():
+        if not d["manifest"]:
+            res.append({"key": None, "driver": name, "error": d["error"]})
+            continue
+        m = d["manifest"]
+        p = probe(name, fresh)
+        if p["error"]:
+            res.append({"key": None, "driver": name, "label": m["label"], "error": p["error"]})
+        for c in p["cameras"]:
+            res.append(dict(c, key="%s:%s" % (name, c["id"]), driver=name, driver_label=m["label"],
+                            simulated=bool(c.get("simulated", m["simulated"]))))
+    return res
+
+
+def camera(key, fresh=False):
+    """(driver, camera) of a key "driver:id" of cameras(), or (driver, None) when the driver does not see it now."""
+    name, _, cid = (key or "").partition(":")
+    d = get(name)
+    if not d:
+        return None, None
+    return d, next((c for c in probe(name, fresh)["cameras"] if c["id"] == cid), None)
+
+
+def view(d):
+    """What the page needs of a driver: its manifest as is (settings with their types, bounds, defaults)."""
+    m = d["manifest"]
+    return {k: m.get(k) for k in ("name", "label", "description", "simulated", "pixel_formats", "fmdt", "codecs",
+                                  "settings", "rates", "frame", "checks")}
+
+
+def check_settings(d, values):
+    """The settings sent by the page, checked against the manifest: (settings with their types, error)."""
+    specs = {s["name"]: s for s in d["manifest"]["settings"]}
+    out = {}
+    for k, v in (values or {}).items():
+        if k not in specs:
+            return None, "unknown setting %r of the %s driver" % (k, d["manifest"]["name"])
+        if v is None or v == "":
+            continue   # the default of the manifest
+        spec = specs[k]
+        try:
+            if spec["type"] == "int" and isinstance(v, str):
+                v = int(v)
+            elif spec["type"] == "float" and isinstance(v, (str, int)) and not isinstance(v, bool):
+                v = float(v)
+            elif spec["type"] == "bool" and isinstance(v, str):
+                v = v.lower() in ("1", "true", "yes", "on")
+            out[k] = lib().check_value(spec, v)
+        except Exception as e:
+            return None, "%s: %s" % (spec.get("label") or k, e)
+    return out, None
+
+
+def settings_file(path, d, values):
+    """Write the settings file a command of the driver gets."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    lib().write_atomic(path, lib().toml_text(values, "settings of the %s driver, written by MeteorLink Campaign"
+                                                    % d["manifest"]["name"]))
+    return path
+
+
+def check(d, cam_id, settings_path):
+    """<driver> check: {"codecs": [...], "checks": [...]} (an error check when the driver gives nothing)."""
+    cmd = [d["binary"], "check"] + (["--camera", cam_id] if cam_id else []) + \
+        (["--settings", settings_path] if settings_path else []) + search_args(d["manifest"]["name"])
+    rc, js, out = _json_of(cmd, 60)
+    if js and isinstance(js.get("checks"), list):
+        return {"codecs": js.get("codecs") or ["none"], "checks": js["checks"]}
+    return {"codecs": ["none"], "checks": [{"name": "driver", "level": "error",
+                                           "detail": last_line(out) or "check failed (exit %s)" % rc}]}
+
+
+def configure(d, cam_id, settings_path):
+    """<driver> configure: (ok, applied or error)."""
+    cmd = [d["binary"], "configure"] + (["--camera", cam_id] if cam_id else []) + ["--settings", settings_path]
+    rc, js, out = _json_of(cmd, 120)
+    if rc == 0 and js:
+        return True, js.get("applied") or {}
+    return False, last_line(out) or "configure failed (exit %s)" % rc
+
+
+def rate_gb_h(d, settings):
+    """Raw data per hour for these settings: the [[rates]] of the manifest for this format, scaled to the frame size
+    and rate asked when they are settings; None when the manifest gives no rate for this format."""
+    m = d["manifest"]
+    pix = settings.get("pixel_format") or m["pixel_formats"][0]
+    rates = [r for r in m.get("rates") or [] if r["pixel_format"] == pix]
+    if not rates:
+        return None
+    r = rates[0]
+    w, h, fps = settings.get("width") or r["width"], settings.get("height") or r["height"], settings.get("fps") or r["fps"]
+    try:
+        return r["gb_per_hour"] * (float(w) * float(h) * float(fps)) / (r["width"] * r["height"] * r["fps"])
+    except (TypeError, ValueError, ZeroDivisionError):
+        return r["gb_per_hour"]

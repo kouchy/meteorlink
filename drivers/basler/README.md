@@ -18,11 +18,11 @@ make basler_meteor_night            # needs the pylon SDK (PYLON_ROOT, default /
 | `basler_meteor_night.cpp`, `segz.hpp` | the acquisition: grab loop, raw segments (`.bin`, `.binz`), status lines, FMDT feed; `--night-dir` writes layout 2 of a night |
 | `acA1920-40um_meteor.pfs`, `acA2040-55um_meteor.pfs` | the pylon settings of the two meteor cameras (each its exposure, to keep 25 frames/s) |
 | `bin2binz.cpp` | test tool: a raw segment through the writer of `segz.hpp`, to check it against the reader of MeteorLink |
-| `run_night.sh`, `log_gps.py` | the night as Campaign starts it today (acquisition, FMDT loop, GPS log; `log_gps.py` without gpsd). They go when Campaign runs the driver itself: their generic part moves into Campaign |
 
 The first tools of basleracq (`basler_timed_*.cpp`, `cube2fits.py`, `cube2png.py`, `raw2png.py`, `fps_analysis.py`), its
 small region-of-interest `.pfs`, `simulate_camera.sh` and `replay_video.sh` (replaced by the demo driver) and
-`setup_meteor_root.sh` (replaced by the installer, `install/`) are no longer here: `git log -- drivers/basler` finds
+`setup_meteor_root.sh` (replaced by the installer, `install/`), `run_night.sh` and `log_gps.py` (replaced by the night
+runner of MeteorLink, `nightrun.py`, which starts any driver) are no longer here: `git log -- drivers/basler` finds
 them.
 
 ## Licence

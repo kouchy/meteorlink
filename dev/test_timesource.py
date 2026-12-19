@@ -213,6 +213,11 @@ def test_night():
         with open(os.path.join(proc, "40", "cmdline"), "wb") as f:
             f.write(b"/bin/bash\0/home/u/workspace/basleracq/run_night.sh\0")
         check("the script of a night is seen", H.night_running(proc))
+        os.makedirs(os.path.join(proc, "41"))
+        with open(os.path.join(proc, "41", "cmdline"), "wb") as f:
+            f.write(b"/usr/bin/python3\0/home/u/workspace/meteorlink/nightrun.py\0run\0--state-dir\0/home/u/.local/state/meteorlink\0")
+        os.remove(os.path.join(proc, "40", "cmdline"))
+        check("the night runner is seen, by the root program and by the page", H.night_running(proc) and timesource.night_running(proc))
 
 
 def test_reader():

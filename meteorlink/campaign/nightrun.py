@@ -320,6 +320,8 @@ class Runner:
                              ("--fmdt-black-offset", "fmdt_black_offset"), ("--fmdt-black-sigma", "fmdt_black_sigma"),
                              ("--fmdt-black-noise-free", "fmdt_black_noise_free")):
                 v = pre.get(key)
+                if key == "fmdt_shift" and v == "auto":
+                    v = auto_shift((p.get("settings") or {}).get("pixel_format"))
                 if v not in (None, "", "auto") or (key == "fmdt_black" and v == "auto"):
                     cmd += [opt, str(v)]
         log = open(os.path.join(out, "acquisition", "acquisition.log"), "ab")
@@ -585,6 +587,13 @@ class Runner:
 
     def _on_usr2(self, signum, frame):
         self.usr2 = True
+
+
+def auto_shift(pixel_format):
+    """fmdt_shift "auto" of a preset: 2 for the 12-bit formats, else the driver's own (Mono8 0, Mono10 2, Mono16 8).
+    A dark sky in Mono12 (24 dB, 40 ms: background 0-20 raw, noise 3-4 raw, stars at a few tens) shifted by 4 leaves
+    FMDT an almost black image; by 2 it tracks the stars with a gray8 noise of about 1 level; by 1, false meteors."""
+    return 2 if str(pixel_format or "").startswith("Mono12") else None
 
 
 def last_errors(path, n=2):

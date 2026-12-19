@@ -933,7 +933,8 @@ def test_basler_probe_check_configure(tmp):
     env = fake_basler(tmp)
     rc, out, err = run([BASLER, "probe"], env=env)
     cams = json.loads(out)["cameras"]
-    assert rc == 0 and [(c["id"], c["model"]) for c in cams] == [("40123456", "acA1920-40um")], (out, err)
+    assert rc == 0 and [(c["id"], c["model"], c["simulated"]) for c in cams] == [
+        ("40123456", "acA1920-40um", False), ("emulator", "pylon camera emulator (test pattern)", True)], (out, err)
     rc, out, _ = run([BASLER, "check", "--camera", "40123456"], env=env)
     r = json.loads(out)
     checks = {c["name"]: c["level"] for c in r["checks"]}

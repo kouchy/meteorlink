@@ -143,7 +143,7 @@ def night_running(proc="/proc"):
         if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv \
                 and not any(a.startswith("/dev/shm/meteor_preview") for a in argv):
             return True
-        if "run_night.sh" in names:
+        if "nightrun.py" in names or "run_night.sh" in names:   # the night runner (run_night.sh: the nights before it)
             return True
     return False
 

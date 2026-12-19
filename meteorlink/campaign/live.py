@@ -19,8 +19,13 @@ def live_source(night, procs):
         source, label = preview_kind(procs["preview"][0])
         return preview_folder(procs), "preview-" + source, label
     if night["running"] and night.get("out"):
-        return night["out"], "demo-night" if night.get("demo") else "night", night_source_label(night)
+        return night["out"], "simulated-night" if night.get("simulated") else "night", night_source_label(night)
     return None
+
+
+def is_real(source):
+    """The frames come from a real camera (not a simulated one: the demo videos, the pylon emulator)."""
+    return source in ("preview-camera", "night")
 
 
 BLACK_CLIP_PCT = 1.0   # above this share of pixels at 0 the black level is reported as clipped
@@ -30,7 +35,7 @@ BLACK = {"lock": threading.Lock(), "t": 0.0, "folder": None, "v": None}
 
 def black_clip(night, procs):
     """Pixels at 0 in the latest frame of the running acquisition (night or preview), None when nothing runs or no
-    frame is written yet. 'real' is False for the emulator and the demo videos: their black says nothing of a camera."""
+    frame is written yet. 'real' is False for a simulated camera (demo videos, pylon emulator): their black says nothing of a camera."""
     src = live_source(night, procs)
     if not src:
         return None
@@ -42,7 +47,7 @@ def black_clip(night, procs):
             data, meta = latest_frame(folder)
             z = frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"])
             v = {"zero_pct": round(z, 2), "clipped": z >= BLACK_CLIP_PCT, "limit_pct": BLACK_CLIP_PCT, "source": source,
-                 "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+                 "real": is_real(source),
                  "segment": meta["segment"], "frame_in_segment": meta["frame_in_segment"], "time": meta["mtime"]}
         except (OSError, ValueError, KeyError):
             v = None
@@ -66,7 +71,7 @@ def black_measure():
     hi, lo = frame_to_hi_lo(data, w, h, fmt)
     v = sorted((a << 4) | b for a, b in zip(hi[::17], lo[::17])) if lo is not None else sorted(a << 4 for a in hi[::17])
     n = len(v)
-    return 200, {"source": source, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+    return 200, {"source": source, "real": is_real(source),
                  "folder": folder, "segment": meta["segment"], "frame": meta["frame_in_segment"], "pixel_format": fmt,
                  "zero_pct": round(frame_zero_pct(data, w, h, fmt), 4), "low": v[n // 2000], "median": v[n // 2],
                  "high": v[n - 1 - n // 2000], "step": 16 if lo is None else 1, "samples": n}
@@ -127,7 +132,7 @@ def compress_estimate():
         out[codec] = {"available": True, "library": lib, "ratio": round(raw / size, 2), "exact": back == frames,
                       "comp_mbps": round(raw / 1e6 / tc), "dec_mbps": round(raw / 1e6 / td)}
     z = frame_zero_pct(frames[-1], int(sess["width"]), int(sess["height"]), fmt)
-    return 200, {"source": source, "source_label": label, "real": source == "preview-camera" or (source == "night" and not night.get("emulator")),
+    return 200, {"source": source, "source_label": label, "real": is_real(source),
                  "pixel_format": fmt, "frame_bytes": fb, "fps": fps, "frames": len(frames), "need_mbps": round(fb * fps / 1e6, 1),
                  "zero_pct": round(z, 2), "codecs": out}
 

@@ -201,7 +201,7 @@ printf '#!/bin/bash\nexit 1\n' | stub python3          # "import numpy" fails: t
 # ------------------------------------------------------------------------------------------------------------------ #
 new_scn() {
     S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub" "$S/basler"
-    touch "$S/basler/Makefile" "$S/basler/run_night.sh" "$S/basler/basler_meteor_night.cpp" "$S/basler/segz.hpp"   # drivers/basler
+    touch "$S/basler/Makefile" "$S/basler/basler_meteor_night.cpp" "$S/basler/segz.hpp"   # drivers/basler
     printf 'PRETTY_NAME="Ubuntu 26.04 LTS"\n' > "$S/root/etc/os-release"
     echo testhost > "$S/root/etc/hostname"
     printf '127.0.0.1\tlocalhost\n127.0.1.1\ttesthost\n\n# The following lines are desirable for IPv6 capable hosts\n::1     ip6-localhost ip6-loopback\n' > "$S/root/etc/hosts"

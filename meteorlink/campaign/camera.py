@@ -1,230 +1,143 @@
-"""Camera: configuration (--configure-only), .pfs files and black level, preview acquisition when no night runs."""
+"""The camera outside a night, through its driver: apply its settings (configure), and the preview of the live view
+(preview: frames in a folder in RAM, of which the driver keeps the newest)."""
 
-import glob
 import os
-import re
-import shlex
 import shutil
 import signal
 import subprocess
 import threading
 import time
 
-from meteorlink.review import segz
-
-from meteorlink.campaign.checks import NO_CAMERA, check_camera_usb
-from meteorlink.core import CFG, DEMO, PFS_DIR, STATE_DIR, disk_free_gb, iso, run, utc_now
+from meteorlink.campaign import drivers, procs as P
+from meteorlink.core import CFG, STATE_DIR, iso, read_json, utc_now, write_json
 from meteorlink.campaign.night import current_night
-from meteorlink.campaign.procs import arg_value, scan_procs
-from meteorlink.campaign.runnight import DEFAULT_CAM_OPTS, DEFAULT_EXPOSURE_US, SAFE_OPTS_RE, acq_codecs, emulator_args, emulator_params
+
+PREVIEW_FILE = os.path.join(STATE_DIR, "preview.json")   # the preview running: found again after a restart of Campaign
+
+
+def _camera(p):
+    """(driver, camera, settings path, error) of the camera and settings a request names."""
+    d, cam = drivers.camera(p.get("camera"), fresh=True)
+    if not d:
+        return None, None, None, "choose a camera"
+    if not cam:
+        return d, None, None, "camera %s: the %s driver does not see it now" % (p.get("camera"), d["manifest"]["name"])
+    settings, err = drivers.check_settings(d, p.get("settings") or {})
+    if err:
+        return d, cam, None, err
+    path = drivers.settings_file(os.path.join(STATE_DIR, "camera_settings_%s.toml" % d["manifest"]["name"]), d, settings)
+    return d, cam, path, None
 
 
 def configure_camera(p):
-    p = emulator_params(p)
-    p, err = with_black_level(p)
+    """POST /api/configure {camera, settings}: <driver> configure, the settings that apply to the camera, nothing
+    recorded."""
+    night, procs, _ = current_night()
+    if night["running"] or procs["configure"]:
+        return 409, {"error": "camera busy: a night is running" if night["running"] else "a configuration is in progress"}
+    d, cam, path, err = _camera(p)
     if err:
         return 400, {"error": err}
-    _, procs, _ = current_night()
-    if procs["acq"] or procs["run_night"] or procs["configure"]:
-        return 409, {"error": "camera busy: an acquisition is running"}
-    if not p.get("emulator") and not check_camera_usb()["ok"]:
-        return 409, {"error": NO_CAMERA}
     if procs["preview"]:
         stop_preview(wait=True)
-    opts = p.get("cam_opts") or ""
-    if not SAFE_OPTS_RE.match(opts):
-        return 400, {"error": "forbidden character in camera options"}
-    cmd = [os.path.join(CFG["acq_dir"], "basler_meteor_night"), "--configure-only"]
-    pfs = (p.get("cam_pfs") or "").strip()
-    if pfs:
-        cmd += ["--config", pfs]
-    cmd += emulator_args(shlex.split(opts), p.get("emulator"))
-    save = (p.get("save_name") or "").strip()
-    if save:
-        if not re.fullmatch(r"[A-Za-z0-9_\-.]+", save):
-            return 400, {"error": "bad file name"}
-        if not save.endswith(".pfs"):
-            save += ".pfs"
-        os.makedirs(PFS_DIR, exist_ok=True)
-        save = os.path.join(PFS_DIR, save)
-        cmd += ["--save-pfs", save]
-    env = dict(os.environ)
-    if p.get("emulator"):
-        env["PYLON_CAMEMU"] = "1"
-    rc, out = run(cmd, timeout=90, env=env)
-    return 200, {"ok": rc == 0, "rc": rc, "cmd": " ".join(shlex.quote(c) for c in cmd), "output": out,
-                 "saved": save if rc == 0 and save else None}
-
-
-BLACK_LINE_RE = re.compile(r"^(BlackLevel\t(?:\{[^}\n]*\}\t)?)(\S+)[ \t]*$", re.M)   # "BlackLevel<TAB>{BlackLevelSelector=All}<TAB>0.00000"
-
-
-def pfs_black(path):
-    """Black level written in a camera .pfs file (grey levels of the sensor), None when it has none or cannot be read."""
+    P.CONFIGURING["on"] = True
     try:
-        with open(path, errors="replace") as f:
-            m = BLACK_LINE_RE.search(f.read())
-        return float(m.group(2)) if m else None
-    except (OSError, ValueError):
-        return None
+        ok, res = drivers.configure(d, cam["id"], path)
+    finally:
+        P.CONFIGURING["on"] = False
+    return 200, {"ok": ok, "applied": res if ok else None, "output": res if not ok else
+                 "\n".join("%s = %s" % kv for kv in res.items()), "cmd": "%s configure --camera %s --settings %s"
+                 % (d["binary"], cam["id"], path)}
 
 
-def with_black_level(p):
-    """A black level given in the form (black_level, empty = the value of the .pfs). The acquisition program has no
-    option for it: the .pfs is copied in the state directory with its BlackLevel lines replaced, and that copy is loaded
-    instead. Returns (p, error). Not for the emulator nor the demo videos, which load their own .pfs."""
-    v = str(p.get("black_level") if p.get("black_level") is not None else "").strip()
-    if not v or p.get("demo") or p.get("emulator"):
-        return p, None
-    try:
-        b = float(v)
-    except ValueError:
-        return p, "black level: not a number (%s)" % v[:20]
-    if not (0 <= b <= 65535) or b != b:
-        return p, "black level out of range: %s" % v[:20]
-    pfs = (p.get("cam_pfs") or "").strip()
-    if not pfs or not os.path.isfile(pfs):
-        return p, "a black level needs a camera .pfs file: it is written in a copy of it"
-    try:
-        with open(pfs, errors="replace") as f:
-            txt = f.read()
-        try:
-            if [float(m.group(2)) for m in BLACK_LINE_RE.finditer(txt)].count(b) == len(BLACK_LINE_RE.findall(txt)) > 0:
-                return p, None   # every BlackLevel line of the file already has this value: the file is used as it is
-        except ValueError:
-            pass
-        new, n = BLACK_LINE_RE.subn(lambda m: m.group(1) + "%.5f" % b, txt)
-        if not n:
-            return p, "no BlackLevel line in %s: set it in the camera options or in another .pfs" % os.path.basename(pfs)
-        folder = os.path.join(STATE_DIR, "pfs_black")
-        os.makedirs(folder, exist_ok=True)
-        out = os.path.join(folder, "%s.black%g.pfs" % (os.path.splitext(os.path.basename(pfs))[0], b))
-        with open(out + ".tmp", "w") as f:
-            f.write(new)
-        os.replace(out + ".tmp", out)
-    except OSError as e:
-        return p, "black level: cannot write the copy of the .pfs (%s)" % e
-    return dict(p, cam_pfs=out), None
-
-
-def list_pfs():
-    files = sorted(glob.glob(os.path.join(CFG["acq_dir"], "*.pfs")) + glob.glob(os.path.join(PFS_DIR, "*.pfs")))
-    return files
-
-
-PREVIEW = {"lock": threading.Lock(), "thread": None}
-
-
-def preview_folder(procs):
-    for pr in procs["preview"]:
-        d = arg_value(pr["argv"], "--out-dir")
-        if d:
-            return d
+def preview_info():
+    """The preview running (preview.json, pid alive), else None."""
+    i = read_json(PREVIEW_FILE, None)
+    if i and P.alive(i.get("pid")):
+        P.PREVIEW.update(pid=i["pid"], info=i)
+        return i
+    P.PREVIEW.update(pid=None, info=None)
     return None
 
 
-def preview_kind(pr):
-    """What a preview shows: the demo videos, the emulator test pattern or the real camera."""
-    if DEMO and arg_value(pr["argv"], "--config") == DEMO["prep"].pfs:
-        return "demo", "preview: demo videos (camera emulator, camera not used)"
-    if "PYLON_CAMEMU" in pr.get("env", {}):
-        return "emulator", "preview: camera emulator test pattern (camera not used)"
-    return "camera", "preview: REAL CAMERA"
+def preview_folder(procs=None):
+    i = preview_info()
+    return i["folder"] if i else None
+
+
+def preview_kind(pr=None):
+    i = preview_info() or {}
+    return ("simulated" if i.get("simulated") else "camera",
+            "preview: %s%s" % (i.get("camera_label") or "camera", " (simulated)" if i.get("simulated") else ", REAL CAMERA"))
 
 
 def night_source_label(night):
-    if night.get("demo"):
-        return "demo night: recorded videos (camera emulator), read from the raw files"
-    if night.get("emulator"):
-        return "night: camera emulator, read from the raw files"
-    return "night: real camera, latest frame written on the disk (camera not disturbed)"
+    return "night: %s%s, latest frame written on the disk (camera not disturbed)" % (
+        night.get("camera") or "camera", " (simulated)" if night.get("simulated") else "")
 
 
 def preview_state(procs):
-    if not procs["preview"]:
+    i = preview_info()
+    if not i:
         return {"running": False}
-    pr = procs["preview"][0]
-    dur = arg_value(pr["argv"], "--duration-min")
-    end = pr["start"] + float(dur) * 60 if dur and pr["start"] else None
-    kind, label = preview_kind(pr)
-    return {"running": True, "pid": pr["pid"], "folder": preview_folder(procs), "end": iso(end),
-            "remaining_s": end - time.time() if end else None, "kind": kind, "label": label}
+    kind, label = preview_kind()
+    return {"running": True, "pid": i["pid"], "folder": i["folder"], "end": iso(i.get("end")),
+            "remaining_s": i["end"] - time.time() if i.get("end") else None, "kind": kind, "label": label,
+            "camera": i.get("camera"), "simulated": i.get("simulated")}
 
 
-def _prune_preview(proc, folder):
-    """Keep only the 2 newest segments while the preview runs, delete the preview folder at the end."""
-    while proc.poll() is None:
-        segs = segz.list_segments(folder)   # compressed or not
-        for s in segs[:-2]:
-            for p in (os.path.splitext(s)[0] + ".bin", os.path.splitext(s)[0] + segz.EXT, segz.csv_path(s)):
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
-        time.sleep(1)
-    # only our own RAM folder under preview_root
+def _reap(proc, folder):
+    """Waits for the end of the preview, then removes its folder (only a folder of preview_root)."""
+    proc.wait()
     if os.path.realpath(folder).startswith(os.path.realpath(CFG["preview_root"]) + os.sep):
         shutil.rmtree(folder, ignore_errors=True)
+    i = read_json(PREVIEW_FILE, None)
+    if i and i.get("pid") == proc.pid:
+        try:
+            os.remove(PREVIEW_FILE)
+        except OSError:
+            pass
 
 
 def start_preview(p):
-    p = emulator_params(p)
-    p, err = with_black_level(p)
-    if err:
-        return 400, {"error": err}
+    """POST /api/preview/start {camera, settings, minutes, compress}: <driver> preview into a folder in RAM."""
     night, procs, _ = current_night()
     if night["running"]:
-        return 409, {"error": "a night is running: the live view reads its raw segments, no preview needed"}
+        return 409, {"error": "a night is running: the live view reads its segments, no preview needed"}
     if procs["preview"] or procs["configure"]:
         return 409, {"error": "camera busy (preview or configuration running)"}
-    if p.get("demo"):  # the demo videos through the camera emulator (RAM only, nothing on the disk)
-        if not DEMO["prep"].ready():
-            return 409, {"error": "the demo night is not prepared: Start tab -> tick Demo night -> Prepare demo night"}
-        p = dict(p, cam_pfs=DEMO["prep"].pfs, cam_opts="--fps 25", emulator=True)
-    if procs["viewer"] and not p.get("emulator"):
+    d, cam, path, err = _camera(p)
+    if err:
+        return 400, {"error": err}
+    if procs["viewer"] and not cam.get("simulated"):
         return 409, {"error": "Pylon Viewer is running: close it first"}
-    if not p.get("emulator") and not check_camera_usb()["ok"]:
-        return 409, {"error": NO_CAMERA}
-    opts = p.get("cam_opts") or DEFAULT_CAM_OPTS
-    if not SAFE_OPTS_RE.match(opts):
-        return 400, {"error": "forbidden character in camera options"}
-    minutes = max(0.5, min(30.0, float(p.get("minutes", 10))))
+    try:
+        minutes = max(0.2, min(30.0, float(p.get("minutes", 10))))
+    except (TypeError, ValueError):
+        return 400, {"error": "minutes: a number"}
+    comp = str(p.get("compress") or "none").strip()
+    if comp not in d["manifest"]["codecs"]:
+        return 400, {"error": "compression %s: the %s driver writes %s" % (comp, d["manifest"]["name"],
+                                                                           ", ".join(d["manifest"]["codecs"]))}
     folder = os.path.join(CFG["preview_root"], utc_now().strftime("%Y%m%d_%H%M%S"))
-    os.makedirs(folder, exist_ok=True)
-    free, _ = disk_free_gb(folder)
-    cmd = [os.path.join(CFG["acq_dir"], "basler_meteor_night")]
-    pfs = (p.get("cam_pfs") or "").strip()
-    if pfs:
-        cmd += ["--config", pfs]
-    elif "--exposure-us" not in opts:  # as run_night.sh: the exposure comes from the .pfs, else this one
-        cmd += ["--exposure-us", str(DEFAULT_EXPOSURE_US)]
-    if "--pixel-format" not in opts:  # run_night.sh no longer puts it in CAM_OPTS
-        opts += " --pixel-format " + ("Mono8" if p.get("emulator") else (p.get("pixel_format") or "Mono12p"))
-    cmd += emulator_args(shlex.split(opts), p.get("emulator")) + ["--out-dir", folder, "--segment-s", "2", "--duration-min", str(minutes),
-                                "--ram-mb", "512", "--status-s", "5",
-                                "--min-free-gb", "%.1f" % max(0.5, (free or 2) - 1.5)]
-    comp = str(p.get("compress") or "none").strip()   # the preview can write compressed segments too: a way to try it
-    if comp in ("zstd", "lz4"):
-        if comp not in acq_codecs():
-            return 400, {"error": "the acquisition program of this machine cannot write %s segments" % comp}
-        cmd += ["--compress", comp]
-    elif comp != "none":
-        return 400, {"error": "compression must be none, zstd or lz4"}
-    env = dict(os.environ)
-    if p.get("emulator"):
-        env["PYLON_CAMEMU"] = "1"
-    log = open(os.path.join(folder, "acquisition.log"), "ab")
-    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True,
-                            cwd=CFG["acq_dir"])
-    t = threading.Thread(target=_prune_preview, args=(proc, folder), daemon=True)
-    t.start()
-    PREVIEW["thread"] = t
-    return 200, {"ok": True, "pid": proc.pid, "folder": folder, "cmd": " ".join(shlex.quote(c) for c in cmd)}
+    os.makedirs(os.path.join(folder, "acquisition"), exist_ok=True)
+    cmd = [d["binary"], "preview", "--camera", cam["id"], "--settings", path, "--out", folder,
+           "--duration-min", "%g" % minutes, "--compress", comp]
+    log = open(os.path.join(folder, "acquisition", "acquisition.log"), "ab")
+    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+                            cwd=d["dir"])
+    info = {"pid": proc.pid, "folder": folder, "camera": p.get("camera"), "driver": d["manifest"]["name"],
+            "camera_label": cam.get("model") or cam["id"], "simulated": bool(cam.get("simulated")),
+            "start": time.time(), "end": time.time() + minutes * 60, "cmd": cmd}
+    write_json(PREVIEW_FILE, info)
+    P.PREVIEW.update(pid=proc.pid, info=info)
+    threading.Thread(target=_reap, args=(proc, folder), daemon=True).start()
+    return 200, {"ok": True, "pid": proc.pid, "folder": folder, "cmd": " ".join(cmd)}
 
 
 def stop_preview(wait=False):
-    procs = scan_procs()
-    pids = [pr["pid"] for pr in procs["preview"]]
+    i = preview_info()
+    pids = [i["pid"]] if i else []
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -232,7 +145,7 @@ def stop_preview(wait=False):
             pass
     if wait:
         for _ in range(100):
-            if not scan_procs()["preview"]:
+            if not preview_info():
                 break
             time.sleep(0.1)
     return 200, {"ok": True, "signalled": pids}

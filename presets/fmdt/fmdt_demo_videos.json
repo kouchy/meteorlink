@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "label": "Demo videos (acA2040-55um, Geminids 2025)",
+  "description": "The settings calibrated on the demo videos, recorded with an acA2040-55um during the Geminids 2025: 12/22 finds 8/8 meteors, 30/50 only 4/8. For the demo camera (drivers/demo): its videos are 8-bit with a background close to 0.",
+  "camera": "Demo camera",
+  "lens": "",
+  "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"},
+  "more": {},
+  "options": "--mtn-no-reg --trk-all --vid-out-id --vid-out-frameid --vid-out-legend",
+  "ext_margin": 15,
+  "fmdt_shift": "auto",
+  "fmdt_black": "auto",
+  "fmdt_black_offset": 0,
+  "fmdt_black_sigma": 2,
+  "fmdt_black_noise_free": 8
+}

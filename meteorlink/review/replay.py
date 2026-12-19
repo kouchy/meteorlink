@@ -988,131 +988,6 @@ def _detections(night, ext_margin=15):
     return sorted(out, key=lambda t: t["gbeg"])
 
 
-# ---------------------------------------------------------------------------------------------------------------- #
-# Demo nights: where the emulator loop is, to place the expected meteors (offline analysis of the demo videos)
-# ---------------------------------------------------------------------------------------------------------------- #
-
-def fingerprint(data):
-    mid = len(data) // 2
-    return hashlib.md5(data[mid:mid + 65536]).hexdigest()
-
-
-class DemoFingerprints:
-    """Fingerprint of every demo video frame (64 KB in the middle), cached on disk."""
-
-    def __init__(self, library, cache_path):
-        self.lib, self.path = library, cache_path
-        self.map, self.key = None, None
-        self.lock = threading.Lock()
-
-    def get(self):
-        with self.lock:
-            vids = self.lib.summary()
-            key = [v["name"] for v in vids]
-            if self.map is not None and self.key == key:
-                return self.map
-            c = read_json(self.path)
-            if c.get("videos") == key:
-                self.map, self.key = c["map"], key
-                return self.map
-            fp = {}
-            for v in self.lib.videos:  # read only the 64 KB used by the fingerprint of each frame
-                mid = v["w"] * v["h"] // 2
-                with open(v["path"], "rb") as f:
-                    for k, off in enumerate(v["offsets"]):
-                        f.seek(off + mid)
-                        fp.setdefault(hashlib.md5(f.read(65536)).hexdigest(), v["start"] + k)
-            try:
-                with open(self.path, "w") as f:
-                    json.dump({"videos": key, "map": fp}, f)
-            except OSError:
-                pass
-            self.map, self.key = fp, key
-            return fp
-
-
-def expected_demo(night, fingerprints, demo_meteors, demo_total):
-    """Expected meteors of a demo night: the offline-analysis meteors of the demo videos, at every pass of the
-    emulator loop. The loop position is found by fingerprinting the first frame of each launch."""
-    night.refresh()
-    fp = fingerprints.get()
-    launches = night.launches()
-    out = []
-    for li, (launch, lutc) in enumerate(launches):
-        nxt = launches[li + 1][1] if li + 1 < len(launches) else None
-        rng = night.fi_range(lutc, nxt)
-        if not rng:
-            continue
-        g0 = night.g_from_fi(lutc, nxt, rng[0])
-        if g0 is None:
-            continue
-        data, _ = night.frame(g0)
-        d0 = fp.get(fingerprint(data))
-        if d0 is None:
-            continue  # not the demo videos
-        span = rng[1] - rng[0] + 1
-        for m in demo_meteors:
-            # demo frame gm is shown at acquisition frames rng[0] + (gm - d0) mod T + n*T
-            first = (m["gbeg"] - d0) % demo_total
-            dur = max(0, m["gend"] - m["gbeg"])
-            k = first
-            while k < span:
-                gb = night.g_from_fi(lutc, nxt, rng[0] + k)
-                if gb is not None:
-                    out.append({"gbeg": gb, "gend": gb + dur, "type": "meteor", "tid": m["tid"], "video": m["video"],
-                                "xbeg": m["xbeg"], "ybeg": m["ybeg"], "xend": m["xend"], "yend": m["yend"],
-                                "launch": launch})
-                k += demo_total
-    return sorted(out, key=lambda t: t["gbeg"])
-
-
-def demo_passes(night, fingerprints):
-    """Where the emulator loop is for every launch of a demo night: acquisition frame fi0 shows demo frame d0."""
-    night.refresh()
-    fp = fingerprints.get()
-    launches = night.launches()
-    out = []
-    for li, (launch, lutc) in enumerate(launches):
-        nxt = launches[li + 1][1] if li + 1 < len(launches) else None
-        rng = night.fi_range(lutc, nxt)
-        if not rng:
-            continue
-        g0 = night.g_from_fi(lutc, nxt, rng[0])
-        if g0 is None:
-            continue
-        data, _ = night.frame(g0)
-        d0 = fp.get(fingerprint(data))
-        if d0 is None:
-            continue  # not the demo videos
-        out.append({"launch": launch, "lutc": lutc, "nxt": nxt, "fi0": rng[0], "fi1": rng[1], "d0": d0})
-    return out
-
-
-def demo_frame_of(night, passes, g, demo_total):
-    """Demo (library) frame shown at the global frame g of a demo night, or None."""
-    _, s, k = night.locate(g)
-    night._load_csv(s)
-    if not s.fis or k >= len(s.fis):
-        return None
-    for p in passes:
-        if s.utc0 >= p["lutc"] - 1 and (p["nxt"] is None or s.utc0 < p["nxt"] - 1):
-            return (p["d0"] + s.fis[k] - p["fi0"]) % demo_total
-    return None
-
-
-def demo_frame_to_g(night, passes, d, demo_total):
-    """Global frames of a demo night that show the demo (library) frame d: one per pass of the emulator loop."""
-    out = []
-    for p in passes:
-        k = (d - p["d0"]) % demo_total
-        while p["fi0"] + k <= p["fi1"]:
-            g = night.g_from_fi(p["lutc"], p["nxt"], p["fi0"] + k)
-            if g is not None:
-                out.append(g)
-            k += demo_total
-    return out
-
-
 def night_summary(folder):
     """Short description of a night folder for the source list."""
     paths = layout.Paths(folder)
@@ -1143,6 +1018,8 @@ def night_summary(folder):
         out.update(ratio=round(zraw / zdisk, 2))
     sess = paths.sessions()
     j = read_json(sess[0]) if sess else None
+    out["simulated"] = any(bool((read_json(s) or {}).get("simulated")) for s in sess[-3:])   # a simulated camera (demo)
+    out["camera"] = (j or {}).get("camera_model") or None
     try:   # image size, raw format, number of frames and recorded duration (frames / fps)
         fb = int(j["frame_bytes"])
         fps = float(str(j.get("resulting_frame_rate") or 25).split()[0]) or 25.0

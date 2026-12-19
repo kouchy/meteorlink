@@ -19,17 +19,12 @@ def first_install(new, old):
 
 
 STATE_DIR = first_install("~/.local/state/meteorlink", "~/.local/state/meteor_dashboard")   # labels, presets, password...
-SHARE_DIR = first_install("~/.local/share/meteorlink", "~/.local/share/meteor_dashboard")   # frames prepared for the demo
-STATE_FILE = os.path.join(STATE_DIR, "current.json")
-PFS_DIR = os.path.join(STATE_DIR, "pfs")
+SHARE_DIR = first_install("~/.local/share/meteorlink", "~/.local/share/meteor_dashboard")   # FMDT per-frame logs of the nights
 STATUS_PERIOD_S = 10
-# raw data rate at 1920x1200, 24.8 fps (GB/h), used before the acquisition gives a real rate
+# raw data rate at 1920x1200, 24.8 fps (GB/h): what the disk plan assumes when the driver gives no rate
 GB_PER_HOUR = {"Mono8": 206, "Mono12p": 308, "Mono12": 411, "Mono16": 411}
 
 CFG = {}  # filled by main()
-DEMO = {}  # demo mode objects (library, analyzer, frame preparation), filled by main()
-DEMO_MAX_MIN = 30.0
-RAW_FORMATS = {"Mono12p": "12-bit (Mono12p, ~311 GB/h)", "Mono8": "8-bit (Mono8, ~207 GB/h)"}  # a demo night writes ~80 MB/s of raw data: keep it short
 
 
 def run(cmd, timeout=10, env=None):
@@ -71,7 +66,7 @@ def hold_lock(path):
 
 
 def utc_now():
-    """The current time as an aware datetime in UTC: the folders of previews and demo nights are named from it."""
+    """The current time as an aware datetime in UTC: the folders of the previews are named from it."""
     return dt.datetime.now(dt.timezone.utc)
 
 

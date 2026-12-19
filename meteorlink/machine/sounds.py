@@ -493,6 +493,10 @@ def _status_loop():
                 EV["keys"] = set(cur)
                 with EV["lock"]:
                     EV["err_last"] = {k: now for k, a in cur.items() if a.get("level") == "error"}
+                # ...except a failure of the night not acknowledged yet: raised again when Campaign comes back
+                failed = [a for k, a in cur.items() if k.startswith("night-failed|") and a.get("level") == "error"]
+                if failed:
+                    fire("error", why="not acknowledged: " + failed[0].get("msg", "")[:60])
             else:
                 group = lambda k: k.split("|")[0]
                 old_groups = {group(k) for k in EV["keys"]}

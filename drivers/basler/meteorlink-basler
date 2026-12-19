@@ -138,7 +138,13 @@ def last_error(text):
 
 class BaslerDriver(mldriver.Driver):
     def probe(self, args):
-        return usb_cameras()
+        """The Basler cameras on USB, then the pylon camera emulator when basler_meteor_night is built (a test pattern,
+        simulated: for trying a night without a camera)."""
+        cams = usb_cameras()
+        if os.access(BIN, os.X_OK):
+            cams.append({"id": EMULATOR, "model": "pylon camera emulator (test pattern)", "serial": EMULATOR_SERIAL,
+                         "simulated": True, "pixel_formats": ["Mono8"], "detail": "no camera used"})
+        return cams
 
     def codecs(self, manifest):
         """The codecs basler_meteor_night was built with: its --help says them."""

@@ -42,7 +42,7 @@ HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9
 IP_CHARS = re.compile(r"[0-9A-Fa-f:.]+")
 MAX_SERVERS = 8
 LOCK = "/run/meteorlink-timesource.lock"
-NIGHT_PROGRAMS = ("basler_meteor_night", "run_night.sh")          # a night is running while one of them runs
+NIGHT_PROGRAMS = ("basler_meteor_night", "nightrun.py", "run_night.sh")   # a night is running while one of them runs
 SYSTEMCTL_TIMEOUT = 30
 
 
@@ -192,7 +192,7 @@ def night_running(proc="/proc"):
         if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv \
                 and not any(a.startswith("/dev/shm/meteor_preview") for a in argv):   # the camera preview is not a night
             return True
-        if "run_night.sh" in names:
+        if "nightrun.py" in names or "run_night.sh" in names:   # the night runner (run_night.sh: the nights before it)
             return True
     return False
 

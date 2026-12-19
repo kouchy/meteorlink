@@ -1,17 +1,16 @@
-"""Checks of the machine before a night: clock, GPS, camera on USB, and the pre-flight list."""
+"""Checks of the machine before a night: clock, GPS, the camera through its driver, and the pre-flight list."""
 
 import json
 import os
 import re
-import shutil
 
 from meteorlink.review import segz
 from meteorlink.machine import timesource
 
-from meteorlink.core import CFG, Cached, GB_PER_HOUR, run
+from meteorlink.core import CFG, Cached, GB_PER_HOUR, STATE_DIR, run
 from meteorlink.campaign.disks import default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.procs import scan_procs
-from meteorlink.campaign.runnight import default_night
+from meteorlink.campaign.nightname import default_night
 
 
 CHOSEN_NOTE = {"internet": "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
@@ -84,26 +83,38 @@ def check_gps():
     return r
 
 
-def check_camera_usb():
-    rc, out = run(["lsusb"], timeout=5)
-    lines = [l for l in out.splitlines() if "2676:" in l]
-    return {"ok": any("2676:ba02" in l for l in lines), "devices": lines}
-
-
 CLOCK = Cached(10, check_clock)
-CAM_USB = Cached(4, check_camera_usb)
-NO_CAMERA = "camera 2676:ba02 not seen on USB: plug it in (or tick the Pylon camera emulator)"
 GPS = Cached(20, check_gps)
 
 
-def preflight(pixfmt="Mono12p", hours=None, folder=None, night=None):
+def camera_seen(key):
+    """The camera of a night ("driver:id") is still seen by its driver (probe, kept 10 s): True, False, or None when the
+    driver cannot say."""
+    from meteorlink.campaign import drivers
+    name = (key or "").partition(":")[0]
+    if not drivers.get(name):
+        return None
+    p = drivers.probe(name)
+    if p["error"]:
+        return None
+    return any("%s:%s" % (name, c["id"]) == key for c in p["cameras"])
+
+
+def preflight(camera=None, settings=None, hours=None, folder=None, night=None):
+    """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
+    free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd."""
+    from meteorlink.campaign import drivers
+    from meteorlink.campaign.nightctl import has_systemd
     checks = []
 
     def add(name, level, detail):
         checks.append({"name": name, "level": level, "detail": detail})
 
     procs = scan_procs()
-    rate = GB_PER_HOUR.get(pixfmt, 308)
+    d, cam = drivers.camera(camera, fresh=True) if camera else (None, None)
+    vals, err = drivers.check_settings(d, settings or {}) if d else ({}, None)
+    rate = (drivers.rate_gb_h(d, vals or {}) if d else None) or GB_PER_HOUR["Mono12p"]
+    what = (vals or {}).get("pixel_format") or "raw"
     fl = [f for f in folders() if f["write"]]
     chosen = write_folder(folder) if folder else default_folder()
     for f in fl:   # the chosen folder of the nights (checked), the others for information
@@ -112,8 +123,8 @@ def preflight(pixfmt="Mono12p", hours=None, folder=None, night=None):
         if f["state"] == "ok":
             h = max(0.0, f["free_gb"] - 20) / rate if f["free_gb"] is not None else 0.0
             lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
-            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%d GB/h%s"
-                % (f["path"], f["free_gb"] or 0, f["total_gb"] or 0, h, pixfmt, rate,
+            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
+                % (f["path"], f["free_gb"] or 0, f["total_gb"] or 0, h, what, rate,
                    "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
         elif f["default"] or (folder and f["path"] == folder):
             add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
@@ -121,52 +132,72 @@ def preflight(pixfmt="Mono12p", hours=None, folder=None, night=None):
         add("Folder of the nights", "error", "none can be written: choose one in Machine > Disks and folders")
     elif not chosen:
         add("Folder of the nights", "error", "%s cannot be written now" % (folder or "the default folder"))
-    # the night folder the launch would write to (Start form; by default the night of today)
     for n in [night if night and re.match(r"^[\w-]{1,32}$", night) else default_night()]:
-        d = night_dir(n, chosen["path"]) if chosen else None
-        segs = len(segz.list_segments(d)) if d else 0
+        nd = night_dir(n, chosen["path"]) if chosen else None
+        segs = len(segz.list_segments(os.path.join(nd, "recording"))) + len(segz.list_segments(nd)) if nd else 0
         if segs:
-            add("Night folder %s" % n, "warn", "%s already contains %d raw segments (a new launch appends)" % (d, segs))
+            add("Night folder %s" % n, "warn", "%s already contains %d raw segments (a new launch appends)" % (nd, segs))
+    simulated = bool(cam and cam.get("simulated"))
     c = check_clock()
+    sim = " (a simulated camera: not needed)" if simulated else ""
     if not c["available"]:
-        add("Clock (chrony)", "error", "chronyc not available")
+        add("Clock (chrony)", "warn" if simulated else "error", "chronyc not available" + sim)
     else:
-        lvl = "ok" if c["ok"] and c["follows_choice"] and c["chosen"] == "gps" else ("warn" if c["ok"] else "error")
+        lvl = "ok" if c["ok"] and c["follows_choice"] and c["chosen"] == "gps" else ("warn" if c["ok"] or simulated else "error")
         add("Clock (chrony)", lvl, "%sleap=%s, selected source=%s, reference=%s, offset=%s ms"
             % (CHOSEN_NOTE.get(c["chosen"], "") if c["follows_choice"] is not False else
                "chrony does not follow the chosen source (%s); " % c["chosen"],
                c["leap"], c["selected_source"], c["reference"],
                "?" if c["offset_s"] is None else "%.1f" % (c["offset_s"] * 1000)))
     g = check_gps()
-    add("GPS", "ok" if g.get("mode", 0) == 3 else ("warn" if g.get("mode", 0) == 2 else "error"),
-        "%s%s%s" % (g.get("fix"),
-                    ", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g.get("alt") or 0) if g.get("lat") else "",
-                    ", %s/%s satellites used/seen" % (g.get("sats_used"), g.get("sats_seen"))
-                    if g.get("sats_seen") is not None else ""))
-    cam = check_camera_usb()
-    add("Camera USB", "ok" if cam["ok"] else "error",
-        "; ".join(cam["devices"]) if cam["devices"] else "no Basler device (2676:ba02) on USB")
-    add("Pylon Viewer", "error" if procs["viewer"] else "ok",
-        "running (pid %s): close it, only one application can open the camera" % procs["viewer"][0]["pid"]
-        if procs["viewer"] else "not running")
+    add("GPS", "ok" if g.get("mode", 0) == 3 else ("warn" if g.get("mode", 0) == 2 or simulated else "error"),
+        "%s%s%s%s" % (g.get("fix"),
+                      ", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g.get("alt") or 0) if g.get("lat") else "",
+                      ", %s/%s satellites used/seen" % (g.get("sats_used"), g.get("sats_seen"))
+                      if g.get("sats_seen") is not None else "", sim if g.get("mode", 0) < 2 else ""))
+    if not camera:
+        add("Camera", "error", "no camera chosen (Start, section Camera)")
+    elif not d:
+        add("Camera", "error", "no driver %s" % camera.partition(":")[0])
+    elif not cam:
+        add("Camera", "error", "%s: not seen by the %s driver now" % (camera, d["manifest"]["name"]))
+    elif err:
+        add("Camera settings", "error", err)
+    else:
+        add("Camera", "warn" if simulated else "ok", "%s%s (driver %s)%s" % (
+            cam.get("model") or cam["id"], " SN %s" % cam["serial"] if cam.get("serial") else "", d["manifest"]["name"],
+            ": SIMULATED, not an observation" if simulated else ""))
+        sfile = drivers.settings_file(os.path.join(STATE_DIR, "preflight_settings.toml"), d, vals)
+        chk = drivers.check(d, cam["id"], sfile)
+        for x in chk["checks"]:
+            add("Camera: %s" % x["name"], x["level"], x["detail"])
+        if not d["manifest"]["fmdt"]:
+            add("Detection (FMDT)", "warn", "the %s driver does not feed FMDT yet (fmdt = false): the night is recorded "
+                                            "without detection" % d["manifest"]["name"])
+    if procs["viewer"]:
+        add("Pylon Viewer", "error", "running (pid %s): close it, only one application can open the camera"
+            % procs["viewer"][0]["pid"])
     busy = procs["acq"] + procs["preview"] + procs["configure"] + procs["run_night"]
     add("Camera free", "error" if busy else "ok",
-        "in use by: " + ", ".join("%s (%d)" % (os.path.basename(p["argv"][0]), p["pid"]) for p in busy)
+        "in use by: " + ", ".join("%s (%s)" % (os.path.basename((p["argv"] or ["?"])[0]), p["pid"]) for p in busy)
         if busy else "no acquisition running")
-    acq_bin = os.path.join(CFG["acq_dir"], "basler_meteor_night")
-    fmdt_bin = CFG["fmdt_bin"]
-    for name, p in (("basler_meteor_night", acq_bin), ("FMDT", fmdt_bin),
-                    ("run_night.sh", os.path.join(CFG["acq_dir"], "run_night.sh"))):
-        add(name, "ok" if os.access(p, os.X_OK) else "error", p if os.access(p, os.X_OK) else "%s not found" % p)
+    fmdt_bin = CFG.get("fmdt_bin") or ""
+    add("FMDT", "ok" if os.access(fmdt_bin, os.X_OK) else "error", fmdt_bin if os.access(fmdt_bin, os.X_OK) else
+        "%s not found (install/install.sh, steps fmdt-*): a night can only be recorded without detection" % fmdt_bin)
     try:
         with open("/sys/module/usbcore/parameters/usbfs_memory_mb") as f:
             mb = int(f.read())
         add("usbfs memory", "ok" if mb >= 1000 or mb == 0 else "warn", "%d MB" % mb)
     except (OSError, ValueError):
         pass
-    add("tmux", "ok" if shutil.which("tmux") else "error", shutil.which("tmux") or "not installed")
-    rc, out = run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger"], timeout=5)
-    if "Linger=no" in out:
-        add("Session", "warn", "linger is off: do not log out of ALL sessions (RDP + SSH) during the night "
-                               "(disconnecting is fine). 'loginctl enable-linger' removes this risk")
+    if has_systemd():
+        add("Night runner", "ok", "systemd user unit meteorlink-night.service: the night does not depend on the dashboard")
+        rc, out = run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger"], timeout=5)
+        if "Linger=no" in out:
+            add("Session", "warn", "linger is off: the night stops if ALL sessions (RDP + SSH) are logged out, and it is "
+                                   "not restarted after a reboot. 'loginctl enable-linger' removes this risk")
+    else:
+        add("Night runner", "warn", "no systemd user session: the night runs in a session of its own (it outlives the "
+                                    "dashboard, but is never restarted after a crash or a reboot)")
     return checks
+
