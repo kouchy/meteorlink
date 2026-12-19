@@ -1579,6 +1579,104 @@ def test_proposals(tmp, data, cat):
     check("the proposals wrote nothing in the data", fingerprint(data) == before)
 
 
+def test_names_directory(tmp, cat):
+    print("names of the people: settings, credits withdrawn; the simulated directory, its accounts and the members")
+    import types
+    from meteorlink.catalog import accounts, settings, web
+    from meteorlink.review import proposal as compare
+    # the credit a proposal leaves in a note, as the site serves it
+    n = "bright, long (proposed by Jane Doe)"
+    check("credit: the name read at the end of the note", compare.credit(n) == "Jane Doe" and compare.credit("no credit") is None)
+    check("credit: kept when names are shown and not withdrawn", compare.mask_credit(n, True, ["Other"]) == n)
+    check("credit: hidden when names are not shown", compare.mask_credit(n, False, []) == "bright, long (proposed by a visitor)")
+    check("credit: hidden when withdrawn (case and spaces ignored)", compare.mask_credit(n, True, ["  jane   DOE "]) == "bright, long (proposed by a visitor)")
+    check("credit: a note that is only a credit", compare.mask_credit("(proposed by X (FR))", False) == "(proposed by a visitor)")
+    # settings: yes / no, and lists of names
+    folder = os.path.join(tmp, "names_settings")
+    os.makedirs(folder)
+    st = settings.Settings(folder, None, {"names.publish_annotators": True})
+    check("settings: a default given by catalog.toml", st.get("names.publish_annotators") is True and st.get("names.publish_proposers") is True
+          and st.get("names.withdrawn") == [])
+    for what, k, v in [("a number for yes / no", "names.publish_proposers", 1), ("a text", "names.publish_proposers", "maybe"),
+                       ("a name on two lines", "names.withdrawn", ["a\x07b"]), ("a name too long", "names.withdrawn", ["x" * 81]),
+                       ("not a list", "names.withdrawn", {"a": 1})]:
+        check("settings refused: " + what, _refused(lambda: settings.check(k, v)))
+    check("settings: names one a line or after a comma, without repeats", settings.check("names.withdrawn", "Jane Doe\n jane doe, Zed ") == ["Jane Doe", "Zed"])
+    try:
+        st.set("names.withdrawn", ["Jane Doe"])
+        st.set("names.publish_proposers", False)
+        ok = st.get("names.withdrawn") == ["Jane Doe"] and st.get("names.publish_proposers") is False
+        lst = {x["key"]: x for x in st.listing()["settings"]}
+        check("settings: written and read back; the page told their type", ok and lst["names.withdrawn"]["type"] == "names"
+              and lst["names.publish_proposers"]["type"] == "bool", lst.get("names.withdrawn"))
+    except settings.SettingsError as e:
+        check("settings written (ruamel.yaml installed)", False, e)
+    # every label that leaves the site goes through read_session: the names as the settings say now
+    fake = types.SimpleNamespace(settings=st)
+    fake.names = types.MethodType(web.Handler.names, fake)
+    fake.public_note = types.MethodType(web.Handler.public_note, fake)
+    fake._read_session = lambda c, d, s: ({}, [{"note": n, "author": "alice", "created_by": "bob", "class": "meteor"}], 0)
+    st.set("names.publish_annotators", False)
+    got = web.Handler.read_session(fake, None, None, None)[1][0]
+    check("labels served: logins of the team hidden, credit of a withdrawn name hidden", "author" not in got and "created_by" not in got
+          and got["note"] == "bright, long (proposed by a visitor)", got)
+    st.set("names.publish_annotators", True)
+    st.set("names.publish_proposers", True)
+    st.set("names.withdrawn", [])
+    got = web.Handler.read_session(fake, None, None, None)[1][0]
+    check("labels served: shown again when the settings say so (nothing was changed in the data)", got.get("author") == "alice" and got["note"] == n, got)
+    # the simulated directory of --dev-roles: the real searches, on a directory in memory
+    with open(os.path.join(folder, accounts.SIM_FILE), "w") as f:
+        f.write("users:\n  ann: Ann A.\n  val: Val V.\n  out: Nobody\ngroups:\n  meteorlink_annotator: [ann]\n"
+                "  meteorlink_validator: [val]\n  meteor: [val, ann]\n")
+    with open(os.path.join(folder, "roles.dev.yaml"), "w") as f:
+        f.write("roles:\n  annotator: {groups: [meteorlink_annotator]}\n  validator: {groups: [Meteorlink_Validator]}\n")
+    acc, sim = accounts.dev_accounts(folder)
+    check("simulated directory: the groups of a login", sim.groups_of("val") == {"meteorlink_validator", "meteor"} and sim.groups_of("out") == set())
+    check("simulated directory: the roles as the real site gives them (groups without case)", acc.role_of("ann") == "annotator"
+          and acc.role_of("val") == "validator" and acc.role_of("out") == "reader")
+    m = acc.members()
+    check("members of the groups of the roles and of meteorlink_*, with names and roles", m["groups"]["meteorlink_validator"] == ["val"]
+          and m["groups"]["meteorlink_admin"] is None and m["names"]["ann"] == "Ann A." and m["roles"] == {"ann": "annotator", "val": "validator"}
+          and m["error"] is None, m)
+    with open(os.path.join(folder, accounts.SIM_FILE), "w") as f:
+        f.write("users: [x]\n")
+    users, err = sim.accounts()
+    check("simulated directory: a file of the wrong shape is not used, and said", users == [] and err and "not used" in err, err)
+    # the page takes an account of the simulated directory (X-Catalog-Login); its role is computed
+    with open(os.path.join(cat, accounts.SIM_FILE), "w") as f:
+        f.write("users:\n  boss: The Boss\n  ann: Ann A.\ngroups:\n  meteorlink_admin: [boss]\n  meteorlink_annotator: [ann]\n")
+    with open(os.path.join(cat, "roles.dev.yaml"), "w") as f:
+        f.write("roles:\n  admin: {groups: [meteorlink_admin]}\n  annotator: {groups: [meteorlink_annotator]}\n")
+    try:
+        web.prepare(cat, dev_roles=True)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        L = lambda who: {"X-Catalog-Login": who}
+        cl = json.loads(get(base, "/api/catalog", headers=L("boss"))[2])
+        check("demo: the accounts of the directory offered, with their roles; the one taken", cl["dev_account"]["login"] == "boss"
+              and cl["dev_account"]["role"] == "admin" and {a["login"]: a["role"] for a in cl["dev_account"]["accounts"]} == {"ann": "annotator", "boss": "admin"},
+              cl.get("dev_account"))
+        check("demo: an annotator account has no administration", get(base, "/api/admin", headers=L("ann"))[0] == 404)
+        check("demo: a login not in the directory is a visitor", json.loads(get(base, "/api/catalog", headers=L("nobody"))[2])["dev_account"]["login"] is None)
+        a = json.loads(get(base, "/api/admin", headers=L("boss"))[2])
+        check("demo: the admin sees the members of the groups, from the simulated directory", a["members"]["groups"]["meteorlink_admin"] == ["boss"]
+              and a["directory"].startswith("simulated"), a.get("members"))
+        check("demo: the audit log names the account", get(base, "/api/admin/settings", "POST", json.dumps({"key": "names.publish_proposers", "value": False}).encode(),
+                                                            dict(L("boss"), **{"Content-Type": "application/json"}))[0] == 200
+              and json.loads(get(base, "/api/admin", headers=L("boss"))[2])["audit"][0]["who"] == "boss")
+        srv.shutdown()
+    finally:
+        for f in (accounts.SIM_FILE, "roles.dev.yaml", "settings.dev.yaml"):
+            try:
+                os.remove(os.path.join(cat, f))
+            except FileNotFoundError:
+                pass
+        web.prepare(cat, dev_roles=False)
+
+
 def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="catalog_test_"))
     os.makedirs(os.path.join(tmp, "home"))
@@ -1597,6 +1695,7 @@ def main():
         test_admin(tmp, data, cat)
         test_proposals(tmp, data, cat)
         test_roles_settings(tmp, data, cat)
+        test_names_directory(tmp, cat)
     finally:
         chmod_tree(tmp, True)
         shutil.rmtree(tmp, ignore_errors=True)

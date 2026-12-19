@@ -333,6 +333,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30            # a connection that sends nothing is closed
     catalog = None          # set by serve()
     dev_roles = False       # serve --dev-roles: the page says its role (development only, before LDAP)
+    dev_acc = None          # with it: (accounts.Accounts, accounts.SimDirectory): the accounts of the simulated directory
     accounts = None         # accounts.Accounts of [accounts] in catalog.toml: the login from the front server, its role
     settings = None         # settings.Settings of the catalog folder (settings.yaml): the limits an admin changes
     quota = None            # quota.Daily: what each place used today (bytes downloaded, proposals sent)
@@ -381,13 +382,25 @@ class Handler(BaseHTTPRequestHandler):
         return self.accounts is not None or self.dev_roles
 
     def login(self):
-        return self.accounts.login(self.headers, self.client_address[0]) if self.accounts is not None else None
+        if self.accounts is not None:
+            return self.accounts.login(self.headers, self.client_address[0])
+        return self.dev_login()
+
+    def dev_login(self):
+        """--dev-roles: the account of the simulated directory the page says (X-Catalog-Login), None without one."""
+        if not self.dev_roles or self.dev_acc is None:
+            return None
+        v = self.dev_acc[0].login(self.headers, self.client_address[0])
+        return v if v and self.dev_acc[1].has(v) else None
 
     def role(self):
         """visitor, reader, annotator, validator or admin (accounts.py). --dev-roles: the role the page says
         (visitor, annotator, validator or admin), for development only."""
         if self.accounts is not None:
             return self.accounts.role_of(self.login())
+        dl = self.dev_login()
+        if dl:   # an account of the simulated directory: its role as the real site would give it (roles.dev.yaml + groups)
+            return self.dev_acc[0].role_of(dl)
         r = self.headers.get("X-Catalog-Role")
         if self.dev_roles and r in accounts.ROLES and r != "reader":
             return r
@@ -469,7 +482,8 @@ class Handler(BaseHTTPRequestHandler):
         c = self.cat()
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
                                  events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles and self.accounts is None,
-                                 account=self.account(), composites=composite.available(), video=video.available(),
+                                 account=self.account(), dev_account=self.dev_directory() if self.dev_acc and self.accounts is None else None,
+                                 composites=composite.available(), video=video.available(),
                                  proposals=self.roles_on(),   # where admins exist (roles), a visitor may propose labels
                                  roles=list(accounts.ALL_ROLES), can={k: v[0] for k, v in accounts.CAN.items()}))
 
@@ -479,6 +493,16 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return {"login": self.login(), "role": self.role(), "login_url": self.accounts.login_url or None,
                 "logout_url": self.accounts.logout_url or None}
+
+    def dev_directory(self):
+        """--dev-roles: the accounts of the simulated directory the page may take (each with the role the real site
+        would give it), and the one it took: {"dev": true, "login", "role", "accounts", "error"}."""
+        acc, sim = self.dev_acc
+        users, err = sim.accounts()
+        for u in users:
+            u["role"] = acc.role_of(u["login"])
+        return {"dev": True, "login": self.dev_login(), "role": self.role(), "accounts": users, "error": err or acc.error,
+                "file": accounts.SIM_FILE}
 
     def get_dataset(self, q):
         c = self.cat()
@@ -539,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "min and max are durations in seconds"})
         if sort not in ("duration", "time") or any(x is not None and not (0 <= x < 1e7) for x in (lo, hi)):
             return self.send_json(400, {"error": "bad parameter"})
-        out = []
+        out, names = [], self.names()
         for _, d in sorted(c.datasets.items()):
             if (ev and d.get("event") != ev) or (camp and d.get("campaign") != camp):
                 continue
@@ -547,6 +571,7 @@ class Handler(BaseHTTPRequestHandler):
                 for o in s.get("objects", []):
                     if (cls and o["class"] != cls) or (lo is not None and o["s"] < lo) or (hi is not None and o["s"] > hi):
                         continue
+                    o = dict(o, note=self.public_note(o["note"], names))   # a name withdrawn is not found either
                     if words and not all(w in (o["note"] + " " + d["title"] + " " + d["id"]).lower() for w in words):
                         continue
                     out.append(dict(o, dataset=d["id"], session=s["id"], title=d["title"], session_title=s.get("title") or s["id"]))
@@ -560,10 +585,36 @@ class Handler(BaseHTTPRequestHandler):
     def get_event(self, q):
         return self.get_group(q, "event")
 
+    def names(self):
+        """How the names of the people are shown now (Administration > Settings, names.*): (annotators shown, credits
+        of visitors shown, names withdrawn)."""
+        st = self.settings
+        return st.get("names.publish_annotators"), st.get("names.publish_proposers"), st.get("names.withdrawn")
+
+    def public_note(self, note, names=None):
+        _, pp, wd = names or self.names()
+        return compare.mask_credit(note, pp, wd)
+
     def read_session(self, c, d, s):
-        """What the readers find in a session: its replay info (every track) and its labels, as visitors may see them.
-        Read once per index (the data do not change between two indexes), for the session answer and for the viewer.
-        None when it cannot be read now (an answer has been sent)."""
+        """What the readers find in a session: its replay info (every track) and its labels, as visitors may see them
+        (the names as the settings say now: every label that leaves the site comes from here). None when it cannot be
+        read now (an answer has been sent)."""
+        got = self._read_session(c, d, s)
+        if got is None:
+            return None
+        names = self.names()
+        hide = () if names[0] else ("author", "created_by")
+        labels = []
+        for m in got[1]:
+            m = {k: v for k, v in m.items() if k not in hide}
+            if isinstance(m.get("note"), str):
+                m["note"] = self.public_note(m["note"], names)
+            labels.append(m)
+        return got[0], labels, got[2]
+
+    def _read_session(self, c, d, s):
+        """read_session, the names not hidden yet: read once per index (the data do not change between two indexes),
+        for the session answer and for the viewer."""
         key = (d["id"], s["id"], c.mtime)
         with BODIES_LOCK:
             hit = READ.get(key)
@@ -580,10 +631,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_busy(503, "this session cannot be read now")
         finally:
             SESSIONS.release()
-        hide = ("author", "created_by") if not c.info["publish_annotators"] else ()
         labels = []
         for m in marks:   # the origin of a label says which FMDT track it was made from (pairing), not which night
-            m = {k: v for k, v in m.items() if k not in hide}
+            m = dict(m)
             o = m.get("origin")
             m["origin"] = {k: o[k] for k in ("kind", "launch", "run", "tid") if k in o} if isinstance(o, dict) else None
             labels.append(m)
@@ -780,7 +830,9 @@ class Handler(BaseHTTPRequestHandler):
                              "proposals": {"used": self.quota.used("proposals", self.prop_key()), "limit": np,
                                            # the queue of the team is full: nobody can propose until it has looked at some
                                            "queue_full": (self.roles_on() and q.get("p") and _queue_full(self.cat().folder,
-                                                          {"waiting_max": self.settings.get("proposals.waiting_max")})) or False},
+                                                          {"waiting_max": self.settings.get("proposals.waiting_max")})) or False,
+                                           # the name is shown with the new objects accepted (Settings, names.publish_proposers)
+                                           "credit": bool(self.settings.get("names.publish_proposers"))},
                              "extract_max": self.extract_max()})
 
     def prop_key(self):
@@ -1275,6 +1327,10 @@ class Handler(BaseHTTPRequestHandler):
             roles, err = accounts.read_roles(rpath)
             out.update(audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
                        accounts=self.accounts.status() if self.accounts is not None else None,
+                       members=(self.accounts or self.dev_acc[0]).members(fresh=q.get("fresh") == ["1"])
+                       if (self.accounts or self.dev_acc) else None,
+                       directory="simulated: " + accounts.SIM_FILE if self.accounts is None and self.dev_acc else
+                       (self.accounts.ldap or "none") if self.accounts else "none",
                        roles={"file": os.path.basename(rpath), "roles": roles, "error": err, "defaults": accounts.DEFAULT_GROUPS,
                               "can": {k: {"need": n, "what": w} for k, (n, w) in accounts.CAN.items()}, "all": list(accounts.ALL_ROLES),
                               "live": self.accounts is not None})
@@ -1603,9 +1659,11 @@ def prepare(folder, dev_roles=False, accounts_=None):
     if dev_roles and accounts_ is not None:
         raise accounts.AccountsError("--dev-roles and [accounts]: one or the other")
     c = Catalog(folder)
-    Handler.settings = csettings.Settings(folder, "settings.dev.yaml" if dev_roles else None)
+    Handler.settings = csettings.Settings(folder, "settings.dev.yaml" if dev_roles else None,
+                                          {"names.publish_annotators": bool(c.info["publish_annotators"])})
     Handler.quota = quota.Daily(folder, c.cache)
     Handler.dev_roles = bool(dev_roles)
+    Handler.dev_acc = accounts.dev_accounts(folder) if dev_roles else None
     Handler.accounts = accounts_
     host.set_host(CatalogHost(c))
     replay.set_traj_dir(None)   # nothing is computed into the nights nor anywhere else:

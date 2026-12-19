@@ -9,7 +9,7 @@ import {R, rDet, rFps, rRecorded, rUtcOf, utcStr} from './source.js';
 
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);
-  if (e) return e.class === 'meteor' ? (c === 'gt' ? 'missed' : 'meteor') : e.class === 'false positive' ? 'fp' : ['plane', 'satellite', 'star'].includes(e.class) ? e.class : 'other';
+  if (e) return e.class === 'meteor' ? (c === 'gt' && R.src.kind !== 'catalog' ? 'missed' : 'meteor') : e.class   // no "missed" in the Catalog (draw.js) === 'false positive' ? 'fp' : ['plane', 'satellite', 'star'].includes(e.class) ? e.class : 'other';
   return t.type === 'meteor' ? 'unrev' : t.type === 'star' ? 'star' : 'noise';
 }
 function rFilt() { let f = null; try { f = JSON.parse(store('r_filt') || 'null'); } catch (e) {} return f && typeof f === 'object' ? f : {}; }

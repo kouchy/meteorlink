@@ -43,6 +43,27 @@ PTS = ("xbeg", "ybeg", "xend", "yend")
 
 # what MeteorLink Campaign adds to the note of a new object it accepts from a proposal of MeteorLink Catalog
 CREDIT_RE = re.compile(r"\s*\(proposed by (?:[^()\n]|\([^()\n]*\)){1,80}\)$")   # a name may hold "(FR)"
+ANONYMOUS = "a visitor"   # the credit of a name that is not shown
+
+
+def credit(note):
+    """The name credited at the end of a note ("... (proposed by NAME)"), None when there is none."""
+    m = CREDIT_RE.search(note or "") if isinstance(note, str) else None
+    return m.group(0).strip()[len("(proposed by "):-1] if m else None
+
+
+def mask_credit(note, publish=True, withdrawn=()):
+    """The note as the site shows it: the credit kept, or "(proposed by a visitor)" when names are not shown or when
+    this one was withdrawn on its owner's request (withdrawn: names, compared without case nor extra spaces). The
+    data are never changed: only what is served."""
+    name = credit(note)
+    if name is None:
+        return note
+    norm = lambda x: " ".join(x.split()).casefold()
+    if publish and norm(name) not in {norm(w) for w in withdrawn}:
+        return note
+    m = CREDIT_RE.search(note)
+    return note[:m.start()] + (" " if m.start() else "") + "(proposed by %s)" % ANONYMOUS
 
 
 # what the team of MeteorLink Catalog decided of an object it proposes ("decision" of an entry of its file): Campaign

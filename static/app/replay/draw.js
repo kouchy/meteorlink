@@ -104,7 +104,9 @@ function rDrawTimelineNow() {
     mark(e, GTC[e.class] || GTC.plane, 5 + L, L - 3, false, rowG(e)); x.globalAlpha = 1;
     const sel = gtSame(e, GT.sel), x0 = X(e.gbeg), ww = Math.max(4, X(e.gend + 1) - x0), [r, n] = rowG(e);
     if (sel) mark(e, PAL.select, 5 + L, L - 3, true, rowG(e));
-    name(box(e, 5 + L, L - 3, rowG(e)), gtName(e) + (e.class === 'meteor' && !gtHas(e, gtTracks()) ? ' · missed' : ''), sel ? PAL.select : PAL.tlName);
+    // "missed": a labelled meteor no FMDT track was paired with, to judge FMDT in Campaign; not said in the Catalog,
+    // where the label is the published truth and FMDT a layer among others
+    name(box(e, 5 + L, L - 3, rowG(e)), gtName(e) + (e.class === 'meteor' && R.src.kind !== 'catalog' && !gtHas(e, gtTracks()) ? ' · missed' : ''), sel ? PAL.select : PAL.tlName);
   });
   placeNames();
   if (GT.sel) (gtPairs().e2t.get(gtEntries().find(e => gtSame(e, GT.sel))) || []).forEach(t => {   // what FMDT found for the selected label

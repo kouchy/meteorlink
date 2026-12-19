@@ -17,6 +17,8 @@ import time
 
 FILE = "settings.yaml"
 FILE_MAX = 64 * 1024
+NAMES_MAX = 200   # names withdrawn at most
+NAME_MAX = 80     # characters of one
 
 # key: (default, type, least, most, unit, what it is). Grouped by the first part of the key (one table in the file).
 SPEC = {
@@ -42,8 +44,17 @@ SPEC = {
                              "objects that start within any 10 seconds of a proposal: a burst no shower gives"),
     "proposals.waiting_max": (300, int, 1, 300, "",
                               "proposals waiting for the team, all senders together (300 at most)"),
+    "names.publish_annotators": (False, bool, 0, 1, "",
+                                 "show who made and who last changed each label of the ground truth (the logins of the team); "
+                                 "default: publish_annotators of catalog.toml"),
+    "names.publish_proposers": (True, bool, 0, 1, "",
+                                "show the name or pseudonym of a visitor whose proposal was accepted, \"(proposed by ...)\" in the note "
+                                "of the label; off: \"(proposed by a visitor)\""),
+    "names.withdrawn": ([], list, 0, NAMES_MAX, "",
+                        "names or pseudonyms withdrawn on their owner's request: shown as \"a visitor\" everywhere the site "
+                        "shows a label (the data are not changed: the site hides them when it serves them)"),
 }
-GROUPS = {"downloads": "Downloads", "proposals": "Proposals of labels"}
+GROUPS = {"downloads": "Downloads", "proposals": "Proposals of labels", "names": "Names of the people"}
 
 
 class SettingsError(ValueError):
@@ -67,6 +78,29 @@ def check(key, value):
     if key not in SPEC:
         raise SettingsError("no such setting: %s" % key)
     default, typ, lo, hi, unit, _ = SPEC[key]
+    if typ is bool:   # yes / no: a bool (true / false of YAML), or the text of the page
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            value = value.strip().lower() == "true"
+        if not isinstance(value, bool):
+            raise SettingsError("%s: true or false" % key)
+        return value
+    if typ is list:   # names: a list of texts (or one text, a name a line or after a comma), kept without repeats
+        if isinstance(value, str):
+            value = [x for ln in value.splitlines() for x in ln.split(",")]
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise SettingsError("%s: a list of names" % key)
+        out = []
+        for x in value:
+            x = " ".join(x.split())
+            if not x:
+                continue
+            if len(x) > NAME_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in x):
+                raise SettingsError("%s: a name of %d characters at most, on one line" % (key, NAME_MAX))
+            if x.lower() not in (o.lower() for o in out):
+                out.append(x)
+        if len(out) > hi:
+            raise SettingsError("%s: %d names at most" % (key, hi))
+        return out
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         if isinstance(value, str):
             try:
@@ -91,10 +125,12 @@ def check(key, value):
 class Settings:
     """The settings of one catalog folder: get(key), the file read again when it changes (looked at every 5 s)."""
 
-    def __init__(self, folder, name=None):
+    def __init__(self, folder, name=None, defaults=None):
         """name: the file in the folder (settings.yaml; settings.dev.yaml for serve --dev-roles, where anyone may say
-        admin: a demonstration never changes the limits of the real site)."""
+        admin: a demonstration never changes the limits of the real site). defaults: {key: value} that replace those
+        of SPEC (names.publish_annotators: the one of catalog.toml)."""
         self.folder, self.path = folder, os.path.join(folder, name or FILE)
+        self.defaults = {k: check(k, v) for k, v in (defaults or {}).items()}
         self.lock = threading.Lock()
         self.values, self.errors, self.mtime, self.checked = {}, {}, None, 0.0
         self.reload(force=True)
@@ -143,7 +179,12 @@ class Settings:
     def get(self, key):
         self.reload()
         with self.lock:
-            return self.values.get(key, SPEC[key][0])
+            v = self.values.get(key, self.defaults.get(key, SPEC[key][0]))
+        return list(v) if isinstance(v, list) else v
+
+    def default(self, key):
+        v = self.defaults.get(key, SPEC[key][0])
+        return list(v) if isinstance(v, list) else v
 
     def listing(self):
         """Every setting for the Settings page: its value, default, bounds, unit, help; and what is wrong in the file."""
@@ -151,7 +192,8 @@ class Settings:
         with self.lock:
             values, errors = dict(self.values), dict(self.errors)
         return {"file": FILE, "writable": _yaml() is not None, "errors": errors, "groups": GROUPS,
-                "settings": [{"key": k, "value": values.get(k, d), "default": d, "set": k in values, "integer": t is int,
+                "settings": [{"key": k, "value": values.get(k, self.default(k)), "default": self.default(k), "set": k in values,
+                              "type": "bool" if t is bool else "names" if t is list else "number", "integer": t is int,
                               "min": lo, "max": hi, "unit": u, "help": h} for k, (d, t, lo, hi, u, h) in SPEC.items()]}
 
     def set(self, key, value):

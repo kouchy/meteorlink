@@ -37,12 +37,16 @@ const rank = r => ['visitor', 'reader', 'annotator', 'validator', 'admin'].index
 let ROLE = ROLES.includes(localStorage.getItem('catalog_role')) ? localStorage.getItem('catalog_role') : 'visitor';
 // the role of who looks: with accounts (the front server and the LDAP: CAT.account) the one of the account; with
 // --dev-roles (development only) the one chosen in the header, sent with every request
-const myRole = () => !CAT ? 'visitor' : CAT.account ? CAT.account.role || 'visitor' : CAT.dev_roles ? ROLE : 'visitor';
+// --dev-roles also offers the accounts of a simulated LDAP directory (directory.dev.yaml): one taken (LOGIN), its role
+// is the one the real site would give it (roles.dev.yaml and its groups), said by the server (CAT.dev_account)
+let LOGIN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(localStorage.getItem('catalog_login') || '') ? localStorage.getItem('catalog_login') : '';
+const devAcc = () => CAT && CAT.dev_account && CAT.dev_account.login ? CAT.dev_account : null;
+const myRole = () => !CAT ? 'visitor' : CAT.account ? CAT.account.role || 'visitor' : CAT.dev_roles ? (devAcc() ? devAcc().role : ROLE) : 'visitor';
 const can = what => !!CAT && !!CAT.can && rank(myRole()) >= rank(CAT.can[what] || 'admin');
 const need = what => (CAT && CAT.can && CAT.can[what]) || 'admin';   // the role a thing needs: its colour
 const TEAM = ['validator', 'admin'];
 const admin = () => !!CAT && (CAT.account || CAT.dev_roles) && rank(myRole()) >= rank('validator');   // the administration
-const roleHeaders = () => CAT && CAT.dev_roles && ROLE !== 'visitor' ? {'X-Catalog-Role': ROLE} : {};
+const roleHeaders = () => LOGIN ? {'X-Catalog-Login': LOGIN} : CAT && CAT.dev_roles && ROLE !== 'visitor' ? {'X-Catalog-Role': ROLE} : {};
 // a badge of a role: what is shown here because of it
 const roleBadge = r => `<span class="rbadge r-${esc(r)}" title="Shown to ${esc(ROLE_INFO[r] ? ROLE_INFO[r][1].toLowerCase() : r)}s and above">${icon(ROLE_INFO[r] ? ROLE_INFO[r][0] : 'user', 'sm')}${esc(ROLE_INFO[r] ? ROLE_INFO[r][1] : r)}</span>`;
 
@@ -71,20 +75,41 @@ function roleUi() {
       : A.login_url ? `<a class="btn small" href="${esc(A.login_url)}" title="For the team: the account of the laboratory">${icon('log-in', 'sm')}Sign in</a>` : '';
   }
   $('#roleW').hidden = !(CAT && CAT.dev_roles);
-  $('#roleT').textContent = ROLE_INFO[ROLE][1];
-  $('#roleI').setAttribute('name', ROLE_INFO[ROLE][0]);
+  const me = myRole(), da = devAcc(), D = CAT && CAT.dev_account;
+  $('#roleT').textContent = da ? da.login : ROLE_INFO[me][1];
+  $('#roleI').setAttribute('name', ROLE_INFO[me][0]);
   const rb = $('#roleW [data-pop]');
-  for (const r of ROLES) rb.classList.toggle('r-' + r, r === ROLE);
-  rb.classList.toggle('rolebtn', ROLE !== 'visitor');
-  for (const b of document.querySelectorAll('[data-role]')) b.setAttribute('aria-pressed', String(b.dataset.role === ROLE));
-  $('#adminLink').hidden = rank(ROLE) < rank('validator');
+  for (const r of ROLES) rb.classList.toggle('r-' + r, r === me);
+  rb.classList.toggle('rolebtn', me !== 'visitor');
+  for (const b of document.querySelectorAll('[data-role]')) b.setAttribute('aria-pressed', String(!da && b.dataset.role === ROLE));
+  const ra = $('#roleAcc');   // the accounts of the simulated directory, each with the role the real site would give it
+  ra.hidden = !D;
+  if (D) ra.innerHTML = `<span class="t">Accounts · simulated LDAP</span>
+    ${D.accounts.length ? `<div class="rolelist acclist" role="group" aria-label="Account">${D.accounts.map(a => `<button type="button" data-login="${esc(a.login)}" class="r-${esc(a.role === 'reader' ? 'visitor' : a.role)}" aria-pressed="${String(!!da && da.login === a.login)}">
+      ${icon(ROLE_INFO[a.role] ? ROLE_INFO[a.role][0] : 'user', 'sm')}<b>${esc(a.login)}</b><span>${esc(a.name || '')}${a.name ? ' · ' : ''}${esc(a.role)}</span></button>`).join('')}</div>`
+      : `<p>No account in <span class="mono">${esc(D.file)}</span> of the catalog folder.</p>`}
+    ${D.error ? `<p class="err">${esc(D.error)}</p>` : ''}
+    <p>Signed in as one of them, the role comes from the roles of the site and the groups of the account, as on the real site.</p>`;
+  $('#adminLink').hidden = rank(me) < rank('validator');
   document.documentElement.dataset.role = myRole();   // the style of what each role adds (catalog.css, .rolep)
 }
 document.addEventListener('click', e => {
   if (e.target.closest('[data-pop="rolePop"]')) setTimeout(() => quotaBars($('#roleQ')), 0);   // opened: what is left today
+  const a = e.target.closest('[data-login]');
+  if (a) {   // an account of the simulated directory: the catalog again as it sees it
+    LOGIN = a.dataset.login; localStorage.setItem('catalog_login', LOGIN);
+    api('api/catalog').then(c => { CAT = c; roleUi(); route.keepPops = true; route(); quotaBars($('#roleQ')); });
+    return;
+  }
   const b = e.target.closest('[data-role]');
-  if (!b || b.dataset.role === ROLE) return;
-  ROLE = b.dataset.role; localStorage.setItem('catalog_role', ROLE); roleUi();
+  if (!b || (b.dataset.role === ROLE && !LOGIN)) return;
+  ROLE = b.dataset.role; localStorage.setItem('catalog_role', ROLE);
+  if (LOGIN) {   // back to a role without an account
+    LOGIN = ''; localStorage.removeItem('catalog_login');
+    api('api/catalog').then(c => { CAT = c; roleUi(); route.keepPops = true; route(); quotaBars($('#roleQ')); });
+    return;
+  }
+  roleUi();
   route.keepPops = true; route();   // the page again for this role, the menu of the roles left open (to try another)
   quotaBars($('#roleQ'));           // the limits of this role
 });
@@ -331,8 +356,11 @@ function licenceText(id) {   // the licence of a dataset as a visitor reads it: 
   if (!id) return '<span class="muted">not stated: ask the owner before reusing them</span>';
   return l ? `<a href="${esc(l[3])}" rel="noopener" title="${esc(l[1])}">${esc(l[0])}</a> <span class="muted">· ${esc(l[2])}</span>` : esc(id);
 }
-async function editLicence(d) {   // a list of the usual ones, explained; else the one written
-  const v = d.license || '', known = licenceOf(v), other = v && !known;
+// The box that chooses a licence (the page of a dataset and Administration > Datasets): the usual ones, explained;
+// else the one written. Resolves to the licence chosen ('' : not stated), null when cancelled.
+async function chooseLicence(v) {
+  v = v || '';
+  const known = licenceOf(v), other = v && !known;
   const asked = ask({title: 'Licence of this dataset', yes: 'Save', html: `<p class="note">What others may do with these recordings. Choose the one that fits, or write another.</p>
     <div class="liclist">${LICENCES.map(([id, name, what, url]) => `<label class="licopt"><input type="radio" name="lic" value="${esc(id)}"${known && known[0] === id ? ' checked' : ''}>
       <span><b>${esc(id)}</b> <span class="muted">${esc(name)}</span> <a href="${esc(url)}" target="_blank" rel="noopener" title="Its text">${icon('external-link', 'sm')}</a><br><span class="note">${esc(what)}</span></span></label>`).join('')}
@@ -340,10 +368,13 @@ async function editLicence(d) {   // a list of the usual ones, explained; else t
         <input type="text" id="lic_other" maxlength="100" placeholder="its name or SPDX identifier, e.g. CC-BY-ND-4.0" value="${esc(other ? v : '')}" style="width:100%"></span></label>
       <label class="licopt"><input type="radio" name="lic" value="-"${v ? '' : ' checked'}><span><b>Not stated</b><br><span class="note">Nobody may reuse them without asking the owner.</span></span></label></div>`});
   $('#lic_other').addEventListener('focus', () => { document.querySelector('input[name="lic"][value=""]').checked = true; });   // writing one: chosen
-  if (!await asked) return;
+  if (!await asked) return null;
   const pick = document.querySelector('input[name="lic"]:checked');
-  const nv = !pick || pick.value === '-' ? '' : pick.value || $('#lic_other').value.trim();
-  if (nv !== v) edited(d.id, () => post('api/admin/dataset', {d: d.id, field: 'license', value: nv}));
+  return !pick || pick.value === '-' ? '' : pick.value || $('#lic_other').value.trim();
+}
+async function editLicence(d) {
+  const v = d.license || '', nv = await chooseLicence(v);
+  if (nv !== null && nv !== v) edited(d.id, () => post('api/admin/dataset', {d: d.id, field: 'license', value: nv}));
 }
 function typed(v) {   // what a key of a table holds: a number, yes / no, else the text
   v = v.trim();
@@ -762,17 +793,28 @@ function aDatasets(box, A) {
     if (!d) return;
     $('#a_open').href = '/d/' + d.id;
     if (tl) tl.dim(x => x.id === d.id);   // the one chosen stands out
-    $('#a_fields').innerHTML = Object.entries(A.fields).map(([k, f]) => `<div class="afield"><label class="wide">${esc(k)}${f.required ? ' *' : ''}
+    $('#a_fields').innerHTML = Object.entries(A.fields).map(([k, f]) => k === 'license' ? `<div class="afield"><span class="wide">${esc(k)}${f.required ? ' *' : ''}
+        <span class="licnow" data-licnow>${licenceText(d.license)}</span></span><span class="note">${esc(f.help)}</span>
+        <button class="btn small" type="button" data-lic>${icon('list', 'sm')}Choose…</button><span class="note" data-said="license"></span></div>`
+      : `<div class="afield"><label class="wide">${esc(k)}${f.required ? ' *' : ''}
         ${k === 'summary' || k === 'cite' ? `<textarea data-field="${k}" maxlength="${f.max}" rows="3">${esc(d[k])}</textarea>` : `<input type="text" data-field="${k}" maxlength="${f.max}" value="${esc(d[k])}">`}</label>
         <span class="note">${esc(f.help)}</span><button class="btn small" type="button" data-save="${k}">${icon('check', 'sm')}Save</button><span class="note" data-said="${k}"></span></div>`).join('');
-    for (const b of document.querySelectorAll('[data-save]')) b.onclick = async () => {
-      const k = b.dataset.save, said = document.querySelector(`[data-said="${k}"]`), v = document.querySelector(`[data-field="${k}"]`).value;
+    const save = async (b, k, v) => {
+      const said = document.querySelector(`[data-said="${k}"]`);
       b.classList.add('busy');
       try {
         const r = await post('api/admin/dataset', {d: d.id, field: k, value: v});
         d[k] = r.after || ''; said.textContent = r.before === r.after ? 'unchanged' : 'saved'; said.classList.remove('err');
         CAT = await api('api/catalog');   // the list and the pages show the new text (the role stays: CAT is never empty)
       } catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
+    };
+    for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => save(b, b.dataset.save, document.querySelector(`[data-field="${b.dataset.save}"]`).value);
+    const lb = document.querySelector('[data-lic]');   // the licence: the same box as on the page of the dataset
+    if (lb) lb.onclick = async () => {
+      const nv = await chooseLicence(d.license);
+      if (nv === null) return;
+      await save(lb, 'license', nv);
+      document.querySelector('[data-licnow]').innerHTML = licenceText(d.license);
     };
   };
   $('#a_ds').onchange = () => { history.replaceState(null, '', '/admin/datasets?d=' + encodeURIComponent($('#a_ds').value)); show(); };
@@ -835,9 +877,12 @@ function aSettings(box, A) {
       <span class="mono">catalog.toml</span>.</p>
     ${S.writable ? '' : `<p class="note err">ruamel.yaml is not installed on the server (python3-ruamel.yaml): the defaults hold and cannot be changed here.</p>`}
     ${errs.length ? `<div class="note err">${errs.map(([k, e]) => `<div><span class="mono">${esc(k)}</span>: ${esc(e)}</div>`).join('')}</div>` : ''}
-    ${Object.entries(groups).map(([g, xs]) => `<div class="panel rolep r-admin setpanel"><h3>${icon(g === 'downloads' ? 'download' : 'upload')}${esc(S.groups[g] || g)} ${roleBadge('admin')}</h3>
-      <div class="setlist">${xs.map(x => `<div class="setline"><label for="s_${esc(x.key)}"><b>${esc(x.help)}</b><span class="mono muted">${esc(x.key)} · default ${esc(x.default)}${x.unit ? ' ' + esc(x.unit) : ''} · from ${esc(x.min)} to ${esc(x.max)}</span></label>
-        <span class="setin"><input type="number" id="s_${esc(x.key)}" data-set="${esc(x.key)}" value="${esc(x.value)}" min="${x.min}" max="${x.max}" step="${x.integer ? 1 : 'any'}"${S.writable ? '' : ' disabled'}>${x.unit ? `<span class="muted">${esc(x.unit)}</span>` : ''}</span>
+    ${Object.entries(groups).map(([g, xs]) => `<div class="panel rolep r-admin setpanel"><h3>${icon({downloads: 'download', proposals: 'upload', names: 'user'}[g] || 'settings')}${esc(S.groups[g] || g)} ${roleBadge('admin')}</h3>
+      <div class="setlist">${xs.map(x => `<div class="setline${x.type === 'names' ? ' wide' : ''}"><label for="s_${esc(x.key)}"><b>${esc(x.help)}</b><span class="mono muted">${esc(x.key)} · default ${
+          x.type === 'bool' ? (x.default ? 'yes' : 'no') : x.type === 'names' ? 'none' : esc(x.default) + (x.unit ? ' ' + esc(x.unit) : '') + ` · from ${esc(x.min)} to ${esc(x.max)}`}</span></label>
+        <span class="setin">${x.type === 'bool' ? `<input type="checkbox" id="s_${esc(x.key)}" data-set="${esc(x.key)}"${x.value ? ' checked' : ''}${S.writable ? '' : ' disabled'}>`
+          : x.type === 'names' ? `<textarea id="s_${esc(x.key)}" data-set="${esc(x.key)}" rows="3" placeholder="a name a line"${S.writable ? '' : ' disabled'}>${esc((x.value || []).join('\n'))}</textarea>`
+          : `<input type="number" id="s_${esc(x.key)}" data-set="${esc(x.key)}" value="${esc(x.value)}" min="${x.min}" max="${x.max}" step="${x.integer ? 1 : 'any'}"${S.writable ? '' : ' disabled'}>`}${x.unit ? `<span class="muted">${esc(x.unit)}</span>` : ''}</span>
         <span class="setact"><button class="btn small" type="button" data-sset="${esc(x.key)}"${S.writable ? '' : ' disabled'}>${icon('check', 'sm')}Save</button>
           ${x.set ? `<button class="btn small" type="button" data-sdef="${esc(x.key)}" title="Back to the default (${esc(x.default)})">${icon('rotate-ccw', 'sm')}</button>` : ''}
           <span class="note" data-ssaid="${esc(x.key)}"></span></span></div>`).join('')}</div></div>`).join('')}`;
@@ -847,7 +892,10 @@ function aSettings(box, A) {
     try { await post('api/admin/settings', {key, value}); notify('ok', 'Setting saved', 2500); route(); }
     catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
   };
-  for (const b of document.querySelectorAll('[data-sset]')) b.onclick = () => save(b.dataset.sset, document.querySelector(`[data-set="${CSS.escape(b.dataset.sset)}"]`).value, b);
+  for (const b of document.querySelectorAll('[data-sset]')) b.onclick = () => {
+    const i = document.querySelector(`[data-set="${CSS.escape(b.dataset.sset)}"]`);
+    save(b.dataset.sset, i.type === 'checkbox' ? i.checked : i.tagName === 'TEXTAREA' ? i.value.split('\n') : i.value, b);
+  };
   for (const b of document.querySelectorAll('[data-sdef]')) b.onclick = () => save(b.dataset.sdef, null, b);
 }
 
@@ -856,7 +904,9 @@ function aRoles(box, A) {
   const R = A.roles, S = A.accounts;
   const list = v => (v || []).join(', ');
   box.innerHTML = `<p class="note">An account takes the highest role among those of its login and of its groups. An account in none is a reader, as a visitor.
-      ${R.live ? 'Signed in by the front server (the LDAP of the laboratory).' : 'The LDAP is not connected yet (development roles): the roles are ready for when it is.'}
+      ${R.live ? 'Signed in by the front server (the LDAP of the laboratory).' : A.directory && A.directory.startsWith('simulated')
+        ? 'The LDAP is not connected yet (development roles): a simulated directory (<span class="mono">directory.dev.yaml</span>) gives the accounts of the menu of the role and their groups, searched as the real one will be.'
+        : 'The LDAP is not connected yet (development roles): the roles are ready for when it is.'}
       Kept in <span class="mono">${esc(R.file)}</span> of the catalog folder, read again when it changes; the file before a change is kept as <span class="mono">${esc(R.file)}.bak</span>.</p>
     ${R.error ? `<p class="note err">${esc(R.error)}</p>` : ''}${S && S.ldap_error ? `<p class="note err">The directory did not answer the last time: ${esc(S.ldap_error)}.</p>` : ''}
     ${S && S.rescue_admin ? `<p class="note">Rescue admin (catalog.toml, not changeable here): <span class="mono">${esc(S.rescue_admin)}</span>.</p>` : ''}
@@ -868,6 +918,7 @@ function aRoles(box, A) {
         <div class="actions"><button class="btn small" type="button" data-rsave="${r}">${icon('check', 'sm')}Save</button>
           ${!(e.groups || []).length ? `<button class="btn small" type="button" data-rdef="${r}" title="The group of this role in the LDAP">${icon('plus', 'sm')}${esc(R.defaults[r])}</button>` : ''}
           <span class="note" data-rsaid="${r}"></span></div></div>`; }).join('')}</div>
+    ${membersSection(A)}
     <h2>${icon('table', 'sm')}What each role may do</h2>
     <div class="scroll"><table class="data"><thead><tr><th></th>${['visitor', 'annotator', 'validator', 'admin'].map(r => `<th>${roleBadge(r)}</th>`).join('')}</tr></thead><tbody>
       ${Object.entries(R.can).map(([k, c]) => `<tr><td class="wrap">${esc(c.what)}</td>${['visitor', 'annotator', 'validator', 'admin'].map(r => `<td>${rank(r) >= rank(c.need) ? icon('check', 'sm') : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -880,7 +931,31 @@ function aRoles(box, A) {
     catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
   };
   for (const b of document.querySelectorAll('[data-rsave]')) b.onclick = () => save(b.dataset.rsave, b);
+  const mf = $('#m_fresh');
+  if (mf) mf.onclick = async () => {   // the directory asked again now, not in ten minutes
+    mf.classList.add('busy');
+    try { aRoles(box, await api('api/admin?fresh=1')); }
+    catch (e) { notify('error', e.message); } finally { mf.classList.remove('busy'); }
+  };
   for (const b of document.querySelectorAll('[data-rdef]')) b.onclick = () => { document.querySelector(`[data-rg="${b.dataset.rdef}"]`).value = R.defaults[b.dataset.rdef]; save(b.dataset.rdef, b); };
+}
+
+// who is in the groups of the roles, as the directory says (the real LDAP, or the simulated one of --dev-roles): each
+// login with its name and the role it gets; the groups of roles.yaml and those of DEFAULT_GROUPS (meteorlink_*)
+function membersSection(A) {
+  const M = A.members;
+  if (!M) return '';
+  const role = l => M.roles[l] || 'reader';
+  const person = l => `<span class="member r-${esc(role(l) === 'reader' ? 'visitor' : role(l))}" title="${esc(M.names[l] || l)} · ${esc(role(l))}">${icon(ROLE_INFO[role(l)] ? ROLE_INFO[role(l)][0] : 'user', 'sm')}<b class="mono">${esc(l)}</b>${M.names[l] ? `<span class="muted">${esc(M.names[l])}</span>` : ''}</span>`;
+  return `<section id="m_sec"><h2>${icon('users', 'sm')}Members of the groups <span class="note">${esc(A.directory)} · read ${esc((M.utc || '').replace('T', ' ').replace('Z', ' UTC'))}</span>
+      <button class="btn small hbtn" type="button" id="m_fresh" title="Ask the directory again now (else every ten minutes)">${icon('refresh-cw', 'sm')}Read again</button></h2>
+    ${M.error ? `<p class="note err">${esc(M.error)}</p>` : ''}
+    <div class="scroll"><table class="data members"><thead><tr><th>group</th><th>gives</th><th>members (role each one gets)</th></tr></thead><tbody>
+      ${Object.entries(M.groups).map(([g, ms]) => {
+        const gives = ['admin', 'validator', 'annotator'].filter(r => (A.roles.roles[r] || {groups: []}).groups.includes(g));
+        return `<tr><td class="mono">${esc(g)}</td><td>${gives.length ? gives.map(roleBadge).join(' ') : '<span class="note">no role in the roles file</span>'}</td>
+          <td class="wrap">${ms === null || ms === undefined ? '<span class="note">not in the directory</span>' : ms.length ? ms.map(person).join(' ') : '<span class="note">nobody</span>'}</td></tr>`;
+      }).join('')}</tbody></table></div></section>`;
 }
 
 function aAudit(box, A) {

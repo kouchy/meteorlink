@@ -44,12 +44,14 @@ GROUP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}")
 GROUPS_TTL = 600.0      # seconds the groups of a login are kept
 GROUPS_KEPT = 500       # logins whose groups are kept at most
 CONFIG_KEYS = {"header": str, "ldap": str, "groups_base": str, "rescue_admin": str, "login_url": str, "logout_url": str,
-               "roles": str, "proxy_secret_file": str, "ldap_ca": str}
+               "roles": str, "proxy_secret_file": str, "ldap_ca": str, "users_base": str}
 PROXY_HEADER = "X-Catalog-Proxy"   # the secret of the front server (proxy_secret_file): a local process cannot say a login
 LDAP_TIMEOUT = 3.0      # seconds to reach the directory and to get its answer
 LDAP_PAUSE = 60.0       # after a failure of the directory, nobody asks it again for this long (its own roles meanwhile)
 ROLES_MAX = 256 * 1024  # bytes of roles.yaml at most (a larger one is refused, never read in part)
 HEADER_RE = re.compile(r"X-[A-Za-z0-9-]{1,40}")
+MEMBERS_MAX = 2000      # logins of one group shown at most
+MEMBERS_TTL = 600.0     # seconds the members of the groups are kept (Administration > Accounts and roles)
 
 
 class AccountsError(ValueError):
@@ -111,6 +113,50 @@ def parse_roles(text):
     return out
 
 
+def _connect(url, ca=None):
+    """An anonymous, read-only ldap3 Connection to the directory (ldaps:// checked against ca when given)."""
+    import ldap3
+    tls = None
+    if ca:
+        import ssl
+        tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=ca)
+    return ldap3.Connection(ldap3.Server(url, connect_timeout=LDAP_TIMEOUT, tls=tls), auto_bind=True,
+                            receive_timeout=LDAP_TIMEOUT, read_only=True)
+
+
+def ldap_members(url, base, groups, users_base="", connection=None, ca=None):
+    """The members of the posixGroup entries named groups under base: {group (case folded): [logins, sorted]} (a
+    group the directory does not have: absent), and their names {login: cn} when users_base is given (the posixAccount
+    entries uid=<login> under it). One connection for all; raises on any failure of the directory."""
+    import ldap3
+    from ldap3.utils.conv import escape_filter_chars
+    conn = connection or _connect(url, ca)
+    try:
+        out, names = {}, {}
+        for g in groups:
+            ok = conn.search(base, "(&(objectClass=posixGroup)(cn=%s))" % escape_filter_chars(g), search_scope=ldap3.SUBTREE,
+                             attributes=["cn", "memberUid"], size_limit=10)
+            if not ok and conn.result.get("result") not in (0, 4, 32):   # 32: no such object (an empty base)
+                raise RuntimeError("LDAP search failed under %s: %s" % (base, conn.result.get("description")))
+            for e in conn.entries:
+                a = e.entry_attributes_as_dict
+                ms = sorted({m for m in a.get("memberUid", []) if isinstance(m, str) and LOGIN_RE.fullmatch(m)})
+                out[g.casefold()] = ms[:MEMBERS_MAX]
+        if users_base:
+            for login in sorted({m for ms in out.values() for m in ms})[:MEMBERS_MAX]:
+                ok = conn.search(users_base, "(&(objectClass=posixAccount)(uid=%s))" % escape_filter_chars(login),
+                                 search_scope=ldap3.SUBTREE, attributes=["cn", "displayName"], size_limit=1)
+                for e in conn.entries if ok else []:
+                    a = e.entry_attributes_as_dict
+                    v = (a.get("displayName") or a.get("cn") or [""])[0]
+                    if isinstance(v, str) and v:
+                        names[login] = v[:80]
+        return out, names
+    finally:
+        if connection is None:
+            conn.unbind()
+
+
 def ldap_groups(url, base, login, connection=None, ca=None):
     """The cn of the posixGroup entries under base whose memberUid is login (an anonymous search), case folded (the
     names of LDAP are compared without case). connection: an ldap3 Connection already made (the tests give a mock one).
@@ -118,15 +164,7 @@ def ldap_groups(url, base, login, connection=None, ca=None):
     Raises on any failure of the directory."""
     import ldap3
     from ldap3.utils.conv import escape_filter_chars
-    if connection is None:
-        tls = None
-        if ca:
-            import ssl
-            tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=ca)
-        conn = ldap3.Connection(ldap3.Server(url, connect_timeout=LDAP_TIMEOUT, tls=tls), auto_bind=True,
-                                receive_timeout=LDAP_TIMEOUT, read_only=True)
-    else:
-        conn = connection
+    conn = connection or _connect(url, ca)
     try:
         ok = conn.search(base, "(&(objectClass=posixGroup)(memberUid=%s))" % escape_filter_chars(login),
                          search_scope=ldap3.SUBTREE, attributes=["cn"], size_limit=1000)
@@ -146,7 +184,7 @@ def ldap_groups(url, base, login, connection=None, ca=None):
 class Accounts:
     """The accounts of one catalog folder: identity (header), groups (LDAP), roles (roles.yaml)."""
 
-    def __init__(self, folder, conf, groups_of=None):
+    def __init__(self, folder, conf, groups_of=None, members_of=None):
         conf = dict(conf or {})
         bad = set(conf) - set(CONFIG_KEYS)
         if bad:
@@ -161,6 +199,9 @@ class Accounts:
         if self.rescue and not LOGIN_RE.fullmatch(self.rescue):
             raise AccountsError("[accounts] rescue_admin: a login")
         self.ldap, self.base = conf.get("ldap", ""), conf.get("groups_base", "")
+        self.users_base = conf.get("users_base", "")   # optional: the names of the members (Accounts and roles)
+        if self.users_base and not self.ldap:
+            raise AccountsError("[accounts] users_base goes with ldap")
         if bool(self.ldap) != bool(self.base):
             raise AccountsError("[accounts]: ldap and groups_base go together")
         if self.ldap and not re.fullmatch(r"ldaps?://[A-Za-z0-9.-]+(:\d{1,5})?", self.ldap):
@@ -194,6 +235,10 @@ class Accounts:
             raise AccountsError("[accounts] roles: a file name of the catalog folder (roles.yaml)")
         self.path = os.path.join(folder, name)
         self._groups_of = groups_of or (lambda login: ldap_groups(self.ldap, self.base, login, ca=self.ca or None) if self.ldap else set())
+        self._members_of = members_of or (lambda gs: ldap_members(self.ldap, self.base, gs, self.users_base, ca=self.ca or None)
+                                          if self.ldap else ({}, {}))
+        self.members_cache = None   # (time, groups asked, (members, names), error)
+        self.members_lock = threading.Lock()
         self.lock = threading.Lock()
         self.roles, self.error, self.sig = {}, None, None
         self.cache = {}   # login -> (time, groups or None, error)
@@ -309,6 +354,43 @@ class Accounts:
                 if groups & ent["groups"] and rank(role) > rank(best):
                     best = role
         return best
+
+    def members(self, extra=(), fresh=False):
+        """Who is in the groups of the roles (those of DEFAULT_GROUPS, those of roles.yaml, extra): {"groups": {group:
+        [logins] or None when the directory does not have it}, "names": {login: name}, "error": what the directory said,
+        "roles": {login: role}, "utc": when it was read}. Kept MEMBERS_TTL (fresh: read again); one reading at a
+        time, the directory's pause after a failure respected."""
+        self.reload()
+        with self.lock:
+            roles = {r: {"users": set(e["users"]), "groups": set(e["groups"])} for r, e in self.roles.items()}
+        want = sorted({g.casefold() for g in DEFAULT_GROUPS.values()} | {g for e in roles.values() for g in e["groups"]}
+                      | {g.casefold() for g in extra if GROUP_RE.fullmatch(g)})
+        with self.members_lock:
+            hit = self.members_cache
+            if not (hit and hit[1] == want and not fresh and time.monotonic() - hit[0] < MEMBERS_TTL):
+                got, err = ({}, {}), None
+                if time.monotonic() < self.down_until:
+                    err = "the directory did not answer a moment ago: asked again in a minute"
+                    got = hit[2] if hit else got
+                else:
+                    try:
+                        got = self._members_of(want)
+                    except Exception as e:   # ldap3 raises its own errors: any of them means "no answer"
+                        err = "%s: %s" % (type(e).__name__, str(e)[:200])
+                        with self.lock:
+                            self.down_until = time.monotonic() + LDAP_PAUSE
+                        got = hit[2] if hit else got
+                hit = self.members_cache = (time.monotonic(), want, got, err, time.time())
+        members, names = hit[2]
+        out_roles = {}
+        for login in sorted({m for ms in members.values() for m in ms} | {u for e in roles.values() for u in e["users"]}):
+            best = "reader"
+            for r, e in roles.items():
+                if (login in e["users"] or any(login in members.get(g, []) for g in e["groups"])) and rank(r) > rank(best):
+                    best = r
+            out_roles[login] = "admin" if login == self.rescue else best
+        return {"groups": {g: members.get(g) for g in want}, "names": dict(names), "error": hit[3], "roles": out_roles,
+                "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(hit[4]))}
 
     def status(self):
         """What an admin sees of the accounts: the roles file, its error, the directory."""
@@ -483,3 +565,109 @@ def _set_role(path, role, users, groups):
             pass
         raise
     return before, out
+
+
+SIM_FILE = "directory.dev.yaml"
+SIM_BASE, SIM_USERS = "ou=Groups,dc=dalek", "ou=Users,dc=dalek"
+SIM_MAX = 64 * 1024
+
+
+class SimDirectory:
+    """A simulated LDAP directory for serve --dev-roles (development only, never with [accounts]): directory.dev.yaml
+    of the catalog folder, with the structure of the laboratory's (posixGroup / memberUid under ou=Groups, posixAccount
+    under ou=Users), loaded into an ldap3 directory in memory and searched by the very functions that search the real
+    one (ldap_groups, ldap_members). Read again when the file changes. Without ldap3, the same answers from the file.
+
+        # directory.dev.yaml
+        users:                         # login: name
+          acassagne: Adrien Cassagne
+          jdoe: Jane Doe
+        groups:                        # cn: [logins]
+          meteorlink_admin: [acassagne]
+          meteorlink_annotator: [jdoe]
+    """
+
+    def __init__(self, folder):
+        self.path = os.path.join(folder, SIM_FILE)
+        self.lock = threading.Lock()
+        self.sig, self.users, self.groups, self.conn, self.error = None, {}, {}, None, None
+
+    def _load(self):
+        try:
+            st = os.stat(self.path)
+            sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except OSError:
+            sig = None
+        if sig == self.sig:
+            return
+        self.sig, self.users, self.groups, self.conn, self.error = sig, {}, {}, None, None
+        if sig is None:
+            return
+        try:
+            if sig[1] > SIM_MAX:
+                raise ValueError("larger than %d kB" % (SIM_MAX // 1024))
+            from ruamel.yaml import YAML
+            with open(self.path, encoding="utf-8") as f:
+                doc = YAML(typ="safe", pure=True).load(f.read(SIM_MAX + 1)) or {}
+            if not isinstance(doc, dict) or set(doc) - {"users", "groups"}:
+                raise ValueError("users: {login: name} and groups: {cn: [logins]}, nothing else")
+            users, groups = doc.get("users") or {}, doc.get("groups") or {}
+            if not isinstance(users, dict) or not isinstance(groups, dict):
+                raise ValueError("users and groups: tables")
+            for k, v in users.items():
+                if not (isinstance(k, str) and LOGIN_RE.fullmatch(k) and isinstance(v, str) and 0 < len(v) <= 80):
+                    raise ValueError("users: a login and its name (80 characters at most): %r" % (k,))
+            for k, v in groups.items():
+                if not (isinstance(k, str) and GROUP_RE.fullmatch(k) and isinstance(v, list)
+                        and all(isinstance(x, str) and LOGIN_RE.fullmatch(x) for x in v)):
+                    raise ValueError("groups: a name and its logins: %r" % (k,))
+            self.users, self.groups = dict(users), {k: list(dict.fromkeys(v)) for k, v in groups.items()}
+        except Exception as e:   # ruamel raises its own errors: any of them means "not this file"
+            self.error = "%s is not used: %s" % (SIM_FILE, str(e).splitlines()[0][:200] if str(e) else type(e).__name__)
+            return
+        try:
+            import ldap3
+        except ImportError:
+            return   # the same answers from the file
+        conn = ldap3.Connection(ldap3.Server("simulated"), client_strategy=ldap3.MOCK_SYNC)
+        for cn, members in self.groups.items():
+            conn.strategy.add_entry("cn=%s,%s" % (cn, SIM_BASE), {"objectClass": ["posixGroup"], "cn": cn, "memberUid": members,
+                                                                  "gidNumber": 1000})
+        for login, name in self.users.items():
+            conn.strategy.add_entry("uid=%s,%s" % (login, SIM_USERS), {"objectClass": ["posixAccount"], "uid": login, "cn": name})
+        conn.bind()
+        self.conn = conn
+
+    def groups_of(self, login):
+        with self.lock:
+            self._load()
+            if self.conn is not None:
+                return ldap_groups(None, SIM_BASE, login, connection=self.conn)
+            return {g.casefold() for g, ms in self.groups.items() if login in ms}
+
+    def members_of(self, groups):
+        with self.lock:
+            self._load()
+            if self.conn is not None:
+                return ldap_members(None, SIM_BASE, groups, SIM_USERS, connection=self.conn)
+            byname = {g.casefold(): sorted(ms) for g, ms in self.groups.items()}
+            out = {g: byname[g.casefold()] for g in groups if g.casefold() in byname}
+            return out, {m: self.users[m] for ms in out.values() for m in ms if m in self.users}
+
+    def accounts(self):
+        """The logins of the directory (users, and members of a group), with their names; and what is wrong."""
+        with self.lock:
+            self._load()
+            logins = sorted(set(self.users) | {m for ms in self.groups.values() for m in ms})
+            return [{"login": x, "name": self.users.get(x, "")} for x in logins], self.error
+
+    def has(self, login):
+        return any(a["login"] == login for a in self.accounts()[0])
+
+
+def dev_accounts(folder):
+    """(Accounts, SimDirectory) of serve --dev-roles: the roles of roles.dev.yaml, the groups of the simulated
+    directory, the login in X-Catalog-Login (said by the page; anyone may say any)."""
+    sim = SimDirectory(folder)
+    acc = Accounts(folder, {"header": "X-Catalog-Login", "roles": "roles.dev.yaml"}, groups_of=sim.groups_of, members_of=sim.members_of)
+    return acc, sim

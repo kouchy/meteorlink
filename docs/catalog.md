@@ -286,6 +286,27 @@ proxy_secret_file = "proxy.secret"  # a secret (16+ characters, chmod 600) the f
 ldap_ca = "/etc/ssl/certs/lab-ca.pem"   # with ldaps://: the directory is checked (else its answers are not authenticated)
 login_url = "/login"                # where the front server signs in and out (links in the header of the page)
 logout_url = "/logout"
+users_base = "ou=Users,dc=dalek"    # optional: the names of the members (posixAccount uid=<login>, cn or displayName)
+```
+
+*Administration > Accounts and roles* also lists **who is in the groups** of the roles (those of `roles.yaml` and the
+three `meteorlink_*`), with their names when `users_base` is given and the role each one gets; read from the
+directory at most every ten minutes (*Read again*: now).
+
+**A simulated directory for the demonstration.** With `serve --dev-roles`, `directory.dev.yaml` in the catalog folder
+is loaded into an LDAP directory in memory (ldap3, the structure of the laboratory's) and searched by the very
+functions that will search the real one. The menu of the role then also offers its accounts: signed in as one of
+them (header `X-Catalog-Login`, said by the page), the role comes from `roles.dev.yaml` and the groups of the account,
+as on the real site; the audit log names the login. Without the file, the menu offers the roles only.
+
+```yaml
+# directory.dev.yaml
+users:                               # login: name
+  acassagne: Adrien C.
+  jdoe: Jane Doe
+groups:                              # cn: [logins]
+  meteorlink_admin: [acassagne]
+  meteorlink_annotator: [jdoe]
 ```
 
 `roles.yaml`, in the catalog folder, gives the roles to logins and to groups (comments allowed); a login takes the
@@ -422,7 +443,14 @@ proposals:
   max_per_minute: 6          # objects other than stars per minute of the session, on average, beyond which a proposal is not plausible
   max_in_10s: 12             # objects other than stars that start within ten seconds, at most
   waiting_max: 300           # proposals waiting in all
+names:
+  publish_annotators: false  # show who made and last changed each label (default: publish_annotators of catalog.toml)
+  publish_proposers: true    # show "(proposed by NAME)" in the note of a new object accepted from a proposal; off: "a visitor"
+  withdrawn: [Jane Doe]      # names withdrawn on their owner's request: "a visitor" wherever the site shows a label
 ```
+
+The names are hidden when the site serves the labels (the viewer, the files of the labels, the extracts, the search
+of the objects: all go through one function, `web.Handler.read_session`); the data are never changed.
 
 ### Proposals of labels
 

@@ -476,3 +476,11 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .mapsplit::after { content: ""; position: absolute; top: calc(50% - 1.5px); height: 3px; left: calc(50% - 1.25rem); right: calc(50% - 1.25rem);
   border-radius: 2px; background: var(--border-strong); transition: background .12s, left .12s, right .12s; }
 .mapsplit:hover::after, .mapsplit.on::after, .mapsplit:focus-visible::after { background: var(--accent); left: var(--sp-2); right: var(--sp-2); }
+.afield > span.wide { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
+.afield .licnow { color: var(--text); }
+.setline.wide { grid-template-columns: minmax(0, 1fr) auto; }
+.setline.wide .setin { grid-column: 1; }
+.setline.wide .setin textarea { width: 100%; min-width: 16rem; box-sizing: border-box; }
+.rolelist.acclist { max-height: 15rem; overflow: auto; }
+.members .member { display: inline-flex; align-items: center; gap: .3rem; margin: .1rem .5rem .1rem 0; color: var(--rc, var(--text)); }
+.members .member b { color: var(--text-strong); }
