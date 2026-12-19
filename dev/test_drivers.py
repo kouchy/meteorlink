@@ -11,6 +11,9 @@ touches a camera:
     that writes gray frames, a fake ffprobe and a fake v4l2-ctl (Python scripts written here, named by the variables
     FFMPEG, FFPROBE, V4L2_CTL), so that it is tested on macOS too. A real webcam is not tested here.
 
+  - the Basler driver runs a fake basler_meteor_night (a Python script that records its arguments and writes the
+    files of a night) and reads a fake /sys/bus/usb/devices: what is checked is the translation of the contract into
+    the options of the program, the signals passed on, the pruning of a preview, not the program itself;
   - the direct reader of the V4L2 driver (ioctl, mmap) runs in this process against a fake kernel (KERNEL of the
     driver replaced): the layouts of the structures and the numbers of the ioctls are checked against the values of
     linux/videodev2.h on 64 bits, not against a real device.
@@ -49,6 +52,7 @@ from meteorlink.review import segz                     # noqa: E402
 
 DEMO = os.path.join(ROOT, "drivers", "demo", "meteorlink-demo")
 V4L2 = os.path.join(ROOT, "drivers", "v4l2", "meteorlink-v4l2")
+BASLER = os.path.join(ROOT, "drivers", "basler", "meteorlink-basler")
 FFMPEG = shutil.which("ffmpeg")
 W, H = 32, 24
 
@@ -161,7 +165,7 @@ def needs_ffmpeg():
 # ------------------------------------------------------------------------------------------------------------------ #
 
 def test_manifests(tmp):
-    for d in ("demo", "v4l2"):
+    for d in ("demo", "v4l2", "basler"):
         m = mldriver.load_manifest(os.path.join(ROOT, "drivers", d, "driver.toml"))
         assert m["name"] == d and os.access(os.path.join(ROOT, "drivers", d, m["binary"]), os.X_OK)
         names = {s["name"] for s in m["settings"]}
@@ -863,6 +867,155 @@ def test_v4l2_direct_refused(tmp):
         f.write('reader = "direct"\n')
     rc, _, err = run([V4L2, "acquire", "--camera", "avfoundation:0", "--settings", s, "--out", out], env=env)
     assert rc == 1 and "reader = ffmpeg" in err and not os.path.exists(out), err
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# Basler driver, around a fake basler_meteor_night
+# ------------------------------------------------------------------------------------------------------------------ #
+
+FAKE_BASLER = r"""
+import json, os, signal, sys, time
+a = sys.argv[1:]
+log = os.environ["FAKE_LOG"]
+cfg = a[a.index("--config") + 1] if "--config" in a else None
+with open(log, "a") as f:
+    f.write(json.dumps({"argv": a, "camemu": os.environ.get("PYLON_CAMEMU"),
+                        "black": [l for l in open(cfg).read().splitlines() if l.startswith("BlackLevel\t")] if cfg else None}) + "\n")
+def say(m):
+    sys.stderr.write("[%s] %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m)); sys.stderr.flush()
+if "--help" in a:
+    print("Usage: basler_meteor_night ...\n                         Codecs built in: none zstd"); sys.exit(1)
+if os.environ.get("FAKE_REFUSE"):
+    say("(EE) camera configuration failed: PixelFormat not available"); sys.exit(1)
+if "--configure-only" in a:
+    say("(II) camera settings: acA1920-40um SN 40123456 | 1920x1200 Mono12p | exposure=40000 us"); sys.exit(0)
+night = a[a.index("--night-dir") + 1]
+stop = []
+signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+for d in ("recording", "acquisition", "config"):
+    os.makedirs(os.path.join(night, d), exist_ok=True)
+json.dump({"width": 4, "height": 2, "pixel_format": "Mono8", "frame_bytes": 8, "resulting_frame_rate": 5},
+          open(os.path.join(night, "acquisition", "session_20261219_200000.000000.json"), "w"))
+say("(II) camera acA1920-40um SN 40123456 opened")
+k, end = 0, time.monotonic() + float(os.environ.get("FAKE_SECONDS", "1"))
+while not stop and time.monotonic() < end:
+    name = os.path.join(night, "recording", "seg_20261219_2000%02d.000000" % k)
+    open(name + ".bin", "wb").write(b"\x07" * 8)
+    open(name + ".csv", "w").write("Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n")
+    say("grabbed=%d gaps=0 err=0 overflow=0 | disk: written=%d (5.0 fps) free=100.0GB pool_free=16/16" % (k, k))
+    k += 1
+    time.sleep(0.2)
+say("(II) stopping, flushing queues...")
+open(os.path.join(night, "acquisition", "summary_20261219_200100.000000.txt"), "w").write("ACQUISITION SUMMARY\n")
+sys.exit(0)
+"""
+
+
+def fake_basler(tmp):
+    """A fake basler_meteor_night and a fake /sys/bus/usb/devices (a Basler camera on USB 3, a mouse)."""
+    usb, prog = os.path.join(tmp, "usb"), os.path.join(tmp, "basler_meteor_night")
+    for n, vendor, product, serial, speed in (("2-1", "2676", "acA1920-40um", "40123456", "5000"),
+                                              ("1-3", "046d", "USB Mouse", "", "12")):
+        os.makedirs(os.path.join(usb, n))
+        for k, v in (("idVendor", vendor), ("product", product), ("serial", serial), ("speed", speed)):
+            with open(os.path.join(usb, n, k), "w") as f:
+                f.write(v + "\n")
+    with open(prog, "w") as f:
+        f.write("#!%s\n%s" % (sys.executable, textwrap.dedent(FAKE_BASLER)))
+    os.chmod(prog, 0o755)
+    return {"METEORLINK_USB_SYSFS": usb, "METEORLINK_BASLER_BIN": prog, "FAKE_LOG": os.path.join(tmp, "calls.jsonl")}
+
+
+def basler_calls(env):
+    with open(env["FAKE_LOG"]) as f:
+        return [json.loads(line) for line in f if '"--help"' not in line]
+
+
+def opt(argv, name):
+    return argv[argv.index(name) + 1] if name in argv else None
+
+
+def test_basler_probe_check_configure(tmp):
+    env = fake_basler(tmp)
+    rc, out, err = run([BASLER, "probe"], env=env)
+    cams = json.loads(out)["cameras"]
+    assert rc == 0 and [(c["id"], c["model"]) for c in cams] == [("40123456", "acA1920-40um")], (out, err)
+    rc, out, _ = run([BASLER, "check", "--camera", "40123456"], env=env)
+    r = json.loads(out)
+    checks = {c["name"]: c["level"] for c in r["checks"]}
+    assert rc == 0 and checks["program"] == checks["camera"] == checks["usb3"] == checks["pfs"] == "ok", r
+    assert r["codecs"] == ["none", "zstd"], r["codecs"]                 # from the --help of the program
+    rc, out, _ = run([BASLER, "check", "--camera", "999"], env=env)
+    assert rc == 1 and {c["name"]: c["level"] for c in json.loads(out)["checks"]}["camera"] == "error"
+    s = os.path.join(tmp, "s.toml")
+    with open(s, "w") as f:
+        f.write('black_level = 3.0\ngain = "18"\n')
+    rc, out, err = run([BASLER, "configure", "--camera", "40123456", "--settings", s], env=env)
+    assert rc == 0 and json.loads(out)["applied"]["camera_settings"].startswith("acA1920-40um SN 40123456"), (out, err)
+    c = basler_calls(env)[-1]
+    a = c["argv"]
+    assert a[0] == "--configure-only" and opt(a, "--serial") == "40123456" and opt(a, "--gain") == "18"
+    assert opt(a, "--pixel-format") == "Mono12p" and opt(a, "--fps") == "25" and opt(a, "--gamma") == "1"
+    assert "--exposure-us" not in a                                     # the exposure of the .pfs
+    assert c["black"] == ["BlackLevel\t{BlackLevelSelector=All}\t3.00000"], c["black"]   # a copy with the black level
+    assert not os.path.exists(opt(a, "--config"))                        # the copy is gone
+    rc, _, err = run([BASLER, "configure", "--camera", "40123456"], env=dict(env, FAKE_REFUSE="1"))
+    assert rc == 1 and "PixelFormat not available" in err, err
+
+
+def test_basler_acquire(tmp):
+    """acquire: the options of the program, the settings file in config/ once the camera is open, SIGTERM passed on."""
+    env = fake_basler(tmp)
+    s = os.path.join(tmp, "s.toml")
+    with open(s, "w") as f:
+        f.write('pixel_format = "Mono8"\nexposure_us = 39800\n')
+    out = os.path.join(tmp, "night")
+    until = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 3600))
+    p = start([BASLER, "acquire", "--camera", "40123456", "--settings", s, "--out", out, "--until", until,
+               "--fmdt-fifo", os.path.join(tmp, "fifo"), "--fmdt-black", "auto", "--compress", "zstd",
+               "--segment-s", "120"], out, env=dict(env, FAKE_SECONDS="30"))
+    time.sleep(1.5)
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(timeout=10) == 0
+    a = basler_calls(env)[-1]["argv"]
+    for k, v in (("--night-dir", out), ("--until", until), ("--fmdt-fifo", os.path.join(tmp, "fifo")),
+                 ("--fmdt-black", "auto"), ("--compress", "zstd"), ("--segment-s", "120"), ("--status-s", "10"),
+                 ("--exposure-us", "39800"), ("--pixel-format", "Mono8"), ("--serial", "40123456")):
+        assert opt(a, k) == v, (k, opt(a, k), a)
+    assert "--fmdt-shift" not in a and "--duration-min" not in a
+    assert os.path.exists(os.path.join(out, "config", "camera_config.toml"))
+    assert glob.glob(os.path.join(out, "acquisition", "summary_*.txt"))   # the program ended cleanly
+    assert check_log(out) >= 2
+    # refused by the program: exit 1, no settings file written in the night
+    out2 = os.path.join(tmp, "night2")
+    rc, _, err = run([BASLER, "acquire", "--camera", "40123456", "--settings", s, "--out", out2], out=None,
+                     env=dict(env, FAKE_REFUSE="1"))
+    assert rc == 1 and not os.path.exists(os.path.join(out2, "config")), err
+    # a codec the program was not built with, the emulator in Mono12p: refused before the program runs
+    n = len(basler_calls(env))
+    rc, _, err = run([BASLER, "acquire", "--out", out2, "--compress", "lz4"], env=env)
+    assert rc == 1 and "built with none, zstd" in err, err
+    rc, _, err = run([BASLER, "acquire", "--camera", "emulator", "--out", out2], env=env)
+    assert rc == 1 and "Mono8 only" in err and len(basler_calls(env)) == n, err
+
+
+def test_basler_preview_emulator(tmp):
+    """preview with the pylon camera emulator: PYLON_CAMEMU and its serial, no .pfs; only the newest segments left."""
+    env = fake_basler(tmp)
+    s = os.path.join(tmp, "s.toml")
+    with open(s, "w") as f:
+        f.write('pixel_format = "Mono8"\n')
+    pv = os.path.join(tmp, "preview")
+    rc, _, err = run([BASLER, "preview", "--camera", "emulator", "--settings", s, "--out", pv, "--duration-min", "0.05"],
+                     out=None, env=dict(env, FAKE_SECONDS="2"))
+    assert rc == 0, err
+    c = basler_calls(env)[-1]
+    a = c["argv"]
+    assert c["camemu"] == "1" and opt(a, "--serial") == "0815-0000" and "--config" not in a, c
+    assert opt(a, "--segment-s") == "2" and opt(a, "--duration-min") == "0.05" and "--fmdt-fifo" not in a
+    segs = glob.glob(os.path.join(pv, "recording", "seg_*.bin"))
+    assert 1 <= len(segs) <= 2 and len(glob.glob(os.path.join(pv, "recording", "seg_*.csv"))) == len(segs), segs
+    return "%d segments left" % len(segs)
 
 
 def main():

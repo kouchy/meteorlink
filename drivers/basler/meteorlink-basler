@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""meteorlink-basler: the MeteorLink camera driver of Basler cameras (pylon), around basler_meteor_night (contract 1,
+docs/dev/camera-drivers.md).
+
+basler_meteor_night (this folder, 'make basler_meteor_night') does the acquisition: the grab loop, the segments, the
+status lines, the FMDT feed, the files of layout 2 (--night-dir). This program only turns the commands of the
+contract into its options:
+
+    meteorlink-basler probe                         the Basler cameras on USB (/sys/bus/usb/devices, vendor 2676)
+    meteorlink-basler configure --camera SN --settings basler.toml
+    meteorlink-basler acquire --camera SN --settings basler.toml --out NIGHT --until 2026-12-14T05:45:00 --fmdt-fifo F
+
+It stays the parent of basler_meteor_night: it passes on SIGTERM, SIGINT and SIGUSR1, keeps only the newest segments
+of a preview, writes config/camera_config.toml once the camera is opened, and exits with the status of the program.
+The settings exposure_us, gain, gamma, fps and pixel_format are applied on top of the .pfs file of the setting pfs;
+black_level is written in a temporary copy of that .pfs (the program has no option for it).
+
+The camera id 'emulator' is the pylon camera emulator (PYLON_CAMEMU, serial 0815-0000): a test pattern in Mono8,
+for trying the driver without a camera. probe does not list it.
+
+The variables METEORLINK_BASLER_BIN (the program) and METEORLINK_USB_SYSFS (/sys/bus/usb/devices) are for the tests.
+"""
+
+import glob
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
+
+import mldriver  # noqa: E402  (found through the line above)
+from mldriver import DriverError  # noqa: E402
+
+BIN = os.environ.get("METEORLINK_BASLER_BIN") or os.path.join(HERE, "basler_meteor_night")
+USB = os.environ.get("METEORLINK_USB_SYSFS", "/sys/bus/usb/devices")
+BASLER_VENDOR = "2676"
+EMULATOR, EMULATOR_SERIAL = "emulator", "0815-0000"
+DEFAULT_EXPOSURE_US = 40000    # as run_night.sh: without a .pfs, the exposure of the acA1920-40um at 25 fps
+BLACK_LINE_RE = re.compile(r"^(BlackLevel\t(?:\{[^}\n]*\}\t)?)(\S+)[ \t]*$", re.M)
+
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def usb_cameras():
+    """[{id, model, serial, detail, usb_mbps}] of the Basler devices on USB. The serial of the USB device is the serial
+    number pylon gives (--serial)."""
+    out = []
+    try:
+        names = sorted(os.listdir(USB))
+    except OSError:
+        return out
+    for n in names:
+        d = os.path.join(USB, n)
+        if read_text(os.path.join(d, "idVendor")) != BASLER_VENDOR:
+            continue
+        serial = read_text(os.path.join(d, "serial"))
+        speed = read_text(os.path.join(d, "speed"))
+        cam = {"id": serial or n, "model": read_text(os.path.join(d, "product")) or "Basler camera", "serial": serial,
+               "detail": "USB %s, %s Mb/s" % (n, speed or "?"), "usb_mbps": int(speed) if speed.isdigit() else None}
+        if speed.isdigit() and int(speed) < 5000:
+            cam["problem"] = "on a USB 2 port (%s Mb/s): plug it into a USB 3 port" % speed
+        out.append(cam)
+    return out
+
+
+def pfs_path(settings):
+    """The .pfs of the settings (relative: to this folder), None for none; DriverError when it is missing."""
+    p = settings["pfs"].strip()
+    if not p:
+        return None
+    p = p if os.path.isabs(p) else os.path.join(HERE, p)
+    if not os.path.isfile(p):
+        raise DriverError("camera .pfs file not found: %s" % p)
+    return p
+
+
+def with_black_level(pfs, black, folder):
+    """A copy of the .pfs in folder with every BlackLevel line set to black; the .pfs itself when black < 0."""
+    if black < 0:
+        return pfs
+    if not pfs:
+        raise DriverError("a black level needs a .pfs file (setting pfs): it is written in a copy of it")
+    with open(pfs, errors="replace") as f:
+        text = f.read()
+    new, n = BLACK_LINE_RE.subn(lambda m: m.group(1) + "%.5f" % black, text)
+    if not n:
+        raise DriverError("no BlackLevel line in %s" % os.path.basename(pfs))
+    out = os.path.join(folder, "%s.black%g.pfs" % (os.path.splitext(os.path.basename(pfs))[0], black))
+    with open(out, "w") as f:
+        f.write(new)
+    return out
+
+
+def camera_args(cam_id, s, folder):
+    """(options of basler_meteor_night for the camera and its settings, environment)."""
+    env = dict(os.environ)
+    if cam_id == EMULATOR:
+        if s["pixel_format"] != "Mono8":
+            raise DriverError("the pylon camera emulator gives Mono8 only (setting pixel_format)")
+        env["PYLON_CAMEMU"] = "1"   # with it the real camera is still listed first: the emulator is chosen by serial
+        return ["--serial", EMULATOR_SERIAL, "--fps", "%g" % s["fps"], "--pixel-format", "Mono8"], env
+    args = ["--serial", cam_id] if cam_id else []
+    pfs = with_black_level(pfs_path(s), s["black_level"], folder)
+    if pfs:
+        args += ["--config", pfs]
+    if s["exposure_us"] > 0:
+        args += ["--exposure-us", str(s["exposure_us"])]
+    elif not pfs:
+        args += ["--exposure-us", str(DEFAULT_EXPOSURE_US)]
+    args += ["--gain", s["gain"]]
+    if s["gamma"] > 0:
+        args += ["--gamma", "%g" % s["gamma"]]
+    return args + ["--fps", "%g" % s["fps"], "--pixel-format", s["pixel_format"]], env
+
+
+def program():
+    if not os.access(BIN, os.X_OK):
+        raise DriverError("%s not found: build it (make basler_meteor_night in %s)" % (BIN, HERE))
+    return BIN
+
+
+def last_error(text):
+    errs = [line for line in text.splitlines() if "(EE)" in line]
+    return errs[-1].split("(EE)", 1)[1].strip() if errs else text.strip()[-300:]
+
+
+class BaslerDriver(mldriver.Driver):
+    def probe(self, args):
+        return usb_cameras()
+
+    def codecs(self, manifest):
+        """The codecs basler_meteor_night was built with: its --help says them."""
+        try:
+            r = subprocess.run([program(), "--help"], capture_output=True, text=True, timeout=10)
+        except (DriverError, OSError, subprocess.TimeoutExpired):
+            return ["none"]
+        m = re.search(r"Codecs built in:\s*(.*)", r.stdout + r.stderr)
+        built = m.group(1).split() if m else ["none"]
+        return [c for c in manifest["codecs"] if c in built or c == "none"]
+
+    def check(self, args, settings):
+        r = {"program": (os.access(BIN, os.X_OK), BIN if os.access(BIN, os.X_OK) else
+                         "%s not found: make basler_meteor_night in %s" % (BIN, HERE))}
+        cams = usb_cameras()
+        if args.camera == EMULATOR:
+            r["camera"] = (True, "the pylon camera emulator (test pattern)")
+        else:
+            cam = next((c for c in cams if not args.camera or c["id"] == args.camera), None)
+            r["camera"] = (bool(cam), "%s %s, %s" % (cam["model"], cam["serial"], cam["detail"]) if cam else
+                           "no Basler camera (USB vendor 2676)%s on USB" % (" " + args.camera if args.camera else ""))
+            if cam and cam.get("usb_mbps"):
+                r["usb3"] = (cam["usb_mbps"] >= 5000, "%s Mb/s" % cam["usb_mbps"])
+        if sys.platform.startswith("linux"):
+            mb = read_text("/sys/module/usbcore/parameters/usbfs_memory_mb")
+            if mb.isdigit():
+                r["usbfs"] = (int(mb) >= 1000 or int(mb) == 0, "%s MB" % mb)
+        try:
+            p = pfs_path(settings)
+            r["pfs"] = (True, p or "none: the settings of the camera itself, exposure %d us" % DEFAULT_EXPOSURE_US)
+        except DriverError as e:
+            r["pfs"] = (False, str(e))
+        return r
+
+    def configure(self, cam_id, settings):
+        with tempfile.TemporaryDirectory(prefix="meteorlink-basler-") as tmp:
+            args, env = camera_args(cam_id, settings, tmp)
+            cmd = [program(), "--configure-only"] + args
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=env)
+            except subprocess.TimeoutExpired:
+                raise DriverError("basler_meteor_night --configure-only did not answer in 90 s") from None
+        out = r.stdout + r.stderr
+        if r.returncode:
+            raise DriverError("camera configuration failed: %s" % last_error(out))
+        m = re.search(r"\(II\) camera settings: (.*)", out)
+        return {"camera_settings": m.group(1).strip() if m else None}
+
+    def acquire(self, args, manifest, preview):
+        if args.until and args.duration_min is not None:
+            raise DriverError("--until and --duration-min: give one of them")
+        if args.until and mldriver.parse_until(args.until) <= time.time():
+            raise DriverError("--until is in the past")
+        settings = mldriver.read_settings(args.settings, manifest)
+        if args.compress not in self.codecs(manifest):
+            raise DriverError("--compress %s: basler_meteor_night was built with %s (rebuild it with libzstd-dev / "
+                              "liblz4 installed)" % (args.compress, ", ".join(self.codecs(manifest))))
+        fifo = getattr(args, "fmdt_fifo", None)
+        tmp = tempfile.mkdtemp(prefix="meteorlink-basler-")
+        try:
+            cam, env = camera_args(args.camera, settings, tmp)
+            cmd = [program()] + cam + [
+                "--night-dir", args.out, "--segment-s", str(max(1, round(args.segment_s))),
+                "--status-s", str(max(1, round(args.status_s))), "--ram-mb", str(args.ram_mb),
+                "--min-free-gb", "%g" % args.min_free_gb, "--compress", args.compress,
+                "--compress-level", str(args.compress_level)]
+            if args.until:
+                cmd += ["--until", args.until]
+            elif args.duration_min is not None or preview:
+                cmd += ["--duration-min", "%g" % (args.duration_min if args.duration_min is not None else 10)]
+            if fifo:
+                cmd += ["--fmdt-fifo", fifo, "--fmdt-black", args.fmdt_black, "--fmdt-black-period",
+                        "%g" % args.fmdt_black_period, "--fmdt-backlog", str(args.fmdt_backlog)]
+                if args.fmdt_shift >= 0:
+                    cmd += ["--fmdt-shift", str(args.fmdt_shift)]
+            return self._run(cmd, env, args, preview)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _run(self, cmd, env, args, preview):
+        """Runs basler_meteor_night to its end: signals passed on, preview segments pruned, settings file copied."""
+        mldriver.log("(II) running %s" % " ".join(cmd))
+        sys.stderr.flush()
+        proc = subprocess.Popen(cmd, env=env)
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGUSR1):
+            signal.signal(sig, lambda signum, _frame: proc.send_signal(signum))
+        copied = False
+
+        def copy_settings():
+            """The settings file in config/, once the camera is open (a refused start writes nothing)."""
+            if args.settings and glob.glob(os.path.join(args.out, "acquisition", "session_*.json")):
+                os.makedirs(os.path.join(args.out, "config"), exist_ok=True)
+                shutil.copyfile(args.settings, os.path.join(args.out, "config", "camera_config.toml"))
+                return True
+            return False
+
+        while proc.poll() is None:
+            copied = copied or copy_settings()
+            if preview:
+                segs = sorted(p for p in glob.glob(os.path.join(args.out, "recording", "seg_*"))
+                              if p.endswith((".bin", ".binz")))
+                for s in segs[:-args.keep] if args.keep else []:
+                    for p in (s, os.path.splitext(s)[0] + ".csv"):
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+            time.sleep(0.5)
+        if not copied:
+            copy_settings()
+        rc = proc.returncode
+        return rc if rc in (mldriver.EXIT_OK, mldriver.EXIT_REFUSED, mldriver.EXIT_FAILED) else mldriver.EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), BaslerDriver()))

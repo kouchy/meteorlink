@@ -329,6 +329,15 @@ class Driver:
         """A Camera for acquire and preview; stop is a threading.Event set when the command must end."""
         raise NotImplementedError
 
+    def codecs(self, manifest):
+        """The codecs of the manifest this machine can write now. Default: those of segz.py (this library)."""
+        return available_codecs(manifest)
+
+    def acquire(self, args, manifest, preview):
+        """acquire and preview. Default: the frames of camera(), written by this library. A driver whose own program
+        records (basler_meteor_night) runs it here instead."""
+        return acquire(args, manifest, self, preview)
+
 
 # ------------------------------------------------------------------------------------------------------------------ #
 # ffmpeg as a frame source
@@ -780,10 +789,10 @@ def acquire(args, manifest, driver, preview=False):
         stop_at = t0 + 600   # a preview never runs for ever: 10 minutes unless told otherwise
     if args.compress not in manifest["codecs"]:
         raise DriverError("--compress %s: this driver writes %s" % (args.compress, ", ".join(manifest["codecs"])))
-    if args.compress not in available_codecs(manifest):
+    if args.compress not in driver.codecs(manifest):
         raise DriverError("--compress %s: not possible on this machine (it can write: %s; zstd needs Python 3.14 or "
                           "the zstandard package, lz4 the lz4 package)" % (args.compress,
-                                                                            ", ".join(available_codecs(manifest))))
+                                                                            ", ".join(driver.codecs(manifest))))
     if not 1 <= args.compress_level <= 19:
         raise DriverError("--compress-level: 1 to 19")
     fifo = getattr(args, "fmdt_fifo", None)
@@ -976,7 +985,7 @@ def run_check(args, manifest, driver):
     unknown = set(res) - {c["name"] for c in manifest.get("checks", [])}
     if unknown:
         raise DriverError("checks not in the manifest: %s" % ", ".join(sorted(unknown)))
-    print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "codecs": available_codecs(manifest),
+    print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "codecs": driver.codecs(manifest),
                       "checks": out}, indent=2))
     return EXIT_REFUSED if any(c["level"] == "error" for c in out) else EXIT_OK
 
@@ -1006,7 +1015,7 @@ def main(manifest_path, driver, argv=None):
             print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "camera": args.camera,
                               "applied": applied}, indent=2))
             return EXIT_OK
-        return acquire(args, manifest, driver, preview=args.command == "preview")
+        return driver.acquire(args, manifest, preview=args.command == "preview")
     except DriverError as e:
         log("(EE) %s" % e)
         return EXIT_REFUSED
