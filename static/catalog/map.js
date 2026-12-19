@@ -237,6 +237,12 @@ export function placesMap(host, points, {tiles = null, title = 'Places', note = 
   split.addEventListener('dblclick', () => setH(null));
   split.addEventListener('keydown', e => { const d = {ArrowUp: -24, ArrowDown: 24}[e.key]; if (d) { setH(box.getBoundingClientRect().height + d); e.preventDefault(); } });
   new ResizeObserver(() => draw()).observe(box);
+  // the globe is painted in the colours of the theme (a texture, not CSS): painted again when the theme changes
+  const themes = new MutationObserver(() => {
+    if (!host.isConnected) { themes.disconnect(); return; }   // another page: this map is gone
+    if (view === 'globe' && G) requestAnimationFrame(draw);
+  });
+  themes.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
   requestAnimationFrame(() => { if (W()) fit(); });   // else when the map gets its width (ResizeObserver)
   const at = href => points.find(p => p.href === href);
   return {fit, only(a, b) {
