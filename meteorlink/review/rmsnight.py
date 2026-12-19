@@ -4,6 +4,9 @@ rebuilt from the four images of each FF file (formats/rms.py), its times, and th
 
 One FF file is one segment of the timeline (256 frames, 8 bits). The reader writes nothing in the folder (labels saved
 by MeteorLink Campaign on such a folder go into it, as for a night of ours: ground_truth.json).
+
+PiecesNight does it for any reader whose session is cut in files (`pieces`: each with its name, path, start, w, h,
+fps, frames): RmsNight for RMS, VideoNight for a folder of videos (formats/video.py, read through ffmpeg).
 """
 
 import os
@@ -11,6 +14,7 @@ import time
 
 from meteorlink.review import replay
 from meteorlink.review.formats import rms
+from meteorlink.review.formats import video
 
 
 def is_rms(folder):
@@ -22,8 +26,30 @@ def is_rms(folder):
         return False
 
 
-def _files(folder):
-    """((name, bytes)) of the FF and FTPdetectinfo files of the folder; None when the folder cannot be listed (a file
+def is_video(folder):
+    """True when the folder is a folder of videos (formats/video.py) and no night of ours or of RMS."""
+    try:
+        return (video.Reader.probe(folder) and not rms.Reader.probe(folder)
+                and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder)))
+    except OSError:
+        return False
+
+
+def night_of(folder):
+    """The night of the viewer for a folder: RMS, videos, else ours."""
+    if is_rms(folder):
+        return RmsNight(folder)
+    if is_video(folder):
+        return VideoNight(folder)
+    return replay.Night(folder)
+
+
+def _rms_file(n):
+    return rms.FF_RE.match(n) or rms.FTP_RE.match(n)
+
+
+def _files(folder, match=_rms_file):
+    """((name, bytes)) of the files of the folder the reader reads; None when the folder cannot be listed (a file
     removed while it is listed is only left out)."""
     try:
         names = os.listdir(folder)
@@ -31,7 +57,7 @@ def _files(folder):
         return None
     out = []
     for n in names:
-        if rms.FF_RE.match(n) or rms.FTP_RE.match(n):
+        if match(n):
             try:
                 out.append((n, os.path.getsize(os.path.join(folder, n))))
             except OSError:
@@ -42,9 +68,14 @@ def _files(folder):
 RETRY_S = 20.0   # a night that could not be read again (a file being written): tried again after this
 
 
-class RmsNight(replay.Night):
-    """replay.Night on the FF files of a folder: the same interface (segs, starts, total, locate, frame, frame_utc,
-    bands, g_from_utc, label_g...), no FMDT (launches, frame indexes) but the meteors of RMS (tracks())."""
+class PiecesNight(replay.Night):
+    """replay.Night on the files of a folder a reader reads: the same interface (segs, starts, total, locate, frame,
+    frame_utc, bands, g_from_utc, label_g...), no FMDT (launches, frame indexes); tracks(): those of the reader."""
+    detector = None   # what found its tracks, as the page names it
+    match = staticmethod(_rms_file)
+
+    def open_session(self):
+        raise NotImplementedError
 
     def __init__(self, folder):
         super().__init__(folder)
@@ -54,10 +85,10 @@ class RmsNight(replay.Night):
         with self.lock:
             if time.time() - self.t < max_age and self.segs:
                 return
-            sig = _files(self.folder)
+            sig = _files(self.folder, self.match)
             if (sig != self.sig or self.session is None) and time.time() - self.failed > RETRY_S:   # a file came, went or changed
                 try:
-                    self.session = rms.Session(self.folder)
+                    self.session = self.open_session()
                     self.sig, self.failed = sig, 0.0
                 except (OSError, ValueError):   # a file being written (or the folder gone): the night as it was read
                     self.failed = time.time()   # tried again in RETRY_S, not at every request
@@ -66,7 +97,7 @@ class RmsNight(replay.Night):
             sizes = dict(self.sig or ())
             segs, starts = [], []
             if self.session:
-                for b, x in enumerate(self.session.ffs):
+                for b, x in enumerate(self.session.pieces):
                     s = replay.Segment(x.path, x.start)
                     s.size, s.fb, s.w, s.h, s.fmt, s.fps, s.n = sizes.get(x.name, -1), x.w * x.h, x.w, x.h, "Mono8", x.fps, x.frames
                     segs.append(s)
@@ -77,9 +108,9 @@ class RmsNight(replay.Night):
         self.refresh()
         sess = self.session   # one session for the whole frame: a refresh of another thread may replace it meanwhile
         if sess is None or not sess.frames:
-            raise ValueError("no FF file can be read in %s" % self.folder)
+            raise ValueError("no file can be read in %s" % self.folder)
         g = max(0, min(sess.frames - 1, int(g)))
-        x, k = sess.locate(g)
+        x, k = sess.piece_of(g)
         return sess.frame(g), {"g": g, "w": x.w, "h": x.h, "fmt": "Mono8", "segment": x.name, "frame": k, "frames": x.frames,
                                 "utc": x.start + k / x.fps}
 
@@ -99,6 +130,23 @@ class RmsNight(replay.Night):
         return None
 
     def tracks(self):
-        """The meteors RMS detected, as the detections of the viewer (each with its source)."""
+        """What the reader detected, as the detections of the viewer (each with its source)."""
         self.refresh()
         return self.session.tracks() if self.session else []
+
+
+class RmsNight(PiecesNight):
+    """The FF files of RMS; tracks(): the meteors of its FTPdetectinfo files."""
+    detector = "RMS"
+
+    def open_session(self):
+        return rms.Session(self.folder)
+
+
+class VideoNight(PiecesNight):
+    """The video files of a folder, read through ffmpeg (8-bit gray); no tracks."""
+    detector = "none"
+    match = staticmethod(lambda n: video.EXT_RE.match(n))
+
+    def open_session(self):
+        return video.Session(self.folder)

@@ -53,7 +53,7 @@ Content-Security-Policy is made from it). Without `[map]` the pages load nothing
 ```toml
 title = "Geminids 2026, ground, Basler acA1920-40um, 12 mm"
 summary = "Two nights at the maximum."
-format = "meteorlink-segments"       # the reader (meteorlink/review/formats): meteorlink-segments or rms-ff
+format = "meteorlink-segments"       # the reader (meteorlink/review/formats): meteorlink-segments, rms-ff or video
 path = "2026_12_12_geminids/ground/basler_1920_12mm"
 event = "geminids-2026"              # optional: events/geminids-2026.toml
 campaign = "geminids-2026-ground"    # optional: campaigns/geminids-2026-ground.toml
@@ -117,7 +117,10 @@ map; without, a grid of latitudes and longitudes in the same projection (Mercato
 places, *World* shows the whole world, *3D* the Earth as a globe (WebGL, drawn by the page: `globe.js`), turned with
 the mouse, the places on the side seen; the choice is kept for the next pages. The bar under the map sets its
 height (dragged, or ↑ / ↓; a double-click: its usual height), kept for each map. On the home page the map shows the places of the period
-the timeline above shows (zoomed or scrolled; *All*: every place), and says how many of them it shows. Without tiles, the land under the grid
+the timeline above shows (zoomed or scrolled; *All*: every place), and says how many of them it shows. When none
+is in that period it says so on the map. A click on a dataset or a campaign of the timeline opens its bubble and
+keeps it, with its links: its page, its campaign, and *Show on the map*, which centres the map on its place (that of
+its campaign when the dataset has none of its own) and marks it a while. Escape or a click elsewhere closes it. Without tiles, the land under the grid
 and on the globe is Natural Earth 1:110m (public domain, `static/catalog/world.js`, made by `dev/world_map.py`).
 A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
 
@@ -743,6 +746,7 @@ The readers:
 |---|---|---|
 | `meteorlink-segments` | the frames of MeteorLink: `seg_*.bin` or `.binz`, their `.csv` times, `session_*.json` | everything: viewer, extracts, videos, files |
 | `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; the viewer and its videos (one FF file a segment of the timeline, the meteors of RMS its tracks: `review/rmsnight.py`); no extract (its files are the data), no run of FMDT. Written too: the extract for RMS of a MeteorLink session |
+| `video` | video files (H.264, H.265, MPEG, MJPEG, FFV1, AVI...: `.mp4 .mkv .avi .mov .mts .ts .webm`...), read through ffmpeg | listed, fingerprinted (the decoded frames, one piece per file), its files served one by one, its thumbnail its middle frame; the viewer and its videos (one file a segment of the timeline, 8-bit gray, no tracks); no extract, no run of FMDT |
 
 The viewer reads a night of RMS through `review/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
 (`replay.Night`: its segments, its times, `locate`, `frame`...) on the FF files of the folder, read with `rms.py`; the
@@ -751,6 +755,13 @@ has FF files and no session file of MeteorLink. A file being written leaves the 
 every 20 s); the tracks are read again when an FTPdetectinfo changes. In MeteorLink Campaign, `review.get_night` reads
 such a folder the same way, but its list of nights shows ours only. The extract for RMS reads at most 8 GB of frames
 (about 2 minutes at 1920×1200): its FF files weigh 1/64 of what is read.
+
+A folder of videos is read the same way (`VideoNight`, on `formats/video.py`): ffprobe says the size, the rate, the
+number of frames of each file and the time written in it (`creation_time`), else a date and time in its name
+(`cam_20251213_213015.mp4`, `2025-12-13T21-30-15`), else the date of the file (approximate: `time_from` says which).
+Its files follow each other in time order; ffmpeg decodes 32 frames at a time (one seek) as 8-bit gray, the last
+blocks kept. ffmpeg and ffprobe must be installed (`apt install ffmpeg`); they get their arguments as a list, never
+through a shell, and a name starting with `-` is given with its folder. Colour videos are read as their gray.
 
 An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of
 each pixel, the frame where it came, the mean without it, the standard deviation. `rms.py` reads the layout of

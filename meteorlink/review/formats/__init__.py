@@ -18,8 +18,9 @@ empty list. The interface, for a new format:
 
 import importlib
 
-NAMES = ("meteorlink-segments", "rms-ff")   # the readers, in the order in which a folder is tried
-_MODULES = {"meteorlink-segments": "meteorlink.review.formats.segments", "rms-ff": "meteorlink.review.formats.rms"}
+NAMES = ("meteorlink-segments", "rms-ff", "video")   # the readers, in the order in which a folder is tried
+_MODULES = {"meteorlink-segments": "meteorlink.review.formats.segments", "rms-ff": "meteorlink.review.formats.rms",
+            "video": "meteorlink.review.formats.video"}
 
 
 class FormatError(ValueError):

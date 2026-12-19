@@ -135,7 +135,7 @@ def test_queue(cat):
     a = admin.add_request(cat, d, "n1", fm, "first", "admin")
     b = admin.add_request(cat, d, "n1", dict(fm, hyst_hi="90"), "second", "admin")
     mode = oct(os.stat(os.path.join(cat, "requests", a["id"] + ".json")).st_mode & 0o777)
-    check("a request is readable by the other program (another account)", mode == "0o644", mode)
+    check("a request is readable by the other program (another account of the group of the catalog), not by the others", mode == "0o640", mode)
     r = runner.claim(cat)
     check("the oldest request first, now running", r["id"] == a["id"] and r["state"] == "running" and r["progress"] == 0)
     try:

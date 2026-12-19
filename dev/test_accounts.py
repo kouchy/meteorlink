@@ -244,7 +244,7 @@ def test_site(tmp):
     U = lambda login: {"X-Remote-User": login, "Origin": base} if login else {"Origin": base}
     try:
         c0 = json.loads(get(base, "/api/catalog")[1])
-        check("site: a visitor, the address to sign in; no dev roles", c0["account"] == {"login": None, "role": "visitor", "login_url": "/login", "logout_url": "/logout"}
+        check("site: a visitor, the address to sign in; no dev roles", c0["account"] == {"login": None, "role": "visitor", "name": None, "login_url": "/login", "logout_url": "/logout"}
               and c0["dev_roles"] is False and c0["proposals"] is True, c0.get("account"))
         c1 = json.loads(get(base, "/api/catalog", U("alice"))[1])
         check("site: a signed-in account and its role", c1["account"]["login"] == "alice" and c1["account"]["role"] == "validator", c1["account"])

@@ -33,6 +33,7 @@ from meteorlink.catalog import runner   # the 8-bit frames as FMDT got them (bla
 from meteorlink.review import replay
 from meteorlink.review.formats import rms
 from meteorlink.review.formats import rms_write
+from meteorlink.review.formats import video
 from meteorlink.review import segz
 from meteorlink.review.frames import frame_to_hi_lo
 
@@ -557,12 +558,18 @@ To read it with astropy:
 SEGMENTS = "meteorlink-segments"
 
 
-def _rms_names(folder):
-    """The files of an RMS session that /f/ serves: its FF files and FTPdetectinfo files (plain files, no link)."""
+# the formats whose files are the data, served one by one: which names are theirs
+OWN_FILES = {"rms-ff": lambda n: bool(rms.FF_RE.match(n) or rms.FTP_RE.match(n)),
+             "video": lambda n: bool(video.EXT_RE.match(n))}
+
+
+def _rms_names(folder, match=OWN_FILES["rms-ff"]):
+    """The files of a session that /f/ serves for a format of OWN_FILES (RMS: its FF files and FTPdetectinfo files;
+    videos: its video files), plain files, no link."""
     out = []
     for n in sorted(os.listdir(folder)):
         p = os.path.join(folder, n)
-        if (rms.FF_RE.match(n) or rms.FTP_RE.match(n)) and os.path.isfile(p) and not os.path.islink(p):
+        if match(n) and os.path.isfile(p) and not os.path.islink(p):
             out.append((n, os.path.getsize(p)))
     return out
 
@@ -571,9 +578,9 @@ def files(folder, fmt=SEGMENTS):
     """The files of a session that /f/ serves: [(name, bytes)]: its session_*.json (bytes None: made from them), its
     segments (the raw one when a segment is there twice, as the readers do) and their times, in time order. Only
     what file_path() finds again. Listed from the folder: no night is opened. RMS: its FF and FTPdetectinfo files."""
-    if fmt == "rms-ff":
+    if fmt in OWN_FILES:
         try:
-            return _rms_names(folder)
+            return _rms_names(folder, OWN_FILES[fmt])
         except OSError:
             return []
     out = []
@@ -611,8 +618,8 @@ def open_plain(path):
 
 def file_path(folder, name, fmt=SEGMENTS):
     """The path of the file of this session called name, None when it has none: the name is compared, never joined."""
-    if fmt == "rms-ff":   # the name of an FF or FTPdetectinfo file (no "/" can match): only that one is looked at
-        if not (rms.FF_RE.match(name or "") or rms.FTP_RE.match(name or "")):
+    if fmt in OWN_FILES:   # the name of one of its files (no "/" can match): only that one is looked at
+        if not OWN_FILES[fmt](name or "") or "/" in name or "\\" in name:
             return None
         p = os.path.join(folder, name)
         return p if os.path.isfile(p) and not os.path.islink(p) else None   # opened with open_plain() all the same

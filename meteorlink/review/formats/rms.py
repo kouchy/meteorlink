@@ -317,6 +317,12 @@ class Session:
         b = bisect.bisect_right(self.starts, i) - 1
         return self.ffs[b], i - self.starts[b]
 
+    @property
+    def pieces(self):   # the files of the session, in order (review/rmsnight.py)
+        return self.ffs
+
+    piece_of = locate
+
     def frame(self, i):
         """Frame i rebuilt from the summary of its block (Mono8, width * height bytes). The images of the last block
         read are kept: the frames of one block are read one after the other."""
