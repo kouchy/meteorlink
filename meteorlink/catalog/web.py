@@ -27,12 +27,14 @@ from meteorlink.catalog import admin
 from meteorlink.catalog import composite
 from meteorlink.catalog import download
 from meteorlink.catalog import model
+from meteorlink.catalog import proposals
 from meteorlink.catalog import runner
 from meteorlink.catalog import thumbnail
 from meteorlink.core import HERE
 from meteorlink.review import formats
 from meteorlink.review import groundtruth
 from meteorlink.review import host
+from meteorlink.review import proposal as compare
 from meteorlink.review import segz
 from meteorlink.review import replay
 from meteorlink.review import review
@@ -59,6 +61,7 @@ THUMB_RETRY_S = 300                        # a thumbnail that could not be made 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 DECODERS = threading.BoundedSemaphore(4)   # frames decoded at the same time: a crawler cannot take every core
+PROPOSAL_LIMIT = download.Limits(6, 3600)   # proposals of labels per address and hour (proposals.py keeps the queue small)
 SESSIONS = threading.BoundedSemaphore(2)   # sessions whose tracks and labels are being read at the same time
 BODIES = {}                                # (dataset, session, index time) -> encoded answer of /api/session
 BODIES_MAX = 8
@@ -278,7 +281,8 @@ class Handler(BaseHTTPRequestHandler):
         c = self.catalog.fresh()
         self.send_json(200, dict(c.info, datasets=[_summary(d) for _, d in sorted(c.datasets.items())],
                                  events=c.events, campaigns=c.campaigns, dev_roles=self.dev_roles,
-                                 composites=composite.available(), video=video.available()))
+                                 composites=composite.available(), video=video.available(),
+                                 proposals=self.dev_roles))   # where admins exist (roles), a visitor may propose labels
 
     def get_dataset(self, q):
         c = self.catalog.fresh()
@@ -887,6 +891,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse()   # no role, no route: as before roles existed
         if not self.is_admin():
             return self.send_json(403, {"error": "for an admin only"})
+        return self.json_body(most)
+
+    def json_body(self, most):
+        """The JSON object of a POST of a page of this site (Origin, JSON, at most `most` bytes); None when refused
+        (answered)."""
         origin = self.headers.get("Origin")
         if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
             return self.send_json(403, {"error": "from another site"})
@@ -943,7 +952,8 @@ class Handler(BaseHTTPRequestHandler):
         reqs = admin.requests(c.folder)
         for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
             r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
-        self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": reqs,
+        self.send_json(200, {"audit": admin.read_log(c.folder, "audit"), "requests": reqs, "proposals": proposals.listing(c.folder),
+                             "proposals_max": proposals.QUEUE_MAX,
                              "downloads": admin.downloads(c.folder), "queue_max": admin.QUEUE_MAX,
                              "fields": {k: {"max": m, "help": h, "required": k in admin.REQUIRED} for k, (m, h) in admin.FIELDS.items()},
                              "fmdt": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i} for k, _, o, (lo, hi), i in admin.FMDT_PARAMS],
@@ -985,6 +995,73 @@ class Handler(BaseHTTPRequestHandler):
             body = f.read()
         self._send(200, body, "text/plain; charset=utf-8", extra={"Content-Disposition": 'attachment; filename="%s_%s"' % (rid, name)})
 
+    # ---- proposals of labels by the visitors (proposals.py) ---- #
+    def post_proposal(self):
+        """{"d", "s", "name", "file"}: the labels of a visitor (layer.toFile), put in the queue of the admins."""
+        if not self.dev_roles:
+            return self.refuse()   # no admin to read them: the route does not exist
+        if not PROPOSAL_LIMIT.allow(self.visitor()):
+            return self.send_busy(429, "too many proposals from this address: try again in an hour", PROPOSAL_LIMIT.s)
+        body = self.json_body(proposals.BODY_MAX)
+        if body is None:
+            return
+        c = self.catalog.fresh()
+        d, s = body.get("d"), body.get("s")
+        ds = c.session({"d": [d], "s": [s]}) if isinstance(d, str) and isinstance(s, str) else None
+        if not ds:
+            return self.not_found()
+        try:
+            r = proposals.submit(c.folder, ds[0], ds[1], body.get("file"), body.get("name"), self.visitor())
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        except OSError as e:
+            return self.send_json(500, {"error": "cannot be kept now: %s" % type(e).__name__})
+        self.send_json(200, {"ok": True, "proposal": r})
+
+    def _proposal(self, q):
+        """(catalog, proposal, (dataset, session) or None) for an admin; None when refused (answered)."""
+        if not self.dev_roles or not self.is_admin():
+            return self.not_found()
+        c = self.catalog.fresh()
+        r = proposals.read(c.folder, q.get("id", [""])[0])
+        if r is None:
+            return self.not_found()
+        return c, r, c.session({"d": [r.get("dataset", "")], "s": [r.get("session", "")]})
+
+    def get_admin_proposal(self, q):
+        """One proposal and its differences with the published ground truth (review/proposal.py, as Campaign shows them)."""
+        got = self._proposal(q)
+        if got is None:
+            return
+        c, r, ds = got
+        diff, why = None, None
+        if not ds:
+            why = "this session is not published now"
+        elif not SESSIONS.acquire(timeout=20):
+            return self.send_busy(503, "busy, try again")
+        else:
+            try:
+                gc = review.GtContext({"folder": ds[1]["folder"]})
+                diff = compare.proposal(proposals.as_file(r), gc.night, gc.markers(), gc.size())
+            except compare.ProposalError as e:
+                why = str(e)
+            except (ValueError, OSError, KeyError, TypeError, IndexError):
+                why = "this session cannot be read now"
+            finally:
+                SESSIONS.release()
+        self.send_json(200, {"proposal": r, "diff": diff, "diff_error": why})
+
+    def get_admin_proposal_file(self, q):
+        """The proposal as a file of labels, for Proposal... of the Replay of MeteorLink Campaign."""
+        got = self._proposal(q)
+        if got is None:
+            return
+        c, r, ds = got
+        title = ds and "%s, %s" % (ds[0]["title"], ds[1].get("title") or ds[1]["id"])
+        body = json.dumps(proposals.as_file(r, title, self.base_url() + "/d/%s/%s" % (r["dataset"], r["session"])), indent=1).encode()
+        self._send(200, body, "application/json", extra={"Content-Disposition": 'attachment; filename="%s_%s_%s.json"'
+                                                         % (r["dataset"], r["session"], r["id"])})
+
     def post_admin(self, path):
         body = self.admin_body()
         if body is None:
@@ -1006,6 +1083,10 @@ class Handler(BaseHTTPRequestHandler):
                                                                                        body.get("note"), self.WHO)})
             if path == "/api/admin/request/cancel":
                 return self.send_json(200, {"ok": True, "request": admin.cancel_request(c.folder, body.get("id"), self.WHO)})
+            if path == "/api/admin/proposal/state":
+                return self.send_json(200, {"ok": True, "proposal": proposals.set_state(c.folder, body.get("id"), body.get("state"), self.WHO)})
+            if path == "/api/admin/proposal/remove":
+                return self.send_json(200, {"ok": True, "removed": proposals.remove(c.folder, body.get("ids"), self.WHO)})
         except KeyError as e:
             return self.send_json(404, {"error": str(e.args[0])})
         except ValueError as e:
@@ -1027,6 +1108,7 @@ class Handler(BaseHTTPRequestHandler):
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
            "/api/admin/runs": get_admin_runs, "/api/video.mp4": get_video,
+           "/api/admin/proposal": get_admin_proposal, "/api/admin/proposal/file": get_admin_proposal_file,
            "/api/replay/video.mp4": get_video}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
 
     def do_GET(self):
@@ -1073,8 +1155,11 @@ class Handler(BaseHTTPRequestHandler):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/thumbnail":
                 return self.post_thumbnail()
-            if path in ("/api/admin/dataset", "/api/admin/request", "/api/admin/request/cancel"):
+            if path in ("/api/admin/dataset", "/api/admin/request", "/api/admin/request/cancel",
+                        "/api/admin/proposal/state", "/api/admin/proposal/remove"):
                 return self.post_admin(path)
+            if path == "/api/proposal":
+                return self.post_proposal()
             return self.refuse()
         except (BrokenPipeError, ConnectionResetError):
             pass

@@ -1070,6 +1070,115 @@ def test_admin(tmp, data, cat):
     check("the administration wrote nothing in the data", fingerprint(data) == before)
 
 
+def test_proposals(tmp, data, cat):
+    print("proposals of labels by the visitors: the queue of the admins, the differences, the file for Campaign")
+    import bisect
+    from meteorlink.catalog import proposals, web
+    from meteorlink.review import replay
+    before = fingerprint(data)
+    chmod_tree(data, False)
+    try:
+        web.prepare(cat)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        V = {"Content-Type": "application/json"}
+        P = lambda p, o, h=V: get(base, p, "POST", json.dumps(o).encode(), h)
+        check("without roles (no admin to read them): no proposal (405), none offered", P("/api/proposal", {"d": "gem26-a", "s": "12"})[0] == 405
+              and json.loads(get(base, "/api/catalog")[2])["proposals"] is False)
+        srv.shutdown()
+
+        c = web.prepare(cat, dev_roles=True)
+        web.PROPOSAL_LIMIT.seen.clear()
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        A = {"X-Catalog-Role": "admin"}
+        AJ = dict(A, **V)
+        J = lambda p, h=A: json.loads(get(base, p, headers=h)[2])
+        check("with roles: the page may offer it", json.loads(get(base, "/api/catalog")[2])["proposals"] is True)
+        night = replay.Night(c.session({"d": ["gem26-a"], "s": ["12"]})[1]["folder"])
+        night.refresh()
+
+        def utc(g):   # the time of frame g as the viewer gives it (start of its segment, to the ms, + k / fps)
+            i = bisect.bisect_right(night.starts, g) - 1
+            sg = night.segs[i]
+            return round(round(sg.utc0, 3) + (g - night.starts[i]) / (sg.fps or 25.0), 3)
+
+        pub = J("/api/gt?d=gem26-a&s=12", {})["entries"]
+        total = J("/api/replay/info?d=gem26-a&s=12", {})["total"]
+        ents = [{"id": "v1", "class": "meteor", "gbeg": 10, "gend": 14, "xbeg": 100, "ybeg": 50, "xend": 140, "yend": 70, "note": "a  faint\none"},
+                {"id": "v2", "class": "plane", "gbeg": total - 3, "gend": total - 1, "xbeg": None, "ybeg": None, "xend": None, "yend": None}]
+        ents += [dict({k: e.get(k) for k in ("class", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend", "note")}, id="p%d" % i) for i, e in enumerate(pub)]
+        for e in ents:
+            e["utc_beg"], e["utc_end"] = utc(e["gbeg"]), utc(e["gend"])
+        bad = [{"class": "dragon", "gbeg": 1, "gend": 2}, {"class": "meteor", "gbeg": 5, "gend": 2}, {"class": "meteor", "gbeg": 0, "gend": total}, "x"]
+        f = {"format": "meteorlink-catalog-labels", "version": 1, "dataset": "gem26-a", "session": "12", "entries": ents + bad, "evil": "<script>"}
+        code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "  Ada   L. ", "file": f})
+        r = json.loads(b).get("proposal", {})
+        check("a visitor proposes their labels: 200, kept with the name they typed (one line)", code == 200 and r.get("name") == "Ada L."
+              and r.get("count") == len(ents) and r.get("left_out") == 4 and r.get("state") == "waiting" and "place" not in r, (code, b))
+        kept = proposals.read(cat, r["id"])
+        check("only what is checked is kept: the objects, a keyed hash of the address, nothing else of the file",
+              kept and "evil" not in json.dumps(kept) and len(kept["place"]) == 12 and "127.0.0.1" not in json.dumps(kept)
+              and kept["entries"][0]["note"] == "a faint one" and set(kept["entries"][0]) <= {"class", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend", "utc_beg", "utc_end", "note", "id"}, kept)
+        check("nothing of it is public: no route, no file", get(base, "/api/admin/proposal?id=" + r["id"])[0] == 404
+              and get(base, "/proposals/%s.json" % r["id"])[0] == 404 and "Ada" not in get(base, "/api/gt?d=gem26-a&s=12")[2].decode())
+        for what, o in [("no name", {"d": "gem26-a", "s": "12", "name": " ", "file": f}), ("a name too long", {"d": "gem26-a", "s": "12", "name": "x" * 41, "file": f}),
+                        ("a name with a control character", {"d": "gem26-a", "s": "12", "name": "a\x07b", "file": f}),
+                        ("not a file of labels", {"d": "gem26-a", "s": "12", "name": "a", "file": {"entries": ents}}),
+                        ("no label", {"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, entries=[])}),
+                        ("only labels that cannot be read", {"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, entries=bad)}),
+                        ("too many labels", {"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, entries=ents[:1] * (proposals.ENTRIES_MAX + 1))})]:
+            web.PROPOSAL_LIMIT.seen.clear()   # the limit per address is tried below
+            check("proposal refused (400): " + what, P("/api/proposal", o)[0] == 400)
+        web.PROPOSAL_LIMIT.seen.clear()
+        check("proposal refused: a session that is not public (404)", P("/api/proposal", {"d": "cam-b", "s": "x", "name": "a", "file": f})[0] == 404)
+        check("proposal refused: from another site (403)", P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "a", "file": f}, dict(V, Origin="http://evil.example"))[0] == 403)
+        web.PROPOSAL_LIMIT.seen.clear()
+        big = json.dumps({"d": "gem26-a", "s": "12", "name": "a", "file": dict(f, pad="x" * proposals.BODY_MAX)}).encode()
+        check("proposal refused: a body too large (400)", get(base, "/api/proposal", "POST", big, V)[0] == 400)
+        web.PROPOSAL_LIMIT.seen.clear()
+        code = [P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "b", "file": f})[0] for _ in range(web.PROPOSAL_LIMIT.n + 1)]
+        check("proposals per address and hour: limited (429)", code[-1] == 429 and code[:-1] == [200] * web.PROPOSAL_LIMIT.n, code)
+        web.PROPOSAL_LIMIT.seen.clear()
+        a = J("/api/admin")
+        check("the admins see the queue, without the objects", any(x["id"] == r["id"] and x["name"] == "Ada L." and "entries" not in x for x in a["proposals"])
+              and a["proposals_max"] == proposals.QUEUE_MAX, a["proposals"])
+        d = J("/api/admin/proposal?id=" + r["id"])
+        cnt = (d.get("diff") or {}).get("count", {})
+        check("its differences with the published ground truth (the comparison of Campaign): 2 new, the published ones the same",
+              cnt.get("new") == 2 and cnt.get("same") == len(pub) and cnt.get("changed") == 0 and d["diff_error"] is None, (cnt, [(x.get("changes"), x.get("entry"), x.get("was")) for x in d["diff"]["rows"] if x["status"] == "changed"], pub))
+        code, hdr, b = get(base, "/api/admin/proposal/file?id=" + r["id"], headers=A)
+        ff = json.loads(b)
+        check("the file for Proposal... of Campaign: its labels as proposed, and who proposed them", code == 200 and "attachment" in hdr.get("Content-Disposition", "")
+              and ff["format"] == "meteorlink-catalog-labels" and ff["proposed_by"] == "Ada L." and len(ff["entries"]) == len(ents)
+              and ff["entries"][0]["note"] == "a faint one", ff)
+        code, _, b = P("/api/admin/proposal/state", {"id": r["id"], "state": "accepted"}, AJ)
+        check("an admin marks it accepted", code == 200 and proposals.read(cat, r["id"])["state"] == "accepted", b)
+        check("... a state that is not one is refused", P("/api/admin/proposal/state", {"id": r["id"], "state": "published"}, AJ)[0] == 400)
+        check("... a visitor cannot (403)", P("/api/admin/proposal/state", {"id": r["id"], "state": "refused"})[0] == 403)
+        check("... an unknown proposal (404)", P("/api/admin/proposal/state", {"id": "p20261219T000000Z-00000000", "state": "refused"}, AJ)[0] == 404)
+        code, _, b = P("/api/admin/proposal/remove", {"ids": [r["id"], "../x"]}, AJ)
+        check("an admin removes it: its file goes", code == 200 and json.loads(b)["removed"] == [r["id"]] and proposals.read(cat, r["id"]) is None, b)
+        acts = [x["action"] for x in J("/api/admin")["audit"]][:3]
+        check("each step in the audit log", acts == ["proposal.remove", "proposal.state", "proposal.add"], acts)
+        old = proposals.PER_NAME
+        proposals.PER_NAME = 1
+        try:
+            P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "Zed", "file": f})
+            code, _, b = P("/api/proposal", {"d": "gem26-a", "s": "12", "name": "zed", "file": f})
+            check("proposals of one name waiting: limited", code == 400 and b"wait" in b, b)
+        finally:
+            proposals.PER_NAME = old
+        srv.shutdown()
+    finally:
+        chmod_tree(data, True)
+    check("the proposals wrote nothing in the data", fingerprint(data) == before)
+
+
 def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="catalog_test_"))
     os.makedirs(os.path.join(tmp, "home"))
@@ -1086,6 +1195,7 @@ def main():
         test_downloads(tmp, data, cat)
         test_session_files(tmp)
         test_admin(tmp, data, cat)
+        test_proposals(tmp, data, cat)
     finally:
         chmod_tree(tmp, True)
         shutil.rmtree(tmp, ignore_errors=True)

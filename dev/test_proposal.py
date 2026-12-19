@@ -113,6 +113,8 @@ def test_proposal():
     check("proposal: counts", r["count"] == {"new": 1, "changed": 0, "same": 1})
     check("proposal: what was left out, and why", r["skipped"] == {"not an object": 1, "class unknown": 1, "not in this night": 1})
     check("proposal: where it comes from", r["about"]["dataset"] == "gem26-d12" and r["about"]["session"] == "n13")
+    r2 = proposal.proposal(dict(doc, proposed_by="Ada L."), n, cur, (1920, 1200))
+    check("proposal: who proposed it (a proposal of the queue of MeteorLink Catalog)", r2["about"].get("proposed_by") == "Ada L." and "proposed_by" not in r["about"])
     new = [x for x in r["rows"] if x["status"] == "new"][0]["entry"]
     check("proposal: a new object keeps only what it may bring", sorted(new) == sorted(proposal.FIELDS) and new["gbeg"] == 1500)
     big = dict(doc, entries=[ent(1, 2, xbeg=1e9, ybeg=-5, note="n" * 900)])

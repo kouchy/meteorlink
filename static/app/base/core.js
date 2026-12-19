@@ -177,7 +177,10 @@ const CHROME = `<div id="toasts"></div>
     <div class="row" style="justify-content:flex-end; margin:0"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askYes">OK</button></div>
   </div>
 </div>`;
+let INITED = false;   // once: a page may ask for it from two places (MeteorLink Catalog: the viewer, the admin page)
 export function init() {
+  if (INITED) return;
+  INITED = true;
   if (!$('#askModal')) document.querySelector('main').insertAdjacentHTML('afterend', CHROME);
   if ($('#ntfBtn')) {   // the notification center of the header (MeteorLink Campaign)
     $('#ntfBtn').onclick = e => { e.stopPropagation(); up.setClose(); ntfOpen($('#ntfPop').hidden); };

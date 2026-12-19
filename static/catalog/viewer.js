@@ -128,6 +128,29 @@ async function myExport() {
   notify('ok', `${L.entries.length} label${L.entries.length === 1 ? '' : 's'} exported`, 4000);
 }
 
+// my labels sent to the team (proposals.py): kept in a queue that only the admins see, compared there with the
+// published ones, accepted where the ground truth is written; the name typed is kept in this browser for the next time
+async function myPropose() {
+  const L = (await layer.load(R.src.d, R.src.s)) || layer.empty();
+  if (!L.entries.length) { notify('warn', 'No label to propose: make some first.'); return; }
+  const name0 = localStorage.getItem('catalog_name') || '';
+  const yes = await ask({title: 'Propose your labels to the team', yes: 'Send them', html: `
+    <p>Your <b>${L.entries.length} label${L.entries.length === 1 ? '' : 's'}</b> of this session go to the team of these recordings. Nobody else sees them:
+      the team compares them with the published ones and decides, object by object. They stay in this browser too.</p>
+    <label class="wide">Your name or a pseudonym <input type="text" id="l_name" maxlength="40" value="${esc(name0)}" placeholder="shown with the labels that are accepted" autocomplete="nickname"></label>
+    <p class="note">The name is published with the labels the team accepts (you may ask for it to be removed). No address is asked; of your connection, only a keyed fingerprint is kept, to limit abuse.</p>`});
+  if (!yes) return;
+  const name = ($('#l_name') ? $('#l_name').value : '').trim();
+  if (!name) { notify('warn', 'A name or a pseudonym is needed: nothing sent.'); return; }
+  localStorage.setItem('catalog_name', name);
+  const j = layer.toFile(L, lctx(), {url: location.origin + `/d/${R.src.d}/${R.src.s}`, title: $('#v_head .title') ? $('#v_head .title').textContent : ''});
+  try {
+    const r = await CTX.post('api/proposal', {d: R.src.d, s: R.src.s, name, file: j});
+    const p = r.proposal || {};
+    notify('ok', `Sent: ${p.count} label${p.count === 1 ? '' : 's'}${p.left_out ? `, ${p.left_out} left out (not readable for this session)` : ''}. Thank you!`, 6000);
+  } catch (e) { notify('error', 'Not sent: ' + e.message); }
+}
+
 async function myImport(file) {
   try {
     if (file.size > 5e6) throw new Error('this file is too large for labels');
@@ -149,11 +172,13 @@ function layerBar() {
       <button class="btn small" type="button" id="l_export" title="Download them as a file">${I('download', 'sm')}Export</button>
       <button class="btn small" type="button" id="l_import" title="Load a file exported here">${I('upload', 'sm')}Import</button>
       <button class="btn small" type="button" id="l_restart" title="A copy of the published labels, or nothing">${I('rotate-ccw', 'sm')}Start again</button>
+      ${CTX && CTX.proposals ? `<button class="btn small primary" type="button" id="l_propose" title="Send them to the team of these recordings, who look at them before anything is published">${I('upload', 'sm')}Propose…</button>` : ''}
       <input type="file" id="l_file" accept=".json,application/json" hidden>`
     : `<span class="note">read only · switch to <b>Mine</b> to make your own</span>`}`;
   for (const b of box.querySelectorAll('[data-lmode]')) b.onclick = () => { if (b.dataset.lmode !== MODE()) setMode(b.dataset.lmode); };
   if (m !== 'mine') return;
   $('#l_export').onclick = myExport;
+  if ($('#l_propose')) $('#l_propose').onclick = myPropose;
   $('#l_import').onclick = () => $('#l_file').click();
   $('#l_file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) myImport(f); };
   $('#l_restart').onclick = async () => { await myStart(false); GT.undo = []; GT.redo = []; GT.sel = null; GT.raw = ''; await gtLoad(); rActions(); };

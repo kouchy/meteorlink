@@ -10,6 +10,7 @@
 import { icon } from '/ui/icons.js';
 import { overview, lanes, period, campaignSpan, hide as hideTip } from '/catalog/timeline.js';
 import * as viewer from '/catalog/viewer.js';
+import { ask, init as chrome, notify } from '/app/base/core.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -349,7 +350,7 @@ async function sessionView(did, sid, g0, me) {
     <span class="setw"><button class="btn small" type="button" data-pop="v_dlPop" title="An extract of frames, the files of the session, its detections and labels" aria-haspopup="true" aria-expanded="false">${icon('download', 'sm')}Download</button>
       <div id="v_dlPop" class="pop dlpop" hidden></div></span></div>`;
   view().hidden = true; view().innerHTML = '';
-  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, thumbnail: d.thumbnail, fps: s.fps,
+  await viewer.open({d: d.id, s: sid, admin, headers: roleHeaders, post, composites: !!CAT.composites, video: CAT.video || null, proposals: !!CAT.proposals, thumbnail: d.thumbnail, fps: s.fps,
                      onSaved: () => { THUMBV = Date.now(); }}, head, g0 == null ? null : Math.max(0, g0 | 0));
 }
 
@@ -422,6 +423,67 @@ async function runFile(b) {
   a.href = URL.createObjectURL(await r.blob()); a.download = b.dataset.run + '_' + b.dataset.f;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+// the proposals of labels of the visitors (proposals.py): seen by the admins only; their differences with the
+// published ground truth (the comparison of MeteorLink Campaign), the file for Proposal... of its Replay, a decision
+const PROP_TONE = {waiting: 'warn', accepted: 'ok', refused: 'err'};
+function propSection(A) {
+  const P = A.proposals || [], decided = P.filter(p => p.state !== 'waiting').length;
+  return `<h2>${icon('upload', 'sm')}Proposals of labels <span class="note">${num(P.length - decided)} waiting, at most ${num(A.proposals_max)}</span></h2>
+    <p class="note">Labels that visitors made in the viewer and sent. Nobody else sees them. Accept them where the ground truth is written: download the file and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign (a new object accepted there keeps the name of who proposed it), then mark it here.</p>
+    <div class="scroll"><table class="data"><thead><tr><th>sent (UTC)</th><th>session</th><th>by</th><th class="num">labels</th><th>state</th><th></th></tr></thead><tbody>
+    ${P.map(p => `<tr><td class="mono">${esc(String(p.utc || '').slice(0, 10))}<br>${esc(String(p.utc || '').slice(11, 16))}</td>
+        <td><a href="/d/${esc(p.dataset)}/${esc(p.session)}">${esc(p.dataset)} / ${esc(p.session)}</a></td><td class="wrap">${esc(p.name)}</td>
+        <td class="num mono">${num(+p.count || 0)}${+p.left_out ? `<br><span class="muted" title="objects of the file that could not be read">+${num(+p.left_out)} left out</span>` : ''}</td>
+        <td>${chip(String(p.state || ''), PROP_TONE[p.state] || '')}${p.decided_by ? `<br><span class="muted">${esc(p.decided_by)}</span>` : ''}</td>
+        <td><div class="pact"><button class="btn small" type="button" data-pdiff="${esc(p.id)}">${icon('layers', 'sm')}Differences</button>
+          <button class="btn small" type="button" data-pfile="${esc(p.id)}" title="the file for Proposal… of MeteorLink Campaign">${icon('download', 'sm')}File</button>
+          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="accepted"${p.state === 'accepted' ? ' disabled' : ''}>${icon('check', 'sm')}Accepted</button>
+          <button class="btn small" type="button" data-pstate="${esc(p.id)}" data-v="refused"${p.state === 'refused' ? ' disabled' : ''}>${icon('x', 'sm')}Refused</button>
+          <button class="btn small danger" type="button" data-premove="${esc(p.id)}" title="remove it from the queue">${icon('trash-2', 'sm')}</button></div></td></tr>
+      <tr class="pdiff" data-pfor="${esc(p.id)}" hidden><td colspan="6"></td></tr>`).join('')
+      || '<tr><td colspan="6" class="note">No proposal yet.</td></tr>'}</tbody></table></div>
+    ${decided ? `<div class="actions"><button class="btn small" type="button" id="p_clean">${icon('trash-2', 'sm')}Remove the ${num(decided)} decided</button></div>` : ''}`;
+}
+function propDiff(j) {   // what the comparison of review/proposal.py found, the objects to decide first
+  if (!j.diff) return `<span class="note err">${esc(j.diff_error || 'cannot be compared now')}</span>`;
+  const D = j.diff, p = j.proposal, c = D.count, at = g => `/d/${esc(p.dataset)}/${esc(p.session)}?g=${+g || 0}`;
+  const rows = D.rows.filter(r => r.status !== 'same').slice(0, 200).map(r => `<li>${chip(r.status, r.status === 'new' ? 'ok' : 'warn')}
+      <b>${esc(r.entry.class)}</b> <a class="mono" href="${at(r.entry.gbeg)}">frames ${num(r.entry.gbeg)}–${num(r.entry.gend)}</a>
+      ${r.status === 'changed' ? `<span class="muted">${esc((r.changes || []).join(', '))}</span>` : ''}${r.entry.note ? ` <span class="muted wrap">“${esc(r.entry.note)}”</span>` : ''}</li>`).join('');
+  const skip = Object.entries(D.skipped || {}).map(([k, v]) => `${num(v)} ${esc(k)}`).join(', ');
+  return `<div class="note">${num(c.new)} new · ${num(c.changed)} changed · ${num(c.same)} the same as published${D.missing.length ? ` · ${num(D.missing.length)} published label${D.missing.length === 1 ? '' : 's'} not in it` : ''}${skip ? ` · left out: ${skip}` : ''}</div>
+    ${rows ? `<ul class="plist">${rows}</ul>` : '<div class="note">Nothing new: every object is already published.</div>'}`;
+}
+function propWire() {
+  for (const b of document.querySelectorAll('[data-pdiff]')) b.onclick = async () => {
+    const tr = document.querySelector(`tr[data-pfor="${CSS.escape(b.dataset.pdiff)}"]`);
+    if (!tr.hidden) { tr.hidden = true; return; }
+    tr.hidden = false; tr.firstElementChild.innerHTML = '<span class="note">comparing…</span>';
+    try { tr.firstElementChild.innerHTML = propDiff(await api('api/admin/proposal?id=' + encodeURIComponent(b.dataset.pdiff))); }
+    catch (e) { tr.firstElementChild.innerHTML = `<span class="note err">${esc(e.message)}</span>`; }
+  };
+  for (const b of document.querySelectorAll('[data-pfile]')) b.onclick = async () => {   // with the role of the page: a plain link would not carry it
+    const r = await fetch('/api/admin/proposal/file?id=' + encodeURIComponent(b.dataset.pfile), {headers: roleHeaders()});
+    if (!r.ok) { b.classList.add('danger'); b.title = 'not available (' + r.status + ')'; return; }
+    const name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || b.dataset.pfile + '.json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob()); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+  for (const b of document.querySelectorAll('[data-pstate]')) b.onclick = async () => {
+    try { await post('api/admin/proposal/state', {id: b.dataset.pstate, state: b.dataset.v}); route(); } catch (e) { b.title = e.message; b.classList.add('danger'); }
+  };
+  for (const b of document.querySelectorAll('[data-premove]')) b.onclick = async () => {
+    if (!await ask({title: 'Remove this proposal?', html: '<p>Its file goes from the queue (what was accepted in Campaign stays there). The audit log keeps that it was removed.</p>', yes: 'Remove it', danger: true})) return;
+    try { await post('api/admin/proposal/remove', {ids: [b.dataset.premove]}); route(); } catch (e) { b.title = e.message; }
+  };
+  if ($('#p_clean')) $('#p_clean').onclick = async () => {
+    const A = await api('api/admin'), ids = A.proposals.filter(p => p.state !== 'waiting').map(p => p.id);
+    if (!ids.length || !await ask({title: `Remove ${ids.length} decided proposal${ids.length === 1 ? '' : 's'}?`, html: '<p>The accepted and refused ones go from the queue; the waiting ones stay.</p>', yes: 'Remove them', danger: true})) return;
+    try { await post('api/admin/proposal/remove', {ids}); route(); } catch (e) { notify('error', e.message); }
+  };
+}
+
 async function adminView() {
   crumbs([['Datasets', '/'], ['Administration']]);
   if (!admin()) {
@@ -459,6 +521,7 @@ async function adminView() {
         ${A.downloads.map(o => `<tr><td>${esc(o.dataset)}</td><td class="num mono">${num(o.extracts)}</td><td class="num mono">${num(o.files)}</td><td class="num mono">${size(o.bytes)}</td><td class="mono">${esc((o.last || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('')
           || '<tr><td colspan="5" class="note">Nothing downloaded yet.</td></tr>'}</tbody></table></div>
     </div></div>
+    ${propSection(A)}
     <h2>${icon('history', 'sm')}Audit log</h2><div class="scroll"><table class="data audit"><thead><tr><th>when (UTC)</th><th>who</th><th>action</th><th>what</th></tr></thead><tbody>
       ${A.audit.map(x => `<tr><td class="mono">${esc((x.utc || '').replace('T', ' ').replace('Z', ''))}</td><td>${esc(x.who)}</td><td class="mono">${esc(x.action)}</td><td class="wrap">${what(x)}</td></tr>`).join('')
         || '<tr><td colspan="4" class="note">Nothing yet.</td></tr>'}</tbody></table></div>`;
@@ -485,6 +548,8 @@ async function adminView() {
     catch (e) { $('#r_msg').textContent = e.message; $('#r_msg').classList.add('err'); }
   };
   for (const b of document.querySelectorAll('[data-run]')) b.onclick = ev => { ev.preventDefault(); runFile(b).catch(e => { b.classList.add('err'); b.title = e.message; }); };
+  chrome();   // the dialog and the toasts of the shared page (app/base/core.js)
+  propWire();
   for (const b of document.querySelectorAll('[data-cancel]')) b.onclick = async () => {
     try { await post('api/admin/request/cancel', {id: b.dataset.cancel}); route(); } catch (e) { b.title = e.message; b.classList.add('danger'); }
   };

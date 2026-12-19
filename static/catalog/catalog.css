@@ -299,3 +299,9 @@ table.data.list td:first-child { min-width: 12rem; }
 .filters label.dur { flex-direction: row; align-items: center; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
 .filters label.dur input { width: 5.5rem; }
 td.wrap { white-space: normal; }
+
+/* the proposals of labels on the admin page: their differences under their line */
+tr.pdiff > td { background: var(--surface-2, transparent); padding: 10px 12px; }
+ul.plist { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+ul.plist li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.pact { display: flex; flex-wrap: wrap; gap: 4px; min-width: 12rem; }

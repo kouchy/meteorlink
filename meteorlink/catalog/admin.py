@@ -217,6 +217,23 @@ def queue_lock(folder):
             os.close(fd)   # releases the lock
 
 
+_LOCKS = {}   # path of a lock file -> the lock of the threads of this program
+
+
+@contextlib.contextmanager
+def locked(path):
+    """One change at a time, between the threads of this program (a lock per file) and between programs (flock)."""
+    with LOCK:
+        tl = _LOCKS.setdefault(path, threading.Lock())
+    with tl:
+        fd = lock_file(path, 0o664)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+
 def lock_file(path, mode):
     """A file to lock, opened read only (flock needs no more), never through a link; given its mode whatever the
     umask, so that the other account can open it too."""
@@ -233,7 +250,7 @@ def lock_file(path, mode):
 REQUEST_MAX = 65536   # bytes: a request is a few hundred
 
 
-def read_request(path):
+def read_request(path, most=None):
     """One request of the queue as a dict, None when it is not one: never through a link, never a file that is not a
     plain file (a named pipe would block), never more than REQUEST_MAX bytes, never JSON too deep to read."""
     try:
@@ -242,9 +259,10 @@ def read_request(path):
         return None
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > REQUEST_MAX:
+        most = most or REQUEST_MAX
+        if not stat.S_ISREG(st.st_mode) or st.st_size > most:
             return None
-        data = os.read(fd, REQUEST_MAX + 1)
+        data = os.read(fd, most + 1)
     except OSError:
         return None
     finally:
@@ -256,15 +274,40 @@ def read_request(path):
     return r if isinstance(r, dict) else None
 
 
+def write_json(dirpath, name, obj, indent=1):
+    """Write a small JSON file at once (a reader never sees half of it), readable by another program (another
+    account): the requests of computation, the proposals of labels."""
+    fd, tmp = tempfile.mkstemp(dir=dirpath, prefix=".", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, indent=indent)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, os.path.join(dirpath, name))
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
+def write_bytes(dirpath, name, data, mode=0o644):
+    """Write a small file at once, with this mode (a key: 0o600)."""
+    fd, tmp = tempfile.mkstemp(dir=dirpath, prefix=".")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, mode)
+        os.replace(tmp, os.path.join(dirpath, name))
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
 def write_request(folder, r):
     """Write one request at once (a reader never sees half of it), readable by the other program (another account)."""
     if not RID_RE.fullmatch(str(r.get("id", ""))):
         raise ValueError("bad request id")
-    fd, tmp = tempfile.mkstemp(dir=_qdir(folder), prefix=".", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(r, f, indent=1)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, os.path.join(_qdir(folder), r["id"] + ".json"))
+    write_json(_qdir(folder), r["id"] + ".json", r)
 
 
 def requests(folder):

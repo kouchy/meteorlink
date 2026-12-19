@@ -244,7 +244,7 @@ def proposal(doc, night, current, size):
                             "recording?" % (why, len(proposed)))
     rows, missing = compare(proposed, current)
     count = {s: sum(1 for r in rows if r["status"] == s) for s in ("new", "changed", "same")}
-    about = {k: str(doc.get(k))[:300] for k in ("dataset", "session", "title", "url", "exported_utc", "night", "modified_utc")
+    about = {k: str(doc.get(k))[:300] for k in ("dataset", "session", "title", "url", "exported_utc", "night", "modified_utc", "proposed_by")
              if doc.get(k) is not None}
     return {"format": doc.get("format"), "about": about, "rows": rows, "missing": missing, "count": count,
             "skipped": {k: v for k, v in skipped.items() if v}}

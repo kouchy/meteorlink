@@ -67,7 +67,11 @@ async function refresh() {
 
 function entryOf(row) {   // what is saved when the row is accepted (null: its label is gone meanwhile)
   const p = row.entry;
-  if (row.status === 'new') return {...p, origin: {kind: 'proposal'}};
+  if (row.status === 'new') {   // a new object keeps the name of who proposed it (MeteorLink Catalog), in its note
+    const by = P.data && P.data.about && P.data.about.proposed_by;
+    const note = by ? `${p.note ? p.note + ' ' : ''}(proposed by ${by})`.slice(0, 500) : p.note;
+    return {...p, note, origin: {kind: 'proposal'}};
+  }
   const cur = gtEntries().find(x => x.id === row.id);
   if (!cur) return null;
   const e = {...cur};
@@ -153,7 +157,7 @@ function render() {
       `<span class="len">${c.new} new · ${c.changed} changed · ${c.same} same</span>` +
       `<button class="btn x" id="gt_prop_again" title="Compare again with the ground truth as it is now (after an undo, or a change made elsewhere)"${P.all ? ' disabled' : ''}><ui-icon name="refresh-cw" size="sm"></ui-icon></button>` +
       `<button class="btn x" id="gt_prop_x" title="Close the proposal (what was accepted stays in the ground truth)"><ui-icon name="x" size="sm"></ui-icon></button></div>` +
-    `<div class="gtsec note">From ${from}${A.exported_utc ? ', exported ' + esc(A.exported_utc.replace('T', ' ').replace('Z', ' UTC')) : ''}.` +
+    `<div class="gtsec note">From ${from}${A.proposed_by ? `, proposed by <b>${esc(A.proposed_by)}</b> (named in the note of each new object accepted)` : ''}${A.exported_utc ? ', exported ' + esc(A.exported_utc.replace('T', ' ').replace('Z', ' UTC')) : ''}.` +
       `${skip ? ` Left out: ${skip}.` : ''} A proposal never removes a label${D.missing.length ? `: ${D.missing.length} label${D.missing.length === 1 ? ' of the ground truth is' : 's of the ground truth are'} not in it` : ''}.</div>` +
     (rows ? `<div class="gtprows">${rows}</div>` : `<div class="gtsec note">Nothing to decide: every object of the file is already in the ground truth.</div>`) +
     `<div class="gtfoot">${L.length ? `<button class="btn primary" id="gt_prop_all" data-op${P.all ? ' disabled' : ''}><ui-icon name="check" size="sm"></ui-icon>Accept the ${L.length} left</button>` : '<span class="muted">all decided</span>'}</div></div>`;

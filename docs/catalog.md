@@ -145,7 +145,8 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
   through the hook `gtApi`). **Export** writes them as a `meteorlink-catalog-labels` file, with the time of each
   first and last frame. Sent to the team, this file is what MeteorLink Campaign takes as a **proposal** (Camera /
   Replay, *Proposal…*): compared with the ground truth of the night, every object accepted or refused by an operator,
-  never written by itself;
+  never written by itself. Where admins exist (roles), **Propose…** sends them to the team under a name or pseudonym
+  the visitor types (kept in their browser for the next time): see *Proposals of labels* below;
 - *Tracks* (an admin, when the session has runs of the runner): the tracks drawn, listed and paired with the labels
   are those of a run instead of the night's, to see what other settings of FMDT find. FMDT's frames are the
   session's, so a run needs no index; only the begin and end of each track are known (`tracks.txt`), and a run whose
@@ -215,9 +216,30 @@ no name of a visitor): what is used.
   runner (below): the site never runs a command
   (design, section 14.4). The queue shows the state of each request (waiting, running and how far, done with its
   tracks and meteors, failed and why) and the files of its run;
+- **proposals of labels** (below): the queue of what visitors sent, their differences, the file for Campaign;
 - **downloads**: what was taken away, per dataset;
 - **the audit log**: every action above and every thumbnail chosen, who, when, what it changed, written once the
   action is done; when the log cannot be written, the admin sees an error.
+
+### Proposals of labels
+
+The only thing the public writes (design, section 15.5), and only where admins exist to read it (with `--dev-roles`
+until LDAP; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
+the visitor with a name or pseudonym (1 to 40 characters, one line). `meteorlink/catalog/proposals.py` keeps them in
+`proposals/` of the catalog folder, one small JSON file each, that only the admins see; nothing of it is shown on the
+site. What is kept is checked: the dataset and the session, the name, and at most 500 objects of a known class with
+their frames (in the session), their points, the times of their frames and a note of one line (300 characters);
+nothing else of the file. The address of the visitor is not kept: only a hash keyed by `proposals/.key` (made once,
+0600), to see that several proposals come from one place. Limits: 6 proposals per address and hour, 20 waiting under
+one name, 300 waiting in all, 256 kB a request.
+
+On `/admin`, an admin sees each proposal (when, which session, who, how many labels, its state) and its
+**Differences** with the published ground truth: the comparison of MeteorLink Campaign (`review/proposal.py`), new,
+changed and the same, the objects to decide first with a link to their frame. The catalog never writes the data: the
+proposal is accepted where the ground truth is written. **File** downloads it as a `meteorlink-catalog-labels` file
+with `proposed_by`; *Proposal…* in the Replay of MeteorLink Campaign compares it with the night, and a new object
+accepted there keeps the name of who proposed it in its note (published with it). Then **Accepted** or **Refused**
+marks it here, and **Remove** (one, or all those decided) takes it out of the queue. Each step is in the audit log.
 
 ### The runner of the requests
 
@@ -342,6 +364,11 @@ With `--dev-roles`, for an admin (header `X-Catalog-Role: admin`, sent by the pa
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
 | `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`: a request of computation |
 | `POST /api/admin/request/cancel` | `{"id"}`: a waiting request cancelled |
+| `POST /api/proposal` | `{"d", "s", "name", "file"}`: the labels of a visitor (`layer.toFile`) in the queue of the admins; 405 without roles, 429 beyond 6 an hour per address |
+| `/api/admin/proposal?id=` | one proposal and its differences with the published ground truth (`diff`, or `diff_error`) |
+| `/api/admin/proposal/file?id=` | the proposal as a file of labels with `proposed_by`, for *Proposal…* of MeteorLink Campaign |
+| `POST /api/admin/proposal/state` | `{"id", "state"}`: `waiting`, `accepted` or `refused` |
+| `POST /api/admin/proposal/remove` | `{"ids": [...]}`: proposals taken out of the queue (their files removed) |
 | `/api/admin/run?id=&f=` | one file a run left (`tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json`), as an attachment |
 | `/api/admin/runs?d=&s=` | the runs of a session that ended well, the newest first (the viewer of an admin offers them) |
 | `/api/replay/info?d=&s=&run=` | an admin's: the tracks of that run instead of the night's (404 for a visitor, another session, or tracks changed since the run) |
@@ -440,7 +467,8 @@ never waits on a named pipe.
 the site shows, what it refuses, and that the data folder is byte-identical (names, sizes, dates, contents) after
 the index and a walk through every address, with the data made read-only for the walk.
 The same goes for the downloads (an extract read back by `formats.open_session`, frame by frame) and the
-administration (a field changed in a description file, its comments kept).
+administration (a field changed in a description file, its comments kept), and the proposals of labels (what is
+kept of a file and what is refused, the limits, nothing public, the differences, the file for Campaign, the states).
 
 `python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the
 queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings
