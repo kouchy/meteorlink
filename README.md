@@ -81,6 +81,7 @@ catalog.py       MeteorLink Catalog: check, fingerprint, index, serve, run-reque
 segz.py logz.py  the command lines of the compressed segments and of the FMDT per-frame logs
 meteorlink/      the Python package: campaign/, review/ (reads recorded nights), catalog/, machine/
 static/          the pages: HTML, styles, ES modules
+drivers/         camera drivers, separate programs: basler (formerly basleracq), demo (videos as a camera), v4l2 (webcams)
 install/         install.sh, uninstall.sh and their steps
 system/          systemd units, polkit rules, the example of a front server
 scripts/         start_dashboard.sh

@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""meteorlink-v4l2: a MeteorLink camera driver for USB webcams on Linux (V4L2) (contract 1,
+docs/dev/camera-drivers.md).
+
+Two readers, chosen by the setting 'reader':
+
+  - ffmpeg: ffmpeg reads the device (any format the webcam gives: YUYV, MJPEG, gray...) and writes 8-bit gray frames
+    on a pipe. Every format, but the frame counter and the time stamp of the device are lost.
+  - direct: the driver reads the device itself, with the V4L2 system calls (ioctl, mmap: Python standard library,
+    64-bit Linux). Uncompressed formats only (GREY, YUYV, UYVY, NV12: the gray is their luma), but each frame keeps its
+    sequence number (frames the device dropped are counted as gaps) and the time the kernel took it.
+
+Either way the driver library writes the frames as a real night (segments, .csv, session, status lines, FMDT feed),
+in 8-bit gray (Mono8). The camera controls (manual exposure, gain, any other V4L2 control) are set with v4l2-ctl
+(package v4l-utils), only when the settings ask for one.
+
+    meteorlink-v4l2 probe                                     the capture devices (/sys/class/video4linux)
+    meteorlink-v4l2 configure --camera /dev/video0 --settings webcam.toml
+    meteorlink-v4l2 acquire --camera /dev/video0 --settings webcam.toml --out NIGHT --duration-min 5
+
+macOS, for a trial only: a camera id 'avfoundation:N' reads the device N of AVFoundation (probe lists them), without
+any control.
+
+The variables METEORLINK_V4L2_SYSFS and METEORLINK_V4L2_DEV replace /sys/class/video4linux and /dev, and the tests
+replace KERNEL (the system calls of the direct reader); FFMPEG, FFPROBE, V4L2_CTL name the programs.
+"""
+
+import errno
+import fcntl
+import mmap
+import os
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
+
+import mldriver  # noqa: E402  (found through the line above)
+from mldriver import DriverError  # noqa: E402
+
+SYSFS = os.environ.get("METEORLINK_V4L2_SYSFS", "/sys/class/video4linux")
+DEV = os.environ.get("METEORLINK_V4L2_DEV", "/dev")
+AVF = "avfoundation:"
+CTRL_RE = re.compile(r"^\s*([a-z0-9_]+)\s+0x[0-9a-f]+\s+\((\w+)\)\s*:(.*)$")
+AUTO_EXPOSURE = ("auto_exposure", "exposure_auto")                 # menu: 1 = manual
+EXPOSURE = ("exposure_time_absolute", "exposure_absolute")         # units of 100 us
+
+
+def v4l2_ctl():
+    return os.environ.get("V4L2_CTL", "v4l2-ctl")
+
+
+# ------------------------------------------------------------------------------------------------------------------ #
+# Direct reader: the V4L2 system calls (linux/videodev2.h), 64-bit layouts
+# ------------------------------------------------------------------------------------------------------------------ #
+
+def _ioc(direction, nr, size):
+    """The number of an ioctl of V4L2 ('V'), as _IOC of the kernel: direction 1 write, 2 read, 3 both."""
+    return (direction << 30) | (size << 16) | (ord("V") << 8) | nr
+
+
+CAPABILITY = struct.Struct("<16s32s32sIII12x")       # struct v4l2_capability, 104 bytes
+FMTDESC = struct.Struct("<III32sII12x")              # struct v4l2_fmtdesc, 64 bytes
+PIX = struct.Struct("<I4x12I")                       # struct v4l2_format (type, then v4l2_pix_format at offset 8)
+FORMAT_SIZE = 208
+REQBUFS = struct.Struct("<IIIIB3x")                  # struct v4l2_requestbuffers, 20 bytes
+BUFFER = struct.Struct("<5I4xqq16sIIQIIi4x")         # struct v4l2_buffer, 88 bytes
+PARM = struct.Struct("<I6I")                         # struct v4l2_streamparm (type, then v4l2_captureparm)
+PARM_SIZE = 204
+VIDIOC_QUERYCAP = _ioc(2, 0, CAPABILITY.size)
+VIDIOC_ENUM_FMT = _ioc(3, 2, FMTDESC.size)
+VIDIOC_G_FMT = _ioc(3, 4, FORMAT_SIZE)
+VIDIOC_S_FMT = _ioc(3, 5, FORMAT_SIZE)
+VIDIOC_REQBUFS = _ioc(3, 8, REQBUFS.size)
+VIDIOC_QUERYBUF = _ioc(3, 9, BUFFER.size)
+VIDIOC_QBUF = _ioc(3, 15, BUFFER.size)
+VIDIOC_DQBUF = _ioc(3, 17, BUFFER.size)
+VIDIOC_STREAMON = _ioc(1, 18, 4)
+VIDIOC_STREAMOFF = _ioc(1, 19, 4)
+VIDIOC_G_PARM = _ioc(3, 21, PARM_SIZE)
+VIDIOC_S_PARM = _ioc(3, 22, PARM_SIZE)
+BUF_TYPE_VIDEO_CAPTURE, MEMORY_MMAP, FIELD_ANY = 1, 1, 0
+CAP_VIDEO_CAPTURE, CAP_STREAMING, CAP_DEVICE_CAPS, CAP_TIMEPERFRAME = 0x1, 0x04000000, 0x80000000, 0x1000
+BUF_FLAG_ERROR, BUF_FLAG_TIMESTAMP_MASK, BUF_FLAG_TIMESTAMP_MONOTONIC = 0x40, 0xe000, 0x2000
+N_BUFFERS = 4
+
+
+def fourcc(text):
+    return struct.unpack("<I", text.encode("ascii"))[0]
+
+
+def fourcc_text(v):
+    return struct.pack("<I", v).decode("ascii", "replace")
+
+
+# the formats the direct reader takes, in the order it prefers them: (fourcc, first luma byte, step between two)
+LUMA = {"GREY": (0, 1), "YUYV": (0, 2), "UYVY": (1, 2), "NV12": (0, 1)}
+DIRECT_FORMATS = {"auto": None, "gray": "GREY", "yuyv422": "YUYV", "uyvy422": "UYVY", "nv12": "NV12"}
+
+
+def luma(buf, code, w, h, bpl):
+    """The 8-bit gray of a frame: its Y bytes, rows of bytesperline bytes (padding left out)."""
+    start, step = LUMA[code]
+    if bpl == w * step:
+        return bytes(buf[start:start + w * h * step:step])
+    return b"".join(bytes(buf[r * bpl + start:r * bpl + start + w * step:step]) for r in range(h))
+
+
+class Kernel:
+    """The system calls of the direct reader. The tests give a fake one (KERNEL) to run it without a device."""
+
+    def open(self, path):
+        return os.open(path, os.O_RDWR | os.O_NONBLOCK)
+
+    def ioctl(self, fd, request, buf):
+        fcntl.ioctl(fd, request, buf, True)   # the kernel fills buf in place
+        return buf
+
+    def mmap(self, fd, length, offset):
+        return mmap.mmap(fd, length, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=offset)
+
+    def wait(self, fd, timeout):
+        return bool(select.select([fd], [], [], timeout)[0])
+
+    def close(self, fd):
+        os.close(fd)
+
+
+KERNEL = Kernel()
+
+
+class DirectReader:
+    """Frames of a V4L2 device read with its own system calls: streaming I/O, N_BUFFERS buffers mapped in memory."""
+
+    def __init__(self, dev, settings):
+        self.dev, self.s = dev, settings
+        self.fd, self.maps, self.k, self.error = None, [], KERNEL, None
+
+    def _ioctl(self, request, buf, what):
+        try:
+            return self.k.ioctl(self.fd, request, buf)
+        except OSError as e:
+            if e.errno == errno.EBUSY:
+                raise DriverError("%s is busy: another program uses it" % self.dev) from None
+            raise DriverError("%s: %s failed (%s)" % (self.dev, what, e.strerror or e)) from None
+
+    def formats(self):
+        out, i = [], 0
+        while i < 64:
+            buf = bytearray(FMTDESC.pack(i, BUF_TYPE_VIDEO_CAPTURE, 0, b"", 0, 0))
+            try:
+                self.k.ioctl(self.fd, VIDIOC_ENUM_FMT, buf)
+            except OSError:
+                break   # EINVAL after the last one
+            out.append(fourcc_text(FMTDESC.unpack(buf)[4]))
+            i += 1
+        return out
+
+    def open(self):
+        """Opens the device and starts streaming. Returns (width, height, fps); DriverError when it cannot."""
+        if struct.calcsize("P") != 8:
+            raise DriverError("the direct reader knows the 64-bit layouts of V4L2 only: use reader = ffmpeg")
+        try:
+            self.fd = self.k.open(self.dev)
+        except OSError as e:
+            raise DriverError("cannot open %s: %s" % (self.dev, e.strerror or e)) from None
+        try:
+            return self._start()
+        except DriverError:
+            self.close()
+            raise
+
+    def _start(self):
+        cap = CAPABILITY.unpack(self._ioctl(VIDIOC_QUERYCAP, bytearray(CAPABILITY.size), "VIDIOC_QUERYCAP"))
+        caps = cap[5] if cap[4] & CAP_DEVICE_CAPS else cap[4]
+        if not caps & CAP_VIDEO_CAPTURE or not caps & CAP_STREAMING:
+            raise DriverError("%s cannot capture frames with streaming I/O (not a capture node?)" % self.dev)
+        have = self.formats()
+        want = DIRECT_FORMATS.get(self.s["input_format"], "MJPG")
+        if want == "MJPG":
+            raise DriverError("the direct reader takes uncompressed formats only (%s): use reader = ffmpeg for %s"
+                              % (", ".join(LUMA), self.s["input_format"]))
+        code = want or next((c for c in LUMA if c in have), None)
+        if code not in have:
+            raise DriverError("%s gives %s; the direct reader takes %s (or use reader = ffmpeg)"
+                              % (self.dev, ", ".join(have) or "no format", ", ".join(LUMA) if not want else code))
+        fmt = self._ioctl(VIDIOC_G_FMT, bytearray(PIX.pack(BUF_TYPE_VIDEO_CAPTURE, *[0] * 12).ljust(FORMAT_SIZE, b"\0")),
+                          "VIDIOC_G_FMT")
+        cur = PIX.unpack(fmt[:PIX.size])
+        w, h = (self.s["width"], self.s["height"]) if self.s["width"] and self.s["height"] else (cur[1], cur[2])
+        req = PIX.pack(BUF_TYPE_VIDEO_CAPTURE, w, h, fourcc(code), FIELD_ANY, *[0] * 8).ljust(FORMAT_SIZE, b"\0")
+        got = PIX.unpack(self._ioctl(VIDIOC_S_FMT, bytearray(req), "VIDIOC_S_FMT")[:PIX.size])
+        if fourcc_text(got[3]) != code or (got[1], got[2]) != (w, h):
+            raise DriverError("%s gives %dx%d %s when asked %dx%d %s: choose a size it offers (v4l2-ctl "
+                              "--list-formats-ext)" % (self.dev, got[1], got[2], fourcc_text(got[3]), w, h, code))
+        self.w, self.h, self.code, self.bpl = got[1], got[2], code, got[5] or got[1] * LUMA[code][1]
+        parm = bytearray(PARM.pack(BUF_TYPE_VIDEO_CAPTURE, 0, 0, 0, 0, 0, 0).ljust(PARM_SIZE, b"\0"))
+        p = PARM.unpack(self._ioctl(VIDIOC_G_PARM, parm, "VIDIOC_G_PARM")[:PARM.size])
+        if self.s["fps"] and p[1] & CAP_TIMEPERFRAME:
+            parm = bytearray(PARM.pack(BUF_TYPE_VIDEO_CAPTURE, 0, 0, 1000, round(self.s["fps"] * 1000), 0, 0)
+                             .ljust(PARM_SIZE, b"\0"))
+            p = PARM.unpack(self._ioctl(VIDIOC_S_PARM, parm, "VIDIOC_S_PARM")[:PARM.size])
+        fps = p[4] / p[3] if p[3] and p[4] else self.s["fps"] or 30.0
+        n = REQBUFS.unpack(self._ioctl(VIDIOC_REQBUFS, bytearray(REQBUFS.pack(N_BUFFERS, BUF_TYPE_VIDEO_CAPTURE,
+                                                                               MEMORY_MMAP, 0, 0)), "VIDIOC_REQBUFS"))[0]
+        if n < 2:
+            raise DriverError("%s gives %d buffer(s): 2 at least are needed" % (self.dev, n))
+        for i in range(n):
+            b = BUFFER.unpack(self._ioctl(VIDIOC_QUERYBUF, self._buf(i), "VIDIOC_QUERYBUF"))
+            try:
+                self.maps.append(self.k.mmap(self.fd, b[11], b[10]))
+            except OSError as e:
+                raise DriverError("%s: mmap of buffer %d failed (%s)" % (self.dev, i, e.strerror or e)) from None
+            self._ioctl(VIDIOC_QBUF, self._buf(i), "VIDIOC_QBUF")
+        self._ioctl(VIDIOC_STREAMON, bytearray(struct.pack("<i", BUF_TYPE_VIDEO_CAPTURE)), "VIDIOC_STREAMON")
+        return self.w, self.h, fps
+
+    @staticmethod
+    def _buf(i):
+        return bytearray(BUFFER.pack(i, BUF_TYPE_VIDEO_CAPTURE, 0, 0, 0, 0, 0, b"", 0, MEMORY_MMAP, 0, 0, 0, 0))
+
+    def read(self, timeout):
+        """(gray frame, kernel time stamp in ns, sequence, UTC in ns or None); b'' for a frame the device marked
+        broken; None when the device is gone (self.error says why); mldriver.TIMEOUT."""
+        if not self.k.wait(self.fd, timeout):
+            return mldriver.TIMEOUT
+        buf = self._buf(0)
+        try:
+            self.k.ioctl(self.fd, VIDIOC_DQBUF, buf)
+        except OSError as e:
+            if e.errno in (errno.EAGAIN, errno.EINTR):
+                return mldriver.TIMEOUT
+            self.error = "%s: VIDIOC_DQBUF failed (%s)" % (self.dev, e.strerror or e)
+            return None
+        b = BUFFER.unpack(buf)
+        i, used, flags, sec, usec, seq = b[0], b[2], b[3], b[5], b[6], b[8]
+        data = b"" if flags & BUF_FLAG_ERROR else luma(self.maps[i][:used], self.code, self.w, self.h, self.bpl)
+        try:
+            self.k.ioctl(self.fd, VIDIOC_QBUF, self._buf(i))
+        except OSError as e:
+            self.error = "%s: VIDIOC_QBUF failed (%s)" % (self.dev, e.strerror or e)
+            return None
+        ts = sec * 1_000_000_000 + usec * 1000
+        ut = None
+        if flags & BUF_FLAG_TIMESTAMP_MASK == BUF_FLAG_TIMESTAMP_MONOTONIC:   # the clock of time.monotonic_ns
+            ut = time.time_ns() - (time.monotonic_ns() - ts)
+        return data, ts, seq, ut
+
+    def close(self):
+        if self.fd is None:
+            return
+        try:
+            self.k.ioctl(self.fd, VIDIOC_STREAMOFF, bytearray(struct.pack("<i", BUF_TYPE_VIDEO_CAPTURE)))
+        except OSError:
+            pass
+        for m in self.maps:
+            m.close()
+        self.maps = []
+        try:
+            self.k.ioctl(self.fd, VIDIOC_REQBUFS, bytearray(REQBUFS.pack(0, BUF_TYPE_VIDEO_CAPTURE, MEMORY_MMAP, 0, 0)))
+        except OSError:
+            pass
+        self.k.close(self.fd)
+        self.fd = None
+
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def linux_devices():
+    """[{id, model, serial, ...}] of the capture nodes: index 0 of each device (index 1 is usually its metadata node)."""
+    out = []
+    try:
+        names = sorted(os.listdir(SYSFS), key=lambda n: int(n[5:]) if n[5:].isdigit() else 1 << 30)
+    except OSError:
+        return out
+    for n in names:
+        if not re.fullmatch(r"video\d+", n) or read_text(os.path.join(SYSFS, n, "index")) not in ("", "0"):
+            continue
+        dev = os.path.join(DEV, n)
+        usb = os.path.realpath(os.path.join(SYSFS, n, "device", ".."))   # the USB device above the interface
+        cam = {"id": dev, "model": read_text(os.path.join(SYSFS, n, "name")) or n,
+               "serial": read_text(os.path.join(usb, "serial")), "pixel_formats": ["Mono8"]}
+        if not os.path.exists(dev):
+            cam["problem"] = "%s does not exist" % dev
+        elif not os.access(dev, os.R_OK | os.W_OK):
+            cam["problem"] = "no access to %s (is the user in the group video?)" % dev
+        out.append(cam)
+    return out
+
+
+def avf_devices():
+    """[{id, model}] of the video devices of AVFoundation, as 'ffmpeg -list_devices' says them (macOS)."""
+    try:
+        r = subprocess.run([mldriver.ffmpeg_bin(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true",
+                            "-i", ""], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    out, video = [], False
+    for line in r.stderr.splitlines():
+        if "video devices" in line:
+            video = True
+        elif "audio devices" in line:
+            video = False
+        elif video:
+            m = re.search(r"\]\s*\[(\d+)\]\s*(.+)$", line)
+            if m:
+                out.append({"id": AVF + m.group(1), "model": m.group(2).strip(), "serial": "",
+                            "pixel_formats": ["Mono8"]})
+    return out
+
+
+def all_devices():
+    """The V4L2 devices, then on macOS the AVFoundation ones."""
+    return linux_devices() + (avf_devices() if sys.platform == "darwin" else [])
+
+
+def first_camera():
+    cams = all_devices()
+    if not cams:
+        raise DriverError("no camera found (probe lists none)")
+    return cams[0]["id"]
+
+
+def input_args(cam_id, settings):
+    """The ffmpeg / ffprobe input options of the camera, as the settings want it."""
+    s = settings
+    fmt = None if s["input_format"] == "auto" else s["input_format"]
+    if cam_id.startswith(AVF):
+        a = ["-f", "avfoundation"]
+        if fmt:
+            a += ["-pixel_format", fmt]
+    else:
+        a = ["-f", "v4l2"]
+        if fmt:
+            a += ["-input_format", fmt]
+    if s["fps"]:
+        a += ["-framerate", "%g" % s["fps"]]
+    if s["width"] and s["height"]:
+        a += ["-video_size", "%dx%d" % (s["width"], s["height"])]
+    return a + ["-i", cam_id[len(AVF):] + ":none" if cam_id.startswith(AVF) else cam_id]
+
+
+def list_ctrls(dev):
+    """{control: {type, min, max, value}} of the device, from 'v4l2-ctl --list-ctrls'."""
+    try:
+        r = subprocess.run([v4l2_ctl(), "-d", dev, "--list-ctrls"], capture_output=True, text=True, timeout=10)
+    except OSError:
+        raise DriverError("v4l2-ctl not found (package v4l-utils): it sets the camera controls") from None
+    except subprocess.TimeoutExpired:
+        raise DriverError("v4l2-ctl --list-ctrls on %s did not answer" % dev) from None
+    if r.returncode:
+        raise DriverError("v4l2-ctl --list-ctrls on %s: %s" % (dev, (r.stderr or r.stdout).strip()[-300:]))
+    ctrls = {}
+    for line in r.stdout.splitlines():
+        m = CTRL_RE.match(line)
+        if m:
+            c = {"type": m.group(2)}
+            for k, v in re.findall(r"(\w+)=(-?\d+)", m.group(3)):
+                c[k] = int(v)
+            ctrls[m.group(1)] = c
+    return ctrls
+
+
+def set_ctrls(dev, pairs):
+    if not pairs:
+        return
+    arg = ",".join("%s=%d" % kv for kv in pairs)
+    r = subprocess.run([v4l2_ctl(), "-d", dev, "--set-ctrl=" + arg], capture_output=True, text=True, timeout=10)
+    if r.returncode:
+        raise DriverError("v4l2-ctl --set-ctrl=%s on %s: %s" % (arg, dev, (r.stderr or r.stdout).strip()[-300:]))
+
+
+def configure(cam_id, s):
+    """Sets the controls the settings ask for (exposure, gain, controls) and nothing else; returns them as read back.
+    Nothing to set: v4l2-ctl is not needed."""
+    wanted = s["exposure_us"] > 0 or s["gain"] >= 0 or s["controls"].strip()
+    if not wanted:
+        return {}
+    if cam_id.startswith(AVF):
+        raise DriverError("AVFoundation (macOS trial) sets no camera control: leave exposure_us, gain, controls empty")
+    ctrls = list_ctrls(cam_id)
+    first, then = [], []
+    if s["exposure_us"] > 0:
+        auto = next((c for c in AUTO_EXPOSURE if c in ctrls), None)
+        expo = next((c for c in EXPOSURE if c in ctrls), None)
+        if not expo:
+            raise DriverError("%s has no exposure control (%s)" % (cam_id, " or ".join(EXPOSURE)))
+        if auto:
+            first.append((auto, 1))   # manual exposure: the value below is taken only then
+        then.append((expo, round(s["exposure_us"] / 100)))
+    if s["gain"] >= 0:
+        if "gain" not in ctrls:
+            raise DriverError("%s has no gain control" % cam_id)
+        then.append(("gain", s["gain"]))
+    if s["controls"].strip():
+        for item in s["controls"].split(","):
+            k, v = item.strip().split("=")
+            if k not in ctrls:
+                raise DriverError("%s has no control %s (it has: %s)" % (cam_id, k, ", ".join(sorted(ctrls))))
+            then.append((k, int(v)))
+    for k, v in first + then:
+        c = ctrls[k]
+        if ("min" in c and v < c["min"]) or ("max" in c and v > c["max"]):
+            raise DriverError("control %s=%d out of the range of %s: %s..%s" % (k, v, cam_id, c.get("min"), c.get("max")))
+    set_ctrls(cam_id, first)
+    set_ctrls(cam_id, then)
+    names = [k for k, _ in first + then]
+    r = subprocess.run([v4l2_ctl(), "-d", cam_id, "--get-ctrl=" + ",".join(names)], capture_output=True, text=True,
+                       timeout=10)
+    got = dict(re.findall(r"^([a-z0-9_]+):\s*(-?\d+)", r.stdout, re.M))
+    return {k: int(got[k]) if k in got else None for k in names}
+
+
+class V4l2Camera(mldriver.Camera):
+    def __init__(self, cam_id, settings, stop):
+        self.id = cam_id or first_camera()
+        self.s, self.reader, self.ctrls = settings, None, {}
+        self.direct = settings["reader"] == "direct"
+        if self.id.startswith(AVF):
+            if self.direct:
+                raise DriverError("reader = direct reads V4L2 devices (Linux); AVFoundation needs reader = ffmpeg")
+            self.model, self.serial = "AVFoundation device %s" % self.id[len(AVF):], ""
+        else:
+            n = os.path.basename(self.id)
+            self.model = read_text(os.path.join(SYSFS, n, "name")) or n
+            self.serial = read_text(os.path.join(os.path.realpath(os.path.join(SYSFS, n, "device", "..")), "serial"))
+        if self.direct:
+            self.timestamp_source = "kernel-monotonic"   # Camera_Timestamp: when the kernel took the frame, in ns
+
+    def open(self):
+        if not self.id.startswith(AVF) and not os.path.exists(self.id):
+            raise DriverError("%s does not exist (probe lists the cameras)" % self.id)
+        self.ctrls = configure(self.id, self.s)
+        if self.direct:
+            self.reader = DirectReader(self.id, self.s)
+            self.w, self.h, self.fps = self.reader.open()
+            return {"width": self.w, "height": self.h, "pixel_format": "Mono8", "fps": self.fps}
+        w, h, fps = self.s["width"], self.s["height"], self.s["fps"]
+        if not (w and h and fps):   # what the device gives by itself
+            got = mldriver.ffprobe_video(input_args(self.id, self.s))
+            w, h, fps = w or got["width"], h or got["height"], fps or got["fps"] or 30.0
+        self.w, self.h, self.fps = w, h, fps
+        s = dict(self.s, width=w, height=h, fps=fps)
+        cmd = [mldriver.ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "warning"] + input_args(self.id, s) + [
+            "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+        self.reader = mldriver.FfmpegReader(cmd, w * h)
+        return {"width": w, "height": h, "pixel_format": "Mono8", "fps": fps}
+
+    def read(self, timeout):
+        got = self.reader.read(timeout)
+        if got is None:
+            self.error = self.reader.error if self.direct else self.reader.why()
+            return None
+        if got is mldriver.TIMEOUT or self.direct:
+            return got
+        return got, None, None
+
+    def applied(self):
+        a = {"pixel_format": "Mono8", "reader": self.s["reader"], "width": self.w, "height": self.h, "fps": self.fps,
+             "input_format": self.reader.code if self.direct else self.s["input_format"],
+             "exposure_us": self.s["exposure_us"], "gain": self.s["gain"], "controls": self.s["controls"]}
+        a.update({"ctrl_" + k: v for k, v in self.ctrls.items() if v is not None})
+        return a
+
+    def describe(self):
+        return "%s SN %s | %dx%d Mono8 | exposure=%s | gain=%s | fps=%g (resulting %g) | %s, reader %s, input %s" % (
+            self.model, self.serial or "-", self.w, self.h,
+            "%d us" % self.s["exposure_us"] if self.s["exposure_us"] > 0 else "camera's own",
+            self.s["gain"] if self.s["gain"] >= 0 else "camera's own", self.fps, self.fps, self.id, self.s["reader"],
+            self.reader.code if self.direct else self.s["input_format"])
+
+    def close(self):
+        if self.reader:
+            self.reader.close()
+            self.reader = None
+
+
+class V4l2Driver(mldriver.Driver):
+    def probe(self, args):
+        return all_devices()
+
+    def check(self, args, settings):
+        r = {}
+        for prog in ("ffmpeg", "ffprobe"):
+            path = shutil.which(os.environ.get(prog.upper(), prog))
+            if settings["reader"] == "direct" and not path:
+                r[prog] = (True, "not needed: reader = direct")
+            else:
+                r[prog] = (bool(path), path or "%s not found on the PATH" % prog)
+        ctl = shutil.which(v4l2_ctl())
+        needs_ctl = settings["exposure_us"] > 0 or settings["gain"] >= 0 or settings["controls"].strip()
+        if sys.platform != "darwin":
+            r["v4l2-ctl"] = (bool(ctl) or not needs_ctl,
+                             ctl or "v4l2-ctl not found (package v4l-utils)%s"
+                             % (": the settings ask for camera controls" if needs_ctl else ": the controls cannot be set"))
+        try:
+            cam = args.camera or first_camera()
+            if cam.startswith(AVF):
+                r["device"] = (True, "%s (AVFoundation: a trial on macOS, no control)" % cam)
+            elif not os.path.exists(cam):
+                r["device"] = (False, "%s does not exist" % cam)
+            elif not os.access(cam, os.R_OK | os.W_OK):
+                r["device"] = (False, "no access to %s: add the user to the group video" % cam)
+            else:
+                r["device"] = (True, cam)
+        except DriverError as e:
+            r["device"] = (False, str(e))
+        return r
+
+    def configure(self, cam_id, settings):
+        return configure(cam_id or first_camera(), settings)
+
+    def camera(self, cam_id, settings, stop):
+        return V4l2Camera(cam_id, settings, stop)
+
+
+if __name__ == "__main__":
+    sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), V4l2Driver()))

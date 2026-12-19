@@ -14,7 +14,7 @@ may be a button nobody presses before the night. This reads the files without ru
     without the rest, so it imports only itself and `meteorlink.core` (what it needs from the application comes
     through `review/host.py`); `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`.
 
-    python3 dev/check_names.py            campaign.py, catalog.py, segz.py... and the whole meteorlink package
+    python3 dev/check_names.py            campaign.py, catalog.py, segz.py..., the meteorlink package, drivers/
     python3 dev/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
 
 Exit status 0 when nothing is reported, 1 otherwise.
@@ -77,14 +77,30 @@ class File:
 def module_name(path):
     """Dotted name of a file of the dashboard: campaign.py -> campaign, meteorlink/review/segz.py -> meteorlink.review.segz."""
     rel = os.path.splitext(os.path.relpath(path, ROOT))[0].split(os.sep)
+    if rel[:2] == ["drivers", "common"]:   # the drivers put drivers/common on their path: imported as mldriver
+        return rel[-1]
     if rel[-1] == "__init__":
         rel = rel[:-1]
     return ".".join(rel)
 
 
+def is_python_program(path):
+    """A file without the .py extension that starts with a python shebang: the executables of the camera drivers."""
+    try:
+        with open(path, "rb") as f:
+            first = f.readline()
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
+
+
 def sources():
-    """The Python files of the dashboard itself: the ones next to campaign.py and the meteorlink package."""
-    return sorted(glob.glob(os.path.join(ROOT, "*.py")) + glob.glob(os.path.join(ROOT, "meteorlink", "**", "*.py"), recursive=True))
+    """The Python files of the dashboard itself: the ones next to campaign.py, the meteorlink package, and the camera
+    drivers (drivers/*/: their .py files and their Python executables)."""
+    drivers = [p for p in glob.glob(os.path.join(ROOT, "drivers", "**", "*"), recursive=True)
+               if os.path.isfile(p) and (p.endswith(".py") or ("." not in os.path.basename(p) and is_python_program(p)))]
+    return sorted(glob.glob(os.path.join(ROOT, "*.py")) + glob.glob(os.path.join(ROOT, "meteorlink", "**", "*.py"), recursive=True)
+                  + drivers)
 
 
 def first_line(tree, name):

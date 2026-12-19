@@ -1,0 +1,137 @@
+# MeteorLink camera driver: Basler cameras through pylon, recorded by basler_meteor_night (contract 1:
+# docs/dev/camera-drivers.md). Build the program first: make basler_meteor_night (pylon SDK installed).
+
+contract = 1
+name = "basler"
+label = "Basler camera (pylon)"
+description = "Basler monochrome cameras (ace USB 3), recorded by basler_meteor_night: every frame as the camera gives it, its hardware counter and time stamp."
+binary = "meteorlink-basler"        # relative to this file; it runs basler_meteor_night of this folder
+platforms = ["linux", "darwin"]     # darwin: pylon exists and the program builds; not tried with a camera
+kind = "frames"
+simulated = false
+pixel_formats = ["Mono12p", "Mono8", "Mono12", "Mono16"]
+fmdt = true                         # basler_meteor_night feeds FMDT in real time (--fmdt-fifo)
+codecs = ["none", "zstd", "lz4"]    # those built into basler_meteor_night (libzstd-dev, liblz4 when make ran): check says
+needs = []                          # basler_meteor_night and the pylon SDK: see the check "program"
+
+[frame]
+size = "camera"                     # from the .pfs and the camera (Width, Height)
+min = [16, 16]
+max = [5472, 3648]
+
+# raw data written per hour: width x height x bytes per pixel x fps x 3600
+[[rates]]
+pixel_format = "Mono12p"
+width = 1920
+height = 1200
+fps = 25
+gb_per_hour = 311.0
+
+[[rates]]
+pixel_format = "Mono8"
+width = 1920
+height = 1200
+fps = 25
+gb_per_hour = 207.4
+
+[[rates]]
+pixel_format = "Mono12p"
+width = 2048
+height = 1536
+fps = 25
+gb_per_hour = 424.7
+
+[[settings]]
+name = "pfs"
+label = "Camera file (.pfs)"
+type = "string"
+default = "acA1920-40um_meteor.pfs"
+pattern = "[^\\n]*"
+applies = "camera"
+help = "A pylon .pfs file loaded first (relative to drivers/basler/, or an absolute path); empty: none. Each camera model needs its own, to keep its frame rate (exposure)."
+
+[[settings]]
+name = "pixel_format"
+label = "Pixel format"
+type = "enum"
+choices = ["Mono12p", "Mono8", "Mono12", "Mono16"]
+default = "Mono12p"
+applies = "camera"
+help = "Mono12p: 12 bits packed (about 311 GB/h at 1920 x 1200, 25 fps). Mono8: 8 bits (about 207 GB/h), when the disk is short."
+
+[[settings]]
+name = "fps"
+label = "Frame rate"
+type = "float"
+unit = "frames/s"
+default = 25.0
+min = 1.0
+max = 200.0
+applies = "camera"
+help = "The acquisition frame rate. The exposure must leave room for it (the .pfs of each camera does)."
+
+[[settings]]
+name = "exposure_us"
+label = "Exposure"
+type = "int"
+unit = "us"
+default = 0
+min = 0
+max = 10000000
+applies = "camera"
+help = "0: the exposure of the .pfs (40000 us without a .pfs). Automatic exposure is always off."
+
+[[settings]]
+name = "gain"
+label = "Gain"
+type = "string"
+unit = "dB"
+default = "max"
+pattern = "max|[0-9]+([.][0-9]+)?"
+applies = "camera"
+help = "In dB, or max: the highest gain of the camera. Automatic gain is always off."
+
+[[settings]]
+name = "gamma"
+label = "Gamma"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+applies = "camera"
+help = "1: a linear response, needed for photometry. 0: left as the .pfs has it."
+
+[[settings]]
+name = "black_level"
+label = "Black level"
+type = "float"
+default = -1.0
+min = -1.0
+max = 65535.0
+applies = "camera"
+help = "The black level of the sensor, in its grey levels; -1: the one of the .pfs. Written in a copy of the .pfs (the program has no option for it)."
+
+[[checks]]
+name = "program"
+level = "error"
+what = "basler_meteor_night is built in drivers/basler/ (make basler_meteor_night, the pylon SDK installed)"
+
+[[checks]]
+name = "camera"
+level = "error"
+what = "a Basler camera (USB vendor 2676) is on USB, the one asked when an id is given"
+
+[[checks]]
+name = "usb3"
+level = "warn"
+what = "the camera is on a USB 3 port (5000 Mb/s or more): USB 2 cannot carry 25 frames/s"
+
+[[checks]]
+name = "usbfs"
+level = "warn"
+what = "the USB buffer memory of Linux (usbfs_memory_mb) is 1000 MB or more (0: no limit)"
+
+[[checks]]
+name = "pfs"
+level = "error"
+what = "the .pfs file of the settings exists"

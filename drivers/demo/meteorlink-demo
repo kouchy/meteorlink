@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""meteorlink-demo: a MeteorLink camera driver that plays videos as if a camera gave them (contract 1,
+docs/dev/camera-drivers.md).
+
+A "camera" of this driver is a playlist: a TOML file that lists videos (any format ffmpeg reads, all of the same
+size), the frame rate, and whether to loop. The frames are decoded by ffmpeg to 8-bit gray, paced at the frame rate
+and written exactly as a real camera's: raw segments, .csv, session_*.json, status lines, FMDT feed. A whole demo
+night thus runs without any camera, on Linux or macOS.
+
+    meteorlink-demo probe --search FOLDER                    the playlists (*.toml) of FOLDER
+    meteorlink-demo check --camera PLAYLIST.toml
+    meteorlink-demo acquire --camera PLAYLIST.toml --out NIGHT --duration-min 5 [--fmdt-fifo FIFO]
+
+Each video that starts is said in acquisition.log ("(II) demo: frame N is frame 0 of video k/n NAME"), so that a
+frame of the night can be traced back to its video. Needs ffmpeg and ffprobe on the PATH (or FFMPEG, FFPROBE).
+"""
+
+import glob
+import os
+import shutil
+import sys
+import time
+import tomllib
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
+
+import mldriver  # noqa: E402  (found through the line above)
+from mldriver import DriverError, TIMEOUT  # noqa: E402
+
+
+def read_playlist(path):
+    """{path, model, serial, fps, loop, realtime, videos: [absolute paths]}; DriverError when it is not a playlist."""
+    try:
+        with open(path, "rb") as f:
+            p = tomllib.load(f)
+    except OSError as e:
+        raise DriverError("cannot read the playlist %s: %s" % (path, e.strerror)) from None
+    except tomllib.TOMLDecodeError as e:
+        raise DriverError("playlist %s: %s" % (path, e)) from None
+    vids = p.get("video")
+    if not isinstance(vids, list) or not vids:
+        raise DriverError("playlist %s: no [[video]]" % path)
+    base = os.path.dirname(os.path.abspath(path))
+    out = []
+    for v in vids:
+        if not isinstance(v, dict) or not isinstance(v.get("path"), str):
+            raise DriverError("playlist %s: each [[video]] needs a path" % path)
+        rep = v.get("repeat", 1)
+        if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
+            raise DriverError("playlist %s: repeat of %s must be an integer >= 1" % (path, v["path"]))
+        out += [os.path.normpath(os.path.join(base, os.path.expanduser(v["path"])))] * rep
+    fps = p.get("fps", 0)
+    if not isinstance(fps, (int, float)) or isinstance(fps, bool) or fps < 0:
+        raise DriverError("playlist %s: fps must be a number >= 0 (0: the rate of the first video)" % path)
+    for k in ("loop", "realtime"):
+        if not isinstance(p.get(k, True), bool):
+            raise DriverError("playlist %s: %s is true or false" % (path, k))
+    return {"path": os.path.abspath(path), "model": str(p.get("model", "Demo camera")),
+            "serial": str(p.get("serial", os.path.splitext(os.path.basename(path))[0])),
+            "fps": float(fps), "loop": p.get("loop", True), "realtime": p.get("realtime", True), "videos": out}
+
+
+def probe_videos(pl):
+    """{video path: ffprobe info}; DriverError when one is missing, unreadable, or not of the size of the first."""
+    info = {}
+    for v in dict.fromkeys(pl["videos"]):
+        if not os.path.isfile(v):
+            raise DriverError("video not found: %s" % v)
+        info[v] = mldriver.ffprobe_video([v])
+    first = info[pl["videos"][0]]
+    for v, i in info.items():
+        if (i["width"], i["height"]) != (first["width"], first["height"]):
+            raise DriverError("%s is %dx%d, the first video is %dx%d: the videos of a playlist must have one size"
+                              % (os.path.basename(v), i["width"], i["height"], first["width"], first["height"]))
+    return info
+
+
+def find_playlists(folders):
+    out = []
+    for d in folders:
+        for p in sorted(glob.glob(os.path.join(d, "*.toml"))):
+            try:
+                out.append(read_playlist(p))
+            except DriverError:
+                pass   # another kind of TOML file (a settings file, a manifest): not a playlist
+    return out
+
+
+class DemoCamera(mldriver.Camera):
+    simulated = True
+    timestamp_source = "simulated"   # Camera_Timestamp: frame k at k / fps seconds, in ns
+
+    def __init__(self, cam_id, settings, stop):
+        if not cam_id:
+            raise DriverError("--camera: the playlist (a .toml file) to play")
+        self.pl = read_playlist(cam_id)
+        self.settings, self.stop = settings, stop
+        self.model, self.serial = self.pl["model"], self.pl["serial"]
+        self.public_id = os.path.basename(self.pl["path"])   # no path outside the night is written in it
+        self.reader, self.k, self.vi, self.n = None, -1, -1, 0
+
+    def open(self):
+        self.info = probe_videos(self.pl)
+        first = self.info[self.pl["videos"][0]]
+        self.w, self.h = first["width"], first["height"]
+        self.fps = self.settings["fps"] or self.pl["fps"] or first["fps"] or 25.0
+        g = 10 ** (self.settings["gain_db"] / 20)
+        self.table = None if g == 1 else bytes(min(255, round(v * g)) for v in range(256))
+        self.t0 = None
+        return {"width": self.w, "height": self.h, "pixel_format": "Mono8", "fps": self.fps}
+
+    def applied(self):
+        return {"pixel_format": "Mono8", "fps": self.fps, "gain_db": self.settings["gain_db"],
+                "width": self.w, "height": self.h, "playlist": self.public_id, "videos": len(self.pl["videos"]),
+                "loop": self.pl["loop"]}
+
+    def describe(self):
+        return "%s SN %s | %dx%d Mono8 | gain=%g dB (digital) | fps=%g (resulting %g) | playlist %s, %d videos%s" % (
+            self.model, self.serial, self.w, self.h, self.settings["gain_db"], self.fps, self.fps, self.public_id,
+            len(self.pl["videos"]), ", loop" if self.pl["loop"] else "")
+
+    def _next_video(self):
+        """Start the ffmpeg of the next video; False at the end of a playlist that does not loop."""
+        vids = self.pl["videos"]
+        self.vi += 1
+        if self.vi >= len(vids):
+            if not self.pl["loop"]:
+                return False
+            self.vi = 0
+        v = vids[self.vi]
+        cmd = [mldriver.ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", v, "-map", "0:v:0",
+               "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+        self.reader = mldriver.FfmpegReader(cmd, self.w * self.h)
+        mldriver.log("(II) demo: frame %d is frame 0 of video %d/%d %s" % (self.k + 1, self.vi + 1, len(vids),
+                                                                            os.path.basename(v)))
+        return True
+
+    def read(self, timeout):
+        if self.reader is None and not self._next_video():
+            self.input_over, self.error = True, "end of the playlist (loop = false)"
+            return None
+        data = self.reader.read(timeout)
+        if data is TIMEOUT:
+            return TIMEOUT
+        if data is None:   # end of this video
+            why = self.reader.why()
+            self.reader.close()
+            self.reader = None
+            if "exit 0)" not in why:
+                mldriver.log("(WW) demo: %s" % why)
+            self.n += 1
+            if self.n > 2 * len(self.pl["videos"]) and self.k < 0:   # loops without ever giving a frame
+                self.input_over, self.error = True, "no video of the playlist gives a frame"
+                return None
+            return self.read(timeout)
+        self.k += 1
+        if self.pl["realtime"]:   # paced at fps, as a camera
+            now = time.monotonic()
+            if self.t0 is None or now - (self.t0 + self.k / self.fps) > 1.0:
+                if self.t0 is not None:
+                    mldriver.log("(WW) demo: decoding slower than %g fps, the clock of the frames starts again" % self.fps)
+                self.t0 = now - self.k / self.fps
+            self.stop.wait(max(0.0, self.t0 + self.k / self.fps - now))
+        if self.table:
+            data = data.translate(self.table)
+        return data, round(self.k * 1e9 / self.fps), self.k
+
+    def close(self):
+        if self.reader:
+            self.reader.close()
+            self.reader = None
+
+
+class DemoDriver(mldriver.Driver):
+    def probe(self, args):
+        folders = args.search or [os.environ.get("METEORLINK_DEMO_DIR") or os.path.join(HERE, "playlists")]
+        cams = []
+        for pl in find_playlists(folders):
+            cam = {"id": pl["path"], "model": pl["model"], "serial": pl["serial"], "simulated": True,
+                   "detail": "%d videos, %s" % (len(pl["videos"]), "loop" if pl["loop"] else "played once")}
+            try:
+                first = probe_videos(pl)[pl["videos"][0]]
+                cam.update(width=first["width"], height=first["height"], pixel_formats=["Mono8"])
+            except DriverError as e:
+                cam["problem"] = str(e)
+            cams.append(cam)
+        return cams
+
+    def check(self, args, settings):
+        r = {}
+        for prog, env in (("ffmpeg", "FFMPEG"), ("ffprobe", "FFPROBE")):
+            path = shutil.which(os.environ.get(env, prog))
+            r[prog] = (bool(path), path or "%s not found on the PATH" % prog)
+        if args.camera and all(ok for ok, _ in r.values()):
+            try:
+                pl = read_playlist(args.camera)
+                info = probe_videos(pl)
+                first = info[pl["videos"][0]]
+                r["playlist"] = (True, "%s: %d videos of %dx%d" % (pl["path"], len(pl["videos"]), first["width"],
+                                                                   first["height"]))
+            except DriverError as e:
+                r["playlist"] = (False, str(e))
+        elif not args.camera:
+            r["playlist"] = (False, "no playlist given (--camera)")
+        return r
+
+    def camera(self, cam_id, settings, stop):
+        return DemoCamera(cam_id, settings, stop)
+
+
+if __name__ == "__main__":
+    sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), DemoDriver()))
