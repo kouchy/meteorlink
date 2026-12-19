@@ -58,7 +58,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils` for campaign). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
 | `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build basleracq and FMDT (OpenCV draws the text in the clips). |
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
-| `basleracq-src` | req | - | no | `git clone` of the acquisition program next to the dashboard (`../basleracq`, where `server.py` looks for it). |
+| `basleracq-src` | req | - | no | `git clone` of the acquisition program next to the dashboard (`../basleracq`, where `campaign.py` looks for it). |
 | `basleracq-build` | req | - | no | `make basler_meteor_night` (needs Pylon). |
 | `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `develop`. |
 | `fmdt-build` | req | opt | no | `cmake` with the options of the FMDT README, then `make`: `build/bin/fmdt-detect-opt-no-fail`. |

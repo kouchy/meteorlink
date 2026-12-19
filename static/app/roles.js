@@ -48,7 +48,7 @@ function roleRender() {
     pop.innerHTML = '<b>Open mode</b><span>No operator password is defined: everybody who opens this page can do everything.</span>' +
       `<label style="width:100%">Your name <span class="muted">(optional: it signs your labels)</span><input id="roleName" maxlength="24" value="${esc(store('op_name') || '')}" placeholder="not signed"></label>` +
       '<span>With an operator password, the others only read until they log in with it. The first one is set on the machine, not from this page (nobody on the Wi-Fi can lock the others out):</span>' +
-      '<span class="mono" style="user-select:all">python3 server.py --set-operator-password</span>' +
+      '<span class="mono" style="user-select:all">python3 campaign.py set-operator-password</span>' +
       '<span class="muted" style="font-size:var(--fs-xs)">in the folder of the dashboard, over SSH. This page follows at once; then log in from this button.</span>';
     $('#roleName').onchange = e => store('op_name', e.target.value.trim());
   } else {

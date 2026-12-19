@@ -31,7 +31,7 @@ NAME_HOLD_S = 120          # a name stays taken that long after its operator was
 #                            is slowed down by the browser); after that, somebody else can take it (the old session ends)
 FAIL_MAX, FAIL_WINDOW_S, FAIL_DELAY_S = 5, 60, 0.5   # wrong passwords: a delay each, then a pause, per client address
 PW_MIN, PW_MAX, NAME_MAX = 4, 128, 24
-FIRST_PASSWORD_CMD = "python3 server.py --set-operator-password"
+FIRST_PASSWORD_CMD = "python3 campaign.py set-operator-password"
 MAX_CLIENTS = 5000         # never more tokens in memory than this, whatever is sent
 
 DENIED = {"error": "operator only", "need": "operator"}
@@ -134,7 +134,7 @@ class Roles:
             return None
 
     def _load(self):
-        """Read the password file again when it changed (python3 server.py --set-operator-password while it runs):
+        """Read the password file again when it changed (python3 campaign.py set-operator-password while it runs):
         a password changed from outside ends every operator session."""
         if not self.path:
             return
@@ -275,7 +275,7 @@ class Roles:
             unreadable = (self.rec or {}).get("algo") == "unreadable"
         if unreadable:
             return 503, {"error": "the operator password file cannot be read (%s): set it again on the machine with "
-                                  "python3 server.py --set-operator-password" % self.path}, None
+                                  "python3 campaign.py set-operator-password" % self.path}, None
         password = p.get("password")
         with self.check_lock:   # one hash at a time (16 MB and ~50 ms each): a burst of tries cannot load the machine
             ok = isinstance(password, str) and len(password) <= PW_MAX and check_password(self.rec, password)
@@ -355,7 +355,7 @@ class Roles:
 
 
 def set_password_cli(path):
-    """python3 server.py --set-operator-password: ask the password on the terminal (twice, not shown), or read one
+    """python3 campaign.py set-operator-password: ask the password on the terminal (twice, not shown), or read one
     line from the standard input when it is not a terminal. An empty one removes the password (open mode)."""
     import getpass
     import sys

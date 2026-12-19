@@ -5,7 +5,7 @@
 #   scripts/start_dashboard.sh             (re)start the dashboard (service if installed, else in tmux)
 #   scripts/start_dashboard.sh stop        stop the dashboard
 #   scripts/start_dashboard.sh status      show its state
-# Without the service, extra arguments are passed to server.py.
+# Without the service, extra arguments are passed to campaign.py serve.
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of the dashboard
 UNIT=meteor-dashboard.service
@@ -48,7 +48,7 @@ status)
         ARGS=""
         [ $# -gt 0 ] && ARGS="$(printf '%q ' "$@")"
         "${T[@]}" new-session -d -s dashboard -x 200 -y 50 \
-            "python3 '$HERE/server.py' $ARGS; echo 'dashboard exited'; sleep 3600"
+            "python3 '$HERE/campaign.py' serve $ARGS; echo 'dashboard exited'; sleep 3600"
         sleep 1
         "${T[@]}" capture-pane -p -t dashboard | grep -v '^$' | tail -3
         echo "console: tmux -L geminids attach -t dashboard"

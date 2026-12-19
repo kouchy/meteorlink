@@ -29,11 +29,23 @@ if git -C "$HERE" rev-parse --git-dir > /dev/null 2>&1; then
     CHANGED="$(git -C "$HERE" status --short | wc -l | tr -d ' ')"
     [ "$CHANGED" -gt 0 ] && say "(WW) $CHANGED file(s) changed since that commit: they are sent as they are"
 fi
-python3 -m compileall -q "$HERE/server.py" "$HERE/segz.py" "$HERE/meteorlink" > /dev/null || die "a Python file does not compile: nothing sent"
+python3 -m compileall -q "$HERE/campaign.py" "$HERE/segz.py" "$HERE/meteorlink" > /dev/null || die "a Python file does not compile: nothing sent"
 [ -f "$HERE/static/index.html" ] && [ -d "$HERE/static/ui" ] && [ -f "$HERE/static/app/main.js" ] || die "static/index.html, static/ui or static/app/main.js is missing: nothing sent"
 
 # 2. the machine answers, and no acquisition is running (unless --force)
 ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" true 2> /dev/null || die "$HOST cannot be reached by ssh: nothing sent"
+# the service of a machine installed before server.py became campaign.py still runs server.py, which the copy does not
+# remove (it would start the old file with the new package): its unit is updated after the copy, once, when it is the
+# unit of this repository as start_dashboard.sh installed it; any other unit is left to the person who deploys.
+OLD_UNIT=0
+UNIT_LINE="$(ssh "$HOST" 'grep -s "^ExecStart=" ~/.config/systemd/user/meteor-dashboard.service' 2> /dev/null)"
+case "$UNIT_LINE" in
+    *server.py*)
+        [ "$UNIT_LINE" = "ExecStart=/usr/bin/python3 %h/workspace/meteorlink/server.py" ] && [ "$DEST" = workspace/meteorlink ] || die "the service of $HOST runs server.py with its own
+     arguments ($UNIT_LINE): nothing sent. Write campaign.py serve in its unit by hand (or the step dashboard-service of
+     install/install.sh), then deploy again"
+        OLD_UNIT=1; say "the service of $HOST runs server.py: after the copy, its unit runs campaign.py serve and server.py goes" ;;
+esac
 RUNNING="$(ssh "$HOST" 'pgrep -c basler_meteor' 2> /dev/null)"; RUNNING="${RUNNING:-0}"
 if [ "$RUNNING" -gt 0 ]; then
     [ "$FORCE" -eq 1 ] || die "an acquisition is running on $HOST ($RUNNING basler_meteor process): deploy after the night, or pass --force"
@@ -45,6 +57,10 @@ RS=(rsync -a --itemize-changes --exclude __pycache__ --exclude '*.pyc' --exclude
 [ "$DRY" -eq 1 ] && RS+=(-n)
 "${RS[@]}" "$HERE/" "$HOST:$DEST/" || die "the copy failed: the dashboard was not restarted"
 if [ "$DRY" -eq 1 ]; then say "dry run: nothing changed on $HOST"; exit 0; fi
+if [ "$OLD_UNIT" -eq 1 ]; then
+    ssh "$HOST" "~/$DEST/scripts/start_dashboard.sh install > /dev/null && rm -f ~/$DEST/server.py" \
+        || die "the unit of the service was not updated: see 'ssh $HOST ~/$DEST/scripts/start_dashboard.sh status'"
+fi
 
 # 4. restart, then check that the new page and its components are served
 ssh "$HOST" "~/$DEST/scripts/start_dashboard.sh" || die "the dashboard did not restart: see 'ssh $HOST ~/$DEST/scripts/start_dashboard.sh status'"

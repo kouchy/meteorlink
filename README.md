@@ -65,9 +65,9 @@ Open `http://NAME.local/` from a device on the Wi-Fi of the machine (install ste
 Over SSH only: `ssh -L 8765:localhost:8765 meteor`, then `http://localhost:8765/`.
 Who can do what is set by the roles below (`--bind 127.0.0.1` restricts the dashboard to meteor itself).
 
-Options of `server.py`: `--port`, `--bind`, `--disk` (SSD mount point), `--base` (folder of the night folders),
-`--acq-dir` (default `../basleracq`), `--fmdt-bin`, `--preview-root` (default `/dev/shm/meteor_preview`),
-`--set-operator-password` (define the operator password and exit, see below).
+Options of `campaign.py serve`: `--port`, `--bind`, `--disk` (SSD mount point), `--base` (folder of the night folders),
+`--acq-dir` (default `../basleracq`), `--fmdt-bin`, `--preview-root` (default `/dev/shm/meteor_preview`).
+`campaign.py set-operator-password` defines the operator password (see below).
 
 ### Several people at once: operators and observers
 
@@ -82,7 +82,7 @@ lists the operators by name and counts the observers.
   says `open`. The first password is defined on the machine, never from the page (anybody on the Wi-Fi could
   otherwise set one and lock the others out during a night):
   ```bash
-  python3 server.py --set-operator-password      # asked twice on the terminal; or one line on the standard input
+  python3 campaign.py set-operator-password      # asked twice on the terminal; or one line on the standard input
   ```
   An empty password removes it (back to open mode). A running dashboard takes the change at once and its operators
   log in again. From the page, changing or removing the password is for operators.
@@ -480,7 +480,7 @@ these links.
 ## Code layout
 
 ```
-server.py            starts the dashboard (the systemd unit runs this file)
+campaign.py          starts the dashboard (`serve`, what the systemd unit runs) and sets the operator password
 segz.py              the command line of the compressed segments (the code is in meteorlink/review/segz.py)
 logz.py              the command line of the per-frame logs of FMDT in one file (meteorlink/review/logz.py)
 catalog.py           MeteorLink Catalog: the read-only site of the recorded datasets (docs/catalog.md)
@@ -503,7 +503,7 @@ imports only the ones above it (checked by `python3 dev/check_names.py`, which a
 `review/` imports only itself and `core.py` (also checked): it reads recorded nights and works without the rest.
 What it needs from the application (where the nights are, which one is being written, what a demo night is) comes
 through `review/host.py`; MeteorLink Campaign gives its answers in `campaign/reviewhost.py`, installed by
-`server.py`.
+`campaign.py`.
 
 `meteorlink/`
 

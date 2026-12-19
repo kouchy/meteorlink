@@ -7,7 +7,7 @@ MeteorLink is two applications, served by one small Python server each and used 
 | Where it runs | the machine at the telescope (Ubuntu 26.04, a mini PC; a Raspberry Pi 5 is being tried) | a server that reads the recorded nights (a lab server, a NAS) |
 | What it does | starts and stops the acquisition, shows the camera, the detections and the health of the machine during the night; replay and labelling after it | publishes the nights as datasets: pages, viewer, downloads, proposals of labels, versions to be cited |
 | Who uses it | the observers on site (operators and observers) | the team (LDAP accounts) and the public |
-| Started by | `server.py` | `catalog.py serve` |
+| Started by | `campaign.py serve` | `catalog.py serve` |
 
 Both read the same files with the same code (`meteorlink.review`), so a night looks the same in the replay of
 Campaign and in the viewer of the Catalog.

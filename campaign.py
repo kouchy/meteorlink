@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""MeteorLink Campaign · night control and review: web dashboard of the whole-night meteor acquisition on `meteor`.
+"""MeteorLink Campaign · night control and review: web dashboard of the whole-night meteor acquisition.
 
-Standard library only (Python >= 3.8). Serves a single page (static/index.html) and a small JSON API:
+    python3 campaign.py serve [--port 8765] [--bind 0.0.0.0] [--base NIGHTS] ...   the dashboard (what the service runs)
+    python3 campaign.py set-operator-password                                       define it, or remove it (empty)
+
+Python 3.11 or newer and numpy. Serves a single page (static/index.html) and a small JSON API:
   - pre-flight checks (disks, clock/chrony, GPS, camera, Pylon Viewer, binaries, usbfs)
   - start a night: run_night.sh is launched inside a dedicated tmux server (`tmux -L geminids`), so closing the
     dashboard, the browser, the RDP or SSH link never stops the acquisition; the dashboard is stateless and
@@ -11,7 +14,7 @@ Standard library only (Python >= 3.8). Serves a single page (static/index.html) 
   - camera: `basler_meteor_night --configure-only`, and a live view (latest frame of the raw segment being written,
     or a short RAM preview acquisition when no night is running)
 
-Usage: python3 server.py [--port 8765] [--bind 0.0.0.0]
+As catalog.py, one command with sub-commands (it was server.py, with --set-operator-password as an option).
 """
 
 import argparse
@@ -34,8 +37,12 @@ from meteorlink.campaign.status import SYSMON, build_status
 from meteorlink.web import Handler, ROLES
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv=None):
+    top = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = top.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("set-operator-password", help="define the operator password (asked on the terminal, or read from the "
+                   "standard input; empty: remove it). Without a password everybody who opens the page can do everything")
+    ap = sub.add_parser("serve", help="start the dashboard")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--disk", default=os.environ.get("DISK", "/run/media/%s/ExtremePro" % os.environ.get("USER", "")))
@@ -47,11 +54,8 @@ def main():
     ap.add_argument("--demo-videos", default=os.path.expanduser("~/Videos/meteors/basler_acA2040-55um"),
                     help="folder of the demo videos (uncompressed gray8 AVI)")
     ap.add_argument("-v", "--verbose", action="store_true")
-    ap.add_argument("--set-operator-password", action="store_true",
-                    help="define the operator password (asked on the terminal, or read from the standard input; empty: remove it) "
-                         "and exit. Without a password everybody who opens the page can do everything")
-    a = ap.parse_args()
-    if a.set_operator_password:
+    a = top.parse_args(argv)
+    if a.cmd == "set-operator-password":
         raise SystemExit(roles.set_password_cli(ROLES.path))
     CFG.update(disk=a.disk, base=a.base or os.path.join(a.disk, "meteors/Geminids_2026/ground/basler_1920_12mm"),
                acq_dir=os.path.abspath(a.acq_dir), preview_root=a.preview_root, verbose=a.verbose,
@@ -82,7 +86,7 @@ def main():
     print("Meteor dashboard on http://%s:%d/  (acq dir %s, nights in %s)" % (a.bind, a.port, CFG["acq_dir"],
                                                                          CFG["base"]), flush=True)
     print("roles: %s" % ("operator password defined, the others only read" if ROLES.enabled() else
-                         "OPEN MODE, no operator password: everybody can do everything (page: header, or --set-operator-password)"), flush=True)
+                         "OPEN MODE, no operator password: everybody can do everything (page: header, or campaign.py set-operator-password)"), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -49,10 +49,10 @@ indexer-off|GNOME file indexer disabled|opt|opt||
 R="${METEORLINK_ROOT:-}"; R="${R%/}"
 ETC="$R/etc"
 ME="$(id -un)"
-STATE_DIR="$HOME/.local/state/meteor_dashboard"        # the state directory of server.py
+STATE_DIR="$HOME/.local/state/meteor_dashboard"        # the state directory of campaign.py
 MANIFEST="$STATE_DIR/install-manifest"
 ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (device names, labels...), reused as defaults
-WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # server.py looks for ../basleracq and ../fmdt by default
+WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../basleracq and ../fmdt by default
 ACQ_DIR="$WORKSPACE/basleracq"
 FMDT_DIR="$WORKSPACE/fmdt"
 FMDT_REPO="${FMDT_REPO:-https://github.com/alsoc/fmdt.git}"
@@ -281,7 +281,7 @@ write_file() {
 st() { ST="$1"; DETAIL="$2"; }
 pkg_installed() {
     [ "$(probe dpkg-query -W -f='${Status}' "$1" 2> /dev/null || true)" = "install ok installed" ] && return 0
-    # numpy may also come from somewhere else than the Ubuntu package: what matters is that server.py can import it
+    # numpy may also come from somewhere else than the Ubuntu package: what matters is that campaign.py can import it
     [ "$1" = python3-numpy ] && probe python3 -B -c 'import numpy' > /dev/null 2>&1
 }
 pkgs_missing() { local p; for p in "$@"; do pkg_installed "$p" || printf '%s ' "$p"; done; }
@@ -438,7 +438,7 @@ apply_fmdt_src() {
 installed_fmdt_src() { clone_installed "$FMDT_DIR"; }
 remove_fmdt_src() { clone_remove fmdt-src; }
 
-FMDT_BIN_REL=build/bin/fmdt-detect-opt-no-fail          # what server.py and run_night.sh start by default
+FMDT_BIN_REL=build/bin/fmdt-detect-opt-no-fail          # what campaign.py and run_night.sh start by default
 check_fmdt_build() {
     if [ -x "$FMDT_DIR/$FMDT_BIN_REL" ]; then st installed "$FMDT_DIR/$FMDT_BIN_REL"
     elif [ -d "$FMDT_DIR/build" ]; then st differs "$FMDT_DIR/build exists but has no bin/fmdt-detect-opt-no-fail (other branch, or build not finished)"
@@ -716,11 +716,11 @@ EOF
 # The unit is the one of the repository; only its ExecStart line follows where this copy really is (and the
 # arguments asked for), so that a machine installed by hand from ~/workspace/meteorlink is seen as already installed.
 gen_dashboard_unit() {
-    local p="$HERE/server.py" args
+    local p="$HERE/campaign.py" args
     args="$(answer_get SERVER_ARGS || true)"
     case "$p" in "$HOME"/*) p="%h/${p#"$HOME"/}" ;; esac
     if [ "$PROFILE" = campaign ] && [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--acq-dir $ACQ_DIR${args:+ $args}"; fi
-    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p${args:+ $args}|" "$HERE/system/$UNIT"
+    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$UNIT"
 }
 check_dashboard_service() {
     local rc=0 en
@@ -738,7 +738,7 @@ apply_dashboard_service() {
     local src rc=0 was
     was="$(unit_state --user is-active "$UNIT")"
     case "$HERE" in *[[:space:]]*) info "the path of the dashboard contains a space: the unit cannot be written for it"; return 1 ;; esac
-    ask_value SERVER_ARGS "Extra arguments of server.py (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
+    ask_value SERVER_ARGS "Extra arguments of campaign.py serve (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
     src="$(tmpf unit)"; gen_dashboard_unit > "$src"
     write_file dashboard-service "$src" "$UNIT_FILE" 644 || rc=$?
     [ "$rc" = 0 ] || return "$rc"

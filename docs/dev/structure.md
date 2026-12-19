@@ -4,7 +4,7 @@
 
 ```text
 meteorlink/                 the repository
-  server.py                 starts MeteorLink Campaign (the dashboard of the night)
+  campaign.py               MeteorLink Campaign: serve (the dashboard of the night), set-operator-password
   catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
   segz.py  logz.py          command line tools of the formats (raw segments, FMDT logs)
   meteorlink/               the Python package

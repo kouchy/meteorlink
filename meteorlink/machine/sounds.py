@@ -418,7 +418,7 @@ def save_settings(p):
 # ------------------------------------------------------------------------------------------------------------------ #
 
 PLAYER = None
-status_fn = None   # set by server.py: build_status
+status_fn = None   # set by campaign.py: build_status
 EV = {"lock": threading.Lock(), "keys": None, "err_last": {}, "acked": set(), "running": False, "out": None,
       "clips": None, "log": []}
 
@@ -564,7 +564,7 @@ def api_test(p):
 
 # Keep-awake: a Bluetooth speaker on battery switches itself off after a while without audio, and nothing can
 # switch it on again remotely. A signal nobody hears is sent when no sound was played for the chosen period.
-keep_awake_period = lambda: 0      # s between two signals, 0 = off (set by server.py from the Machine tab)
+keep_awake_period = lambda: 0      # s between two signals, 0 = off (set by campaign.py from the Machine tab)
 keep_awake_wanted = lambda: False  # True when the current output is a speaker that needs it
 KEEP_AWAKE = {"last": None, "count": 0}
 

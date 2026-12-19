@@ -41,7 +41,7 @@ WP_USER_CONF = os.path.join(HOME, ".config", "wireplumber", "wireplumber.conf.d"
 KINDS = ["bluetooth", "jack", "hdmi"]
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x01|\x02")
 
-night_running = lambda: False   # set by server.py: True while an acquisition runs
+night_running = lambda: False   # set by campaign.py: True while an acquisition runs
 LOCK = threading.Lock()
 JOB = {"busy": None, "started": None, "last": None}   # one Bluetooth action at a time
 RECON = {"last_try": 0, "fails": 0, "last_msg": None, "events": []}
@@ -385,7 +385,7 @@ def audio_set(p):
     return 400, {"error": "unknown action"}
 
 
-keep_awake_state = lambda: {"last": None, "count": 0}   # replaced by server.py (the sound player sends the signal)
+keep_awake_state = lambda: {"last": None, "count": 0}   # replaced by campaign.py (the sound player sends the signal)
 
 
 def keep_awake_period():

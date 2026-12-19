@@ -14,7 +14,7 @@ may be a button nobody presses before the night. This reads the files without ru
     without the rest, so it imports only itself and `meteorlink.core` (what it needs from the application comes
     through `review/host.py`); `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`.
 
-    python3 dev/check_names.py            server.py, segz.py and the whole meteorlink package
+    python3 dev/check_names.py            campaign.py, catalog.py, segz.py... and the whole meteorlink package
     python3 dev/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
 
 Exit status 0 when nothing is reported, 1 otherwise.
@@ -75,7 +75,7 @@ class File:
 
 
 def module_name(path):
-    """Dotted name of a file of the dashboard: server.py -> server, meteorlink/review/segz.py -> meteorlink.review.segz."""
+    """Dotted name of a file of the dashboard: campaign.py -> campaign, meteorlink/review/segz.py -> meteorlink.review.segz."""
     rel = os.path.splitext(os.path.relpath(path, ROOT))[0].split(os.sep)
     if rel[-1] == "__init__":
         rel = rel[:-1]
@@ -83,7 +83,7 @@ def module_name(path):
 
 
 def sources():
-    """The Python files of the dashboard itself: the ones next to server.py and the meteorlink package."""
+    """The Python files of the dashboard itself: the ones next to campaign.py and the meteorlink package."""
     return sorted(glob.glob(os.path.join(ROOT, "*.py")) + glob.glob(os.path.join(ROOT, "meteorlink", "**", "*.py"), recursive=True))
 
 

@@ -5,7 +5,7 @@ Description=Geminids 2026 meteor night dashboard (http://0.0.0.0:8765/)
 After=default.target
 
 [Service]
-ExecStart=/usr/bin/python3 %h/workspace/meteorlink/server.py
+ExecStart=/usr/bin/python3 %h/workspace/meteorlink/campaign.py serve
 Restart=on-failure
 RestartSec=5
 # Only the web server is stopped on stop/restart: the night (tmux server "geminids", preview) must never be killed
