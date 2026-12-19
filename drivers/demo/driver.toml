@@ -1,0 +1,81 @@
+# MeteorLink camera driver: videos played as if a camera gave them (contract 1: docs/dev/camera-drivers.md).
+# Campaign lists this camera beside the real ones; a night recorded with it is marked "simulated" everywhere.
+
+contract = 1
+name = "demo"
+label = "Demo camera (videos)"
+description = "Plays the videos of a playlist (TOML) as if a camera gave them: 8-bit gray frames, paced at the frame rate, written as a real night."
+binary = "meteorlink-demo"          # relative to this file
+platforms = ["linux", "darwin"]     # sys.platform values
+kind = "frames"                     # a stream of frames (event cameras: not in contract 1)
+simulated = true                    # its nights are not observations: Campaign and the Catalog must say so
+pixel_formats = ["Mono8"]
+codecs = ["none"]                   # segments written: seg_*.bin only (compress them later with segz.py)
+fmdt = true                         # can feed FMDT in real time (--fmdt-fifo)
+needs = ["ffmpeg", "ffprobe"]
+
+[frame]
+size = "input"                      # the size of the videos (all the videos of a playlist have the same)
+min = [16, 16]
+max = [8192, 8192]
+
+# raw data written per hour: width x height x bytes per pixel x fps x 3600
+[[rates]]
+pixel_format = "Mono8"
+width = 1280
+height = 720
+fps = 25
+gb_per_hour = 82.9
+
+[[rates]]
+pixel_format = "Mono8"
+width = 2048
+height = 1536
+fps = 25
+gb_per_hour = 283.1
+
+[[settings]]
+name = "pixel_format"
+label = "Pixel format"
+type = "enum"
+choices = ["Mono8"]
+default = "Mono8"
+applies = "start"
+help = "The videos are decoded to 8-bit gray."
+
+[[settings]]
+name = "fps"
+label = "Frame rate"
+type = "float"
+unit = "frames/s"
+default = 0.0
+min = 0.0
+max = 1000.0
+applies = "start"
+help = "Frames per second given; 0: the fps of the playlist, else the rate of its first video."
+
+[[settings]]
+name = "gain_db"
+label = "Digital gain"
+type = "float"
+unit = "dB"
+default = 0.0
+min = 0.0
+max = 24.0
+applies = "start"
+help = "Multiplies the pixel values (clipped at 255), as the gain of a camera would."
+
+[[checks]]
+name = "ffmpeg"
+level = "error"
+what = "ffmpeg is on the PATH: it decodes the videos"
+
+[[checks]]
+name = "ffprobe"
+level = "error"
+what = "ffprobe is on the PATH: it reads the size and rate of the videos"
+
+[[checks]]
+name = "playlist"
+level = "error"
+what = "the playlist can be read, its videos exist and all have one size"

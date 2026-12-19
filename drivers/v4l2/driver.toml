@@ -1,0 +1,143 @@
+# MeteorLink camera driver: any USB webcam on Linux, through V4L2 and ffmpeg (contract 1: docs/dev/camera-drivers.md).
+# On macOS a camera id "avfoundation:N" reads an AVFoundation device instead: for a trial, without any control.
+
+contract = 1
+name = "v4l2"
+label = "USB webcam (V4L2)"
+description = "Any camera Linux sees as /dev/videoN (UVC webcams and others), read by ffmpeg and recorded as 8-bit gray."
+binary = "meteorlink-v4l2"          # relative to this file
+platforms = ["linux", "darwin"]     # darwin: AVFoundation, a trial only
+kind = "frames"
+simulated = false
+pixel_formats = ["Mono8"]
+codecs = ["none"]                   # segments written: seg_*.bin only (compress them later with segz.py)
+fmdt = true                         # can feed FMDT in real time (--fmdt-fifo)
+needs = ["ffmpeg", "ffprobe"]       # v4l2-ctl (package v4l-utils) too when a control is set
+
+[frame]
+size = "settings"                   # width and height below; 0 = what the device gives by itself
+min = [160, 120]
+max = [7680, 4320]
+
+# raw data written per hour: width x height x bytes per pixel x fps x 3600
+[[rates]]
+pixel_format = "Mono8"
+width = 640
+height = 480
+fps = 30
+gb_per_hour = 33.2
+
+[[rates]]
+pixel_format = "Mono8"
+width = 1280
+height = 720
+fps = 30
+gb_per_hour = 99.5
+
+[[rates]]
+pixel_format = "Mono8"
+width = 1920
+height = 1080
+fps = 30
+gb_per_hour = 223.9
+
+[[settings]]
+name = "pixel_format"
+label = "Pixel format"
+type = "enum"
+choices = ["Mono8"]
+default = "Mono8"
+applies = "start"
+help = "What is recorded: the gray (luma) of the frames, 8 bits."
+
+[[settings]]
+name = "input_format"
+label = "Device format"
+type = "enum"
+choices = ["auto", "yuyv422", "mjpeg", "gray", "nv12", "uyvy422"]
+default = "auto"
+applies = "start"
+help = "What the device sends on USB. yuyv422 or gray: no compression artefact; mjpeg: higher sizes and rates on USB 2."
+
+[[settings]]
+name = "width"
+label = "Width"
+type = "int"
+unit = "px"
+default = 0
+min = 0
+max = 7680
+applies = "start"
+help = "0: the size the device gives by itself (with height 0 too)."
+
+[[settings]]
+name = "height"
+label = "Height"
+type = "int"
+unit = "px"
+default = 0
+min = 0
+max = 4320
+applies = "start"
+help = "0: the size the device gives by itself (with width 0 too)."
+
+[[settings]]
+name = "fps"
+label = "Frame rate"
+type = "float"
+unit = "frames/s"
+default = 0.0
+min = 0.0
+max = 240.0
+applies = "start"
+help = "0: the rate the device gives by itself. Must be one the device offers at that size."
+
+[[settings]]
+name = "exposure_us"
+label = "Exposure"
+type = "int"
+unit = "us"
+default = 0
+min = 0
+max = 10000000
+applies = "camera"
+help = "0: left as the camera has it (often automatic). Else manual exposure, set in steps of 100 us."
+
+[[settings]]
+name = "gain"
+label = "Gain"
+type = "int"
+default = -1
+min = -1
+max = 100000
+applies = "camera"
+help = "-1: left as the camera has it. Else the value of the V4L2 control 'gain' (its range depends on the camera)."
+
+[[settings]]
+name = "controls"
+label = "Other controls"
+type = "string"
+default = ""
+pattern = "([a-z0-9_]+=-?[0-9]+(,[a-z0-9_]+=-?[0-9]+)*)?"
+applies = "camera"
+help = "Other V4L2 controls, name=value separated by commas (v4l2-ctl --list-ctrls names them), e.g. gamma=100."
+
+[[checks]]
+name = "ffmpeg"
+level = "error"
+what = "ffmpeg is on the PATH: it reads the device"
+
+[[checks]]
+name = "ffprobe"
+level = "error"
+what = "ffprobe is on the PATH: it reads the size and rate the device gives"
+
+[[checks]]
+name = "v4l2-ctl"
+level = "warn"
+what = "v4l2-ctl (package v4l-utils) is on the PATH: needed only to set exposure, gain or other controls"
+
+[[checks]]
+name = "device"
+level = "error"
+what = "the device exists and the user may read it (group video)"

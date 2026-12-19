@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""meteorlink-v4l2: a MeteorLink camera driver for USB webcams on Linux (V4L2), through ffmpeg (contract 1,
+docs/dev/camera-drivers.md).
+
+ffmpeg reads the device (any format the webcam gives: YUYV, MJPEG, gray...) and writes 8-bit gray frames (Mono8) on a
+pipe; the driver library writes them as a real night (segments, .csv, session, status lines, FMDT feed). The camera
+controls (manual exposure, gain, any other V4L2 control) are set with v4l2-ctl (package v4l-utils), only when the
+settings ask for one.
+
+    meteorlink-v4l2 probe                                     the capture devices (/sys/class/video4linux)
+    meteorlink-v4l2 configure --camera /dev/video0 --settings webcam.toml
+    meteorlink-v4l2 acquire --camera /dev/video0 --settings webcam.toml --out NIGHT --duration-min 5
+
+macOS, for a trial only: a camera id 'avfoundation:N' reads the device N of AVFoundation (probe lists them), without
+any control.
+
+Limits, from ffmpeg: the frames the device dropped are not seen (gaps stays 0), and the time of a frame is the time
+the driver read it (Camera_Timestamp: the host monotonic clock). The variables METEORLINK_V4L2_SYSFS and
+METEORLINK_V4L2_DEV replace /sys/class/video4linux and /dev (tests); FFMPEG, FFPROBE, V4L2_CTL the programs.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
+
+import mldriver  # noqa: E402  (found through the line above)
+from mldriver import DriverError  # noqa: E402
+
+SYSFS = os.environ.get("METEORLINK_V4L2_SYSFS", "/sys/class/video4linux")
+DEV = os.environ.get("METEORLINK_V4L2_DEV", "/dev")
+AVF = "avfoundation:"
+CTRL_RE = re.compile(r"^\s*([a-z0-9_]+)\s+0x[0-9a-f]+\s+\((\w+)\)\s*:(.*)$")
+AUTO_EXPOSURE = ("auto_exposure", "exposure_auto")                 # menu: 1 = manual
+EXPOSURE = ("exposure_time_absolute", "exposure_absolute")         # units of 100 us
+
+
+def v4l2_ctl():
+    return os.environ.get("V4L2_CTL", "v4l2-ctl")
+
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def linux_devices():
+    """[{id, model, serial, ...}] of the capture nodes: index 0 of each device (index 1 is usually its metadata node)."""
+    out = []
+    try:
+        names = sorted(os.listdir(SYSFS), key=lambda n: int(n[5:]) if n[5:].isdigit() else 1 << 30)
+    except OSError:
+        return out
+    for n in names:
+        if not re.fullmatch(r"video\d+", n) or read_text(os.path.join(SYSFS, n, "index")) not in ("", "0"):
+            continue
+        dev = os.path.join(DEV, n)
+        usb = os.path.realpath(os.path.join(SYSFS, n, "device", ".."))   # the USB device above the interface
+        cam = {"id": dev, "model": read_text(os.path.join(SYSFS, n, "name")) or n,
+               "serial": read_text(os.path.join(usb, "serial")), "pixel_formats": ["Mono8"]}
+        if not os.path.exists(dev):
+            cam["problem"] = "%s does not exist" % dev
+        elif not os.access(dev, os.R_OK | os.W_OK):
+            cam["problem"] = "no access to %s (is the user in the group video?)" % dev
+        out.append(cam)
+    return out
+
+
+def avf_devices():
+    """[{id, model}] of the video devices of AVFoundation, as 'ffmpeg -list_devices' says them (macOS)."""
+    try:
+        r = subprocess.run([mldriver.ffmpeg_bin(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true",
+                            "-i", ""], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    out, video = [], False
+    for line in r.stderr.splitlines():
+        if "video devices" in line:
+            video = True
+        elif "audio devices" in line:
+            video = False
+        elif video:
+            m = re.search(r"\]\s*\[(\d+)\]\s*(.+)$", line)
+            if m:
+                out.append({"id": AVF + m.group(1), "model": m.group(2).strip(), "serial": "",
+                            "pixel_formats": ["Mono8"]})
+    return out
+
+
+def all_devices():
+    """The V4L2 devices, then on macOS the AVFoundation ones."""
+    return linux_devices() + (avf_devices() if sys.platform == "darwin" else [])
+
+
+def first_camera():
+    cams = all_devices()
+    if not cams:
+        raise DriverError("no camera found (probe lists none)")
+    return cams[0]["id"]
+
+
+def input_args(cam_id, settings):
+    """The ffmpeg / ffprobe input options of the camera, as the settings want it."""
+    s = settings
+    fmt = None if s["input_format"] == "auto" else s["input_format"]
+    if cam_id.startswith(AVF):
+        a = ["-f", "avfoundation"]
+        if fmt:
+            a += ["-pixel_format", fmt]
+    else:
+        a = ["-f", "v4l2"]
+        if fmt:
+            a += ["-input_format", fmt]
+    if s["fps"]:
+        a += ["-framerate", "%g" % s["fps"]]
+    if s["width"] and s["height"]:
+        a += ["-video_size", "%dx%d" % (s["width"], s["height"])]
+    return a + ["-i", cam_id[len(AVF):] + ":none" if cam_id.startswith(AVF) else cam_id]
+
+
+def list_ctrls(dev):
+    """{control: {type, min, max, value}} of the device, from 'v4l2-ctl --list-ctrls'."""
+    try:
+        r = subprocess.run([v4l2_ctl(), "-d", dev, "--list-ctrls"], capture_output=True, text=True, timeout=10)
+    except OSError:
+        raise DriverError("v4l2-ctl not found (package v4l-utils): it sets the camera controls") from None
+    except subprocess.TimeoutExpired:
+        raise DriverError("v4l2-ctl --list-ctrls on %s did not answer" % dev) from None
+    if r.returncode:
+        raise DriverError("v4l2-ctl --list-ctrls on %s: %s" % (dev, (r.stderr or r.stdout).strip()[-300:]))
+    ctrls = {}
+    for line in r.stdout.splitlines():
+        m = CTRL_RE.match(line)
+        if m:
+            c = {"type": m.group(2)}
+            for k, v in re.findall(r"(\w+)=(-?\d+)", m.group(3)):
+                c[k] = int(v)
+            ctrls[m.group(1)] = c
+    return ctrls
+
+
+def set_ctrls(dev, pairs):
+    if not pairs:
+        return
+    arg = ",".join("%s=%d" % kv for kv in pairs)
+    r = subprocess.run([v4l2_ctl(), "-d", dev, "--set-ctrl=" + arg], capture_output=True, text=True, timeout=10)
+    if r.returncode:
+        raise DriverError("v4l2-ctl --set-ctrl=%s on %s: %s" % (arg, dev, (r.stderr or r.stdout).strip()[-300:]))
+
+
+def configure(cam_id, s):
+    """Sets the controls the settings ask for (exposure, gain, controls) and nothing else; returns them as read back.
+    Nothing to set: v4l2-ctl is not needed."""
+    wanted = s["exposure_us"] > 0 or s["gain"] >= 0 or s["controls"].strip()
+    if not wanted:
+        return {}
+    if cam_id.startswith(AVF):
+        raise DriverError("AVFoundation (macOS trial) sets no camera control: leave exposure_us, gain, controls empty")
+    ctrls = list_ctrls(cam_id)
+    first, then = [], []
+    if s["exposure_us"] > 0:
+        auto = next((c for c in AUTO_EXPOSURE if c in ctrls), None)
+        expo = next((c for c in EXPOSURE if c in ctrls), None)
+        if not expo:
+            raise DriverError("%s has no exposure control (%s)" % (cam_id, " or ".join(EXPOSURE)))
+        if auto:
+            first.append((auto, 1))   # manual exposure: the value below is taken only then
+        then.append((expo, round(s["exposure_us"] / 100)))
+    if s["gain"] >= 0:
+        if "gain" not in ctrls:
+            raise DriverError("%s has no gain control" % cam_id)
+        then.append(("gain", s["gain"]))
+    if s["controls"].strip():
+        for item in s["controls"].split(","):
+            k, v = item.strip().split("=")
+            if k not in ctrls:
+                raise DriverError("%s has no control %s (it has: %s)" % (cam_id, k, ", ".join(sorted(ctrls))))
+            then.append((k, int(v)))
+    for k, v in first + then:
+        c = ctrls[k]
+        if ("min" in c and v < c["min"]) or ("max" in c and v > c["max"]):
+            raise DriverError("control %s=%d out of the range of %s: %s..%s" % (k, v, cam_id, c.get("min"), c.get("max")))
+    set_ctrls(cam_id, first)
+    set_ctrls(cam_id, then)
+    names = [k for k, _ in first + then]
+    r = subprocess.run([v4l2_ctl(), "-d", cam_id, "--get-ctrl=" + ",".join(names)], capture_output=True, text=True,
+                       timeout=10)
+    got = dict(re.findall(r"^([a-z0-9_]+):\s*(-?\d+)", r.stdout, re.M))
+    return {k: int(got[k]) if k in got else None for k in names}
+
+
+class V4l2Camera(mldriver.Camera):
+    def __init__(self, cam_id, settings, stop):
+        self.id = cam_id or first_camera()
+        self.s, self.reader, self.ctrls = settings, None, {}
+        if self.id.startswith(AVF):
+            self.model, self.serial = "AVFoundation device %s" % self.id[len(AVF):], ""
+        else:
+            n = os.path.basename(self.id)
+            self.model = read_text(os.path.join(SYSFS, n, "name")) or n
+            self.serial = read_text(os.path.join(os.path.realpath(os.path.join(SYSFS, n, "device", "..")), "serial"))
+
+    def open(self):
+        if not self.id.startswith(AVF) and not os.path.exists(self.id):
+            raise DriverError("%s does not exist (probe lists the cameras)" % self.id)
+        self.ctrls = configure(self.id, self.s)
+        w, h, fps = self.s["width"], self.s["height"], self.s["fps"]
+        if not (w and h and fps):   # what the device gives by itself
+            got = mldriver.ffprobe_video(input_args(self.id, self.s))
+            w, h, fps = w or got["width"], h or got["height"], fps or got["fps"] or 30.0
+        self.w, self.h, self.fps = w, h, fps
+        s = dict(self.s, width=w, height=h, fps=fps)
+        cmd = [mldriver.ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "warning"] + input_args(self.id, s) + [
+            "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+        self.reader = mldriver.FfmpegReader(cmd, w * h)
+        return {"width": w, "height": h, "pixel_format": "Mono8", "fps": fps}
+
+    def read(self, timeout):
+        data = self.reader.read(timeout)
+        if data is None:
+            self.error = self.reader.why()
+            return None
+        if data is mldriver.TIMEOUT:
+            return data
+        return data, None, None
+
+    def applied(self):
+        a = {"pixel_format": "Mono8", "width": self.w, "height": self.h, "fps": self.fps,
+             "input_format": self.s["input_format"], "exposure_us": self.s["exposure_us"], "gain": self.s["gain"],
+             "controls": self.s["controls"]}
+        a.update({"ctrl_" + k: v for k, v in self.ctrls.items() if v is not None})
+        return a
+
+    def describe(self):
+        return "%s SN %s | %dx%d Mono8 | exposure=%s | gain=%s | fps=%g (resulting %g) | input %s %s" % (
+            self.model, self.serial or "-", self.w, self.h,
+            "%d us" % self.s["exposure_us"] if self.s["exposure_us"] > 0 else "camera's own",
+            self.s["gain"] if self.s["gain"] >= 0 else "camera's own", self.fps, self.fps, self.id,
+            self.s["input_format"])
+
+    def close(self):
+        if self.reader:
+            self.reader.close()
+            self.reader = None
+
+
+class V4l2Driver(mldriver.Driver):
+    def probe(self, args):
+        return all_devices()
+
+    def check(self, args, settings):
+        r = {}
+        for prog in ("ffmpeg", "ffprobe"):
+            path = shutil.which(os.environ.get(prog.upper(), prog))
+            r[prog] = (bool(path), path or "%s not found on the PATH" % prog)
+        ctl = shutil.which(v4l2_ctl())
+        needs_ctl = settings["exposure_us"] > 0 or settings["gain"] >= 0 or settings["controls"].strip()
+        if sys.platform != "darwin":
+            r["v4l2-ctl"] = (bool(ctl) or not needs_ctl,
+                             ctl or "v4l2-ctl not found (package v4l-utils)%s"
+                             % (": the settings ask for camera controls" if needs_ctl else ": the controls cannot be set"))
+        try:
+            cam = args.camera or first_camera()
+            if cam.startswith(AVF):
+                r["device"] = (True, "%s (AVFoundation: a trial on macOS, no control)" % cam)
+            elif not os.path.exists(cam):
+                r["device"] = (False, "%s does not exist" % cam)
+            elif not os.access(cam, os.R_OK | os.W_OK):
+                r["device"] = (False, "no access to %s: add the user to the group video" % cam)
+            else:
+                r["device"] = (True, cam)
+        except DriverError as e:
+            r["device"] = (False, str(e))
+        return r
+
+    def configure(self, cam_id, settings):
+        return configure(cam_id or first_camera(), settings)
+
+    def camera(self, cam_id, settings, stop):
+        return V4l2Camera(cam_id, settings, stop)
+
+
+if __name__ == "__main__":
+    sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), V4l2Driver()))
