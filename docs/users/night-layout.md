@@ -54,14 +54,47 @@ a night names a path outside of it.
 | `files` | every file: relative path, size, SHA-256, `frozen` (true for the recorded part) |
 | `written_by` | the version of MeteorLink, the date |
 
+## Moving a night of layout 1 into layout 2
+
+The nights of December 2026 were recorded with every file at the root of their folder (`13/`, `12/`). `night.py
+migrate` moves them into the folders above and renames the folder after its date. It only **renames, on the same
+disk**: nothing is copied and the segments are not read, so it takes seconds.
+
+```bash
+python3 night.py migrate --dry-run NIGHT    # what would be done: the moves by folder, the files rewritten, the new name
+python3 night.py migrate NIGHT              # does it
+python3 night.py migrate --undo NIGHT       # the night as it was before, byte for byte
+```
+
+| From layout 1 | To layout 2 |
+|---|---|
+| `seg_*.binz`, `seg_*.bin`, `seg_*.csv` | `recording/` |
+| `session_*.json`, `summary_*.txt`, `acquisition.log` | `acquisition/` |
+| `*.pfs` | `config/` |
+| `gps_*.json`, `gps.log`, `gps.csv`, `chrony_start_*.txt`, `chrony_end_*.txt`, `clock_sync.csv` | `time/` |
+| `fmdt_index.csv`, `fmdt/<launch>_run_<n>/` | `fmdt/live/` |
+| `meteors/` | `fmdt/meteor_clips/` |
+| `ground_truth.json`, `ground_truth.history.jsonl` | `ground_truth/` |
+
+- **Paths of the machine** are taken out: in `session_*.json`, `config` becomes `config/camera_config.pfs` and
+  `fmdt_fifo` is emptied; each `fmdt/<run>/log_path.txt` (the folder of the frame logs on the internal disk) is removed,
+  the logs being in `frame_logs.logz` next to it. A run without `frame_logs.logz` is reported. Paths still written in
+  other text files (`acquisition.log`) are reported and left as they are: they tell what happened that night.
+- **The name** is the date of the evening, local time of the site (`--tz Europe/Paris`; default: the time zone of
+  the machine); before 08:00 the night is still the one of the day before. `--name` or `--keep-name` choose otherwise.
+- **Anything else** stays where it is and is reported.
+- **Safety**: refused when a process holds a file of the night (Linux), when a file changed less than 2 minutes ago
+  (`--force` if the night is really over), or when a name it needs is taken. Before the first change the whole plan,
+  with the former content of every file it rewrites or removes, is written in `layout_migration.json` at the root of
+  the night: interrupted, the command run again finishes the migration, and `--undo` goes back from any point.
+
 ## Checking a copy
 
 ```bash
 night.py check NIGHT            # the disk against the manifest: missing, extra, size, SHA-256
 night.py check --quick NIGHT    # without reading the contents again
 night.py describe NIGHT         # (re)writes night.json and README.md
-night.py migrate --dry-run NIGHT   # layout 1 to layout 2: renames only, on the same disk; --undo
 ```
 
 !!! todo "To be written"
-    The commands above are being written with layout 2. This section will give their exact options and output.
+    `night.py check` and `night.py describe` come with `night.json`. `night.py migrate` (above) exists.

@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""The folder of a night: night.py migrate moves a night recorded in layout 1 into layout 2 (docs/users/night-layout.md).
+Run with --help for the commands.
+
+The code is in meteorlink/review/layout.py (standard library only).
+"""
+
+import sys
+
+from meteorlink.review.layout import main
+
+if __name__ == "__main__":
+    sys.exit(main())

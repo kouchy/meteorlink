@@ -7,6 +7,7 @@ meteorlink/                 the repository
   campaign.py               MeteorLink Campaign: serve (the dashboard of the night), set-operator-password
   catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
   segz.py  logz.py          command line tools of the formats (raw segments, FMDT logs)
+  night.py                  the folder of a night: migrate (layout 1 to layout 2); the code is review/layout.py
   meteorlink/               the Python package
     core.py                   shared state and helpers: configuration, JSON files written atomically, commands
     roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes

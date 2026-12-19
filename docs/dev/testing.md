@@ -27,6 +27,7 @@ any failed).
 | `$PY -B dev/test_segz.py`, `dev/test_logz.py` | the two formats: write, read, verify, damaged files |
 | `$PY -B dev/test_rms.py`, `dev/test_formats_video.py`, `dev/test_video.py` | the RMS and video readers, the mp4 extracts |
 | `$PY -B dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab |
+| `python3 -B dev/test_night.py` | `night.py migrate`: a skeleton of the night of 2026-12-13 (4 sessions, 154 FMDT runs) moved into layout 2 and back byte for byte, a migration interrupted then finished or undone, the refusals (name taken, files still written, a process holding the night), the name of a night by the time zone of the site |
 | `python3 -B dev/test_drivers.py` | the camera drivers: the demo driver on small videos made by ffmpeg (skipped without it), the V4L2 driver on a fake sysfs and fake `ffmpeg`, `ffprobe`, `v4l2-ctl`, its direct reader on a fake kernel, the Basler driver around a fake `basler_meteor_night`; the folders of layout 2, segments (raw, zstd, lz4) read back, `.csv`, session file, status lines, FMDT stream, signals, exit statuses |
 | `python3 -B dev/test_lock.py` | one Campaign per user: the lock `campaign.py serve` takes |
 | `python3 -B dev/test_disks.py` | the disks and folders of the nights (`lsblk` and `udisksctl` simulated) |
