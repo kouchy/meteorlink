@@ -119,6 +119,8 @@ export const ICONS = {
   "sliders-horizontal": '<path d="M10 5H3"/> <path d="M12 19H3"/> <path d="M14 3v4"/> <path d="M16 17v4"/> <path d="M21 12h-9"/> <path d="M21 19h-5"/> <path d="M21 5h-7"/> <path d="M8 10v4"/> <path d="M8 12H3"/>',
   // drawn for MeteorLink in the style of Lucide (not from Lucide): a head and its tail, as the favicon of the pages
   "meteor": '<circle cx="17" cy="17" r="4.5"/> <path d="M13.8 13.8 3 3"/> <path d="M19.5 12.5 13 6"/> <path d="M12.5 19.5 6 13"/>',
+  // drawn for MeteorLink in the style of Lucide (not from Lucide): a stratospheric balloon, its envelope, its line and its gondola
+  "balloon": '<path d="M12 2a7 7 0 0 0-7 7c0 3 2.5 5.5 5 7h4c2.5-1.5 5-4 5-7a7 7 0 0 0-7-7Z"/> <path d="M12 2c-2.4 3-2.6 9.5-2 14"/> <path d="M12 2c2.4 3 2.6 9.5 2 14"/> <path d="m10 16 .6 3"/> <path d="m14 16-.6 3"/> <rect x="10" y="19" width="4" height="3" rx=".6"/>',
   "sparkles": '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/> <path d="M20 2v4"/> <path d="M22 4h-4"/> <circle cx="4" cy="20" r="2"/>',
   "speaker": '<rect width="16" height="20" x="4" y="2" rx="2"/> <path d="M12 6h.01"/> <circle cx="12" cy="14" r="4"/> <path d="M12 14h.01"/>',
   "square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',

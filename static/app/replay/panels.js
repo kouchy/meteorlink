@@ -5,19 +5,22 @@ import {rList} from './list.js';
 import {rFitCanvas} from './overlays.js';
 
 // ---------------- Ground truth and object list panels: where they go (drag the grip, or the three small buttons) ----------------
-// Each panel is under the timeline (its home), or left / right of the preview; two panels at the same side are stacked.
+// Each panel is under the timeline (its home), or left / right of the preview; the panels at the same side are stacked.
+// A page may add panels of its own (dockAdd: MeteorLink Catalog, its thumbnail and FMDT panels), with the same grip
+// (.gt-grip) and the same three buttons (.gt-docks [data-dock]).
 const DOCK = {gt: {bar: '#gt_bar', home: '#gt_dockB', key: 'gt_dock', size: 'gt_size', w: 340},
   ol: {bar: '#ol_bar', home: '#ol_dockB', key: 'ol_dock', size: 'ol_size', w: 460}};
 // Layout of the view (this browser): one row, [panels at the left] | preview | [panels at the right], resized by bars
 // to drag, never by a corner: a vertical bar between the preview and a column of panels (width of the column: its
-// panels always have the same width), a horizontal bar between two stacked panels (share of the height), and a
-// horizontal bar under the row (its height: the preview and the panels follow). Double-click on a bar: default.
+// panels always have the same width), a horizontal bar between two stacked panels (share of the height; three
+// or more: a bar between each two, each panel its own share), and a horizontal bar under the row (its height: the
+// preview and the panels follow). Double-click on a bar: default.
 let LAY;   // set in init()
 const laySave = () => store('r_layout', JSON.stringify(LAY));
 const SIDES = {left: {dock: '#gt_dockL', split: '#r_splitL', w: 'wl', f: 'fl'}, right: {dock: '#gt_dockR', split: '#r_splitR', w: 'wr', f: 'fr'}};
-const PV_MIN = 320, COL_MIN = 220, PAN_MIN = 0.15;   // px left to the preview, px of a column, least share of a stacked panel
-const dockIds = side => Object.keys(DOCK).filter(k => { const b = $(DOCK[k].bar); return b.parentElement === $(SIDES[side].dock) && b.style.display !== 'none'; });
-const dockTop = ids => ids.length < 2 || ids[0] === LAY.top ? ids[0] : ids[1];   // the panel shown above the other
+const PV_MIN = 320, COL_MIN = 220, PAN_MIN = 0.15, PAN_PX = 60;   // px left to the preview, px of a column, least share of two stacked panels, least height of one of three or more
+const dockIds = side => Object.keys(DOCK).filter(k => { const b = $(DOCK[k].bar); return b.parentElement === $(SIDES[side].dock) && b.style.display !== 'none' && !b.hidden; });
+const dockTop = ids => ids.includes(LAY.top) ? LAY.top : ids[0];   // the panel shown above the others
 const colWidth = (side, ids) => LAY[SIDES[side].w] || Math.max(...ids.map(k => US(DOCK[k].w)));
 function dockSet(id, where, init) {
   where = ['left', 'right'].includes(where) ? where : 'below';
@@ -35,15 +38,55 @@ export function dockLayout() {
   const W = {}, shown = [];
   Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), ids = dockIds(side), top = dockTop(ids);
     d.style.display = $(S.split).style.display = ids.length ? '' : 'none';
-    d.querySelector('.hsplit').style.display = ids.length === 2 ? '' : 'none';
     // the order is a matter of style, the panels are never moved in the document for it (the list would lose its scroll)
-    ids.forEach(k => { const b = $(DOCK[k].bar), f = k === top ? LAY[S.f] : 1 - LAY[S.f];
-      Object.assign(b.style, {order: k === top ? '0' : '2', flex: ids.length < 2 ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); });
+    const bars = hsplits(side, ids.length - 1);
+    if (ids.length <= 2) {   // two panels: one share (LAY.fl / LAY.fr), the bar of the page between them
+      bars.forEach((h, j) => { h.style.display = j === 0 && ids.length === 2 ? '' : 'none'; h.style.order = ''; });
+      ids.filter(k => k !== top).forEach((k, i) => { $(DOCK[k].bar).style.order = String(2 + i); });
+      ids.forEach(k => { const b = $(DOCK[k].bar), f = k === top ? LAY[S.f] : 1 - LAY[S.f];
+        Object.assign(b.style, {flex: ids.length !== 2 ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); if (k === top) b.style.order = '0'; });
+    } else {   // three or more: panel, bar, panel, bar, panel...; each panel its weight (LAY.sw[side][panel], 1 by default)
+      const seq = stack(side, ids), sw = LAY.sw[side] || {};
+      bars.forEach((h, j) => { h.style.display = j < seq.length - 1 ? '' : 'none'; h.style.order = String(2 * j + 1); });
+      seq.forEach((k, j) => Object.assign($(DOCK[k].bar).style, {order: String(2 * j), flex: `${sw[k] > 0 ? sw[k] : 1} 1 0`, width: '', height: ''}));
+    }
     if (ids.length) { W[side] = colWidth(side, ids); shown.push(side); } });
   Object.keys(DOCK).forEach(k => { const b = $(DOCK[k].bar); if (!b.classList.contains('side')) Object.assign(b.style, {order: '', flex: '', width: '', height: ''}); });
   // the columns never take the room of the preview: both narrowed, in proportion, down to their least width
   const room = view.clientWidth - PV_MIN - shown.length * 12, sum = shown.reduce((a, k) => a + W[k], 0);
   shown.forEach(side => { $(SIDES[side].dock).style.width = Math.round(view.clientWidth && sum > room ? Math.max(COL_MIN, W[side] * room / sum) : W[side]) + 'px'; });
+}
+// the panels of a side from the top, as shown
+const stack = (side, ids) => { const top = dockTop(ids); return [top, ...ids.filter(k => k !== top)]; };
+// the horizontal bars of a side: the one of the page, and as many more as three panels or more need (made here)
+function hsplits(side, n) {
+  const d = $(SIDES[side].dock), bars = [...d.querySelectorAll(':scope > .hsplit')];
+  while (bars.length < n) {
+    const h = document.createElement('div');
+    h.className = 'hsplit'; h.dataset.j = String(bars.length);
+    h.title = 'Drag: share of the height between these two panels (double-click: equal shares)';
+    d.appendChild(h); bars.push(h); stackDrag(side, h);
+  }
+  return bars;
+}
+// a bar between two panels of a side: two panels, the share of the first (as always); three or more, the heights of the
+// two panels around it, their sum kept (the others do not move)
+function stackDrag(side, h) {
+  const S = SIDES[side], d = $(S.dock);
+  splitDrag(h, () => {
+    const ids = dockIds(side);
+    if (ids.length === 2) return {two: true, top: $(DOCK[dockTop(ids)].bar).offsetHeight, all: d.clientHeight - h.offsetHeight};
+    const seq = stack(side, ids), j = +(h.dataset.j || 0), a = seq[j], b = seq[j + 1], sw = LAY.sw[side] || {};
+    if (!a || !b) return null;
+    const w = k => sw[k] > 0 ? sw[k] : 1;
+    return {a, b, ha: $(DOCK[a].bar).offsetHeight, hb: $(DOCK[b].bar).offsetHeight, wa: w(a), wb: w(b)};
+  }, (s, dx, dy) => {
+    if (!s) return;
+    if (s.two) { LAY[S.f] = Math.max(PAN_MIN, Math.min(1 - PAN_MIN, (s.top + dy) / (s.all || 1))); return; }
+    const all = s.ha + s.hb, min = Math.min(US(PAN_PX), all / 2), ha = Math.max(min, Math.min(all - min, s.ha + dy));
+    const sw = LAY.sw[side] = Object.assign({}, LAY.sw[side]);
+    sw[s.a] = (s.wa + s.wb) * ha / (all || 1); sw[s.b] = s.wa + s.wb - sw[s.a];
+  }, () => { if (dockIds(side).length === 2) LAY[S.f] = 0.5; else LAY.sw[side] = {}; });
 }
 function splitDrag(el, start, move, reset) {   // a bar to drag: start() -> state at the press, move(state, dx, dy), reset() on a double-click
   let d0 = null;
@@ -74,17 +117,62 @@ function tpSet(pos, init) {
 const OLP = [['#ol_showBtn', '#ol_showPop'], ['#ol_colsBtn', '#ol_colsPop'], ['#ol_statsBtn', '#ol_statsPop']];
 function olPop(i, open) { OLP.forEach(([b, p], j) => { const on = j === i && open; $(p).hidden = !on; $(b).classList.toggle('primary', on); if (on) placePop($(p), $(b)); }); }
 
+// the grip and the three buttons of one panel
+function wire(id) {
+  const bar = $(DOCK[id].bar);
+  bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.onclick = () => dockSet(id, b.dataset.dock));
+  // drag the grip of the title: left half of the view = left, right half = right, lower than the view (over the
+  // timeline and under it) = back under the timeline;
+  // at a side that already holds other panels, the upper / lower half says whether it goes above them or under
+  let drag = null;
+  const others = z => z === 'below' ? [] : dockIds(z).filter(k => k !== id);
+  const zone = e => { const r = $('#r_view').getBoundingClientRect();
+    const z = e.clientY > r.bottom ? 'below' : e.clientX < r.left + r.width / 2 ? 'left' : 'right';
+    return {z, two: others(z).length > 0, up: e.clientY < r.top + r.height / 2}; };
+  const rect = t => { const v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
+    const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
+    if (t.z === 'below') {   // where the panel lands, under the timeline and its legend; kept in the window when that is lower than its bottom edge
+      const vr = v.getBoundingClientRect(), hr = (bar.dataset.dock === 'below' ? bar : $(DOCK[id].home)).getBoundingClientRect(), H = Math.max(US(72), Math.min(hr.height, US(160)));
+      return {top: Math.max(vr.height + US(8), Math.min(hr.top, innerHeight - H - US(8)) - vr.top) + 'px', height: H + 'px', left: '0', width: '100%', label: 'under the timeline'};
+    }
+    return {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
+  // every place the panel can go to (faint), the one under the pointer brighter
+  const hint = t => { const all = ['left', 'right'].flatMap(z => others(z).length ? [{z, two: true, up: true}, {z, two: true, up: false}] : [{z, two: false}]).concat({z: 'below'});
+    dropShow(all.map(rect), all.findIndex(a => a.z === t.z && (!a.two || a.up === t.up))); };
+  bar.querySelector('.gt-grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
+  window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
+  window.addEventListener('mouseup', () => { if (!drag) return; const t = drag; drag = null;
+    dropHide(); document.body.style.cursor = '';
+    if (t.two) { LAY.top = t.up ? id : LAY.top === id ? others(t.z)[0] : LAY.top; laySave(); }
+    dockSet(id, t.z); });
+  // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
+  let shown = bar.style.display + bar.hidden;
+  new MutationObserver(() => { if (bar.style.display + bar.hidden !== shown) { shown = bar.style.display + bar.hidden; dockLayout(); } }).observe(bar, {attributes: true, attributeFilter: ['style', 'hidden']});
+}
+
+// A panel of the page (MeteorLink Catalog): spec {bar, home, key, w}: its element (with a .gt-grip and .gt-docks),
+// the element it goes back to under the timeline, the key of its place in this browser, its width at a side (px).
+// Call it once, after init().
+export function dockAdd(id, spec) {
+  if (DOCK[id]) return;
+  DOCK[id] = spec;
+  wire(id);
+  dockSet(id, store(spec.key), true);
+}
+
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   LAY = (() => { let v = null; try { v = JSON.parse(store('r_layout') || 'null'); } catch (e) {}
-    return Object.assign({h: null, wl: null, wr: null, fl: 0.5, fr: 0.5, top: 'gt'}, v && typeof v === 'object' ? v : {}); })();
+    v = Object.assign({h: null, wl: null, wr: null, fl: 0.5, fr: 0.5, top: 'gt'}, v && typeof v === 'object' ? v : {});
+    const sw = v.sw && typeof v.sw === 'object' ? v.sw : {};   // the weights of three panels or more, per side
+    v.sw = Object.fromEntries(['left', 'right'].map(z => [z, Object.fromEntries(Object.entries(sw[z] && typeof sw[z] === 'object' ? sw[z] : {})
+      .filter(([k, x]) => typeof x === 'number' && x > 0 && x < 1e3))]));
+    return v; })();
   ['gt_size', 'ol_size', 'r_box'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });   // sizes of the former corner handles
   Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), other = SIDES[side === 'left' ? 'right' : 'left'], sx = side === 'left' ? 1 : -1;
     splitDrag($(S.split), () => ({w: d.offsetWidth, max: $('#r_view').clientWidth - PV_MIN - 24 - ($(other.dock).style.display === 'none' ? 0 : $(other.dock).offsetWidth)}),
       (s, dx) => { LAY[S.w] = Math.round(Math.max(COL_MIN, Math.min(s.max, s.w + sx * dx))); }, () => { LAY[S.w] = null; });
-    const hs = d.querySelector('.hsplit');
-    splitDrag(hs, () => ({top: $(DOCK[dockTop(dockIds(side))].bar).offsetHeight, all: d.clientHeight - hs.offsetHeight}),
-      (s, dx, dy) => { LAY[S.f] = Math.max(PAN_MIN, Math.min(1 - PAN_MIN, (s.top + dy) / (s.all || 1))); }, () => { LAY[S.f] = 0.5; });
+    stackDrag(side, d.querySelector('.hsplit'));
   });
   splitDrag($('#r_splitH'), () => $('#r_view').offsetHeight, (s, dx, dy) => { LAY.h = Math.round(Math.max(280, s + dy)); }, () => { LAY.h = null; });
   (() => {
@@ -104,36 +192,7 @@ export function init() {
   })();
   window.addEventListener('resize', dockLayout);
   new ResizeObserver(dockLayout).observe($('#r_view'));   // its width changes without a resize of the window too (tab shown, scroll bar)
-  Object.keys(DOCK).forEach(id => {
-    const bar = $(DOCK[id].bar), other = Object.keys(DOCK).find(k => k !== id);
-    bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.onclick = () => dockSet(id, b.dataset.dock));
-    // drag the grip of the title: left half of the view = left, right half = right, lower than the view (over the
-    // timeline and under it) = back under the timeline;
-    // at a side that already holds the other panel, the upper / lower half says which one is above
-    let drag = null;
-    const zone = e => { const r = $('#r_view').getBoundingClientRect();
-      const z = e.clientY > r.bottom ? 'below' : e.clientX < r.left + r.width / 2 ? 'left' : 'right';
-      return {z, two: z !== 'below' && dockIds(z).includes(other), up: e.clientY < r.top + r.height / 2}; };
-    const rect = t => { const v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
-      const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
-      if (t.z === 'below') {   // where the panel lands, under the timeline and its legend; kept in the window when that is lower than its bottom edge
-        const vr = v.getBoundingClientRect(), hr = (bar.dataset.dock === 'below' ? bar : $(DOCK[id].home)).getBoundingClientRect(), H = Math.max(US(72), Math.min(hr.height, US(160)));
-        return {top: Math.max(vr.height + US(8), Math.min(hr.top, innerHeight - H - US(8)) - vr.top) + 'px', height: H + 'px', left: '0', width: '100%', label: 'under the timeline'};
-      }
-      return {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
-    // every place the panel can go to (faint), the one under the pointer brighter
-    const hint = t => { const all = ['left', 'right'].flatMap(z => dockIds(z).includes(other) ? [{z, two: true, up: true}, {z, two: true, up: false}] : [{z, two: false}]).concat({z: 'below'});
-      dropShow(all.map(rect), all.findIndex(a => a.z === t.z && (!a.two || a.up === t.up))); };
-    bar.querySelector('.gt-grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
-    window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
-    window.addEventListener('mouseup', () => { if (!drag) return; const t = drag; drag = null;
-      dropHide(); document.body.style.cursor = '';
-      if (t.two) { LAY.top = t.up ? id : other; laySave(); }
-      dockSet(id, t.z); });
-    // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
-    let shown = bar.style.display;
-    new MutationObserver(() => { if (bar.style.display !== shown) { shown = bar.style.display; dockLayout(); } }).observe(bar, {attributes: true, attributeFilter: ['style']});
-  });
+  Object.keys(DOCK).forEach(wire);
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
   if (store('r_tp') === 'top') tpSet('top', true);
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });

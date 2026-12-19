@@ -41,6 +41,12 @@ header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; a
 header h1 { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-lg); font-weight: 650;
   color: var(--text-strong); letter-spacing: .01em; }
 header h1 ui-icon { color: var(--c-fmdt-meteor); --icon: 1.4rem; }
+/* "demo" after the name of the application: a demonstration (MeteorLink Campaign's local demo server, the Catalog with
+   its development roles), never the real thing */
+.demob { display: inline-flex; align-items: center; height: 1.25rem; padding: 0 .5rem; margin-left: var(--sp-1); border-radius: var(--r-pill);
+  border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-xs); font-weight: 700;
+  letter-spacing: .06em; text-transform: uppercase; }
+.demob[hidden] { display: none; }
 .clock { font: var(--fs-sm) var(--mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .spacer { flex: 1; }
 

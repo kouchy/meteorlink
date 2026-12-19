@@ -193,6 +193,7 @@ export async function poll() {
   }
   try { render(s); } catch (e) { notify('error', 'Cannot show the status: ' + e.message); }
   try { roleSet(s.presence); } catch (e) { /* the roles must never break the status */ }
+  $('#demoB').hidden = !s.site_demo;   // the local demo server (dev/mock_server.py): no camera, nothing real
   try { sndCheck(s); } catch (e) { /* the sound must never break the status */ }
   if ($('#tab-start').classList.contains('active') && $('#f_demo').checked) demoAdminRefresh();
 }

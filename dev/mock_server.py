@@ -2706,7 +2706,7 @@ class Handler(BaseHTTPRequestHandler):
             with w.lock:
                 w.tick(now)
                 if path == "/api/status":
-                    return self.send_json(200, dict(build_status(w, now), presence=ROLES.presence(self.identify())))
+                    return self.send_json(200, dict(build_status(w, now), presence=ROLES.presence(self.identify()), site_demo=True))
                 if path == "/api/defaults":
                     return self.send_json(200, defaults(w, now))
                 if path == "/api/preflight":
