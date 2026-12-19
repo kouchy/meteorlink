@@ -8,13 +8,14 @@ apply settings, preview, acquire a night into raw segments, feed FMDT), describe
 
 | Driver | Cameras | Pixel formats | Platforms | Status |
 |---|---|---|---|---|
-| Basler (*basleracq*) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8` | Linux | **used for the Geminids 2026**; Campaign runs it directly today (`run_night.sh`), to become a driver |
-| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg | `Mono8` (the gray of the frames) | Linux; macOS through AVFoundation, for a trial only | written and tested without a real webcam; not used by Campaign yet |
+| Basler (*basleracq*) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8` | Linux | **used for the Geminids 2026**; Campaign runs it directly today (`run_night.sh`); to move into `drivers/basler/` as a driver |
+| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux; macOS through AVFoundation, for a trial only | written and tested without a real webcam; not used by Campaign yet |
 | `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS | written and tested; to replace the demo mode of Campaign; not used by Campaign yet |
 
-The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`); `v4l2` needs `v4l2-ctl`
-(package `v4l-utils`) to set exposure, gain or other controls. A night recorded by the demo driver is marked
-`simulated` in its `session_*.json`.
+The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`; its direct reader needs
+no ffmpeg); `v4l2` needs `v4l2-ctl` (package `v4l-utils`) to set exposure, gain or other controls. Every driver feeds
+FMDT in real time, and writes raw segments (`.bin`) or compressed ones (`.binz`, zstd or lz4) as chosen. A night
+recorded by the demo driver is marked `simulated` in its `session_*.json`.
 
 ## Basler cameras
 

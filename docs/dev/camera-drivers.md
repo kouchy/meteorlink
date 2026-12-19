@@ -30,17 +30,18 @@ Campaign does not use them yet: the last section lists what it must change.
 
 What a night folder holds is already generic: [raw segments](../segment-format.md), their `.csv`,
 `session_*.json`, `acquisition.log`. The readers of MeteorLink (Replay, Catalog, `meteorlink.review.formats`) never
-ask which camera wrote them. The contract keeps these files exactly as they are and replaces the rest.
+ask which camera wrote them. The contract keeps these files exactly as they are, places them in the folders of
+[layout 2](../users/night-layout.md), and replaces the rest.
 
 ## The contract in one picture
 
 ```mermaid
 flowchart LR
   C[Campaign] -- "probe, check, configure (JSON)" --> D[driver]
-  C -- "preview / acquire --out DIR" --> D
+  C -- "preview / acquire --out NIGHT" --> D
   C -- "SIGTERM: stop · SIGUSR1: restart FMDT" --> D
-  D -- "seg_UTC.bin + .csv, session_UTC.json, summary_UTC.txt" --> N[(DIR)]
-  D -- "stderr: status lines, (II)/(WW)/(EE)" --> L[DIR/acquisition.log]
+  D -- "recording/, acquisition/, config/, fmdt/live/" --> N[(NIGHT)]
+  D -- "stderr: status lines, (II)/(WW)/(EE)" --> L[NIGHT/acquisition/acquisition.log]
   D -- "8-bit frames, RAW-STREAM" --> F[FIFO] --> M[FMDT]
 ```
 
@@ -73,8 +74,7 @@ disk from it. Every key is required unless said otherwise.
 | `kind` | `frames`: a stream of frames. Contract 1 defines nothing else ([event cameras](#event-cameras)) |
 | `simulated` | `true` when the frames are not observations (the demo): Campaign and the Catalog must say so, never mix them with real nights |
 | `pixel_formats` | the formats it can write (PFNC names: `Mono8`, `Mono12p`, `Mono12`, `Mono16`...) |
-| `codecs` | the segments it can write: `none` (`seg_*.bin`), `zstd`, `lz4` (`seg_*.binz`); `none` always |
-| `fmdt` | `true` when it can feed FMDT in real time ([FMDT](#fmdt)) |
+| `codecs` | the segments it can write: `none` (`seg_*.bin`), `zstd`, `lz4` (`seg_*.binz`); `none` always. Which ones this machine can write now (a library may be missing) is said by `check` |
 | `needs` | optional: the programs that must be on the `PATH` |
 | `[frame]` | `size`: where the frame size comes from: `settings` (width and height settings), `camera` (fixed by the camera or its own file), `input` (the videos of the demo); `min`, `max`: `[width, height]` |
 | `[[rates]]` | at least one: `pixel_format`, `width`, `height`, `fps`, `gb_per_hour`: the raw data per hour, for the disk plan before a night. `gb_per_hour` must be `width × height × bytes per pixel × fps × 3600 / 10⁹` (checked) |
@@ -154,10 +154,11 @@ opens no camera that another program could be using.
 ### check
 
 The checks of the manifest, run now, in JSON. Each result has the shape of the pre-flight list of Campaign:
-`{"name": ..., "level": "ok" | "warn" | "error", "detail": ...}`. Exit status 1 when one is at `error`.
+`{"name": ..., "level": "ok" | "warn" | "error", "detail": ...}`. Exit status 1 when one is at `error`. `codecs`: the
+codecs of the manifest this machine can write now, the choices Campaign offers for the compression of the segments.
 
 ```json
-{"contract": 1, "driver": "demo", "checks": [
+{"contract": 1, "driver": "demo", "codecs": ["none", "zstd"], "checks": [
   {"name": "ffmpeg", "level": "ok", "detail": "/usr/bin/ffmpeg"},
   {"name": "playlist", "level": "error", "detail": "c.mkv is 48x24, the first video is 32x24: ..."}]}
 ```
@@ -184,7 +185,7 @@ the disk. Campaign gives a folder in RAM; the live view reads the newest frame o
 
 | Option | Default | |
 |---|---|---|
-| `--out DIR` | required | a folder in RAM (`/dev/shm/...`) |
+| `--out DIR` | required | a folder in RAM (`/dev/shm/...`), written as a night folder (below) |
 | `--duration-min M` | 10 | a preview never runs for ever |
 | `--segment-s S` | 2 | |
 | `--keep N` | 2 | segments left on the disk: the newest N (Campaign deletes them today) |
@@ -197,31 +198,38 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 
 | Option | Default | |
 |---|---|---|
-| `--out DIR` | required | the night folder (created when missing) |
+| `--out NIGHT` | required | the folder of the night (created when missing): the driver writes in its sub-folders (below) |
 | `--until YYYY-mm-ddTHH:MM:SS` | | UTC end time; or `--duration-min M`; neither: until SIGTERM |
 | `--segment-s S` | 120 | seconds of frames per segment |
 | `--status-s S` | 10 | seconds between two status lines |
 | `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) |
 | `--ram-mb MB` | 1024 | frames waiting for the disk; when it is full a frame is lost (`overflow`) |
 | `--retry-s S` | 5 | seconds between two tries to open a lost camera |
-| `--compress CODEC` | `none` | one of the `codecs` of the manifest |
-| `--fmdt-fifo PATH` | | feed FMDT through this FIFO ([FMDT](#fmdt)); none: no feed |
+| `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Campaign lets the operator choose, as today |
+| `--compress-level N` | 1 | zstd level (1: fastest) or lz4 acceleration, 1 to 19 |
+| `--fmdt-fifo PATH` | | feed FMDT through this FIFO ([FMDT](#fmdt)); none: no feed (tests, preview) |
 | `--fmdt-shift N` | from the format | right shift to 8 bits: `Mono8` 0, `Mono10` 2, `Mono12` 4 (`run_night.sh` uses 2), `Mono16` 8 |
 | `--fmdt-black V\|auto` | 0 | black level subtracted before the shift (raw units), or `auto`: the median of the frame, every `--fmdt-black-period` s |
 | `--fmdt-backlog N` | 50 | frames waiting for FMDT; older ones are dropped (`dropped`) |
 
-**The files**, in `--out`, the same as today:
+**The files** are those of today, each in its folder of [layout 2](../users/night-layout.md), so that a night is in
+order from its first second, even when everything stops in the middle:
 
-| File | What |
+| File, in `--out` | What |
 |---|---|
-| `seg_<UTC>.bin` | frames as the camera gave them, back to back, `frame_bytes` each, no header ([Raw segments](../segment-format.md)); `seg_<UTC>.binz` with `--compress` |
-| `seg_<UTC>.csv` | one row per frame, header `Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp` |
-| `session_<UTC>.json` | one per start of `acquire`: the geometry and the settings (below) |
-| `camera_config.<ext>` | the settings as given (`.toml`, or the camera's own format: `.pfs`) |
-| `camera_config_applied.<ext>` | the settings as the camera took them |
-| `summary_<UTC>.txt` | the summary block, also printed on stdout at the end |
-| `fmdt_index.csv` | with `--fmdt-fifo`: one row per frame sent to FMDT |
-| `clock_sync.csv` | optional: pairs of the camera clock and the host clock (`basler_meteor_night` writes it) |
+| `recording/seg_<UTC>.bin` | frames as the camera gave them, back to back, `frame_bytes` each, no header ([Raw segments](../segment-format.md)); `seg_<UTC>.binz` with `--compress` |
+| `recording/seg_<UTC>.csv` | one row per frame, header `Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp` |
+| `acquisition/session_<UTC>.json` | one per start of `acquire`: the geometry and the settings (below) |
+| `acquisition/summary_<UTC>.txt` | the summary block, also printed on stdout at the end |
+| `acquisition/acquisition.log` | written by the launcher, not the driver: its stdout and stderr ([the log](#acquire)) |
+| `config/camera_config.<ext>` | the settings as given (`.toml`, or the camera's own format: `.pfs`) |
+| `config/camera_config_applied.<ext>` | the settings as the camera took them |
+| `fmdt/live/fmdt_index.csv` | with `--fmdt-fifo`: one row per frame sent to FMDT; a header line at every start of `acquire` |
+| `time/clock_sync.csv` | optional: pairs of the camera clock and the host clock (`basler_meteor_night` writes it) |
+
+The driver creates the folders it writes in; the rest of the night (`night.json`, `README.md`, `time/` of the GPS and
+chrony, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's. The readers of MeteorLink read one folder today
+(layout 1): they must learn layout 2 before Campaign uses the drivers (see [What Campaign will change](#what-campaign-will-change)).
 
 `<UTC>` is `YYYYmmdd_HHMMSS.uuuuuu`, the time of the first frame of the segment (of the start, for the session file).
 A file is written to a hidden temporary name and renamed when it is a state file (session, summary); segments grow
@@ -244,19 +252,19 @@ in place, as the readers expect.
 |---|---|
 | `start_utc` | ISO time of the start |
 | `driver`, `driver_contract` | the name of the driver, `1` |
-| `camera_id`, `camera_model`, `camera_serial` | as `probe` gives them |
+| `camera_id`, `camera_model`, `camera_serial` | as `probe` gives them; an id that is a path outside the night (a playlist of the demo) is written as its file name |
 | `simulated` | from the manifest: a demo night says it here, where the Catalog will read it |
-| `settings` | the settings in use (as `camera_config_applied`) |
+| `config`, `settings` | the settings file as given, relative to the night (`config/camera_config.toml`); the settings in use (as `camera_config_applied`) |
 | `frame_rate`, `resulting_frame_rate` | asked, and given by the camera |
-| `timestamp_tick_frequency`, `timestamp_source` | what `Camera_Timestamp` counts: `camera`, `host-monotonic`, `simulated` |
+| `timestamp_tick_frequency`, `timestamp_source` | what `Camera_Timestamp` counts: `camera`, `kernel-monotonic`, `host-monotonic`, `simulated` |
 | `segment_s`, `compression`, `compression_level` | |
-| `fmdt_fifo`, `fmdt_shift`, `fmdt_black` | the FMDT feed |
+| `fmdt_feed`, `fmdt_shift`, `fmdt_black` | the FMDT feed: on or not, and its conversion to 8 bits |
 | `ram_pool_frames` | |
 
 A driver may add keys of its own (`basler_meteor_night` writes exposure, gain, gamma).
 
 **The log.** The driver writes its log on **stderr**; whoever starts it appends stdout and stderr to
-`<out>/acquisition.log`, as `run_night.sh` does today. Campaign parses two kinds of lines
+`<out>/acquisition/acquisition.log`, as `run_night.sh` does today (in the folder of the night). Campaign parses two kinds of lines
 (`meteorlink/campaign/acqlog.py`):
 
 ```text
@@ -281,7 +289,7 @@ A driver may add keys of its own (`basler_meteor_night` writes exposure, gain, g
 | Signal | The driver |
 |---|---|
 | SIGTERM, SIGINT | stops reading frames, writes what waits in RAM, closes the segment and its `.csv`, closes the FIFO (FMDT sees the end of its input and writes its tracks), writes the summary, exits 0, within a few seconds |
-| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits 1.5 s, then for a new reader. The recording goes on. Needed only when `fmdt = true` |
+| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits 1.5 s, then for a new reader. The recording goes on |
 
 **Time.** `Local_UT` is the host clock when the frame reached the driver: the latency of the camera and of its
 transport is in it, the same for every frame. A camera with its own clock gives `Camera_Timestamp` and, if it can,
@@ -298,15 +306,16 @@ converted to 8 bits, into a FIFO that `fmdt-detect --vid-in-dec RAW-STREAM --vid
 `run_night.sh` creates the FIFO, starts FMDT, and starts it again when it ends while the acquisition runs. The contract
 keeps this, because it costs nothing more than the frames already in memory and never slows the recording:
 
+- **Every driver feeds FMDT.** It is part of the contract, not an option: detection during the night is what MeteorLink
+  is for, and the shared library of the Python drivers (and `basler_meteor_night`) does it already.
 - **Who does what.** The launcher (today `run_night.sh`, later Campaign) creates the FIFO, gives it with
-  `--fmdt-fifo`, starts FMDT and restarts it. The driver only writes into the FIFO. A driver that cannot feed FMDT says
-  `fmdt = false`.
+  `--fmdt-fifo`, starts FMDT and restarts it. The driver only writes into the FIFO.
 - **The stream** (RAW-STREAM of FMDT): a header of 16 bytes, `FMDTRAW1` then width and height as 32-bit little endian
   integers, then `width × height` bytes per frame, 8-bit gray: `max(0, raw − black) >> shift`.
 - **Never slows the recording.** The driver opens the FIFO without blocking: no reader, no feed (`fmdt: OFF`, the
   frames count as offline). When FMDT is slower than the camera, the oldest waiting frames are dropped beyond
   `--fmdt-backlog` (`dropped`). When FMDT dies, the driver waits for a new reader and writes a new header.
-- **The mapping.** Each frame sent is a row of `fmdt_index.csv`:
+- **The mapping.** Each frame sent is a row of `fmdt/live/fmdt_index.csv`:
   `FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black`. `FMDT_Session` counts the
   readers (a restart is a new session, its frames start at 0 again); the Replay places the tracks of FMDT on the frames
   of the night with it.
@@ -316,10 +325,6 @@ keeps this, because it costs nothing more than the frames already in memory and 
 Only the conversion to 8 bits depends on the format; the black level `auto` (median of the frame, smoothed) and the
 noise margin of `basler_meteor_night` (`--fmdt-black-sigma`, `--fmdt-black-noise-free`) depend on nothing else. The
 Python library implements the median only, on `Mono8`.
-
-A driver with `fmdt = false` still gives a night that FMDT can read afterwards: the runner of the Catalog runs FMDT on
-recorded segments. Live detection would then need a feeder that reads the newest segments; it is not written (see
-[open questions](#open-questions)).
 
 ## Generic or camera-specific
 
@@ -385,31 +390,42 @@ as any night.
 
 ### The V4L2 driver
 
-`drivers/v4l2/meteorlink-v4l2`: **any camera Linux sees as `/dev/videoN`** (UVC webcams and others).
+`drivers/v4l2/meteorlink-v4l2`: **any camera Linux sees as `/dev/videoN`** (UVC webcams and others, such as the camera
+of a mini-PC). Two **readers**, chosen by the setting `reader`, so that Campaign passes the choice like any other
+setting:
 
-- **Why ffmpeg.** ffmpeg reads every format a webcam sends (YUYV, MJPEG, NV12, gray...) and writes 8-bit gray
-  (`-f v4l2 ... -f rawvideo -pix_fmt gray`): the driver is Python and ffmpeg, no compiled code, nothing to build on the
-  field machine. Reading the device directly (V4L2 ioctls) would give two things ffmpeg hides; that is the next step
-  if a webcam is used for real (see the limits).
+| | `reader = "ffmpeg"` (default) | `reader = "direct"` |
+|---|---|---|
+| How | ffmpeg reads the device and writes 8-bit gray on a pipe (`-f v4l2 ... -f rawvideo -pix_fmt gray`) | the driver reads the device itself: the V4L2 system calls (`ioctl`, buffers mapped with `mmap`), Python standard library |
+| Formats of the device | all: YUYV, MJPEG, NV12, gray... | uncompressed only: GREY, YUYV, UYVY, NV12 (the gray is their luma, no conversion) |
+| Frames lost by the device | not seen: `gaps` stays 0 | counted: `Hardware_BlockID` is the sequence number of the device |
+| Time of a frame | when the driver read it; `Camera_Timestamp`: host monotonic clock | when the kernel took it (`Local_UT` corrected for the delay of the pipe); `timestamp_source = "kernel-monotonic"` |
+| Needs | ffmpeg 5.1 or newer (`-fps_mode`), ffprobe | 64-bit Linux, nothing else |
+| For | a first try, a webcam that gives MJPEG only | observing: every frame accounted for |
+
 - **probe** reads `/sys/class/video4linux`: one camera per device (the node of index 0; index 1 is its metadata),
   with its name and the serial of its USB device.
-- **Settings**: `input_format` (what the device sends: `auto`, `yuyv422`, `mjpeg`, `gray`...), `width`, `height`,
-  `fps` (0: what the device gives by itself, asked to ffprobe), `exposure_us` (0: left as the camera has it, often
+- **Settings**: `reader`, `input_format` (what the device sends: `auto`, `yuyv422`, `mjpeg`, `gray`...), `width`,
+  `height`, `fps` (0: what the device gives by itself), `exposure_us` (0: left as the camera has it, often
   automatic; else manual exposure), `gain` (-1: left), `controls` (any other V4L2 control, `name=value,...`).
 - **configure** sets the controls with `v4l2-ctl` (package `v4l-utils`): automatic exposure off, then exposure, gain
   and the others, each checked against the range the device gives; then reads them back. With no control asked,
   `v4l2-ctl` is not needed. `acquire` sets them too, every time the camera is opened.
-- **Lost camera**: when ffmpeg ends (the webcam was unplugged), the driver opens it again every `--retry-s` seconds.
-- **Limits**: ffmpeg does not give the frame counter of the device, so frames the device dropped are not seen
-  (`gaps` stays 0), and `Camera_Timestamp` is the host monotonic clock (`timestamp_source = "host-monotonic"`). Its
-  `-fps_mode` option needs ffmpeg 5.1 or newer (Ubuntu 24.04 and later).
-- **On macOS, a trial only**: a camera id `avfoundation:N` reads the AVFoundation device N (`probe` lists them, through
-  `ffmpeg -list_devices`). No control can be set.
+- **Lost camera**: when ffmpeg ends or the device is gone (the webcam was unplugged), the driver opens it again every
+  `--retry-s` seconds; the sequence of the device starts again, which is not counted as a gap.
+- **On macOS, a trial only**: a camera id `avfoundation:N` reads the AVFoundation device N with `reader = "ffmpeg"`
+  (`probe` lists them, through `ffmpeg -list_devices`). No control can be set.
+
+The direct reader is tested on a fake kernel only (`dev/test_drivers.py`): the numbers of the ioctls and the layouts
+of the structures are those of `linux/videodev2.h` on 64 bits, but no real webcam has been read yet.
 
 ### basleracq, the first driver to come
 
-`basler_meteor_night` already writes everything `acquire` must write; what it lacks is the shape of the contract. A
-small wrapper (`meteorlink-basler`, with a manifest) can make it a driver without touching the acquisition:
+`basler_meteor_night` already writes everything `acquire` must write; what it lacks is the shape of the contract and
+the folders of layout 2. The repository *basleracq* moves into this one, as `drivers/basler/` (its history kept, with
+`git subtree`), and becomes a driver: a manifest and a small wrapper (`meteorlink-basler`) that turns the commands of
+the contract into the options of the program. The generic part of `run_night.sh` (clock, GPS log, FIFO, FMDT loop,
+the external disk check) moves into Campaign; the pylon SDK stays installed apart, under its own licence.
 
 | Contract | basleracq |
 |---|---|
@@ -445,7 +461,7 @@ calls basleracq today, and what it will call:
 
 | Today | Where | Will be |
 |---|---|---|
-| `CFG["acq_dir"]`, the folder of basleracq | `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml` (and a folder of drivers in the configuration) |
+| `CFG["acq_dir"]`, the folder of basleracq | `core.py`, everywhere | the chosen driver: its manifest, read from `drivers/*/driver.toml`; basleracq itself in `drivers/basler/` |
 | `lsusb` and `2676:ba02` (`check_camera_usb`, `NO_CAMERA`) | `checks.py`, `camera.py`, `status.py` | `<driver> check`; the "camera on USB" alert from `probe` |
 | `basler_meteor_night --configure-only ...`, `.pfs` lists, black level written in a `.pfs` copy | `camera.py` | `<driver> configure --settings <file>`; the `.pfs` and the black level become settings of the Basler driver |
 | `basler_meteor_night --out-dir <RAM> --segment-s 2 ...`, `_prune_preview` | `camera.py` | `<driver> preview --out <RAM folder> --duration-min M` (the driver keeps the 2 newest segments) |
@@ -457,19 +473,13 @@ calls basleracq today, and what it will call:
 | Camera tab: fields of the Basler (exposure, gain, gamma, fps, format, `.pfs`) | `static/` | fields built from `[[settings]]` |
 | Demo mode: `demo.py`, `demomode.py`, `DEMO`, `DEMO_PRESET`, the emulator (`emulator_params`, `EMULATOR_PFS`, `PYLON_CAMEMU`), `/api/demo/*`, `DASHBOARD_DEMO` | `demo.py`, `demomode.py`, `launch.py`, `camera.py`, `web.py`, `static/` | removed, with the ground truth of the demo videos (`demo_videos.json`): the demo is a camera of the demo driver. Its nights are marked `simulated`; the clock and GPS checks are warnings for a simulated camera |
 | FMDT presets per Basler model (`CAMPAIGN_PRESET`, `DEMO_PRESET`) | `fmdt.py` | a preset per camera model (from `probe`), chosen in the Start tab |
+| Compression of the segments: the choice of the Start form and of the preview, from `acq_codecs()` | `launch.py`, `camera.py`, `static/` | the same choice (none, zstd, lz4), its options from the `codecs` of `check`; passed as `--compress` |
+| One folder per night read for everything: segments and `session_*.json` side by side, `acquisition.log`, `fmdt_index.csv` at its root | `review/frames.py`, `review/replay.py`, `review/formats/segments.py`, `campaign/live.py`, `campaign/status.py`, `campaign/fmdt.py` | the folders of layout 2: `recording/`, `acquisition/`, `config/`, `fmdt/live/` (with the migration of the older nights, `night.py migrate`) |
 
 ## Open questions
 
-- **Where the files go in layout 2.** `acquire` writes everything in one folder, as today. [Layout 2](../users/night-layout.md)
-  puts segments in `recording/`, the session and log in `acquisition/`, the settings in `config/`. Either the driver
-  takes three folders (`--out`, `--meta-out`...), or Campaign moves the files after the night. One folder is simpler
-  for a driver and for the live view; to be decided with the session that writes layout 2.
-- **Live FMDT for a driver without feed.** Reading the newest segments and feeding FMDT from them would give every
-  driver live detection, at the cost of a second read of each frame.
-- **Frame counter and time of the V4L2 driver.** Reading the device with V4L2 ioctls (Python's `fcntl` and `mmap` are
-  enough) would give the sequence number (real `gaps`) and the kernel time stamp of each frame. Worth it only if a
-  webcam is used for observation.
-- **Compression in the Python drivers.** They write `.bin` only. `meteorlink/review/segz.py` has a writer; using it
-  would make the drivers depend on the package, or the writer could be copied into `drivers/common/`.
 - **A driver in another language** must re-implement the generic part (segments, status lines, FMDT feed). If there
-  are many, a small C library next to `segz.hpp` of basleracq would be the shared part.
+  are many, a small C library next to `segz.hpp` (in `drivers/basler/` once basleracq has moved) would be the shared
+  part.
+- **Controls without v4l2-ctl.** The direct reader could set the V4L2 controls itself (`VIDIOC_QUERYCTRL`,
+  `VIDIOC_S_CTRL`), so that a webcam needs nothing installed at all.
