@@ -51,21 +51,31 @@ def replay_sources(q):
     night = host.host().running_night()
     rec = []
     running = {os.path.realpath(o) for o in running_outs(night)}
+    def add(d, top, kind, name):
+        sm = replay.night_summary(d)
+        if sm:
+            sm.update(labels=gt_count(gt_file(d)))
+            sm.update(disk=os.path.basename(host.host().disk_of(d) or "") or None)
+            sm.update(kind=kind, name=name, night=os.path.basename(top),
+                      camera_folder=os.path.basename(d) if d != top else None,
+                      running=os.path.realpath(d) in running)
+            rec.append(sm)
+        return sm
+
     for root, kind in host.host().night_roots():
         for top in sorted(glob.glob(os.path.join(glob.escape(root), "*"))):
             if not os.path.isdir(top):
                 continue
             for d in layout.recordings_of(top):   # a night of layout 3: a source per camera
-                sm = replay.night_summary(d)
-                if sm:
-                    sm.update(labels=gt_count(gt_file(d)))
-                    sm.update(disk=os.path.basename(host.host().disk_of(d) or "") or None)
-                    sm.update(kind=kind, name=layout.label(d), night=os.path.basename(top),
-                              camera_folder=os.path.basename(d) if d != top else None,
-                              running=os.path.realpath(d) in running)
-                    rec.append(sm)
-    rec.sort(key=lambda x: (x.get("start") or 0, x["name"]), reverse=True)
+                add(d, top, kind, layout.label(d))
     outs = running_outs(night)
+    seen = {os.path.realpath(x["folder"]) for x in rec}
+    for o in outs:   # a night started with a custom output folder, outside the folders of the nights: listed too
+        if os.path.realpath(o) not in seen and os.path.isdir(o) and not add(o, o, "custom", o):
+            rec.append({"folder": o, "kind": "custom", "name": o, "night": os.path.basename(o), "camera_folder": None,
+                        "running": True, "segments": 0, "gb": 0, "clips": 0, "labels": 0,
+                        "start": time.time(), "end": time.time()})   # no segment yet
+    rec.sort(key=lambda x: (x.get("start") or 0, x["name"]), reverse=True)
     return {"running": outs[0] if outs else None, "running_all": outs, "nights": rec}
 
 

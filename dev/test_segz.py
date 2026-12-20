@@ -513,6 +513,12 @@ i = review.replay_info({"folder": [night]})
 assert i["total"] > 0 and i["live"] is False and i["simulated"] is False, i
 png, meta = review.replay_frame({"folder": [night], "g": ["0"]})
 assert png[:4] == b"\x89PNG" and meta["total"] == i["total"]
+class H2(host.Host):   # a night recorded now into a folder of its own, outside the folders of the nights
+    def night_roots(self): return []
+    def running_night(self): return {"running": True, "out": night}
+host.set_host(H2())
+s = review.replay_sources({})
+assert s["running"] == night and [(n["folder"], n["kind"], n["running"]) for n in s["nights"]] == [(night, "custom", True)], s
 print("ok")
 """
     r = subprocess.run([sys.executable, "-c", code, night], capture_output=True, text=True,
