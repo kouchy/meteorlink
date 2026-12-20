@@ -4,7 +4,7 @@ import {M_OPTI, mSame} from './monitor/end.js';
 import {rActions} from './replay/groundtruth.js';
 import {untilErr, updDest} from './start/form.js';
 import {camOf} from './start/drivers.js';
-import {effPix, rateNow, updPix} from './start/kind.js';
+import {effPix, rateNow, recIssue, updPix} from './start/kind.js';
 import {updMode} from './start/options.js';
 
 // ---------------- what is possible now: every button that cannot work is disabled and says why ----------------
@@ -15,10 +15,11 @@ export function updActions() {
   const cam = camOf($('#f_cam').value);
   const why = off || (run ? `a ${n.simulated ? 'simulated ' : ''}night is already running: stop it first (header)` : '')
     || (!cam ? 'no camera: the drivers see none (Camera: Look again once it is plugged in)' : '')
+    || (cam.problem ? `camera ${cam.model || cam.id}: ${cam.problem}` : '')
     || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
     || (!$('#f_out').value.trim() && !(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
       : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')
-    || untilErr();
+    || untilErr() || recIssue();
   setDis('#startBtn', why);
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';

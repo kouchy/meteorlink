@@ -176,6 +176,15 @@
         <select name="compress" id="f_cmp"></select></label>
       <span class="note" id="pixInfo"></span>
     </div>
+    <div class="row" id="recRow">
+      <label title="The length of one raw segment (seg_*.bin / .binz and its .csv): a new file every so many seconds. Shorter: smaller files, less lost if the machine stops while one is written. Longer: fewer files. Empty: the driver's (120 s)">Segment length (s)
+        <input name="segment_s" id="f_seg" type="number" min="10" max="3600" step="1" size="6" placeholder="120"></label>
+      <label title="The driver stops writing the raw segments when the disk of the night has less free space than this (FMDT goes on). Empty: 20 GB">Keep free on the disk (GB)
+        <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
+      <label title="The memory the driver keeps for the frames not yet written: it holds the frames while the disk is slow for a moment. Larger: more seconds held. On a small machine (a Raspberry Pi) keep it well below the memory of the machine. Empty: the driver's own">RAM frame pool (MB)
+        <input name="ram_mb" id="f_ram" type="number" min="64" step="1" size="7"></label>
+      <span class="note" id="recInfo"></span>
+    </div>
     <div class="row">
       <button class="btn" type="button" id="cmpBtn" title="Measures, on the frames of the running camera preview (or night), what the lossless compression of segz.py gains and how fast this machine does it. Nothing is written"><ui-icon name="gauge"></ui-icon>Measure the compression</button>
       <span class="note" id="cmpInfo">what the compression would gain on this camera, measured on a running preview</span>
@@ -228,7 +237,7 @@
     <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">GPS log, restart, advanced settings</span></div>
     <div class="row">
       <label class="cb" title="gpspipe writes the GPS of the night next to it (time/gps.log): the position and the time of the station"><input type="checkbox" name="gps_log" id="f_gps" checked> GPS log</label>
-      <label class="cb" title="If the machine restarts during the night (power cut, crash), the night runner starts again by itself, in the same folder, until the planned end. Without it a restart ends the night (marked interrupted)"><input type="checkbox" name="restart_after_reboot" id="f_reboot"> Restart acquisition automatically after reboot</label>
+      <label class="cb" title="If the machine restarts during the night (power cut, crash), the night runner starts again by itself, in the same folder, until the planned end. Without it a restart stops the night with an error"><input type="checkbox" name="restart_after_reboot" id="f_reboot"> Restart acquisition automatically after reboot</label>
     </div>
     <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>
     <div class="row">

@@ -8,7 +8,7 @@ import time
 from meteorlink.review import layout
 from meteorlink.review import segz
 
-from meteorlink.campaign import nightctl, presets
+from meteorlink.campaign import drivers, nightctl, presets
 from meteorlink.campaign.acqlog import ACQ_LOG
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
@@ -518,6 +518,14 @@ def build_status():
                       key="end-soon|%d" % step)
         if not night.get("simulated") and seen is False and not night.get("waiting"):   # waiting: said above
             alert("error", "camera %s no longer seen by its driver (unplugged?)" % night.get("camera"), key="camera-gone")
+    plan_drv = ((state["plan"] or {}).get("driver") or {}).get("name")
+    for c in drivers.camera_problems(night_driver=plan_drv if running else None):
+        ours = running and c["key"] == "%s:%s" % (plan_drv, (state["plan"] or {}).get("camera"))
+        if running and not ours:
+            continue
+        alert("error", "camera %s: %s%s" % (c["label"], c["problem"], ": frames of the night may be lost" if ours else
+                                            ": a night cannot start on it (Start refuses it, even forced)"),
+              key="camera-problem|%s" % c["key"])
     if not disk["mounted"] and (running or not any(d["mounted"] for d in disk["disks"])):
         alert("error" if running and not night.get("waiting") else "warn", ("DISK LOST: %s is no longer mounted (%s): nothing is recorded" if running
                                                 else "disk %s not mounted (%s)") % (disk["label"], dmount), key="disk-unmounted")

@@ -156,6 +156,8 @@ def check_manifest(m):
     codecs = m.get("codecs")
     if not isinstance(codecs, list) or "none" not in codecs or any(c not in ("none", "zstd", "lz4") for c in codecs):
         p.append("codecs: a list of none, zstd, lz4 that holds none")
+    if "ram_mb" in m and (not isinstance(m["ram_mb"], int) or isinstance(m["ram_mb"], bool) or not 16 <= m["ram_mb"] <= 1048576):
+        p.append("ram_mb: the frame pool of a night without --ram-mb, in MB (16 to 1048576)")
     if not isinstance(m.get("needs", []), list) or not all(isinstance(x, str) for x in m.get("needs", [])):
         p.append("needs: a list of program names")
     fr = m.get("frame")
@@ -193,8 +195,10 @@ def check_manifest(m):
             p.append("setting %s: applies must be camera (configure sets it in the camera) or start (read when "
                      "frames start)" % n)
         if "files" in s and not (s["type"] == "string" and isinstance(s["files"], list) and s["files"] and
-                                 all(isinstance(x, str) and x and "/" not in x for x in s["files"])):
-            p.append("setting %s: files is a list of file name patterns (*.ext) of a string setting" % n)
+                                 all(isinstance(x, str) and x and not x.startswith("/") and ".." not in x.split("/")
+                                     and os.path.splitext(x)[1] for x in s["files"])):
+            p.append("setting %s: files is a list of file name patterns (*.ext, or folder/*.ext in the folder of the "
+                     "driver) of a string setting" % n)
         if s["type"] == "enum" and not (isinstance(s.get("choices"), list) and s["choices"]):
             p.append("setting %s: choices needed" % n)
             continue
@@ -844,7 +848,7 @@ def acquire(args, manifest, driver, preview=False):
     write_atomic(os.path.join(args.out, CONFIG, "camera_config_applied.toml"),
                  toml_text(cam.applied(), "settings in use, as the %s driver applied them" % manifest["name"]))
     stats = Stats()
-    pool = max(16, min(65536, (args.ram_mb or (256 if preview else 1024)) * 1024 * 1024 // fb))
+    pool = max(16, min(65536, (args.ram_mb or (256 if preview else manifest.get("ram_mb", 1024))) * 1024 * 1024 // fb))
     log("(II) allocating RAM pool: %d frames of %d bytes" % (pool, fb))
     session = {
         "start_utc": iso_now(), "driver": manifest["name"], "driver_contract": CONTRACT,

@@ -82,6 +82,9 @@ def plan_of(p):
     if comp not in chk["codecs"]:
         return None, "compression %s: this driver can write %s on this machine" % (comp, ", ".join(chk["codecs"]))
     m = d["manifest"]
+    rec, err = recording_options(p)
+    if err:
+        return None, err
     fm = {"enabled": False, "bin": CFG.get("fmdt_bin"), "logs_dir": os.path.join(SHARE_DIR, "fmdt_logs", os.path.basename(out))}
     if not m["fmdt"]:
         fm["why_off"] = "the %s driver does not feed FMDT yet (fmdt = false in its manifest)" % m["name"]
@@ -104,7 +107,39 @@ def plan_of(p):
             "force": bool(p.get("force")), "allow_internal": bool(p.get("allow_internal")),
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings)}
+    plan.update(rec)
     return plan, None
+
+
+def mem_mb():
+    """The memory of this machine in MB, None when it cannot be read."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1048576
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def recording_options(p):
+    """({segment_s, min_free_gb, ram_mb} given in Start, the others left to the driver), or (None, why not). Bounds: a
+    segment of 10 s to 1 h; a frame pool of 64 MB to 80 % of the memory of the machine."""
+    rec = {}
+    for key, what, lo, hi, whole in (("segment_s", "segment length (s)", 10, 3600, True),
+                                     ("min_free_gb", "free space to keep (GB)", 0, 100000, False),
+                                     ("ram_mb", "RAM frame pool (MB)", 64, 1048576, True)):
+        v = p.get(key)
+        if v is None or str(v).strip() == "":
+            continue
+        try:
+            x = float(v)
+            if x != x or not lo <= x <= hi or (whole and x != int(x)):
+                raise ValueError
+        except (TypeError, ValueError):
+            return None, "%s: %s%s to %s" % (what, "a whole number, " if whole else "", lo, hi)
+        rec[key] = int(x) if whole else x
+    mem = mem_mb()
+    if rec.get("ram_mb") and mem and rec["ram_mb"] > 0.8 * mem:
+        return None, "RAM frame pool: %d MB is more than 80 %% of the memory of this machine (%d MB)" % (rec["ram_mb"], mem)
+    return rec, None
 
 
 def _start_night(p):
@@ -194,9 +229,10 @@ def defaults():
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": ds, "presets": presets.listing(),
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
-            "last": {k: plan.get(k) for k in ("camera", "settings", "compress", "restart_after_reboot", "gps_log")}
+            "last": {k: plan.get(k) for k in ("camera", "settings", "compress", "restart_after_reboot", "gps_log",
+                                              "segment_s", "min_free_gb", "ram_mb")}
             if plan else None,
             "last_preset": ((plan.get("fmdt") or {}).get("preset") or {}).get("name") if plan else None,
-            "fmdt_bin": CFG.get("fmdt_bin"), "fmdt_built": os.access(CFG.get("fmdt_bin") or "", os.X_OK),
+            "mem_mb": mem_mb(), "fmdt_bin": CFG.get("fmdt_bin"), "fmdt_built": os.access(CFG.get("fmdt_bin") or "", os.X_OK),
             "systemd": nightctl.has_systemd(), "unit": nightctl.UNIT, "state_dir": STATE_DIR,
             "logs_base": os.path.join(SHARE_DIR, "fmdt_logs"), "folders": folders()}

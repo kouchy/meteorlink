@@ -1,4 +1,4 @@
-import {$, num} from '../base/core.js';
+import {$, DEF, esc, num} from '../base/core.js';
 import {formData} from '../base/datetime.js';
 import {selFolder} from '../availability.js';
 import {CMP} from './camera.js';
@@ -11,15 +11,39 @@ export const effPix = () => pixOf(camNow(), setValues($('#f_set')));
 export const rateNow = () => rateOf(camNow(), setValues($('#f_set')));   // GB/h, null when the driver gives no rate
 export function updPix() {
   const key = camNow(), d = selFolder(), rate = rateNow(), fd = formData($('#startForm'));
+  updRec();
   if (!driverOf(key)) { $('#pixInfo').textContent = ''; return; }
+  const keep = fd.min_free_gb !== '' && fd.min_free_gb != null && !isNaN(parseFloat(fd.min_free_gb)) ? parseFloat(fd.min_free_gb) : 20;
   let txt = `${effPix()} · ` + (rate ? `~${num(rate)} GB/h` : 'data rate not given by the driver');
-  if (rate && d && d.free_gb != null) txt += ` · ${d.name} (${num(d.free_gb)} GB free) holds ≈ ${num(Math.max(0, d.free_gb - 20) / rate, 1)} h`;
+  if (rate && d && d.free_gb != null) txt += ` · ${d.name} (${num(d.free_gb)} GB free) holds ≈ ${num(Math.max(0, d.free_gb - keep) / rate, 1)} h`;
   const t = Date.parse((fd.until || '') + 'Z');
   if (rate && !isNaN(t)) { const need = (t - Date.now()) / 3.6e6; txt += ` · needed until the stop time: ${num(need, 1)} h (${num(need * rate)} GB)`; }
   const cr = fd.compress && fd.compress !== 'none' ? CMP[fd.compress] : null;
-  if (rate && fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - 20) / (rate / cr), 1)} h`
+  if (rate && fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - keep) / (rate / cr), 1)} h`
     : ` · with ${fd.compress}: fewer GB/h, Measure the compression says how many`;
   $('#pixInfo').textContent = txt;
+}
+export function recIssue() {   // why the segment length, the free space or the RAM pool cannot be used ('' when they can)
+  const fd = formData($('#startForm')), mem = DEF && DEF.mem_mb, v = k => fd[k] === '' || fd[k] == null ? null : Number(fd[k]);
+  const seg = v('segment_s'), keep = v('min_free_gb'), ram = v('ram_mb');
+  if (seg != null && !(Number.isInteger(seg) && seg >= 10 && seg <= 3600)) return 'segment length: a whole number of seconds, 10 to 3600';
+  if (keep != null && !(keep >= 0 && keep <= 100000)) return 'free space to keep: 0 to 100000 GB';
+  if (ram != null && !(Number.isInteger(ram) && ram >= 64)) return 'RAM frame pool: a whole number of MB, 64 or more';
+  if (ram != null && mem && ram > 0.8 * mem) return `RAM frame pool: ${ram} MB is more than 80 % of the memory of this machine (${num(mem)} MB)`;
+  return '';
+}
+export function updRec() {   // the note of the segment length, free space and RAM pool: what the pool holds, the memory
+  const d = driverOf(camNow()), rate = rateNow(), mem = DEF && DEF.mem_mb, fd = formData($('#startForm'));
+  $('#f_ram').placeholder = d && d.ram_mb ? String(d.ram_mb) : 'driver';
+  const ram = fd.ram_mb !== '' && fd.ram_mb != null ? Number(fd.ram_mb) : d && d.ram_mb, err = recIssue();
+  ['#f_seg', '#f_minfree', '#f_ram'].forEach(s => $(s).classList.toggle('bad', !!err && err.startsWith({'#f_seg': 'segment', '#f_minfree': 'free', '#f_ram': 'RAM'}[s])));
+  if (err) { $('#recInfo').innerHTML = `<span class="lvl error">${esc(err)}</span>`; return; }
+  const parts = [];
+  if (ram) {
+    if (rate) parts.push(`the pool holds ≈ ${num(ram * 1048576 / (rate * 1e9 / 3600))} s of frames`);
+    if (mem) parts.push(`<span class="${ram > 0.5 * mem ? 'lvl warn' : ''}">${num(100 * ram / mem)} % of the ${num(mem / 1024, 1)} GB of memory of this machine</span>`);
+  }
+  $('#recInfo').innerHTML = parts.join(' · ');
 }
 export function fillCodecs() {   // the codecs the driver of the camera can write; the last choice is kept
   const d = driverOf(camNow()), have = (d && d.codecs) || ['none'], c = $('#f_cmp');

@@ -21,6 +21,8 @@ export async function loadDefaults() {
   if (!$('#f_cam').dataset.init && DEF.last) {   // the first time: the options of the last night
     if (DEF.last.restart_after_reboot != null) $('#f_reboot').checked = !!DEF.last.restart_after_reboot;
     if (DEF.last.gps_log != null) $('#f_gps').checked = DEF.last.gps_log !== false;
+    for (const [sel, k] of [['#f_seg', 'segment_s'], ['#f_minfree', 'min_free_gb'], ['#f_ram', 'ram_mb']])   // those of the last night
+      if (localStorage.getItem('rec:' + k) == null && DEF.last[k] != null) $(sel).value = DEF.last[k];
   }
   camsChanged(!$('#f_cam').dataset.init && DEF.last && !store('camera') ? DEF.last.camera : null);
   $('#f_cam').dataset.init = '1';
@@ -103,6 +105,10 @@ export function init() {
   };
   $('#f_cam').addEventListener('change', camChanged);
   $('#f_cmp').addEventListener('change', () => { localStorage.setItem('compress', $('#f_cmp').value); updPix(); });
+  for (const [sel, k] of [['#f_seg', 'segment_s'], ['#f_minfree', 'min_free_gb'], ['#f_ram', 'ram_mb']]) {   // kept from one night to the next
+    $(sel).value = localStorage.getItem('rec:' + k) || '';
+    $(sel).addEventListener('input', () => { localStorage.setItem('rec:' + k, $(sel).value.trim()); updPix(); updActions(); });
+  }
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
   $('#c_cam').addEventListener('change', () => { cCamChanged(); updActions(); });
   $('#cmpBtn').onclick = cmpMeasure;
@@ -129,6 +135,7 @@ export function init() {
       row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
       row('Raw data', `${effPix()} · ${rate ? 'about ' + Math.round(rate) + ' GB/h' : 'rate not given by the driver'}`) +
       row('Compression', fd.compress && fd.compress !== 'none' ? `${fd.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
+      row('Segments', `${fd.segment_s || 120} s each · stops writing them below ${fd.min_free_gb || 20} GB free · RAM pool ${fd.ram_mb ? fd.ram_mb + ' MB' : d.ram_mb ? d.ram_mb + ' MB (driver)' : 'of the driver'}`) +
       (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
       row('FMDT', fd.fmdt_off || d.fmdt === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>';

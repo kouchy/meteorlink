@@ -173,7 +173,7 @@ The form has five sections.
 |---|---|
 | 1 Destination | folder of the nights, night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (the resulting paths are shown) |
 | 2 Duration | stop time in UTC (`--until`, default: next day 05:45 UTC), or a duration in minutes |
-| 3 Camera | the camera (every camera a driver of `drivers/` sees; **Look again** asks them again), the settings of its driver, compression, the black level calibration |
+| 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), the settings of its driver, compression, the black level calibration |
 | 4 Detection | the FMDT preset (**See / edit** shows all of it), or **No detection** |
 | 5 Options | GPS log, **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized, allow the internal disk) |
 
@@ -190,6 +190,18 @@ time.
 ([format](../segment-format.md)); the list holds the codecs the driver can write. **Measure the compression** reads
 the frames of a running preview or night and reports the ratio, the GB per hour, the hours the disk would hold and
 the speed of this machine; nothing is written.
+
+**Segment length, Keep free on the disk, RAM frame pool** (under the compression; empty: the driver's, kept from one
+night to the next). The segment length is the time of one raw file (120 s; 10 to 3600). Below the free space to keep
+(20 GB) the driver stops writing segments, FMDT goes on. The RAM frame pool holds the frames while the disk is slow
+for a moment (Basler: 4096 MB, about 50 s at 311 GB/h); the note says how many seconds it holds and how much of the
+memory of the machine it takes: on a small machine (a Raspberry Pi) take less. Start refuses a pool above 80 % of the
+memory.
+
+**A camera on USB 2** (a Basler camera on a USB 2 port, or a USB 3 camera that came back at USB 2 speed after a bad
+contact) cannot carry its frames: Start refuses it, even forced, and the notification center shows an error that
+says to plug it into a USB 3 port (blue inside), on a USB 3 cable. During a night, the same error for its camera:
+frames may be lost.
 
 **Black level** (a driver with a `black_level` setting: Basler). At 0 the camera cuts the dark half of the sky noise.
 Start a camera preview and raise the value until the Monitor tile *Pixels at 0* reads 0 %; aim for 5 to 8 times the

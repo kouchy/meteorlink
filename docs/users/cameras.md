@@ -25,8 +25,8 @@ in [raw segments](../segment-format.md), with its hardware time stamp.
 
 | Camera | Status | Settings file |
 |---|---|---|
-| Basler ace acA1920-40um (USB 3, 1920 × 1200, IMX249) | **used for the Geminids 2026** | `acA1920-40um_meteor.pfs` |
-| Basler ace acA2040-55um (USB 3, 2048 × 1536) | settings written, not tried at night | `acA2040-55um_meteor.pfs` |
+| Basler ace acA1920-40um (USB 3, 1920 × 1200, IMX249) | **used for the Geminids 2026** | `configs/acA1920-40um_meteor.pfs` |
+| Basler ace acA2040-55um (USB 3, 2048 × 1536) | settings written, not tried at night | `configs/acA2040-55um_meteor.pfs` |
 | Other Basler monochrome cameras (pylon) | should work: to be tried | a `.pfs` of your own |
 
 Pixel formats offered by the Start tab:

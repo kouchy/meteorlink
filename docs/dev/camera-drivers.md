@@ -84,6 +84,7 @@ disk from it. Every key is required unless said otherwise.
 | `[[settings]]` | the settings the driver takes, one table each (below); `pixel_format` always |
 | `[[checks]]` | the pre-flight checks the driver runs (below) |
 | `save_file` | optional: the name of a `string` setting that has `files`: `configure --save FILE` writes such a file ([configure](#configure)) |
+| `ram_mb` | optional: the frame pool of a night when `--ram-mb` is not given, in MB (Basler: 4096; the drivers of `mldriver.py` take it, else 1024). Campaign shows it as the default of **RAM frame pool** |
 
 A **setting** is what the Camera tab shows as one field, without knowing the camera:
 
@@ -97,7 +98,7 @@ A **setting** is what the Camera tab shows as one field, without knowing the cam
 | `min`, `max` | optional, numbers |
 | `choices` | `enum` only: the values |
 | `pattern` | optional, `string` only: a regular expression the whole value must match |
-| `files` | optional, `string` only: the value names a file (relative: to the folder of the driver); a list of name patterns, `["*.pfs"]`. Campaign offers the files of the driver's folder and those saved from its page (`save_file`) |
+| `files` | optional, `string` only: the value names a file (relative: to the folder of the driver); a list of name patterns, relative to the folder of the driver, `["configs/*.pfs"]`. Campaign offers those files of the driver's folder and those saved from its page (`save_file`) |
 | `applies` | `camera`: `configure` sets it in the camera (exposure, gain); `start`: read when frames start (size, rate, format) |
 
 A **check** is a line of the pre-flight list of the Start tab: `name`, `level` (`error` or `warn`: what a failure
@@ -209,10 +210,10 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 |---|---|---|
 | `--out NIGHT` | required | the folder of the night (created when missing): the driver writes in its sub-folders (below) |
 | `--until YYYY-mm-ddTHH:MM:SS` | | UTC end time; or `--duration-min M`; neither: until SIGTERM |
-| `--segment-s S` | 120 | seconds of frames per segment |
+| `--segment-s S` | 120 | seconds of frames per segment (Start: **Segment length**, 10 to 3600 s) |
 | `--status-s S` | 10 | seconds between two status lines |
-| `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) |
-| `--ram-mb MB` | the driver's | frames waiting for the disk; when it is full a frame is lost (`overflow`). Basler: 4096 (about 50 s of Mono12p 1920 x 1200), the Python drivers 1024; a preview 256 |
+| `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) (Start: **Keep free on the disk**) |
+| `--ram-mb MB` | the driver's (`ram_mb`) | frames waiting for the disk; when it is full a frame is lost (`overflow`). Basler: 4096 (about 50 s of Mono12p 1920 x 1200), the Python drivers 1024; a preview 256. Start: **RAM frame pool**, 64 MB to 80 % of the memory of the machine (a Raspberry Pi: less) |
 | `--retry-s S` | 5 | seconds between two tries to open a lost camera |
 | `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Campaign lets the operator choose, as today |
 | `--compress-level N` | 1 | zstd level (1: fastest) or lz4 acceleration, 1 to 19 |
@@ -451,13 +452,13 @@ the camera is open).
 
 | Contract | `basler_meteor_night` |
 |---|---|
-| `probe` | no pylon call: the USB devices of vendor `2676` in `/sys/bus/usb/devices` (model, serial, speed); the USB serial is the serial number pylon gives |
-| `check` | the program built, the camera on USB (on USB 3), `usbfs_memory_mb`, the `.pfs` file |
+| `probe` | `basler_meteor_night --list` (with `PYLON_CAMEMU=1`): the cameras pylon sees, none opened; the id is the serial of pylon, the one `--serial` opens. Matched with the USB devices of vendor `2676` in `/sys/bus/usb/devices` (by serial, or one on each side) for the port and the speed: below 5000 Mb/s, a `problem` (USB 2). The list of pylon is kept in `~/.cache/meteorlink/basler_cameras.json` and made again only when the Basler USB devices change or after 10 min, **never while `basler_meteor_night` runs** (Campaign probes every 10 s during a night): then the cameras of the cache still on USB. Without the program or when pylon fails: the USB devices, by their USB serial. The emulator last |
+| `check` | the program built, the camera seen (as `probe` lists it; on USB 3), `usbfs_memory_mb`, the `.pfs` file |
 | `configure --settings F` | `--configure-only --serial SN --config <pfs> --gain --gamma --fps --pixel-format [--exposure-us]`; prints its line `(II) camera settings:` |
 | `preview --out DIR` | `--night-dir DIR --segment-s 2 --duration-min M ...` |
 | `acquire --out NIGHT ...` | `--night-dir NIGHT --segment-s --until/--duration-min --fmdt-fifo --fmdt-shift --fmdt-black --fmdt-black-offset --fmdt-black-sigma --fmdt-black-noise-free --compress --compress-level` |
 | `--camera ID` | `--serial ID`; `emulator`: the pylon camera emulator (`PYLON_CAMEMU=1`, serial `0815-0000`, Mono8, no `.pfs`), for trying the driver without a camera |
-| settings | `pfs` (relative to `drivers/basler/`), `pixel_format` (`Mono12p`, `Mono8`, `Mono12`, `Mono16`), `fps`, `exposure_us` (0: from the `.pfs`), `gain` (dB or `max`), `gamma`, `black_level` (-1: from the `.pfs`) |
+| settings | `pfs` (relative to `drivers/basler/`: the shipped ones are in `configs/`; a bare name of a shipped one, as written before they moved, is found there), `pixel_format` (`Mono12p`, `Mono8`, `Mono12`, `Mono16`), `fps`, `exposure_us` (0: from the `.pfs`), `gain` (dB or `max`), `gamma`, `black_level` (-1: from the `.pfs`) |
 | `codecs` | `none`, and `zstd`, `lz4` when built in (`--help` says `Codecs built in:`) |
 
 `--night-dir` is the one change of `basler_meteor_night` itself: the files go into the folders of layout 2, and

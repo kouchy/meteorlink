@@ -20,6 +20,7 @@ from meteorlink.core import CFG, HERE, run
 _LIB = {}
 _LOCK = threading.Lock()
 _PROBE = {}          # driver -> (time, result)
+_LOOK = {"t": 0.0, "busy": False}   # the look of camera_problems() in the background
 PROBE_TTL_S = 10
 
 
@@ -102,6 +103,41 @@ def probe(name, fresh=False):
     return r
 
 
+def camera_problems(look_again_s=60, night_driver=None):
+    """[{key, label, problem}] of the cameras the drivers saw last with a problem (a Basler camera on USB 2), from the
+    cache of probe: the request never waits. Outside a night (night_driver None) every driver is asked again in the
+    background when the last look is older than look_again_s; during a night only its driver is (by camera_seen)."""
+    now = time.time()
+    with _LOCK:
+        hits = dict(_PROBE)
+        look = night_driver is None and not _LOOK["busy"] and now - _LOOK["t"] >= look_again_s
+        if look:
+            _LOOK.update(busy=True, t=now)
+    if look:
+        threading.Thread(target=_look_all, daemon=True, name="camera-look").start()
+    res = []
+    for name, (_, r) in sorted(hits.items()):
+        if night_driver is not None and name != night_driver:
+            continue
+        for c in r.get("cameras") or []:
+            if c.get("problem"):
+                res.append({"key": "%s:%s" % (name, c["id"]), "problem": c["problem"],
+                            "label": "%s%s" % (c.get("model") or c["id"], " SN %s" % c["serial"] if c.get("serial") else "")})
+    return res
+
+
+def _look_all():
+    try:
+        for name, d in manifests().items():
+            if d["manifest"]:
+                probe(name)
+    except Exception:
+        pass
+    finally:
+        with _LOCK:
+            _LOOK["busy"] = False
+
+
 def last_line(out):
     lines = [l for l in (out or "").splitlines() if l.strip()]
     errs = [l for l in lines if "(EE)" in l]
@@ -139,7 +175,7 @@ def view(d):
     files the settings that name a file may take."""
     m = d["manifest"]
     v = {k: m.get(k) for k in ("name", "label", "description", "simulated", "pixel_formats", "fmdt", "codecs",
-                               "settings", "rates", "frame", "checks", "save_file")}
+                               "settings", "rates", "frame", "checks", "save_file", "ram_mb")}
     v["files"] = setting_files(d)
     return v
 
@@ -152,8 +188,8 @@ def user_files_dir(name):
 
 def setting_files(d):
     """{setting: [{"value", "label", "source"}]} for the settings of the manifest that name a file (key files):
-    the files of the folder of the driver (value relative to it, as the driver reads it), then those saved from the
-    page (absolute value)."""
+    the files of the folder of the driver (value relative to it, as the driver reads it: configs/x.pfs), then those
+    saved from the page (absolute value)."""
     m, res = d["manifest"], {}
     for s in m["settings"]:
         if not s.get("files"):
@@ -163,7 +199,7 @@ def setting_files(d):
             names = sorted({f for pat in s["files"] for f in glob.glob(os.path.join(glob.escape(folder), pat))})
             for f in names:
                 if os.path.isfile(f):
-                    found.append({"value": os.path.basename(f) if source == "driver" else f,
+                    found.append({"value": os.path.relpath(f, folder) if source == "driver" else f,
                                   "label": os.path.basename(f) + (" (saved from this page)" if source == "saved" else ""),
                                   "source": source})
         res[s["name"]] = found

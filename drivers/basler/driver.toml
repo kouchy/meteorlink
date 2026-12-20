@@ -14,6 +14,7 @@ fmdt = true                         # basler_meteor_night feeds FMDT in real tim
 codecs = ["none", "zstd", "lz4"]    # those built into basler_meteor_night (libzstd-dev, liblz4 when make ran): check says
 needs = []                          # basler_meteor_night and the pylon SDK: see the check "program"
 save_file = "pfs"                   # configure --save FILE.pfs: the configuration the camera took, as a .pfs
+ram_mb = 4096                       # the frame pool of a night without --ram-mb: basler_meteor_night's own (about 50 s at 311 GB/h)
 
 [frame]
 size = "camera"                     # from the .pfs and the camera (Width, Height)
@@ -46,11 +47,11 @@ gb_per_hour = 424.7
 name = "pfs"
 label = "Camera file (.pfs)"
 type = "string"
-default = "acA1920-40um_meteor.pfs"
+default = "configs/acA1920-40um_meteor.pfs"
 pattern = "[^\\n]*"
 applies = "camera"
 help = "A pylon .pfs file loaded first (relative to drivers/basler/, or an absolute path); empty: none. Each camera model needs its own, to keep its frame rate (exposure)."
-files = ["*.pfs"]                   # Campaign lists the .pfs of this folder and those saved from its page
+files = ["configs/*.pfs"]           # Campaign lists the .pfs of drivers/basler/configs/ and those saved from its page
 
 [[settings]]
 name = "pixel_format"

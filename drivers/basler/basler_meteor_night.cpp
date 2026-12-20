@@ -60,6 +60,7 @@ struct Options {
     string out_dir;            // output directory (on the external disk)
     string night_dir;          // the folder of a night, layout 2: the files go into its sub-folders (out_file)
     string serial;             // camera serial number (empty = first camera found)
+    bool list = false;         // --list: the cameras pylon sees, as JSON, then exit (no camera opened)
     double duration_s = 0;     // 0 = no limit
     time_t until = 0;          // UTC stop time (0 = no limit)
     int segment_s = 60;        // duration of one raw segment
@@ -92,6 +93,7 @@ struct Options {
 static void usage(const char* prog) {
     cerr << "Usage: " << prog << " [--config <cam.pfs>] --out-dir <dir> [options]\n"
          << "       " << prog << " --configure-only [--config <cam.pfs>] [camera settings] [--save-pfs <out.pfs>]\n"
+         << "       " << prog << " --list    the cameras pylon sees (JSON on stdout; none is opened)\n"
          << "Camera settings (applied after the .pfs file, auto exposure/gain are always disabled):\n"
          << "  --exposure-us <us>     Fixed exposure time in microseconds (e.g. 40000)\n"
          << "  --gain <dB|max>        Gain in dB, or 'max' for the maximum gain of the camera\n"
@@ -179,6 +181,7 @@ static bool parse_args(int argc, char** argv, Options& o) {
         else if (a == "--fps") o.fps = stod(next());
         else if (a == "--pixel-format") o.pixel_format = next();
         else if (a == "--configure-only") o.configure_only = true;
+        else if (a == "--list") o.list = true;
         else if (a == "--save-pfs") o.save_pfs = next();
         else if (a == "--help" || a == "-h") return false;
         else throw runtime_error("unknown option " + a);
@@ -187,7 +190,7 @@ static bool parse_args(int argc, char** argv, Options& o) {
         if (!o.out_dir.empty()) throw runtime_error("give --out-dir or --night-dir, not both");
         o.out_dir = o.night_dir + "/recording";
     }
-    if (!o.configure_only && o.out_dir.empty()) return false;
+    if (!o.configure_only && !o.list && o.out_dir.empty()) return false;
     if (!o.gain.empty() && o.gain != "max") stod(o.gain); // throws if not a number
     if (o.segment_s < 1 || o.fmdt_backlog < 1 || o.status_s < 1) throw runtime_error("invalid option value");
     return true;
@@ -985,6 +988,31 @@ int main(int argc, char** argv) {
             cerr << "(EE) --compress-level " << o.compress_level << ": 1 to 19" << endl;
             return 1;
         }
+    }
+
+    if (o.list) {   // enumeration only: no camera is opened (a camera recording in another process is not disturbed)
+        PylonInitialize();
+        int r = 0;
+        try {
+            DeviceInfoList_t devices;
+            CTlFactory::GetInstance().EnumerateDevices(devices);
+            cout << "{\"cameras\": [";
+            for (size_t i = 0; i < devices.size(); i++) {
+                const CDeviceInfo& d = devices[i];
+                cout << (i ? ",\n  " : "\n  ") << "{\"serial\": " << json_str(d.GetSerialNumber().c_str())
+                     << ", \"model\": " << json_str(d.GetModelName().c_str())
+                     << ", \"vendor\": " << json_str(d.GetVendorName().c_str())
+                     << ", \"device_class\": " << json_str(d.GetDeviceClass().c_str())
+                     << ", \"user_name\": " << json_str(d.GetUserDefinedName().c_str())
+                     << ", \"full_name\": " << json_str(d.GetFullName().c_str()) << "}";
+            }
+            cout << "\n]}" << endl;
+        } catch (const GenericException& e) {
+            logmsg(string("(EE) ") + e.GetDescription());
+            r = 1;
+        }
+        PylonTerminate();
+        return r;
     }
 
     struct sigaction sa = {};
