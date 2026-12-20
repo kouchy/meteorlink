@@ -1,5 +1,5 @@
-import {$, api, busy, esc, notify, sleep, ST} from './base/core.js';
-import {PV_STOPPING, pvOf, updActions} from './availability.js';
+import {$, api, busy, esc, notify, placePop, sleep, ST} from './base/core.js';
+import {camBusy, PV_STOPPING, pvOf, updActions} from './availability.js';
 import {poll} from './monitor/status.js';
 import {rFitCanvas} from './replay/overlays.js';
 import {dockAdd} from './replay/panels.js';
@@ -16,20 +16,29 @@ export function rPreviewInfo() {
   $('#r_periodL').style.display = '';
   $('#r_list').innerHTML = ''; $('#r_listNote').textContent = '';
   const L = ((ST && ST.preview) || {}).list || [], key = $('#c_cam').value, cur = pvOf(key);
-  // the camera list of the bar: the cameras of the Camera panel, ● when previewed now, REAL for a real one (no banner
-  // over the image in a preview: this list says which camera is shown)
-  const on = new Set(L.map(x => x.camera));
-  const html = [...$('#c_cam').options].filter(o => o.value).map(o => {
-    const c = camOf(o.value) || {};
-    return `<option value="${esc(o.value)}">${on.has(o.value) ? '● ' : ''}${esc(c.name || c.model || o.value)}${c.simulated ? '' : ' · REAL'}</option>`;
-  }).join('');
-  if ($('#prevCam').dataset.html !== html) { $('#prevCam').innerHTML = html; $('#prevCam').dataset.html = html; }
-  if ($('#prevCam').value !== key) $('#prevCam').value = key;
+  camMenu();
   $('#prevStopAll').hidden = L.length < 2;
   updActions();   // Start preview: updActions says why it cannot start
   $('#r_srcbar').style.display = 'none';   // the button of the camera says which one is shown, real or simulated
   if (!cur) $('#r_info').textContent = '';
 }
+// The menu Camera ▾ of the toolbar: the cameras of the Camera panel, what each does now (a preview, a night), real or
+// simulated; a click shows it (no banner over the image in a preview: the button names the camera shown)
+const camName = key => { const c = camOf(key) || {}; return c.name || c.model || key; };
+function camMenu() {
+  const key = $('#c_cam').value, on = new Set((((ST && ST.preview) || {}).list || []).map(x => x.camera));
+  const rows = [...$('#c_cam').options].filter(o => o.value).map(o => {
+    const c = camOf(o.value) || {}, night = camBusy(o.value);
+    const st = night ? `<span class="lvl err">● recording a night</span>` : on.has(o.value) ? `<span class="lvl ok">● preview</span>` : '<span class="muted">idle</span>';
+    return `<button type="button" class="camrow${o.value === key ? ' on' : ''}" data-key="${esc(o.value)}"><b>${esc(camName(o.value))}</b>` +
+      `<span class="muted">${esc(c.simulated ? 'simulated' : [c.model, c.serial].filter(Boolean).join(' ') || 'real')}</span>${st}</button>`;
+  }).join('') || '<p class="note">no camera: the drivers see none</p>';
+  if ($('#r_camList').dataset.html !== rows) { $('#r_camList').innerHTML = rows; $('#r_camList').dataset.html = rows; }
+  const n = camBusy(key) ? ' ●' : on.has(key) ? ' ●' : '';
+  $('#r_camBtn').innerHTML = `Camera: ${esc(key ? camName(key) : 'none')}${n} ▾`;
+  $('#r_camBtn').classList.toggle('rec', !!camBusy(key));
+}
+function camPop(open) { const p = $('#r_camPop'); p.hidden = !open; $('#r_camBtn').classList.toggle('primary', open); if (open) { camMenu(); placePop(p, $('#r_camBtn')); } }
 export async function rFetchPreview() {
   const key = $('#c_cam').value;
   if (!pvOf(key)) return;   // this camera is not previewed (rPreviewInfo says so)
@@ -75,10 +84,16 @@ export function init() {
   });
   $('#prevStop').onclick = () => stop($('#prevStop'), $('#c_cam').value);
   $('#prevStopAll').onclick = () => stop($('#prevStopAll'), null);
-  $('#prevCam').addEventListener('change', () => {   // the camera of the bar is the camera of the panel
-    if ($('#prevCam').value === $('#c_cam').value) return;
-    $('#c_cam').value = $('#prevCam').value;
+  $('#r_camBtn').onclick = e => { e.stopPropagation(); camPop($('#r_camPop').hidden); };
+  $('#r_camList').addEventListener('click', e => {   // the camera of the menu is the camera of the panel
+    const b = e.target.closest('.camrow'); if (!b) return;
+    camPop(false);
+    if (b.dataset.key === $('#c_cam').value) return;
+    $('#c_cam').value = b.dataset.key;
     $('#c_cam').dispatchEvent(new Event('change'));
   });
+  document.addEventListener('click', e => { if (!$('#r_camPop').hidden && !e.target.closest('#r_camPop') && !e.target.closest('#r_camBtn')) camPop(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_camPop').hidden) camPop(false); });
+  ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => placePop($('#r_camPop'), $('#r_camBtn')), {passive: true}));
   $('#c_cam').addEventListener('change', () => { if (R.src && R.src.kind === 'preview') { rPreviewInfo(); rFetchPreview(); } });
 }

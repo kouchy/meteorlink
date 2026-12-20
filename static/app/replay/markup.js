@@ -28,6 +28,12 @@ const HTML = `
         </div>
       </div>
     </span>
+    <span class="setw" id="r_camW" style="display:none">
+      <button class="btn" type="button" id="r_camBtn" title="The camera shown and set (the same as Camera in the Camera settings): the list says which ones are previewed or record a night now. Several cameras can be previewed at once: choose one, Start preview, then another">Camera ▾</button>
+      <div id="r_camPop" class="pop" hidden style="right:auto; left:0; min-width:19rem">
+        <div class="setgrp"><span class="t">Cameras</span><div id="r_camList" class="camlist"></div></div>
+      </div>
+    </span>
     <span class="tbg rnav" id="r_ovrow" title="What is drawn over the image. Key h hides everything while you look at the object, h again shows it back.">
       <span class="sep"></span>
       <span class="setw">
@@ -80,7 +86,6 @@ const HTML = `
       <span class="gt-grip" id="r_tpGrip" title="Drag the playback bar above the image (at the right of the toolbar, compact) or back under it">⠿</span>
       <button class="btn" id="r_live" title="follow the newest frame of the running night (l)" style="display:none">● Live</button>
       <label id="r_periodL" style="display:none" title="How often the newest frame is shown while following the running night (or the camera preview). Faster = more CPU on meteor (one PNG per image) and more Wi-Fi traffic. The camera makes 25 images per second: 1/25 s shows them all, nothing faster exists. The real rate is limited by the loading time of an image, shown in ms under the timeline (about 30 ms at scale 1/2, 60 to 130 ms at 1/1).">refresh<select id="r_period"><option value="0.04" title="every frame of the camera (25 per second): use Image ▾ Resolution 1/2 or 1/4, at 1/1 an image takes longer than that to load">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
-      <label id="r_pvCamL" style="display:none" title="The camera shown and set (the same as Camera in the Camera settings below): ● a preview of it runs now, REAL a real camera (the others are simulated). Several cameras can be previewed at once: choose one, Start preview, then another">Camera<select id="prevCam"></select></label>
     </span>
     <span class="tgrp" id="r_pvgrp" role="group" aria-label="Camera preview" style="display:none">
       <button class="btn" id="prevStart" data-op title="Opens this camera (settings of the Camera panel below) into RAM only; the previews of the other cameras go on">▶ Start preview</button>

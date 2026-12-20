@@ -317,6 +317,14 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .transport #prevCams button { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
 #r_transport.top label input { font-size: var(--fs-sm); }
 #r_transport.top .tgrp #prevStart { min-width: 0; padding: 0 var(--sp-2); }
-/* the camera of the preview, in the playback bar */
-#prevCam { max-width: 16em; }
+/* the menu Camera ▾ of the toolbar (a camera preview): a row per camera, its name, model, and what it does now */
+#r_camBtn { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#r_camBtn.rec { color: var(--err); }
+.camlist { display: flex; flex-direction: column; gap: 2px; }
+.camrow { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--sp-3); align-items: center; width: 100%; text-align: left;
+  padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text); cursor: pointer; font: inherit; }
+.camrow:hover { background: var(--surface-3); }
+.camrow.on { background: var(--accent-bg); border-color: var(--accent-border); }
+.camrow > .muted { grid-column: 1; font-size: var(--fs-sm); }
+.camrow > :last-child { grid-column: 2; grid-row: 1 / span 2; font-size: var(--fs-sm); white-space: nowrap; }
 #r_info:empty { display: none; }   /* no image (a camera without preview): no empty status line */
