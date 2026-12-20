@@ -1192,6 +1192,7 @@ def night_dict(w, now):
              restart_after_reboot=bool(r.get("restart_after_reboot")), fmdt_enabled=not r.get("fmdt_off"),
              fmdt_why_off="detection off at the start" if r.get("fmdt_off") else None, fmdt_preset=r.get("preset") or SHIPPED_BASLER,
              night_started=r["started"], launch=n.launch, resumes=0, events=[],
+             camera_name=(camera_of("%s:%s" % (r.get("driver", "basler"), r.get("cam_id", "40000000"))) or {}).get("name"),
              fmdt_state=("off" if r.get("fmdt_off") else "running") if running else "ended", fmdt_error=None, fmdt_error_id=None,
              error=None, error_id=None, waiting=None, runner_lost=False)
     d.update(console_log=r["console_log"], out=n.folder, stopping=bool(running and r.get("stop_at")), end_planned=r["end_planned"])

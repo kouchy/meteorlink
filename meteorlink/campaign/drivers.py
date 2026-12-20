@@ -157,7 +157,6 @@ def cameras(fresh=False):
     """Every camera of every driver, for the list of Start: key "driver:id", name (camnames: the operator's, else the
     driver's) and where it comes from (name_from: user, driver), driver_name (the driver's own)."""
     from meteorlink.campaign import camnames
-    names = camnames.load()
     res = []
     for name, d in manifests().items():
         if not d["manifest"]:
@@ -168,11 +167,19 @@ def cameras(fresh=False):
         if p["error"]:
             res.append({"key": None, "driver": name, "label": m["label"], "error": p["error"]})
         for c in p["cameras"]:
-            key = "%s:%s" % (name, c["id"])
-            own, src = camnames.name_of(key, c.get("name"), names)
-            res.append(dict(c, key=key, driver=name, driver_label=m["label"], name=own, name_from=src,
-                            driver_name=c.get("name"), simulated=bool(c.get("simulated", m["simulated"]))))
+            res.append(dict(c, key="%s:%s" % (name, c["id"]), driver=name, driver_label=m["label"],
+                            simulated=bool(c.get("simulated", m["simulated"]))))
+    camnames.name_all([c for c in res if c.get("key")])   # in place
     return res
+
+
+def same_camera(a, b):
+    """Two ids name one camera: the same, or two paths of one device (/dev/video0 of before and its link of
+    /dev/v4l/by-id/ now)."""
+    a, b = str(a), str(b)
+    if a == b:
+        return True
+    return a.startswith("/dev/") and b.startswith("/dev/") and os.path.realpath(a) == os.path.realpath(b)
 
 
 def camera(key, fresh=False):

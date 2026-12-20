@@ -290,6 +290,16 @@ def test_demo_cameras(tmp):
     assert rc == 0 and all(c["level"] == "ok" for c in json.loads(out)["checks"]), out
     rc, out, _ = run([DEMO, "check", "--camera", multi + "#North"])
     assert rc == 1 and "no camera named North" in out, out
+    rc, out, _ = run([DEMO, "check", "--camera", os.path.join(tmp, "p.toml") + "#East"])   # a file of one camera
+    assert rc == 1 and "its id is the file alone" in out, out
+    with open(os.path.join(tmp, "typo.toml"), "w") as f:   # a typo: listed with its problem, not hidden
+        f.write('[[camera]]\nname = "Typo"\n[[camera.video]]\npath = \n')
+    with open(os.path.join(tmp, "settings_like.toml"), "w") as f:   # a table camera: not a playlist
+        f.write('[camera]\nfps = 10\n')
+    rc, out, err = run([DEMO, "probe", "--search", tmp, "--search", tmp + "/"])   # one folder written twice
+    ids = [c["id"] for c in json.loads(out)["cameras"]]
+    assert len(ids) == len(set(ids)) == 5 and os.path.join(tmp, "typo.toml") in ids, ids
+    assert os.path.join(tmp, "settings_like.toml") not in ids, ids
     night = os.path.join(tmp, "night")
     rc, _, err = run([DEMO, "acquire", "--camera", west, "--out", night, "--segment-s", "1"], out=night)
     s, segs = segments(night)
@@ -569,6 +579,17 @@ def test_v4l2_stable_ids(tmp):
     rc, out, err = run([V4L2, "configure", "--camera", by_id, "--settings", s], env=env)
     assert rc == 0, err
     assert any(x[-1] == "--set-ctrl=gain=200" and by_id in x for x in calls(env, "v4l2-ctl")), calls(env, "v4l2-ctl")
+    # a second webcam with the same serial number (cheap webcams): by-id may point to either, both by their port
+    os.makedirs(os.path.join(tmp, "sysfs", "video2", "device"))
+    for k, v in (("name", "Fake UVC Camera"), ("index", "0"), ("serial", "SN1234")):
+        open(os.path.join(tmp, "sysfs", "video2", k), "w").write(v + "\n")
+    open(os.path.join(dev, "video2"), "w").close()
+    os.symlink(os.path.join("..", "..", "video2"), os.path.join(dev, "v4l", "by-path", "pci-0000:00:14.0-usb-0:1.3:1.0-video-index0"))
+    rc, out, _ = run([V4L2, "probe"], env=env)
+    ids = [c["id"] for c in json.loads(out)["cameras"] if not c["id"].startswith("avfoundation")]
+    assert [os.path.basename(i) for i in ids] == ["pci-0000:00:14.0-usb-0:1.2:1.0-video-index0",
+                                                  "pci-0000:00:14.0-usb-0:1.3:1.0-video-index0"], ids
+    shutil.rmtree(os.path.join(tmp, "sysfs", "video2"))
     os.remove(os.path.join(tmp, "sysfs", "video0", "serial"))           # no serial number: its USB port
     rc, out, _ = run([V4L2, "probe"], env=env)
     c = json.loads(out)["cameras"][0]
@@ -583,7 +604,8 @@ def test_campaign_camera_names(tmp):
     keep = CFG.get("config")
     CFG["config"] = os.path.join(tmp, "campaign.toml")
     try:
-        seen = [{"key": "basler:1", "name": None}, {"key": "demo:f.toml#East", "name": "East"}, {"key": "v4l2:/dev/x"}]
+        seen = camnames.name_all([{"key": "basler:1", "name": None}, {"key": "demo:f.toml#East", "name": "East"},
+                                  {"key": "v4l2:/dev/x"}])
         assert camnames.set_name("basler:1", "Zenith", seen) == (200, {"ok": True, "key": "basler:1", "name": "Zenith"})
         assert camnames.load() == {"basler:1": "Zenith"}
         assert camnames.name_of("basler:1", "pylon name") == ("Zenith", "user")
@@ -595,10 +617,41 @@ def test_campaign_camera_names(tmp):
         assert camnames.set_name("basler:1", "ZENITH", seen)[0] == 200      # its own name, other case
         assert camnames.set_name("basler:1", "", seen) == (200, {"ok": True, "key": "basler:1", "name": None})
         assert camnames.load() == {}
+        assert camnames.set_name("basler:1", 5, seen)[0] == 400
+        assert "not seen" in camnames.set_name("gone:x", "Ghost", seen)[1]["error"]
+        # the demo camera renamed, its own name given to another, then its name cleared: refused (two East)
+        assert camnames.set_name("demo:f.toml#East", "Zenith", seen)[0] == 200
+        seen = camnames.name_all([{"key": "basler:1", "name": None}, {"key": "demo:f.toml#East", "name": "East"}])
+        assert camnames.set_name("basler:1", "East", seen)[0] == 200
+        seen = camnames.name_all([{"key": "basler:1", "name": None}, {"key": "demo:f.toml#East", "name": "East"}])
+        code, r = camnames.set_name("demo:f.toml#East", "", seen)
+        assert code == 400 and "its own name East" in r["error"], r
+        # a name kept for a camera not seen now is given to the one named
+        assert camnames.set_name("v4l2:/dev/new", "Zenith", camnames.name_all([{"key": "v4l2:/dev/new"}]))[0] == 200
+        assert camnames.load() == {"basler:1": "East", "v4l2:/dev/new": "Zenith"}
+        # names of drivers: those that break the rules are left out; two alike: the first only
+        cams = camnames.name_all([{"key": "a:1", "name": "x/y"}, {"key": "b:1", "name": "Dup"}, {"key": "c:1", "name": "dup"},
+                                  {"key": "d:1", "name": "east"}])
+        assert [(c["name"], c["name_from"], c["driver_name"]) for c in cams] == [
+            (None, None, "x/y"), ("Dup", "driver", "Dup"), (None, None, "dup"), (None, None, "east")], cams
         open(camnames.path(), "w").write("{broken")
         assert camnames.load() == {}
     finally:
         CFG["config"] = keep
+
+
+def test_same_camera(tmp):
+    """An id of a plan of before (/dev/video0) and its link of /dev/v4l now are one camera."""
+    from meteorlink.campaign import drivers, nightrun
+    os.makedirs(os.path.join(tmp, "dev", "v4l", "by-id"))
+    open(os.path.join(tmp, "dev", "video0"), "w").close()
+    link = os.path.join(tmp, "dev", "v4l", "by-id", "usb-x-video-index0")
+    os.symlink(os.path.join("..", "..", "video0"), link)
+    for same in (drivers.same_camera, nightrun.same_camera):
+        assert same("40123456", "40123456") and not same("40123456", "40123457")
+        # paths under /dev only: here, a test folder stands for it through the realpath of each path
+        assert not same(os.path.join(tmp, "dev", "video0"), link)   # not /dev: compared as text
+    assert drivers.same_camera("/dev/null", "/dev/null") and not drivers.same_camera("/dev/null", "/dev/zero")
 
 
 def test_v4l2_configure(tmp):

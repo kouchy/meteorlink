@@ -30,13 +30,31 @@ def load():
 
 
 def name_of(key, driver_name=None, names=None):
-    """(the name of the camera key, where it comes from: "user", "driver" or None)."""
+    """(the name of the camera key, where it comes from: "user", "driver" or None). The name of a driver is taken only
+    when it follows the rules of a name (a user-defined name of a Basler camera may hold any character)."""
     names = load() if names is None else names
     if names.get(key):
         return names[key], "user"
-    if isinstance(driver_name, str) and driver_name.strip():
-        return driver_name.strip()[:40], "driver"
+    if isinstance(driver_name, str) and not check_name(driver_name.strip()):
+        return driver_name.strip(), "driver"
     return None, None
+
+
+def name_all(cams, names=None):
+    """Sets name, name_from and driver_name of each camera {key, name (the driver's)}: the operator's names first, then
+    the drivers' that no other camera has (case ignored): a name stays unique on the machine."""
+    names = load() if names is None else names
+    taken = {v.lower() for v in names.values()}
+    for c in cams:
+        c["driver_name"] = c.get("name")
+        own, src = name_of(c["key"], c.get("name"), names)
+        if src == "driver":
+            if own.lower() in taken:
+                own, src = None, None   # another camera has it: shown by its model and serial number
+            else:
+                taken.add(own.lower())
+        c["name"], c["name_from"] = own, src
+    return cams
 
 
 def check_name(name):
@@ -49,26 +67,36 @@ def check_name(name):
 
 
 def set_name(key, name, cameras):
-    """Gives the camera key this name ('' or None: its own name again). cameras: the cameras seen now (drivers.cameras),
-    for the names already taken. Returns (200, {...}) or (400, {"error"})."""
+    """Gives the camera key this name ('' or None: its own name again). cameras: the cameras seen now (drivers.cameras,
+    named by name_all), for the names already taken. A name kept for a camera not seen now is taken over (a camera
+    replaced, an id of before). Returns (200, {...}) or (400, {"error"})."""
+    if name is not None and not isinstance(name, str):
+        return 400, {"error": "a camera name is a text"}
     name = (name or "").strip()
     if not isinstance(key, str) or ":" not in key:
         return 400, {"error": "which camera? (driver:id)"}
+    seen = {c["key"]: c for c in cameras if c.get("key")}
+    if key not in seen and name:
+        return 400, {"error": "camera %s: not seen by its driver now (plugged in? Look again)" % key}
     with _LOCK:
         names = load()
+        others = {k: names.get(k) or c.get("name") for k, c in seen.items()
+                  if k != key and (names.get(k) or c.get("name"))}   # seen now, named (the file first: it is newest)
         if name:
             why = check_name(name)
             if why:
                 return 400, {"error": "camera name %r: %s" % (name, why)}
-            taken = {k: v for k, v in names.items() if k != key}
-            for c in cameras:
-                if c.get("key") and c["key"] != key and c["key"] not in taken and c.get("name"):
-                    taken[c["key"]] = c["name"]
-            other = next((k for k, v in taken.items() if v.lower() == name.lower()), None)
+            other = next((k for k, v in others.items() if v.lower() == name.lower()), None)
             if other:
                 return 400, {"error": "the name %s is already the one of the camera %s" % (name, other)}
+            for k in [k for k, v in names.items() if k != key and k not in seen and v.lower() == name.lower()]:
+                del names[k]   # kept for a camera not seen now: given to this one
             names[key] = name
         else:
+            own = (seen.get(key) or {}).get("driver_name")
+            other = next((k for k, v in others.items() if own and v.lower() == own.strip().lower()), None)
+            if other:
+                return 400, {"error": "its own name %s is the one of the camera %s now: give it another name" % (own, other)}
             names.pop(key, None)
         p = path()
         try:

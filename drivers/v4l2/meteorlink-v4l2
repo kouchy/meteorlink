@@ -311,13 +311,17 @@ def linux_devices():
         names = sorted(os.listdir(SYSFS), key=lambda n: int(n[5:]) if n[5:].isdigit() else 1 << 30)
     except OSError:
         return out
+    nodes = []   # the capture nodes: index 0 of each device (index 1 is usually its metadata node)
     for n in names:
-        if not re.fullmatch(r"video\d+", n) or read_text(os.path.join(SYSFS, n, "index")) not in ("", "0"):
-            continue
+        if re.fullmatch(r"video\d+", n) and read_text(os.path.join(SYSFS, n, "index")) in ("", "0"):
+            usb = os.path.realpath(os.path.join(SYSFS, n, "device", ".."))   # the USB device above the interface
+            nodes.append((n, read_text(os.path.join(usb, "serial"))))
+    serials = [s for _, s in nodes if s]
+    for n, serial in nodes:
         dev = os.path.join(DEV, n)
-        usb = os.path.realpath(os.path.join(SYSFS, n, "device", ".."))   # the USB device above the interface
-        serial = read_text(os.path.join(usb, "serial"))
-        link, how = stable_link(dev, serial)
+        # the link by-id names the serial number only: two nodes of one serial (two cheap webcams with the same one, a
+        # webcam with a colour and an infrared node) would share it, and it may point to the other one after a restart
+        link, how = stable_link(dev, serial if serials.count(serial) == 1 else "")
         cam = {"id": link or dev, "model": read_text(os.path.join(SYSFS, n, "name")) or n, "serial": serial,
                "pixel_formats": ["Mono8"], "detail": "%s%s" % (n, ", " + how if how else ", no stable link (udev)")}
         if not os.path.exists(dev):

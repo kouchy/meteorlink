@@ -364,7 +364,7 @@ Everything can be tried without a camera and without a sky.
   whole chain (raw segments, FMDT, clips) into the folder of the night chosen, like any night; the night is marked
   *simulated*, and its ground truth is its own. Choose it in the camera list of Start. One playlist file may hold
   several cameras (`[[camera]]`, each its name and its videos, which may be anywhere); the files are read in
-  `~/.config/meteorlink/drivers/demo/`, in `drivers/demo/playlists/` (or `--demo-playlists`). Example:
+  `drivers/demo/` of the configuration folder (`~/.config/meteorlink/drivers/demo/`), in `drivers/demo/playlists/` (or `--demo-playlists`). Example:
   `drivers/demo/example-playlist.toml`. See [Cameras and dependencies](cameras.md).
 - **Pylon camera emulator** (driver `basler`, built with pylon): a test pattern instead of the real camera, listed as
   a simulated camera.

@@ -239,8 +239,9 @@ def defaults():
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": ds, "presets": presets.listing(),
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
-            "last": {k: plan.get(k) for k in ("camera", "settings", "compress", "restart_after_reboot", "gps_log",
-                                              "segment_s", "min_free_gb", "ram_mb")}
+            "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot", "gps_log",
+                                                   "segment_s", "min_free_gb", "ram_mb")},
+                         camera="%s:%s" % ((plan.get("driver") or {}).get("name"), plan.get("camera")))   # its key
             if plan else None,
             "last_preset": ((plan.get("fmdt") or {}).get("preset") or {}).get("name") if plan else None,
             "mem_mb": mem_mb(), "fmdt_bin": CFG.get("fmdt_bin"), "fmdt_built": os.access(CFG.get("fmdt_bin") or "", os.X_OK),

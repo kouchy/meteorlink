@@ -183,6 +183,13 @@ def alive(pid):
         return True
 
 
+def same_camera(a, b):
+    """Two ids name one camera: the same, or two paths of one device (/dev/video0 in a plan of before, its link of
+    /dev/v4l/by-id/ in probe now). As drivers.same_camera (this file runs alone)."""
+    a, b = str(a), str(b)
+    return a == b or (a.startswith("/dev/") and b.startswith("/dev/") and os.path.realpath(a) == os.path.realpath(b))
+
+
 def public_id(cam_id):
     """The id of a camera as a night may keep it: a path of the machine that is not a device (a playlist of the demo
     driver) gives its file name, as the drivers write it in session_*.json."""
@@ -355,7 +362,7 @@ class Runner:
         if r.returncode != 0 or cams is None:
             lines = [l for l in (r.stderr + r.stdout).splitlines() if l.strip()]
             return "probe of the driver failed (exit %s): %s" % (r.returncode, lines[-1][:200] if lines else "no output")
-        if not p.get("camera") or any(str(c.get("id")) == str(p["camera"]) for c in cams):
+        if not p.get("camera") or any(same_camera(c.get("id"), p["camera"]) for c in cams):
             return None
         return "camera %s not seen by the %s driver (%d other camera(s))" % (p["camera"], p["driver"].get("name"), len(cams))
 

@@ -97,7 +97,8 @@ def camera_seen(key):
     p = drivers.probe(name)
     if p["error"]:
         return None
-    return any("%s:%s" % (name, c["id"]) == key for c in p["cameras"])
+    cid = key.partition(":")[2]
+    return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])
 
 
 def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None):

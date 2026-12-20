@@ -114,17 +114,25 @@ def camera_of(cam_id):
         return cams[0]
     cam = next((c for c in cams if c["name"] == name), None)
     if cam is None:
-        raise DriverError("playlist %s: no camera named %s (it has %s)" % (path, name, ", ".join(c["name"] for c in cams)))
+        names = [c["name"] for c in cams if c.get("name")]
+        raise DriverError("playlist %s: no camera named %s (%s)" % (
+            path, name, "it has " + ", ".join(names) if names else "a playlist of one camera: its id is the file alone"))
     return cam
 
 
-def probe_videos(pl):
-    """{video path: ffprobe info}; DriverError when one is missing, unreadable, or not of the size of the first."""
+def probe_videos(pl, known=None):
+    """{video path: ffprobe info}; DriverError when one is missing, unreadable, or not of the size of the first.
+    known: {path: info} of videos already looked at (the cameras of one probe may share videos)."""
     info = {}
     for v in dict.fromkeys(pl["videos"]):
         if not os.path.isfile(v):
             raise DriverError("video not found: %s" % v)
+        if known is not None and v in known:
+            info[v] = known[v]
+            continue
         info[v] = mldriver.ffprobe_video([v])
+        if known is not None:
+            known[v] = info[v]
     first = info[pl["videos"][0]]
     for v, i in info.items():
         if (i["width"], i["height"]) != (first["width"], first["height"]):
@@ -135,21 +143,29 @@ def probe_videos(pl):
 
 def find_playlists(folders):
     """The cameras of the playlists of the folders; a playlist with an error is one camera with its problem."""
-    out = []
-    for d in dict.fromkeys(folders):
-        for p in sorted(glob.glob(os.path.join(glob.escape(os.path.expanduser(d)), "*.toml"))):
+    out, seen, done = [], set(), set()
+    for d in (os.path.expanduser(x) for x in folders):
+        if os.path.realpath(d) in done:   # one folder written twice (a / at its end, a link): once; ids as given
+            continue
+        done.add(os.path.realpath(d))
+        for p in sorted(glob.glob(os.path.join(glob.escape(d), "*.toml"))):
             try:
-                out += read_playlist(p)
+                cams = read_playlist(p)
             except DriverError as e:
                 try:
                     keys = load_toml(p)
                 except DriverError:
-                    continue   # not TOML that can be read: not a playlist
-                if "video" in keys or "camera" in keys:   # a playlist with an error: said, not hidden
+                    keys = {"video": None}   # TOML that cannot be read: maybe a playlist with a typo, said
+                if "video" in keys or isinstance(keys.get("camera"), list):   # a playlist with an error: said
                     out.append({"id": os.path.abspath(p), "path": os.path.abspath(p), "name": None,
                                 "model": "Demo camera", "serial": os.path.splitext(os.path.basename(p))[0],
                                 "videos": [], "error": str(e)})
                 # else another kind of TOML file (a settings file, a manifest): not a playlist
+                continue
+            for c in cams:
+                if c["id"] not in seen:
+                    seen.add(c["id"])
+                    out.append(c)
     return out
 
 
@@ -241,7 +257,7 @@ class DemoCamera(mldriver.Camera):
 class DemoDriver(mldriver.Driver):
     def probe(self, args):
         folders = args.search or [os.environ.get("METEORLINK_DEMO_DIR") or os.path.join(HERE, "playlists")]
-        cams = []
+        cams, known = [], {}
         for pl in find_playlists(folders):
             cam = {"id": pl["id"], "model": pl["model"], "serial": pl["serial"], "simulated": True}
             if pl.get("name"):
@@ -253,7 +269,7 @@ class DemoDriver(mldriver.Driver):
             cam["detail"] = "%s: %d videos, %s" % (os.path.basename(pl["path"]), len(pl["videos"]),
                                                    "loop" if pl["loop"] else "played once")
             try:
-                first = probe_videos(pl)[pl["videos"][0]]
+                first = probe_videos(pl, known)[pl["videos"][0]]
                 cam.update(width=first["width"], height=first["height"], pixel_formats=["Mono8"])
             except DriverError as e:
                 cam["problem"] = str(e)
