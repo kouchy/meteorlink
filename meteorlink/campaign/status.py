@@ -20,6 +20,7 @@ from meteorlink.campaign.live import black_clip
 from meteorlink.review.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
+from meteorlink.machine import netconf
 from meteorlink.review.review import gt_count
 from meteorlink.campaign.nightname import default_night
 
@@ -436,6 +437,8 @@ def build_status():
                   % (time.strftime("%H:%M", time.gmtime(ls)), fmt_left((now - ls) / 3600), why), key="gps-lost")
         else:
             alert("warn", "GPS: %s" % why, key="gps-none")
+    for level, msg, key in netconf.inet_alerts(now):   # Internet lost, or from a source further in the order
+        alert(level, msg, key=key)
     if ifree is not None:
         if ifree < 5:
             alert("error", "internal disk almost full: %.1f GB free (FMDT logs, dashboard state)" % ifree, key="int-5")

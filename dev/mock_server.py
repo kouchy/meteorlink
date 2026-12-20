@@ -2723,10 +2723,11 @@ def wifi_over(over, c, dev, act, addrs):
 def net_scan(w, now, q):
     """The networks around, as the demo has them: the access point sees only itself, as on meteor; a client sees more."""
     c = net_cfg(w)["roles"].get("wlp88s0f0") or {"role": "ap", "ssid": "meteor"}
-    nets = [{"ssid": c["ssid"], "signal": 100, "security": "WPA2", "channel": 13, "in_use": True}]
+    nets = [{"ssid": c["ssid"], "signal": 100, "security": "WPA2", "channel": 13, "in_use": True, "kind": "psk"}]
     if c["role"] == "client":
-        nets += [n for n in ({"ssid": "meteor-field", "signal": 71, "security": "WPA2", "channel": 1, "in_use": False},
-                             {"ssid": "Lab-Guest", "signal": 38, "security": "", "channel": 11, "in_use": False}) if n["ssid"] != c["ssid"]]
+        nets += [n for n in ({"ssid": "meteor-field", "signal": 71, "security": "WPA2", "channel": 1, "in_use": False, "kind": "psk"},
+                             {"ssid": "Obs-WPA3", "signal": 55, "security": "WPA3", "channel": 6, "in_use": False, "kind": "sae"},
+                             {"ssid": "Lab-Guest", "signal": 38, "security": "", "channel": 11, "in_use": False, "kind": "open"}) if n["ssid"] != c["ssid"]]
     return 200, {"networks": nets}
 
 
@@ -2759,7 +2760,24 @@ def net_change_state(w, now):
         p = None
     pv = {k: p[k] for k in ("id", "iface", "what", "through_you", "started", "deadline")} | {"remaining_s": max(0, int(p["deadline"] - now))} if p else None
     known = sorted(cfg.setdefault("known", {}).values(), key=lambda k: (-k["priority"], k["ssid"]))
-    return {"pending": pv, "last": cfg["last"], "rescue": None, "rollback_s": netconf.ROLLBACK_S, "known": known}
+    inet = {"iface": "enp86s0", "ok": True, "since": w.t0, "lost_since": None, "was": None, "fallback_since": None, "prefer": "enp86s0"}
+    if w.scenario == "problems":
+        inet.update(iface=None, ok=False, lost_since=w.t0, was="enp86s0")
+    a = cfg.get("ap_set") or {"connection": "ap-ssh", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}
+    return {"pending": pv, "last": cfg["last"], "rescue": None, "rollback_s": netconf.ROLLBACK_S, "known": known, "ap": a,
+            "order": cfg.setdefault("order", ["enp86s0", "wlp88s0f0"]), "inet": inet}
+
+
+def net_order(w, now, p):
+    try:
+        o = p.get("order")
+        if not isinstance(o, list) or len(set(o)) != len(o) or not all(isinstance(x, str) for x in o):
+            raise ValueError
+    except ValueError:
+        return 400, {"error": "order: a list of interface names (and usb for a phone), each once"}
+    net_cfg(w)["order"] = o
+    w.machine_event("network: order of the Internet sources: %s" % (", ".join(o) or "the one of NetworkManager"), now)
+    return 200, {"order": o, "applied": []}
 
 
 def net_apply(w, now, p):
@@ -2772,7 +2790,7 @@ def net_apply(w, now, p):
     except netconf.NetError as e:
         return e.code, {"error": str(e)}
     name = netconf.PREFIX + "wifi-" + netconf.safe_name(c.get("ssid") or "")
-    if c["kind"] == "wifi" and c["role"] == "client" and not c["psk"] and name not in cfg.setdefault("known", {}):
+    if c["kind"] == "wifi" and c["role"] == "client" and not c["psk"] and c.get("security") != "open" and name not in cfg.setdefault("known", {}):
         return 400, {"error": "%s is not a known network: give its passphrase" % c["ssid"]}
     c = dict(c, psk=None)   # the demo keeps no passphrase
     cfg["pending"] = {"id": "%x" % int(now * 1000), "iface": c["iface"], "what": netconf.describe(c), "clean": c,
@@ -2790,7 +2808,9 @@ def net_end(w, now, keep):
         cfg["roles"][p["iface"]] = c = p["clean"]
         if c["kind"] == "wifi" and c["role"] == "client":
             name = netconf.PREFIX + "wifi-" + netconf.safe_name(c["ssid"])
-            cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100, "secured": True})
+            cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100, "secured": c.get("security") != "open"})
+        if c["kind"] == "wifi" and c["role"] == "ap":
+            cfg["ap_set"] = {"connection": "ap-ssh", "ssid": c["ssid"], "channel": c["channel"], "width": c["width"], "band": "bg", "address": c["address"]}
     cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "kept" if keep else "undone from the page", "t_end": now}, None
     w.machine_event("network: %s, %s" % (p["what"], "kept" if keep else "undone"), now)
     return 200, {"kept" if keep else "undone": p["what"]}
@@ -2966,7 +2986,7 @@ POST_ROUTES = {
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
     "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
     "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True),
-    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False), "/api/machine/net/known": net_known,
+    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False), "/api/machine/net/known": net_known, "/api/machine/net/order": net_order,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
 }
 

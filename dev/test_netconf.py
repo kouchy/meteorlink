@@ -34,7 +34,9 @@ class NM:
         self.base = S.runner(**over)
         self.conns = {"ap-ssh": "802-11-wireless", "netplan-enp86s0": "802-3-ethernet", "lo": "loopback"}
         self.settings = {n: {} for n in self.conns}
-        self.settings["ap-ssh"] = {"802-11-wireless.ssid": "meteor", "802-11-wireless.mode": "ap"}
+        self.settings["ap-ssh"] = {"802-11-wireless.ssid": "meteor", "802-11-wireless.mode": "ap", "connection.interface-name": "wlp88s0f0",
+                                   "802-11-wireless.channel": "13", "802-11-wireless.channel-width": "20mhz", "802-11-wireless.band": "bg",
+                                   "ipv4.addresses": "10.42.0.1/24"}
         self.active = active or {"wlp88s0f0": "ap-ssh", "enp86s0": "netplan-enp86s0"}
         self.ck, self.n, self.calls, self.fail = set(), 0, [], fail
         self.rolled, self.destroyed, self.snap = [], [], {}
@@ -74,8 +76,9 @@ class NM:
             return 0, "connection.id:%s\nconnection.type:%s\n" % (cmd[-1], self.conns[cmd[-1]]) + "".join("%s:%s\n" % kv for kv in self.settings[cmd[-1]].items() if kv[0].startswith("ipv4."))
         if c == "nmcli -t -f NAME,TYPE connection show":
             return 0, "".join("%s:%s\n" % kv for kv in self.conns.items())
-        if c.startswith("nmcli -t -f 802-11-wireless.mode,connection.interface-name connection show "):
-            return (0, "802-11-wireless.mode:ap\nconnection.interface-name:wlp88s0f0\n") if cmd[-1] == "ap-ssh" else (0, "")
+        if cmd[:3] == ["nmcli", "-t", "-f"] and cmd[4:6] == ["connection", "show"] and len(cmd) == 7 and cmd[-1] in self.conns:   # fields of a profile
+            s = self.settings[cmd[-1]]
+            return 0, "".join("%s:%s\n" % (k, s[k].replace(":", "\\:")) for k in cmd[3].split(",") if k in s)
         if cmd[:3] == ["nmcli", "connection", "add"]:
             if self.fail == "add":
                 return 4, "Error: failed to add: " + c
@@ -279,6 +282,126 @@ nm = NM()
 eq(err(NC.apply, {"iface": "wlp88s0f0", "role": "client", "ssid": "Nowhere", "known": True}, rn=nm, rescue=None, now=9000)[1], "Nowhere is not a known network: give its passphrase", "known claimed, not known")
 eq(err(NC.apply, {"iface": "wlp88s0f0", "role": "ap", "ssid": "x"}, rn=NM(), rescue=None, now=9001) is None, True, "the existing access point keeps its passphrase")
 reset()
+
+# ---- the Wi-Fi as client: open, WPA3, hidden; the profile of a network reused; two names never share one ----
+reset()
+nm = NM()
+nm.conns["netplan-wlp88s0f0-Lab"] = "802-11-wireless"
+nm.settings["netplan-wlp88s0f0-Lab"] = {"802-11-wireless.ssid": "Lab", "802-11-wireless.mode": "infrastructure", "connection.autoconnect-priority": "0",
+                                        "802-11-wireless-security.key-mgmt": "wpa-psk"}
+eq([(k["connection"], k["ssid"]) for k in NC.known(nm)], [("netplan-wlp88s0f0-Lab", "Lab")], "a client profile made elsewhere is known; the access point is not")
+eq(NC.ap_settings(nm), {"connection": "ap-ssh", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}, "the access point as it is set")
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=None, now=10000)
+eq((nm.ran("add"), nm.ran("clone")[0][3:]), ([], ["netplan-wlp88s0f0-Lab", "netplan-wlp88s0f0-Lab-new"]), "the existing profile of that network is used, not a second one")
+eq("wifi-sec.psk" in nm.ran("modify")[0], False, "known: its passphrase kept")
+NC.undo(rn=nm, now=10010)
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Gare", "security": "open"}, rn=nm, rescue=None, now=10100)
+a = nm.ran("add")[-1]
+eq(("wifi-sec.key-mgmt" in a, a[a.index("802-11-wireless.hidden") + 1], a[a.index("connection.autoconnect-priority") + 1]), (False, "no", "100"), "an open network asked for: no security, priority 100")
+NC.undo(rn=nm, now=10110)
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": " Obs 3 ", "psk": "wpa3 passphrase", "security": "sae", "hidden": True}, rn=nm, rescue=None, now=10200)
+a = nm.ran("add")[-1]
+eq((a[a.index("con-name") + 1], a[a.index("802-11-wireless.ssid") + 1], a[a.index("wifi-sec.key-mgmt") + 1], a[a.index("802-11-wireless.hidden") + 1]),
+   ("meteorlink-wifi-_Obs_3_", " Obs 3 ", "sae", "yes"), "WPA3 only, hidden, the name with its spaces")
+NC.confirm(rn=nm, now=10210)
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "_Obs_3_", "psk": "other passphrase"}, rn=nm, rescue=None, now=10300)
+eq(nm.ran("add")[-1][nm.ran("add")[-1].index("con-name") + 1], "meteorlink-wifi-_Obs_3_-" + __import__("hashlib").sha1(b"_Obs_3_").hexdigest()[:6], "a network whose safe name is taken: its own profile")
+NC.undo(rn=nm, now=10310)
+eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "x", "security": "open", "psk": "12345678"})[1], "passphrase: none for an open network", "open with a passphrase")
+eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "x", "security": "wep", "psk": "12345678"})[0], 400, "WEP refused")
+eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "x", "psk": "12345678", "hidden": "yes"})[0], 400, "hidden: a boolean")
+eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "   ", "psk": "12345678"})[0], 400, "a name of spaces only")
+# the access point: a new one comes after the known networks; the band is kept with the channel on auto
+reset()
+nm = NM(active={"wlp88s0f0": "meteorlink-wifi-Obs", "enp86s0": "netplan-enp86s0"})
+del nm.conns["ap-ssh"]
+nm.conns["meteorlink-wifi-Obs"] = "802-11-wireless"; nm.settings["meteorlink-wifi-Obs"] = {"802-11-wireless.ssid": "Obs"}
+NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor", "psk": "new ap passphrase"}, rn=nm, rescue=None, now=11000)
+a = nm.ran("add")[-1]
+eq(a[a.index("connection.autoconnect-priority") + 1], "0", "a new access point: priority 0, a known network wins")
+reset()
+nm = NM(active={"wlp88s0f0": "meteorlink-wifi-Obs", "enp86s0": "netplan-enp86s0"})
+nm.settings["ap-ssh"]["802-11-wireless.band"] = "a"
+NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor", "channel": 0}, rn=nm, rescue=None, now=11100)
+m = nm.ran("modify")[0]
+eq(m[m.index("802-11-wireless.band") + 1], "a", "channel auto: the band set is kept")
+reset()
+
+# ---- the networks around: names as they are, the kind of security, a rescan at most every 30 s ----
+out = "meteor:100:WPA2:13:*\n Obs 3 :71:WPA3:1: \nLab\\:2:60:WPA2 WPA3:6: \nGare:40::11: \n:30:WPA2:1: \nLab\\:2:20:WPA2:6: \n"
+sc = []
+rn = lambda cmd, timeout=4: (sc.append(cmd), (0, out))[1]
+NC.SCAN_T["t"] = 0
+res = NC.scan("wlp88s0f0", rn, rescan=True)
+eq([(n["ssid"], n["kind"], n["in_use"]) for n in res], [("meteor", "psk", True), (" Obs 3 ", "sae", False), ("Lab:2", "psk", False), ("Gare", "open", False)],
+   "names kept, ':' unescaped, the strongest of a name, hidden left out, the kind of security")
+NC.scan("wlp88s0f0", rn, rescan=True)
+eq([c[-1] for c in sc], ["yes", "auto"], "a second rescan within 30 s: not done")
+
+# ---- the state the page reads while a change is being made, and the cache of the lists ----
+NC.STATE["applying"] = 1
+eq(NC.status()["pending"]["busy"], True, "a change being made: busy, the page does not wait")
+NC.STATE["applying"] = 0
+
+# ---- the order of the Internet sources ----
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "meteorlink", "internet.json")
+    eq(NC.order_load(f), [], "no order yet")
+    for bad in ({"order": "enp86s0"}, {"order": ["enp86s0", "enp86s0"]}, {"order": ["a b"]}, {"order": [1]}, {}):
+        eq(err(NC.order_save, bad, f)[0], 400, "order refused: %r" % (bad,))
+    eq(NC.order_save({"order": ["usb", "enp86s0", "wlp88s0f0"]}, f), {"order": ["usb", "enp86s0", "wlp88s0f0"]}, "order saved")
+    eq(NC.order_load(f), ["usb", "enp86s0", "wlp88s0f0"], "order read")
+eq((NC.wanted_metric("enp86s0", "ethernet", ["usb", "enp86s0"]), NC.wanted_metric("enx0a", "usb", ["usb"]), NC.wanted_metric("enp87s0", "ethernet", ["usb"])),
+   (150, 100, None), "metric of a rank; a phone is 'usb'; out of the order: left to NetworkManager")
+
+
+class Metrics(NM):
+    def __init__(self, **k):
+        NM.__init__(self, **k)
+        self.metric = {}
+
+    def __call__(self, cmd, timeout=4):
+        if cmd[:3] == ["nmcli", "-g", "ipv4.route-metric"]:
+            self.calls.append(list(cmd))
+            return 0, "%s\n" % self.metric.get(cmd[-1], -1)
+        if cmd[:3] == ["nmcli", "connection", "modify"] and "ipv4.route-metric" in cmd:
+            self.calls.append(list(cmd))
+            self.metric[cmd[3]] = int(cmd[cmd.index("ipv4.route-metric") + 1])
+            return 0, ""
+        if cmd[:3] == ["nmcli", "device", "reapply"]:
+            self.calls.append(list(cmd))
+            return 0, "Connection successfully reapplied to device\n"
+        return NM.__call__(self, cmd, timeout)
+
+
+nm = Metrics()
+done = NC.enforce_order(nm, ["wlp88s0f0", "enp86s0"])
+eq(done, ["enp86s0 metric 150"], "the client connection of the box gets the metric of its rank; the access point (shared) is left alone")
+eq([c[:4] for c in nm.calls if c[:3] == ["nmcli", "device", "reapply"]], [["nmcli", "device", "reapply", "enp86s0"]], "re-applied without reconnecting")
+eq(NC.enforce_order(nm, ["wlp88s0f0", "enp86s0"]), [], "a second pass changes nothing")
+eq(NC.enforce_order(nm, []), [], "no order: nothing touched")
+
+# ---- the watch on the source of Internet ----
+NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None)
+EVENTS.clear()
+NC.kind_key = lambda dev, sys_net=None: "usb" if dev.startswith("usb") else dev
+R = lambda routes, conn="full": (lambda cmd, timeout=4: (0, routes) if cmd[:2] == ["ip", "-4"] else (0, conn + "\n"))
+order = ["usb", "enp86s0", "wlp88s0f0"]
+NC.inet_tick(R("default via 192.168.42.129 dev usb0 metric 100\n"), 1000, order)
+eq((NC.INET["iface"], NC.INET["ok"], NC.INET["prefer"], EVENTS), ("usb0", True, "usb0", []), "first look: no event")
+NC.inet_tick(R("default via 192.168.12.1 dev enp86s0 metric 150\n"), 1015, order)
+eq((NC.INET["iface"], NC.INET["fallback_since"], EVENTS[-1]), ("enp86s0", 1015, "network: Internet through enp86s0"), "the phone stopped: the box takes over")
+eq([a[2] for a in NC.inet_alerts(1100)], ["inet-fallback"], "told")
+eq(NC.inet_alerts(1015 + NC.FALLBACK_ALERT_S + 1), [], "for 10 minutes")
+NC.inet_tick(R(""), 1200, order)
+eq((NC.INET["ok"], NC.INET["was"], [a[2] for a in NC.inet_alerts(1210)], EVENTS[-1]), (False, "enp86s0", ["inet-lost"], "network: Internet lost (it came through enp86s0)"), "Internet lost")
+NC.inet_tick(R("default via 192.168.42.129 dev usb0 metric 100\n"), 1300, order)
+eq((NC.INET["ok"], NC.inet_alerts(1310), NC.INET["fallback_since"]), (True, [], None), "back through the phone: no alert")
+NC.inet_tick(R("default via 192.168.12.1 dev enp86s0 metric 150\n", "limited"), 1400, order)
+eq((NC.INET["ok"], EVENTS[-1]), (False, "network: Internet not answering (route through enp86s0)"), "a route but no Internet")
+NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None)
+NC.inet_tick(R(""), 2000, order)
+eq(NC.inet_alerts(2100), [], "never had Internet (the field): no alert")
 
 # ---- what nmcli never gets, whatever the request ----
 eq(any("--show-secrets" in c or "sudo" in c for c in nm.calls), False, "no secret asked, no sudo")

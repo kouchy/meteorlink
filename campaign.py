@@ -25,6 +25,7 @@ from http.server import ThreadingHTTPServer
 from meteorlink.campaign import nightctl
 from meteorlink.campaign import reviewhost
 from meteorlink.machine import machine
+from meteorlink.machine import netconf
 from meteorlink.machine import sounds
 from meteorlink import roles
 
@@ -70,6 +71,7 @@ def main(argv=None):
     threading.Thread(target=end_watch, daemon=True).start()
     machine.night_running = lambda: nightctl.running()
     machine.start()
+    netconf.start()   # the order of the Internet sources, the watch on the one in use
     sounds.status_fn = build_status
     sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
     machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)

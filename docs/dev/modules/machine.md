@@ -134,13 +134,30 @@ A checkpoint restores only the profile **active** on its device (and deletes the
 profile active now is changed in place; another existing one (the access point while the Wi-Fi is a client) is
 **cloned** (`<name>-new`) and the clone changed and started, so that NetworkManager deletes it if the change is
 undone; once kept, the old profile is deleted and the clone takes its name. The connections made are
-`meteorlink-<interface>`, `meteorlink-wifi-<network>` (the known networks: `netconf.known()`, priority and removal
-through `set_known`, POST `/api/machine/net/known`), and the access point of the install step `wifi-ap` is changed
-rather than doubled; they are bound to their interface and start at boot before those of the system (priority 100).
-The networks around: `netconf.scan()` (GET `/api/machine/net/scan?iface=`); the BE200 does not scan while it is the
-access point. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs, meteor has
+`meteorlink-<interface>` and `meteorlink-wifi-<network>` (a short hash added when two names of networks give the same
+profile name); a network that already has a client profile (made by the installer or by hand) is joined with that
+one. The known networks are every client Wi-Fi profile (`netconf.known()`, priority and removal through `set_known`,
+POST `/api/machine/net/known`); a client is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open (asked for explicitly), and
+may be hidden. The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
+channel is auto; `netconf.ap_settings()` fills the form); a new one gets priority 0, the known networks 100: they
+start at boot before it. NetworkManager only chooses among them when it looks for a network (at start-up, or when the
+Wi-Fi is a client and loses its own): while meteor is the access point it does not scan. The networks around:
+`netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan every 30 s at most).
+While `apply` runs (up to a minute), GET `/api/machine/net` answers `pending.busy` instead of waiting. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs, meteor has
 one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
 the install step `polkit-net`, no sudo. Tests: `dev/test_netconf.py` (a fake nmcli and a fake busctl).
+
+**Where Internet comes from.** The order of the sources is a list of interfaces, `usb` standing for any phone shared
+by USB (found by its driver: `rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…, since its interface name changes with
+the phone), kept in `~/.config/meteorlink/internet.json` (POST `/api/machine/net/order`). The watcher of `netconf`
+(every 15 s, started by `campaign.py`, never while a change waits) gives the active client connection of each
+interface of the list the route metric of its rank (100, 150, 200…, under the defaults of NetworkManager: 100 for
+Ethernet, 600 for the Wi-Fi) and re-applies it (`nmcli device reapply`, no reconnection); a connection that serves
+(shared) is left alone, an interface out of the list keeps its default metric. The same watcher follows the source in
+use (default route of lowest metric, NetworkManager connectivity): an event when it changes, and two alerts of
+Campaign (`netconf.inet_alerts`, in `status.build_status`): `inet-lost` when Internet stops after it was there (a
+machine that never had it, in the field, gets none), `inet-fallback` for 10 minutes when a source further in the
+order takes over from the one in use before.
 
 ### timesource: GPS or Internet, chosen by hand
 

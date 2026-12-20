@@ -840,7 +840,7 @@ def ifaces_gather(rn):
             continue
         # named fields only, never a secret
         rc, o = rn(["nmcli", "-t", "-f", "connection.id,connection.type,connection.autoconnect,connection.autoconnect-priority,"
-                    "ipv4.method,ipv4.addresses,ipv4.gateway", "connection", "show", a["uuid"]])
+                    "ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns", "connection", "show", a["uuid"]])
         f["conns"][d["device"]] = dict(parse_nm_props(o), uuid=a["uuid"]) if rc == 0 else {"uuid": a["uuid"]}
     rc, o = rn(["ip", "-o", "-4", "addr", "show"])
     f["addrs"] = parse_ip_addrs(o) if rc == 0 else {}
@@ -942,6 +942,7 @@ def ifaces_view(f, w, client_dev=None, client_ip=None):
                     "role": role, "role_text": text, "connection": c.get("connection.id") or (d["connection"] or None),
                     "method": meth or None, "address": addr[0] if addr else None, "prefix": addr[1] if addr else None,
                     "gateway": next((r["via"] for r in routes if r["dev"] == n), None), "link": spd,
+                    "dns": (c.get("ipv4.dns") or None) if meth == "manual" else None,
                     "mac": link.get("mac") or (w.get("mac") if kind == "wifi" else None),
                     "priority": int(prio) if prio and re.match(r"^-?\d+$", prio) else None,
                     "internet": n == inet_dev, "mdns": mdns, "devices": devices, "you": n == client_dev,

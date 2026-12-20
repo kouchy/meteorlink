@@ -467,6 +467,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/machine/net/known": netconf.api_known,
+                  "/api/machine/net/order": netconf.api_order,
                   "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": acknowledge}
         fn = routes.get(u.path)
         if not fn:

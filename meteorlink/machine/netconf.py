@@ -16,6 +16,7 @@ A Wi-Fi passphrase goes to nmcli as an argument (NetworkManager keeps it): it is
 process list while nmcli runs (meteor has a single user); it is never logged, never kept here, never returned to the
 page, and replaced by ******** in an error message."""
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -33,6 +34,8 @@ CK_FLAGS = 2            # NM_CHECKPOINT_CREATE_FLAG_DELETE_NEW_CONNECTIONS; not 
 NM_BUS = ["org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager"]
 ROLES = {"ethernet": ("server", "client"), "wifi": ("ap", "client")}
 LOCK = threading.Lock()
+KNOWN_CACHE = {"t": 0, "known": None, "ap": None}
+SCAN_T = {"t": 0}
 STATE = {"pending": None, "last": None}
 UP_TIMEOUT = 60         # more than the 45 s NetworkManager gives DHCP
 
@@ -89,8 +92,8 @@ def ipv4_list(s, what):
 
 
 def check_ssid(s):
-    s = (s or "").strip()
-    if not s or len(s.encode()) > 32:
+    s = s or ""   # not stripped: a space at either end is part of the name of the network
+    if not s.strip() or len(s.encode()) > 32:
         raise NetError("network name (SSID): 1 to 32 bytes")
     if any(ord(c) < 32 for c in s):
         raise NetError("network name (SSID): no control character")
@@ -133,7 +136,7 @@ def apart(a, others, what):
 def validate(req, facts, rescue=None):
     """The request as sent by the page -> a clean one, or NetError. facts: machine.ifaces_gather()."""
     req = dict(req) if isinstance(req, dict) else {}
-    for k in ("iface", "role", "address", "method", "gateway", "dns", "ssid", "psk", "width"):
+    for k in ("iface", "role", "address", "method", "gateway", "dns", "ssid", "psk", "width", "security"):
         if req.get(k) is not None and not isinstance(req[k], str):
             raise NetError("%s: a text" % k)
     ch = req.get("channel")
@@ -170,7 +173,15 @@ def validate(req, facts, rescue=None):
             out.update(method="manual", address=str(a), gateway=gw[0] if gw else "", dns=",".join(ipv4_list(req.get("dns"), "name servers")))
     elif role == "client":
         out["ssid"] = check_ssid(req.get("ssid"))
-        out["psk"] = check_psk(req.get("psk"), required=not req.get("known"))
+        sec = req.get("security") or "psk"   # as the scan shows it: psk (WPA2, WPA2/3), sae (WPA3 only), open
+        if sec not in ("psk", "sae", "open"):
+            raise NetError("security: psk (WPA2), sae (WPA3) or open")
+        if not isinstance(req.get("hidden", False), bool):
+            raise NetError("hidden: true or false")
+        if sec == "open" and req.get("psk"):
+            raise NetError("passphrase: none for an open network")
+        out.update(security=sec, hidden=bool(req.get("hidden")))
+        out["psk"] = None if sec == "open" else check_psk(req.get("psk"), required=not req.get("known"))
     else:   # access point
         out["ssid"] = check_ssid(req.get("ssid"))
         out["psk"] = check_psk(req.get("psk"), required=False)
@@ -199,13 +210,45 @@ def ap_connection(rn, ifc, names):
             continue
         rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.mode,connection.interface-name", "connection", "show", n])
         p = M.parse_nm_props(o) if rc == 0 else {}
-        if p.get("802-11-wireless.mode") == "ap" and p.get("connection.interface-name") in (None, ifc):
+        if p.get("802-11-wireless.mode") == "ap" and (ifc is None or p.get("connection.interface-name") in (None, ifc)):
             return n
     return None
 
 
 def safe_name(s):
     return re.sub(r"[^A-Za-z0-9._-]", "_", s)[:40]
+
+
+AP_FIELDS = ("802-11-wireless.ssid", "802-11-wireless.channel", "802-11-wireless.channel-width", "802-11-wireless.band", "ipv4.addresses")
+
+
+def ap_settings(rn, ifc=None, names=None):
+    """The access point profile of the machine as it is set (not as it runs): for the form, and to keep its band."""
+    names = conn_names(rn) if names is None else names
+    n = ap_connection(rn, ifc, names)
+    if not n:
+        return None
+    rc, o = rn(["nmcli", "-t", "-f", ",".join(AP_FIELDS), "connection", "show", n])
+    p = M.parse_nm_props(o) if rc == 0 else {}
+    w = (p.get("802-11-wireless.channel-width") or "auto").replace("mhz", "")
+    try:
+        ch = int(p.get("802-11-wireless.channel") or 0)
+    except ValueError:
+        ch = 0
+    return {"connection": n, "ssid": p.get("802-11-wireless.ssid"), "channel": ch, "width": w if w in ("20", "40") else "auto",
+            "band": p.get("802-11-wireless.band"), "address": (p.get("ipv4.addresses") or "").split(",")[0].strip() or None}
+
+
+def client_profile(rn, ssid, names):
+    """The connection to use for a network to join: the existing client profile of that name of network (made here,
+    by the installer or by hand), else a new name; two networks never share one (safe_name alike: a short hash)."""
+    for k in known(rn, names):
+        if k["ssid"] == ssid:
+            return k["connection"]
+    name = PREFIX + "wifi-" + safe_name(ssid)
+    if name in names:
+        name = name[:33] + "-" + hashlib.sha1(ssid.encode()).hexdigest()[:6]
+    return name
 
 
 def commands(c, rn, active=None):
@@ -225,18 +268,21 @@ def commands(c, rn, active=None):
         else:
             s = ["ipv4.method", "manual", "ipv4.addresses", c["address"], "ipv4.gateway", c["gateway"], "ipv4.dns", c["dns"], "ipv6.method", "auto"]
     elif c["role"] == "client":
-        name, typ = PREFIX + "wifi-" + safe_name(c["ssid"]), "wifi"
-        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "infrastructure", "ipv4.method", "auto", "ipv6.method", "auto"]
-        if c["psk"]:
-            s += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", c["psk"]]
+        name, typ = client_profile(rn, c["ssid"], names), "wifi"
+        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "infrastructure", "802-11-wireless.hidden",
+             "yes" if c.get("hidden") else "no", "ipv4.method", "auto", "ipv6.method", "auto"]
+        if c.get("security", "psk") != "open":   # a known network without a new passphrase keeps its own
+            s += ["wifi-sec.key-mgmt", "sae" if c.get("security") == "sae" else "wpa-psk"] + (["wifi-sec.psk", c["psk"]] if c["psk"] else [])
     else:
-        name, typ = ap_connection(rn, ifc, names) or PREFIX + ifc + "-ap", "wifi"
-        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
+        cur = ap_settings(rn, ifc, names)
+        name, typ = cur["connection"] if cur else PREFIX + ifc + "-ap", "wifi"
+        band = "bg" if c["channel"] or not cur else cur.get("band") or "bg"   # a channel 1-13 is 2.4 GHz; auto keeps the band set
+        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "ap", "802-11-wireless.band", band,
              "802-11-wireless.channel", str(c["channel"]) if c["channel"] else "", "802-11-wireless.channel-width",
              {"auto": "auto", "20": "20mhz", "40": "40mhz"}[c["width"]], "ipv4.method", "shared", "ipv4.addresses", c["address"]]
         if c["psk"]:
             s += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", c["psk"]]
-    if name not in names and c["kind"] == "wifi" and not c.get("psk"):   # never an open network by omission
+    if name not in names and c["kind"] == "wifi" and not c.get("psk") and c.get("security") != "open":   # never open by omission
         raise NetError("passphrase: needed for a new access point" if c["role"] == "ap" else "%s is not a known network: give its passphrase" % c["ssid"])
     s = ["connection.interface-name", ifc] + s   # an existing profile bound to another device is brought here
     swap = None
@@ -250,7 +296,9 @@ def commands(c, rn, active=None):
         swap, name = (name, new), new
     else:
         cmds = [["nmcli", "connection", "add", "type", typ, "ifname", ifc, "con-name", name, "autoconnect", "yes",
-                 "connection.autoconnect-priority", PRIORITY] + s]
+                 "connection.autoconnect-priority", "0" if c.get("role") == "ap" else PRIORITY] + s]   # a known network before the access point
+    if c.get("security") == "open" and name in names:   # a profile that had a passphrase: its security setting goes
+        cmds.append(["nmcli", "connection", "modify", name, "remove", "802-11-wireless-security"])
     return name, cmds + [["nmcli", "connection", "up", name]], swap
 
 
@@ -303,6 +351,15 @@ def pending_view(rn=None, now=None):
 
 def apply(req, client=None, rn=None, rescue=None, now=None):
     """Make the change inside a checkpoint; it waits for confirm() for ROLLBACK_S seconds."""
+    STATE["applying"] = STATE.get("applying", 0) + 1
+    try:
+        return apply_locked(req, client, rn, rescue, now)
+    finally:
+        STATE["applying"] -= 1
+        KNOWN_CACHE["t"] = 0
+
+
+def apply_locked(req, client, rn, rescue, now):
     rn = rn or M.net_run
     with LOCK:
         if pending_view(rn, now):
@@ -343,6 +400,7 @@ def apply(req, client=None, rn=None, rescue=None, now=None):
 
 def confirm(rn=None, now=None):
     rn = rn or M.net_run
+    KNOWN_CACHE["t"] = 0
     with LOCK:
         p = STATE["pending"]
         if not pending_view(rn, now):
@@ -365,6 +423,7 @@ def confirm(rn=None, now=None):
 
 def undo(rn=None, now=None):
     rn = rn or M.net_run
+    KNOWN_CACHE["t"] = 0
     with LOCK:
         p = STATE["pending"]
         if not pending_view(rn, now):
@@ -382,33 +441,48 @@ def scan(iface, rn=None, rescan=False):
     """The networks the Wi-Fi interface sees, strongest first, one line per name. While it is an access point the card
     does not scan: the list then holds that network only, and the name of another one has to be typed."""
     rn = rn or M.net_run
+    now = time.time()
+    rescan = rescan and now - SCAN_T["t"] > 30   # anybody may ask (a GET): one rescan every 30 s at most
+    if rescan:
+        SCAN_T["t"] = now
     rc, o = rn(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,CHAN,IN-USE", "device", "wifi", "list", "ifname", iface,
                 "--rescan", "yes" if rescan else "auto"], timeout=20)
     if rc:
         raise NetError("the networks around cannot be listed: %s" % (M.first_line(o) or "exit status %d" % rc), 502)
     seen = {}
-    for x in M.parse_nm_table(o, ["ssid", "signal", "security", "chan", "use"]):   # a hidden network (no name) is left out
+    for l in (o or "").splitlines():   # a hidden network (no name) is left out
+        f = M.nm_split(l.rstrip("\r"))
+        if len(f) < 5:
+            continue
+        x = dict(zip(("ssid", "signal", "security", "chan", "use"), [f[0]] + [v.strip() for v in f[1:5]]))   # the name as it is
         s = x["ssid"]
+        if not (x["signal"] or "0").isdigit() or not (x["chan"] or "0").isdigit():
+            continue
         if not s or s in seen and int(seen[s]["signal"]) >= int(x["signal"] or 0):
             continue
-        seen[s] = {"ssid": s, "signal": int(x["signal"] or 0), "security": x["security"], "channel": int(x["chan"] or 0), "in_use": x["use"] == "*"}
+        sec = x["security"] if x["security"] not in ("", "--") else ""
+        seen[s] = {"ssid": s, "signal": int(x["signal"] or 0), "security": sec, "channel": int(x["chan"] or 0), "in_use": x["use"] == "*",
+                   "kind": "open" if not sec else "sae" if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec else "psk"}
     return sorted(seen.values(), key=lambda n: -n["signal"])
 
 
-def known(rn=None):
-    """The Wi-Fi networks this page made the machine a client of: meteorlink-wifi-<name>, their priority."""
+def known(rn=None, names=None):
+    """The Wi-Fi networks the machine joins by itself: every client profile (made here, by the installer or by hand),
+    their priority."""
     rn = rn or M.net_run
     out = []
-    for n, typ in conn_names(rn).items():
-        if typ != "802-11-wireless" or not n.startswith(PREFIX + "wifi-"):
+    for n, typ in (conn_names(rn) if names is None else names).items():
+        if typ != "802-11-wireless" or n.endswith("-new"):
             continue
-        rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.ssid,connection.autoconnect-priority,802-11-wireless-security.key-mgmt", "connection", "show", n])
+        rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.ssid,802-11-wireless.mode,connection.autoconnect-priority,802-11-wireless-security.key-mgmt", "connection", "show", n])
         p = M.parse_nm_props(o) if rc == 0 else {}
+        if p.get("802-11-wireless.mode") in ("ap", "adhoc", "mesh"):
+            continue
         try:
             prio = int(p.get("connection.autoconnect-priority") or 0)
         except ValueError:
             prio = 0
-        out.append({"connection": n, "ssid": p.get("802-11-wireless.ssid") or n[len(PREFIX) + 5:], "priority": prio,
+        out.append({"connection": n, "ssid": p.get("802-11-wireless.ssid") or n, "priority": prio,
                     "secured": bool(p.get("802-11-wireless-security.key-mgmt"))})
     return sorted(out, key=lambda k: (-k["priority"], k["ssid"]))
 
@@ -418,17 +492,22 @@ def set_known(p, rn=None):
     network in use: a removal of the one in use is refused (switch the Wi-Fi to the access point first)."""
     rn = rn or M.net_run
     name = (p or {}).get("connection") or ""
+    if not isinstance(name, str):
+        raise NetError("connection: a text")
     with LOCK:
-        if not name.startswith(PREFIX + "wifi-") or name not in conn_names(rn):
+        if name not in {k["connection"] for k in known(rn)}:
             raise NetError("no known network %r" % name, 404)
         if p.get("delete"):
             rc, o = rn(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
-            if rc == 0 and name in o.split():
+            if rc or name in [M.nm_split(l)[0] for l in o.splitlines()]:
                 raise NetError("this network is in use: set the Wi-Fi to the access point first", 409)
             cmd, what = ["nmcli", "connection", "delete", name], "removed"
         else:
             try:
-                prio = int(p.get("priority"))
+                prio = p.get("priority")
+                if isinstance(prio, bool) or not isinstance(prio, (int, str)):
+                    raise TypeError
+                prio = int(prio)
             except (TypeError, ValueError):
                 raise NetError("priority: a whole number from 1 to 999")
             if not 1 <= prio <= 999:
@@ -437,7 +516,8 @@ def set_known(p, rn=None):
         rc, o = rn(cmd, timeout=10)
         if rc:
             raise NetError("%s: %s" % (" ".join(cmd[:3]), M.first_line(o) or "exit status %d" % rc), 502)
-        M.event("network: known network %s: %s" % (name[len(PREFIX) + 5:], what))
+        M.event("network: known network %s: %s" % (name, what))
+        KNOWN_CACHE["t"] = 0
         return {"connection": name, "done": what}
 
 
@@ -455,11 +535,14 @@ api_apply = api(lambda p, client: apply(p, client))
 api_confirm = api(lambda p, client: confirm())
 api_undo = api(lambda p, client: undo())
 api_known = api(lambda p, client: set_known(p))
+api_order = api(lambda p, client: dict(order_save(p), applied=enforce_order(M.net_run, (p or {}).get("order"))))
 
 
 def status():
     """For GET /api/machine/net: the change waiting, the last one, the way back in, the known Wi-Fi networks."""
-    if LOCK.acquire(blocking=False):   # a change being made holds the lock up to a minute: the page does not wait for it
+    if STATE.get("applying"):   # a change being made takes up to a minute: the page does not wait for it
+        pv = {"busy": True, "what": "a change is being made", "remaining_s": ROLLBACK_S}
+    elif LOCK.acquire(timeout=20):   # Keep, Undo, a priority: seconds
         try:
             pv = pending_view(M.net_run)
         finally:
@@ -467,12 +550,155 @@ def status():
     else:
         pv = {"busy": True, "what": "a change is being made", "remaining_s": ROLLBACK_S}
     last = STATE["last"]
-    try:
-        kn = known()
-    except Exception:   # a list that cannot be read must not hide the rest
-        kn = None
+    now = time.time()
+    if now - KNOWN_CACHE["t"] > 10 or STATE["pending"]:
+        try:
+            names = conn_names(M.net_run)
+            KNOWN_CACHE.update(t=now, known=known(M.net_run, names), ap=ap_settings(M.net_run, None, names))
+        except Exception:   # a list that cannot be read must not hide the rest
+            KNOWN_CACHE.update(t=now, known=None, ap=None)
+    kn = KNOWN_CACHE["known"]
     return {"pending": pv, "last": None if not last else {k: last.get(k) for k in ("what", "outcome", "t_end")},
-            "rescue": rescue_iface(), "rollback_s": ROLLBACK_S, "known": kn}
+            "rescue": rescue_iface(), "rollback_s": ROLLBACK_S, "known": kn, "ap": KNOWN_CACHE["ap"], "order": order_load(),
+            "inet": {k: INET[k] for k in ("iface", "ok", "since", "lost_since", "was", "fallback_since", "prefer")}}
+
+
+# ---- where Internet comes from: an order of the sources, and a watch on the one in use ----
+# The order is a list of interfaces, "usb" standing for any phone shared by USB (its interface name changes with the
+# phone). The source in use is the default route of lowest metric: the watcher gives the active client connection of
+# each interface of the list the metric of its rank (100, 150, 200...: under the defaults of NetworkManager, 100 for
+# Ethernet and 600 for the Wi-Fi) and re-applies it to the device, which moves the routes without reconnecting. An
+# interface left out of the list keeps the metric NetworkManager gives it.
+METRIC_BASE, METRIC_STEP = 100, 50
+INET = {"iface": None, "ok": None, "since": None, "lost_since": None, "was": None, "ever": False, "fallback_since": None,
+        "prefer": None}
+FALLBACK_ALERT_S = 600   # a source further in the order: told for 10 minutes (the event stays in the log)
+SYS_NET = "/sys/class/net"
+
+
+def kind_key(dev, sys_net=None):
+    """The key of an interface in the order: "usb" for a phone shared by USB (by its driver), else its name."""
+    drv = os.path.basename(os.path.realpath(os.path.join(sys_net or SYS_NET, dev, "device", "driver")))
+    return "usb" if drv in M.USB_TETHER_DRIVERS else dev
+
+
+def order_path():
+    return os.path.join(os.path.dirname(conf_path()), "internet.json")
+
+
+def order_load(path=None):
+    try:
+        with open(path or order_path()) as f:
+            o = json.load(f).get("order") or []
+        return [x for x in o if isinstance(x, str)][:12]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def order_save(p, path=None):
+    o = (p or {}).get("order")
+    if not isinstance(o, list) or len(o) > 12 or any(not isinstance(x, str) or not re.fullmatch(r"usb|[A-Za-z0-9._-]{1,15}", x) for x in o) or len(set(o)) != len(o):
+        raise NetError("order: a list of interface names (and usb for a phone), each once")
+    path = path or order_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump({"order": o}, f)
+    os.replace(path + ".tmp", path)
+    M.event("network: order of the Internet sources: %s" % (", ".join(o) or "the one of NetworkManager"))
+    INET["fallback_since"] = INET["prefer"] = None   # a new order: the source in use is the reference again
+    return {"order": o}
+
+
+def wanted_metric(ifc, kind, order):
+    key = "usb" if kind == "usb" else ifc
+    return METRIC_BASE + METRIC_STEP * order.index(key) if key in order else None
+
+
+def enforce_order(rn, order=None, facts=None):
+    """Give each client connection of the order the metric of its rank; -> the changes made, as text."""
+    order = order_load() if order is None else order
+    if not order:
+        return []
+    facts = facts or M.ifaces_gather(rn)
+    done = []
+    for d in facts["devices"]:
+        ifc, c = d["device"], facts["conns"].get(d["device"]) or {}
+        if not (d["state"] or "").startswith("connected") or not c.get("uuid") or (c.get("ipv4.method") or "") in ("shared", "disabled"):
+            continue
+        want = wanted_metric(ifc, M.iface_kind(d, facts["driver"].get(ifc)), order)
+        if want is None:
+            continue
+        rc, o = rn(["nmcli", "-g", "ipv4.route-metric", "connection", "show", c["uuid"]])
+        if rc or (o or "").strip() == str(want):
+            continue
+        rc, o = rn(["nmcli", "connection", "modify", c["uuid"], "ipv4.route-metric", str(want), "ipv6.route-metric", str(want)], timeout=10)
+        if rc == 0:
+            rc, o = rn(["nmcli", "device", "reapply", ifc], timeout=15)
+        done.append("%s metric %d%s" % (ifc, want, "" if rc == 0 else " (failed: %s)" % (M.first_line(o) or rc)))
+    if done:
+        M.event("network: Internet order applied: " + ", ".join(done))
+        M.NET_CACHE["t"] = 0
+    return done
+
+
+def inet_tick(rn, now=None, order=None):
+    """Follow the source of Internet: which interface, whether Internet answers; an event when it changes."""
+    now = now or time.time()
+    rc, o = rn(["ip", "-4", "route", "show", "default"])
+    routes = M.parse_routes(o) if rc == 0 else []
+    rc, o = rn(["nmcli", "-t", "networking", "connectivity"])
+    conn = o.strip().lower() if rc == 0 and o.strip() else None
+    ifc = routes[0]["dev"] if routes else None
+    ok = bool(ifc) and conn in ("full", None)   # no answer from NetworkManager: a route is taken as Internet
+    if INET["since"] is None or ifc != INET["iface"] or ok != INET["ok"]:
+        if INET["since"] is not None:
+            M.event("network: Internet %s" % ("through %s" % ifc if ok else "not answering (route through %s)" % ifc if ifc else
+                                              "lost (it came through %s)" % INET["iface"] if INET["ok"] else "lost"))
+        if not ok and INET["ok"]:
+            INET["lost_since"], INET["was"] = now, INET["iface"]
+        if ok:
+            INET["lost_since"] = None
+        INET.update(iface=ifc, ok=ok, since=now)
+    INET["ever"] = INET["ever"] or ok
+    order = order_load() if order is None else order
+    rank = lambda d: order.index(kind_key(d)) if d and kind_key(d) in order else len(order)
+    if ok and (INET["prefer"] is None or rank(ifc) <= rank(INET["prefer"])):
+        INET["prefer"], INET["fallback_since"] = ifc, None   # the best source seen in use: the one to come back to
+    elif ok and rank(ifc) > rank(INET["prefer"]):
+        INET["fallback_since"] = INET["fallback_since"] or now
+    return dict(INET)
+
+
+def inet_alerts(now=None):
+    """For the alerts of Campaign: Internet lost after it was there, or coming from a source further in the order."""
+    now = now or time.time()
+    out = []
+    if INET["ever"] and INET["ok"] is False and INET["lost_since"]:
+        out.append(("warn", "Internet LOST since %s UTC (it came through %s): the clock keeps its source, the dashboard works on the local networks"
+                    % (time.strftime("%H:%M", time.gmtime(INET["lost_since"])), INET["was"] or "?"), "inet-lost"))
+    if INET["ok"] and INET["fallback_since"] and now - INET["fallback_since"] < FALLBACK_ALERT_S:
+        out.append(("warn", "Internet now comes through %s: %s, higher in the order, stopped at %s UTC (Machine tab, Network)"
+                    % (INET["iface"], INET["prefer"], time.strftime("%H:%M", time.gmtime(INET["fallback_since"]))), "inet-fallback"))
+    return out
+
+
+def watcher(rn=None, period=15):
+    rn = rn or M.net_run
+    while True:
+        try:
+            if STATE["pending"] is None and LOCK.acquire(blocking=False):   # never inside a change that waits
+                try:
+                    enforce_order(rn)
+                finally:
+                    LOCK.release()
+            inet_tick(rn)
+        except Exception as e:
+            print("network watcher:", e, flush=True)
+        time.sleep(period)
+
+
+def start():
+    threading.Thread(target=watcher, daemon=True).start()
 
 
 def scan_api(q):
