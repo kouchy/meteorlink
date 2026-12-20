@@ -150,8 +150,10 @@
         <select name="folder" id="f_folder"></select></label>
       <label title="The date of its evening, local time of the site (Machine &gt; Disks and folders): a night stays the one of the evening before until 08:00">Night (folder)
         <select name="night" id="f_night"></select></label>
-      <label>Custom output folder (optional, overrides the night)
-        <input name="out" id="f_out" class="wide" placeholder="(default: folder/night)"></label>
+      <label>Custom output folder (optional, overrides the night; one camera)
+        <input name="out" id="f_out" class="wide" placeholder="(default: folder/night/camera)"></label>
+      <label title="Every camera stops writing its raw segments when the disk of the night has less free space than this (FMDT goes on): the cameras that write on one disk share its free space. Empty: 20 GB">Keep free on the disk (GB)
+        <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
     </div>
     <p class="note mono" id="destInfo"></p>
     </div>
@@ -164,6 +166,9 @@
       <span class="note" id="untilInfo" style="align-self:center"></span>
     </div>
     </div>
+    <div class="camtabs" id="f_tabsBox">
+    <div class="camtabbar"><span class="seg" id="f_tabs" role="tablist" aria-label="The cameras this start launches"></span>
+      <span class="note" id="f_tabsNote" title="Each camera of a tab records its own night, in its folder of the night (<night>/<its name>), with its own night runner: Start launches every tab at once; each can be stopped alone (header: Stop). The other sections are common to all">each tab: one camera, its settings and its detection</span></div>
     <div class="fsec"><div class="fsk"><span class="n">3</span>Camera<span class="sub">which camera, through its driver, and its settings</span></div>
     <div class="row">
       <label title="Every camera a driver of drivers/ sees now (driver:camera). A simulated camera (the demo videos, the pylon emulator) records a night like a camera, marked SIMULATED">Camera
@@ -171,9 +176,10 @@
       <button class="btn" type="button" id="f_camScan" title="Asks every driver again which cameras it sees (a camera just plugged in)"><ui-icon name="refresh-cw"></ui-icon>Look again</button>
     </div>
     <p class="note" id="f_camDesc"></p>
-    <div class="row" id="f_moreRow" hidden>
-      <span title="Other cameras that start with this one, each in its own folder of the night (<night>/<its name>) and with its own night runner: each with the settings and the FMDT preset of its last night (its driver's defaults and the preset of its model when it has none). The choices of this form apply to all: night, stop time, folder, compression, segments, options. Each one can be stopped alone (header: Stop)">Start at the same time</span>
-      <span id="f_more" class="morecams"></span>
+    <div class="row" id="f_nameRow">
+      <label title="A name of your own for this camera on this machine (East, Zenith, Roof webcam…): the name of its folder in every night (<night>/<name>), shown in Start and Monitor. Give it before its first night: a new name is a new folder. Unique on the machine; letters, digits, space _ . - . Empty: the camera's own name, else its model and serial number. The same as Name of this camera in Camera / Replay">Name (its folder in the night)<input id="f_name" size="28" maxlength="40" autocomplete="off"></label>
+      <button class="btn" type="button" id="f_nameSave" data-op>Save the name</button>
+      <span class="note" id="f_nameInfo"></span>
     </div>
     <div id="f_set" class="drvset"></div>
     <div class="row">
@@ -184,8 +190,6 @@
     <div class="row" id="recRow">
       <label title="The length of one raw segment (seg_*.bin / .binz and its .csv): a new file every so many seconds. Shorter: smaller files, less lost if the machine stops while one is written. Longer: fewer files. Empty: the driver's (120 s)">Segment length (s)
         <input name="segment_s" id="f_seg" type="number" min="10" max="3600" step="1" size="6" placeholder="120"></label>
-      <label title="The driver stops writing the raw segments when the disk of the night has less free space than this (FMDT goes on). Empty: 20 GB">Keep free on the disk (GB)
-        <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
       <label title="The memory the driver keeps for the frames not yet written: it holds the frames while the disk is slow for a moment. Larger: more seconds held. On a small machine (a Raspberry Pi) keep it well below the memory of the machine. Empty: the driver's own">RAM frame pool (MB)
         <input name="ram_mb" id="f_ram" type="number" min="64" step="1" size="7"></label>
       <span class="note" id="recInfo"></span>
@@ -237,6 +241,7 @@
         <span class="note" id="pe_msg"></span>
       </div>
       <p class="note mono" id="pe_where"></p>
+    </div>
     </div>
     </div>
     <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">GPS log, restart, advanced settings</span></div>

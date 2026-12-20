@@ -1,13 +1,14 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
-import {camBusy, fillFolders, nightBase, selFolder, updActions} from '../availability.js';
+import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack} from './camera.js';
-import {CAMS, camFill, camLabel, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
+import {camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {effPix, fillCodecs, rateNow, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
+import {TABS, applyTab, camPicked, initTabs, markUsed, readDom, renderTabs, saveCur} from './tabs.js';
 
 // ---------------- defaults / start ----------------
 export async function loadDefaults() {
@@ -26,6 +27,7 @@ export async function loadDefaults() {
   }
   camsChanged(!$('#f_cam').dataset.init && DEF.last && !store('camera') ? DEF.last.camera : null);
   $('#f_cam').dataset.init = '1';
+  initTabs();
   $('#tmuxCmd').textContent = DEF.systemd ? `systemctl --user status 'meteorlink-night@*' · journalctl --user -u 'meteorlink-night@*' -f` : `their logs: ${DEF.state_dir}/nights/<camera>/runner_console.log`;
   updDest();
   updUntil();
@@ -33,7 +35,7 @@ export async function loadDefaults() {
 export function camsChanged(want) {   // the camera lists of Start and of Camera / Replay, after a new look at the drivers
   camFill($('#f_cam'), want || $('#f_cam').value);
   camFill($('#c_cam'), $('#c_cam').value || $('#f_cam').value);
-  camChanged();
+  camChanged(); markUsed(); renderTabs();
   cCamChanged();
 }
 function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, its name, saving its file when it has one
@@ -41,16 +43,16 @@ function cCamChanged() {   // the camera of Camera / Replay: its driver's settin
   const d = driverOf($('#c_cam').value), c = camOf($('#c_cam').value);
   $('#c_saveRow').style.display = d && d.save_file ? '' : 'none';
   $('#c_nameRow').style.display = c ? '' : 'none';
-  if (c) {
-    $('#c_name').value = c.name_from === 'user' ? c.name : '';
-    $('#c_name').placeholder = c.name_from === 'user' ? (c.driver_name || '') : (c.name || '');
-    $('#c_nameInfo').textContent = (c.name_from === 'user' ? (c.driver_name ? `its own name: ${c.driver_name}. ` : '')
-      : c.name_from === 'driver' ? 'its own name (from its driver). ' : 'a name made of its model and serial number. ')
-      + 'The folder of its recordings in a night: <night>/<name>/';
-  }
+  if (c) nameFill($('#c_name'), $('#c_nameInfo'), c);
 }
-async function cSaveName() {   // the name of the camera of Camera / Replay, for this machine
-  const key = $('#c_cam').value, name = $('#c_name').value.trim();
+function nameFill(input, info, c) {   // the name field of a camera: its own name typed, else what it is called now in grey
+  input.value = c.name_from === 'user' ? c.name : '';
+  input.placeholder = c.name_from === 'user' ? (c.driver_name || '') : (c.name || '');
+  info.textContent = (c.name_from === 'user' ? (c.driver_name ? `its own name: ${c.driver_name}. ` : '')
+    : c.name_from === 'driver' ? 'its own name (from its driver). ' : 'a name made of its model and serial number. ')
+    + 'The folder of its recordings in a night: <night>/<name>/';
+}
+async function cSaveName(key = $('#c_cam').value, name = $('#c_name').value.trim()) {   // the name of a camera, for this machine
   const r = await api('/api/camera/name', {key, name});
   if (r.error) return notify('error', 'Name not saved: ' + r.error, 12000);
   notify('ok', name ? `Camera named “${name}”` : 'Camera name removed');
@@ -58,9 +60,11 @@ async function cSaveName() {   // the name of the camera of Camera / Replay, for
 }
 export function camChanged() {   // another camera in Start: its driver's settings, codecs, presets
   const key = $('#f_cam').value, d = driverOf(key), c = camOf(key);
-  fillMore(); updDest();
+  updDest();
   if (key) store('camera', key);
   setFields($('#f_set'), key, () => { updPix(); updBlack(); updMode(); });
+  $('#f_nameRow').style.display = c ? '' : 'none';
+  if (c) nameFill($('#f_name'), $('#f_nameInfo'), c);
   $('#f_camDesc').innerHTML = !c ? '' : esc(d ? d.description : '') + (c.simulated ? ' <span class="lvl warn">SIMULATED: not an observation.</span>' : '') +
     (c.port ? ` · ${esc(c.port)}` : '') + (c.note ? ` · ${esc(c.note)}` : '');
   fillCodecs(); presetFill(key); updPix(); updBlack(); updMode();
@@ -80,15 +84,6 @@ export function updUntil() {
   updActions();
 }
 
-// Start at the same time: the other cameras that do not record, ticked here (each with the settings of its last night)
-export function fillMore() {
-  const key = $('#f_cam').value, was = new Set(moreKeys());
-  const L = CAMS.list.filter(c => c.key && c.key !== key && !c.problem && !camBusy(c.key));
-  $('#f_moreRow').hidden = !L.length || !!$('#f_out').value.trim();   // a folder of its own: one camera
-  $('#f_more').innerHTML = L.map(c => `<label class="cb" title="${esc(camLabel(c))}"><input type="checkbox" value="${esc(c.key)}" ${was.has(c.key) ? 'checked' : ''}> ${esc(c.name || c.model || c.id)}${c.simulated ? ' <span class="muted">(simulated)</span>' : ''}</label>`).join(' ');
-}
-export const moreKeys = () => $('#f_moreRow') && !$('#f_moreRow').hidden ? [...document.querySelectorAll('#f_more input:checked')].map(x => x.value) : [];
-
 export function updDest() {
   if (!DEF) return;
   const cn = (camOf($('#f_cam').value) || {}).name || '<camera>';
@@ -99,17 +94,37 @@ export function updDest() {
 
 const pfRows = checks => '<tr><th>check</th><th></th><th>detail</th></tr>' + checks.map(c =>
   `<tr><td>${esc(c.name)}</td><td class="lvl ${c.level}">${c.level === 'ok' ? '✔' : c.level === 'warn' ? '⚠' : '✖'}</td><td class="mono">${esc(c.detail)}</td></tr>`).join('');
-async function runPreflight() {   // checks for the camera, its settings and the duration set in Start; null if they could not run
+async function runPreflight(tab = readDom()) {   // checks for a camera, its settings and the duration set in Start; null if they could not run
   const fd = formData($('#startForm'));
   const t = Date.parse((fd.until || '') + 'Z');
   const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
-  const q = new URLSearchParams({camera: fd.camera || '', settings: JSON.stringify(setValues($('#f_set'))), hours});
+  const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
   if (!fd.out && fd.folder) q.set('folder', fd.folder);
   if (!fd.out && fd.night) q.set('night', fd.night);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
   const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];
+}
+// What the confirmation says of one camera, its tab in the form (rateNow, effPix read the form)
+function camBlock(x, fd, checks, many) {
+  const key = x.camera, cam = camOf(key) || {}, d = driverOf(key) || {}, values = x.settings || {}, real = !cam.simulated;
+  const pre = fpGet(x.fmdt_preset), rate = rateNow(), eff = setEffective(key, values);
+  const bad = checks.filter(c => c.level === 'error'), warn = checks.filter(c => c.level === 'warn');
+  const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
+  const html = (many ? `<h4 class="camhead">${real ? '⚠ REAL CAMERA' : 'SIMULATED'} · ${esc(cam.name || cam.model || key)}</h4>` : '') +
+    (bad.length ? `<p class="lvl error">${bad.length} check${bad.length > 1 ? 's' : ''} of this camera FAILED:</p><table>${pfRows(bad)}</table>` : '') +
+    (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''} for this camera:</p><table>${pfRows(warn)}</table>` : '') +
+    (real && blackUncalibrated(key, values) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(key, values))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate the black level</b> (about 30 s, in the dark).</p>` : '') +
+    '<table>' + row('Folder', fd.out || `${nightBase()}/${fd.night}/${cam.name || '<camera>'}`) +
+    row('Camera', `${cam.model || cam.id || '?'}${cam.serial ? ' SN ' + cam.serial : ''} · ${d.label || cam.driver}${cam.simulated ? ' · SIMULATED' : ''}`) +
+    row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
+    row('Raw data', `${effPix()} · ${rate ? 'about ' + Math.round(rate) + ' GB/h' : 'rate not given by the driver'}`) +
+    row('Compression', x.compress && x.compress !== 'none' ? `${x.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
+    row('Segments', `${x.segment_s || 120} s each · RAM pool ${x.ram_mb ? x.ram_mb + ' MB' : d.ram_mb ? d.ram_mb + ' MB (driver)' : 'of the driver'}`) +
+    (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
+    row('FMDT', x.fmdt_off || d.fmdt === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') + '</table>';
+  return {real, html};
 }
 export async function preflight() {   // Pre-flight tab
   $('#pf').innerHTML = '<tr><td class="muted">checking… (reading the GPS takes a few seconds)</td></tr>';
@@ -124,14 +139,13 @@ export function init() {
   $('#f_until').oninput = $('#f_until').onchange = updUntil;
   dtAttach($('#f_until'));
   $('#startForm').elements.duration_min.oninput = () => { updUntil(); updMode(); };
-  $('#f_out').oninput = () => { updDest(); fillMore(); };
-  $('#f_more').addEventListener('change', updActions);
+  $('#f_out').oninput = () => { updDest(); updActions(); };
   $('#f_night').onchange = () => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#f_night').value);   // the night: the date of its evening
     if (m) $('#f_until').value = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString().slice(0, 10) + 'T05:45:00';   // the morning after
     updUntil(); updDest(); updMode();
   };
-  $('#f_cam').addEventListener('change', camChanged);
+  $('#f_cam').addEventListener('change', camPicked);
   $('#f_cmp').addEventListener('change', () => { localStorage.setItem('compress', $('#f_cmp').value); updPix(); });
   for (const [sel, k] of [['#f_seg', 'segment_s'], ['#f_minfree', 'min_free_gb'], ['#f_ram', 'ram_mb']]) {   // kept from one night to the next
     $(sel).value = localStorage.getItem('rec:' + k) || '';
@@ -139,43 +153,52 @@ export function init() {
   }
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
   $('#c_cam').addEventListener('change', () => { cCamChanged(); updActions(); });
-  $('#camName').onclick = () => busy($('#camName'), cSaveName);
+  $('#camName').onclick = () => busy($('#camName'), () => cSaveName());
+  $('#f_nameSave').onclick = () => busy($('#f_nameSave'), async () => { await cSaveName($('#f_cam').value, $('#f_name').value.trim()); renderTabs(); updDest(); });
+  $('#f_name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#f_nameSave').click(); } });
   $('#c_name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#camName').click(); } });
   $('#cmpBtn').onclick = cmpMeasure;
   $('#blkCal').onclick = blackCalibrate;
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);
   $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
-    const fd = formData($('#startForm')), key = fd.camera, cam = camOf(key) || {}, d = driverOf(key) || {}, values = setValues($('#f_set')), more = moreKeys();
-    $('#startMsg').textContent = 'running the pre-flight checks…';
-    const checks = await runPreflight();
+    saveCur();
+    const fd = formData($('#startForm')), tabs = TABS.list.map(x => ({...x})), cur = TABS.cur, many = tabs.length > 1;
+    const all = [];
+    for (const [i, x] of tabs.entries()) {   // one after the other (they read the GPS)
+      $('#startMsg').textContent = `running the pre-flight checks${many ? ` (${i + 1}/${tabs.length})` : ''}…`;
+      const c = await runPreflight(x);
+      if (!c) { $('#startMsg').textContent = ''; return; }
+      all.push(c);
+    }
     $('#startMsg').textContent = '';
-    if (!checks) return;
-    const bad = checks.filter(c => c.level === 'error'), warn = checks.filter(c => c.level === 'warn');
-    const real = !cam.simulated, pre = fpGet(fd.fmdt_preset), rate = rateNow(), eff = setEffective(key, values);
+    // a check said the same way for every camera (the disk, the GPS, the clock) is said once
+    const sig = c => [c.name, c.level, c.detail].join('\u0000');
+    const cs = new Set(all[0].filter(c => all.every(L => L.some(y => sig(y) === sig(c)))).map(sig));
+    const common = all[0].filter(c => cs.has(sig(c))), own = all.map(L => many ? L.filter(c => !cs.has(sig(c))) : []);
+    const blocks = [];   // the rows of each camera, read with its tab in the form
+    try {
+      for (const [i, x] of tabs.entries()) { TABS.cur = i; applyTab(x); blocks.push(camBlock(x, fd, own[i], many)); }
+    } finally { TABS.cur = cur; applyTab(TABS.list[cur]); renderTabs(); }
+    const nBad = all.flat().filter(c => c.level === 'error').length, real = blocks.filter(b => b.real).length;
+    const bad = common.filter(c => c.level === 'error'), warn = common.filter(c => c.level === 'warn');
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
-    const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · the REAL CAMERA records into ${esc((selFolder() || {}).name || 'the chosen folder')}`
-      : `SIMULATED NIGHT · ${esc(cam.model || cam.id || '')} · no real camera`}</div>` +
-      (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED:</p><table>${pfRows(bad)}</table>` : '') +
-      (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
-      (!bad.length && !warn.length ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
-      (real && blackUncalibrated(key, values) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(key, values))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate the black level</b> (about 30 s, in the dark).</p>` : '') +
-      '<table>' + row('Folder', fd.out || `${nightBase()}/${fd.night}/${cam.name || '<camera>'}`) +
-      (more.length ? row('At the same time', more.map(k => (camOf(k) || {}).name || k).join(', ') + ' · each in its folder, with the settings and FMDT preset of its last night') : '') +
+    const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc((selFolder() || {}).name || 'the chosen folder')}`
+      : `SIMULATED NIGHT · no real camera`}</div>` +
+      (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table>${pfRows(bad)}</table>` : '') +
+      (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
+      (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
+      '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
       row('Stops', fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
-      row('Camera', `${cam.model || cam.id || '?'}${cam.serial ? ' SN ' + cam.serial : ''} · ${d.label || cam.driver}`) +
-      row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
-      row('Raw data', `${effPix()} · ${rate ? 'about ' + Math.round(rate) + ' GB/h' : 'rate not given by the driver'}`) +
-      row('Compression', fd.compress && fd.compress !== 'none' ? `${fd.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
-      row('Segments', `${fd.segment_s || 120} s each · stops writing them below ${fd.min_free_gb || 20} GB free · RAM pool ${fd.ram_mb ? fd.ram_mb + ' MB' : d.ram_mb ? d.ram_mb + ' MB (driver)' : 'of the driver'}`) +
-      (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
-      row('FMDT', fd.fmdt_off || d.fmdt === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') +
-      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>';
-    if (!await ask({title: bad.length ? 'Start anyway?' : 'Start the night?', html, danger: bad.length > 0,
-                    yes: bad.length ? 'Start despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
+      row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
+      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
+      blocks.map(b => b.html).join('');
+    if (!await ask({title: nBad ? 'Start anyway?' : many ? `Start ${tabs.length} cameras?` : 'Start the night?', html, danger: nBad > 0,
+                    yes: nBad ? 'Start despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;
-    fd.settings = values;
-    if (more.length) fd.cameras = [key].concat(more);
-    $('#startMsg').textContent = more.length ? `starting ${more.length + 1} cameras…` : 'starting…';
+    fd.settings = tabs[cur].settings || {};
+    if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, segment_s: x.segment_s,
+                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off}));
+    $('#startMsg').textContent = many ? `starting ${tabs.length} cameras…` : 'starting…';
     const r = await api('/api/start', fd);
     $('#startMsg').textContent = '';
     if (r.results) {   // several cameras: each says its result

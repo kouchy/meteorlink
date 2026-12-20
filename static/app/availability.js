@@ -2,7 +2,8 @@ import {$, DEF, esc, NET, num, setDis, ST} from './base/core.js';
 import {store} from './base/theme.js';
 import {M_OPTI, mSame} from './monitor/end.js';
 import {rActions} from './replay/groundtruth.js';
-import {fillMore, untilErr, updDest} from './start/form.js';
+import {untilErr, updDest} from './start/form.js';
+import {renderTabs, tabsIssue} from './start/tabs.js';
 import {camOf} from './start/drivers.js';
 import {effPix, rateNow, recIssue, updPix} from './start/kind.js';
 import {updMode} from './start/options.js';
@@ -18,7 +19,7 @@ export function camBusy(key, s = ST) {
 export function updActions() {
   const s = ST; if (!s) return;
   const n = s.night || {}, d = s.disk || {}, pv = !!(s.preview && s.preview.running), off = NET.down ? 'no answer from the dashboard' : '';
-  fillFolders(); fillMore(); const sd = selFolder();
+  fillFolders(); renderTabs(); const sd = selFolder();
   const cam = camOf($('#f_cam').value), fb = camBusy($('#f_cam').value);
   const why = off || (fb ? `${fb.camera_name ? 'camera ' + fb.camera_name : 'the camera'} records a ${fb.simulated ? 'simulated ' : ''}night already: stop it first (header), or choose another camera` : '')
     || (!cam ? 'no camera: the drivers see none (Camera: Look again once it is plugged in)' : '')
@@ -26,7 +27,7 @@ export function updActions() {
     || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
     || (!$('#f_out').value.trim() && !(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
       : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')
-    || untilErr() || recIssue();
+    || untilErr() || recIssue() || tabsIssue();
   setDis('#startBtn', why);
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';

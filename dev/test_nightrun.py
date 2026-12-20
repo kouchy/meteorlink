@@ -529,6 +529,28 @@ def test_two_cameras(tmp):
             raise AssertionError("a runner id made of a path")
         except ValueError:
             pass
+        # Start with a tab per camera: each its own choices; refused before anything starts when they cannot be
+        seen = []
+        real = launch._start_night
+        launch._start_night = lambda q: (seen.append(q) or (200, {"ok": True, "out": "/x/" + q["camera"]}))
+        try:
+            code, r = launch.start_several({"night": "2026-12-20", "compress": "none", "segment_s": "120", "cameras": [
+                {"camera": "fake:a", "settings": {"fps": 10}, "compress": "zstd", "segment_s": "60", "fmdt_off": True,
+                 "night": "1999-01-01"},
+                {"camera": "fake:b", "settings": {}, "fmdt_preset": "fmdt_x", "fmdt_off": False}]})
+            assert code == 200 and r["started"] == 2, r
+            a, b = seen
+            assert a["camera"] == "fake:a" and a["compress"] == "zstd" and a["segment_s"] == "60" and a["fmdt_off"]
+            assert a["settings"] == {"fps": 10} and a["night"] == "2026-12-20", a   # the night is common to all
+            assert b["compress"] == "none" and b["segment_s"] == "120" and b["fmdt_preset"] == "fmdt_x" and not b["fmdt_off"]
+            assert "cameras" not in a
+            code, r = launch.start_several({"cameras": [{"camera": "fake:a"}, {"camera": "fake:a"}]})
+            assert code == 400 and "twice" in r["error"], r
+            code, r = launch.start_several({"out": "/somewhere", "cameras": [{"camera": "fake:a"}, {"camera": "fake:b"}]})
+            assert code == 400 and "output folder" in r["error"], r
+            assert len(seen) == 2
+        finally:
+            launch._start_night = real
     finally:
         nightctl.STATE_DIR = saved
     return "2 runners"

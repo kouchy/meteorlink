@@ -25,8 +25,8 @@ NO_FOLDER = "no folder of the nights yet: choose one in Machine > Disks and fold
 
 
 def start_night(p):
-    """POST /api/start: one camera ({camera, settings, ...}: the Start form), or several at once ({cameras: [keys],
-    the common choices of the form}: each with its own settings, see start_several)."""
+    """POST /api/start: one camera ({camera, settings, ...}: the Start form), or several at once ({cameras: [a dict
+    per camera, its own choices], the common choices of the form}: Start, a tab per camera; see start_several)."""
     if not START_LOCK.acquire(blocking=False):
         return 409, {"error": "a start is already in progress"}
     try:
@@ -48,17 +48,26 @@ def last_choices(key):
 
 
 def start_several(p):
-    """Several cameras at once, with the choices of the form (night, end, folder, compression, options): the camera
-    of the form (camera) with its settings and preset; each other one with the settings and preset of its last night
-    (its driver's defaults and the preset of its model when it has none). One after the other; each says its result."""
-    keys = [k for k in dict.fromkeys(p["cameras"]) if isinstance(k, str)]
-    if not keys:
+    """Several cameras at once (Start: a tab per camera). cameras: one entry per camera, {camera, settings, compress,
+    segment_s, ram_mb, fmdt_preset, fmdt_off} on top of the choices common to all (night, folder, end, options); a
+    key alone ("driver:id") takes the settings and preset of its last night (its driver's defaults and the preset of
+    its model when it has none). One after the other; each says its result."""
+    items = [x if isinstance(x, dict) else {"camera": x, "_last": True} for x in p["cameras"]
+             if isinstance(x, (dict, str))]
+    keys = [x.get("camera") for x in items]
+    if not items or not all(isinstance(k, str) and k for k in keys):
         return 400, {"error": "choose the cameras to start"}
+    if len(set(keys)) != len(keys):
+        return 400, {"error": "a camera is twice in the list"}
+    if (p.get("out") or "").strip():
+        return 400, {"error": "a custom output folder is the folder of one camera: start several cameras in a night"}
     res = []
-    for key in keys:
-        q = dict(p, camera=key)
+    for item in items:
+        key = item["camera"]
+        q = dict(p)
         q.pop("cameras", None)
-        if key != p.get("camera"):
+        q.update({k: v for k, v in item.items() if k != "_last" and k not in ("night", "folder", "out", "until", "duration_min")})
+        if item.get("_last"):
             last = last_choices(key)
             q["settings"] = last.get("settings") or {}
             model = next((c.get("model") for c in drivers.cameras() if c.get("key") == key), None)
@@ -242,8 +251,8 @@ def _start_night(p):
     procs = scan_procs()
     if procs["configure"]:
         return 409, {"error": "camera configuration in progress"}
-    if procs["preview"]:
-        stop_preview(wait=True)
+    if procs["preview"] and (procs["preview"][0].get("preview") or {}).get("camera") in (None, p.get("camera")):
+        stop_preview(wait=True)   # the preview of this camera (that of another one goes on)
     plan, err = plan_of(p)
     if err:
         return 400, {"error": err}

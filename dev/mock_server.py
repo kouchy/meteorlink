@@ -1788,6 +1788,8 @@ def check_options(p):
 
 
 def start_night(w, now, p):
+    if isinstance(p.get("cameras"), list) and len(p["cameras"]) > 1:
+        return 400, {"error": "the mock records one camera at a time: keep one tab in Start"}
     if w.run:
         return 409, {"error": "a night is already running (pid %s)" % w.run["pid"]}
     if w.preview:

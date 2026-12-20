@@ -179,13 +179,14 @@ user-defined name of a Basler camera, set in pylon Viewer), else a name made of 
 
 ### Set the night: the Start tab
 
-The form has five sections.
+The form has five sections. Sections 3 and 4 are inside a bar of tabs, **a tab per camera** to start (see
+[Several cameras](#several-cameras)); the other sections are common to all the cameras.
 
 | Section | Fields |
 |---|---|
-| 1 Destination | folder of the nights, night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (the resulting paths are shown) |
+| 1 Destination | folder of the nights, night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (one camera; the resulting paths are shown); **Keep free on the disk**, shared by the cameras that write on it |
 | 2 Duration | stop time in UTC (`--until`, default: next day 05:45 UTC), or a duration in minutes |
-| 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), the settings of its driver, compression, the black level calibration |
+| 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), its **Name** (the name of its folder in the night, as in Camera / Replay), the settings of its driver, compression, the black level calibration |
 | 4 Detection | the FMDT preset (**See / edit** shows all of it), or **No detection** |
 | 5 Options | GPS log, **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized, allow the internal disk) |
 
@@ -236,12 +237,16 @@ notification centre during the night.
 **Restart after reboot.** Ticked, a night interrupted by a reboot or a power cut starts again by itself at boot,
 until its planned end (see [After a reboot](#after-a-reboot)).
 
-**Several cameras.** Each camera records its own night, in its folder `<night>/<its name>/`, with its own runner.
-Start one camera, then another one later from the same form (Start refuses only a camera that records already), or
-tick **Start at the same time** under the camera: the cameras ticked start with it, each with the settings and the
-FMDT preset of its last night (its driver's defaults and the preset of its model when it has none); the night, the
-stop time, the folder, the compression, the segments and the options of the form apply to all. Each one says whether
-it started. A camera preview or configuration is refused only on a camera that records.
+<a id="several-cameras"></a>**Several cameras.** Each camera records its own night, in its folder
+`<night>/<its name>/`, with its own runner. Above the sections Camera and Detection, a tab per camera to start, and
+**+ Add a camera** last: it adds a tab with the first camera that is free (in no other tab, not recording). Each tab
+holds the choices of its camera: the camera, the settings of its driver, the compression, the segment length, the RAM
+pool, the black level, the FMDT preset or **No detection**; **×** removes a tab. A camera in a tab cannot be chosen in
+another one. The tabs and their choices are kept in the browser. **Start** launches every tab at once, after the
+pre-flight checks of each camera: the confirmation says once what is common to all (the disk, the GPS, the clock, the
+stop time) and then each camera with its own checks and choices; each one then says whether it started. To add a
+camera to the ones that record, start it alone later (a tab with it only): Start refuses only a camera that records
+already, and names the tab that does. A camera preview or configuration is refused only on a camera that records.
 
 A banner always says what the button will start: **REAL NIGHT** (orange, real camera) or **SIMULATED NIGHT**
 (blue, no real camera). Clicking it runs the pre-flight checks; the confirmation lists the
@@ -403,7 +408,7 @@ for operators (403 `{"need": "operator"}` to an observer), except logging in and
 | `POST /api/fmdt/apply`, `/api/fmdt/pause`, `/api/fmdt/retry` | FMDT during the night: new values, stop / start, try again after it was given up; `runner` names the camera when several record |
 | `GET /api/log?which=acq\|console\|fmdt\|preview&n=300&runner=` | the Logs tab |
 | `GET /api/frame.png?scale=2&gain=0&auto=1&stretch=linear`, `/api/clip?path=` | the latest frame, a meteor clip |
-| `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, gps_log, restart_after_reboot, force, allow_internal}`; `cameras: [keys]` starts several, `results` says each), `/api/stop` (`{runner}`, `{runners: [...]}` or `{all: true}`), `/api/start/check` | start, stop, check FMDT options typed by hand |
+| `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, gps_log, restart_after_reboot, force, allow_internal}`; `cameras: [{camera, settings, compress, segment_s, ram_mb, fmdt_preset, fmdt_off}, ...]` starts several, each with its own choices on top of the common ones (a bare key: the choices of its last night), `results` says each), `/api/stop` (`{runner}`, `{runners: [...]}` or `{all: true}`), `/api/start/check` | start, stop, check FMDT options typed by hand |
 | `POST /api/configure` (`{camera, settings}`), `/api/preview/start` (`{camera, settings, minutes}`), `/api/preview/stop` | the camera settings, the camera preview |
 | `POST /api/auth/login` (`{"password", "name"}`), `/api/auth/logout`, `/api/auth/password` | the roles: 403 wrong password, 409 name already used, 429 too many attempts; `"password": ""` removes it |
 | `GET /api/machine/net` | Wi-Fi and remote desktop, read only, cached 5 s; `rows` are the lines of the page (`{key, name, level, value, detail, cmd}`) |

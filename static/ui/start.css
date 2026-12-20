@@ -29,4 +29,12 @@
 /* black level of the camera: a short number field; its note turns to the warning colour when the level clips */
 input.blk { width: 6rem; }
 .note.warnc { color: var(--warn); }
-.morecams { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+/* Start: a tab per camera around Camera and Detection */
+.camtabs { display: flex; flex-direction: column; gap: var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3); }   /* Camera and Detection spaced as the other sections */
+.camtabbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.camtabbar .seg button .x { margin-left: var(--sp-2); opacity: .6; padding: 0 2px; }
+.camtabbar .seg button .x:hover { opacity: 1; }
+.camtabbar .seg button.add { font-weight: 600; }
+.camtabbar .seg button.bad { color: var(--err); }
+.camhead { margin: var(--sp-4) 0 var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); font-size: 1em; }

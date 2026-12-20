@@ -187,10 +187,17 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     if procs["viewer"]:
         add("Pylon Viewer", "error", "running (pid %s): close it, only one application can open the camera"
             % procs["viewer"][0]["pid"])
-    busy = procs["acq"] + procs["preview"] + procs["configure"] + procs["run_night"]
+    from meteorlink.campaign import nightctl
+
+    def ours(pr):   # a process of the night of this camera (a runner of before knew one camera: any camera)
+        rid = pr.get("runner")
+        return rid is None or not camera or nightctl.plan(rid).get("camera_key") in (None, camera)
+    busy = [pr for pr in procs["acq"] + procs["run_night"] if ours(pr)] + procs["configure"] + \
+        [pr for pr in procs["preview"] if not camera or (pr.get("preview") or {}).get("camera") in (None, camera)]
+    others = len({pr.get("runner") for pr in procs["run_night"]} - {pr.get("runner") for pr in busy})
     add("Camera free", "error" if busy else "ok",
-        "in use by: " + ", ".join("%s (%s)" % (os.path.basename((p["argv"] or ["?"])[0]), p["pid"]) for p in busy)
-        if busy else "no acquisition running")
+        "in use by: " + ", ".join("%s (%s)" % (os.path.basename((pr["argv"] or ["?"])[0]), pr["pid"]) for pr in busy)
+        if busy else "no acquisition on this camera" + (" (%d other camera(s) record)" % others if others else ""))
     fmdt_bin = CFG.get("fmdt_bin") or ""
     add("FMDT", "ok" if os.access(fmdt_bin, os.X_OK) else "error", fmdt_bin if os.access(fmdt_bin, os.X_OK) else
         "%s not found (install/install.sh, steps fmdt-*): a night can only be recorded without detection" % fmdt_bin)
