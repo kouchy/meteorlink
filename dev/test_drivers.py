@@ -686,6 +686,8 @@ def test_campaign_previews(tmp):
         assert st["list"][0]["camera_name"] == "East" and st["list"][0]["folder"] != st["list"][1]["folder"], st
         m1, m2 = frame(east), frame(west)
         assert m1["source_label"].startswith("preview: East") and m2["source_label"].startswith("preview: West"), (m1, m2)
+        code, r = live.compress_estimate(west)   # the measure of Start: on the preview of the camera asked
+        assert code == 200 and r["source"] == "preview-simulated" and "West" in r["source_label"], r
         old = camera.preview_info(east)["pid"]
         assert camera.start_preview({"camera": east, "minutes": 1, "settings": {"fps": 2}})[0] == 200   # again
         assert camera.preview_info(east)["pid"] != old and len(camera.previews()) == 2
@@ -698,6 +700,8 @@ def test_campaign_previews(tmp):
             pass
         camera.stop_preview(wait=True)
         assert camera.previews() == [] and not camera.preview_state(None)["running"]
+        code, r = live.compress_estimate(east)   # nothing on this camera: the page opens a preview for the measure
+        assert code == 409 and r["idle"], r
         # camera presets
         code, r = campresets.save({"driver": "demo", "name": "Slow sky", "settings": {"fps": "5"}, "model": "Demo"})
         assert code == 200 and r["presets"]["demo"][0]["settings"] == {"fps": 5.0}, r

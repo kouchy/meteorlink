@@ -214,8 +214,11 @@ time.
 
 **Compression.** `none` writes `seg_*.bin`; `zstd` or `lz4` ask the driver to write lossless `seg_*.binz`
 ([format](../segment-format.md)); the list holds the codecs the driver can write. **Measure the compression** reads
-the frames of a running preview or night and reports the ratio, the GB per hour, the hours the disk would hold and
-the speed of this machine; nothing is written.
+the frames of the camera of the tab and reports the ratio, the GB per hour, the hours the disk would hold and the
+speed of this machine; nothing is written. The frames: those of its night when it records (the camera is not
+disturbed), else of its preview when it runs (with the settings of that preview), else of a preview of about 20 s
+opened for the measure with the settings of the tab, then closed. That last one asks first when the camera is real or
+other cameras record (the preview and the measure may slow their nights down).
 
 **Segment length, Keep free on the disk, RAM frame pool** (under the compression; empty: the driver's, kept from one
 night to the next). The segment length is the time of one raw file (120 s; 10 to 3600). Below the free space to keep

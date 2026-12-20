@@ -34,6 +34,20 @@ def live_source(night, procs, night_first=False, camera=None):
     return None
 
 
+def camera_source(camera):
+    """(folder, source, label) of the frames of this camera key now: its preview, else its night that records (read
+    from its segments, the camera is not disturbed), else None."""
+    from meteorlink.campaign.night import current_nights
+    night, procs, _ = current_night()
+    src = live_source(night, procs, camera=camera)   # the procs of any runner hold every preview
+    if src:
+        return src
+    for night, _, _ in current_nights():
+        if night["running"] and night.get("out") and night.get("camera_key") == camera:
+            return night["out"], "simulated-night" if night.get("simulated") else "night", night_source_label(night)
+    return None
+
+
 def is_real(source):
     """The frames come from a real camera (not a simulated one: the demo videos, the pylon emulator)."""
     return source in ("preview-camera", "night")
@@ -96,11 +110,14 @@ def compress_estimate(camera=None):
     """What the lossless codecs of segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
     on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
     than a native writer's: they bound from below what the machine can do."""
-    night, procs, _ = current_night()
-    src = live_source(night, procs, camera=camera)
+    if camera is None:
+        night, procs, _ = current_night()
+        src = live_source(night, procs)
+    else:
+        src = camera_source(camera)   # its preview, else its night
     if not src:
         return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"
-                     if camera is None else "no preview of this camera: start it, the estimate is measured on its frames"}
+                     if camera is None else "this camera neither records nor is previewed", "idle": camera is not None}
     folder, source, label = src
     sess = session_info(folder)
     try:

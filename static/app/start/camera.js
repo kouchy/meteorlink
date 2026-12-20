@@ -1,28 +1,60 @@
-import {$, api, ask, notify, num} from '../base/core.js';
-import {pvOf, selFolder} from '../availability.js';
+import {$, api, ask, esc, notify, num, ST} from '../base/core.js';
+import {selFolder} from '../availability.js';
 import {camOf, hasSetting, setEffective, setSetting, setValues, driverOf} from './drivers.js';
 import {updPix} from './kind.js';
 
 // Compression estimate: measured by the server on the frames being acquired; says what a disk would hold with it.
 export const CMP = {};   // codec -> ratio measured last on the camera (Measure the compression)
-export async function cmpMeasure() {
-  const info = $('#cmpInfo'), btn = $('#cmpBtn');
-  btn.disabled = true; info.textContent = 'measuring…'; info.classList.remove('warnc');
+// On the camera of the tab: its night when it records, else its preview when it runs, else a short preview opened for
+// the measure with the settings of the tab (after a question: it opens the camera, and other cameras may record)
+const estimate = async key => (await fetch('/api/compress/estimate?camera=' + encodeURIComponent(key))).json();
+async function measureWithPreview(key, values, cam, say) {
+  const others = ((ST && ST.cameras) || []).filter(b => b.night && b.night.running && b.night.camera_key !== key).map(b => b.name || b.runner);
+  const prevs = (((ST && ST.preview) || {}).list || []).filter(x => x.camera !== key).map(x => x.camera_name || x.label);
+  if (!cam.simulated || others.length || prevs.length) {
+    if (!await ask({title: 'Open the camera for the measure?', yes: 'Open it and measure', no: 'Cancel',
+      html: `Nothing runs on <b>${esc(cam.name || cam.model || key)}</b>${cam.simulated ? ' (simulated)' : ', the REAL CAMERA'}: a preview of about 20 s with the <b>settings of this tab</b> gives the frames of the measure (in RAM, nothing kept), then stops.` +
+        (others.length ? `<p class="lvl warn">${others.length > 1 ? others.length + ' cameras record' : 'A camera records'} now (${esc(others.join(', '))}): the preview (USB, memory) and the measure (one processor core for a few seconds) may slow ${others.length > 1 ? 'them' : 'it'} down.</p>` : '') +
+        (prevs.length ? `<p class="note">Other previews run (${esc(prevs.join(', '))}): they go on.</p>` : '')})) return null;
+  }
+  say('opening the camera…');
+  const r = await api('/api/preview/start', {camera: key, settings: values, minutes: 0.5}, {quiet: true});
+  if (r.error) throw new Error('the camera did not open: ' + r.error);
   try {
-    const k = $('#f_cam').value;   // the preview of this camera when it runs, else what records or is previewed
-    const r = await (await fetch('/api/compress/estimate' + (pvOf(k) ? '?camera=' + encodeURIComponent(k) : ''))).json();
+    let m = null, last = '';
+    for (let i = 0; i < 25; i++) {   // a few frames after the opening of the camera
+      await new Promise(res => setTimeout(res, 1000));
+      say(`measuring on the preview… (${i + 1} s)`);
+      const j = await estimate(key);
+      if (j.error) { last = j.error; continue; }
+      m = j;
+      if (j.frames >= 3 || i > 10) break;
+    }
+    if (!m) throw new Error('no frame from the camera (' + last + ')');
+    return m;
+  } finally { await api('/api/preview/stop', {camera: key}, {quiet: true}); }
+}
+export async function cmpMeasure() {
+  const info = $('#cmpInfo'), btn = $('#cmpBtn'), say = s => { info.textContent = s; info.classList.remove('warnc'); };
+  btn.disabled = true; say('measuring…');
+  try {
+    const k = $('#f_cam').value, cam = camOf(k) || {};
+    let r = await estimate(k), opened = false;
+    if (r.idle) { r = await measureWithPreview(k, setValues($('#f_set')), cam, say); opened = true; }
+    if (!r) { say('not measured'); return; }
     if (r.error) { info.textContent = r.error; info.classList.add('warnc'); return; }
     const d = selFolder(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
     for (const k of ['zstd', 'lz4']) if (r.codecs[k] && r.codecs[k].available) CMP[k] = r.codecs[k].ratio;
     const one = (name, c) => !c.available ? `${name}: ${c.why}` :
       `${name} ÷${num(c.ratio, 2)} → ${num(rate / c.ratio)} GB/h` + (d && d.free_gb != null ? `, ${d.name} holds ≈ ${num(Math.max(0, d.free_gb - (v => isNaN(v) || v < 0 ? 20 : v)(parseFloat($('#f_minfree').value))) / (rate / c.ratio), 1)} h` : '') +
       ` (${c.comp_mbps} MB/s here for ${num(r.need_mbps)} needed${c.comp_mbps < r.need_mbps ? ': TOO SLOW' : ''})`;
-    info.textContent = `on ${r.frames} frame${r.frames > 1 ? 's' : ''} of the ${r.source.replace('preview-', 'preview of the ').replace('-', ' ')} (${r.pixel_format}, ${num(rate)} GB/h raw): ` +
+    const from = /night/.test(r.source) ? 'of its night' : opened ? 'of a preview with the settings of this tab' : 'of its running preview (its own settings)';
+    info.textContent = `on ${r.frames} frame${r.frames > 1 ? 's' : ''} ${from} (${r.pixel_format}, ${num(rate)} GB/h raw): ` +
       one('lossless zstd', r.codecs.zstd) + ' · ' + one('fast lz4', r.codecs.lz4) +
       (r.zero_pct >= 1 ? ` · ${num(r.zero_pct)} % of the pixels at 0: a clipped sky compresses better than a correct one` : '') +
       (r.real ? '' : ' · not the real camera');
     updPix();
-  } catch (e) { info.textContent = 'error: ' + e; info.classList.add('warnc'); }
+  } catch (e) { info.textContent = 'error: ' + (e.message || e); info.classList.add('warnc'); }
   finally { btn.disabled = false; }
 }
 
