@@ -49,6 +49,7 @@ function applyNow(t) {
   if ('ram_mb' in t) $('#f_ram').value = t.ram_mb || '';
   if ('fmdt_off' in t && !$('#f_fmdtOff').disabled) $('#f_fmdtOff').checked = !!t.fmdt_off;
   ['#f_cmp', '#f_preset', '#f_fmdtOff'].forEach(s => $(s).dispatchEvent(new Event('change')));
+  $('#f_set').dispatchEvent(new Event('change'));   // the camera preset of these values (its row says it)
   updPix(); updBlack(); updMode(); updDest();
 }
 // The cameras of the other tabs cannot be chosen in this one

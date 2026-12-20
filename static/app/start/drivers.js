@@ -1,4 +1,4 @@
-import {$, api, DEF, esc, notify} from '../base/core.js';
+import {$, api, ask, DEF, esc, notify} from '../base/core.js';
 import {store} from '../base/theme.js';
 
 // ---------------- the cameras of the drivers and their settings (docs/dev/camera-drivers.md) ----------------
@@ -99,7 +99,81 @@ export function rateOf(key, values) {
 }
 export const pixOf = (key, values) => setEffective(key, values).pixel_format || ((driverOf(key) || {}).pixel_formats || [])[0] || '?';
 
+// ---------------- camera presets: a named set of settings of a driver (campresets.py), in Start and Camera / Replay ----------------
+export const CP = {presets: {}, loaded: false};
+export async function loadCamPresets() {
+  const r = await api('/api/camera/presets');
+  if (!r.error) { CP.presets = r.presets || {}; CP.loaded = true; }
+  document.querySelectorAll('.campre[data-key]').forEach(row => campreFill(row, row.dataset.key, $('#' + row.dataset.box)));
+}
+const sameSettings = (a, b) => { const k = new Set([...Object.keys(a), ...Object.keys(b)]); return [...k].every(x => String(a[x] ?? '') === String(b[x] ?? '')); };
+function campreMark(row, box) {   // the preset whose settings are those of the fields, else none
+  const sel = row.querySelector('select'); if (!sel) return;
+  const L = CP.presets[box.dataset.drv] || [], now = setValues(box);
+  const hit = L.find(p => !p.error && sameSettings(p.settings || {}, now));
+  sel.value = hit ? hit.name : '';
+  row.querySelector('[data-del]').disabled = !hit;
+  if (hit && !row.querySelector('input').value) row.querySelector('input').placeholder = hit.name;
+}
+// The row of the camera presets of the driver of this camera, over its fields (box): choose one to load it, a name to
+// save the fields as one, delete the one chosen
+export function campreFill(row, key, box) {
+  const d = driverOf(key), c = camOf(key) || {};
+  row.dataset.key = key || ''; row.dataset.box = box.id;
+  if (!d || !(d.settings || []).length) { row.innerHTML = ''; row.style.display = 'none'; return; }
+  row.style.display = '';
+  const L = (CP.presets[d.name] || []).slice(), model = (c.model || '').toLowerCase();
+  L.sort((a, b) => ((b.model || '').toLowerCase() === model) - ((a.model || '').toLowerCase() === model) || a.name.localeCompare(b.name));
+  row.innerHTML = `<label title="A named set of settings of the ${esc(d.label || d.name)} driver, saved on this machine (shared by Start and Camera / Replay). Choose one: its values fill the fields (those it does not set take their default)">Camera preset
+      <select><option value="">${L.length ? '— none (the fields as they are) —' : '— no preset of this driver yet —'}</option>${L.map(p => p.error
+        ? `<option disabled>${esc(p.name)}: ${esc(p.error)}</option>`
+        : `<option value="${esc(p.name)}">${esc(p.name)}${p.model ? ' · ' + esc(p.model) : ''}</option>`).join('')}</select></label>
+    <label title="Saves the settings of these fields under this name (letters, digits, space _ . -), for this driver">Save as<input size="18" maxlength="60" autocomplete="off" placeholder="name"></label>
+    <button class="btn" type="button" data-save data-op>Save the preset</button>
+    <button class="btn danger" type="button" data-del data-op title="Deletes the preset chosen">Delete</button>`;
+  const sel = row.querySelector('select'), inp = row.querySelector('input');
+  sel.onchange = () => {
+    const p = L.find(x => x.name === sel.value);
+    if (!p) return;
+    box.querySelectorAll('[data-set]').forEach(el => {   // its values, else the defaults; each field says it changed
+      const v = (p.settings || {})[el.dataset.set], def = el.dataset.def;
+      if (el.type === 'checkbox') el.checked = v !== undefined ? v === true || v === 'true' : def === 'true';
+      else if (el.tagName === 'SELECT') el.value = String(v !== undefined ? v : def);
+      else el.value = v !== undefined ? String(v) : '';
+      el.dispatchEvent(new Event(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+    if (p.dropped && p.dropped.length) notify('warn', `Preset ${p.name}: ${p.dropped.join(', ')} no longer a setting of the driver, left out`);
+    campreMark(row, box);
+  };
+  const save = async overwrite => {
+    const name = inp.value.trim() || inp.placeholder.trim();
+    if (!name || name === 'name') return notify('warn', 'Give the preset a name');
+    const r = await api('/api/camera/preset', {driver: d.name, name, settings: setValues(box), model: c.model || '', overwrite});
+    if (r.exists && !overwrite) { if (await ask({title: 'Overwrite the preset?', html: `A camera preset <b>${esc(name)}</b> exists for this driver: replace its settings by those of the fields?`, yes: 'Overwrite', no: 'Cancel'})) return save(true); return; }
+    if (r.error) return notify('error', 'Preset not saved: ' + r.error, 12000);
+    CP.presets = r.presets || CP.presets; inp.value = '';
+    notify('ok', `Camera preset “${name}” saved`);
+    document.querySelectorAll('.campre[data-key]').forEach(x => campreFill(x, x.dataset.key, $('#' + x.dataset.box)));
+  };
+  row.querySelector('[data-save]').onclick = () => save(false);
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(false); } };
+  row.querySelector('[data-del]').onclick = async () => {
+    if (!sel.value || !await ask({title: 'Delete the preset?', html: `The camera preset <b>${esc(sel.value)}</b> of this driver is deleted on this machine.`, yes: 'Delete', no: 'Cancel', danger: true})) return;
+    const r = await api('/api/camera/preset/delete', {driver: d.name, name: sel.value});
+    if (r.error) return notify('error', 'Preset not deleted: ' + r.error);
+    CP.presets = r.presets || CP.presets; notify('info', 'Camera preset deleted');
+    document.querySelectorAll('.campre[data-key]').forEach(x => campreFill(x, x.dataset.key, $('#' + x.dataset.box)));
+  };
+  if (!box.dataset.campre) {   // a field typed: the preset chosen no longer says what is used
+    box.dataset.campre = '1';
+    ['input', 'change'].forEach(ev => box.addEventListener(ev, () => { const r = document.querySelector(`.campre[data-box="${box.id}"]`); if (r && r.querySelector('select')) campreMark(r, box); }));
+  }
+  campreMark(row, box);
+}
+
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   if (DEF && DEF.cameras) setCams(DEF.cameras, DEF.drivers, {});
+  loadCamPresets();
 }

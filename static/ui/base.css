@@ -135,6 +135,7 @@ label.cb { flex-direction: row; align-items: center; gap: var(--sp-2); font-size
 input, select, textarea { min-width: 0; height: var(--ctl-h); padding: 0 var(--sp-2); background: var(--surface-2);
   color: var(--text-strong); border: 1px solid var(--border-strong); border-radius: var(--r-md); font: var(--fs-md) var(--mono);
   transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+textarea { height: auto; min-height: var(--ctl-h); padding: var(--sp-2); line-height: 1.45; box-sizing: border-box; max-width: 100%; }   /* several lines: its rows, room above and below */
 :root[data-theme="outdoor"] input, :root[data-theme="outdoor"] select { background-color: var(--page); }
 input:hover, select:hover { border-color: var(--accent-border); }
 input:focus, select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-bg); }

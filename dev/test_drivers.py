@@ -646,6 +646,77 @@ def test_campaign_camera_names(tmp):
         CFG["config"] = keep
 
 
+def test_campaign_previews(tmp):
+    """Campaign: a preview per camera, two at once (the demo driver), each its folder and frames; one stopped, the
+    other goes on; the preview of a camera started again with new settings; the camera presets of a driver."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    from meteorlink.core import CFG
+    from meteorlink.campaign import camera, campresets, drivers, live, nightctl, procs as P
+    playlist(tmp)
+    pl = os.path.join(tmp, "pl")
+    os.makedirs(pl)
+    with open(os.path.join(pl, "multi.toml"), "w") as f:
+        f.write('fps = 10\nloop = true\nrealtime = true\n[[camera]]\nname = "East"\n[[camera.video]]\npath = "%s"\n'
+                '[[camera]]\nname = "West"\n[[camera.video]]\npath = "%s"\n'
+                % (os.path.join(tmp, "a.mkv"), os.path.join(tmp, "b.mkv")))
+    keep = {k: CFG.get(k) for k in ("demo_playlists", "preview_root", "config")}
+    kept = (P.PREVIEWS_DIR, P.LEGACY_PREVIEW, camera.STATE_DIR, nightctl.STATE_DIR)
+    CFG.update(demo_playlists=pl, preview_root=os.path.join(tmp, "previews_ram"), config=os.path.join(tmp, "campaign.toml"))
+    P.PREVIEWS_DIR, P.LEGACY_PREVIEW = os.path.join(tmp, "state", "previews"), os.path.join(tmp, "state", "preview.json")
+    camera.STATE_DIR = nightctl.STATE_DIR = os.path.join(tmp, "state")
+    with drivers._LOCK:
+        drivers._PROBE.clear()
+    east, west = "demo:%s#East" % os.path.join(pl, "multi.toml"), "demo:%s#West" % os.path.join(pl, "multi.toml")
+
+    def frame(key):
+        for _ in range(150):
+            try:
+                return live.live_frame({"camera": [key]})[1]
+            except (ValueError, OSError, KeyError):
+                time.sleep(0.1)
+        return live.live_frame({"camera": [key]})[1]
+    try:
+        code, r = camera.start_preview({"camera": east, "minutes": 1})
+        assert code == 200, r
+        code, r = camera.start_preview({"camera": west, "minutes": 1, "settings": {"fps": 5}})
+        assert code == 200, r
+        st = camera.preview_state(None)
+        assert st["running"] and [x["camera"] for x in st["list"]] == [east, west], st
+        assert st["list"][0]["camera_name"] == "East" and st["list"][0]["folder"] != st["list"][1]["folder"], st
+        m1, m2 = frame(east), frame(west)
+        assert m1["source_label"].startswith("preview: East") and m2["source_label"].startswith("preview: West"), (m1, m2)
+        old = camera.preview_info(east)["pid"]
+        assert camera.start_preview({"camera": east, "minutes": 1, "settings": {"fps": 2}})[0] == 200   # again
+        assert camera.preview_info(east)["pid"] != old and len(camera.previews()) == 2
+        camera.stop_preview(wait=True, camera=west)
+        assert [i["camera"] for i in camera.previews()] == [east]
+        try:
+            live.live_frame({"camera": [west]})
+            raise AssertionError("a frame of a preview stopped")
+        except ValueError:
+            pass
+        camera.stop_preview(wait=True)
+        assert camera.previews() == [] and not camera.preview_state(None)["running"]
+        # camera presets
+        code, r = campresets.save({"driver": "demo", "name": "Slow sky", "settings": {"fps": "5"}, "model": "Demo"})
+        assert code == 200 and r["presets"]["demo"][0]["settings"] == {"fps": 5.0}, r
+        assert campresets.save({"driver": "demo", "name": "Slow sky", "settings": {}})[0] == 409
+        assert campresets.save({"driver": "demo", "name": "Slow sky", "settings": {}, "overwrite": True})[0] == 200
+        assert campresets.save({"driver": "demo", "name": "../x", "settings": {}})[0] == 400
+        assert campresets.save({"driver": "demo", "name": "Bad", "settings": {"nope": 1}})[0] == 400
+        assert campresets.save({"driver": "nope", "name": "X", "settings": {}})[0] == 400
+        assert campresets.delete({"driver": "demo", "name": "Slow sky"})[0] == 200
+        assert campresets.all_presets()["demo"] == []
+    finally:
+        camera.stop_preview(wait=True)
+        CFG.update(keep)
+        P.PREVIEWS_DIR, P.LEGACY_PREVIEW, camera.STATE_DIR, nightctl.STATE_DIR = kept
+        with drivers._LOCK:
+            drivers._PROBE.clear()
+    return "2 previews at once"
+
+
 def test_same_camera(tmp):
     """An id of a plan of before (/dev/video0) and its link of /dev/v4l now are one camera."""
     from meteorlink.campaign import drivers, nightrun

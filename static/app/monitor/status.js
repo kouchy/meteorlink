@@ -183,7 +183,7 @@ export function render(s) {
        Y.shm_gb > 0.2 ? `shm ${num(Y.shm_gb, 1)}` : null].filter(Boolean).join(' · ') + ' GB',
       Y.ram_avail_gb < 1 ? 'error' : (Y.ram_avail_gb < 2 || Y.mem_pressure ? 'warn' : 'ok')));
   }
-  if (s.preview && s.preview.running) tM.push(tile('Preview', 'on', `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn'));
+  if (s.preview && s.preview.running) { const n = (s.preview.list || []).length || 1; tM.push(tile('Preview', n > 1 ? `${n} cameras` : 'on', n > 1 ? (s.preview.list || []).map(x => x.camera_name || x.label).join(', ') : `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn')); }
   const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
   $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);
 

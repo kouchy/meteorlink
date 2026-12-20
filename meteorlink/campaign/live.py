@@ -6,7 +6,7 @@ import time
 
 from meteorlink.review import layout, segz
 
-from meteorlink.campaign.camera import night_source_label, preview_folder, preview_kind
+from meteorlink.campaign.camera import night_source_label, preview_kind
 from meteorlink.campaign import nightctl
 from meteorlink.campaign.night import current_night
 from meteorlink.review.frames import (
@@ -14,14 +14,21 @@ from meteorlink.review.frames import (
 )
 
 
-def live_source(night, procs, night_first=False):
+def live_source(night, procs, night_first=False, camera=None):
     """(folder, source, label) of the frames being acquired (preview first, then the night; night_first: the night
-    of a camera asked by Monitor, the preview of another camera may run), None when nothing runs."""
+    of a camera asked by Monitor, the preview of another camera may run; camera: the preview of this camera key
+    only), None when nothing runs."""
+    if camera is not None:
+        pr = next((x for x in procs["preview"] if (x.get("preview") or {}).get("camera") == camera), None)
+        if not pr:
+            return None
+        source, label = preview_kind(pr)
+        return pr["preview"]["folder"], "preview-" + source, label
     if night_first and night["running"] and night.get("out"):
         return night["out"], "simulated-night" if night.get("simulated") else "night", night_source_label(night)
     if procs["preview"]:
         source, label = preview_kind(procs["preview"][0])
-        return preview_folder(procs), "preview-" + source, label
+        return procs["preview"][0]["preview"]["folder"], "preview-" + source, label
     if night["running"] and night.get("out"):
         return night["out"], "simulated-night" if night.get("simulated") else "night", night_source_label(night)
     return None
@@ -62,11 +69,12 @@ def black_clip(night, procs):
         return v
 
 
-def black_measure():
+def black_measure(camera=None):
     """Where the dark pixels of the frames being acquired sit, in 12-bit grey levels of the sensor: what the page needs
-    to calibrate the black level of the camera (Start). Read-only, one pixel in 17 of the latest frame."""
+    to calibrate the black level of the camera (Start; camera: the preview of this camera key). Read-only, one pixel
+    in 17 of the latest frame."""
     night, procs, _ = current_night()
-    src = live_source(night, procs)
+    src = live_source(night, procs, camera=camera)
     if not src:
         return 409, {"error": "no acquisition running"}
     folder, source, _ = src
@@ -84,14 +92,15 @@ def black_measure():
                  "high": v[n - 1 - n // 2000], "step": 16 if lo is None else 1, "samples": n}
 
 
-def compress_estimate():
+def compress_estimate(camera=None):
     """What the lossless codecs of segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
     on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
     than a native writer's: they bound from below what the machine can do."""
     night, procs, _ = current_night()
-    src = live_source(night, procs)
+    src = live_source(night, procs, camera=camera)
     if not src:
-        return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"}
+        return 409, {"error": "no acquisition running: start a camera preview, the estimate is measured on its frames"
+                     if camera is None else "no preview of this camera: start it, the estimate is measured on its frames"}
     folder, source, label = src
     sess = session_info(folder)
     try:
@@ -148,9 +157,15 @@ def live_frame(q):
     """The latest frame: of the night of the runner q["runner"] (Monitor, a camera chosen), else of the preview, else
     of the night that records."""
     rid = (q.get("runner") or [None])[0]
+    cam = (q.get("camera") or [None])[0]
     if rid and rid not in nightctl.runner_ids():
         raise ValueError("no night of the runner %s" % rid)
-    if rid:
+    if cam:   # the preview of this camera
+        night, procs, _ = current_night()
+        src = live_source(night, procs, camera=cam)
+        if not src:
+            raise ValueError("no preview of this camera running")
+    elif rid:
         night, procs, _ = current_night(rid or None)
         src = live_source(night, procs, night_first=True)
     else:

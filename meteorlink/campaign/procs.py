@@ -14,7 +14,8 @@ try:
 except (OSError, ValueError, StopIteration, AttributeError):
     CLK_TCK, BOOT_TIME = 100, 0
 
-PREVIEW = {"pid": None, "info": None}     # the preview Campaign started (camera.start_preview, preview.json)
+PREVIEWS_DIR = os.path.join(STATE_DIR, "previews")   # a preview per camera (camera.start_preview): <id>.json
+LEGACY_PREVIEW = os.path.join(STATE_DIR, "preview.json")   # the one preview of the versions before
 CONFIGURING = {"on": False}
 
 
@@ -35,6 +36,20 @@ def proc_argv(pid):
         return []
 
 
+def preview_infos():
+    """The previews running (one per camera), the oldest first: what each preview file says, its pid alive."""
+    out = []
+    try:
+        names = sorted(n for n in os.listdir(PREVIEWS_DIR) if n.endswith(".json"))
+    except OSError:
+        names = []
+    for path in [os.path.join(PREVIEWS_DIR, n) for n in names] + [LEGACY_PREVIEW]:
+        pv = read_json(path, None)
+        if isinstance(pv, dict) and alive(pv.get("pid")):
+            out.append(dict(pv, file=path))
+    return sorted(out, key=lambda pv: pv.get("start") or 0)
+
+
 def info(pid, start=None):
     return {"pid": pid, "argv": proc_argv(pid), "start": proc_start(pid) or start}
 
@@ -49,8 +64,7 @@ def scan_procs(run=None):
         for key, name in (("run_night", "runner"), ("acq", "driver"), ("fmdt", "fmdt"), ("gps", "gps")):
             if alive(pids.get(name)) and (name == "runner" or alive(pids.get("runner"))):
                 res[key].append(dict(info(pids[name]), runner=r.get("runner")))
-    pv = read_json(os.path.join(STATE_DIR, "preview.json"), None)   # camera.start_preview
-    if pv and alive(pv.get("pid")):
+    for pv in preview_infos():   # camera.start_preview
         res["preview"].append(dict(info(pv["pid"], pv.get("start")), preview=pv))
     if CONFIGURING["on"]:
         res["configure"].append({"pid": None, "argv": ["configure"], "start": None})

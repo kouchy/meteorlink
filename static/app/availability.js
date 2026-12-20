@@ -10,6 +10,8 @@ import {updMode} from './start/options.js';
 
 // The night that keeps a camera busy ("driver:id"): its own night that records or stops; any one of the runner of
 // before (it knew one camera only). Several cameras may record at once, each with its night.
+// The preview of this camera key when it runs (a preview per camera: several at once), else undefined
+export const pvOf = (key, s = ST) => (((s && s.preview) || {}).list || []).find(x => x.camera === key);
 export function camBusy(key, s = ST) {
   const blocks = (s && s.cameras && s.cameras.length ? s.cameras : [{night: s && s.night}]).map(b => b.night || {});
   return blocks.find(n => (n.running || n.stopping) && (!n.camera_key || n.camera_key === key)) || null;
@@ -31,12 +33,15 @@ export function updActions() {
   setDis('#startBtn', why);
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';
-  const run = !!camBusy($('#c_cam').value);   // the camera of this panel records
-  setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
-  setDis('#camSave', off || (run ? 'this camera records a night: it is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
-  setDis('#prevStart', off || (run ? 'this camera records a night: watch it with its own live view' : pv ? 'the preview is already running' : noCam));
-  $('#prevMsg').textContent = !run && !pv && noCam ? '⚠ ' + noCam : '';
-  setDis('#prevStop', off || (pv ? '' : 'no preview is running'));
+  const run = !!camBusy($('#c_cam').value), cpv = !!pvOf($('#c_cam').value);   // the camera of this panel records, is previewed
+  setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : cpv ? 'the preview of this camera is running: stop it first' : noCam));
+  setDis('#camSave', off || (run ? 'this camera records a night: it is in use' : cpv ? 'the preview of this camera is running: stop it first' : noCam));
+  setDis('#prevStart', off || (run ? 'this camera records a night: watch it with its own live view' : noCam));
+  $('#prevStart').innerHTML = cpv ? '↻ Restart the preview' : '▶ Start preview';
+  $('#prevStart').title = cpv ? 'Opens this camera again with the settings of the Camera panel (its preview stops, then starts again)' : 'Opens this camera (settings of the Camera panel below) into RAM only; the previews of the other cameras go on';
+  $('#prevMsg').textContent = !run && noCam ? '⚠ ' + noCam : '';
+  setDis('#prevStop', off || (cpv ? '' : 'no preview of this camera is running'));
+  setDis('#prevStopAll', off || (pv ? '' : 'no preview is running'));
   const mwhy = off || (n.stopping ? 'the night is stopping' : !(s.fmdt && s.fmdt.params) ? 'FMDT has not started yet'
     : M_OPTI.some(i => i.level === 'error') ? 'fix the other FMDT options first' : mSame() ? 'these values are already in use' : '');
   setDis('#m_apply', mwhy); $('#m_msg').textContent = mwhy && mwhy !== off ? mwhy : '';

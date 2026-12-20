@@ -23,7 +23,7 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign import disks, drivers, nightctl, presets
+from meteorlink.campaign import campresets, disks, drivers, nightctl, presets
 from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
@@ -238,11 +238,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_black_measure(self, q):
         """/api/black/measure: the dark end of the frames being acquired, to choose the black level of FMDT."""
-        return self.send_json(*black_measure())
+        return self.send_json(*black_measure((q.get("camera") or [None])[0] or None))
 
     def get_compress_estimate(self, q):
         """/api/compress/estimate: ratio and speed of the lossless codecs on the frames being acquired."""
-        return self.send_json(*compress_estimate())
+        return self.send_json(*compress_estimate((q.get("camera") or [None])[0] or None))
 
     def get_machine_net(self, q):
         """/api/machine/net: the Wi-Fi access point and the RDP server, read-only, as seen from this browser's
@@ -257,7 +257,12 @@ class Handler(BaseHTTPRequestHandler):
         """/api/log?which=acq|console|preview|fmdt...&n=&run=: the last n lines (5000 at most) of a log of the
         running night (logs.log_view)."""
         return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
-                                            q.get("run", [""])[0], (q.get("runner") or [None])[0]))
+                                            q.get("run", [""])[0], (q.get("runner") or [None])[0],
+                                            (q.get("camera") or [None])[0] or None))
+
+    def get_camera_presets(self, q):
+        """/api/camera/presets: the presets of settings of every camera driver (campresets.listing)."""
+        return self.send_json(200, campresets.listing())
 
     def get_fmdt_presets(self, q):
         """/api/fmdt/presets: every FMDT preset (shipped, and made in Start), their folders, the bounds of the fields
@@ -369,6 +374,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
         "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
+        "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress,
@@ -441,9 +447,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/storage/mount": disks.mount_disk, "/api/storage/unmount": disks.unmount_disk,
                   "/api/storage/disk": disks.set_disk, "/api/storage/folder": disks.set_folder,
                   "/api/storage/browse": disks.browse, "/api/storage/timezone": disks.set_time_zone, "/api/storage/mkdir": disks.make_dir,
-                  "/api/fmdt/preset": presets.save, "/api/fmdt/preset/delete": presets.delete, "/api/fmdt/apply": apply_fmdt_live,
+                  "/api/fmdt/preset": presets.save, "/api/fmdt/preset/delete": presets.delete,
+                  "/api/camera/preset": campresets.save, "/api/camera/preset/delete": campresets.delete, "/api/fmdt/apply": apply_fmdt_live,
                   "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": fmdt_retry, "/api/night/end": set_night_end,
-                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(),
+                  "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(camera=p.get("camera") or None),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,

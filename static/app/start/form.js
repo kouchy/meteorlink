@@ -4,7 +4,7 @@ import {store} from '../base/theme.js';
 import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack} from './camera.js';
-import {camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
+import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {effPix, fillCodecs, rateNow, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
@@ -40,6 +40,7 @@ export function camsChanged(want) {   // the camera lists of Start and of Camera
 }
 function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, its name, saving its file when it has one
   setFields($('#c_set'), $('#c_cam').value, updActions);
+  campreFill($('#c_campre'), $('#c_cam').value, $('#c_set'));
   const d = driverOf($('#c_cam').value), c = camOf($('#c_cam').value);
   $('#c_saveRow').style.display = d && d.save_file ? '' : 'none';
   $('#c_nameRow').style.display = c ? '' : 'none';
@@ -63,6 +64,7 @@ export function camChanged() {   // another camera in Start: its driver's settin
   updDest();
   if (key) store('camera', key);
   setFields($('#f_set'), key, () => { updPix(); updBlack(); updMode(); });
+  campreFill($('#f_campre'), key, $('#f_set'));
   $('#f_nameRow').style.display = c ? '' : 'none';
   if (c) nameFill($('#f_name'), $('#f_nameInfo'), c);
   $('#f_camDesc').innerHTML = !c ? '' : esc(d ? d.description : '') + (c.simulated ? ' <span class="lvl warn">SIMULATED: not an observation.</span>' : '') +

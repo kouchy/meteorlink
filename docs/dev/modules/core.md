@@ -41,7 +41,7 @@ or `review` that does the work and returns `(code, answer)` → `send_json`. The
   (`CFG.update(...)`): a module that imported it sees the values. **Never re-bind it** (`CFG = {...}` would leave
   every other module with the old dict).
 - **`STATE_DIR`** (`~/.local/state/meteorlink`) holds what the dashboard keeps between two starts: the night
-  started from the page, one runner per camera (`nights/<runner>/plan.json`, `nights/<runner>/run.json`), the preview (`preview.json`), the
+  started from the page, one runner per camera (`nights/<runner>/plan.json`, `nights/<runner>/run.json`), the previews (`previews/<id>.json`, one per camera), the
   operator password, the copies of the ground truth, the cache of the clips. The FMDT presets of the user are in the
   configuration folder (`~/.config/meteorlink/fmdt_presets/`). `first_install(new, old)` keeps the folder of a
   machine installed by the first versions (`~/.local/state/meteor_dashboard`) where it is: nothing is ever moved.

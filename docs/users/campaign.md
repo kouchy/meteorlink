@@ -161,14 +161,27 @@ automount = true
 
 ### Focus and frame: the camera preview
 
-With no night running, **Camera / Replay → Source: Camera preview** shows the camera for focusing and framing: a
+**Camera / Replay → Source: Camera preview** shows a camera for focusing and framing, without recording a night: a
 short acquisition into RAM (the `preview` command of its driver), nothing kept, that stops by itself after the
-minutes chosen. A banner says whether it is the REAL CAMERA or a simulated one. The **Camera settings** panel next
-to it chooses the camera and shows the settings of its driver (the same values as in Start); **Apply & read back**
+minutes chosen. **A preview per camera, several at once**: choose a camera in the **Camera settings** panel, **▶ Start
+preview**, then another camera and its preview; the buttons above the image (one per camera previewed) show each, and
+make it the camera of the panel. **↻ Restart the preview** opens the camera of the panel again with the settings of
+the panel; **■ Stop preview** stops its preview, **■ Stop all** every one. A camera that records a night has no
+preview (its live view is in Monitor); starting the night of a camera stops its preview only. A banner says whether
+the image is of the REAL CAMERA or a simulated one. The panel shows the settings of the driver of the camera chosen
+(the same values as in Start); **Apply & read back**
 writes them into the camera (the `configure` command of the driver) and shows the values it took. For a driver that
 keeps its settings in a file of its own (a `.pfs` for a Basler camera), **Apply & save** also saves the configuration
 the camera took in a new file, in `~/.config/meteorlink/drivers/<driver>/`: the field of that file (**Camera file
 (.pfs)**) then lists it, with the files of the driver, here and in Start; any path can still be typed.
+
+**Camera preset** (same panel, and in each tab of Start): a named set of settings of a driver, saved on this machine
+in `~/.config/meteorlink/camera_presets/<driver>/`, for every driver (a Basler camera, a webcam, a demo camera). Choose
+one: its values fill the fields (a setting it does not hold takes its default). **Save the preset** saves the fields
+as they are under the name typed (a preset of that name is overwritten after a question); **Delete** removes the
+one chosen. The list shows the preset whose values are those of the fields, and none as soon as a field differs.
+For a Basler camera, a `.pfs` (Apply & save) is the configuration written into the camera; a camera preset is the
+fields of the page, the `.pfs` among them.
 
 **Name of this camera** (same panel): a name of your own for the camera chosen, on this machine (East, Zenith, Roof
 webcam…), saved in `~/.config/meteorlink/camera_names.json`. It is shown in the camera lists and in Monitor and written
@@ -409,7 +422,8 @@ for operators (403 `{"need": "operator"}` to an observer), except logging in and
 | `GET /api/log?which=acq\|console\|fmdt\|preview&n=300&runner=` | the Logs tab |
 | `GET /api/frame.png?scale=2&gain=0&auto=1&stretch=linear`, `/api/clip?path=` | the latest frame, a meteor clip |
 | `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, gps_log, restart_after_reboot, force, allow_internal}`; `cameras: [{camera, settings, compress, segment_s, ram_mb, fmdt_preset, fmdt_off}, ...]` starts several, each with its own choices on top of the common ones (a bare key: the choices of its last night), `results` says each), `/api/stop` (`{runner}`, `{runners: [...]}` or `{all: true}`), `/api/start/check` | start, stop, check FMDT options typed by hand |
-| `POST /api/configure` (`{camera, settings}`), `/api/preview/start` (`{camera, settings, minutes}`), `/api/preview/stop` | the camera settings, the camera preview |
+| `POST /api/configure` (`{camera, settings}`), `/api/preview/start` (`{camera, settings, minutes}`: a preview per camera), `/api/preview/stop` (`{camera}`, or `{}` for all) | the camera settings, the camera previews (`GET /api/frame.png?camera=`, `/api/log?which=preview&camera=`, `/api/black/measure?camera=`, `/api/compress/estimate?camera=`: those of one camera) |
+| `GET /api/camera/presets`, `POST /api/camera/preset` (`{driver, name, settings, model, overwrite}`), `/api/camera/preset/delete` (`{driver, name}`) | the camera presets |
 | `POST /api/auth/login` (`{"password", "name"}`), `/api/auth/logout`, `/api/auth/password` | the roles: 403 wrong password, 409 name already used, 429 too many attempts; `"password": ""` removes it |
 | `GET /api/machine/net` | Wi-Fi and remote desktop, read only, cached 5 s; `rows` are the lines of the page (`{key, name, level, value, detail, cmd}`) |
 | `GET /api/gt?folder=<night>`, `/api/gt/export` | the ground truth, and as an `fmdt-check` file |

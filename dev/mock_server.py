@@ -555,6 +555,7 @@ class World:
         self.last = None       # (night, run dict) of the last night, shown when nothing runs
         self.live = None       # SimNight of the running (or last stopped) live night
         self.preview = None    # {start, end, pid, kind}
+        self.cam_presets = {}  # {driver: {name: preset}}: the camera presets (campresets.py), in memory
         self.fmdt_paused = None
         self.fmdt_params = {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}
         self.fmdt_live_opts, self.fmdt_applied = "", []
@@ -1211,12 +1212,14 @@ def build_status(w, now):
     def alert(level, msg, key=None):
         alerts.append({"level": level, "msg": msg, "key": key or msg})
 
-    pv = {"running": False}
+    pv = {"running": False, "list": []}
     procs = {k: [] for k in ("run_night", "acq", "preview", "configure", "fmdt", "gps", "viewer")}
     if w.preview:
         p = w.preview
         pv = {"running": True, "pid": p["pid"], "folder": "/dev/shm/meteor_preview/live", "end": iso(p["end"]),
-              "remaining_s": p["end"] - now, "kind": p["kind"], "label": p["label"]}
+              "remaining_s": p["end"] - now, "kind": p["kind"], "label": p["label"], "camera": p.get("key"),
+              "camera_name": p.get("name")}
+        pv["list"] = [dict(pv)]
         procs["preview"] = [{"pid": p["pid"], "argv": "%s/%s/meteorlink-%s preview --camera %s --settings %s/preview_settings.toml "
                              "--out /dev/shm/meteorlink_preview/live --duration-min %g" % (DRIVERS_DIR, p["driver"], p["driver"], p["cam_id"],
                                                                                           STATE_DIR, p["minutes"]),
@@ -1908,8 +1911,8 @@ def configure_camera(w, now, p):
 def start_preview(w, now, p):
     if w.run:
         return 409, {"error": "a night is running: the live view reads its raw segments, no preview needed"}
-    if w.preview:
-        return 409, {"error": "camera busy (preview or configuration running)"}
+    if w.preview and w.preview.get("key") != p.get("camera"):
+        return 409, {"error": "the mock previews one camera at a time: stop the other preview first"}
     cam = camera_of(p.get("camera"))
     if not cam:
         return 400, {"error": "camera %s: no driver sees it now" % p.get("camera")}
@@ -1924,9 +1927,33 @@ def start_preview(w, now, p):
     sim = cam["simulated"]
     w.preview = {"black": max(0.0, black), "start": now, "end": now + minutes * 60, "minutes": minutes, "pid": 52100 + int(now) % 300,
                  "kind": "simulated" if sim else "camera", "driver": cam["driver"], "cam_id": cam["id"],
+                 "key": p.get("camera"), "name": cam.get("name"),
                  "label": "preview: %s (simulated)" % cam["model"] if sim else "preview: REAL CAMERA %s SN %s" % (cam["model"], cam["serial"])}
     return 200, {"ok": True, "pid": w.preview["pid"], "folder": "/dev/shm/meteorlink_preview/live",
                  "cmd": "%s/%s/meteorlink-%s preview --camera %s --duration-min %g" % (DRIVERS_DIR, cam["driver"], cam["driver"], cam["id"], minutes)}
+
+
+def camera_presets_api(w, now=None, p=None):
+    return 200, {"presets": {d: sorted(L.values(), key=lambda x: x["name"].lower()) for d, L in w.cam_presets.items()},
+                 "user_dir": os.path.join(HOME, ".config/meteorlink/camera_presets")}
+
+
+def save_camera_preset(w, now, p):
+    name, drv = str(p.get("name") or "").strip(), str(p.get("driver") or "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}", name):
+        return 400, {"error": "a name of 1 to 60 letters, digits, space _ . - (starting with a letter or a digit)"}
+    L = w.cam_presets.setdefault(drv, {})
+    if name in L and not p.get("overwrite"):
+        return 409, {"error": "a preset %s exists for the %s driver: overwrite it?" % (name, drv), "exists": True}
+    L[name] = {"name": name, "driver": drv, "model": p.get("model") or "", "settings": dict(p.get("settings") or {}),
+               "dropped": [], "saved": iso(now)}
+    return 200, {"ok": True, "name": name, "presets": camera_presets_api(w)[1]["presets"]}
+
+
+def delete_camera_preset(w, now, p):
+    if not w.cam_presets.get(str(p.get("driver") or ""), {}).pop(str(p.get("name") or ""), None):
+        return 404, {"error": "no such preset"}
+    return 200, {"ok": True, "presets": camera_presets_api(w)[1]["presets"]}
 
 
 def stop_preview(w, now, p):
@@ -2757,7 +2784,8 @@ def indexer_flush(w, now, p):
 
 POST_ROUTES = {
     "/api/start": start_night, "/api/start/check": lambda w, now, p: (200, {"issues": check_options(p)}), "/api/stop": stop_night,
-    "/api/configure": configure_camera, "/api/camera/name": set_camera_name, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview, "/api/mount": stor_mount_known,
+    "/api/configure": configure_camera, "/api/camera/name": set_camera_name, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview,
+    "/api/camera/preset": save_camera_preset, "/api/camera/preset/delete": delete_camera_preset, "/api/mount": stor_mount_known,
     "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,
@@ -2926,6 +2954,8 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/log":
                     return self.send_json(200, log_view(w, now, q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
                                                         q.get("run", [""])[0]))
+                if path == "/api/camera/presets":
+                    return self.send_json(*camera_presets_api(w))
                 if path == "/api/fmdt/presets":
                     return self.send_json(200, presets_api(w))
                 if path == "/api/cameras":

@@ -1,6 +1,8 @@
 """The camera outside a night, through its driver: apply its settings (configure), and the preview of the live view
-(preview: frames in a folder in RAM, of which the driver keeps the newest)."""
+(preview: frames in a folder in RAM, of which the driver keeps the newest). A preview per camera: several cameras
+can be previewed at once (STATE_DIR/previews/<id>.json each, the id made of the camera key)."""
 
+import hashlib
 import os
 import shutil
 import signal
@@ -13,7 +15,15 @@ from meteorlink.core import CFG, STATE_DIR, iso, read_json, utc_now, write_json
 from meteorlink.campaign.night import current_nights
 from meteorlink.campaign.procs import scan_procs
 
-PREVIEW_FILE = os.path.join(STATE_DIR, "preview.json")   # the preview running: found again after a restart of Campaign
+
+
+def preview_id(key):
+    """The id of the preview of a camera key: its file, its folder (never a path made of what a request sent)."""
+    return hashlib.sha1(str(key).encode()).hexdigest()[:12]
+
+
+def preview_file(key):
+    return os.path.join(P.PREVIEWS_DIR, preview_id(key) + ".json")
 
 
 def _camera(p):
@@ -26,7 +36,9 @@ def _camera(p):
     settings, err = drivers.check_settings(d, p.get("settings") or {})
     if err:
         return d, cam, None, err
-    path = drivers.settings_file(os.path.join(STATE_DIR, "camera_settings_%s.toml" % d["manifest"]["name"]), d, settings)
+    path = drivers.settings_file(os.path.join(STATE_DIR, "camera_settings_%s_%s.toml" % (d["manifest"]["name"],
+                                                                                          preview_id(p.get("camera")))),
+                                 d, settings)   # a file per camera: two previews of one driver at once
     return d, cam, path, None
 
 
@@ -65,8 +77,8 @@ def configure_camera(p):
             os.makedirs(os.path.dirname(save), exist_ok=True)
         except OSError as e:
             return 500, {"error": "cannot create %s: %s" % (os.path.dirname(save), e)}
-    if procs["preview"]:
-        stop_preview(wait=True)
+    if preview_info(p.get("camera")):
+        stop_preview(wait=True, camera=p.get("camera"))   # the preview of this camera (those of the others go on)
     P.CONFIGURING["on"] = True
     try:
         ok, res = drivers.configure(d, cam["id"], path, save)
@@ -79,25 +91,29 @@ def configure_camera(p):
                  "files": drivers.setting_files(d) if save else None}
 
 
-def preview_info():
-    """The preview running (preview.json, pid alive), else None."""
-    i = read_json(PREVIEW_FILE, None)
-    if i and P.alive(i.get("pid")):
-        P.PREVIEW.update(pid=i["pid"], info=i)
-        return i
-    P.PREVIEW.update(pid=None, info=None)
-    return None
+def previews():
+    """The previews running, the oldest first."""
+    return P.preview_infos()
 
 
-def preview_folder(procs=None):
-    i = preview_info()
+def preview_info(camera=None):
+    """The preview of this camera key when it runs, else None; with no key, the oldest preview running."""
+    L = previews()
+    if camera is None:
+        return L[0] if L else None
+    return next((i for i in L if i.get("camera") == camera), None)
+
+
+def preview_folder(procs=None, camera=None):
+    i = preview_info(camera)
     return i["folder"] if i else None
 
 
 def preview_kind(pr=None):
-    i = preview_info() or {}
+    i = (pr or {}).get("preview") or preview_info() or {}
     return ("simulated" if i.get("simulated") else "camera",
-            "preview: %s%s" % (i.get("camera_label") or "camera", " (simulated)" if i.get("simulated") else ", REAL CAMERA"))
+            "preview: %s%s" % (i.get("camera_name") or i.get("camera_label") or "camera",
+                               " (simulated)" if i.get("simulated") else ", REAL CAMERA"))
 
 
 def night_source_label(night):
@@ -105,34 +121,43 @@ def night_source_label(night):
         night.get("camera") or "camera", " (simulated)" if night.get("simulated") else "")
 
 
-def preview_state(procs):
-    i = preview_info()
-    if not i:
-        return {"running": False}
-    kind, label = preview_kind()
+def _one_state(i):
+    kind, label = preview_kind({"preview": i})
     return {"running": True, "pid": i["pid"], "folder": i["folder"], "end": iso(i.get("end")),
             "remaining_s": i["end"] - time.time() if i.get("end") else None, "kind": kind, "label": label,
-            "camera": i.get("camera"), "simulated": i.get("simulated")}
+            "camera": i.get("camera"), "camera_name": i.get("camera_name"), "simulated": i.get("simulated")}
 
 
-def _reap(proc, folder):
-    """Waits for the end of the preview, then removes its folder (only a folder of preview_root)."""
+def preview_state(procs):
+    """The oldest preview running (what the pages of before read), and list: every preview running."""
+    L = [_one_state(i) for i in previews()]
+    return dict(L[0], list=L) if L else {"running": False, "list": []}
+
+
+def _reap(proc, folder, file):
+    """Waits for the end of the preview, then removes its folder (only a folder of preview_root) and its file."""
     proc.wait()
     if os.path.realpath(folder).startswith(os.path.realpath(CFG["preview_root"]) + os.sep):
         shutil.rmtree(folder, ignore_errors=True)
-    i = read_json(PREVIEW_FILE, None)
+    i = read_json(file, None)
     if i and i.get("pid") == proc.pid:
         try:
-            os.remove(PREVIEW_FILE)
+            os.remove(file)
         except OSError:
             pass
 
 
 def start_preview(p):
-    """POST /api/preview/start {camera, settings, minutes, compress}: <driver> preview into a folder in RAM."""
+    """POST /api/preview/start {camera, settings, minutes, compress}: <driver> preview into a folder in RAM. Each
+    camera its own preview, several at once; the preview of this camera already running starts again with these
+    settings."""
     procs = scan_procs()
-    if procs["preview"] or procs["configure"]:
-        return 409, {"error": "camera busy (preview or configuration running)"}
+    if procs["configure"]:
+        return 409, {"error": "camera busy (a configuration is running)"}
+    if preview_info(p.get("camera")):
+        stop_preview(wait=True, camera=p.get("camera"))
+        if preview_info(p.get("camera")):
+            return 409, {"error": "the preview of this camera does not stop: try again in a few seconds"}
     d, cam, path, err = _camera(p)
     if err:
         return 400, {"error": err}
@@ -148,7 +173,7 @@ def start_preview(p):
     if comp not in d["manifest"]["codecs"]:
         return 400, {"error": "compression %s: the %s driver writes %s" % (comp, d["manifest"]["name"],
                                                                            ", ".join(d["manifest"]["codecs"]))}
-    folder = os.path.join(CFG["preview_root"], utc_now().strftime("%Y%m%d_%H%M%S"))
+    folder = os.path.join(CFG["preview_root"], "%s_%s" % (utc_now().strftime("%Y%m%d_%H%M%S"), preview_id(p.get("camera"))))
     os.makedirs(os.path.join(folder, "acquisition"), exist_ok=True)
     cmd = [d["binary"], "preview", "--camera", cam["id"], "--settings", path, "--out", folder,
            "--duration-min", "%g" % minutes, "--compress", comp]
@@ -156,17 +181,19 @@ def start_preview(p):
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                             cwd=d["dir"])
     info = {"pid": proc.pid, "folder": folder, "camera": p.get("camera"), "driver": d["manifest"]["name"],
-            "camera_label": cam.get("model") or cam["id"], "simulated": bool(cam.get("simulated")),
-            "start": time.time(), "end": time.time() + minutes * 60, "cmd": cmd}
-    write_json(PREVIEW_FILE, info)
-    P.PREVIEW.update(pid=proc.pid, info=info)
-    threading.Thread(target=_reap, args=(proc, folder), daemon=True).start()
+            "camera_label": cam.get("model") or cam["id"], "camera_name": next((c.get("name") for c in drivers.cameras() if c.get("key") == p.get("camera")), None),
+            "simulated": bool(cam.get("simulated")), "start": time.time(), "end": time.time() + minutes * 60, "cmd": cmd}
+    file = preview_file(p.get("camera"))
+    os.makedirs(P.PREVIEWS_DIR, exist_ok=True)
+    write_json(file, info)
+    threading.Thread(target=_reap, args=(proc, folder, file), daemon=True).start()
     return 200, {"ok": True, "pid": proc.pid, "folder": folder, "cmd": " ".join(cmd)}
 
 
-def stop_preview(wait=False):
-    i = preview_info()
-    pids = [i["pid"]] if i else []
+def stop_preview(wait=False, camera=None):
+    """Stops the preview of this camera key, or every preview (camera None)."""
+    L = [i for i in previews() if camera is None or i.get("camera") == camera]
+    pids = [i["pid"] for i in L]
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -174,7 +201,7 @@ def stop_preview(wait=False):
             pass
     if wait:
         for _ in range(100):
-            if not preview_info():
+            if not any(i["pid"] in pids for i in previews()):
                 break
             time.sleep(0.1)
     return 200, {"ok": True, "signalled": pids}

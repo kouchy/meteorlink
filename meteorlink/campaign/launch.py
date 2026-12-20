@@ -251,8 +251,8 @@ def _start_night(p):
     procs = scan_procs()
     if procs["configure"]:
         return 409, {"error": "camera configuration in progress"}
-    if procs["preview"] and (procs["preview"][0].get("preview") or {}).get("camera") in (None, p.get("camera")):
-        stop_preview(wait=True)   # the preview of this camera (that of another one goes on)
+    if any((pr.get("preview") or {}).get("camera") == p.get("camera") for pr in procs["preview"]):
+        stop_preview(wait=True, camera=p.get("camera"))   # the preview of this camera (those of the others go on)
     plan, err = plan_of(p)
     if err:
         return 400, {"error": err}

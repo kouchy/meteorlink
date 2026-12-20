@@ -7,6 +7,7 @@ drivers, the night runner, FMDT and its presets, the checks before the start, th
 |---|---|
 | [`meteorlink.campaign.acqlog`](#meteorlink.campaign.acqlog) | Incremental reading of acquisition.log: status lines and messages of the camera driver. |
 | [`meteorlink.campaign.camera`](#meteorlink.campaign.camera) | The camera outside a night, through its driver: apply its settings (configure), and the preview of the live view. |
+| [`meteorlink.campaign.campresets`](#meteorlink.campaign.campresets) | Camera presets: a named set of settings of a camera driver, for any driver, made in Start or in Camera / Replay. |
 | [`meteorlink.campaign.checks`](#meteorlink.campaign.checks) | Checks of the machine before a night: clock, GPS, the camera through its driver, and the pre-flight list. |
 | [`meteorlink.campaign.disks`](#meteorlink.campaign.disks) | External disks and night folders: where the nights are recorded, on whichever disk is mounted. |
 | [`meteorlink.campaign.drivers`](#meteorlink.campaign.drivers) | The camera drivers of this machine: their manifests, the cameras they see, their checks and settings. |
@@ -93,7 +94,8 @@ night["error"], night["error_id"], night["fmdt_state"]           # a failure, FM
 [p["pid"] for p in procs["fmdt"]]                                # procs: run_night (the runner), acq, preview, configure, fmdt, gps, viewer
 ```
 
-`procs.scan_procs()` takes the pids of `run.json` (alive ones only), the preview from `preview.json`.
+`procs.scan_procs()` takes the pids of `run.json` (alive ones only), the previews from `previews/<id>.json` (a preview
+per camera, the id a hash of the camera key; `preview.json` of the versions before is still read).
 
 ### checks: before the start
 
@@ -167,6 +169,11 @@ every read-only answer of the real dashboard before and after a change.
       heading_level: 3
 
 ::: meteorlink.campaign.camera
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.campaign.campresets
     options:
       show_root_heading: true
       heading_level: 3

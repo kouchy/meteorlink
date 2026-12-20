@@ -10,8 +10,9 @@ from meteorlink.campaign import nightctl
 from meteorlink.campaign.night import current_night
 
 
-def log_view(which, n, run="", runner=None):
-    """runner: the camera of Monitor ("" the runner of before); None: the one that records."""
+def log_view(which, n, run="", runner=None, camera=None):
+    """runner: the camera of Monitor ("" the runner of before); None: the one that records. camera: the preview of
+    this camera key (which=preview; None: the oldest preview)."""
     if runner and runner not in nightctl.runner_ids():
         return {"path": None, "lines": [], "runs": [], "error": "no night of the runner %s" % runner}
     night, procs, _ = current_night(runner or None) if runner else current_night()
@@ -21,8 +22,8 @@ def log_view(which, n, run="", runner=None):
         res["path"] = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
     elif which == "console":
         res["path"] = night.get("console_log")
-    elif which == "preview" and procs["preview"]:
-        res["path"] = os.path.join(preview_folder(procs), "acquisition", "acquisition.log")
+    elif which == "preview" and preview_folder(procs, camera):
+        res["path"] = os.path.join(preview_folder(procs, camera), "acquisition", "acquisition.log")
     elif which.startswith("fmdt") and out:
         runs = fmdt_runs(out)
         res["runs"] = [r[0] for r in runs]

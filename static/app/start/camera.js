@@ -1,5 +1,5 @@
 import {$, api, ask, notify, num} from '../base/core.js';
-import {selFolder} from '../availability.js';
+import {pvOf, selFolder} from '../availability.js';
 import {camOf, hasSetting, setEffective, setSetting, setValues, driverOf} from './drivers.js';
 import {updPix} from './kind.js';
 
@@ -9,7 +9,8 @@ export async function cmpMeasure() {
   const info = $('#cmpInfo'), btn = $('#cmpBtn');
   btn.disabled = true; info.textContent = 'measuring…'; info.classList.remove('warnc');
   try {
-    const r = await (await fetch('/api/compress/estimate')).json();
+    const k = $('#f_cam').value;   // the preview of this camera when it runs, else what records or is previewed
+    const r = await (await fetch('/api/compress/estimate' + (pvOf(k) ? '?camera=' + encodeURIComponent(k) : ''))).json();
     if (r.error) { info.textContent = r.error; info.classList.add('warnc'); return; }
     const d = selFolder(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
     for (const k of ['zstd', 'lz4']) if (r.codecs[k] && r.codecs[k].available) CMP[k] = r.codecs[k].ratio;
@@ -61,13 +62,13 @@ export async function blackCalibrate() {
       let m = null, last = '';
       for (let i = 0; i < 25 && !m; i++) {
         await W(1000);
-        const j = await (await fetch('/api/black/measure')).json();
+        const j = await (await fetch('/api/black/measure?camera=' + encodeURIComponent(key))).json();
         if (j.error) { last = j.error; continue; }
         if (j.frame >= 5 || i > 8) m = j;   // a few frames after the opening of the camera
       }
       if (!m) throw new Error('no frame from the camera (' + last + ')');
       return m;
-    } finally { await api('/api/preview/stop', {}, {quiet: true}); await W(1500); }
+    } finally { await api('/api/preview/stop', {camera: key}, {quiet: true}); await W(1500); }   // its preview only
   };
   btn.disabled = true;
   try {
