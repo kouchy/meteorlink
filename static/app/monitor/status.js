@@ -167,7 +167,7 @@ export function render(s) {
   const prow = x => `<tr><td>${esc(x.what)}</td><td class="mono">${esc(x.path)}</td><td class="mono muted">${esc(x.info)}</td></tr>`;
   $('#pathsTbl').innerHTML = '<tr><th colspan="3">' + (P.planned ? 'Will write' : 'Writes') + '</th></tr>' + (P.write || []).map(prow).join('') +
     '<tr><th colspan="3">Reads</th></tr>' + (P.read || []).map(prow).join('');
-  $('#paths').textContent = a.camera_settings ? `camera: ${a.camera_settings}` : '';
+  $('#paths').textContent = [n.camera_name && (n.running || n.out) ? `camera “${n.camera_name}”` : '', a.camera_settings ? `camera: ${a.camera_settings}` : ''].filter(Boolean).join(' · ');
   if (PHASE && PHASE !== s.phase) {   // what changed since the last refresh
     if (s.phase === 'running') notify('ok', 'The night is running' + (n.out ? ': ' + n.out : ''));
     else if (s.phase === 'stopping') notify('warn', 'The night is stopping (clean shutdown, up to a minute)…');

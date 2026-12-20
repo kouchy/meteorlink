@@ -257,6 +257,46 @@ def test_demo_night(tmp):
     return "%d segments" % len(segs)
 
 
+def test_demo_cameras(tmp):
+    """One playlist file, several cameras (FILE#NAME), each its videos and its name; a playlist with an error is listed
+    with its problem; the camera of a night is the one asked."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    playlist(tmp)                                   # a.mkv, b.mkv; and p.toml, a file of one camera (the form of before)
+    os.makedirs(os.path.join(tmp, "vids"))
+    shutil.move(os.path.join(tmp, "b.mkv"), os.path.join(tmp, "vids", "b.mkv"))
+    multi = os.path.join(tmp, "multi.toml")
+    with open(multi, "w") as f:
+        f.write('fps = 50\nloop = false\nrealtime = false\n'
+                '[[camera]]\nname = "East"\n[[camera.video]]\npath = "a.mkv"\n'
+                '[[camera]]\nname = "West 2"\nmodel = "Other"\n[[camera.video]]\npath = "%s"\nrepeat = 2\n'
+                % os.path.join(tmp, "vids", "b.mkv"))
+    with open(os.path.join(tmp, "dup.toml"), "w") as f:
+        f.write('[[camera]]\nname = "A"\n[[camera.video]]\npath = "a.mkv"\n[[camera]]\nname = "a"\n'
+                '[[camera.video]]\npath = "a.mkv"\n')
+    with open(os.path.join(tmp, "p.toml"), "w") as f:   # the form of before, its videos moved: its problem said
+        f.write('[[video]]\npath = "a.mkv"\n[[video]]\npath = "b.mkv"\n')
+    rc, out, err = run([DEMO, "probe", "--search", tmp])
+    cams = {c["id"]: c for c in json.loads(out)["cameras"]}
+    assert rc == 0, err
+    east, west = multi + "#East", multi + "#West 2"
+    assert cams[east]["name"] == "East" and cams[east]["serial"] == "East" and "problem" not in cams[east], cams[east]
+    assert cams[west]["model"] == "Other" and cams[west]["detail"].startswith("multi.toml: 2 videos"), cams[west]
+    dup = os.path.join(tmp, "dup.toml")
+    assert "two cameras are named" in cams[dup]["problem"], cams[dup]
+    assert "video not found" in cams[os.path.join(tmp, "p.toml")]["problem"]
+    assert "name" not in cams[os.path.join(tmp, "p.toml")]
+    rc, out, _ = run([DEMO, "check", "--camera", west])
+    assert rc == 0 and all(c["level"] == "ok" for c in json.loads(out)["checks"]), out
+    rc, out, _ = run([DEMO, "check", "--camera", multi + "#North"])
+    assert rc == 1 and "no camera named North" in out, out
+    night = os.path.join(tmp, "night")
+    rc, _, err = run([DEMO, "acquire", "--camera", west, "--out", night, "--segment-s", "1"], out=night)
+    s, segs = segments(night)
+    assert rc == 0 and s["camera_id"] == "multi.toml#West 2" and s["camera_model"] == "Other", (err, s)
+    assert sum(n for _, n, _ in segs) == 20                              # b.mkv twice
+
+
 def test_demo_gain(tmp):
     if needs_ffmpeg():
         return needs_ffmpeg()
@@ -497,7 +537,7 @@ def test_v4l2_probe_check(tmp):
     cams = json.loads(out)["cameras"]
     assert rc == 0, err
     assert cams[0] == {"id": video0, "model": "Fake UVC Camera", "serial": "SN1234", "pixel_formats": ["Mono8"],
-                       "simulated": False}, cams
+                       "simulated": False, "detail": "video0, no stable link (udev)"}, cams
     assert not any(c["id"].endswith("video1") for c in cams)          # the metadata node is not a camera
     if sys.platform == "darwin":
         assert cams[1]["id"] == "avfoundation:0" and cams[1]["model"] == "Fake Cam", cams
@@ -506,6 +546,59 @@ def test_v4l2_probe_check(tmp):
     assert rc == 0 and checks["device"] == "ok" and checks["ffmpeg"] == "ok", checks
     rc, out, _ = run([V4L2, "check", "--camera", os.path.join(tmp, "dev", "video7")], env=env)
     assert rc == 1 and {c["name"]: c["level"] for c in json.loads(out)["checks"]}["device"] == "error"
+
+
+def test_v4l2_stable_ids(tmp):
+    """The id of a webcam: its link of /dev/v4l/by-id (serial number), else of /dev/v4l/by-path (USB port)."""
+    env, video0 = fake_v4l2(tmp)
+    dev = os.path.dirname(video0)
+    for kind, name, target in (("by-id", "usb-Fake_UVC_Camera_SN1234-video-index0", "video0"),
+                               ("by-id", "usb-Fake_UVC_Camera_SN1234-video-index1", "video1"),
+                               ("by-path", "pci-0000:00:14.0-usb-0:1.2:1.0-video-index0", "video0")):
+        os.makedirs(os.path.join(dev, "v4l", kind), exist_ok=True)
+        os.symlink(os.path.join("..", "..", target), os.path.join(dev, "v4l", kind, name))
+    by_id = os.path.join(dev, "v4l", "by-id", "usb-Fake_UVC_Camera_SN1234-video-index0")
+    rc, out, err = run([V4L2, "probe"], env=env)
+    c = json.loads(out)["cameras"][0]
+    assert c["id"] == by_id and c["detail"] == "video0, serial SN1234", c
+    rc, out, _ = run([V4L2, "check", "--camera", by_id], env=env)
+    assert rc == 0 and {x["name"]: x["level"] for x in json.loads(out)["checks"]}["device"] == "ok", out
+    s = os.path.join(tmp, "s.toml")
+    with open(s, "w") as f:
+        f.write("gain = 200\n")
+    rc, out, err = run([V4L2, "configure", "--camera", by_id, "--settings", s], env=env)
+    assert rc == 0, err
+    assert any(x[-1] == "--set-ctrl=gain=200" and by_id in x for x in calls(env, "v4l2-ctl")), calls(env, "v4l2-ctl")
+    os.remove(os.path.join(tmp, "sysfs", "video0", "serial"))           # no serial number: its USB port
+    rc, out, _ = run([V4L2, "probe"], env=env)
+    c = json.loads(out)["cameras"][0]
+    assert c["id"].endswith("by-path/pci-0000:00:14.0-usb-0:1.2:1.0-video-index0"), c
+    assert c["detail"] == "video0, USB port pci-0000:00:14.0-usb-0:1.2:1.0", c
+
+
+def test_campaign_camera_names(tmp):
+    """The names given in Campaign: rules, one per machine (case ignored), a driver's name counts, removed."""
+    from meteorlink.core import CFG
+    from meteorlink.campaign import camnames
+    keep = CFG.get("config")
+    CFG["config"] = os.path.join(tmp, "campaign.toml")
+    try:
+        seen = [{"key": "basler:1", "name": None}, {"key": "demo:f.toml#East", "name": "East"}, {"key": "v4l2:/dev/x"}]
+        assert camnames.set_name("basler:1", "Zenith", seen) == (200, {"ok": True, "key": "basler:1", "name": "Zenith"})
+        assert camnames.load() == {"basler:1": "Zenith"}
+        assert camnames.name_of("basler:1", "pylon name") == ("Zenith", "user")
+        assert camnames.name_of("v4l2:/dev/x", "  ") == (None, None)
+        for name, why in (("zenith", "already the one of the camera basler:1"), ("east", "demo:f.toml#East"),
+                          ("a/b", "letters, digits"), ("x.", "no dot at its end"), ("-x", "beginning"), ("x" * 41, "1 to 40")):
+            code, r = camnames.set_name("v4l2:/dev/x", name, seen)
+            assert code == 400 and why in r["error"], (name, r)
+        assert camnames.set_name("basler:1", "ZENITH", seen)[0] == 200      # its own name, other case
+        assert camnames.set_name("basler:1", "", seen) == (200, {"ok": True, "key": "basler:1", "name": None})
+        assert camnames.load() == {}
+        open(camnames.path(), "w").write("{broken")
+        assert camnames.load() == {}
+    finally:
+        CFG["config"] = keep
 
 
 def test_v4l2_configure(tmp):

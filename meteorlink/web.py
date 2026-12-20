@@ -20,7 +20,7 @@ from meteorlink.machine import timesource
 from meteorlink.review import replay
 from meteorlink import roles
 
-from meteorlink.campaign.camera import configure_camera, start_preview, stop_preview
+from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
 from meteorlink.campaign import disks, drivers, nightctl, presets
@@ -436,7 +436,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(auth[0], auth[1])
         if u.path.startswith("/api/gt/"):
             p["author"] = ROLES.author(who, p.get("author"))   # who signs a ground truth change: never the name as sent
-        routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera,
+        routes = {"/api/start": start_night, "/api/start/check": check_options_api, "/api/stop": stop_night, "/api/configure": configure_camera, "/api/camera/name": set_camera_name,
                   "/api/preview/start": start_preview, "/api/mount": disks.mount_known,
                   "/api/storage/mount": disks.mount_disk, "/api/storage/unmount": disks.unmount_disk,
                   "/api/storage/disk": disks.set_disk, "/api/storage/folder": disks.set_folder,

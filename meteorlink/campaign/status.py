@@ -77,6 +77,7 @@ def paths_info(night, procs, fmdt):
         w.append(("Camera settings applied", os.path.join(p.acquisition, "session_<UTC>.json") + ", "
                   + os.path.join(p.config, "camera_config*"), ""))
         w.append(("FMDT preset of the night", os.path.join(p.config, "fmdt_preset.json"), ""))
+        w.append(("The camera of the night, by its name", os.path.join(p.config, "camera.json"), ""))
         w.append(("Clock / GPS", os.path.join(p.time, "clock_sync.csv, gps_<launch>.json, chrony_*.txt"), ""))
     if night.get("console_log"):
         w.append(("Night runner log", night["console_log"], ""))

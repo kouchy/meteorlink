@@ -37,7 +37,7 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 | `--drivers-dir` | the camera drivers, one folder each with its `driver.toml` | `drivers/` of MeteorLink |
 | `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the folder of MeteorLink |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
-| `--demo-playlists` | the playlists of the demo camera (driver `demo`) | `drivers/demo/playlists`, or `$METEORLINK_DEMO_DIR` |
+| `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | `drivers/demo/playlists`, or `$METEORLINK_DEMO_DIR` |
 | `-v` | one line per request | off |
 
 Everybody who opens the page is an **observer** (read only). With an operator password defined
@@ -164,6 +164,12 @@ writes them into the camera (the `configure` command of the driver) and shows th
 keeps its settings in a file of its own (a `.pfs` for a Basler camera), **Apply & save** also saves the configuration
 the camera took in a new file, in `~/.config/meteorlink/drivers/<driver>/`: the field of that file (**Camera file
 (.pfs)**) then lists it, with the files of the driver, here and in Start; any path can still be typed.
+
+**Name of this camera** (same panel): a name of your own for the camera chosen, on this machine (East, Zenith, Roof
+webcam…), saved in `~/.config/meteorlink/camera_names.json`. It is shown in the camera lists and in Monitor and written
+in the night (`config/camera.json`). Unique on the machine (case ignored); letters, digits, space `_ . -`, 40 at most,
+since it will name the folder of the camera in a night of several cameras. Empty: the camera's own name (a demo camera
+of a playlist, the user-defined name of a Basler camera, set in pylon Viewer), else its model and serial number.
 
 ### Set the night: the Start tab
 
@@ -356,8 +362,10 @@ Everything can be tried without a camera and without a sky.
 
 - **The demo camera** (driver `demo`): videos listed in a playlist, played as a camera gives its frames, through the
   whole chain (raw segments, FMDT, clips) into the folder of the night chosen, like any night; the night is marked
-  *simulated*, and its ground truth is its own. Choose it in the camera list of Start; its playlists are in
-  `drivers/demo/playlists` (or `--demo-playlists`). See [Cameras and dependencies](cameras.md).
+  *simulated*, and its ground truth is its own. Choose it in the camera list of Start. One playlist file may hold
+  several cameras (`[[camera]]`, each its name and its videos, which may be anywhere); the files are read in
+  `~/.config/meteorlink/drivers/demo/`, in `drivers/demo/playlists/` (or `--demo-playlists`). Example:
+  `drivers/demo/example-playlist.toml`. See [Cameras and dependencies](cameras.md).
 - **Pylon camera emulator** (driver `basler`, built with pylon): a test pattern instead of the real camera, listed as
   a simulated camera.
 - **The page without the machine**: `dev/run.sh` serves the real page with simulated data, for development; a *demo*

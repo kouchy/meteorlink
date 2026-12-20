@@ -212,6 +212,8 @@ def cameras():
             cam = {"id": c["serial"], "model": c.get("model") or "Basler camera", "serial": c["serial"],
                    "detail": (u["detail"] if u else (c.get("full_name") or "pylon")) + name,
                    "usb_mbps": u["usb_mbps"] if u else None}
+            if isinstance(c.get("user_name"), str) and c["user_name"].strip():
+                cam["name"] = c["user_name"].strip()   # DeviceUserID, set in the camera (pylon Viewer)
             if u and u["serial"] and u["serial"] != c["serial"]:
                 cam["detail"] += " (USB serial %s)" % u["serial"]
             out.append(cam)

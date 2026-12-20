@@ -52,8 +52,8 @@ def main(argv=None):
                     help="the FMDT program (default: ../fmdt/build/bin/fmdt-detect-opt-no-fail)")
     ap.add_argument("--preview-root", default="/dev/shm/meteor_preview")
     ap.add_argument("--demo-playlists", default=None,
-                    help="folder of the playlists of the demo camera (drivers/demo); default: drivers/demo/playlists, "
-                         "or $METEORLINK_DEMO_DIR")
+                    help="folder of the playlists of the demo cameras (drivers/demo); default: drivers/demo/playlists, "
+                         "or $METEORLINK_DEMO_DIR; those of ~/.config/meteorlink/drivers/demo/ are listed too")
     ap.add_argument("-v", "--verbose", action="store_true")
     for old in ("--acq-dir", "--demo-videos"):   # of the versions before the drivers: accepted, unused (a unit may give them)
         ap.add_argument(old, help=argparse.SUPPRESS)

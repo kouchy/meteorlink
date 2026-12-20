@@ -10,7 +10,7 @@ import os
 import threading
 import time
 
-from meteorlink.campaign import drivers, nightctl, presets
+from meteorlink.campaign import camnames, drivers, nightctl, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, default_folder, folders, night_dir, write_folder
@@ -103,6 +103,8 @@ def plan_of(p):
     plan = {"out": out, "night": nightn or os.path.basename(out), "until": until or None, "duration_min": dur or None,
             "driver": {"name": m["name"], "binary": d["binary"], "probe_args": drivers.search_args(m["name"])}, "camera": cam["id"],
             "camera_label": "%s%s" % (cam.get("model") or cam["id"], " SN %s" % cam["serial"] if cam.get("serial") else ""),
+            "camera_name": camnames.name_of("%s:%s" % (m["name"], cam["id"]), cam.get("name"))[0],
+            "camera_model": cam.get("model"), "camera_serial": cam.get("serial"),
             "settings": settings, "compress": comp, "gps_log": p.get("gps_log", True) is not False,
             "force": bool(p.get("force")), "allow_internal": bool(p.get("allow_internal")),
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),

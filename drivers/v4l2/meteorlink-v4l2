@@ -15,8 +15,12 @@ in 8-bit gray (Mono8). The camera controls (manual exposure, gain, any other V4L
 (package v4l-utils), only when the settings ask for one.
 
     meteorlink-v4l2 probe                                     the capture devices (/sys/class/video4linux)
-    meteorlink-v4l2 configure --camera /dev/video0 --settings webcam.toml
-    meteorlink-v4l2 acquire --camera /dev/video0 --settings webcam.toml --out NIGHT --duration-min 5
+    meteorlink-v4l2 configure --camera /dev/v4l/by-id/usb-..-video-index0 --settings webcam.toml
+    meteorlink-v4l2 acquire --camera /dev/v4l/by-id/usb-..-video-index0 --settings webcam.toml --out NIGHT
+
+The id of a webcam does not change when it is plugged again or the machine restarts (/dev/videoN may): its link in
+/dev/v4l/by-id/ (its serial number) when it has a serial number, else its link in /dev/v4l/by-path/ (the USB port it
+is on: two webcams of one model without a serial number are told apart by their port). /dev/videoN is still accepted.
 
 macOS, for a trial only: a camera id 'avfoundation:N' reads the device N of AVFoundation (probe lists them), without
 any control.
@@ -277,6 +281,29 @@ def read_text(path):
         return ""
 
 
+def stable_link(dev, serial):
+    """(the link of /dev/v4l/ to the device dev that does not change, why), or (None, None): by-id (its serial number)
+    when it has one, else by-path (its USB port). udev names the link of a device without a serial number by-id too,
+    but two such webcams of one model would get the same one: by-path then."""
+    target = os.path.realpath(dev)
+    found = {}
+    for kind in ("by-id", "by-path"):
+        folder = os.path.join(DEV, "v4l", kind)
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        links = [os.path.join(folder, x) for x in names if os.path.realpath(os.path.join(folder, x)) == target]
+        links.sort(key=lambda x: not x.endswith("-index0"))   # the capture node of the device first
+        if links:
+            found[kind] = links[0]
+    if serial and "by-id" in found:
+        return found["by-id"], "serial %s" % serial
+    if "by-path" in found:
+        return found["by-path"], "USB port %s" % os.path.basename(found["by-path"]).replace("-video-index0", "")
+    return None, None
+
+
 def linux_devices():
     """[{id, model, serial, ...}] of the capture nodes: index 0 of each device (index 1 is usually its metadata node)."""
     out = []
@@ -289,8 +316,10 @@ def linux_devices():
             continue
         dev = os.path.join(DEV, n)
         usb = os.path.realpath(os.path.join(SYSFS, n, "device", ".."))   # the USB device above the interface
-        cam = {"id": dev, "model": read_text(os.path.join(SYSFS, n, "name")) or n,
-               "serial": read_text(os.path.join(usb, "serial")), "pixel_formats": ["Mono8"]}
+        serial = read_text(os.path.join(usb, "serial"))
+        link, how = stable_link(dev, serial)
+        cam = {"id": link or dev, "model": read_text(os.path.join(SYSFS, n, "name")) or n, "serial": serial,
+               "pixel_formats": ["Mono8"], "detail": "%s%s" % (n, ", " + how if how else ", no stable link (udev)")}
         if not os.path.exists(dev):
             cam["problem"] = "%s does not exist" % dev
         elif not os.access(dev, os.R_OK | os.W_OK):
@@ -432,7 +461,7 @@ class V4l2Camera(mldriver.Camera):
                 raise DriverError("reader = direct reads V4L2 devices (Linux); AVFoundation needs reader = ffmpeg")
             self.model, self.serial = "AVFoundation device %s" % self.id[len(AVF):], ""
         else:
-            n = os.path.basename(self.id)
+            n = os.path.basename(os.path.realpath(self.id))   # a link of /dev/v4l/ names the device it points to
             self.model = read_text(os.path.join(SYSFS, n, "name")) or n
             self.serial = read_text(os.path.join(os.path.realpath(os.path.join(SYSFS, n, "device", "..")), "serial"))
         if self.direct:

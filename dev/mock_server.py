@@ -1556,7 +1556,7 @@ SHIPPED_BASLER = "fmdt_sen_acA1920-40um_lens_12_5mm_1_4f"
 CAMERAS = [   # what the drivers see on the simulated machine (probe)
     {"id": "40000000", "model": "acA1920-40um", "serial": "40000000", "port": "USB 3 (SuperSpeed)", "driver": "basler"},
     {"id": "emulator", "model": "pylon camera emulator (test pattern)", "serial": "0815-0000", "simulated": True, "driver": "basler"},
-    {"id": DEMO_VIDEOS_DIR + "/geminids_2025.toml", "model": "Demo camera", "serial": "geminids_2025", "simulated": True, "driver": "demo",
+    {"id": DEMO_VIDEOS_DIR + "/geminids_2025.toml#Geminids 2025", "name": "Geminids 2025", "model": "Demo camera", "serial": "Geminids 2025", "simulated": True, "driver": "demo",
      "note": "8 videos of the Geminids 2025, %dx%d" % (DW, DH)},
 ]
 
@@ -1578,10 +1578,38 @@ def manifests():
     return res
 
 
+CAMERA_NAMES = {}   # key -> the name given in the page (this run only)
+
+
 def cameras():
     ms = manifests()
-    return [dict(c, key="%s:%s" % (c["driver"], c["id"]), driver_label=ms[c["driver"]]["label"],
-                 simulated=bool(c.get("simulated", ms[c["driver"]]["simulated"]))) for c in CAMERAS if c["driver"] in ms]
+    res = []
+    for c in CAMERAS:
+        if c["driver"] not in ms:
+            continue
+        key = "%s:%s" % (c["driver"], c["id"])
+        own = CAMERA_NAMES.get(key) or c.get("name")
+        res.append(dict(c, key=key, driver_label=ms[c["driver"]]["label"], name=own,
+                        name_from="user" if CAMERA_NAMES.get(key) else "driver" if c.get("name") else None,
+                        driver_name=c.get("name"), simulated=bool(c.get("simulated", ms[c["driver"]]["simulated"]))))
+    return res
+
+
+def set_camera_name(w, now, p):
+    """As camnames.set_name, in memory."""
+    from meteorlink.campaign import camnames
+    key, name = p.get("key"), (p.get("name") or "").strip()
+    if not name:
+        CAMERA_NAMES.pop(key, None)
+        return 200, {"ok": True, "key": key, "name": None}
+    why = camnames.check_name(name)
+    if why:
+        return 400, {"error": "camera name %r: %s" % (name, why)}
+    other = next((c["key"] for c in cameras() if c["key"] != key and (c.get("name") or "").lower() == name.lower()), None)
+    if other:
+        return 400, {"error": "the name %s is already the one of the camera %s" % (name, other)}
+    CAMERA_NAMES[key] = name
+    return 200, {"ok": True, "key": key, "name": name}
 
 
 def camera_of(key):
@@ -2720,7 +2748,7 @@ def indexer_flush(w, now, p):
 
 POST_ROUTES = {
     "/api/start": start_night, "/api/start/check": lambda w, now, p: (200, {"issues": check_options(p)}), "/api/stop": stop_night,
-    "/api/configure": configure_camera, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview, "/api/mount": stor_mount_known,
+    "/api/configure": configure_camera, "/api/camera/name": set_camera_name, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview, "/api/mount": stor_mount_known,
     "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,

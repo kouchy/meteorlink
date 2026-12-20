@@ -70,8 +70,15 @@ def get(name):
 
 
 def search_args(name):
-    """--search folders for a driver that needs them (the playlists of the demo driver: campaign.py --demo-playlists)."""
-    return ["--search", CFG["demo_playlists"]] if name == "demo" and CFG.get("demo_playlists") else []
+    """--search folders for a driver that needs them: the playlists of the demo driver, those of campaign.py
+    --demo-playlists (else of drivers/demo/playlists, or $METEORLINK_DEMO_DIR) and those of the user
+    (<config folder>/drivers/demo/, where they stay whatever is deployed)."""
+    if name != "demo":
+        return []
+    d = manifests().get(name) or {}
+    first = CFG.get("demo_playlists") or os.environ.get("METEORLINK_DEMO_DIR") or \
+        os.path.join(d.get("dir") or os.path.join(HERE, "drivers", "demo"), "playlists")
+    return ["--search", first, "--search", user_files_dir(name)]
 
 
 def _json_of(cmd, timeout):
@@ -147,7 +154,10 @@ def last_line(out):
 
 
 def cameras(fresh=False):
-    """Every camera of every driver, for the list of Start: key "driver:id"."""
+    """Every camera of every driver, for the list of Start: key "driver:id", name (camnames: the operator's, else the
+    driver's) and where it comes from (name_from: user, driver), driver_name (the driver's own)."""
+    from meteorlink.campaign import camnames
+    names = camnames.load()
     res = []
     for name, d in manifests().items():
         if not d["manifest"]:
@@ -158,8 +168,10 @@ def cameras(fresh=False):
         if p["error"]:
             res.append({"key": None, "driver": name, "label": m["label"], "error": p["error"]})
         for c in p["cameras"]:
-            res.append(dict(c, key="%s:%s" % (name, c["id"]), driver=name, driver_label=m["label"],
-                            simulated=bool(c.get("simulated", m["simulated"]))))
+            key = "%s:%s" % (name, c["id"])
+            own, src = camnames.name_of(key, c.get("name"), names)
+            res.append(dict(c, key=key, driver=name, driver_label=m["label"], name=own, name_from=src,
+                            driver_name=c.get("name"), simulated=bool(c.get("simulated", m["simulated"]))))
     return res
 
 

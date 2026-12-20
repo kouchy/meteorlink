@@ -29,6 +29,12 @@ def _camera(p):
     return d, cam, path, None
 
 
+def set_camera_name(p):
+    """POST /api/camera/name {key, name}: the name of a camera on this machine (camnames); empty: its own again."""
+    from meteorlink.campaign import camnames
+    return camnames.set_name(p.get("key"), p.get("name"), drivers.cameras())
+
+
 def configure_camera(p):
     """POST /api/configure {camera, settings, save_name?}: <driver> configure, the settings that apply to the camera,
     nothing recorded; with save_name, the configuration the camera took is also saved in a file of the driver

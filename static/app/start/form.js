@@ -36,10 +36,24 @@ export function camsChanged(want) {   // the camera lists of Start and of Camera
   camChanged();
   cCamChanged();
 }
-function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, and saving its file when it has one
+function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, its name, saving its file when it has one
   setFields($('#c_set'), $('#c_cam').value, updActions);
-  const d = driverOf($('#c_cam').value);
+  const d = driverOf($('#c_cam').value), c = camOf($('#c_cam').value);
   $('#c_saveRow').style.display = d && d.save_file ? '' : 'none';
+  $('#c_nameRow').style.display = c ? '' : 'none';
+  if (c) {
+    $('#c_name').value = c.name_from === 'user' ? c.name : '';
+    $('#c_name').placeholder = c.driver_name || 'no name';
+    $('#c_nameInfo').textContent = c.name_from === 'user' ? (c.driver_name ? `its own name: ${c.driver_name}` : '')
+      : c.driver_name ? 'its own name (from its driver)' : `shown as ${[c.model, c.serial ? 'SN ' + c.serial : ''].filter(Boolean).join(' ') || c.id}`;
+  }
+}
+async function cSaveName() {   // the name of the camera of Camera / Replay, for this machine
+  const key = $('#c_cam').value, name = $('#c_name').value.trim();
+  const r = await api('/api/camera/name', {key, name});
+  if (r.error) return notify('error', 'Name not saved: ' + r.error, 12000);
+  notify('ok', name ? `Camera named “${name}”` : 'Camera name removed');
+  if (await camScan(false)) camsChanged();
 }
 export function camChanged() {   // another camera in Start: its driver's settings, codecs, presets
   const key = $('#f_cam').value, d = driverOf(key), c = camOf(key);
@@ -112,6 +126,8 @@ export function init() {
   }
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
   $('#c_cam').addEventListener('change', () => { cCamChanged(); updActions(); });
+  $('#camName').onclick = () => busy($('#camName'), cSaveName);
+  $('#c_name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#camName').click(); } });
   $('#cmpBtn').onclick = cmpMeasure;
   $('#blkCal').onclick = blackCalibrate;
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);

@@ -149,11 +149,15 @@ The cameras the driver sees now, on stdout, in JSON:
 
 ```json
 {"contract": 1, "driver": "v4l2", "cameras": [
-  {"id": "/dev/video0", "model": "HD Pro Webcam C920", "serial": "A1B2C3D4", "simulated": false,
-   "pixel_formats": ["Mono8"]}]}
+  {"id": "/dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920_A1B2C3D4-video-index0", "model": "HD Pro Webcam C920",
+   "serial": "A1B2C3D4", "simulated": false, "pixel_formats": ["Mono8"], "detail": "video0, serial A1B2C3D4"}]}
 ```
 
-`id`, `model`, `serial` and `simulated` are always there; `width`, `height`, `pixel_formats`, `detail` and
+The id must not change when the camera is plugged again or the machine restarts: a night resumed after a restart
+opens it by its id (a serial number, a link of `/dev/v4l/by-id`, a playlist and the name of a camera in it).
+`id`, `model`, `serial` and `simulated` are always there; `name` (a name the camera carries itself: the
+user-defined name of a Basler camera, the name of a demo camera in its playlist; the operator may give it another in
+Campaign), `width`, `height`, `pixel_formats`, `detail` and
 `problem` (why it cannot be used now, for instance no access to the device: Start refuses it, even forced) when the
 driver knows them; `alert` (`error` or `warn`) when that problem must also be said in the notification center of
 Campaign (a Basler camera on USB 2: a hardware fault to fix on the spot, not a setting). Campaign looks at the
@@ -379,23 +383,38 @@ A driver is one executable, the `binary` of its manifest: Campaign starts each o
 
 ### The demo driver
 
-`drivers/demo/meteorlink-demo`: a **camera that plays videos**. Its "cameras" are playlists, TOML files that list
-videos of one size; each frame is decoded by ffmpeg to 8-bit gray, paced at the frame rate, and written exactly as a
-real camera's. A whole demo night runs without any camera, on Linux or macOS.
+`drivers/demo/meteorlink-demo`: **cameras that play videos**. Its cameras are in playlists, TOML files; one file may
+hold several cameras, each a `[[camera]]` with its `name` and its videos (of one size); each frame is decoded by
+ffmpeg to 8-bit gray, paced at the frame rate, and written exactly as a real camera's. A whole demo night runs
+without any camera, on Linux or macOS.
 
 ```toml
-# drivers/demo/playlists/meteors.toml (probe looks in drivers/demo/playlists/ or in $METEORLINK_DEMO_DIR)
-model = "Demo camera"
+# a playlist file: in ~/.config/meteorlink/drivers/demo/, drivers/demo/playlists/, or the folder of --demo-playlists
+model = "Demo camera"   # the defaults of its cameras
 fps = 25           # 0: the rate of the first video
 loop = true        # after the last video, start again; false: the acquisition ends with the playlist
 realtime = true    # paced at fps; false: as fast as ffmpeg decodes (tests)
 
-[[video]]
-path = "videos/meteor_1.avi"   # relative to the playlist; any format ffmpeg reads
-[[video]]
-path = "videos/meteor_2.avi"
+[[camera]]
+name = "Geminids east"         # its name (letters, digits, space _ . -; 40 at most), one per file; id: FILE#NAME
+[[camera.video]]
+path = "videos/meteor_1.avi"   # relative to the playlist, absolute or ~/...: the videos may be anywhere
+[[camera.video]]
+path = "~/videos/meteor_2.avi"
 repeat = 2
+
+[[camera]]
+name = "Pattern"
+loop = false                   # a key of the camera wins over the one of the file
+[[camera.video]]
+path = "/data/pattern.mkv"
 ```
+
+A file of one camera may list its `[[video]]` at its top, without `[[camera]]` (the form of before; its id: the file,
+its name: an optional `name` key). Campaign passes `--search` for the folder of `--demo-playlists` (else
+`drivers/demo/playlists/`, or `$METEORLINK_DEMO_DIR`) and for `~/.config/meteorlink/drivers/demo/`, where playlists
+stay whatever is deployed. A playlist with an error (two cameras of one name, a video missing) is listed with its
+`problem`, never hidden.
 
 `drivers/demo/example-playlist.toml` is a commented example. Settings: `pixel_format` (`Mono8`), `fps` (0: from the
 playlist), `gain_db` (a digital gain, values clipped at 255). The frame size is the size of the videos.
@@ -417,8 +436,11 @@ that only a demo does. A demo night is recorded, then replayed and labelled as a
 ### The V4L2 driver
 
 `drivers/v4l2/meteorlink-v4l2`: **any camera Linux sees as `/dev/videoN`** (UVC webcams and others, such as the camera
-of a mini-PC). Two **readers**, chosen by the setting `reader`, so that Campaign passes the choice like any other
-setting:
+of a mini-PC). Each webcam plugged is a camera of `probe`; its id does not change when it is plugged again or the
+machine restarts (`/dev/videoN` may): its link in `/dev/v4l/by-id/` when it has a serial number, else its link in
+`/dev/v4l/by-path/` (the USB port: two webcams of one model without a serial number are told apart by their port, so
+each must go back to its port). `/dev/videoN` is still accepted. Two **readers**, chosen by the setting `reader`, so
+that Campaign passes the choice like any other setting:
 
 | | `reader = "ffmpeg"` (default) | `reader = "direct"` |
 |---|---|---|

@@ -142,11 +142,13 @@ def ask_stop(state, proc):
 
 # ---------------------------------------------------------------------------------------------------------------- #
 def test_to_its_end(tmp):
-    state, out, _ = setup(tmp, until=until_in(4))
+    state, out, _ = setup(tmp, until=until_in(4), camera="/home/u/pl/demo.toml#East", camera_name="East")
     pr = start(state)
     assert pr.wait(30) == 0
     r = run_of(state)
     assert r["status"] == "finished", r
+    cj = json.load(open(os.path.join(out, "config", "camera.json")))   # the camera by its name; no path of the machine
+    assert cj["name"] == "East" and cj["camera_id"] == "demo.toml#East" and cj["driver"] == "fake", cj
     assert os.path.isdir(os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")), os.listdir(os.path.join(out, "fmdt", "live"))
     for d in ("recording", "acquisition", "config", "time", "fmdt/live", "fmdt/meteor_clips"):
         assert os.path.isdir(os.path.join(out, d)), d

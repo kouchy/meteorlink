@@ -14,7 +14,7 @@ export const hasSetting = (key, name) => !!((driverOf(key) || {}).settings || []
 function camLabel(c) {
   if (!c.key) return `${c.label || c.driver}: ${c.error || 'unavailable'}`;
   const who = [c.model, c.serial ? 'SN ' + c.serial : ''].filter(Boolean).join(' ') || c.id;
-  return `${c.simulated ? 'SIMULATED · ' : ''}${who} · ${c.driver_label || c.driver}`;
+  return `${c.simulated ? 'SIMULATED · ' : ''}${c.name ? `“${c.name}” · ` : ''}${who} · ${c.driver_label || c.driver}`;
 }
 export function camFill(sel, want) {   // the camera list; the camera asked, else the last one used, else the first real one
   const L = CAMS.list.filter(c => c.key), cur = want && L.find(c => c.key === want) ? want

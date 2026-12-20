@@ -183,6 +183,14 @@ def alive(pid):
         return True
 
 
+def public_id(cam_id):
+    """The id of a camera as a night may keep it: a path of the machine that is not a device (a playlist of the demo
+    driver) gives its file name, as the drivers write it in session_*.json."""
+    if isinstance(cam_id, str) and os.path.isabs(cam_id) and not cam_id.startswith("/dev/"):
+        return os.path.basename(cam_id)
+    return cam_id
+
+
 def plan_end(plan):
     """The end of the night as a Unix time, None when it has none (until stopped)."""
     if plan.get("until"):
@@ -654,6 +662,10 @@ class Runner:
             self.say("(II) night %s: %s" % (launch, out))
         if p["fmdt"].get("enabled") and p["fmdt"].get("preset"):
             write_json(os.path.join(P.config, "fmdt_preset.json"), p["fmdt"]["preset"])   # the preset of the night
+        write_json(os.path.join(P.config, "camera.json"), {   # which camera recorded the night, by its name
+            "driver": (p.get("driver") or {}).get("name"), "camera_id": public_id(p.get("camera")), "name": p.get("camera_name"),
+            "model": p.get("camera_model"), "serial": p.get("camera_serial"), "label": p.get("camera_label"),
+            "simulated": bool(p.get("simulated")), "launch": launch})
         with open(self.f["settings"], "w") as fo:
             fo.write(toml_text(p.get("settings") or {}, "settings of the camera, written by the night runner of MeteorLink"))
         if how == "resume" and p.get("camera"):   # after a restart of the machine the camera may not be seen yet

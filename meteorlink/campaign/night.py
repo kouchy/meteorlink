@@ -63,6 +63,7 @@ def current_night():
             resumes=run.get("resumes", 0), events=(run.get("events") or [])[-5:], error=run.get("error"),
             error_id=run.get("error_id"), waiting=run.get("waiting"), runner_lost=runner_lost(run),
             driver=(plan.get("driver") or {}).get("name"), camera=plan.get("camera_label") or plan.get("camera"),
+            camera_name=plan.get("camera_name"),
             simulated=bool(plan.get("simulated")), restart_after_reboot=bool(plan.get("restart_after_reboot")),
             fmdt_state=fm.get("state"), fmdt_error=fm.get("error"), fmdt_error_id=fm.get("error_id"),
             fmdt_preset=((plan.get("fmdt") or {}).get("preset") or {}).get("name"),

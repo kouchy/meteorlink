@@ -25,7 +25,7 @@ a night names a path outside of it.
   acquisition/              how it was recorded
     session_<UTC>.json  summary_<UTC>.txt  acquisition.log  night_runner.log
   config/
-    camera_config.<ext>  camera_config_applied.<ext>  fmdt_preset.json
+    camera_config.<ext>  camera_config_applied.<ext>  fmdt_preset.json  camera.json (the camera, by its name)
   time/
     gps_<UTC>.json  gps.log  chrony_start_<UTC>.txt  chrony_end_<UTC>.txt  clock_sync.csv
   calibration/              dark frames, black level; later astrometry, flats
