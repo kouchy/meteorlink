@@ -154,8 +154,11 @@ The cameras the driver sees now, on stdout, in JSON:
 ```
 
 `id`, `model`, `serial` and `simulated` are always there; `width`, `height`, `pixel_formats`, `detail` and
-`problem` (why it cannot be used now, for instance no access to the device) when the driver knows them. `probe`
-opens no camera that another program could be using.
+`problem` (why it cannot be used now, for instance no access to the device: Start refuses it, even forced) when the
+driver knows them; `alert` (`error` or `warn`) when that problem must also be said in the notification center of
+Campaign (a Basler camera on USB 2: a hardware fault to fix on the spot, not a setting). Campaign looks at the
+drivers again every 5 min outside a night (not while a preview or a configuration runs), and at the driver of the night
+during a night. `probe` opens no camera that another program could be using.
 
 ### check
 
@@ -452,7 +455,7 @@ the camera is open).
 
 | Contract | `basler_meteor_night` |
 |---|---|
-| `probe` | `basler_meteor_night --list` (with `PYLON_CAMEMU=1`): the cameras pylon sees, none opened; the id is the serial of pylon, the one `--serial` opens. Matched with the USB devices of vendor `2676` in `/sys/bus/usb/devices` (by serial, or one on each side) for the port and the speed: below 5000 Mb/s, a `problem` (USB 2). The list of pylon is kept in `~/.cache/meteorlink/basler_cameras.json` and made again only when the Basler USB devices change or after 10 min, **never while `basler_meteor_night` runs** (Campaign probes every 10 s during a night): then the cameras of the cache still on USB. Without the program or when pylon fails: the USB devices, by their USB serial. The emulator last |
+| `probe` | `basler_meteor_night --list` (with `PYLON_CAMEMU=1`): the cameras pylon sees, none opened; the id is the serial of pylon, the one `--serial` opens. Matched with the USB devices of vendor `2676` in `/sys/bus/usb/devices` (by serial, or one on each side) for the port and the speed: below 5000 Mb/s, a `problem` (USB 2). The list of pylon is kept in `~/.cache/meteorlink/basler_cameras.json` and made again only when the Basler USB devices change or after 10 min (30 s after a failure, or a list with no camera while one is on USB), **never while `basler_meteor_night` runs with a camera** (Campaign probes every 10 s during a night): then the cameras of the cache still on USB. Below 5000 Mb/s also `alert = "error"`. Without the program or when pylon fails: the USB devices, by their USB serial. The emulator last |
 | `check` | the program built, the camera seen (as `probe` lists it; on USB 3), `usbfs_memory_mb`, the `.pfs` file |
 | `configure --settings F` | `--configure-only --serial SN --config <pfs> --gain --gamma --fps --pixel-format [--exposure-us]`; prints its line `(II) camera settings:` |
 | `preview --out DIR` | `--night-dir DIR --segment-s 2 --duration-min M ...` |

@@ -286,6 +286,12 @@ static string json_str(const string& s) {
     string r = "\"";
     for (char c : s) {
         if (c == '"' || c == '\\') r += '\\';
+        if (static_cast<unsigned char>(c) < 0x20) {   // a control character: \u00XX
+            char u[8];
+            snprintf(u, sizeof u, "\\u%04x", static_cast<unsigned char>(c));
+            r += u;
+            continue;
+        }
         r += c;
     }
     return r + "\"";

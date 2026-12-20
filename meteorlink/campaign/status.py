@@ -379,13 +379,15 @@ def build_status():
             seen.add(f["key"])
             disks.append({"mount": f["name"], "name": f["label"] or f["name"], "mounted": False, "free_gb": None,
                           "current": False, "state": f["state"]})
+    keep = (state["plan"] or {}).get("min_free_gb") if night["running"] else None
+    keep = 20.0 if keep is None else float(keep)   # --min-free-gb: the driver stops writing segments below it
     for d in disks:   # hours of recording each disk can still hold (at the current rate, else Mono12p)
         r_ = rate or GB_PER_HOUR["Mono12p"]
-        d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / r_ if d["free_gb"] is not None else None
+        d["hours_left"] = max(0.0, d["free_gb"] - keep) / r_ if d["free_gb"] is not None else None
     disk["disks"] = disks
     disk["folders"] = fl   # Start: the folders it may record in, refreshed with the status
     if rate and free is not None:
-        usable = max(0.0, free - 20.0)  # --min-free-gb default
+        usable = max(0.0, free - keep)
         disk["hours_left"] = usable / rate
         if night.get("end"):
             disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
@@ -519,11 +521,12 @@ def build_status():
         if not night.get("simulated") and seen is False and not night.get("waiting"):   # waiting: said above
             alert("error", "camera %s no longer seen by its driver (unplugged?)" % night.get("camera"), key="camera-gone")
     plan_drv = ((state["plan"] or {}).get("driver") or {}).get("name")
-    for c in drivers.camera_problems(night_driver=plan_drv if running else None):
+    for c in drivers.camera_problems(night_driver=plan_drv if running else None,
+                                     look=not procs["preview"] and not procs["configure"]):
         ours = running and c["key"] == "%s:%s" % (plan_drv, (state["plan"] or {}).get("camera"))
         if running and not ours:
             continue
-        alert("error", "camera %s: %s%s" % (c["label"], c["problem"], ": frames of the night may be lost" if ours else
+        alert(c["level"], "camera %s: %s%s" % (c["label"], c["problem"], ": frames of the night may be lost" if ours else
                                             ": a night cannot start on it (Start refuses it, even forced)"),
               key="camera-problem|%s" % c["key"])
     if not disk["mounted"] and (running or not any(d["mounted"] for d in disk["disks"])):

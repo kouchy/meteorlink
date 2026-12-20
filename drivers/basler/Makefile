@@ -6,7 +6,7 @@ ifeq ($(shell uname -s),Darwin)
 PYLON_FRAMEWORK ?= /Library/Frameworks/pylon.framework
 PYLON_ARCH ?= $(firstword $(filter $(shell uname -m),$(shell lipo -archs $(PYLON_FRAMEWORK)/pylon 2>/dev/null)) \
                           $(shell lipo -archs $(PYLON_FRAMEWORK)/pylon 2>/dev/null))
-CXXFLAGS += -arch $(PYLON_ARCH) -Wno-deprecated-declarations
+PYLON_CXXFLAGS := -arch $(PYLON_ARCH) -Wno-deprecated-declarations
 CPPFLAGS += -I$(PYLON_FRAMEWORK)/Headers -I$(PYLON_FRAMEWORK)/Headers/GenICam
 LDLIBS   += -F$(dir $(PYLON_FRAMEWORK:/=)) -framework pylon -Wl,-rpath,$(dir $(PYLON_FRAMEWORK:/=))
 else
@@ -29,7 +29,7 @@ SEGZ_LIBS  += -l:liblz4.so.1
 endif
 
 basler_meteor_night: basler_meteor_night.cpp segz.hpp
-	$(CXX) -std=c++17 -O2 -Wall $(CXXFLAGS) $(CPPFLAGS) $(SEGZ_FLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS) $(SEGZ_LIBS) -pthread
+	$(CXX) -std=c++17 -O2 -Wall $(PYLON_CXXFLAGS) $(CPPFLAGS) $(SEGZ_FLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS) $(SEGZ_LIBS) -pthread
 
 # test tool: a raw segment through the writer of the acquisition program (no camera, no pylon)
 bin2binz: bin2binz.cpp segz.hpp

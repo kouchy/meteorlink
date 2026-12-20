@@ -966,7 +966,8 @@ def test_basler_list(tmp):
     assert probe_ids(env) == [("40123456", 480, True), ("emulator", None, False)]
     assert len(basler_calls(env, "--list")) == 1              # the same port and serial: the cache still
     rc, out, _ = run([BASLER, "probe"], env=env)
-    assert "USB 3 port" in json.loads(out)["cameras"][0]["problem"]
+    c = json.loads(out)["cameras"][0]
+    assert "USB 3 port" in c["problem"] and c["alert"] == "error", c
     rc, out, _ = run([BASLER, "check", "--camera", "40123456"], env=env)
     assert {c["name"]: c["level"] for c in json.loads(out)["checks"]}["usb3"] == "warn"
     usb_device(env, "2-1", "40123456", "5000")
@@ -977,16 +978,30 @@ def test_basler_list(tmp):
     assert len(basler_calls(env, "--list")) == 2
     shutil.rmtree(os.path.join(env["METEORLINK_USB_SYSFS"], "2-2"))   # unplugged: listed again, without it
     assert probe_ids(env) == [("40123456", 5000, False), ("emulator", None, False)]
+    # a list of before (a night runs: the cache is kept) that names an unplugged camera first: not listed
+    c = json.load(open(env["METEORLINK_BASLER_CACHE"]))
+    c["cameras"] = json.loads(two)[::-1]
+    c["t"] = time.time()
+    json.dump(c, open(env["METEORLINK_BASLER_CACHE"], "w"))
+    assert probe_ids(env) == [("40123456", 5000, False), ("emulator", None, False)]
+    # a cache of another form (written by hand, or broken): ignored, made again
+    for bad in ('{"t": "x", "usb": [], "bin": "%s"}' % env["METEORLINK_BASLER_BIN"], '[1]', '{"t": 1e12, "usb": [["2-1", "40123456"]], '
+                '"bin": "%s", "cameras": [1]}' % env["METEORLINK_BASLER_BIN"]):
+        open(env["METEORLINK_BASLER_CACHE"], "w").write(bad)
+        n = len(basler_calls(env, "--list"))
+        assert probe_ids(env) == [("40123456", 5000, False), ("emulator", None, False)], bad
+        assert len(basler_calls(env, "--list")) == n + 1, bad
     # the serial of pylon written differently from the one of USB: one camera on each side, the id of pylon
     os.remove(env["METEORLINK_BASLER_CACHE"])
     rc, out, _ = run([BASLER, "probe"], env=dict(env, FAKE_LIST='[{"serial": "23456789", "model": "acA1920-40um", "device_class": "BaslerUsb"}]'))
     c = json.loads(out)["cameras"][0]
     assert c["id"] == "23456789" and c["usb_mbps"] == 5000 and "USB serial 40123456" in c["detail"], c
-    # pylon fails: the cameras on USB, by their USB serial, and why
+    # pylon fails: the cameras on USB, by their USB serial, and why; tried again soon (not in 10 min)
     os.remove(env["METEORLINK_BASLER_CACHE"])
     rc, out, _ = run([BASLER, "probe"], env=dict(env, FAKE_LIST_FAIL="1"))
     c = json.loads(out)["cameras"][0]
     assert rc == 0 and c["id"] == "40123456" and "no transport layer" in c["detail"], c
+    assert json.load(open(env["METEORLINK_BASLER_CACHE"]))["ttl"] == 30
     # a camera seen by pylon only (no USB of Linux here: GigE, or macOS)
     os.remove(env["METEORLINK_BASLER_CACHE"])
     shutil.rmtree(env["METEORLINK_USB_SYSFS"])
@@ -1007,6 +1022,16 @@ def test_campaign_side(tmp):
     files = drivers.setting_files(d)["pfs"]
     assert {f["value"] for f in files if f["source"] == "driver"} >= {"configs/acA1920-40um_meteor.pfs", "configs/acA2040-55um_meteor.pfs"}, files
     env = fake_basler(tmp)
+    keep = drivers.user_files_dir   # a file saved from the page (in the folder of this test): offered
+    drivers.user_files_dir = lambda name: os.path.join(tmp, "saved", name)
+    try:
+        saved = os.path.join(tmp, "saved", "basler", "zz_test_saved.pfs")
+        os.makedirs(os.path.dirname(saved))
+        open(saved, "w").write("# test\n")
+        assert {"value": saved, "label": "zz_test_saved.pfs (saved from this page)", "source": "saved"} in \
+            drivers.setting_files(d)["pfs"]
+    finally:
+        drivers.user_files_dir = keep
     for pfs in ("configs/acA2040-55um_meteor.pfs", "acA2040-55um_meteor.pfs"):   # the bare name of before still found
         s = os.path.join(tmp, "s.toml")
         with open(s, "w") as f:
@@ -1022,14 +1047,17 @@ def test_campaign_side(tmp):
                       ({"ram_mb": "nan"}, "RAM frame pool"), ({"ram_mb": str(launch.mem_mb())}, "80 %")):
         rec, err = launch.recording_options(bad)
         assert rec is None and what in err, (bad, err)
+    rec, err = launch.recording_options({}, default_ram_mb=launch.mem_mb())   # the driver's pool counts too
+    assert rec is None and "the driver's" in err, err
+    assert launch.recording_options({"ram_mb": 256}, default_ram_mb=launch.mem_mb()) == ({"ram_mb": 256}, None)
     with drivers._LOCK:
         drivers._PROBE.clear()
         drivers._PROBE["basler"] = (time.time(), {"cameras": [{"id": "40123456", "model": "acA1920-40um", "serial": "40123456",
-                                                               "problem": "on a USB 2 port (480 Mb/s)"}], "error": None})
-        drivers._PROBE["demo"] = (time.time(), {"cameras": [{"id": "x", "model": "Demo"}], "error": None})
+                                                               "problem": "on a USB 2 port (480 Mb/s)", "alert": "error"}], "error": None})
+        drivers._PROBE["demo"] = (time.time(), {"cameras": [{"id": "x", "model": "Demo", "problem": "video not found"}], "error": None})
         drivers._LOOK.update(t=time.time(), busy=False)   # no look in the background in this test
-    assert drivers.camera_problems() == [{"key": "basler:40123456", "label": "acA1920-40um SN 40123456",
-                                          "problem": "on a USB 2 port (480 Mb/s)"}]
+    assert drivers.camera_problems() == [{"key": "basler:40123456", "label": "acA1920-40um SN 40123456", "level": "error",
+                                          "problem": "on a USB 2 port (480 Mb/s)"}]   # a problem without alert: Start only
     assert drivers.camera_problems(night_driver="demo") == []
     with drivers._LOCK:
         drivers._PROBE.clear()

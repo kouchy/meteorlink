@@ -80,6 +80,7 @@ async function runPreflight() {   // checks for the camera, its settings and the
   const q = new URLSearchParams({camera: fd.camera || '', settings: JSON.stringify(setValues($('#f_set'))), hours});
   if (!fd.out && fd.folder) q.set('folder', fd.folder);
   if (!fd.out && fd.night) q.set('night', fd.night);
+  if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
   const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];

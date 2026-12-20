@@ -100,7 +100,7 @@ def camera_seen(key):
     return any("%s:%s" % (name, c["id"]) == key for c in p["cameras"])
 
 
-def preflight(camera=None, settings=None, hours=None, folder=None, night=None):
+def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None):
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
     free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd."""
     from meteorlink.campaign import drivers
@@ -121,7 +121,8 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None):
         is_chosen = bool(chosen) and f["key"] == chosen["key"]
         name = "Folder %s%s" % (f["name"], " (chosen)" if is_chosen else "")
         if f["state"] == "ok":
-            h = max(0.0, f["free_gb"] - 20) / rate if f["free_gb"] is not None else 0.0
+            keep = 20.0 if keep_gb is None else keep_gb   # --min-free-gb: no segment is written below it
+            h = max(0.0, f["free_gb"] - keep) / rate if f["free_gb"] is not None else 0.0
             lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
             add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
                 % (f["path"], f["free_gb"] or 0, f["total_gb"] or 0, h, what, rate,

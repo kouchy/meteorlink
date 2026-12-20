@@ -103,14 +103,16 @@ def probe(name, fresh=False):
     return r
 
 
-def camera_problems(look_again_s=60, night_driver=None):
-    """[{key, label, problem}] of the cameras the drivers saw last with a problem (a Basler camera on USB 2), from the
-    cache of probe: the request never waits. Outside a night (night_driver None) every driver is asked again in the
-    background when the last look is older than look_again_s; during a night only its driver is (by camera_seen)."""
+def camera_problems(look_again_s=300, night_driver=None, look=True):
+    """[{key, label, problem, level}] of the cameras the drivers saw last with a problem that asks for a notification
+    (key alert of the camera: a Basler camera on USB 2), from the cache of probe: the request never waits. Outside a
+    night (night_driver None) every driver is asked again in the background when the last look is older than
+    look_again_s, unless look is False (a camera preview or configuration runs); during a night only its driver is (by
+    camera_seen)."""
     now = time.time()
     with _LOCK:
         hits = dict(_PROBE)
-        look = night_driver is None and not _LOOK["busy"] and now - _LOOK["t"] >= look_again_s
+        look = look and night_driver is None and not _LOOK["busy"] and now - _LOOK["t"] >= look_again_s
         if look:
             _LOOK.update(busy=True, t=now)
     if look:
@@ -120,8 +122,8 @@ def camera_problems(look_again_s=60, night_driver=None):
         if night_driver is not None and name != night_driver:
             continue
         for c in r.get("cameras") or []:
-            if c.get("problem"):
-                res.append({"key": "%s:%s" % (name, c["id"]), "problem": c["problem"],
+            if c.get("problem") and c.get("alert") in ("error", "warn"):
+                res.append({"key": "%s:%s" % (name, c["id"]), "problem": c["problem"], "level": c["alert"],
                             "label": "%s%s" % (c.get("model") or c["id"], " SN %s" % c["serial"] if c.get("serial") else "")})
     return res
 
@@ -196,7 +198,8 @@ def setting_files(d):
             continue
         found = []
         for folder, source in ((d["dir"], "driver"), (user_files_dir(m["name"]), "saved")):
-            names = sorted({f for pat in s["files"] for f in glob.glob(os.path.join(glob.escape(folder), pat))})
+            pats = s["files"] if source == "driver" else sorted({os.path.basename(x) for x in s["files"]})   # saved: flat
+            names = sorted({f for pat in pats for f in glob.glob(os.path.join(glob.escape(folder), pat))})
             for f in names:
                 if os.path.isfile(f):
                     found.append({"value": os.path.relpath(f, folder) if source == "driver" else f,

@@ -52,6 +52,7 @@ USB = os.environ.get("METEORLINK_USB_SYSFS", "/sys/bus/usb/devices")
 CACHE = os.environ.get("METEORLINK_BASLER_CACHE") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "meteorlink", "basler_cameras.json")
 LIST_TTL_S = 600      # the list of pylon is made again at least this often (when the program does not run)
+LIST_RETRY_S = 30     # ...and after this when it failed, or saw no camera while one is on USB
 LIST_TIMEOUT_S = 15   # basler_meteor_night --list: the initialisation of pylon included
 BASLER_VENDOR = "2676"
 EMULATOR, EMULATOR_SERIAL = "emulator", "0815-0000"
@@ -95,29 +96,57 @@ def usb_problem(mbps):
 
 
 def program_running():
-    """basler_meteor_night runs now on this machine (a night, a preview, a configuration)."""
+    """basler_meteor_night runs now on this machine with a camera (a night, a preview, a configuration); its --list
+    (another probe) does not count."""
     name = os.path.basename(BIN)
     if os.path.isdir("/proc"):
         for pid in os.listdir("/proc"):
             if pid.isdigit() and read_text("/proc/%s/comm" % pid) == name[:15]:
-                return True
+                try:
+                    with open("/proc/%s/cmdline" % pid, "rb") as f:
+                        argv = f.read().split(b"\0")
+                except OSError:
+                    continue
+                if b"--list" not in argv:
+                    return True
         return False
     try:
-        r = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["ps", "-axo", "args="], capture_output=True, text=True, timeout=5, errors="replace")
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return any(os.path.basename(line.strip()) == name for line in r.stdout.splitlines())
+    for line in r.stdout.splitlines():
+        argv = line.split()
+        if argv and os.path.basename(argv[0]) == name and "--list" not in argv:
+            return True
+    return False
 
 
 def write_cache(data):
+    tmp = "%s.%d.tmp" % (CACHE, os.getpid())
     try:
         os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        tmp = "%s.%d.tmp" % (CACHE, os.getpid())
         with open(tmp, "w") as f:
             json.dump(data, f)
         os.replace(tmp, CACHE)
     except OSError:
-        pass
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def read_cache():
+    """The cache of the list of pylon, {} when it is missing, unreadable or not of this form (it is then made again)."""
+    try:
+        with open(CACHE) as f:
+            c = json.load(f)
+        ok = (isinstance(c, dict) and isinstance(c.get("t"), (int, float)) and isinstance(c.get("usb"), list)
+              and isinstance(c.get("ttl", LIST_TTL_S), (int, float))
+              and (c.get("cameras") is None or (isinstance(c["cameras"], list) and all(
+                  isinstance(x, dict) and isinstance(x.get("serial"), str) for x in c["cameras"]))))
+        return c if ok else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def pylon_list(usb):
@@ -125,14 +154,9 @@ def pylon_list(usb):
     the Basler devices on USB are the same and it is recent, or when basler_meteor_night runs (pylon is not called
     during a night); else basler_meteor_night --list, with the camera emulator."""
     sig = sorted([c["port"], c["serial"]] for c in usb)
-    try:
-        with open(CACHE) as f:
-            cache = json.load(f)
-        if not isinstance(cache, dict):
-            cache = {}
-    except (OSError, ValueError):
-        cache = {}
-    fresh = (cache.get("usb") == sig and cache.get("bin") == BIN and 0 <= time.time() - cache.get("t", 0) < LIST_TTL_S)
+    cache = read_cache()
+    fresh = (cache.get("usb") == sig and cache.get("bin") == BIN
+             and 0 <= time.time() - cache.get("t", 0) < cache.get("ttl", LIST_TTL_S))
     if cache.get("bin") == BIN and (fresh or program_running()):
         return cache.get("cameras"), cache.get("error")
     if not os.access(BIN, os.X_OK):
@@ -140,16 +164,20 @@ def pylon_list(usb):
     if program_running():
         return None, "basler_meteor_night runs (pylon is not called meanwhile)"
     try:
-        r = subprocess.run([BIN, "--list"], capture_output=True, text=True, timeout=LIST_TIMEOUT_S,
+        r = subprocess.run([BIN, "--list"], capture_output=True, text=True, timeout=LIST_TIMEOUT_S, errors="replace",
                            env=dict(os.environ, PYLON_CAMEMU="1"), stdin=subprocess.DEVNULL)
-        js = json.loads(r.stdout[r.stdout.find("{"):]) if r.returncode == 0 and "{" in r.stdout else None
-        cams = [c for c in js["cameras"] if isinstance(c, dict) and c.get("serial")] if js else None
+        js = json.loads(r.stdout[r.stdout.find("{"):r.stdout.rfind("}") + 1], strict=False) \
+            if r.returncode == 0 and "{" in r.stdout else None
+        cams = [c for c in js["cameras"] if isinstance(c, dict) and isinstance(c.get("serial"), str) and c["serial"]] \
+            if js else None
         err = None if cams is not None else ("basler_meteor_night --list failed: %s" % last_error(r.stdout + r.stderr))
     except subprocess.TimeoutExpired:
         cams, err = None, "basler_meteor_night --list did not answer in %d s" % LIST_TIMEOUT_S
     except (OSError, ValueError, KeyError, TypeError) as e:
         cams, err = None, "basler_meteor_night --list: %s" % e
-    write_cache({"t": time.time(), "usb": sig, "bin": BIN, "cameras": cams, "error": err})
+    real = [c for c in cams or [] if c.get("device_class") != "BaslerCamEmu"]
+    write_cache({"t": time.time(), "usb": sig, "bin": BIN, "cameras": cams, "error": err,
+                 "ttl": LIST_TTL_S if cams is not None and (real or not usb) else LIST_RETRY_S})   # a failure: soon again
     return cams, err
 
 
@@ -167,16 +195,19 @@ def cameras():
     out, left = [], list(usb)
     if listed is not None:
         real = [c for c in listed if c.get("device_class") != "BaslerCamEmu"]
-        unmatched = [c for c in real if not any(u["serial"] == c["serial"] for u in usb)]
-        for c in real:
+        pair = {}   # index in real -> its USB device: the same serial first, then one left on each side
+        for i, c in enumerate(real):
             u = next((x for x in left if x["serial"] and x["serial"] == c["serial"]), None)
-            if u is None and len(unmatched) == 1 and len(left) == 1 and not any(x["serial"] == left[0]["serial"] for x in real):
-                u = left[0]   # one camera on each side, serials written differently: the same camera
-            usb_tl = "usb" in (c.get("device_class") or "").lower()
-            if u is None and usb_tl and os.path.isdir(USB) and not left:
-                continue      # a USB camera of the list no longer on USB (unplugged since)
             if u is not None:
+                pair[i] = u
                 left.remove(u)
+        alone = [i for i, c in enumerate(real) if i not in pair and "usb" in (c.get("device_class") or "").lower()]
+        if len(alone) == 1 and len(left) == 1:
+            pair[alone[0]] = left.pop()   # one camera on each side, serials written differently: the same camera
+        for i, c in enumerate(real):
+            u = pair.get(i)
+            if u is None and i in alone and os.path.isdir(USB) and not left:
+                continue      # a USB camera of the list no longer on USB (unplugged since the list)
             name = (" \u201c%s\u201d" % c["user_name"]) if c.get("user_name") else ""
             cam = {"id": c["serial"], "model": c.get("model") or "Basler camera", "serial": c["serial"],
                    "detail": (u["detail"] if u else (c.get("full_name") or "pylon")) + name,
@@ -190,7 +221,7 @@ def cameras():
     for c in out:
         c.pop("port", None)
         if usb_problem(c.get("usb_mbps")):
-            c["problem"] = usb_problem(c["usb_mbps"])
+            c["problem"], c["alert"] = usb_problem(c["usb_mbps"]), "error"   # alert: said in the notification center
     if os.access(BIN, os.X_OK):
         out.append(emulator_entry())
     return out
@@ -202,9 +233,9 @@ def pfs_path(settings):
     p = settings["pfs"].strip()
     if not p:
         return None
-    if not os.path.isabs(p):
-        here, old = os.path.join(HERE, p), os.path.join(HERE, "configs", p)
-        p = old if not os.path.isfile(here) and os.sep not in p and os.path.isfile(old) else here
+    if not os.path.isabs(p):   # a bare name of a shipped one: configs/ first (an old copy may stay next to this file)
+        shipped = os.path.join(HERE, "configs", p)
+        p = shipped if os.sep not in p and os.path.isfile(shipped) else os.path.join(HERE, p)
     if not os.path.isfile(p):
         raise DriverError("camera .pfs file not found: %s" % p)
     return p

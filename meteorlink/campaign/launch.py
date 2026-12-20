@@ -82,7 +82,7 @@ def plan_of(p):
     if comp not in chk["codecs"]:
         return None, "compression %s: this driver can write %s on this machine" % (comp, ", ".join(chk["codecs"]))
     m = d["manifest"]
-    rec, err = recording_options(p)
+    rec, err = recording_options(p, m.get("ram_mb"))
     if err:
         return None, err
     fm = {"enabled": False, "bin": CFG.get("fmdt_bin"), "logs_dir": os.path.join(SHARE_DIR, "fmdt_logs", os.path.basename(out))}
@@ -119,9 +119,10 @@ def mem_mb():
         return None
 
 
-def recording_options(p):
+def recording_options(p, default_ram_mb=None):
     """({segment_s, min_free_gb, ram_mb} given in Start, the others left to the driver), or (None, why not). Bounds: a
-    segment of 10 s to 1 h; a frame pool of 64 MB to 80 % of the memory of the machine."""
+    segment of 10 s to 1 h; a frame pool of 64 MB to 80 % of the memory of the machine, the one of the driver
+    (default_ram_mb, ram_mb of its manifest) too when none is given: the pool is taken whole when the night starts."""
     rec = {}
     for key, what, lo, hi, whole in (("segment_s", "segment length (s)", 10, 3600, True),
                                      ("min_free_gb", "free space to keep (GB)", 0, 100000, False),
@@ -136,9 +137,10 @@ def recording_options(p):
         except (TypeError, ValueError):
             return None, "%s: %s%s to %s" % (what, "a whole number, " if whole else "", lo, hi)
         rec[key] = int(x) if whole else x
-    mem = mem_mb()
-    if rec.get("ram_mb") and mem and rec["ram_mb"] > 0.8 * mem:
-        return None, "RAM frame pool: %d MB is more than 80 %% of the memory of this machine (%d MB)" % (rec["ram_mb"], mem)
+    mem, ram = mem_mb(), rec.get("ram_mb") or default_ram_mb
+    if ram and mem and ram > 0.8 * mem:
+        return None, ("RAM frame pool: %d MB%s is more than 80 %% of the memory of this machine (%d MB): give a smaller "
+                      "one (Start, under the compression)" % (ram, "" if rec.get("ram_mb") else ", the driver's,", mem))
     return rec, None
 
 
