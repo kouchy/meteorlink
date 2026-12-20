@@ -49,7 +49,7 @@ export function setSetting(driver, name, value, key) {   // a value given by the
 }
 export function setValues(box) {   // {name: value} of the fields of a box (only those typed: the others are the defaults)
   const o = {};
-  box.querySelectorAll('[data-set]').forEach(el => {
+  box.querySelectorAll('[data-set]:not(:disabled)').forEach(el => {   // a setting this camera cannot take: not sent
     const v = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (el.type === 'checkbox' ? v !== (el.dataset.def === 'true') : v !== '') o[el.dataset.set] = v;
   });
@@ -61,18 +61,56 @@ export function setEffective(key, values) {   // what the camera will get: the v
   return o;
 }
 let DL = 0;   // ids of the lists of files (one per field: the same setting is in Start and in Camera / Replay)
-function field(drv, s, v, files) {
-  const t = esc((s.help || '') + (s.applies === 'camera' ? '\n(written into the camera)' : '')), lab = esc(s.label || s.name) + (s.unit ? ` (${esc(s.unit)})` : '');
-  const data = `data-drv="${esc(drv)}" data-set="${esc(s.name)}" data-def="${esc(String(s.default))}"`;
+// What this camera takes of a setting (probe, "limits" of the camera: docs/dev/camera-drivers.md): off (the field is
+// greyed, its value not sent: the camera keeps its own), or a range in the unit of the setting (the default of the
+// manifest, "as the camera has it", stays allowed), or the names of its controls
+const limOf = (key, name) => ((camOf(key) || {}).limits || {})[name] || null;
+function limRange(s, lim) {   // [lo, hi, step] a value typed must keep to (null: no bound), from the manifest and the camera
+  let lo = s.min ?? null, hi = s.max ?? null;
+  if (lim && lim.min != null) lo = lo == null ? lim.min : Math.max(lo, lim.min);
+  if (lim && lim.max != null) hi = hi == null ? lim.max : Math.min(hi, lim.max);
+  return [lo, hi, (lim && lim.step) || (s.type === 'int' ? 1 : null)];
+}
+function limText(s, lim) {   // what the help of the field adds for this camera
+  if (!lim) return '';
+  if (lim.off) return `\nThis camera: not possible (${lim.why || 'no such control'}): it keeps its own.`;
+  if (lim.names) return `\nThis camera has: ${lim.names.join(', ')}.`;
+  const [lo, hi] = limRange(s, lim), u = s.unit ? ' ' + s.unit : '';
+  return lo != null && hi != null ? `\nThis camera: ${lo} to ${hi}${u}${s.default < lo || s.default > hi ? ` (${s.default}: as the camera has it)` : ''}.` : '';
+}
+function limFix(el, s, lim) {   // a value out of the range of the camera: brought back into it (the default stays)
+  const x = el.value.trim();
+  if (x === '' || !lim || lim.off || lim.names) return false;
+  let v = Number(x);
+  if (!Number.isFinite(v) || v === Number(s.default)) return false;
+  const [lo, hi, step] = limRange(s, lim);
+  if (step && lo != null) v = lo + Math.round((v - lo) / step) * step;
+  if (lo != null) v = Math.max(lo, v);
+  if (hi != null) v = Math.min(hi, v);
+  if (v === Number(x)) return false;
+  el.value = String(v);
+  return true;
+}
+function field(drv, s, v, files, lim) {
+  const t = esc((s.help || '') + (s.applies === 'camera' ? '\n(written into the camera)' : '') + limText(s, lim)), lab = esc(s.label || s.name) + (s.unit ? ` (${esc(s.unit)})` : '');
+  const off = lim && lim.off;
+  if (off) v = undefined;   // the field shows the default, greyed: the value kept for another camera of this driver stays stored
+  const data = `data-drv="${esc(drv)}" data-set="${esc(s.name)}" data-def="${esc(String(s.default))}"${off ? ' disabled' : ''}`;
+  const lclass = off ? ' class="off"' : '';
   if (s.type === 'enum')
-    return `<label title="${t}">${lab}<select ${data}>${(s.choices || []).map(c => `<option ${String(c) === String(v !== undefined ? v : s.default) ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+    return `<label${lclass} title="${t}">${lab}<select ${data}>${(s.choices || []).map(c => `<option ${String(c) === String(v !== undefined ? v : s.default) ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
   if (s.type === 'bool')
-    return `<label class="cb" title="${t}"><input type="checkbox" ${data} ${(v !== undefined ? v === true || v === 'true' : s.default) ? 'checked' : ''}> ${lab}</label>`;
-  if (s.type === 'int' || s.type === 'float')
-    return `<label title="${t}">${lab}<input type="number" ${data} size="8" step="${s.type === 'int' ? 1 : 'any'}"` +
-      `${s.min != null ? ` min="${s.min}"` : ''}${s.max != null ? ` max="${s.max}"` : ''} placeholder="${esc(String(s.default))}" value="${v !== undefined ? esc(String(v)) : ''}"></label>`;
+    return `<label class="cb${off ? ' off' : ''}" title="${t}"><input type="checkbox" ${data} ${(v !== undefined ? v === true || v === 'true' : s.default) ? 'checked' : ''}> ${lab}</label>`;
+  if (s.type === 'int' || s.type === 'float') {   // the input bounds: those of the camera, widened to the default
+    let [lo, hi, step] = limRange(s, off ? null : lim);
+    if (lo != null && Number(s.default) < lo) lo = Number(s.default);
+    if (hi != null && Number(s.default) > hi) hi = Number(s.default);
+    return `<label${lclass} title="${t}">${lab}<input type="number" ${data} size="8" step="${s.type === 'int' && !(lim && lim.step) ? 1 : 'any'}"` +
+      `${lo != null ? ` min="${lo}"` : ''}${hi != null ? ` max="${hi}"` : ''} placeholder="${esc(String(s.default))}" value="${v !== undefined ? esc(String(v)) : ''}"></label>`;
+  }
   const dl = files && files.length ? 'drvfiles' + (++DL) : '';   // a setting that names a file: the files known, or any path typed
-  return `<label title="${t}${dl ? '\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.' : ''}">${lab}<input ${data}${dl ? ` list="${dl}"` : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(String(s.default || '(none)'))}" value="${v !== undefined ? esc(String(v)) : ''}">` +
+  const ph = lim && lim.names && lim.names.length && !s.default ? `e.g. ${lim.names[0]}=…` : String(s.default || '(none)');   // the controls of the camera
+  return `<label${lclass} title="${t}${dl ? '\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.' : ''}">${lab}<input ${data}${dl ? ` list="${dl}"` : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(ph)}" value="${v !== undefined ? esc(String(v)) : ''}">` +
     (dl ? `<datalist id="${dl}">${files.map(f => `<option value="${esc(f.value)}">${esc(f.label)}</option>`).join('')}</datalist>` : '') + '</label>';
 }
 const SYNC = {on: false};   // a value copied into the other form (its listener does not copy it back)
@@ -82,7 +120,13 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
   if (!d) { box.innerHTML = ''; box.dataset.drv = ''; return; }
   const cur = setStored(d.name), S = d.settings || [];
   box.dataset.drv = d.name;
-  box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name], (d.files || {})[s.name])).join('')}</div>` : '<p class="note">this driver has no setting</p>';
+  box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name], (d.files || {})[s.name], limOf(key, s.name))).join('')}</div>` : '<p class="note">this driver has no setting</p>';
+  S.forEach(s => {   // the range of this camera: a value kept from another one brought into it now, one typed when it is left
+    const el = box.querySelector(`[data-set="${s.name}"]`), lim = limOf(key, s.name);
+    if (!el || el.type !== 'number' || !lim || lim.off) return;
+    limFix(el, s, lim);
+    el.addEventListener('change', () => { if (limFix(el, s, lim)) el.dispatchEvent(new Event('input')); });
+  });
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
     if (SYNC.on) return;   // a value copied from the other form: stored already
     const v = setStored(d.name), x = el.type === 'checkbox' ? el.checked : el.value.trim();

@@ -1571,6 +1571,16 @@ CAMERAS = [   # what the drivers see on the simulated machine (probe)
     {"id": "emulator", "model": "pylon camera emulator (test pattern)", "serial": "0815-0000", "simulated": True, "driver": "basler"},
     {"id": DEMO_VIDEOS_DIR + "/geminids_2025.toml#Geminids 2025", "name": "Geminids 2025", "model": "Demo camera", "serial": "Geminids 2025", "simulated": True, "driver": "demo",
      "note": "8 videos of the Geminids 2025, %dx%d" % (DW, DH)},
+    # the two nodes of the webcam of an AtomMan, with what their probe says of their controls (limits)
+    {"id": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:6:1.0-video-index0", "model": "FHD Webcam: FHD Webcam", "serial": "01.00.00",
+     "pixel_formats": ["Mono8"], "detail": "video0, USB port pci-0000:00:14.0-usb-0:6:1.0", "driver": "v4l2",
+     "limits": {"exposure_us": {"min": 200, "max": 125000, "step": 100}, "gain": {"off": True, "why": "this camera has no gain control"},
+                "controls": {"names": ["backlight_compensation", "brightness", "contrast", "exposure_dynamic_framerate", "gamma", "hue",
+                                       "power_line_frequency", "saturation", "sharpness", "white_balance_automatic", "white_balance_temperature"]}}},
+    {"id": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:6:1.2-video-index0", "model": "FHD Webcam: IR Camera", "serial": "01.00.00",
+     "pixel_formats": ["Mono8"], "detail": "video2, USB port pci-0000:00:14.0-usb-0:6:1.2", "driver": "v4l2",
+     "limits": {k: {"off": True, "why": w} for k, w in (("exposure_us", "this camera has no exposure control (exposure_time_absolute or exposure_absolute)"),
+                                                        ("gain", "this camera has no gain control"), ("controls", "this camera has no other control"))}},
 ]
 
 

@@ -546,8 +546,14 @@ def test_v4l2_probe_check(tmp):
     rc, out, err = run([V4L2, "probe"], env=env)
     cams = json.loads(out)["cameras"]
     assert rc == 0, err
+    lim = cams[0].pop("limits")
     assert cams[0] == {"id": video0, "model": "Fake UVC Camera", "serial": "SN1234", "pixel_formats": ["Mono8"],
                        "simulated": False, "detail": "video0, no stable link (udev)"}, cams
+    assert lim == {"exposure_us": {"min": 100, "max": 500000, "step": 100}, "gain": {"min": 0, "max": 255},
+                   "controls": {"names": ["gamma"]}}, lim   # what the camera takes, in the units of the settings
+    rc, out, _ = run([V4L2, "probe"], env=dict(env, V4L2_CTL=os.path.join(tmp, "none", "v4l2-ctl")))
+    lim = json.loads(out)["cameras"][0]["limits"]   # no v4l2-ctl: no control can be set, said
+    assert all(lim[k]["off"] and "v4l-utils" in lim[k]["why"] for k in ("exposure_us", "gain", "controls")), lim
     assert not any(c["id"].endswith("video1") for c in cams)          # the metadata node is not a camera
     if sys.platform == "darwin":
         assert cams[1]["id"] == "avfoundation:0" and cams[1]["model"] == "Fake Cam", cams

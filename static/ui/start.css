@@ -25,6 +25,9 @@
 .launch #startBtn:hover:not(:disabled) { filter: brightness(1.12); }
 .fsec #pe_box { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); margin: 0 0 var(--sp-3); }
 .drvset .row { flex-wrap: wrap; }
+/* a setting this camera cannot take (its probe says so): greyed, not sent; its help says why */
+.drvset label.off { opacity: .45; cursor: not-allowed; }
+.drvset label.off :is(input, select) { cursor: not-allowed; }
 
 /* black level of the camera: a short number field; its note turns to the warning colour when the level clips */
 input.blk { width: 6rem; }

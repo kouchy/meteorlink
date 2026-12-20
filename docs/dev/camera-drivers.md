@@ -164,6 +164,18 @@ Campaign (a Basler camera on USB 2: a hardware fault to fix on the spot, not a s
 drivers again every 5 min outside a night (not while a preview or a configuration runs), and at the driver of the night
 during a night. `probe` opens no camera that another program could be using.
 
+`limits` (optional, per camera): what this camera takes of the settings of the manifest, one entry per setting it
+narrows. The Camera tab and Start follow it:
+
+| Entry | Means | The field |
+|---|---|---|
+| `{"off": true, "why": "..."}` | the camera cannot take this setting (no such control) | greyed, its value not sent: the camera keeps its own; `why` in its help |
+| `{"min": a, "max": b, "step": s}` | the range of this camera, in the unit of the setting (`step` optional) | bounded; a value typed out of it is brought back into it when the field is left. The default of the manifest (`0`, `-1`: "as the camera has it") stays allowed |
+| `{"names": [...]}` | for a free setting naming controls: the names this camera has | its help lists them |
+
+A camera without `limits`, or a setting without an entry, is bounded by the manifest only. The driver still refuses
+a value the camera cannot take (`configure`, `acquire`: exit status 1).
+
 ### check
 
 The checks of the manifest, run now, in JSON. Each result has the shape of the pre-flight list of Campaign:
@@ -453,6 +465,7 @@ that Campaign passes the choice like any other setting:
 
 - **probe** reads `/sys/class/video4linux`: one camera per device (the node of index 0; index 1 is its metadata),
   with its name and the serial of its USB device.
+- **limits** of each webcam (probe): `v4l2-ctl --list-ctrls`, which opens the device without taking it: `exposure_us` from the range of `exposure_time_absolute` (units of 100 us), `gain` from the control `gain`, `controls` the names of its other controls. A webcam without one of them, or v4l2-ctl missing, has it off, with why.
 - **Settings**: `reader`, `input_format` (what the device sends: `auto`, `yuyv422`, `mjpeg`, `gray`...), `width`,
   `height`, `fps` (0: what the device gives by itself), `exposure_us` (0: left as the camera has it, often
   automatic; else manual exposure), `gain` (-1: left), `controls` (any other V4L2 control, `name=value,...`).

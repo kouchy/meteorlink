@@ -329,8 +329,38 @@ def linux_devices():
             cam["problem"] = "%s does not exist" % dev
         elif not os.access(dev, os.R_OK | os.W_OK):
             cam["problem"] = "no access to %s (is the user in the group video?)" % dev
+        else:
+            cam["limits"] = limits_of(dev)
         out.append(cam)
     return out
+
+
+CTRL_SETTINGS = ("exposure_us", "gain", "controls")   # the settings that are controls of the camera (applies = camera)
+SETTABLE = ("int", "bool", "menu", "intmenu")          # the kinds of control 'controls' can set (name=integer)
+
+
+def limits_of(dev):
+    """What this camera takes of the settings that are its controls (probe, 'limits'): off, with why, when it has no
+    such control; else the range of the camera, in the unit of the setting; for 'controls', the names it has. Read
+    with v4l2-ctl --list-ctrls: it opens the device without taking it (a camera that records answers too)."""
+    try:
+        ctrls = list_ctrls(dev)
+    except DriverError as e:
+        return {k: {"off": True, "why": str(e)} for k in CTRL_SETTINGS}
+    lim = {}
+    expo = next((c for c in EXPOSURE if c in ctrls), None)
+    if expo and "min" in ctrls[expo] and "max" in ctrls[expo]:   # in units of 100 us
+        lim["exposure_us"] = {"min": max(1, ctrls[expo]["min"]) * 100, "max": ctrls[expo]["max"] * 100, "step": 100}
+    else:
+        lim["exposure_us"] = {"off": True, "why": "this camera has no exposure control (%s)" % " or ".join(EXPOSURE)}
+    g = ctrls.get("gain")
+    if g and "min" in g and "max" in g:
+        lim["gain"] = {"min": g["min"], "max": g["max"]}
+    else:
+        lim["gain"] = {"off": True, "why": "this camera has no gain control"}
+    names = sorted(k for k, c in ctrls.items() if c["type"] in SETTABLE and k not in EXPOSURE + AUTO_EXPOSURE + ("gain",))
+    lim["controls"] = {"names": names} if names else {"off": True, "why": "this camera has no other control"}
+    return lim
 
 
 def avf_devices():
@@ -350,7 +380,9 @@ def avf_devices():
             m = re.search(r"\]\s*\[(\d+)\]\s*(.+)$", line)
             if m:
                 out.append({"id": AVF + m.group(1), "model": m.group(2).strip(), "serial": "",
-                            "pixel_formats": ["Mono8"]})
+                            "pixel_formats": ["Mono8"],
+                            "limits": {k: {"off": True, "why": "AVFoundation (a trial on macOS) sets no control"}
+                                       for k in CTRL_SETTINGS}})
     return out
 
 
