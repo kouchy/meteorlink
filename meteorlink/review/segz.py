@@ -855,7 +855,8 @@ def _sources(srcs, ext):
     out = []
     for s in srcs:
         if os.path.isdir(s):
-            out.extend((p, False) for p in list_segments(layout.Paths(s).recording, both=True) if p.endswith(ext))
+            for r in layout.recordings_of(s):   # a night of layout 3: the segments of each of its cameras
+                out.extend((p, False) for p in list_segments(layout.Paths(r).recording, both=True) if p.endswith(ext))
         else:
             out.append((s, True))
     return out

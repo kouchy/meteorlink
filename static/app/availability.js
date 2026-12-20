@@ -2,18 +2,25 @@ import {$, DEF, esc, NET, num, setDis, ST} from './base/core.js';
 import {store} from './base/theme.js';
 import {M_OPTI, mSame} from './monitor/end.js';
 import {rActions} from './replay/groundtruth.js';
-import {untilErr, updDest} from './start/form.js';
+import {fillMore, untilErr, updDest} from './start/form.js';
 import {camOf} from './start/drivers.js';
 import {effPix, rateNow, recIssue, updPix} from './start/kind.js';
 import {updMode} from './start/options.js';
 
+// The night that keeps a camera busy ("driver:id"): its own night that records or stops; any one of the runner of
+// before (it knew one camera only). Several cameras may record at once, each with its night.
+export function camBusy(key, s = ST) {
+  const blocks = (s && s.cameras && s.cameras.length ? s.cameras : [{night: s && s.night}]).map(b => b.night || {});
+  return blocks.find(n => (n.running || n.stopping) && (!n.camera_key || n.camera_key === key)) || null;
+}
+
 // ---------------- what is possible now: every button that cannot work is disabled and says why ----------------
 export function updActions() {
   const s = ST; if (!s) return;
-  const n = s.night || {}, run = !!n.running, d = s.disk || {}, pv = !!(s.preview && s.preview.running), off = NET.down ? 'no answer from the dashboard' : '';
-  fillFolders(); const sd = selFolder();
-  const cam = camOf($('#f_cam').value);
-  const why = off || (run ? `a ${n.simulated ? 'simulated ' : ''}night is already running: stop it first (header)` : '')
+  const n = s.night || {}, d = s.disk || {}, pv = !!(s.preview && s.preview.running), off = NET.down ? 'no answer from the dashboard' : '';
+  fillFolders(); fillMore(); const sd = selFolder();
+  const cam = camOf($('#f_cam').value), fb = camBusy($('#f_cam').value);
+  const why = off || (fb ? `${fb.camera_name ? 'camera ' + fb.camera_name : 'the camera'} records a ${fb.simulated ? 'simulated ' : ''}night already: stop it first (header), or choose another camera` : '')
     || (!cam ? 'no camera: the drivers see none (Camera: Look again once it is plugged in)' : '')
     || (cam.problem ? `camera ${cam.model || cam.id}: ${cam.problem}` : '')
     || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
@@ -23,9 +30,10 @@ export function updActions() {
   setDis('#startBtn', why);
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';
-  setDis('#camBtn', off || (run ? 'a night is running: the camera is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
-  setDis('#camSave', off || (run ? 'a night is running: the camera is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
-  setDis('#prevStart', off || (run ? 'a night is running: watch it with its own live view' : pv ? 'the preview is already running' : noCam));
+  const run = !!camBusy($('#c_cam').value);   // the camera of this panel records
+  setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
+  setDis('#camSave', off || (run ? 'this camera records a night: it is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
+  setDis('#prevStart', off || (run ? 'this camera records a night: watch it with its own live view' : pv ? 'the preview is already running' : noCam));
   $('#prevMsg').textContent = !run && !pv && noCam ? '⚠ ' + noCam : '';
   setDis('#prevStop', off || (pv ? '' : 'no preview is running'));
   const mwhy = off || (n.stopping ? 'the night is stopping' : !(s.fmdt && s.fmdt.params) ? 'FMDT has not started yet'

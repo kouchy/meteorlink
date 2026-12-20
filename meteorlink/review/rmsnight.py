@@ -22,7 +22,7 @@ def is_rms(folder):
     """True when the folder is a night of RMS: FF files and no session file of MeteorLink (a night of ours has one; a
     stray seg_*.bin among FF files does not make it ours)."""
     try:
-        return (rms.Reader.probe(folder) and not layout.is_layout2(folder)
+        return (rms.Reader.probe(folder) and not layout.is_layout2(folder) and not layout.is_night3(folder)
                 and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder)))
     except OSError:
         return False
@@ -32,7 +32,7 @@ def is_video(folder):
     """True when the folder is a folder of videos (formats/video.py) and no night of ours or of RMS."""
     try:
         return (video.Reader.probe(folder) and not rms.Reader.probe(folder) and not layout.is_layout2(folder)
-                and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder)))
+                and not layout.is_night3(folder) and not any(n.startswith("session_") and n.endswith(".json") for n in os.listdir(folder)))
     except OSError:
         return False
 

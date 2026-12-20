@@ -502,7 +502,7 @@ from meteorlink.review import host, review
 loaded = sorted(m for m in sys.modules if m.startswith(("meteorlink.campaign", "meteorlink.machine", "meteorlink.web")))
 assert not loaded, loaded
 night = sys.argv[1]
-assert review.replay_sources({}) == {"running": None, "nights": []}
+assert review.replay_sources({}) == {"running": None, "running_all": [], "nights": []}
 assert not review.night_allowed(night)
 class H(host.Host):
     def night_roots(self): return [(os.path.dirname(night), "night")]

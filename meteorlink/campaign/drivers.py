@@ -126,7 +126,7 @@ def camera_problems(look_again_s=300, night_driver=None, look=True):
         threading.Thread(target=_look_all, daemon=True, name="camera-look").start()
     res = []
     for name, (_, r) in sorted(hits.items()):
-        if night_driver is not None and name != night_driver:
+        if night_driver is not None and name not in ({night_driver} if isinstance(night_driver, str) else night_driver):
             continue
         for c in r.get("cameras") or []:
             if c.get("problem") and c.get("alert") in ("error", "warn"):

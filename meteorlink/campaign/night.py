@@ -23,8 +23,8 @@ def tag_time(tag):
         return None
 
 
-def end_override_file():
-    return os.path.join(nightctl.files()["dir"], "end_override.json")
+def end_override_file(rid):
+    return os.path.join(nightctl.files(rid)["dir"], "end_override.json")
 
 
 CAMPAIGN_START = time.time()
@@ -45,15 +45,52 @@ def runner_lost(run, quiet_s=120, settle_s=90):
     return time.time() - t > quiet_s
 
 
-def current_night():
-    """The night planned last (plan.json) and what its runner says (run.json): (night, procs, state). state holds
-    the plan and the run as they are on the disk."""
-    plan, run = nightctl.plan(), nightctl.state()
-    procs = scan_procs(run)
+def error_id(rid, e):
+    """The id of a failure of a runner as the page and acknowledged.json know it: <runner>/<id> (unique among the
+    runners; the ids of the one runner of before as they were)."""
+    return "%s/%s" % (rid, e) if rid and e else e
+
+
+def nights_shown():
+    """The runners Monitor shows: those that record, else that are stopping or waiting, and those of the last night
+    (the name of the night of the newest plan) that have ended. Recording first, then the newest."""
+    out = []
+    for rid in nightctl.runner_ids():
+        plan = nightctl.plan(rid)
+        out.append((rid, plan, nightctl.state(rid)))
+    if not out:
+        return []
+    last = max(out, key=lambda x: x[1].get("created") or 0)[1].get("night")
+    keep = [x for x in out if nightctl.running(x[2]) or nightctl.runner_alive(x[2]) or x[1].get("night") == last]
+    keep.sort(key=lambda x: (not nightctl.running(x[2]), -(x[1].get("created") or 0)))
+    return keep
+
+
+def current_nights():
+    """[(night, procs, state)] of the runners Monitor shows (nights_shown)."""
+    return [night_of(rid, plan, run) for rid, plan, run in nights_shown()]
+
+
+def current_night(rid=False):
+    """(night, procs, state) of the runner rid; rid not given: the first one Monitor shows (one that records), or
+    nothing planned."""
+    if rid is not False:
+        return night_of(rid, nightctl.plan(rid), nightctl.state(rid))
+    shown = nights_shown()
+    if shown:
+        return night_of(*shown[0])
+    return night_of(None, {}, {})
+
+
+def night_of(rid, plan, run):
+    """The night of the runner rid (its plan.json) and what it says (run.json): (night, procs, state). state holds the
+    plan and the run as they are on the disk."""
+    procs = scan_procs(dict(run, runner=rid))
     running = nightctl.running(run)
-    night = {"running": running, "from_dashboard": bool(plan), "out": plan.get("out")}
+    night = {"running": running, "from_dashboard": bool(plan), "out": plan.get("out"), "runner": rid,
+             "night": plan.get("night"), "camera_key": plan.get("camera_key")}
     if plan:
-        stop = read_json(nightctl.files()["stop"], {}) or {}
+        stop = read_json(nightctl.files(rid)["stop"], {}) or {}
         fm = run.get("fmdt") or {}
         night.update(
             status=run.get("status") or ("starting" if nightctl.runner_alive(run) else "not started"),
@@ -61,11 +98,11 @@ def current_night():
             night_started=tag_time((run.get("launches") or [None])[0]) or plan.get("created"),
             until=plan.get("until"), duration_min=plan.get("duration_min"), launch=run.get("launch"),
             resumes=run.get("resumes", 0), events=(run.get("events") or [])[-5:], error=run.get("error"),
-            error_id=run.get("error_id"), waiting=run.get("waiting"), runner_lost=runner_lost(run),
+            error_id=error_id(rid, run.get("error_id")), waiting=run.get("waiting"), runner_lost=runner_lost(run),
             driver=(plan.get("driver") or {}).get("name"), camera=plan.get("camera_label") or plan.get("camera"),
             camera_name=plan.get("camera_name"),
             simulated=bool(plan.get("simulated")), restart_after_reboot=bool(plan.get("restart_after_reboot")),
-            fmdt_state=fm.get("state"), fmdt_error=fm.get("error"), fmdt_error_id=fm.get("error_id"),
+            fmdt_state=fm.get("state"), fmdt_error=fm.get("error"), fmdt_error_id=error_id(rid, fm.get("error_id")),
             fmdt_preset=((plan.get("fmdt") or {}).get("preset") or {}).get("name"),
             fmdt_enabled=bool((plan.get("fmdt") or {}).get("enabled")), fmdt_why_off=(plan.get("fmdt") or {}).get("why_off"),
             console_log=run.get("console_log"),
@@ -74,7 +111,7 @@ def current_night():
         night["stopping"] = False
     end = nightrun.plan_end(plan) if plan else None
     night["end_planned"] = end
-    ov = read_json(end_override_file(), {}) or {}
+    ov = read_json(end_override_file(rid), {}) or {} if plan else {}
     if running and ov.get("plan_id") == plan.get("plan_id") and ov.get("t") and (end is None or ov["t"] < end):
         end = ov["t"]
         night["end_override"] = True
@@ -82,16 +119,30 @@ def current_night():
     return night, procs, {"plan": plan, "run": run}
 
 
-def set_end_override(t):
-    """The end moved earlier from Monitor (None: back to the planned end)."""
-    plan = nightctl.plan()
+def runner_of(p):
+    """(the runner a request of Monitor is about: p["runner"], else the one that records; error). "" names the
+    runner of before."""
+    if "runner" in p and p["runner"] is not None:
+        rid = p["runner"] or None
+        if rid not in nightctl.runner_ids():
+            return None, "no night of the runner %s" % rid
+        return rid, None
+    running = nightctl.running_ids()
+    if len(running) > 1:
+        return None, "%d cameras record: which one? (runner)" % len(running)
+    return (running[0] if running else current_night()[0].get("runner")), None
+
+
+def set_end_override(rid, t):
+    """The end of the night of the runner rid moved earlier from Monitor (None: back to the planned end)."""
+    plan = nightctl.plan(rid)
     if t is None:
         try:
-            os.remove(end_override_file())
+            os.remove(end_override_file(rid))
         except FileNotFoundError:
             pass
     else:
-        write_json(end_override_file(), {"plan_id": plan.get("plan_id"), "t": t, "set": iso(time.time())})
+        write_json(end_override_file(rid), {"plan_id": plan.get("plan_id"), "t": t, "set": iso(time.time())})
 
 
 def meteors_info(out, launch, n=12):

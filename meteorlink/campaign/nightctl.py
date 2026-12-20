@@ -1,14 +1,20 @@
-"""Campaign's side of the night runner (meteorlink/campaign/nightrun.py): write the plan of a night, start the runner
+"""Campaign's side of the night runners (meteorlink/campaign/nightrun.py): write the plan of a night, start its runner
 in its own systemd user unit, read what it says, ask it to stop or to restart FMDT.
 
-The unit, meteorlink-night.service, is written by Campaign at each start (its ExecStart names this copy of
-MeteorLink) and enabled, so that systemd starts the runner again after a crash of the runner or a restart of the
-machine: the runner itself decides whether the night is resumed (nightrun.Runner.decide). Stopping or restarting the
-dashboard never touches it. Without systemd (macOS, a container) the runner is started in a session of its own: it
-outlives the dashboard too, but nothing starts it again.
+One runner per camera that records: several cameras record at the same time, each with its runner, its plan and
+its state in STATE_DIR/nights/<runner>/ (<runner>: an id made of the name of the camera, kept for that camera). The
+template unit meteorlink-night@.service is written by Campaign at each start (its ExecStart names this copy of
+MeteorLink); its instance meteorlink-night@<runner>.service is enabled, so that systemd starts the runner again after
+a crash of the runner or a restart of the machine: the runner itself decides whether the night is resumed
+(nightrun.Runner.decide). Stopping or restarting the dashboard never touches it. Without systemd (macOS, a container)
+the runner is started in a session of its own: it outlives the dashboard too, but nothing starts it again.
+
+STATE_DIR/night/ and meteorlink-night.service: the one runner of before; still read (a night of before shows in
+Monitor), never started again; its unit is disabled at the first start of a runner.
 """
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -19,12 +25,55 @@ import uuid
 from meteorlink.campaign import nightrun
 from meteorlink.core import HERE, STATE_DIR, iso, run
 
-UNIT = "meteorlink-night.service"
+UNIT = "meteorlink-night@.service"         # the template: one instance per runner
+LEGACY_UNIT = "meteorlink-night.service"   # the one runner of before
 UNIT_DIR = os.path.expanduser("~/.config/systemd/user")
 
 
-def files():
-    return nightrun.files(STATE_DIR)
+def unit_of(rid):
+    return "meteorlink-night@%s.service" % rid if rid else LEGACY_UNIT
+
+
+def files(rid=None):
+    return nightrun.files(STATE_DIR, rid)
+
+
+def nights_dir():
+    return os.path.join(STATE_DIR, "nights")
+
+
+def runner_ids():
+    """The runners that have a plan: their ids, sorted; None for the one runner of before (STATE_DIR/night/)."""
+    out = []
+    try:
+        names = sorted(os.listdir(nights_dir()))
+    except OSError:
+        names = []
+    for n in names:
+        if re.fullmatch(nightrun.RUNNER_RE, n) and os.path.isfile(os.path.join(nights_dir(), n, "plan.json")):
+            out.append(n)
+    if os.path.isfile(files(None)["plan"]):
+        out.append(None)
+    return out
+
+
+def rid_for(key, name):
+    """The runner of a camera ("driver:id"): the one that recorded it last, else a new id made of its name."""
+    for rid in runner_ids():
+        if rid and plan(rid).get("camera_key") == key:
+            return rid
+    base = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", (name or "camera").lower())).strip("-")[:40] or "camera"
+    if not re.match(r"[a-z0-9]", base):
+        base = "camera-" + base
+    taken = set(r for r in runner_ids() if r)
+    try:
+        taken |= set(os.listdir(nights_dir()))
+    except OSError:
+        pass
+    rid, k = base, 2
+    while rid in taken:
+        rid, k = "%s-%d" % (base, k), k + 1
+    return rid
 
 
 def unit_quote(s):
@@ -44,7 +93,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=%s %s run --state-dir %s
+ExecStart=%s %s run --state-dir %s --runner %%i
 Restart=on-failure
 RestartSec=5
 # SIGTERM to the runner only: it stops the driver, lets FMDT write its tracks, then ends
@@ -60,41 +109,66 @@ def has_systemd():
     return bool(shutil.which("systemctl")) and run(["systemctl", "--user", "show-environment"], timeout=5)[0] == 0
 
 
-def plan():
-    return nightrun.read_json(files()["plan"], {}) or {}
+def plan(rid=None):
+    return nightrun.read_json(files(rid)["plan"], {}) or {}
 
 
-def state():
-    """What the runner of the last plan says (run.json), {} when no night was ever planned."""
-    p = plan()
-    r = nightrun.read_json(files()["run"], {}) or {}
+def state(rid=None):
+    """What the runner of the last plan of rid says (run.json), {} when no night was ever planned."""
+    p = plan(rid)
+    r = nightrun.read_json(files(rid)["run"], {}) or {}
     return r if r.get("plan_id") and r.get("plan_id") == p.get("plan_id") else {}
 
 
-def runner_alive(r=None):
-    r = r if r is not None else state()
+def runner_alive(r):
     return nightrun.alive((r.get("pids") or {}).get("runner"))
 
 
-def running(r=None):
-    """A night is going on: its runner is alive and has not ended its night."""
-    r = r if r is not None else state()
+def running(r=None, rid=None):
+    """The night of a runner is going on: it is alive and has not ended its night. No r nor rid: any runner."""
+    if r is None and rid is None:
+        return any(running(rid=x) for x in runner_ids() if x) or running(state(None))
+    r = r if r is not None else state(rid)
     return bool(r) and r.get("status") not in nightrun.STATUS_FINAL + ("interrupted",) and runner_alive(r)
 
 
-def start(new_plan):
-    """Write the plan and start the runner; returns (plan_id, error)."""
-    f = files()
+def running_ids():
+    """The runners recording now (None: the one of before)."""
+    return [x for x in runner_ids() if running(state(x))]
+
+
+def retire_legacy():
+    """The unit of the one runner of before: disabled once it records no more (it would start it again at boot)."""
+    if not os.path.exists(os.path.join(UNIT_DIR, LEGACY_UNIT)) or running(state(None)):
+        return
+    run(["systemctl", "--user", "disable", LEGACY_UNIT], timeout=20)
+    try:
+        os.remove(os.path.join(UNIT_DIR, LEGACY_UNIT))
+    except OSError:
+        pass
+
+
+def start(new_plan, rid):
+    """Write the plan of the runner rid and start it; returns (plan_id, error)."""
+    if not rid or not re.fullmatch(nightrun.RUNNER_RE, rid):
+        return None, "runner id %r: %s" % (rid, nightrun.RUNNER_RE)
+    f = files(rid)
     new_plan = dict(new_plan, plan_id=uuid.uuid4().hex[:12], created=time.time(), created_iso=iso(time.time()),
-                    boot_id=nightrun.boot_id())   # a plan of another boot never starts a night by itself
+                    boot_id=nightrun.boot_id(), runner=rid)   # a plan of another boot never starts a night by itself
     os.makedirs(f["dir"], exist_ok=True)
     for k in ("stop", "live", "paused"):   # nothing of the night before
         try:
             os.remove(f[k])
         except FileNotFoundError:
             pass
+    try:
+        os.remove(os.path.join(f["dir"], "end_override.json"))
+    except FileNotFoundError:
+        pass
     nightrun.write_json(f["plan"], new_plan)
     if has_systemd():
+        retire_legacy()
+        unit = unit_of(rid)
         path = os.path.join(UNIT_DIR, UNIT)
         try:
             os.makedirs(UNIT_DIR, exist_ok=True)
@@ -106,40 +180,40 @@ def start(new_plan):
                 run(["systemctl", "--user", "daemon-reload"], timeout=20)
         except OSError as e:
             return None, "cannot write the unit %s: %s" % (path, e)
-        run(["systemctl", "--user", "enable", UNIT], timeout=20)   # at boot: the runner decides to resume or not
-        run(["systemctl", "--user", "reset-failed", UNIT], timeout=10)
-        rc, out = run(["systemctl", "--user", "start", UNIT], timeout=30)
+        run(["systemctl", "--user", "enable", unit], timeout=20)   # at boot: the runner decides to resume or not
+        run(["systemctl", "--user", "reset-failed", unit], timeout=10)
+        rc, out = run(["systemctl", "--user", "start", unit], timeout=30)
         if rc != 0:
-            return None, "systemctl --user start %s: %s" % (UNIT, out.strip()[-300:])
+            return None, "systemctl --user start %s: %s" % (unit, out.strip()[-300:])
     else:
         log = open(os.path.join(f["dir"], "runner_console.log"), "ab")
-        subprocess.Popen([sys.executable, os.path.join(HERE, "nightrun.py"), "run", "--state-dir", STATE_DIR],
+        subprocess.Popen([sys.executable, os.path.join(HERE, "nightrun.py"), "run", "--state-dir", STATE_DIR, "--runner", rid],
                          stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=HERE)
     return new_plan["plan_id"], None
 
 
-def wait_started(plan_id, timeout=20):
+def wait_started(plan_id, rid, timeout=20):
     """The state of the runner once it records or refused (or after timeout s): run.json."""
     t0 = time.time()
     r = {}
     while time.time() - t0 < timeout:
-        r = nightrun.read_json(files()["run"], {}) or {}
+        r = nightrun.read_json(files(rid)["run"], {}) or {}
         if r.get("plan_id") == plan_id and r.get("status") in ("running",) + nightrun.STATUS_FINAL:
             return r
         time.sleep(0.25)
     return r if r.get("plan_id") == plan_id else {}
 
 
-def stop(force=False):
-    """Ask the runner to stop the night: stop.json, then SIGTERM. Returns the pid signalled or None. Once asked, only
-    force (Force the stop) signals it again: a second SIGTERM kills the driver at once."""
-    p, r = plan(), state()
+def stop(rid, force=False):
+    """Ask the runner rid to stop its night: stop.json, then SIGTERM. Returns the pid signalled or None. Once asked,
+    only force (Force the stop) signals it again: a second SIGTERM kills the driver at once."""
+    p, r = plan(rid), state(rid)
     if not p:
         return None
-    if not force and ((nightrun.read_json(files()["stop"], {}) or {}).get("plan_id") == p.get("plan_id")):
+    if not force and ((nightrun.read_json(files(rid)["stop"], {}) or {}).get("plan_id") == p.get("plan_id")):
         return (r.get("pids") or {}).get("runner")   # asked already (another page, end_watch): nothing more
     try:
-        nightrun.write_json(files()["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
+        nightrun.write_json(files(rid)["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
     except OSError:   # the internal disk full: the night is stopped anyway (marked interrupted, not stopped from here)
         pass
     pid = (r.get("pids") or {}).get("runner")
@@ -152,8 +226,8 @@ def stop(force=False):
     return None
 
 
-def signal_runner(sig):
-    pid = (state().get("pids") or {}).get("runner")
+def signal_runner(sig, rid):
+    pid = (state(rid).get("pids") or {}).get("runner")
     if nightrun.alive(pid):
         try:
             os.kill(pid, sig)
@@ -163,18 +237,23 @@ def signal_runner(sig):
     return None
 
 
-def fmdt_restart():
+def fmdt_restart(rid):
     """New values in fmdt_live.json, or the pause file changed: the runner restarts FMDT (SIGUSR1)."""
-    return signal_runner(signal.SIGUSR1)
+    return signal_runner(signal.SIGUSR1, rid)
 
 
-def fmdt_retry():
+def fmdt_retry(rid):
     """FMDT given up after a crash loop: try it again (SIGUSR2)."""
-    return signal_runner(signal.SIGUSR2)
+    return signal_runner(signal.SIGUSR2, rid)
+
+
+def ack_file():
+    return os.path.join(nights_dir(), "acknowledged.json")
 
 
 def acknowledged():
-    return nightrun.read_json(files()["ack"], {}) or {}
+    """{error id: when} of every runner (the file of the one runner of before too)."""
+    return dict(nightrun.read_json(files(None)["ack"], {}) or {}, **(nightrun.read_json(ack_file(), {}) or {}))
 
 
 def acknowledge(error_ids):
@@ -183,4 +262,5 @@ def acknowledge(error_ids):
     a = acknowledged()
     for e in error_ids:
         a[e] = iso(time.time())
-    nightrun.write_json(files()["ack"], dict(list(a.items())[-50:]))
+    os.makedirs(nights_dir(), exist_ok=True)
+    nightrun.write_json(ack_file(), dict(list(a.items())[-200:]))

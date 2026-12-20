@@ -343,10 +343,10 @@ def night_dir(night, folder=None):
 
 # ----------------------------------------------- what the page changes ---------------------------------------------- #
 
-def _running_out():
-    from meteorlink.campaign.night import current_night   # night.py imports what imports this module
-    n = current_night()
-    return os.path.realpath(n["out"]) if n.get("running") and n.get("out") else None
+def _running_outs():
+    """The folders being recorded now (one per camera that records)."""
+    from meteorlink.campaign.night import current_nights   # night.py imports what imports this module
+    return [os.path.realpath(n["out"]) for n, _, _ in current_nights() if n.get("running") and n.get("out")]
 
 
 def _inside(path, folder):
@@ -383,9 +383,8 @@ def unmount_disk(p):
     d = next((x for x in external_disks(fresh=True) if x["uuid"] == uuid), None)
     if not d or not d["mount"]:
         return 404, {"error": "this disk is not mounted"}
-    out_ = _running_out()
-    if out_ and _inside(out_, d["mount"]):
-        return 409, {"error": "the night running records on this disk: stop it first"}
+    if any(_inside(o, d["mount"]) for o in _running_outs()):
+        return 409, {"error": "a night running records on this disk: stop it first"}
     rc, out = run(["udisksctl", "unmount", "--no-user-interaction", "-b", d["dev"] or "/dev/disk/by-uuid/" + uuid], timeout=60)
     LAST[uuid] = {"t": time.time(), "ok": rc == 0, "msg": out.strip()}
     external_disks(fresh=True)
@@ -470,9 +469,8 @@ def set_folder(p):
         return 404, {"error": "no such folder in the list" + (" (it comes from --base, for this run only)" if key.startswith("cli:") else "")}
     now = next((x for x in folders() if x["key"] == key), {})
     if act == "remove":
-        out_ = _running_out()
-        if out_ and now.get("path") and _inside(out_, now["path"]):
-            return 409, {"error": "the night running records in this folder: stop it first"}
+        if now.get("path") and any(_inside(o, now["path"]) for o in _running_outs()):
+            return 409, {"error": "a night running records in this folder: stop it first"}
         F.remove(f)
     elif act == "write":
         v = p.get("value") is True

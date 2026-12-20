@@ -7,7 +7,7 @@
 Python 3.11 or newer and numpy. Serves a single page (static/index.html) and a small JSON API:
   - pre-flight checks (disks, clock/chrony, GPS, the camera through its driver, FMDT, systemd)
   - start a night: the plan of the night is written and the night runner (nightrun.py) records it in its own
-    systemd user unit, meteorlink-night.service: closing the dashboard, the browser, the RDP or SSH link, or a crash
+    systemd user unit, meteorlink-night@<camera>.service (one per camera that records): closing the dashboard, the browser, the RDP or SSH link, or a crash
     of the dashboard never stops the acquisition; the dashboard reads what the runner says (run.json)
   - monitor: parses acquisition.log status lines, FMDT runs, meteor clips, disk autonomy, clock and GPS
   - stop: asks the runner to stop (the driver closes its segments, FMDT writes its tracks), then shows the summary

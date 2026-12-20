@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-from meteorlink.review import segz
+from meteorlink.review import layout, segz
 from meteorlink.machine import timesource
 
 from meteorlink.core import CFG, Cached, GB_PER_HOUR, STATE_DIR, run
@@ -135,10 +135,18 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     elif not chosen:
         add("Folder of the nights", "error", "%s cannot be written now" % (folder or "the default folder"))
     for n in [night if night and re.match(r"^[\w-]{1,32}$", night) else default_night()]:
-        nd = night_dir(n, chosen["path"]) if chosen else None
-        segs = len(segz.list_segments(os.path.join(nd, "recording"))) + len(segz.list_segments(nd)) if nd else 0
+        root = night_dir(n, chosen["path"]) if chosen else None
+        cname = next((c["name"] for c in drivers.cameras() if c.get("key") == camera), None) if camera else None
+        if root and layout.is_layout2(root):
+            add("Night folder %s" % n, "error", "%s is in layout 2 (the files of one camera at its root): night.py "
+                "migrate --camera NAME puts them in the folder of their camera first" % root)
+            continue
+        nd = os.path.join(root, cname) if root and cname else None
+        segs = len(segz.list_segments(os.path.join(nd, "recording"))) if nd else 0
         if segs:
             add("Night folder %s" % n, "warn", "%s already contains %d raw segments (a new launch appends)" % (nd, segs))
+        elif root and cname:
+            add("Night folder %s" % n, "ok", "%s" % nd)
     simulated = bool(cam and cam.get("simulated"))
     c = check_clock()
     sim = " (a simulated camera: not needed)" if simulated else ""
@@ -193,7 +201,8 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     except (OSError, ValueError):
         pass
     if has_systemd():
-        add("Night runner", "ok", "systemd user unit meteorlink-night.service: the night does not depend on the dashboard")
+        add("Night runner", "ok", "systemd user unit meteorlink-night@<camera>.service: the night of each camera does not "
+                                  "depend on the dashboard")
         rc, out = run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger"], timeout=5)
         if "Linger=no" in out:
             add("Session", "warn", "linger is off: the night stops if ALL sessions (RDP + SSH) are logged out, and it is "

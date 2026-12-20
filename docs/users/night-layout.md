@@ -1,24 +1,37 @@
 # The folder of a night
 
-A night is one folder that holds **everything** about it: what the sensor produced, how it was recorded, the time
+A night is one folder that holds **everything** about it: what each camera produced, how it was recorded, the time
 references, what FMDT detected and the ground truth. It can be copied, archived or published as it is: no file of
 a night names a path outside of it.
 
-!!! note "Layout 2"
-    This page describes **layout 2**, the one MeteorLink writes: Campaign (its night runner and the camera
-    drivers) records every new night in it, and every reader of
-    MeteorLink (Replay, the Catalog, `segz.py`, `logz.py`) reads it. The nights of December 2026 were recorded in the
-    first layout, every file at the root: `night.py migrate` moves them into this one (below). A folder that is not
-    in layout 2 (an extract downloaded from the Catalog, a night not migrated yet) is still read as one flat folder.
+!!! note "Layout 3"
+    This page describes **layout 3**, the one MeteorLink writes: a night holds **one folder per camera**, named
+    after the camera (its name in Campaign, Camera / Replay), so that several cameras can record the same night. The
+    folder of a camera holds what the whole night held in layout 2. Campaign (its night runner and the camera
+    drivers) records every new night in it; every reader of MeteorLink (Replay, the Catalog, `segz.py`, `logz.py`)
+    reads the folder of a camera, and Replay lists each camera of a night as a source (`2026-12-20/East`).
+
+    Older nights: layout 1 (every file at the root, the nights of December 2026 before their migration) and
+    layout 2 (the folders below at the root of the night, one camera). `night.py migrate` moves them into layout 3
+    (below). A night of layout 2 is still read as it is; Campaign refuses to record into one (it would mix two
+    layouts): migrate it first. A folder in no layout (an extract downloaded from the Catalog) is read as one flat
+    folder.
 
     `meteorlink/review/layout.py` is the one place that knows the folders: every reader and writer asks it.
 
 ## The tree
 
 ```text
-<night>/
-  README.md                 what is here; generated from night.json, never edited by hand
-  night.json                the manifest: layout version, identity of the night, every file with size and SHA-256
+<night>/                    the date of its evening: 2026-12-20
+  night.json                {"layout": 3, "night": "2026-12-20"}: what this folder is
+  <camera>/                 a folder per camera, its name: East, Geminids west, acA1920-40um 40000000...
+    (as below)
+```
+
+The folder of a camera:
+
+```text
+<camera>/
   recording/                what the sensor produced
     seg_<UTC>.binz            frames, lossless (see Raw segments)
     seg_<UTC>.csv             one row per frame: Local_UT, Hardware_BlockID, Status, Frame_Index, Camera_Timestamp
@@ -56,26 +69,40 @@ a night names a path outside of it.
 
 ## `night.json`
 
+Written by the night runner when the first camera of a night starts (and by `night.py migrate`): today it holds
+`layout` (`3`) and `night` (the name of the folder). What follows is planned, with `night.py describe`:
+
 | Key | Holds |
 |---|---|
-| `layout` | `2` |
+| `layout` | `3` |
 | `night` | id, start and end (UTC), the sessions (start, end, frames), the total of frames |
 | `sensor` | kind (`frame` or `event`), model, width, height, pixel format, frame rate; optics and position (from the GPS) when known |
 | `recording` | format (`meteorlink-segments`), codec |
 | `files` | every file: relative path, size, SHA-256, `frozen` (true for the recorded part) |
 | `written_by` | the version of MeteorLink, the date |
 
-## Moving a night of layout 1 into layout 2
+## Moving an older night into layout 3
 
-The nights of December 2026 were recorded with every file at the root of their folder (`13/`, `12/`). `night.py
-migrate` moves them into the folders above and renames the folder after its date. It only **renames, on the same
-disk**: nothing is copied and the segments are not read, so it takes seconds.
+`night.py migrate` moves a night of layout 2 into the folder of its camera, and a night of layout 1 (every file at
+the root: `13/`, `12/`) first into the folders of layout 2, renaming it after its date, then into the folder of its
+camera. It only **renames, on the same disk**: nothing is copied and the segments are not read, so it takes seconds.
 
 ```bash
-python3 night.py migrate --dry-run NIGHT    # what would be done: the moves by folder, the files rewritten, the new name
-python3 night.py migrate NIGHT              # does it
-python3 night.py migrate --undo NIGHT       # the night as it was before, byte for byte
+python3 night.py migrate --dry-run --camera NAME NIGHT   # what would be done
+python3 night.py migrate --camera NAME NIGHT             # does it
+python3 night.py migrate --undo NIGHT                    # layout 3 back to 2; once more: 2 back to 1, byte for byte
 ```
+
+- **`--camera NAME`**: the camera that recorded the night, the name of its folder: the name the camera has in
+  Campaign (Camera / Replay), so that its next nights go in a folder of the same name. A night of layout 2 recorded
+  by Campaign names it in `config/camera.json`: `--camera` is then not needed. Several nights of one camera:
+  `night.py migrate --camera NAME NIGHT1 NIGHT2`.
+- **Layout 2 to 3**: every entry of the night moves into `<camera>/`, `night.json` is written; the journal
+  `layout3_migration.json` at the root of the night lets `--undo` put it back (refused once another camera has
+  recorded into the night). The copy of the ground truth that Campaign keeps aside is now kept per camera of each
+  night.
+
+### From layout 1 to layout 2
 
 | From layout 1 | To layout 2 |
 |---|---|

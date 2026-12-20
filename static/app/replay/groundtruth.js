@@ -380,14 +380,15 @@ export async function rLoadSources(keep) {
   R.sources = S0;
   const S = R.sources, opts = [];
   const nightTxt = rNightTxt;
-  if (S.running) { const n = S.nights.find(n => n.running); opts.push({grp: 'Current night (running now)', v: 'night:' + S.running, t: `● ${n && n.simulated ? 'SIMULATED night' : 'Night'} ${n ? nightTxt(n) : S.running.split('/').pop()}`}); }
+  S.nights.filter(n => n.running).forEach(n => opts.push({grp: 'Current night (running now)', v: 'night:' + n.folder, t: `● ${n.simulated ? 'SIMULATED night' : 'Night'} ${nightTxt(n)}`}));   // a camera each
   S.nights.filter(n => !n.running && !n.simulated).forEach(n => opts.push({grp: 'Recorded nights', v: 'night:' + n.folder, t: 'Night ' + nightTxt(n)}));
   S.nights.filter(n => !n.running && n.simulated).forEach(n => opts.push({grp: 'Simulated nights (demo camera, emulator)', v: 'night:' + n.folder, t: 'Simulated night ' + nightTxt(n)}));
-  if (!S.running) opts.push({grp: 'Camera', v: 'preview', t: '◉ Camera preview (live view of the camera, no night running)'});
+  opts.push({grp: 'Camera', v: 'preview', t: S.running ? '◉ Camera preview (live view of a camera that does not record)' : '◉ Camera preview (live view of the camera, no night running)'});
   const sel = $('#r_src'), grps = [...new Set(opts.map(o => o.grp))];
   sel.innerHTML = opts.length ? grps.map(g => `<optgroup label="${esc(g)}">` + opts.filter(o => o.grp === g).map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('') + '</optgroup>').join('') : '<option value="">(nothing recorded yet)</option>';
   const prevOn = ST && ST.preview && ST.preview.running;
-  const pick = keep && opts.find(o => o.v === keep) ? keep : (S.running ? 'night:' + S.running : (prevOn ? 'preview' : (opts[0] || {}).v));
+  const shown = ST && ST.night && ST.night.running && ST.night.out, live = S.nights.find(n => n.running && n.folder === shown);   // the camera of Monitor
+  const pick = keep && opts.find(o => o.v === keep) ? keep : (S.running ? 'night:' + (live ? live.folder : S.running) : (prevOn ? 'preview' : (opts[0] || {}).v));
   if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick) await rSelect(pick); }
 }
 // what the Source list says of a night (everything the old "Source:" bar said, + the disk holding it)

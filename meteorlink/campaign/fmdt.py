@@ -8,7 +8,7 @@ import time
 from meteorlink.review import layout
 from meteorlink.campaign import nightctl, presets
 from meteorlink.core import iso, tail_lines, write_json
-from meteorlink.campaign.night import current_night
+from meteorlink.campaign.night import current_night, runner_of
 from meteorlink.review.fmdtparams import check_fmdt_params  # shared with MeteorLink Catalog (its requests of computation)
 
 
@@ -32,40 +32,49 @@ def fmdt_pause(p):
     runner (the driver closes the FIFO: FMDT ends cleanly, its tracks written; the runner does not start it again
     while the file is there). Start: the file removed, the runner starts FMDT within a second."""
     paused = bool(p.get("paused"))
-    night, procs, _ = current_night()
+    rid, err = runner_of(p)
+    if err:
+        return 400, {"error": err}
+    night, procs, _ = current_night(rid)
     if not night["running"]:
         return 409, {"error": "no night running"}
     if not night.get("fmdt_enabled"):
         return 409, {"error": "no detection during this night: %s" % (night.get("fmdt_why_off") or "FMDT off")}
-    f = nightctl.files()
+    f = nightctl.files(rid)
     if not paused:
         try:
             os.remove(f["paused"])
         except FileNotFoundError:
             pass
         if night.get("fmdt_state") == "given_up":
-            nightctl.fmdt_retry()
+            nightctl.fmdt_retry(rid)
         return 200, {"ok": True, "paused": False}
     with open(f["paused"], "w") as fo:
         fo.write(iso(time.time()) + "\n")
     if procs["fmdt"]:
-        nightctl.fmdt_restart()
+        nightctl.fmdt_restart(rid)
     return 200, {"ok": True, "paused": True}
 
 
 def fmdt_retry(p):
     """FMDT given up after a crash loop: the night runner tries it again."""
-    night, _, _ = current_night()
+    rid, err = runner_of(p)
+    if err:
+        return 400, {"error": err}
+    night, _, _ = current_night(rid)
     if not night["running"] or night.get("fmdt_state") != "given_up":
         return 409, {"error": "FMDT was not given up"}
-    nightctl.fmdt_retry()
+    nightctl.fmdt_retry(rid)
     return 200, {"ok": True}
 
 
 def apply_fmdt_live(p):
     """Change the 4 FMDT settings (and any other FMDT options, `opts`) of the running night without stopping the
     recording: fmdt_live.json, then SIGUSR1 to the night runner, which restarts FMDT with them (FMDT ends cleanly)."""
-    night, procs, state = current_night()
+    rid, err = runner_of(p)
+    if err:
+        return 400, {"error": err}
+    night, procs, state = current_night(rid)
     if not night["running"]:
         return 409, {"error": "no night running"}
     if not night.get("fmdt_enabled"):
@@ -79,11 +88,11 @@ def apply_fmdt_live(p):
         _, err = presets.check_fmdt_options(opts, presets.fmdt_known(), pre.get("more"))
         if err:
             return 400, {"error": err}
-    write_json(nightctl.files()["live"], {"values": vals, "opts": opts, "t": iso(time.time()), "preset": p.get("preset")})
-    pid = nightctl.fmdt_restart()
+    write_json(nightctl.files(rid)["live"], {"values": vals, "opts": opts, "t": iso(time.time()), "preset": p.get("preset")})
+    pid = nightctl.fmdt_restart(rid)
     if not pid:
         return 409, {"error": "the night runner does not answer"}
-    return 200, {"ok": True, "pid": pid, "file": nightctl.files()["live"], "values": vals, "opts": opts}
+    return 200, {"ok": True, "pid": pid, "file": nightctl.files(rid)["live"], "values": vals, "opts": opts}
 
 
 class TermFile:

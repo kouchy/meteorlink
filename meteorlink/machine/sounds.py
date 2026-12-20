@@ -483,12 +483,13 @@ def _status_loop():
     while True:
         try:
             st = status_fn()
-            night = st.get("night") or {}
+            nights = [b.get("night") or {} for b in st.get("cameras") or []] or [st.get("night") or {}]
             alerts = [a for a in st.get("alerts") or [] if a.get("key")]
             cur = {a["key"]: a for a in alerts}
-            EV["out"] = night.get("out") if night.get("running") else None
+            EV["outs"] = [n["out"] for n in nights if n.get("running") and n.get("out")]   # every camera that records
+            EV["out"] = EV["outs"][0] if EV["outs"] else None
             # "only during a night": a night that failed and is not acknowledged yet still counts (its alarm is heard)
-            EV["running"] = bool(night.get("running")) or any(
+            EV["running"] = bool(EV["outs"]) or any(
                 k.startswith("night-failed|") and a.get("level") == "error" for k, a in cur.items())
             now = time.time()
             if EV["keys"] is None:   # dashboard start: what is already there is the baseline (no burst of sounds)
@@ -528,22 +529,23 @@ def _status_loop():
 def _clip_loop():
     while True:
         try:
-            out = EV["out"]
-            if not out:
-                EV["clips"] = None
-            else:
+            outs = list(EV.get("outs") or [])
+            seen = EV["clips"] if isinstance(EV["clips"], dict) else {}
+            seen = {o: v for o, v in seen.items() if o in outs}
+            for out in outs:   # the clips of every camera that records
                 d = layout.Paths(out).clips
                 try:
                     names = {e.name for e in os.scandir(d) if e.name.endswith(".mp4")}
                 except OSError:
                     names = set()
-                if EV["clips"] is None or EV["clips"][0] != out:
-                    EV["clips"] = (out, names)   # night start / dashboard start: baseline
+                if out not in seen:
+                    seen[out] = names   # night start / dashboard start: baseline
                 else:
-                    new = names - EV["clips"][1]
+                    new = names - seen[out]
                     if new:
-                        EV["clips"] = (out, names)
+                        seen[out] = names
                         fire("meteor", n=len(new), why=", ".join(sorted(new))[:100])
+            EV["clips"] = seen or None
         except Exception as e:
             print("sound clips:", e, flush=True)
         time.sleep(0.25)

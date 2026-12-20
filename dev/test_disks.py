@@ -71,7 +71,7 @@ def fake_run(cmd, timeout=10, env=None):
 FAIL_MOUNT = False
 RUNNING = [None]
 disks.run = fake_run
-disks._running_out = lambda: RUNNING[0]
+disks._running_outs = lambda: [RUNNING[0]] if RUNNING[0] else []
 os.makedirs(os.path.join(MOUNTS["AAAA-1111"], "meteors", "cam1", "2026-12-12"))
 os.makedirs(os.path.join(TMP, "internal", "nights"))
 ext = lambda: disks.external_disks(fresh=True)   # lsblk is read at most every 2 s: again now, the test changed the disks

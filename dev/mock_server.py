@@ -1381,6 +1381,11 @@ def build_status(w, now):
         alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % disk["int_free_gb"], key="int-20")
     r["alerts"] = alerts
     r["phase"] = "stopping" if night.get("stopping") else ("running" if running else ("finished" if out and r.get("summary") else "idle"))
+    # as Campaign: a block per camera Monitor shows (the demo has one camera at a time)
+    night.update(runner="demo", camera_key="%s:%s" % (night.get("driver"), (w.last[1] or {}).get("cam_id")) if w.last else None)
+    r["cameras"] = [dict({k: r[k] for k in ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk",
+                                            "black", "phase") if k in r}, runner="demo", name=night.get("camera_name"))]
+    r["recording"] = 1 if running else 0
     return r
 
 
@@ -1589,11 +1594,10 @@ def cameras():
         if c["driver"] not in ms:
             continue
         key = "%s:%s" % (c["driver"], c["id"])
-        own = CAMERA_NAMES.get(key) or c.get("name")
-        res.append(dict(c, key=key, driver_label=ms[c["driver"]]["label"], name=own,
-                        name_from="user" if CAMERA_NAMES.get(key) else "driver" if c.get("name") else None,
-                        driver_name=c.get("name"), simulated=bool(c.get("simulated", ms[c["driver"]]["simulated"]))))
-    return res
+        res.append(dict(c, key=key, driver_label=ms[c["driver"]]["label"],
+                        simulated=bool(c.get("simulated", ms[c["driver"]]["simulated"]))))
+    from meteorlink.campaign import camnames
+    return camnames.name_all(res, dict(CAMERA_NAMES))   # as Campaign: every camera has a name
 
 
 def set_camera_name(w, now, p):
@@ -1606,7 +1610,8 @@ def set_camera_name(w, now, p):
     why = camnames.check_name(name)
     if why:
         return 400, {"error": "camera name %r: %s" % (name, why)}
-    other = next((c["key"] for c in cameras() if c["key"] != key and (c.get("name") or "").lower() == name.lower()), None)
+    other = next((c["key"] for c in cameras() if c["key"] != key and c["name_from"] != "default"
+                  and (c.get("name") or "").lower() == name.lower()), None)
     if other:
         return 400, {"error": "the name %s is already the one of the camera %s" % (name, other)}
     CAMERA_NAMES[key] = name
@@ -2065,7 +2070,8 @@ def replay_sources(w, now):
                     "disk": os.path.basename(n.disk), "kind": "night", "name": n.name, "running": live,
                     "simulated": n.kind == "demo night", "camera": "Demo camera" if n.kind == "demo night" else "acA1920-40um"})
     rec.sort(key=lambda x: x["start"], reverse=True)
-    return {"running": w.live.folder if w.run and w.live else None, "nights": rec}
+    cur = w.live.folder if w.run and w.live else None
+    return {"running": cur, "running_all": [cur] if cur else [], "nights": rec}
 
 
 def replay_info(w, now, q):

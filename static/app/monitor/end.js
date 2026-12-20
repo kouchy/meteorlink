@@ -2,7 +2,7 @@ import {$, api, ask, busy, esc, fmtDur, notify, setDis, ST} from '../base/core.j
 import {dtAttach, dtParse, dtUtcNow, dtVal} from '../base/datetime.js';
 import {updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
-import {poll} from './status.js';
+import {MON, poll} from './status.js';
 import {optRows} from '../start/options.js';
 import {FP_KEYS, fpValues, mInit, setMInit} from '../start/presets.js';
 
@@ -76,12 +76,12 @@ export function init() {
     const t = mEndParsed(); if (isNaN(t)) return;
     if (!await ask({title: 'Change the end of the night?', yes: 'Set the end', html:
       `The night will stop cleanly at <b>${fmtUtc(t).slice(11)} UTC</b> · <b>${fmtLoc(t).slice(11)} ${esc(tzName(t))}</b> (${fmtUtc(t).slice(0, 10)} UTC), in ${fmtDur((t - Date.now()) / 1000)}.`})) return;
-    const r = await api('/api/night/end', {until: fmtUtc(t).replace(' ', 'T')});
+    const r = await api('/api/night/end', {until: fmtUtc(t).replace(' ', 'T'), runner: MON.rid});
     if (r.error) notify('error', 'End not changed: ' + r.error); else notify('ok', `The night will stop at ${fmtUtc(t).slice(11)} UTC · ${fmtLoc(t).slice(11)} ${tzName(t)}`);
     mEndInit = null; await poll();
   });
   $('#m_endReset').onclick = () => busy($('#m_endReset'), async () => {
-    const r = await api('/api/night/end', {reset: true});
+    const r = await api('/api/night/end', {reset: true, runner: MON.rid});
     if (r.error) notify('error', r.error); else notify('ok', 'Back to the planned end');
     mEndInit = null; await poll();
   });
@@ -89,20 +89,20 @@ export function init() {
   $('#m_apply').onclick = () => busy($('#m_apply'), async () => {
     const v = fpValues('m'), o = mOpts();
     if (!await ask({title: 'Apply these FMDT settings now?', yes: 'Apply now', html: `<span class="mono">${esc(FP_KEYS.map(k => v[k]).join(' / '))}${o ? '<br>' + esc(o) : ''}</span><br>FMDT is restarted with these values: about 3 s without detection. The acquisition and the raw recording continue.`})) return;
-    const r = await api('/api/fmdt/apply', {values: v, opts: o, preset: $('#m_preset').value || null});
+    const r = await api('/api/fmdt/apply', {values: v, opts: o, preset: $('#m_preset').value || null, runner: MON.rid});
     if (r.error) notify('error', 'FMDT settings not applied: ' + r.error); else notify('ok', 'Sent: FMDT restarts with the new values in a few seconds');
     setTimeout(poll, 4000);
   });
   $('#m_pause').onclick = () => busy($('#m_pause'), async () => {
     if (ST && ST.night && ST.night.fmdt_state === 'given_up') {   // after a crash loop: one more try, with the same values
-      const r = await api('/api/fmdt/retry', {});
+      const r = await api('/api/fmdt/retry', {runner: MON.rid});
       if (r.error) notify('error', 'FMDT not started: ' + r.error); else notify('ok', 'FMDT starts again in a few seconds');
       setTimeout(poll, 2500); return;
     }
     const stop = !(ST && ST.fmdt && ST.fmdt.paused);
     if (!await ask(stop ? {title: 'Stop FMDT?', yes: '⏸ Stop FMDT', danger: true, html: 'FMDT ends cleanly (its tracks and clips are written) and is not restarted: <b>no meteor detection</b> until you start it again. The acquisition and the raw recording go on.'}
       : {title: 'Start FMDT again?', yes: '▶ Start FMDT', html: 'FMDT starts again within a few seconds, with the settings below, on the frames from now on (the frames recorded while it was stopped can be analyzed later).'})) return;
-    const r = await api('/api/fmdt/pause', {paused: stop});
+    const r = await api('/api/fmdt/pause', {paused: stop, runner: MON.rid});
     if (r.error) notify('error', (stop ? 'FMDT not stopped: ' : 'FMDT not started: ') + r.error);
     else notify('ok', stop ? 'FMDT stopped: the acquisition goes on without detection' : 'FMDT starts again in a few seconds');
     setTimeout(poll, 2500);

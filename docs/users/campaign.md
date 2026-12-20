@@ -62,14 +62,18 @@ the header. Without a password everybody can do everything (open mode). See [Sev
   session this needs the polkit rule of the install step `polkit-disks`.
 
 !!! info "The night does not depend on the page"
-    A start writes the plan of the night (`~/.local/state/meteorlink/night/plan.json`) and starts the **night runner**
-    (`nightrun.py`) in its own systemd user unit, `meteorlink-night.service`, written by Campaign. The runner starts
-    the camera driver, FMDT, the GPS log and the clock records, restarts FMDT when it ends, and writes what it does in
-    `night/run.json` and in `acquisition/night_runner.log` of the night. Closing the browser, restarting or a crash of
+    A start writes the plan of the night of a camera (`~/.local/state/meteorlink/nights/<runner>/plan.json`, the
+    runner being named after the camera: `east`, `geminids-west`) and starts its **night runner** (`nightrun.py`) in
+    its own systemd user unit, `meteorlink-night@<runner>.service` (the template `meteorlink-night@.service` is
+    written by Campaign). **One runner per camera**: several cameras record at the same time, each in its folder of
+    the night, and each can be stopped alone. A runner starts the camera driver, FMDT, the GPS log and the clock
+    records, restarts FMDT when it ends, and writes what it does in `nights/<runner>/run.json` and in
+    `acquisition/night_runner.log` of the folder of its camera. Closing the browser, restarting or a crash of
     the dashboard, or losing the RDP / SSH link does not stop it: the dashboard only reads `run.json`. A crash of the
     runner itself is restarted by systemd and the night goes on in the same folder. Linger keeps the services of the
-    user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is off). Its console:
-    `journalctl --user -u meteorlink-night -f`. Without systemd (a Mac, a container) the runner runs in a session of
+    user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is off). Their console:
+    `journalctl --user -u 'meteorlink-night@*' -f`. The unit of before (`meteorlink-night.service`, one camera) is
+    disabled at the first start of a runner. Without systemd (a Mac, a container) the runner runs in a session of
     its own: it outlives the dashboard, nothing restarts it.
 
 ## The page
@@ -82,8 +86,8 @@ the header. Without a password everybody can do everything (open mode). See [Sev
 | **Camera / Replay** | `#camera` | the camera preview, the replay of a night, the labelling of the ground truth |
 | **Logs** | `#logs` | the raw logs of the acquisition, of the night runner and of FMDT |
 
-The header shows the state of the night, the UTC time of the machine with the local time, **Stop night** while a
-night runs, the notifications (🔔), the people connected, the role button, the settings (⚙) and full screen.
+The header shows the state of the night (**RUNNING ×2**: two cameras record), the UTC time of the machine with the
+local time, **Stop night** while a night runs (**Stop nights…** when several cameras record), the notifications (🔔), the people connected, the role button, the settings (⚙) and full screen.
 
 - A button that cannot act now is disabled; its tooltip says why.
 - Every action answers with a notification at the top right; errors stay 20 s. Alerts and their history are in
@@ -119,8 +123,9 @@ linger). The other blocks of the tab:
 Nothing about the disks or the folders is written in the code: they are chosen in **Machine → Disks and folders**
 and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the same at the next start.
 
-- **Folders of the nights.** Each one holds night folders (`<folder>/<night>`, a night being named after the date of
-  its evening: `2026-12-13`, [The folder of a night](night-layout.md)). Replay reads them all; Start records
+- **Folders of the nights.** Each one holds night folders (`<folder>/<night>/<camera>`, a night being named after the
+  date of its evening, `2026-12-13`, and holding a folder per camera, named after it: [The folder of a
+  night](night-layout.md)). Replay reads them all; Start records
   in the one marked ★ unless another one is chosen in its list, and only in those ticked *write*. **Add a folder…**
   opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
   made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
@@ -167,9 +172,10 @@ the camera took in a new file, in `~/.config/meteorlink/drivers/<driver>/`: the 
 
 **Name of this camera** (same panel): a name of your own for the camera chosen, on this machine (East, Zenith, Roof
 webcam…), saved in `~/.config/meteorlink/camera_names.json`. It is shown in the camera lists and in Monitor and written
-in the night (`config/camera.json`). Unique on the machine (case ignored); letters, digits, space `_ . -`, 40 at most,
-since it will name the folder of the camera in a night of several cameras. Empty: the camera's own name (a demo camera
-of a playlist, the user-defined name of a Basler camera, set in pylon Viewer), else its model and serial number.
+in the night (`config/camera.json`). It names the folder of the camera in each night (`<night>/<name>/`): give it
+before the first night of the camera, so that all its nights use the same folder. Unique on the machine (case
+ignored); letters, digits, space `_ . -`, 40 at most. Empty: the camera's own name (a demo camera of a playlist, the
+user-defined name of a Basler camera, set in pylon Viewer), else a name made of its model and serial number.
 
 ### Set the night: the Start tab
 
@@ -230,6 +236,13 @@ notification centre during the night.
 **Restart after reboot.** Ticked, a night interrupted by a reboot or a power cut starts again by itself at boot,
 until its planned end (see [After a reboot](#after-a-reboot)).
 
+**Several cameras.** Each camera records its own night, in its folder `<night>/<its name>/`, with its own runner.
+Start one camera, then another one later from the same form (Start refuses only a camera that records already), or
+tick **Start at the same time** under the camera: the cameras ticked start with it, each with the settings and the
+FMDT preset of its last night (its driver's defaults and the preset of its model when it has none); the night, the
+stop time, the folder, the compression, the segments and the options of the form apply to all. Each one says whether
+it started. A camera preview or configuration is refused only on a camera that records.
+
 A banner always says what the button will start: **REAL NIGHT** (orange, real camera) or **SIMULATED NIGHT**
 (blue, no real camera). Clicking it runs the pre-flight checks; the confirmation lists the
 failed checks and the warnings.
@@ -238,7 +251,12 @@ failed checks and the warnings.
 
 ### Monitor
 
-Refreshed every 5 s. Tiles: state, elapsed time and time left, camera fps, gaps, grab errors and pool overflows
+Refreshed every 5 s. When several cameras record (or recorded the last night), a row of buttons above the tiles
+chooses the camera shown, with its state; everything below (tiles, charts, messages, summary, the blocks of the
+night, the Logs tab) is about that camera. The free space of a disk is shared: its hours left count every camera
+that writes on it. An alert says its camera when several are shown.
+
+Tiles: state, elapsed time and time left, camera fps, gaps, grab errors and pool overflows
 (total and last 5 min), disk write rate, free space and hours left, *Pixels at 0* (warning at 1 % or more), FMDT (frames
 sent, dropped, restarts, sky background used as black, noise), meteor clips, clock and GPS, machine load (CPU, RAM,
 swap, temperature). Below: charts of the last hours, acquisition messages, the final summary, and **Files & folders**,
@@ -266,7 +284,8 @@ While a night runs, Monitor also offers:
 | Meteor clips | the clips of the night; a click opens the player |
 
 **Stop night** (header) ends the night cleanly: the driver closes its segments, FMDT writes its tracks and the summary
-appears in Monitor. While it stops, the button becomes **Force the stop**: the camera driver is killed at once (the
+appears in Monitor. When several cameras record, **Stop nights…** asks which ones (the one shown in Monitor is
+ticked), or all of them; the others go on. While it stops, the button becomes **Force the stop**: the camera driver is killed at once (the
 segment being written may be cut). A driver that has not ended 4 min after the stop is killed by the night runner
 anyway; one still running 5 min after the planned end of the night is stopped.
 
@@ -378,13 +397,13 @@ for operators (403 `{"need": "operator"}` to an observer), except logging in and
 
 | Routes | What |
 |---|---|
-| `GET /api/status` | everything Monitor shows; also `presence`: `{"mode": "open"\|"roles", "count", "operators": [{"name", "since"}], "observers", "me": {"role", "name"}}`. It is the heartbeat of the page |
+| `GET /api/status` | everything Monitor shows: `cameras`, a block per camera (`runner`, `name`, `night`, `acq`, `fmdt`, `meteors`, `disk`, `phase`...), the first one (recording) also at the top; `recording`, how many cameras record; also `presence`: `{"mode": "open"\|"roles", "count", "operators": [{"name", "since"}], "observers", "me": {"role", "name"}}`. It is the heartbeat of the page |
 | `GET /api/defaults`, `/api/cameras?fresh=1`, `/api/preflight?camera=<driver:id>&settings=<JSON>&hours=11`, `/api/clock` | the defaults of Start, the cameras of the drivers, the pre-flight checks, the clock |
 | `GET /api/fmdt/presets`, `POST /api/fmdt/preset` (`{"preset", "overwrite"}`), `/api/fmdt/preset/delete` (`{"name"}`) | the FMDT presets; save or delete one of the user |
-| `POST /api/fmdt/apply`, `/api/fmdt/pause`, `/api/fmdt/retry` | FMDT during the night: new values, stop / start, try again after it was given up |
-| `GET /api/log?which=acq\|console\|fmdt\|preview&n=300` | the Logs tab |
+| `POST /api/fmdt/apply`, `/api/fmdt/pause`, `/api/fmdt/retry` | FMDT during the night: new values, stop / start, try again after it was given up; `runner` names the camera when several record |
+| `GET /api/log?which=acq\|console\|fmdt\|preview&n=300&runner=` | the Logs tab |
 | `GET /api/frame.png?scale=2&gain=0&auto=1&stretch=linear`, `/api/clip?path=` | the latest frame, a meteor clip |
-| `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, gps_log, restart_after_reboot, force, allow_internal}`), `/api/stop`, `/api/start/check` | start, stop, check FMDT options typed by hand |
+| `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, gps_log, restart_after_reboot, force, allow_internal}`; `cameras: [keys]` starts several, `results` says each), `/api/stop` (`{runner}`, `{runners: [...]}` or `{all: true}`), `/api/start/check` | start, stop, check FMDT options typed by hand |
 | `POST /api/configure` (`{camera, settings}`), `/api/preview/start` (`{camera, settings, minutes}`), `/api/preview/stop` | the camera settings, the camera preview |
 | `POST /api/auth/login` (`{"password", "name"}`), `/api/auth/logout`, `/api/auth/password` | the roles: 403 wrong password, 409 name already used, 429 too many attempts; `"password": ""` removes it |
 | `GET /api/machine/net` | Wi-Fi and remote desktop, read only, cached 5 s; `rows` are the lines of the page (`{key, name, level, value, detail, cmd}`) |

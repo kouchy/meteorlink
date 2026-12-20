@@ -630,10 +630,16 @@ def test_campaign_camera_names(tmp):
         assert camnames.set_name("v4l2:/dev/new", "Zenith", camnames.name_all([{"key": "v4l2:/dev/new"}]))[0] == 200
         assert camnames.load() == {"basler:1": "East", "v4l2:/dev/new": "Zenith"}
         # names of drivers: those that break the rules are left out; two alike: the first only
-        cams = camnames.name_all([{"key": "a:1", "name": "x/y"}, {"key": "b:1", "name": "Dup"}, {"key": "c:1", "name": "dup"},
-                                  {"key": "d:1", "name": "east"}])
+        cams = camnames.name_all([{"key": "a:1", "name": "x/y", "model": "acA1920-40um", "serial": "40000001"},
+                                  {"key": "b:1", "name": "Dup"}, {"key": "c:1", "name": "dup", "model": "Dup"},
+                                  {"key": "d:1", "name": "east", "model": "pylon camera emulator (test pattern)",
+                                   "serial": "0815-0000"},
+                                  {"key": "e:1", "name": "recording"}, {"key": "v4l2:/dev/v4l/by-path/x"}])
         assert [(c["name"], c["name_from"], c["driver_name"]) for c in cams] == [
-            (None, None, "x/y"), ("Dup", "driver", "Dup"), (None, None, "dup"), (None, None, "east")], cams
+            ("acA1920-40um 40000001", "default", "x/y"), ("Dup", "driver", "Dup"), ("Dup 2", "default", "dup"),
+            ("pylon camera emulator test pat 0815-0000", "default", "east"), ("e", "default", "recording"),
+            ("v4l2", "default", None)], cams
+        assert all(not camnames.check_name(c["name"]) for c in cams)
         open(camnames.path(), "w").write("{broken")
         assert camnames.load() == {}
     finally:

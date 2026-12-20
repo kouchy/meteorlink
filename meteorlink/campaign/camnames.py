@@ -1,8 +1,9 @@
 """The names the operator gives to the cameras of this machine (Camera / Replay): <config folder>/camera_names.json,
 {"driver:id": "name"}. A name is shown in Start and Monitor and written in the night (config/camera.json); it is unique
 on the machine, case ignored, and made of letters, digits, space _ . - so that it can name a folder (the cameras of a
-night side by side). A camera without one is named by its driver when the driver gives a name (a demo camera of a
-playlist, the user-defined name of a Basler camera), else shown by its model and serial number."""
+night side by side, layout 3). A camera without one is named by its driver when the driver gives a name (a demo camera
+of a playlist, the user-defined name of a Basler camera), else after its model and serial number (name_from
+"default"): every camera has a name, the folder of its recordings in a night."""
 
 import json
 import os
@@ -41,8 +42,9 @@ def name_of(key, driver_name=None, names=None):
 
 
 def name_all(cams, names=None):
-    """Sets name, name_from and driver_name of each camera {key, name (the driver's)}: the operator's names first, then
-    the drivers' that no other camera has (case ignored): a name stays unique on the machine."""
+    """Sets name, name_from and driver_name of each camera {key, name (the driver's), model, serial}: the operator's
+    names first, then the drivers' that no other camera has (case ignored), then a name made of the model and serial
+    number of the others ("default"): every camera has one, unique on the machine."""
     names = load() if names is None else names
     taken = {v.lower() for v in names.values()}
     for c in cams:
@@ -50,11 +52,35 @@ def name_all(cams, names=None):
         own, src = name_of(c["key"], c.get("name"), names)
         if src == "driver":
             if own.lower() in taken:
-                own, src = None, None   # another camera has it: shown by its model and serial number
+                own, src = None, None   # another camera has it: a default name below
             else:
                 taken.add(own.lower())
         c["name"], c["name_from"] = own, src
+    for c in cams:
+        if not c["name"]:
+            base = default_name(c)
+            name, k = base, 2
+            while name.lower() in taken:
+                suffix = " %d" % k
+                name, k = base[:40 - len(suffix)].rstrip(" .") + suffix, k + 1
+            taken.add(name.lower())
+            c["name"], c["name_from"] = name, "default"
     return cams
+
+
+def default_name(c):
+    """A name made of the model and serial number of a camera (only the characters of a name), else of its driver."""
+    clean = lambda s: re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 _.-]", "", str(s or ""))).strip(" ._-")
+    model, serial = clean(c.get("model")), clean(c.get("serial"))
+    if serial and serial.lower() != model.lower():
+        name = ("%s %s" % (model[:39 - len(serial)].rstrip(" ._-"), serial)).strip() if len(serial) < 36 else serial[:40]
+    else:
+        name = model[:40]
+    name = name.strip(" ._-")
+    if not name or check_name(name):
+        name = clean(c.get("driver") or str(c.get("key", "")).partition(":")[0])[:30] or "camera"
+        name = name if not check_name(name) else "camera"
+    return name
 
 
 def check_name(name):
@@ -63,7 +89,8 @@ def check_name(name):
         return "a name of 1 to 40 letters, digits, space _ . -, beginning with a letter or a digit"
     if name.strip() != name or name.endswith("."):
         return "no space at its end, no dot at its end"
-    return ""
+    from meteorlink.review import layout
+    return layout.camera_name_error(name)   # not a name of the folders of a night
 
 
 def set_name(key, name, cameras):
@@ -80,8 +107,8 @@ def set_name(key, name, cameras):
         return 400, {"error": "camera %s: not seen by its driver now (plugged in? Look again)" % key}
     with _LOCK:
         names = load()
-        others = {k: names.get(k) or c.get("name") for k, c in seen.items()
-                  if k != key and (names.get(k) or c.get("name"))}   # seen now, named (the file first: it is newest)
+        given = lambda k, c: names.get(k) or (c.get("name") if c.get("name_from") != "default" else None)
+        others = {k: given(k, c) for k, c in seen.items() if k != key and given(k, c)}   # seen now, named (not by default)
         if name:
             why = check_name(name)
             if why:

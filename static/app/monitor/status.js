@@ -71,16 +71,57 @@ export function drawCharts(s) {
 
   $('#chartsH').style.display = [...document.querySelectorAll('#charts .chart')].some(c => c.style.display !== 'none') ? '' : 'none';
 }
+// ---------------- the camera Monitor shows: one block of the status per camera (its night runner) ----------------
+export const MON = {rid: null, raw: null, phases: {}};   // rid: the runner shown ('' the runner of before)
+const BLOCK = ['night', 'acq', 'fmdt', 'meteors', 'summary', 'paths', 'console_tail', 'disk', 'black', 'phase', 'camera_usb'];
+export const camRid = b => (b && b.runner) || '';
+export function pickCamera(raw) {   // the status with the block of the camera shown at the top (what every tab reads)
+  const cams = raw.cameras || [];
+  const o = Object.assign({}, raw, {phase_all: raw.phase, cameras: cams});
+  if (!cams.length) return o;
+  let b = cams.find(c => camRid(c) === MON.rid);
+  if (!b) { b = cams[0]; MON.rid = camRid(b); }
+  BLOCK.forEach(k => { o[k] = b[k]; });
+  o.cam = b;
+  return o;
+}
+export const recordingCams = s => ((s && s.cameras) || []).filter(b => b.night && b.night.running);
+function camTabs(s) {
+  const cams = s.cameras || [];
+  $('#monCamsBox').hidden = cams.length < 2;
+  if (cams.length < 2) return;
+  const lbl = b => b.name || (b.night && b.night.camera) || camRid(b) || 'camera';
+  $('#monCams').innerHTML = cams.map(b => `<button type="button" data-rid="${esc(camRid(b))}" aria-pressed="${camRid(b) === MON.rid}" title="${esc((b.night && b.night.out) || '')}">` +
+    `<span class="dot ${esc(b.phase)}"></span>${esc(lbl(b))}</button>`).join('');
+  const r = recordingCams(s).length;
+  $('#monCamsNote').textContent = r ? `${r} of ${cams.length} recording` : 'the cameras of the last night';
+}
+function camPhases(s) {   // what changed since the last refresh, camera by camera
+  const many = (s.cameras || []).length > 1, now = {};
+  (s.cameras || []).forEach(b => {
+    const k = camRid(b), was = MON.phases[k], n = b.night || {}, who = many && b.name ? `Camera ${b.name}: ` : '';
+    now[k] = b.phase;
+    if (was === undefined || was === b.phase) return;
+    if (b.phase === 'running') notify('ok', who + 'the night is running' + (n.out ? ': ' + n.out : ''));
+    else if (b.phase === 'stopping') notify('warn', who + 'the night is stopping (clean shutdown, up to a minute)…');
+    else if (was === 'running' || was === 'stopping') notify('info', who + 'the night is over: the acquisition stopped. See the final summary in Monitor.', 15000);
+  });
+  MON.phases = now;
+}
+
 export function render(s) {
   setST(s);
+  camTabs(s);
   const n = s.night || {}, a = s.acq || {}, L = a.last, d = s.disk || {}, ck = s.clock || {}, g = s.gps || {};
   const f = s.fmdt || {}, m = s.meteors || {};
-  const ph = $('#phase'); ph.textContent = s.phase.toUpperCase(); ph.className = 'badge b-' + s.phase;
+  const rec = recordingCams(s).length, pa = s.phase_all || s.phase;   // the header: every camera
+  const ph = $('#phase'); ph.textContent = pa.toUpperCase() + (rec > 1 ? ` ×${rec}` : ''); ph.className = 'badge b-' + pa;
+  ph.title = rec > 1 ? `${rec} cameras record: ` + recordingCams(s).map(b => b.name).join(', ') : '';
   if (s.now_epoch) { CLK.off = s.now_epoch * 1000 - Date.now(); CLK.ok = true; tickClock(); }   // meteor's (GPS) clock
-  $('#elapsed').textContent = n.running ? `| elapsed ${fmtDur(n.elapsed_s)} | ` + (n.remaining_s != null && n.end_iso
+  $('#elapsed').textContent = n.running ? (rec > 1 && n.camera_name ? `| ${n.camera_name} ` : '') + `| elapsed ${fmtDur(n.elapsed_s)} | ` + (n.remaining_s != null && n.end_iso
     ? `ends in ${fmtDur(n.remaining_s)} at ${n.end_iso.slice(11, 16)} UTC · ${new Date(Date.parse(n.end_iso)).toTimeString().slice(0, 5)} ${tzLabel(Date.parse(n.end_iso))}` : 'no end time') : '';
-  $('#stopBtn').style.display = n.running ? '' : 'none';
-  $('#stopBtn').textContent = n.stopping ? '■ Stopping… (force)' : '■ Stop night';
+  $('#stopBtn').style.display = rec ? '' : 'none';
+  $('#stopBtn').textContent = rec > 1 ? '■ Stop nights…' : n.stopping ? '■ Stopping… (force)' : '■ Stop night';
   renderAlerts();
 
   // tiles in three groups, always at the same place: what is recorded, what is detected, the machine
@@ -168,28 +209,28 @@ export function render(s) {
   $('#pathsTbl').innerHTML = '<tr><th colspan="3">' + (P.planned ? 'Will write' : 'Writes') + '</th></tr>' + (P.write || []).map(prow).join('') +
     '<tr><th colspan="3">Reads</th></tr>' + (P.read || []).map(prow).join('');
   $('#paths').textContent = [n.camera_name && (n.running || n.out) ? `camera “${n.camera_name}”` : '', a.camera_settings ? `camera: ${a.camera_settings}` : ''].filter(Boolean).join(' · ');
-  if (PHASE && PHASE !== s.phase) {   // what changed since the last refresh
-    if (s.phase === 'running') notify('ok', 'The night is running' + (n.out ? ': ' + n.out : ''));
-    else if (s.phase === 'stopping') notify('warn', 'The night is stopping (clean shutdown, up to a minute)…');
-    else if (PHASE === 'running' || PHASE === 'stopping') notify('info', 'The night is over: the acquisition stopped. See the final summary in Monitor.', 15000);
-  }
-  setPHASE(s.phase);
+  camPhases(s);
+  setPHASE(s.phase_all || s.phase);
   updActions();
   if (typeof renderLive === 'function') renderLive(s);
   if (typeof renderEnd === 'function') renderEnd(s);
   if ($('#tab-start').classList.contains('active') && typeof updPix === 'function') updPix();
   if (typeof R !== 'undefined' && R.src && R.src.kind === 'preview' && $('#tab-replay').classList.contains('active')) {
-    if (s.night.running) rLoadSources();   // a night started: its live view replaces the preview
+    if (s.night.running && !(s.preview && s.preview.running) && !(MON.prevWas)) rLoadSources();   // a night started: its live view replaces the preview
     else rPreviewInfo();
   }
+  MON.prevWas = !!(s.preview && s.preview.running);
 }
 export async function poll() {
-  const s = await api('/api/status');
-  if (s.error) {
+  const raw = await api('/api/status');
+  if (raw.error) {
+    const s = raw;
     if (!s.offline) notify('error', 'Status not available: ' + s.error);
     CLK.ok = false; $('#utc').textContent = (ST ? 'last update ' + ST.now.slice(11, 19) + 'Z' : 'no data');
     return;
   }
+  MON.raw = raw;
+  const s = pickCamera(raw);
   try { render(s); } catch (e) { notify('error', 'Cannot show the status: ' + e.message); }
   try { roleSet(s.presence); } catch (e) { /* the roles must never break the status */ }
   $('#demoB').hidden = !s.site_demo;   // the local demo server (dev/mock_server.py): no camera, nothing real
@@ -198,5 +239,10 @@ export async function poll() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  $('#monCams').addEventListener('click', e => {
+    const b = e.target.closest('button[data-rid]'); if (!b || !MON.raw) return;
+    MON.rid = b.dataset.rid;
+    try { render(pickCamera(MON.raw)); } catch (x) { notify('error', 'Cannot show the status: ' + x.message); }
+  });
   $('#charts').innerHTML = CHARTS.map(c => `<div class="chart loading"><div class="k"><span>${c[1]}</span><span id="cv_${c[0]}"></span></div><canvas id="cc_${c[0]}"></canvas></div>`).join('');
 }

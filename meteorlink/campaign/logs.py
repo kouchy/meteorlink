@@ -9,8 +9,9 @@ from meteorlink.campaign.fmdt import TermFile, fmdt_runs, terminal_lines
 from meteorlink.campaign.night import current_night
 
 
-def log_view(which, n, run=""):
-    night, procs, _ = current_night()
+def log_view(which, n, run="", runner=None):
+    """runner: the camera of Monitor ("" the runner of before); None: the one that records."""
+    night, procs, _ = current_night(runner or None) if runner is not None else current_night()
     res = {"path": None, "lines": [], "runs": []}
     out = night.get("out")
     if which == "acq" and out:

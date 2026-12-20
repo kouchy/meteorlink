@@ -27,7 +27,8 @@ drivers, the night runner, FMDT and its presets, the checks before the start, th
 ## How it fits together
 
 The night itself is not run by the web server: a start writes the **plan** of the night and starts the **night
-runner** (`nightrun.py`) in its own systemd user unit, `meteorlink-night.service`. The runner starts the camera
+runner** (`nightrun.py`) in its own systemd user unit, `meteorlink-night@<runner>.service`, one per camera that
+records (several cameras at once, `nightctl.py`). The runner starts the camera
 driver (`<driver> acquire`), which writes the raw segments and feeds FMDT through a FIFO, starts and restarts FMDT,
 records the GPS and the clock, and writes its state in `run.json`. The web server only **watches**: everything it
 shows is read again from `plan.json`, `run.json` and the files of the night. The dashboard can be restarted, crash,

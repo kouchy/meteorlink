@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of night.py migrate (meteorlink/review/layout.py): a night of layout 1 moved into layout 2 and back. Plain
+"""Tests of night.py migrate (meteorlink/review/layout.py): a night of layout 1 moved into layout 2 then 3, and back. Plain
 python3, no pytest:
 
     python3 dev/test_night.py
@@ -120,9 +120,15 @@ def test_migrate_and_undo(tmp):
     n, runs, no_logz = make_night(tmp)
     before = snapshot(n)
     rc, out = run("migrate", "--tz", "Europe/Paris", n)
+    assert rc == 1 and "which camera recorded it" in out and snapshot(n) == before, out
+    rc, out = run("migrate", "--tz", "Europe/Paris", "--camera", "East", n)
     assert rc == 0, out
-    m = os.path.join(tmp, "2026-12-13")
-    assert not os.path.exists(n) and os.path.isdir(m), os.listdir(tmp)
+    night = os.path.join(tmp, "2026-12-13")
+    assert not os.path.exists(n) and os.path.isdir(night), os.listdir(tmp)
+    assert sorted(os.listdir(night)) == ["East", "layout3_migration.json", "night.json"], os.listdir(night)
+    assert json.load(open(os.path.join(night, "night.json")))["layout"] == 3
+    m = os.path.join(night, "East")
+    assert layout.layout_of(night) == 3 and layout.cameras_of(night) == [m] and layout.label(m) == "2026-12-13/East"
     root = sorted(os.listdir(m))
     assert root == ["acquisition", "config", "fmdt", "ground_truth", "layout_migration.json", "recording", "time"], root
     assert len(os.listdir(os.path.join(m, "recording"))) == 24
@@ -140,13 +146,16 @@ def test_migrate_and_undo(tmp):
     j = json.load(open(os.path.join(m, "layout_migration.json")))
     assert j["state"] == "done" and j["folder_before"] == "13" and j["folder_after"] == "2026-12-13"
     assert layout.layout_of(m) == 2
+    assert layout.first_start(night) == layout.first_start(m) is not None
     # once more: nothing to do
-    rc, out = run("migrate", m)
+    rc, out = run("migrate", night)
     assert rc == 0 and "nothing to do" in out, out
-    # undo: the night of the field machine again, byte for byte
-    rc, out = run("migrate", "--undo", m)
+    # undo: layout 2, then layout 1: the night of the field machine again, byte for byte
+    rc, out = run("migrate", "--undo", night)
+    assert rc == 0 and layout.layout_of(night) == 2 and "night.json" not in os.listdir(night), out
+    rc, out = run("migrate", "--undo", night)
     assert rc == 0, out
-    assert not os.path.exists(m) and snapshot(n) == before
+    assert not os.path.exists(night) and snapshot(n) == before
     return "undo: byte-identical"
 
 
@@ -163,7 +172,7 @@ def test_interrupted(tmp):
         real(a, b)
     os.rename = flaky
     try:
-        rc, out = run("migrate", "--tz", "UTC", n)
+        rc, out = run("migrate", "--tz", "UTC", "--camera", "East", n)
     finally:
         os.rename = real
     assert rc == 1 and "simulated" in out and "run again to finish, or --undo" in out, out
@@ -174,11 +183,14 @@ def test_interrupted(tmp):
         subprocess.run(["cp", "-Rp", n, n2], check=True)
         rc, out = run("migrate", "--undo", n2)
         assert rc == 0 and snapshot(n2) == before, out
-    rc, out = run("migrate", n)
+    rc, out = run("migrate", "--camera", "East", n)
     assert rc == 0 and "interrupted" in out, out
-    m = os.path.join(tmp, "2026-12-13")
+    night = os.path.join(tmp, "2026-12-13")
+    m = os.path.join(night, "East")
     assert layout.layout_of(m) == 2 and not [x for x in os.listdir(m) if x.startswith(("seg_", "session_"))]
-    rc, out = run("migrate", "--undo", m)
+    rc, out = run("migrate", "--undo", night)
+    assert rc == 0, out
+    rc, out = run("migrate", "--undo", night)
     assert rc == 0 and snapshot(n) == before, out
 
 
@@ -187,19 +199,19 @@ def test_refused(tmp):
     before = snapshot(n)
     # the name is taken
     os.mkdir(os.path.join(tmp, "2026-12-13"))
-    rc, out = run("migrate", "--tz", "UTC", n)
+    rc, out = run("migrate", "--tz", "UTC", "--camera", "East", n)
     assert rc == 1 and "2026-12-13 already exists" in out and snapshot(n) == before, out
     os.rmdir(os.path.join(tmp, "2026-12-13"))
     # a file written a moment ago: the night may still be recorded
     write(os.path.join(n, "acquisition.log"), "new line\n")
-    rc, out = run("migrate", n)
+    rc, out = run("migrate", "--camera", "East", n)
     assert rc == 1 and "still being written" in out and not os.path.exists(os.path.join(n, "recording")), out
     # a name of layout 2 already used by a file
     old = time.time() - 86400
     os.utime(os.path.join(n, "acquisition.log"), (old, old))
     write(os.path.join(n, "recording"), "")
     os.utime(os.path.join(n, "recording"), (old, old))
-    rc, out = run("migrate", n)
+    rc, out = run("migrate", "--camera", "East", n)
     assert rc == 1 and "recording exists and is not a folder" in out, out
     os.remove(os.path.join(n, "recording"))
     # held by a process (a fake /proc)
@@ -209,7 +221,7 @@ def test_refused(tmp):
     os.symlink(os.path.join(os.path.realpath(n), "acquisition.log"), os.path.join(proc, "4242", "fd", "3"))
     layout.PROC, saved = proc, layout.PROC
     try:
-        rc, out = run("migrate", n)
+        rc, out = run("migrate", "--camera", "East", n)
     finally:
         layout.PROC = saved
     assert rc == 1 and "in use by fmdt-detect (pid 4242)" in out, out
@@ -250,9 +262,10 @@ def test_left_alone(tmp):
     for p in (os.path.join(n, "notes.txt"), os.path.join(n, "fmdt", "offline_x", "tracks.txt"),
               os.path.join(n, "fmdt", "offline_x")):
         os.utime(p, (old, old))
-    rc, out = run("migrate", "--keep-name", n)
+    rc, out = run("migrate", "--keep-name", "--camera", "East", n)
     assert rc == 0 and "left where it is (not part of layout 2): fmdt/offline_x, notes.txt" in out, out
-    assert os.path.isfile(os.path.join(n, "notes.txt")) and os.path.isdir(os.path.join(n, "fmdt", "offline_x"))
+    c = os.path.join(n, "East")   # in the folder of the camera, as the rest
+    assert os.path.isfile(os.path.join(c, "notes.txt")) and os.path.isdir(os.path.join(c, "fmdt", "offline_x"))
 
 
 def test_paths(tmp):
@@ -266,13 +279,50 @@ def test_paths(tmp):
                 os.path.isfile(os.path.join(p.acquisition, "acquisition.log")),
                 len(glob.glob(os.path.join(p.time, "chrony_*.txt"))), os.path.isfile(os.path.join(p.config, "camera_config.pfs")))
     before = seen(layout.Paths(n))
-    rc, out = run("migrate", "--keep-name", n)
+    rc, out = run("migrate", "--keep-name", "--camera", "East", n)
     assert rc == 0, out
-    after = seen(layout.Paths(n))
+    after = seen(layout.Paths(os.path.join(n, "East")))
     assert before == (1, 4, runs, 5, True, True, 12, True, 8, True), before
     assert after == (2,) + before[1:], after
-    assert layout.acquisition_of(os.path.join(n, "recording", "seg_x.binz")) == os.path.join(n, "acquisition")
+    c = os.path.join(n, "East")
+    assert layout.acquisition_of(os.path.join(c, "recording", "seg_x.binz")) == os.path.join(c, "acquisition")
+    assert layout.recordings_of(n) == [c] and layout.recordings_of(c) == [c]
     assert layout.Paths(os.path.join(tmp, "new"), layout.LAYOUT).recording == os.path.join(tmp, "new", "recording")
+
+
+def test_layout3(tmp):
+    """A night of layout 2 written by Campaign (its config/camera.json names the camera) to layout 3, refusals, undo."""
+    n, _runs, _ = make_night(tmp)
+    rc, out = run("migrate", "--tz", "UTC", "--keep-name", "--camera", "East", n)   # to layout 3, then back to 2
+    assert rc == 0, out
+    rc, out = run("migrate", "--undo", n)
+    assert rc == 0 and layout.layout_of(n) == 2, out
+    write(os.path.join(n, "config", "camera.json"), json.dumps({"name": "Roof cam", "driver": "basler"}))
+    rc, out = run("migrate", "--dry-run", n)
+    assert rc == 0 and "into Roof cam/" in out and layout.layout_of(n) == 2, out
+    for bad, why in (("x/y", "a name of 1 to 40"), ("recording", "a name of the layout"), ("East.", "no dot")):
+        rc, out = run("migrate", "--camera", bad, n)
+        assert rc == 1 and why in out and layout.layout_of(n) == 2, (bad, out)
+    old = time.time() - 86400
+    os.utime(os.path.join(n, "config", "camera.json"), (old, old))
+    rc, out = run("migrate", n)
+    assert rc == 0 and layout.cameras_of(n) == [os.path.join(n, "Roof cam")], out
+    # a second camera recorded the same night: --undo refuses (the night is not the one of one camera any more)
+    os.makedirs(os.path.join(n, "West", "recording"))
+    assert len(layout.cameras_of(n)) == 2
+    rc, out = run("migrate", "--undo", n)
+    assert rc == 1 and "more than its camera Roof cam" in out, out
+    os.rmdir(os.path.join(n, "West", "recording"))
+    os.rmdir(os.path.join(n, "West"))
+    rc, out = run("migrate", "--undo", n)
+    assert rc == 0 and layout.layout_of(n) == 2, out
+    # a night made by Campaign: night.json and the folders of its cameras; another folder is not a night of layout 3
+    new = os.path.join(tmp, "2026-12-20")
+    layout.write_manifest(new)
+    os.makedirs(os.path.join(new, "East", "recording"))
+    assert layout.layout_of(new) == 3 and layout.label(os.path.join(new, "East")) == "2026-12-20/East"
+    assert not layout.is_night3(os.path.join(new, "East")) and layout.label(n) == os.path.basename(n)
+    assert layout.camera_name_error("Night.JSON") and not layout.camera_name_error("Geminids east")
 
 
 def test_cli(tmp):
@@ -285,7 +335,7 @@ def test_cli(tmp):
 
 def main():
     tests = [test_dry_run, test_migrate_and_undo, test_interrupted, test_refused, test_names, test_left_alone, test_paths,
-             test_cli]
+             test_layout3, test_cli]
     print("python %s" % sys.version.split()[0])
     failed = 0
     for t in tests:

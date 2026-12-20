@@ -511,17 +511,22 @@ driver in any language should.
 
 A start in Campaign checks the form (destination, end, the camera and its settings against the manifest, the codec,
 the FMDT preset), runs `<driver> check`, then writes the **plan** of the night and starts the **night runner**
-(`nightrun.py`, code in `meteorlink/campaign/nightrun.py`) in its own systemd user unit, `meteorlink-night.service`.
-Campaign writes the unit at each start (`ExecStart=python3 nightrun.py run --state-dir <state>`,
-`Restart=on-failure`, `KillMode=mixed`, `TimeoutStopSec=300`) and enables it (`WantedBy=default.target`, for the
-restart after a reboot); without systemd, the runner is started in a session of its own. The runner is the only
-parent of the night's programs: a crash or a restart of Campaign changes nothing.
+(`nightrun.py`, code in `meteorlink/campaign/nightrun.py`) in its own systemd user unit,
+`meteorlink-night@<runner>.service`: **one runner per camera**, so that several cameras record at the same time,
+each in `<night>/<camera name>/` (a night of layout 3). The runner id is made of the name of the camera and kept for
+that camera (`nightctl.rid_for`). Campaign writes the template unit at each start (`ExecStart=python3 nightrun.py
+run --state-dir <state> --runner %i`, `Restart=on-failure`, `KillMode=mixed`, `TimeoutStopSec=300`) and enables the
+instance (`WantedBy=default.target`, for the restart after a reboot); without systemd, the runner is started in a
+session of its own. The runner is the only parent of the night's programs: a crash or a restart of Campaign changes
+nothing. Two runners never share a file: their FIFOs and the units that pack the FMDT logs carry the runner id;
+`night.json` at the root of the night is written by the first one (an atomic rename, a temporary file each).
 
-Everything goes through files of `<state>/night/` (`~/.local/state/meteorlink/night/`), written atomically:
+Everything goes through files of `<state>/nights/<runner>/` (`~/.local/state/meteorlink/nights/east/`), written
+atomically (`<state>/night/`: the one runner of before, still read):
 
 | File | Written by | What |
 |---|---|---|
-| `plan.json` | Campaign, at the start | the night: `plan_id`, `out`, `night`, `until` / `duration_min`, `driver` (`name`, `binary`), `camera`, `settings`, `compress`, `gps_log`, `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
+| `plan.json` | Campaign, at the start | the night: `plan_id`, `runner`, `out` (the folder of the camera), `layout` (3), `night`, `camera_name`, `camera_key`, `until` / `duration_min`, `driver` (`name`, `binary`), `camera`, `settings`, `compress`, `gps_log`, `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
 | `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch`, the `pids` (runner, driver, FMDT, GPS), `error` and `error_id`, `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
 | `stop.json` | Campaign (Stop) | the night is to end; with SIGTERM to the runner |
 | `fmdt_live.json`, `fmdt_paused` | Campaign (Monitor) | new FMDT values, FMDT stopped; with SIGUSR1 to the runner |

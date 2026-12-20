@@ -110,10 +110,11 @@ def setup(tmp, **plan):
     return state, out, p
 
 
-def start(state, env=None):
+def start(state, env=None, runner=None):
     e = dict(os.environ, **(env or {}))
     e["PYTHONPATH"] = ROOT
-    return subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "nightrun.py"), "run", "--state-dir", state],
+    return subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "nightrun.py"), "run", "--state-dir", state]
+                            + (["--runner", runner] if runner else []),
                             env=e, stdout=None if VERBOSE else subprocess.DEVNULL, stderr=None if VERBOSE else subprocess.DEVNULL)
 
 
@@ -392,8 +393,9 @@ def test_runner_lost(tmp):
     assert not night.runner_lost({"status": "running", "updated": new, "pids": {"runner": gone}})   # systemd restarts it
     assert not night.runner_lost({"status": "finished", "updated": old, "pids": {"runner": gone}})
     assert not night.runner_lost({"status": "running", "updated": old, "pids": {"runner": os.getpid()}})
-    night.CAMPAIGN_START += 600   # Campaign just started (a boot): not yet
+    saved, night.CAMPAIGN_START = night.CAMPAIGN_START + 600, time.time()   # Campaign just started (a boot): not yet
     assert not night.runner_lost({"status": "running", "updated": old, "pids": {"runner": gone}})
+    night.CAMPAIGN_START = saved
 
 
 def rebooted(state):
@@ -480,7 +482,49 @@ def test_fmdt_args():
                     "--mrp-s-min", "6", "--trk-all"], args
 
 
-TESTS = [test_to_its_end, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
+def test_two_cameras(tmp):
+    """Two cameras at once: a runner each (STATE_DIR/nights/<id>), its folder <night>/<camera> of a night of layout 3,
+    its FIFO; what Campaign reads of them (nightctl, night.current_nights)."""
+    from meteorlink.campaign import nightctl, night as nightmod
+    from meteorlink.review import layout
+    state = os.path.join(tmp, "state")
+    root = os.path.join(tmp, "nights", "2026-12-20")
+    procs = {}
+    for rid, name in (("east", "East"), ("west", "West")):
+        _, _, p = setup(os.path.join(tmp, rid), until=until_in(5), out=os.path.join(root, name), layout=3,
+                        camera_name=name, camera_key="fake:" + rid)
+        nightrun.write_json(nightrun.files(state, rid)["plan"], dict(p, plan_id="p-" + rid, runner=rid))
+        procs[rid] = start(state, runner=rid)
+    for rid, pr in procs.items():
+        assert pr.wait(40) == 0, rid
+    runs = {rid: nightrun.read_json(nightrun.files(state, rid)["run"], {}) for rid in procs}
+    assert all(r["status"] == "finished" for r in runs.values()), runs
+    assert json.load(open(os.path.join(root, "night.json")))["layout"] == 3
+    assert layout.cameras_of(root) == [os.path.join(root, "East"), os.path.join(root, "West")]
+    assert layout.label(os.path.join(root, "West")) == "2026-12-20/West"
+    fifos = {r.get("fifo") for r in runs.values()}
+    assert len(fifos) == 2 and all("_east_" in f or "_west_" in f for f in fifos), fifos
+    saved = nightctl.STATE_DIR
+    nightctl.STATE_DIR = state
+    try:
+        assert nightctl.runner_ids() == ["east", "west"], nightctl.runner_ids()
+        assert nightctl.rid_for("fake:east", "East") == "east"
+        assert nightctl.rid_for("fake:north", "North cam") == "north-cam"
+        assert nightctl.rid_for("fake:other", "East") == "east-2"   # another camera that took the name East
+        shown = nightmod.current_nights()
+        assert sorted(n["runner"] for n, _, _ in shown) == ["east", "west"], shown
+        assert all(n["camera_key"] == "fake:" + n["runner"] and not n["running"] for n, _, _ in shown)
+        assert nightctl.running_ids() == [] and not nightctl.running()
+        rid, err = nightmod.runner_of({"runner": "nope"})
+        assert err and "no night of the runner" in err
+        assert "unit_of" and nightctl.unit_of("east") == "meteorlink-night@east.service"
+        assert "--runner %i" in nightctl.unit_text()
+    finally:
+        nightctl.STATE_DIR = saved
+    return "2 runners"
+
+
+TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
          test_end_passed_while_down, test_without_fmdt, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,

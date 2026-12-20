@@ -13,8 +13,11 @@ from meteorlink.review.frames import (
 )
 
 
-def live_source(night, procs):
-    """(folder, source, label) of the frames being acquired (preview first, then the night), None when nothing runs."""
+def live_source(night, procs, night_first=False):
+    """(folder, source, label) of the frames being acquired (preview first, then the night; night_first: the night
+    of a camera asked by Monitor, the preview of another camera may run), None when nothing runs."""
+    if night_first and night["running"] and night.get("out"):
+        return night["out"], "simulated-night" if night.get("simulated") else "night", night_source_label(night)
     if procs["preview"]:
         source, label = preview_kind(procs["preview"][0])
         return preview_folder(procs), "preview-" + source, label
@@ -30,7 +33,7 @@ def is_real(source):
 
 BLACK_CLIP_PCT = 1.0   # above this share of pixels at 0 the black level is reported as clipped
 BLACK_PERIOD_S = 20    # one frame is measured at most this often
-BLACK = {"lock": threading.Lock(), "t": 0.0, "folder": None, "v": None}
+BLACK = {"lock": threading.Lock(), "by": {}}   # folder -> (time, value): one per camera that records
 
 
 def black_clip(night, procs):
@@ -41,8 +44,9 @@ def black_clip(night, procs):
         return None
     folder, source, _ = src
     with BLACK["lock"]:
-        if folder == BLACK["folder"] and time.time() - BLACK["t"] < BLACK_PERIOD_S:
-            return BLACK["v"]
+        t0, v0 = BLACK["by"].get(folder, (0.0, None))
+        if time.time() - t0 < BLACK_PERIOD_S:
+            return v0
         try:
             data, meta = latest_frame(folder)
             z = frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"])
@@ -51,7 +55,9 @@ def black_clip(night, procs):
                  "segment": meta["segment"], "frame_in_segment": meta["frame_in_segment"], "time": meta["mtime"]}
         except (OSError, ValueError, KeyError):
             v = None
-        BLACK.update(t=time.time() if v else 0.0, folder=folder, v=v)   # no frame yet: asked again at the next status
+        if len(BLACK["by"]) > 16:
+            BLACK["by"].clear()
+        BLACK["by"][folder] = (time.time() if v else 0.0, v)   # no frame yet: asked again at the next status
         return v
 
 
@@ -138,8 +144,15 @@ def compress_estimate():
 
 
 def live_frame(q):
-    night, procs, _ = current_night()
-    src = live_source(night, procs)
+    """The latest frame: of the night of the runner q["runner"] (Monitor, a camera chosen), else of the preview, else
+    of the night that records."""
+    rid = (q.get("runner") or [None])[0]
+    if rid is not None:
+        night, procs, _ = current_night(rid or None)
+        src = live_source(night, procs, night_first=True)
+    else:
+        night, procs, _ = current_night()
+        src = live_source(night, procs)
     if not src:
         raise ValueError("no acquisition running: start a night or a preview")
     folder, source, label = src

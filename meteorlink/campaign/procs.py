@@ -43,11 +43,12 @@ def scan_procs(run=None):
     """{run_night, acq, preview, configure, fmdt, gps, viewer}: lists of {pid, argv, start}. run_night is the night
     runner, acq the camera driver (the names of the first versions, kept for the page)."""
     res = {k: [] for k in ("run_night", "acq", "preview", "configure", "fmdt", "gps", "viewer")}
-    r = nightctl.state() if run is None else run
-    pids = r.get("pids") or {}
-    for key, name in (("run_night", "runner"), ("acq", "driver"), ("fmdt", "fmdt"), ("gps", "gps")):
-        if alive(pids.get(name)) and (name == "runner" or alive(pids.get("runner"))):
-            res[key].append(info(pids[name]))
+    runs = [run] if run is not None else [dict(nightctl.state(x), runner=x) for x in nightctl.runner_ids()]   # every runner
+    for r in runs:
+        pids = r.get("pids") or {}
+        for key, name in (("run_night", "runner"), ("acq", "driver"), ("fmdt", "fmdt"), ("gps", "gps")):
+            if alive(pids.get(name)) and (name == "runner" or alive(pids.get("runner"))):
+                res[key].append(dict(info(pids[name]), runner=r.get("runner")))
     pv = read_json(os.path.join(STATE_DIR, "preview.json"), None)   # camera.start_preview
     if pv and alive(pv.get("pid")):
         res["preview"].append(dict(info(pv["pid"], pv.get("start")), preview=pv))

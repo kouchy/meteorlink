@@ -4,7 +4,7 @@ from meteorlink.review import host
 from meteorlink.review import replay
 
 from meteorlink.campaign.disks import disk_of, night_bases
-from meteorlink.campaign.night import current_night
+from meteorlink.campaign.night import current_nights
 
 
 class CampaignHost(host.Host):
@@ -12,7 +12,9 @@ class CampaignHost(host.Host):
         return [(b, "night") for b in night_bases()]
 
     def running_night(self):
-        return current_night()[0]
+        """{running, out, outs}: the folders of the cameras that record now (review.running_outs)."""
+        outs = [n["out"] for n, _, _ in current_nights() if n.get("running") and n.get("out")]
+        return {"running": bool(outs), "out": outs[0] if outs else None, "outs": outs}
 
     def disk_of(self, folder):
         return disk_of(folder)

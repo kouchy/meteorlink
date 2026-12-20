@@ -10,7 +10,8 @@ import time
 
 from meteorlink.campaign import drivers, procs as P
 from meteorlink.core import CFG, STATE_DIR, iso, read_json, utc_now, write_json
-from meteorlink.campaign.night import current_night
+from meteorlink.campaign.night import current_nights
+from meteorlink.campaign.procs import scan_procs
 
 PREVIEW_FILE = os.path.join(STATE_DIR, "preview.json")   # the preview running: found again after a restart of Campaign
 
@@ -35,16 +36,25 @@ def set_camera_name(p):
     return camnames.set_name(p.get("key"), p.get("name"), drivers.cameras())
 
 
+def recording(key):
+    """The night of the camera key ("driver:id") when it records now (or stops), else None."""
+    return next((n for n, _, _ in current_nights() if key and n.get("camera_key") == key
+                 and (n["running"] or n.get("stopping"))), None)
+
+
 def configure_camera(p):
     """POST /api/configure {camera, settings, save_name?}: <driver> configure, the settings that apply to the camera,
     nothing recorded; with save_name, the configuration the camera took is also saved in a file of the driver
     (configure --save, a manifest with save_file), in the configuration folder, listed then in its setting."""
-    night, procs, _ = current_night()
-    if night["running"] or procs["configure"]:
-        return 409, {"error": "camera busy: a night is running" if night["running"] else "a configuration is in progress"}
+    procs = scan_procs()
+    if procs["configure"]:
+        return 409, {"error": "a configuration is in progress"}
     d, cam, path, err = _camera(p)
     if err:
         return 400, {"error": err}
+    busy = recording(p.get("camera"))
+    if busy:
+        return 409, {"error": "camera busy: it records the night %s" % busy.get("out")}
     save = None
     if str(p.get("save_name") or "").strip():
         save, err = drivers.save_path(d, p.get("save_name"))
@@ -119,14 +129,14 @@ def _reap(proc, folder):
 
 def start_preview(p):
     """POST /api/preview/start {camera, settings, minutes, compress}: <driver> preview into a folder in RAM."""
-    night, procs, _ = current_night()
-    if night["running"]:
-        return 409, {"error": "a night is running: the live view reads its segments, no preview needed"}
+    procs = scan_procs()
     if procs["preview"] or procs["configure"]:
         return 409, {"error": "camera busy (preview or configuration running)"}
     d, cam, path, err = _camera(p)
     if err:
         return 400, {"error": err}
+    if recording(p.get("camera")):
+        return 409, {"error": "this camera records a night: the live view (Monitor) reads its segments, no preview needed"}
     if procs["viewer"] and not cam.get("simulated"):
         return 409, {"error": "Pylon Viewer is running: close it first"}
     try:

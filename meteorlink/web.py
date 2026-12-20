@@ -257,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/log?which=acq|console|preview|fmdt...&n=&run=: the last n lines (5000 at most) of a log of the
         running night (logs.log_view)."""
         return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
-                                            q.get("run", [""])[0]))
+                                            q.get("run", [""])[0], (q.get("runner") or [None])[0]))
 
     def get_fmdt_presets(self, q):
         """/api/fmdt/presets: every FMDT preset (shipped, and made in Start), their folders, the bounds of the fields

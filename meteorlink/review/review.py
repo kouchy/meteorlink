@@ -32,8 +32,8 @@ def night_allowed(folder):
     roots = [os.path.realpath(r) for r, _ in host.host().night_roots()]
     if any(rp.startswith(r + os.sep) for r in roots):
         return os.path.isdir(rp)
-    cur = host.host().running_night().get("out")  # a night started with a custom output folder: viewable too
-    return bool(cur) and os.path.realpath(cur) == rp and os.path.isdir(rp)
+    cur = running_outs(host.host().running_night())   # a night started with a custom output folder: viewable too
+    return any(os.path.realpath(c) == rp for c in cur) and os.path.isdir(rp)
 
 
 def get_night(folder):
@@ -50,18 +50,30 @@ def get_night(folder):
 def replay_sources(q):
     night = host.host().running_night()
     rec = []
+    running = {os.path.realpath(o) for o in running_outs(night)}
     for root, kind in host.host().night_roots():
-        for d in sorted(glob.glob(os.path.join(root, "*"))):
-            if os.path.isdir(d):
+        for top in sorted(glob.glob(os.path.join(glob.escape(root), "*"))):
+            if not os.path.isdir(top):
+                continue
+            for d in layout.recordings_of(top):   # a night of layout 3: a source per camera
                 sm = replay.night_summary(d)
                 if sm:
                     sm.update(labels=gt_count(gt_file(d)))
                     sm.update(disk=os.path.basename(host.host().disk_of(d) or "") or None)
-                    sm.update(kind=kind, name=os.path.basename(d), running=bool(night["running"]) and
-                              os.path.realpath(d) == os.path.realpath(night.get("out") or ""))
+                    sm.update(kind=kind, name=layout.label(d), night=os.path.basename(top),
+                              camera_folder=os.path.basename(d) if d != top else None,
+                              running=os.path.realpath(d) in running)
                     rec.append(sm)
-    rec.sort(key=lambda x: x.get("start") or 0, reverse=True)
-    return {"running": night.get("out") if night["running"] else None, "nights": rec}
+    rec.sort(key=lambda x: (x.get("start") or 0, x["name"]), reverse=True)
+    outs = running_outs(night)
+    return {"running": outs[0] if outs else None, "running_all": outs, "nights": rec}
+
+
+def running_outs(night):
+    """The folders being recorded now: host.running_night() gives {running, out} for one night, or {running, outs}."""
+    if not night.get("running"):
+        return []
+    return [o for o in (night.get("outs") or [night.get("out")]) if o]
 
 
 def ext_margin(folder):
@@ -151,7 +163,7 @@ def replay_video(q, out=None):
     if out is None:
         return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
     u0 = n.frame(a0)[1].get("utc")
-    name = os.path.basename(os.path.normpath(folder))
+    name = layout.label(folder)
     about = {"title": "Night %s: frames %d to %d" % (name, a0 + 1, b0 + 1),
              "comment": "First frame %s UTC. Shown as the dashboard showed it (8 bits, display settings), not the data."
                         % video.utc_text(u0)}
@@ -187,8 +199,9 @@ class GtContext:
         self.night = get_night(self.folder)
         self.night.refresh(max_age=0)
         self.kind = "night"
-        name = os.path.basename(os.path.normpath(self.folder))
-        self.store = groundtruth.store(layout.Paths(self.folder).gt_file, os.path.join(GT_DIR, "night_%s.json" % name),
+        name = layout.label(self.folder)   # <night>/<camera> in layout 3: the copy of each camera of each night apart
+        self.store = groundtruth.store(layout.Paths(self.folder).gt_file,
+                                       os.path.join(GT_DIR, "night_%s.json" % name.replace("/", "__")),
                                        {"scope": "night", "night": name, "folder": self.folder})
         self.total = self.night.total
 
@@ -342,7 +355,7 @@ def gt_export(q):
     """Ground truth as an fmdt-check / fmdt-visu --gt-path file: frames of the night timeline (0 = first stored frame)."""
     c = GtContext(q)
     objs = [dict(m, fbeg=m["gbeg"], fend=m["gend"]) for m in c.markers()]
-    name = "%s_gt.txt" % os.path.basename(os.path.normpath(c.folder))
+    name = "%s_gt.txt" % re.sub(r"[^\w.-]", "_", layout.label(c.folder), flags=re.ASCII)
     return groundtruth.fmdt_lines(objs), name
 
 

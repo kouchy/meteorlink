@@ -9,7 +9,7 @@ from meteorlink.review import layout
 from meteorlink.review import segz
 
 from meteorlink.campaign import drivers, nightctl, presets
-from meteorlink.campaign.acqlog import ACQ_LOG
+from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
@@ -18,7 +18,7 @@ from meteorlink.campaign.fmdt import fmdt_info
 from meteorlink.review.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
 from meteorlink.review.frames import recent_ratio, session_info
-from meteorlink.campaign.night import current_night, delta_since, history, meteors_info, newest
+from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
 from meteorlink.review.review import gt_count
 from meteorlink.campaign.nightname import default_night
@@ -38,11 +38,13 @@ def dir_summary(pattern):
 def paths_info(night, procs, fmdt):
     """Where the night reads and writes (for the Files & folders panel)."""
     out = night.get("out")
-    plan, run = nightctl.plan(), nightctl.state()
+    rid = night.get("runner")
+    plan, run = nightctl.plan(rid), nightctl.state(rid)
     planned = not out
     if planned:  # nothing started yet: show where the next night would go
         plan, run = {}, {}
-        out = night_dir(default_night())
+        root = night_dir(default_night())
+        out = os.path.join(root, "<camera>") if root else None   # layout 3: the folder of each camera in the night
     nightn = plan.get("night") or (os.path.basename(out) if out else None)
     fm = plan.get("fmdt") or {}
     w, r = [], []
@@ -50,7 +52,9 @@ def paths_info(night, procs, fmdt):
         p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
         n, size = dir_summary(os.path.join(p.recording, "seg_*.bin"))
         nz, zsize = dir_summary(os.path.join(p.recording, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
-        w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
+        w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), os.path.dirname(out),
+                  "%s and a folder per camera" % layout.MANIFEST))
+        w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
         w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
         if nz:
             w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
@@ -65,7 +69,7 @@ def paths_info(night, procs, fmdt):
                 pass
         else:
             w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), ""))
-            w.append(("FMDT per-frame logs (internal disk)", os.path.join(fm.get("logs_dir") or os.path.join(SHARE_DIR, "fmdt_logs", nightn or "<night>"),
+            w.append(("FMDT per-frame logs (internal disk)", os.path.join(fm.get("logs_dir") or os.path.join(SHARE_DIR, "fmdt_logs", nightn or "<night>", "<camera>"),
                                                                           "<launch>_run_<N>", "log"), ""))
         w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
         gtf = p.gt_file
@@ -83,7 +87,7 @@ def paths_info(night, procs, fmdt):
         w.append(("Night runner log", night["console_log"], ""))
     pre = fm.get("preset") or {}
     fpv = (fmdt or {}).get("params") or pre.get("params") or {}
-    live = nightctl.files()["live"]
+    live = nightctl.files(rid)["live"]
     if planned:
         src = "the preset chosen at the next start"
     elif not fm.get("enabled"):
@@ -94,10 +98,11 @@ def paths_info(night, procs, fmdt):
     r.append(("FMDT detection settings", " ".join("%s %s" % (o, fpv.get(k)) for k, _, o, _, _ in FMDT_PARAMS) if fpv else "-", src))
     r.append(("FMDT presets", "%s, %s" % (presets.shipped_dir(), presets.user_dir()), "shipped with MeteorLink, made in Start"))
     r.append(("FMDT values applied live", live, "present (read at each FMDT start)" if os.path.exists(live) else "none"))
-    r.append(("Plan of the night (night runner)", nightctl.files()["plan"], "%s, %s" % (run.get("status") or "-", nightctl.UNIT)))
+    r.append(("Plan of the night (night runner)", nightctl.files(rid)["plan"],
+              "%s, %s" % (run.get("status") or "-", nightctl.unit_of(rid) if rid or plan else nightctl.UNIT)))
     if plan:
         r.append(("Camera driver", (plan.get("driver") or {}).get("binary"), "camera %s" % plan.get("camera_label")))
-        r.append(("Camera settings", nightctl.files()["settings"], ""))
+        r.append(("Camera settings", nightctl.files(rid)["settings"], ""))
         r.append(("FMDT program", fm.get("bin") or CFG.get("fmdt_bin"), ""))
         if run.get("fifo"):
             r.append(("Camera -> FMDT pipe (FIFO)", run["fifo"], ""))
@@ -284,123 +289,83 @@ def newest_segment(out):
         return None, None
 
 
+ACQ_LOGS = {}   # path of an acquisition.log -> its LogParser (one per camera that records)
+BLOCK_KEYS = ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk", "black", "phase", "camera_usb")
+
+
+def acq_parser(path):
+    p = ACQ_LOGS.get(path)
+    if p is None:
+        if len(ACQ_LOGS) > 16:
+            ACQ_LOGS.clear()
+        p = ACQ_LOGS[path] = LogParser()
+    return p
+
+
 def build_status():
+    """What Monitor, Start and the header show: the machine (clock, GPS, system, disks) and, in cameras, a block per
+    camera Monitor shows (the night of its runner: night, acq, fmdt, meteors, disk...). The keys of the first block
+    (the one that records, else the newest) are also at the top, as when one camera recorded."""
     now = time.time()
-    night, procs, state = current_night()
-    out = night.get("out")
+    shown = current_nights() or [current_night()]
+    allprocs = scan_procs()
     alerts = []
 
     def alert(level, msg, key=None):   # key: stable id of the condition (the page flashes when a new one appears)
         alerts.append({"level": level, "msg": msg, "key": key or msg})
 
-    r = {"now": iso(now), "now_epoch": now, "night": night, "preview": preview_state(procs),
-         "procs": {k: [{"pid": p["pid"], "argv": " ".join(p["argv"])[:400], "start": iso(p["start"])} for p in v]
-                   for k, v in procs.items()}}
-    r["night"]["started_iso"] = iso(night.get("started"))
-    r["night"]["end_iso"] = iso(night.get("end"))
-    r["night"]["end_planned_iso"] = iso(night.get("end_planned"))
-    r["night"]["elapsed_s"] = now - night["started"] if night.get("started") and night["running"] else None
-    r["night"]["remaining_s"] = night["end"] - now if night.get("end") else None
+    r = {"now": iso(now), "now_epoch": now, "preview": preview_state(allprocs),
+         "procs": {k: [{"pid": p["pid"], "argv": " ".join(p["argv"])[:400], "start": iso(p["start"]),
+                        "runner": p.get("runner")} for p in v] for k, v in allprocs.items()}}
 
-    acq = {}
-    if out:
-        log = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
-        ACQ_LOG.update(log)
-        status, msgs = ACQ_LOG.since(night.get("started"))
-        acq["log"] = log
-        if status:
-            last = status[-1]
-            acq["last"] = last
-            acq["age_s"] = now - last["t"] if last["t"] else None
-            if len(status) >= 2 and status[-1]["t"] and status[-2]["t"] and status[-1]["t"] > status[-2]["t"] \
-                    and status[-1]["grabbed"] >= status[-2]["grabbed"]:
-                acq["grab_fps"] = (status[-1]["grabbed"] - status[-2]["grabbed"]) / (status[-1]["t"] - status[-2]["t"])
-            acq["gaps_5min"] = delta_since(status, "gaps", 300)
-            acq["err_5min"] = delta_since(status, "err", 300)
-            acq["overflow_5min"] = delta_since(status, "overflow", 300)
-            acq["dropped_5min"] = delta_since(status, "dropped", 300)
-            acq["sent_5min"] = delta_since(status, "sent", 300)
-        acq["history"] = history(status)
-        acq["messages"] = [{"t": iso(m["t"]), "msg": m["msg"]} for m in msgs if not m["msg"].startswith("grabbed=")][-40:]
-        settings = [m for m in msgs if m["msg"].startswith("(II) camera settings")]
-        acq["camera_settings"] = settings[-1]["msg"] if settings else None
-        recent_err = [m for m in msgs if m["msg"].startswith("(EE)") and m["t"] and now - m["t"] < 600]
-        acq["recent_errors"] = [m["msg"] for m in recent_err[-5:]]
-        sess = session_info(out)
-        acq["session"] = sess
-        r["fmdt"] = fmdt_info(out, night.get("started"), procs)
-        r["meteors"] = meteors_info(out, r["fmdt"]["launch"])
-        summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
-        if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
-            with open(summ, errors="replace") as f:
-                r["summary"] = {"path": summ, "text": f.read()}
-    r["acq"] = acq
-    r["paths"] = paths_info(night, procs, r.get("fmdt"))
-    if night.get("console_log"):
-        r["console_tail"] = tail_lines(night["console_log"], 40)
-
-    # disk
+    # the disks of the folders of the nights, the internal disk
     fl = folders()
-    df = next((f for f in fl if f["write"] and f["state"] == "ok" and f["default"]), None) or \
-        next((f for f in fl if f["write"] and f["state"] == "ok"), None)
-    where = out or (df or {}).get("path")
-    dmount = (disk_of(where) or fs_root(where)) if where else None
-    disk = {"mount": dmount, "name": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "",
-            "label": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "", "mounted": bool(dmount)}
-    free, total = disk_free_gb(where) if where else (None, None)
-    disk.update(free_gb=free, total_gb=total)
     ifree, itotal = disk_free_gb(os.path.expanduser("~"))  # internal disk: FMDT per-frame logs, dashboard state, console logs
-    disk.update(int_free_gb=ifree, int_total_gb=itotal)
-    rate = None
-    last = acq.get("last")
-    try:
-        fb = int(acq.get("session", {}).get("frame_bytes", 0))
-    except (TypeError, ValueError):
-        fb = 0
-    if night["running"] and last and fb and last["disk_fps"] > 0:
-        rate = last["disk_fps"] * fb * 3600 / 1e9
-        if str(acq.get("session", {}).get("compression") or "none") != "none":   # compressed segments: what is really written
-            ratio = recent_ratio(out, fb)
-            if ratio:
-                disk.update(rate_raw_gb_h=rate, compress_ratio=round(ratio, 2), compression=acq["session"]["compression"])
-                rate /= ratio
-    disk["rate_gb_h"] = rate
-    disks, seen = [], set()
+    disks, seen_m = [], set()
     for f in fl:   # one line per disk that holds a writable folder of the nights (its free space is shared)
         if not f["write"]:
             continue
         if f["state"] in ("ok", "read-only"):
             m = disk_of(f["path"]) or fs_root(f["path"])
-            if m in seen:
+            if m in seen_m:
                 continue
-            seen.add(m)
+            seen_m.add(m)
             disks.append({"mount": m, "name": f["label"] or os.path.basename(m.rstrip("/")) or m, "mounted": True,
-                          "free_gb": f["free_gb"], "total_gb": f["total_gb"], "current": m == dmount})
-        elif f["key"] not in seen:
-            seen.add(f["key"])
+                          "free_gb": f["free_gb"], "total_gb": f["total_gb"], "current": False})
+        elif f["key"] not in seen_m:
+            seen_m.add(f["key"])
             disks.append({"mount": f["name"], "name": f["label"] or f["name"], "mounted": False, "free_gb": None,
                           "current": False, "state": f["state"]})
-    keep = (state["plan"] or {}).get("min_free_gb") if night["running"] else None
-    keep = 20.0 if keep is None else float(keep)   # --min-free-gb: the driver stops writing segments below it
-    for d in disks:   # hours of recording each disk can still hold (at the current rate, else Mono12p)
-        r_ = rate or GB_PER_HOUR["Mono12p"]
-        d["hours_left"] = max(0.0, d["free_gb"] - keep) / r_ if d["free_gb"] is not None else None
-    disk["disks"] = disks
-    disk["folders"] = fl   # Start: the folders it may record in, refreshed with the status
-    if rate and free is not None:
-        usable = max(0.0, free - keep)
-        disk["hours_left"] = usable / rate
-        if night.get("end"):
-            disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
-    r["disk"] = disk
+
+    many = len(shown) > 1
+    blocks = [camera_status(now, night, procs, state, fl, disks, (ifree, itotal), many, alert)
+              for night, procs, state in shown]
+
+    # hours of recording each disk can still hold: the rates of the cameras recording on it added up (else Mono12p)
+    rec = [b for b in blocks if b["night"]["running"]]
+    keep = max([b["_keep"] for b in rec] or [20.0])
+    for d in disks:
+        on = [b for b in rec if b["disk"]["mount"] == d["mount"]]
+        rate = sum(b["disk"]["rate_gb_h"] or 0 for b in on)
+        d["current"] = bool(on) or (not rec and d["mount"] == blocks[0]["disk"]["mount"])
+        d["cameras"] = [b["night"].get("camera_name") for b in on]
+        d["hours_left"] = max(0.0, d["free_gb"] - keep) / (rate or GB_PER_HOUR["Mono12p"]) if d["free_gb"] is not None else None
+    for b in blocks:
+        disk, night = b["disk"], b["night"]
+        on = [x for x in rec if x["disk"]["mount"] == disk["mount"]]
+        rate = sum(x["disk"]["rate_gb_h"] or 0 for x in on)
+        if disk["rate_gb_h"] and rate and disk.get("free_gb") is not None:
+            disk["hours_left"] = max(0.0, disk["free_gb"] - b["_keep"]) / rate
+            disk["rate_disk_gb_h"] = rate   # every camera that writes on this disk
+            if night.get("end"):
+                disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
+        camera_alerts(now, b, many, alert)
 
     clock = CLOCK.get()
     r["clock"] = {k: v for k, v in clock.items() if k not in ("tracking", "sources")}
     sysm = SYSMON.status()
     r["sys"] = sysm
-    seen = camera_seen((state["plan"] or {}).get("driver", {}).get("name", "") + ":" + str((state["plan"] or {}).get("camera"))) \
-        if night["running"] else None
-    r["camera_usb"] = seen is not False
+    running = bool(rec)
     if sysm.get("ram_avail_gb") is not None and sysm.get("ram_total_gb"):
         if sysm["ram_avail_gb"] < 1.0:
             alert("error", "RAM almost exhausted: %.1f GB available" % sysm["ram_avail_gb"], key="ram|1")
@@ -429,13 +394,169 @@ def build_status():
     gps = GPS.get()
     r["gps"] = gps
 
-    # --- alerts -------------------------------------------------------------------------------------------------
+    # the problems the drivers report of their cameras (USB 2...): of the cameras that record during a night
+    rec_keys = {b["night"].get("camera_key") or "%s:%s" % (b["night"].get("driver"), b["_plan"].get("camera")) for b in rec}
+    for c in drivers.camera_problems(night_driver={k.partition(":")[0] for k in rec_keys} if running else None,
+                                     look=not allprocs["preview"] and not allprocs["configure"]):
+        ours = c["key"] in rec_keys
+        if running and not ours:
+            continue
+        alert(c["level"], "camera %s: %s%s" % (c["label"], c["problem"], ": frames of the night may be lost" if ours else
+                                            ": a night cannot start on it (Start refuses it, even forced)"),
+              key="camera-problem|%s" % c["key"])
+    if not running and disks and not any(d["mounted"] for d in disks):
+        alert("warn", "disk %s not mounted (%s)" % (blocks[0]["disk"]["label"], blocks[0]["disk"]["mount"]),
+              key="disk-unmounted")
+    if clock.get("available"):
+        if clock["leap"] != "Normal":
+            alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")
+        elif clock.get("chosen") in ("both", "none"):
+            alert("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", key="clock|choice")
+        elif clock.get("follows_choice") is False:
+            alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
+                  % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
+        elif running and clock.get("chosen") == "internet":
+            alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
+        elif clock.get("offset_s") is not None and abs(clock["offset_s"]) > 0.1:
+            alert("warn", "clock offset %.0f ms" % (clock["offset_s"] * 1000), key="clock|off")
+    else:
+        alert("warn", "chronyc not available")
+    if gps.get("ok"):
+        GPS_TRACK.update(last_ok=now, lost_since=None)
+    elif GPS_TRACK["lost_since"] is None:
+        GPS_TRACK["lost_since"] = now
+    if not gps.get("ok"):
+        why = "gpsd not answering" if not gps.get("available") else gps.get("fix")
+        if GPS_TRACK["last_ok"]:
+            ls = GPS_TRACK["lost_since"]
+            alert("warn", "GPS LOST since %s UTC (%s): %s; chrony keeps the clock on its last fix (it drifts slowly)"
+                  % (time.strftime("%H:%M", time.gmtime(ls)), fmt_left((now - ls) / 3600), why), key="gps-lost")
+        else:
+            alert("warn", "GPS: %s" % why, key="gps-none")
+    if ifree is not None:
+        if ifree < 5:
+            alert("error", "internal disk almost full: %.1f GB free (FMDT logs, dashboard state)" % ifree, key="int-5")
+        elif ifree < 20:
+            alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % ifree, key="int-20")
+    for b in blocks:
+        for k in ("_keep", "_plan", "_run", "_procs"):
+            b.pop(k, None)
+    r["cameras"] = blocks
+    r.update({k: blocks[0][k] for k in BLOCK_KEYS if k in blocks[0]})
+    r["recording"] = len(rec)
+    r["alerts"] = alerts
+    return r
+
+
+def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
+    """The block of one camera (one runner): its night and what it records. Alerts of the machine read from it (the
+    disk) are added by camera_alerts once the rates of every camera are known."""
+    out = night.get("out")
+    b = {"night": night, "runner": night.get("runner"), "name": night.get("camera_name"),
+         "_plan": state["plan"] or {}, "_run": state["run"] or {}, "_procs": procs}
+    night["started_iso"] = iso(night.get("started"))
+    night["end_iso"] = iso(night.get("end"))
+    night["end_planned_iso"] = iso(night.get("end_planned"))
+    night["elapsed_s"] = now - night["started"] if night.get("started") and night["running"] else None
+    night["remaining_s"] = night["end"] - now if night.get("end") else None
+
+    acq = {}
+    if out:
+        log = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
+        parser = acq_parser(log)
+        parser.update(log)
+        status, msgs = parser.since(night.get("started"))
+        acq["log"] = log
+        if status:
+            last = status[-1]
+            acq["last"] = last
+            acq["age_s"] = now - last["t"] if last["t"] else None
+            if len(status) >= 2 and status[-1]["t"] and status[-2]["t"] and status[-1]["t"] > status[-2]["t"] \
+                    and status[-1]["grabbed"] >= status[-2]["grabbed"]:
+                acq["grab_fps"] = (status[-1]["grabbed"] - status[-2]["grabbed"]) / (status[-1]["t"] - status[-2]["t"])
+            acq["gaps_5min"] = delta_since(status, "gaps", 300)
+            acq["err_5min"] = delta_since(status, "err", 300)
+            acq["overflow_5min"] = delta_since(status, "overflow", 300)
+            acq["dropped_5min"] = delta_since(status, "dropped", 300)
+            acq["sent_5min"] = delta_since(status, "sent", 300)
+        acq["history"] = history(status)
+        acq["messages"] = [{"t": iso(m["t"]), "msg": m["msg"]} for m in msgs if not m["msg"].startswith("grabbed=")][-40:]
+        settings = [m for m in msgs if m["msg"].startswith("(II) camera settings")]
+        acq["camera_settings"] = settings[-1]["msg"] if settings else None
+        recent_err = [m for m in msgs if m["msg"].startswith("(EE)") and m["t"] and now - m["t"] < 600]
+        acq["recent_errors"] = [m["msg"] for m in recent_err[-5:]]
+        acq["session"] = session_info(out)
+        b["fmdt"] = fmdt_info(out, night.get("started"), procs)
+        b["meteors"] = meteors_info(out, b["fmdt"]["launch"])
+        summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
+        if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
+            with open(summ, errors="replace") as f:
+                b["summary"] = {"path": summ, "text": f.read()}
+    b["acq"] = acq
+    b["paths"] = paths_info(night, procs, b.get("fmdt"))
+    if night.get("console_log"):
+        b["console_tail"] = tail_lines(night["console_log"], 40)
+
+    # its disk
+    df = next((f for f in fl if f["write"] and f["state"] == "ok" and f["default"]), None) or \
+        next((f for f in fl if f["write"] and f["state"] == "ok"), None)
+    where = out or (df or {}).get("path")
+    dmount = (disk_of(where) or fs_root(where)) if where else None
+    disk = {"mount": dmount, "name": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "",
+            "label": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "", "mounted": bool(dmount)}
+    free, total = disk_free_gb(where) if where else (None, None)
+    disk.update(free_gb=free, total_gb=total, int_free_gb=internal[0], int_total_gb=internal[1])
+    rate = None
+    last = acq.get("last")
+    try:
+        fb = int(acq.get("session", {}).get("frame_bytes", 0))
+    except (TypeError, ValueError):
+        fb = 0
+    if night["running"] and last and fb and last["disk_fps"] > 0:
+        rate = last["disk_fps"] * fb * 3600 / 1e9
+        if str(acq.get("session", {}).get("compression") or "none") != "none":   # compressed segments: what is really written
+            ratio = recent_ratio(out, fb)
+            if ratio:
+                disk.update(rate_raw_gb_h=rate, compress_ratio=round(ratio, 2), compression=acq["session"]["compression"])
+                rate /= ratio
+    disk["rate_gb_h"] = rate
+    disk["disks"] = disks
+    disk["folders"] = fl   # Start: the folders it may record in, refreshed with the status
+    keep = b["_plan"].get("min_free_gb") if night["running"] else None
+    b["_keep"] = 20.0 if keep is None else float(keep)   # --min-free-gb: the driver stops writing segments below it
+    b["disk"] = disk
+    seen = camera_seen(night.get("camera_key") or "%s:%s" % ((b["_plan"].get("driver") or {}).get("name", ""),
+                                                             b["_plan"].get("camera"))) if night["running"] else None
+    b["camera_usb"] = seen is not False
+    b["_seen"] = seen
+    b["black"] = black_clip(night, procs) if night["running"] or not many else None
+    b["phase"] = "stopping" if night.get("stopping") else ("running" if night["running"] else
+                                                           ("failed" if night.get("status") == "failed" else
+                                                            "finished" if out and (b.get("summary") or night.get("status") == "finished")
+                                                            else "idle"))
+    return b
+
+
+def camera_alerts(now, b, many, alert0):
+    """The alerts of the night of one camera; with several cameras shown, each says its camera, and its key the runner
+    (a failure of a night keeps its key: its id names the runner already)."""
+    night, acq, disk, procs = b["night"], b["acq"], b["disk"], b["_procs"]
+    out, rid, name = night.get("out"), night.get("runner"), night.get("camera_name") or night.get("camera")
+    seen = b.pop("_seen", None)
+
+    def alert(level, msg, key=None):
+        key = key or msg
+        if rid and not key.startswith("night-failed|"):
+            key = "%s@%s" % (key, rid)
+        alert0(level, "camera %s: %s" % (name, msg) if many and name else msg, key)
+
     running = night["running"]
     fstate = night.get("fmdt_state")
     paused_fmdt = running and fstate == "paused"
     acked = nightctl.acknowledged()
-    if "fmdt" in r:
-        r["fmdt"].update(paused=paused_fmdt, state=fstate, enabled=night.get("fmdt_enabled"), why_off=night.get("fmdt_why_off"),
+    last = acq.get("last")
+    if "fmdt" in b:
+        b["fmdt"].update(paused=paused_fmdt, state=fstate, enabled=night.get("fmdt_enabled"), why_off=night.get("fmdt_why_off"),
                          error=night.get("fmdt_error"), preset=night.get("fmdt_preset"))
     if paused_fmdt:
         alert("warn", "FMDT stopped from the dashboard: no detection (the raw recording goes on); Start FMDT in Monitor",
@@ -443,8 +564,8 @@ def build_status():
     if running and fstate == "given_up":
         eid = night.get("fmdt_error_id") or "fmdt-given-up"
         alert("warn" if eid in acked else "error", night.get("fmdt_error") or "FMDT given up", key="night-failed|" + eid)
-    elif running and fstate == "waiting" and (state["run"].get("fmdt") or {}).get("quick_failures"):
-        q = state["run"]["fmdt"]["quick_failures"]
+    elif running and fstate == "waiting" and (b["_run"].get("fmdt") or {}).get("quick_failures"):
+        q = b["_run"]["fmdt"]["quick_failures"]
         alert("warn", "FMDT ended after less than a minute, %d time(s) in a row (crash?): started again; given up at 5" % q,
               key="fmdtrestart|%d" % q)
     if running and not night.get("fmdt_enabled"):
@@ -453,9 +574,10 @@ def build_status():
         alert("warn" if night["error_id"] in acked else "error", "THE NIGHT STOPPED: %s" % night.get("error"),
               key="night-failed|" + night["error_id"])
     if night.get("runner_lost"):
-        eid = "runner-lost-%s" % night.get("launch")
+        eid = "%srunner-lost-%s" % (rid + "/" if rid else "", night.get("launch"))
         alert("warn" if eid in acked else "error", "THE NIGHT STOPPED: its night runner is gone (status %s, nothing written "
-              "for two minutes): see systemctl --user status meteorlink-night" % night.get("status"), key="night-failed|" + eid)
+              "for two minutes): see systemctl --user status %s" % (night.get("status"), nightctl.unit_of(rid)),
+              key="night-failed|" + eid)
     if night.get("status") == "interrupted" and not running and night.get("end") and now < night["end"]:
         alert("error" if not night.get("restart_after_reboot") else "warn",
               "the night was interrupted by the system (shutdown, or its unit stopped)%s" %
@@ -521,20 +643,12 @@ def build_status():
                       key="end-soon|%d" % step)
         if not night.get("simulated") and seen is False and not night.get("waiting"):   # waiting: said above
             alert("error", "camera %s no longer seen by its driver (unplugged?)" % night.get("camera"), key="camera-gone")
-    plan_drv = ((state["plan"] or {}).get("driver") or {}).get("name")
-    for c in drivers.camera_problems(night_driver=plan_drv if running else None,
-                                     look=not procs["preview"] and not procs["configure"]):
-        ours = running and c["key"] == "%s:%s" % (plan_drv, (state["plan"] or {}).get("camera"))
-        if running and not ours:
-            continue
-        alert(c["level"], "camera %s: %s%s" % (c["label"], c["problem"], ": frames of the night may be lost" if ours else
-                                            ": a night cannot start on it (Start refuses it, even forced)"),
-              key="camera-problem|%s" % c["key"])
-    if not disk["mounted"] and (running or not any(d["mounted"] for d in disk["disks"])):
-        alert("error" if running and not night.get("waiting") else "warn", ("DISK LOST: %s is no longer mounted (%s): nothing is recorded" if running
-                                                else "disk %s not mounted (%s)") % (disk["label"], dmount), key="disk-unmounted")
+        if not disk["mounted"]:
+            alert("error" if not night.get("waiting") else "warn",
+                  "DISK LOST: %s is no longer mounted (%s): nothing is recorded" % (disk["label"], disk["mount"]),
+                  key="disk-unmounted")
     if running and out:
-        cur = next((d for d in disk["disks"] if d["mount"] == dmount), None)
+        cur = next((d for d in disk["disks"] if d["mount"] == disk["mount"]), None)
         if disk["mounted"] and cur and cur.get("ro"):
             alert("error", "DISK READ-ONLY: %s was remounted read-only (write error?): nothing is recorded" % disk["label"],
                   key="disk-ro")
@@ -549,47 +663,10 @@ def build_status():
                     and night.get("status") == "running" and not night.get("waiting")):   # the driver up for 8 s at least
                 alert("error", "raw segments not written for %s on %s (disk lost? write error?)"
                       % ("ever" if mt is None else "%d s" % (now - mt), disk["label"]), key="seg-stale")
-    if clock.get("available"):
-        if clock["leap"] != "Normal":
-            alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")
-        elif clock.get("chosen") in ("both", "none"):
-            alert("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", key="clock|choice")
-        elif clock.get("follows_choice") is False:
-            alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
-                  % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
-        elif running and clock.get("chosen") == "internet":
-            alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
-        elif clock.get("offset_s") is not None and abs(clock["offset_s"]) > 0.1:
-            alert("warn", "clock offset %.0f ms" % (clock["offset_s"] * 1000), key="clock|off")
-    else:
-        alert("warn", "chronyc not available")
-    if gps.get("ok"):
-        GPS_TRACK.update(last_ok=now, lost_since=None)
-    elif GPS_TRACK["lost_since"] is None:
-        GPS_TRACK["lost_since"] = now
-    if not gps.get("ok"):
-        why = "gpsd not answering" if not gps.get("available") else gps.get("fix")
-        if GPS_TRACK["last_ok"]:
-            ls = GPS_TRACK["lost_since"]
-            alert("warn", "GPS LOST since %s UTC (%s): %s; chrony keeps the clock on its last fix (it drifts slowly)"
-                  % (time.strftime("%H:%M", time.gmtime(ls)), fmt_left((now - ls) / 3600), why), key="gps-lost")
-        else:
-            alert("warn", "GPS: %s" % why, key="gps-none")
-    if running and (state["plan"] or {}).get("gps_log") and not procs["gps"] and (night.get("elapsed_s") or 0) > 60 \
-            and not state["run"].get("gps_missing"):
+    if running and b["_plan"].get("gps_log") and not procs["gps"] and (night.get("elapsed_s") or 0) > 60 \
+            and not b["_run"].get("gps_missing"):
         alert("warn", "GPS log stopped: gpspipe no longer runs (positions not recorded in gps_*.json)", key="gps-log")
-    r["black"] = black = black_clip(night, procs)
+    black = b.get("black")
     if black and black["real"] and black["clipped"]:
         alert("warn", "black level clipped: %.0f %% of the pixels are at 0 (the camera cuts the dark half of the sky noise: "
               "raise BlackLevel in its configuration)" % black["zero_pct"], key="blackclip")
-    if ifree is not None:
-        if ifree < 5:
-            alert("error", "internal disk almost full: %.1f GB free (FMDT logs, dashboard state)" % ifree, key="int-5")
-        elif ifree < 20:
-            alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % ifree, key="int-20")
-    r["alerts"] = alerts
-    r["phase"] = "stopping" if night.get("stopping") else ("running" if running else
-                                                           ("failed" if night.get("status") == "failed" else
-                                                            "finished" if out and (r.get("summary") or night.get("status") == "finished")
-                                                            else "idle"))
-    return r

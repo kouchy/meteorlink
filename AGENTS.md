@@ -8,7 +8,7 @@ MeteorLink records meteor cameras through the night (MeteorLink Campaign) and pu
 
 - **Never write in a recorded night.** Readers open files for reading only. A night is precious and cannot be
   recorded again.
-- **Never start an acquisition, FMDT, the night runner (`nightrun.py`, `meteorlink-night.service`) or a camera**, and never deploy to the field machine, unless the
+- **Never start an acquisition, FMDT, the night runner (`nightrun.py`, `meteorlink-night@*.service`) or a camera**, and never deploy to the field machine, unless the
   person you work for asks for exactly that.
 - **Never delete** a night, a dataset, a catalog folder or a log. Use the demos and temporary folders for tests.
 - No disk name, night, user or absolute path in the code: they come from the command line or the configuration.

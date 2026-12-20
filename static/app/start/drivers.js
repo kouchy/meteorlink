@@ -11,10 +11,10 @@ export const camOf = key => CAMS.list.find(c => c.key === key) || null;
 export const driverOf = key => { const c = camOf(key); return c ? CAMS.drivers[c.driver] || null : null; };
 export const hasSetting = (key, name) => !!((driverOf(key) || {}).settings || []).find(s => s.name === name);
 
-function camLabel(c) {
+export function camLabel(c) {
   if (!c.key) return `${c.label || c.driver}: ${c.error || 'unavailable'}`;
   const who = [c.model, c.serial ? 'SN ' + c.serial : ''].filter(Boolean).join(' ') || c.id;
-  return `${c.simulated ? 'SIMULATED · ' : ''}${c.name ? `“${c.name}” · ` : ''}${who} · ${c.driver_label || c.driver}`;
+  return `${c.simulated ? 'SIMULATED · ' : ''}${c.name && c.name_from !== 'default' ? `“${c.name}” · ` : ''}${who} · ${c.driver_label || c.driver}`;
 }
 export function camFill(sel, want) {   // the camera list; the camera asked, else the last one used, else the first real one
   const L = CAMS.list.filter(c => c.key), cur = want && L.find(c => c.key === want) ? want

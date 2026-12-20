@@ -1,7 +1,8 @@
 """The night runner: what records a night, apart from the dashboard.
 
-Campaign writes the plan of the night (plan.json in the state folder of the night) and starts this program in its own
-systemd user unit, meteorlink-night.service (without systemd: in a session of its own). From then on the night does not
+Campaign writes the plan of the night of a camera (plan.json in the state folder of its runner, STATE_DIR/nights/<id>)
+and starts this program in its own systemd user unit, meteorlink-night@<id>.service (without systemd: in a session of
+its own); one runner per camera that records. From then on the night does not
 depend on Campaign: a crash, a stop or an update of the dashboard leaves the camera, FMDT and the GPS log running.
 Campaign only reads run.json, which this program keeps up to date, and asks for things by files and signals:
 
@@ -59,14 +60,18 @@ EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2   # of a driver (contract 1)
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
-# Files of the state folder of the night (STATE_DIR/night): what Campaign and this program share
+# Files of the state folder of a runner (STATE_DIR/nights/<runner>): what Campaign and this program share. One runner
+# per camera recording at the same time; STATE_DIR/night: the one runner of before (a plan written then).
 # ------------------------------------------------------------------------------------------------------------------ #
-def night_state_dir(state_dir):
-    return os.path.join(state_dir, "night")
+RUNNER_RE = r"[a-z0-9][a-z0-9-]{0,47}"   # the id of a runner: the name of its folder, the instance of its systemd unit
 
 
-def files(state_dir):
-    d = night_state_dir(state_dir)
+def night_state_dir(state_dir, rid=None):
+    return os.path.join(state_dir, "nights", rid) if rid else os.path.join(state_dir, "night")
+
+
+def files(state_dir, rid=None):
+    d = night_state_dir(state_dir, rid)
     return {"dir": d, "plan": os.path.join(d, "plan.json"), "run": os.path.join(d, "run.json"),
             "stop": os.path.join(d, "stop.json"), "live": os.path.join(d, "fmdt_live.json"),
             "paused": os.path.join(d, "fmdt_paused"), "settings": os.path.join(d, "camera_settings.toml"),
@@ -231,8 +236,9 @@ def fmdt_args(preset, live):
 # The runner
 # ------------------------------------------------------------------------------------------------------------------ #
 class Runner:
-    def __init__(self, state_dir):
-        self.f = files(state_dir)
+    def __init__(self, state_dir, rid=None):
+        self.rid = rid
+        self.f = files(state_dir, rid)
         self.plan = read_json(self.f["plan"])
         self.run = {}
         self.driver = self.fmdt = self.gps = None
@@ -577,7 +583,7 @@ class Runner:
         log = os.path.join(out, "acquisition", "night_runner.log")
         cmd = self.pack_cmd(out, runs)
         if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # this runner is a systemd unit
-            unit = "meteorlink-pack-%s" % (self.run.get("launch") or utc_tag())
+            unit = "meteorlink-pack-%s%s" % (self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
             r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, "-p", "Nice=15",
                                 "-p", "IOSchedulingClass=idle", "-E", "MLPACK_LOG=" + log, "--",
                                 "/bin/sh", "-c", 'exec "$@" >> "$MLPACK_LOG" 2>&1', "sh"] + cmd,
@@ -642,6 +648,8 @@ class Runner:
                       error_id="refused-%s" % launch)
             return 0
         try:
+            if p.get("layout") == layout.NIGHT_LAYOUT:   # <night>/<camera>: the night is a night of layout 3
+                layout.write_manifest(os.path.dirname(out))
             P = layout.Paths(out, layout.LAYOUT)
             for d in (P.recording, P.acquisition, P.config, P.time, P.runs, P.clips):
                 os.makedirs(d, exist_ok=True)
@@ -694,7 +702,7 @@ class Runner:
             return self.finish(out, launch, None)
         fifo = None
         if p["fmdt"].get("enabled"):
-            fifo = os.path.join(runtime_dir(self.f["dir"]), "meteorlink_fmdt_%s.fifo" % launch)
+            fifo = os.path.join(runtime_dir(self.f["dir"]), "meteorlink_fmdt_%s%s.fifo" % (self.rid + "_" if self.rid else "", launch))
             try:
                 if os.path.exists(fifo):
                     os.remove(fifo)
@@ -950,8 +958,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("command", choices=["run"])
     ap.add_argument("--state-dir", required=True, help="the state folder of MeteorLink Campaign")
+    ap.add_argument("--runner", help="the id of this runner (STATE_DIR/nights/<id>/); none: STATE_DIR/night/")
     a = ap.parse_args(argv)
-    r = Runner(a.state_dir)
+    import re
+    if a.runner is not None and not re.fullmatch(RUNNER_RE, a.runner):
+        ap.error("--runner: %s" % RUNNER_RE)
+    r = Runner(a.state_dir, a.runner)
     try:
         return r.main()
     except Exception:

@@ -324,6 +324,9 @@ def unpack(path, out):
 def night_jobs(night, out=None):
     """(log folder, destination) for every run of a night whose logs are kept elsewhere (fmdt/live/<run>/log_path.txt;
     fmdt/<run>/ in a night of layout 1). With out, the destinations are under out, at the same place as in the night."""
+    cams = layout.cameras_of(night)
+    if cams:   # a night of layout 3: the runs of each camera, under out/<camera>/
+        return [j for c in cams for j in night_jobs(c, os.path.join(out, os.path.basename(c)) if out else None)]
     jobs, base = [], layout.Paths(night).runs
     for run in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         ref = os.path.join(base, run, "log_path.txt")

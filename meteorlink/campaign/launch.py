@@ -14,8 +14,9 @@ from meteorlink.campaign import camnames, drivers, nightctl, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, default_folder, folders, night_dir, write_folder
-from meteorlink.campaign.night import current_night, set_end_override
+from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
+from meteorlink.review import layout
 
 START_LOCK = threading.Lock()
 START_GRACE_S = 30  # a night started less than this ago may not show its runner yet
@@ -23,18 +24,56 @@ NO_FOLDER = "no folder of the nights yet: choose one in Machine > Disks and fold
 
 
 def start_night(p):
+    """POST /api/start: one camera ({camera, settings, ...}: the Start form), or several at once ({cameras: [keys],
+    the common choices of the form}: each with its own settings, see start_several)."""
     if not START_LOCK.acquire(blocking=False):
         return 409, {"error": "a start is already in progress"}
     try:
+        if isinstance(p.get("cameras"), list):
+            return start_several(p)
         return _start_night(p)
     finally:
         START_LOCK.release()
 
 
+def last_choices(key):
+    """What a camera recorded with last (the plan of its runner): {settings, fmdt_preset, driver}, {} if never."""
+    for rid in nightctl.runner_ids():
+        pl = nightctl.plan(rid)
+        if rid and pl.get("camera_key") == key:
+            return {"settings": pl.get("settings") or {}, "driver": (pl.get("driver") or {}).get("name"),
+                    "fmdt_preset": ((pl.get("fmdt") or {}).get("preset") or {}).get("name")}
+    return {}
+
+
+def start_several(p):
+    """Several cameras at once, with the choices of the form (night, end, folder, compression, options): the camera
+    of the form (camera) with its settings and preset; each other one with the settings and preset of its last night
+    (its driver's defaults and the preset of its model when it has none). One after the other; each says its result."""
+    keys = [k for k in dict.fromkeys(p["cameras"]) if isinstance(k, str)]
+    if not keys:
+        return 400, {"error": "choose the cameras to start"}
+    res = []
+    for key in keys:
+        q = dict(p, camera=key)
+        q.pop("cameras", None)
+        if key != p.get("camera"):
+            last = last_choices(key)
+            q["settings"] = last.get("settings") or {}
+            model = next((c.get("model") for c in drivers.cameras() if c.get("key") == key), None)
+            q["fmdt_preset"] = last.get("fmdt_preset") or presets.for_camera(model) or p.get("fmdt_preset")
+        code, r = _start_night(q)
+        res.append(dict(r, camera=key, code=code))
+    ok = [r for r in res if r["code"] == 200]
+    return (200 if ok else 400), {"ok": bool(ok), "results": res, "started": len(ok), "out": ok[0]["out"] if ok else None,
+                                  "error": None if ok else "; ".join("%s: %s" % (r["camera"], r.get("error")) for r in res)}
+
+
 def plan_of(p):
     """The plan of a night from the Start form: (plan, error). Runs the checks of the driver."""
     nightn = str(p.get("night", "")).strip()
-    out = (p.get("out") or "").strip()
+    out = (p.get("out") or "").strip()   # given: the folder of the camera itself (a test, a folder of its own)
+    night_root = None
     if not out:
         try:
             dt.datetime.strptime(nightn, "%Y-%m-%d")
@@ -44,8 +83,12 @@ def plan_of(p):
         if not fold:
             return None, (NO_FOLDER if not (p.get("folder") or "").strip() and not folders() else
                           "the chosen folder of the nights cannot be written now (Machine > Disks and folders)")
-        out = night_dir(nightn, fold["path"])
-    out = os.path.abspath(os.path.expanduser(out))
+        night_root = night_dir(nightn, fold["path"])
+        if layout.is_layout2(night_root):
+            return None, ("the night %s is in layout 2 (the files of one camera at its root): night.py migrate --camera "
+                          "NAME %s puts them in the folder of their camera first (docs/users/night-layout.md)"
+                          % (nightn, night_root))
+        out = night_root   # its camera below
     until = (p.get("until") or "").strip()
     dur = str(p.get("duration_min") or "").strip()
     if until:
@@ -70,6 +113,12 @@ def plan_of(p):
             p.get("camera"), d["manifest"]["name"])
     if cam.get("problem"):
         return None, "camera %s: %s" % (cam.get("model") or cam["id"], cam["problem"])
+    key = "%s:%s" % (d["manifest"]["name"], cam["id"])
+    cam_name = next((c["name"] for c in drivers.cameras() if c.get("key") == key), None) \
+        or camnames.name_of(key, cam.get("name"))[0] or camnames.default_name(dict(cam, key=key))
+    if night_root:
+        out = os.path.join(night_root, cam_name)   # layout 3: <night>/<camera>
+    out = os.path.abspath(os.path.expanduser(out))
     settings, err = drivers.check_settings(d, p.get("settings") or {})
     if err:
         return None, err
@@ -85,7 +134,8 @@ def plan_of(p):
     rec, err = recording_options(p, m.get("ram_mb"))
     if err:
         return None, err
-    fm = {"enabled": False, "bin": CFG.get("fmdt_bin"), "logs_dir": os.path.join(SHARE_DIR, "fmdt_logs", os.path.basename(out))}
+    fm = {"enabled": False, "bin": CFG.get("fmdt_bin"),
+          "logs_dir": os.path.join(SHARE_DIR, "fmdt_logs", *([nightn, cam_name] if night_root else [os.path.basename(out)]))}
     if not m["fmdt"]:
         fm["why_off"] = "the %s driver does not feed FMDT yet (fmdt = false in its manifest)" % m["name"]
     elif p.get("fmdt_off"):
@@ -100,10 +150,11 @@ def plan_of(p):
         if not os.access(fm["bin"] or "", os.X_OK):
             return None, "FMDT %s is not built (install/install.sh, steps fmdt-*): build it, or turn the detection off" % fm["bin"]
         fm.update(enabled=True, preset=pre)
-    plan = {"out": out, "night": nightn or os.path.basename(out), "until": until or None, "duration_min": dur or None,
+    plan = {"out": out, "night": nightn or os.path.basename(out), "layout": layout.NIGHT_LAYOUT if night_root else None,
+            "until": until or None, "duration_min": dur or None,
             "driver": {"name": m["name"], "binary": d["binary"], "probe_args": drivers.search_args(m["name"])}, "camera": cam["id"],
             "camera_label": "%s%s" % (cam.get("model") or cam["id"], " SN %s" % cam["serial"] if cam.get("serial") else ""),
-            "camera_name": camnames.name_of("%s:%s" % (m["name"], cam["id"]), cam.get("name"))[0],
+            "camera_name": cam_name, "camera_key": key,
             "camera_model": cam.get("model"), "camera_serial": cam.get("serial"),
             "settings": settings, "compress": comp, "gps_log": p.get("gps_log", True) is not False,
             "force": bool(p.get("force")), "allow_internal": bool(p.get("allow_internal")),
@@ -153,9 +204,16 @@ def recording_options(p, default_ram_mb=None):
 
 
 def _start_night(p):
-    night, procs, _ = current_night()
-    if night["running"]:
-        return 409, {"error": "a night is already running (%s)" % night.get("out")}
+    """One camera: its own runner. Refused when this camera, or the folder of its night, records already."""
+    nights = current_nights()
+    busy = [n for n, _, _ in nights if n["running"] or n.get("status") == "stopping"]
+    if any(n.get("camera_key") and n["camera_key"] == p.get("camera") for n in busy):
+        n = next(n for n in busy if n.get("camera_key") == p.get("camera"))
+        return 409, {"error": "camera %s records already (%s)" % (n.get("camera_name") or p.get("camera"), n.get("out"))}
+    if any(n.get("runner") is None for n in busy):
+        return 409, {"error": "the night of the runner of before records (%s): stop it first" % busy[0].get("out")}
+    from meteorlink.campaign.procs import scan_procs
+    procs = scan_procs()
     if procs["configure"]:
         return 409, {"error": "camera configuration in progress"}
     if procs["preview"]:
@@ -163,26 +221,35 @@ def _start_night(p):
     plan, err = plan_of(p)
     if err:
         return 400, {"error": err}
-    set_end_override(None)
-    plan_id, err = nightctl.start(plan)
+    if any(os.path.realpath(n.get("out") or "") == os.path.realpath(plan["out"]) for n in busy):
+        return 409, {"error": "%s is being recorded by another camera" % plan["out"]}
+    rid = nightctl.rid_for(plan.get("camera_key"), plan.get("camera_name"))
+    if any(n.get("runner") == rid for n in busy):
+        return 409, {"error": "the runner %s records already" % rid}
+    set_end_override(rid, None)
+    plan_id, err = nightctl.start(plan, rid)
     if err:
         return 500, {"error": err}
-    r = nightctl.wait_started(plan_id, 25)
+    r = nightctl.wait_started(plan_id, rid, 25)
     if r.get("status") in ("refused", "failed"):
         return 400, {"error": r.get("error") or "the night was refused", "refused": True}
-    return 200, {"ok": True, "out": plan["out"], "status": r.get("status") or "starting", "waiting": r.get("waiting"),
+    return 200, {"ok": True, "out": plan["out"], "runner": rid, "camera_name": plan.get("camera_name"),
+                 "status": r.get("status") or "starting", "waiting": r.get("waiting"),
                  "fmdt": plan["fmdt"].get("enabled"), "fmdt_why_off": plan["fmdt"].get("why_off"),
                  "console_log": r.get("console_log")}
 
 
 def set_night_end(p):
-    """Monitor: new end of the running night (UTC). Earlier than its planned end: the dashboard stops the night itself
-    at that time (end_watch). Later: impossible, the driver stops itself at its --until."""
-    night, procs, state = current_night()
+    """Monitor: new end of the night of a camera (UTC). Earlier than its planned end: the dashboard stops the night
+    itself at that time (end_watch). Later: impossible, the driver stops itself at its --until."""
+    rid, err = runner_of(p)
+    if err:
+        return 400, {"error": err}
+    night, procs, state = current_night(rid)
     if not night["running"]:
         return 409, {"error": "no night running"}
     if p.get("reset"):
-        set_end_override(None)
+        set_end_override(rid, None)
         return 200, {"ok": True, "end": iso(night.get("end_planned"))}
     try:
         t = dt.datetime.strptime(str(p.get("until") or "").strip(), "%Y-%m-%dT%H:%M:%S").replace(
@@ -195,7 +262,7 @@ def set_night_end(p):
     if planned and t > planned:
         return 400, {"error": "the night was started to end at %s UTC and the driver stops itself then: a later end "
                               "cannot be set while it runs" % iso(planned)[:19].replace("T", " ")}
-    set_end_override(t)
+    set_end_override(rid, t)
     return 200, {"ok": True, "end": iso(t)}
 
 
@@ -203,22 +270,34 @@ def end_watch():
     """Stops the running night at the end set from Monitor (earlier than its planned end)."""
     while True:
         try:
-            night, _, _ = current_night()
-            if (night["running"] and night.get("end_override") and night.get("end")
-                    and time.time() >= night["end"] and not night.get("stopping")):
-                print("end of the night set from the dashboard reached: stopping", flush=True)
-                stop_night({})
+            for night, _, _ in current_nights():
+                if (night["running"] and night.get("end_override") and night.get("end")
+                        and time.time() >= night["end"] and not night.get("stopping")):
+                    print("end of the night of %s set from the dashboard reached: stopping" % night.get("camera_name"),
+                          flush=True)
+                    stop_night({"runner": night.get("runner") or ""})
         except Exception as e:  # keep watching whatever happens
             print("end_watch:", e, flush=True)
         time.sleep(2)
 
 
 def stop_night(p):
-    night, _, state = current_night()
-    if not night["running"]:
+    """Stops the night of one camera (runner), of several (runners: [ids]), or of all of them (all: true). Nothing
+    said: the one that records (refused when several do)."""
+    if p.get("all"):
+        rids = nightctl.running_ids()
+    elif isinstance(p.get("runners"), list):
+        rids = [r or None for r in p["runners"] if r is None or isinstance(r, str)]
+    else:
+        rid, err = runner_of(p)
+        if err:
+            return 400, {"error": err}
+        rids = [rid]
+    rids = [r for r in rids if nightctl.running(nightctl.state(r))]
+    if not rids:
         return 409, {"error": "no night running"}
-    pid = nightctl.stop(force=bool(p.get("escalate")))
-    return 200, {"ok": True, "signalled": [pid] if pid else []}
+    pids = [nightctl.stop(r, force=bool(p.get("escalate"))) for r in rids]
+    return 200, {"ok": True, "signalled": [x for x in pids if x], "runners": [r or "" for r in rids]}
 
 
 def _chosen_folder(p):
@@ -234,7 +313,8 @@ def defaults():
     df = default_folder()
     cams = drivers.cameras()
     ds = {n: drivers.view(d) for n, d in drivers.manifests().items() if d["manifest"]}
-    plan = nightctl.plan()
+    plans = [nightctl.plan(r) for r in nightctl.runner_ids()]
+    plan = max(plans, key=lambda x: x.get("created") or 0) if plans else {}
     return {"night": day.strftime("%Y-%m-%d"), "nights": campaign_nights(), "base": df["path"] if df else None,
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": ds, "presets": presets.listing(),

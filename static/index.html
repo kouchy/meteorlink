@@ -91,6 +91,7 @@
 <!-- ============================== MONITOR ============================== -->
 <section class="tab active" id="tab-mon">
   <p class="intro">Live state of the night, refreshed every 5 s: camera and disk rates, losses, black level, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop night</b> (header) to end the acquisition cleanly.</p>
+  <div id="monCamsBox" class="moncams" hidden><span class="muted">Camera</span><span class="seg" id="monCams" role="group" aria-label="The camera Monitor shows"></span><span class="muted" id="monCamsNote"></span></div>
   <div id="tiles"></div>
   <h2 id="chartsH">Last hours</h2>
   <div class="charts" id="charts"></div>
@@ -170,6 +171,10 @@
       <button class="btn" type="button" id="f_camScan" title="Asks every driver again which cameras it sees (a camera just plugged in)"><ui-icon name="refresh-cw"></ui-icon>Look again</button>
     </div>
     <p class="note" id="f_camDesc"></p>
+    <div class="row" id="f_moreRow" hidden>
+      <span title="Other cameras that start with this one, each in its own folder of the night (<night>/<its name>) and with its own night runner: each with the settings and the FMDT preset of its last night (its driver's defaults and the preset of its model when it has none). The choices of this form apply to all: night, stop time, folder, compression, segments, options. Each one can be stopped alone (header: Stop)">Start at the same time</span>
+      <span id="f_more" class="morecams"></span>
+    </div>
     <div id="f_set" class="drvset"></div>
     <div class="row">
       <label title="Lossless compression of the raw segments, done by the driver while it records (seg_*.binz instead of seg_*.bin; every frame is given back bit for bit). zstd: the smallest files. lz4: lighter on the processor (small machines). The gain depends on the sky: Measure the compression says it for the camera as it is set. Replay, clips and the live view read both kinds">Compression

@@ -1,9 +1,19 @@
-"""The folder of a night: its layout 2 (docs/users/night-layout.md), its name, and the migration of a night recorded in
-layout 1 (every file at the root) to layout 2. night.py at the root of MeteorLink is its command line:
+"""The folder of a night: its layout 3 (docs/users/night-layout.md), its name, and the migrations of a night recorded
+in layout 1 (every file at the root) or 2 (the folders of one camera at the root) to layout 3. night.py at the root of
+MeteorLink is its command line:
 
     night.py migrate --dry-run NIGHT    what would be done: moves, files rewritten, the new name, what is left
     night.py migrate NIGHT              does it
     night.py migrate --undo NIGHT       puts the night back as it was, from its journal
+
+Layout 3: a night (the folder named after the date of its evening) holds night.json and one folder per camera, named
+after the camera (its name in Campaign); the folder of a camera holds recording/, acquisition/, config/, time/, fmdt/,
+ground_truth/: what layout 2 had at the root of the night. Every reader of a recording works on the folder of a camera
+(layout.Paths), as it did on a night of layout 2, which is still read as it is.
+
+Layout 2 to layout 3: every entry of the night moves into <night>/<camera>/ (renames, on the same disk), night.json is
+written; the journal layout3_migration.json at the root of the night lets --undo put it back. A night of layout 1 goes
+first to layout 2 (below), then to layout 3.
 
 A migration only renames, on the same disk: no file is copied, the segments are never read. Before the first change it
 writes the whole plan into the journal layout_migration.json at the root of the night, with the former content of
@@ -37,8 +47,13 @@ import re
 import sys
 import time
 
-LAYOUT = 2
+LAYOUT = 2                 # the folder of a camera (and a night of layout 2: the folder of its only camera)
+NIGHT_LAYOUT = 3           # a night: night.json and a folder per camera
 JOURNAL = "layout_migration.json"
+MANIFEST = "night.json"
+JOURNAL3 = "layout3_migration.json"
+CAMERA_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}")   # as meteorlink/campaign/camnames.py
+RESERVED = {MANIFEST, JOURNAL, JOURNAL3, "readme.md"}               # names that are not a camera (case ignored)
 RECORDING, ACQUISITION, CONFIG, TIME, CALIBRATION = "recording", "acquisition", "config", "time", "calibration"
 FMDT_LIVE, METEOR_CLIPS, GROUND_TRUTH = "fmdt/live", "fmdt/meteor_clips", "ground_truth"
 NIGHT_STARTS_HOUR = 8      # local time: before 08:00 a night still belongs to the evening before (night_name)
@@ -112,8 +127,73 @@ class Paths:
 
 
 def is_layout2(path):
-    """True for the folder of a night in layout 2 (its recording/ folder, or the journal of its migration)."""
+    """True for the folder of a camera (a night of layout 2): its recording/ folder, or the journal of its migration."""
     return os.path.isdir(os.path.join(path, RECORDING)) or os.path.isfile(os.path.join(path, JOURNAL))
+
+
+def is_night3(path):
+    """True for a night of layout 3: its night.json, the journal of its migration, or a folder of a camera in it."""
+    if os.path.isfile(os.path.join(path, MANIFEST)) or os.path.isfile(os.path.join(path, JOURNAL3)):
+        return True
+    if is_layout2(path):
+        return False
+    try:
+        return any(is_layout2(os.path.join(path, n)) for n in os.listdir(path))
+    except OSError:
+        return False
+
+
+def cameras_of(night):
+    """The folders of the cameras of a night of layout 3, sorted by name ([] for any other folder)."""
+    if not is_night3(night):
+        return []
+    try:
+        names = sorted(os.listdir(night))
+    except OSError:
+        return []
+    return [os.path.join(night, n) for n in names if os.path.isdir(os.path.join(night, n)) and is_layout2(os.path.join(night, n))]
+
+
+def recordings_of(folder):
+    """The folders of recordings in a folder: the cameras of a night of layout 3, else the folder itself."""
+    return cameras_of(folder) or [folder]
+
+
+def label(folder):
+    """The name of a recording as people read it: <night>/<camera> for the folder of a camera of a night of layout 3,
+    else the name of the folder."""
+    folder = os.path.normpath(os.path.abspath(folder))
+    parent = os.path.dirname(folder)
+    if is_layout2(folder) and os.path.isfile(os.path.join(parent, MANIFEST)):
+        return "%s/%s" % (os.path.basename(parent), os.path.basename(folder))
+    return os.path.basename(folder)
+
+
+def camera_name_error(name):
+    """Why a name cannot be the folder of a camera ('' when it can)."""
+    if not isinstance(name, str) or not CAMERA_NAME_RE.fullmatch(name):
+        return "a name of 1 to 40 letters, digits, space _ . -, beginning with a letter or a digit"
+    if name.strip() != name or name.endswith("."):
+        return "no space at its end, no dot at its end"
+    if name.lower() in RESERVED or name.lower() in (RECORDING, ACQUISITION, CONFIG, TIME, CALIBRATION, "fmdt", GROUND_TRUTH):
+        return "%s is a name of the layout of a night" % name
+    return ""
+
+
+def write_manifest(night):
+    """Writes night.json in the folder of a night of layout 3 when it is not there (the folder is made)."""
+    p = os.path.join(night, MANIFEST)
+    if os.path.isfile(p):
+        return
+    os.makedirs(night, exist_ok=True)
+    text = json.dumps({"layout": NIGHT_LAYOUT, "night": os.path.basename(os.path.normpath(night)),
+                       "about": "a night of MeteorLink: a folder per camera (docs/users/night-layout.md)"}, indent=1) + "\n"
+    tmp = "%s.%d.tmp" % (p, os.getpid())   # the runners of two cameras may write it at the same moment: a file each
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
 
 
 def acquisition_of(segment):
@@ -130,7 +210,9 @@ def acquisition_of(segment):
 # ---------------------------------------------------------------------------------------------------------------- #
 
 def layout_of(night):
-    """2, 1, or None when the folder is not a night."""
+    """3, 2, 1, or None when the folder is not a night."""
+    if is_night3(night):
+        return 3
     names = set(os.listdir(night))
     if JOURNAL in names or os.path.isdir(os.path.join(night, RECORDING)):
         return 2
@@ -142,7 +224,8 @@ def layout_of(night):
 def first_start(night):
     """UTC datetime of the first session of the night (its session_*.json, else its first segment), None if none."""
     best = None
-    for sub in ("", ACQUISITION, RECORDING):
+    subs = [os.path.join(os.path.basename(c), s) for c in cameras_of(night) for s in (ACQUISITION, RECORDING)]
+    for sub in ["", ACQUISITION, RECORDING] + subs:
         d = os.path.join(night, sub)
         if not os.path.isdir(d):
             continue
@@ -225,7 +308,7 @@ def users_of(night):
 def recent_changes(night, seconds=RECENT_S, ours=()):
     """Files of the night changed in the last seconds: [(path relative to the night, seconds ago)]. The journal and
     the files a migration wrote itself (ours: paths relative to the night) do not count."""
-    now, out, ours = time.time(), [], set(ours) | {JOURNAL, JOURNAL + ".tmp"}
+    now, out, ours = time.time(), [], set(ours) | {JOURNAL, JOURNAL + ".tmp", JOURNAL3, JOURNAL3 + ".tmp", MANIFEST}
     for d, _dirs, files in os.walk(night):
         for f in files:
             p = os.path.join(d, f)
@@ -240,12 +323,19 @@ def recent_changes(night, seconds=RECENT_S, ours=()):
     return out
 
 
-def check_free(night, force, journal=None):
+def ours_of(journal, prefix=""):
+    """The files a migration to layout 2 wrote itself, relative to the night (prefix: the folder of its camera)."""
+    j = journal or {}
+    return [prefix + k for k in list(j.get("rewritten", {})) + list(j.get("removed", {}))] + \
+        ([prefix + JOURNAL, prefix + JOURNAL + ".tmp"] if prefix else [])
+
+
+def check_free(night, force, journal=None, ours=()):
     users = users_of(night)
     if users:
         raise LayoutError("in use by %s: stop them first (an acquisition, FMDT, a replay, a shell in the folder...)"
                           % ", ".join("%s (pid %d)" % (c, p) for p, c in users))
-    recent = recent_changes(night, ours=list((journal or {}).get("rewritten", {})) + list((journal or {}).get("removed", {})))
+    recent = recent_changes(night, ours=ours_of(journal) + list(ours))
     if recent and not force:
         rel, age = min(recent, key=lambda x: x[1])
         raise LayoutError("%d file(s) changed in the last %d s (%s, %.0f s ago): is the night still being written? "
@@ -488,6 +578,104 @@ def undo(night, say=print):
 
 
 # ---------------------------------------------------------------------------------------------------------------- #
+# Layout 2 to layout 3: the night becomes the folder of its camera, in a night
+# ---------------------------------------------------------------------------------------------------------------- #
+
+def camera_of_night(night):
+    """The name of the camera of a night of layout 2, as Campaign wrote it (config/camera.json), else None."""
+    try:
+        with open(os.path.join(night, CONFIG, "camera.json")) as f:
+            name = (json.load(f) or {}).get("name")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return name if isinstance(name, str) and not camera_name_error(name) else None
+
+
+def plan3(night, camera):
+    """What the migration of a night of layout 2 to layout 3 does, as its journal holds it. Nothing is changed."""
+    if layout_of(night) != 2:
+        raise LayoutError("not a night in layout 2")
+    camera = camera or camera_of_night(night)
+    if not camera:
+        raise LayoutError("which camera recorded it? --camera NAME (its name in Campaign, the name of its folder)")
+    why = camera_name_error(camera)
+    if why:
+        raise LayoutError("camera name %r: %s" % (camera, why))
+    names = sorted(n for n in os.listdir(night) if n not in (JOURNAL3, JOURNAL3 + ".tmp"))
+    if any(n.lower() == camera.lower() for n in names):
+        raise LayoutError("%s already exists in the night: another name (--camera)" % camera)
+    if MANIFEST in names:
+        raise LayoutError("%s already exists in a night of layout 2: look at it first" % MANIFEST)
+    return {"migration": "layout 2 to layout 3 (docs/users/night-layout.md)", "layout_from": 2, "layout_to": NIGHT_LAYOUT,
+            "state": "planned", "started": None, "finished": None, "camera": camera,
+            "moves": [[n, camera + "/" + n] for n in names]}
+
+
+def save_journal3(night, j):
+    write_atomic(os.path.join(night, JOURNAL3), json.dumps(j, indent=1, ensure_ascii=False) + "\n")
+
+
+def load_journal3(night):
+    try:
+        with open(os.path.join(night, JOURNAL3), encoding="utf-8", errors="surrogateescape") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+    except ValueError as e:
+        raise LayoutError("%s is not readable (%s): nothing done" % (JOURNAL3, e)) from None
+
+
+def apply3(night, j, say=print):
+    """Does what the journal of a migration to layout 3 says, from where it stopped."""
+    if j["state"] == "planned":
+        j["state"], j["started"] = "started", now_iso()
+        save_journal3(night, j)
+    os.makedirs(os.path.join(night, j["camera"]), exist_ok=True)
+    done = 0
+    for a, b in j["moves"]:
+        pa, pb = os.path.join(night, a), os.path.join(night, b)
+        if os.path.lexists(pb) and not os.path.lexists(pa):
+            continue
+        if os.path.lexists(pb):
+            raise LayoutError("%s and %s both exist: stopped (the journal %s says what was done)" % (a, b, JOURNAL3))
+        os.rename(pa, pb)
+        done += 1
+    write_manifest(night)
+    j["state"], j["finished"] = "done", now_iso()
+    save_journal3(night, j)
+    os.sync()
+    say("  %d moved into %s/; %s written: layout 3" % (done, j["camera"], MANIFEST))
+    return night
+
+
+def undo3(night, say=print):
+    """Puts a night migrated to layout 3 back in layout 2, from its journal; the journal is removed last."""
+    j = load_journal3(night)
+    if j is None:
+        raise LayoutError("no %s: this night was not migrated to layout 3 by night.py (nothing to undo)" % JOURNAL3)
+    others = [n for n in os.listdir(night) if n not in (j["camera"], MANIFEST, JOURNAL3)]
+    if others:
+        raise LayoutError("the night holds more than its camera %s now (%s): put them elsewhere first"
+                          % (j["camera"], ", ".join(sorted(others)[:5])))
+    back = 0
+    for a, b in reversed(j["moves"]):
+        pa, pb = os.path.join(night, a), os.path.join(night, b)
+        if os.path.lexists(pb) and not os.path.lexists(pa):
+            os.rename(pb, pa)
+            back += 1
+    try:
+        os.rmdir(os.path.join(night, j["camera"]))
+    except OSError:
+        raise LayoutError("%s/ is not empty: files written in it since the migration stay there" % j["camera"]) from None
+    if os.path.exists(os.path.join(night, MANIFEST)):
+        os.remove(os.path.join(night, MANIFEST))
+    os.remove(os.path.join(night, JOURNAL3))
+    os.sync()
+    say("  %d moved back from %s/; layout 2" % (back, j["camera"]))
+    return night
+
+
+# ---------------------------------------------------------------------------------------------------------------- #
 # night.py migrate
 # ---------------------------------------------------------------------------------------------------------------- #
 
@@ -527,9 +715,55 @@ def describe_plan(night, p, verbose, say=print):
 
 
 def migrate_one(night, a, say=print):
+    """Layout 1 or 2 to layout 3 (a night of layout 1 goes through layout 2); --undo goes back one layout."""
     night = os.path.abspath(night.rstrip("/"))
     if not os.path.isdir(night):
         raise LayoutError("not a folder")
+    j3 = load_journal3(night)
+    if a.undo and j3 is not None:
+        if a.dry_run:
+            say("  would put back in layout 2 (%d entries out of %s/)" % (len(j3["moves"]), j3["camera"]))
+            return night
+        check_free(night, a.force, ours=ours_of(load_journal(os.path.join(night, j3["camera"])), j3["camera"] + "/"))
+        return undo3(night, say)
+    if not a.undo and j3 is not None:
+        if j3["state"] == "done":
+            say("  already in layout 3 (migrated %s): nothing to do" % j3["finished"])
+            return night
+        say("  migration to layout 3 interrupted (started %s): it goes on from where it stopped" % j3["started"])
+        if a.dry_run:
+            return night
+        check_free(night, a.force, load_journal(night),
+                   ours_of(load_journal(os.path.join(night, j3["camera"])), j3["camera"] + "/"))
+        return apply3(night, j3, say)
+    if not a.undo and is_night3(night):
+        say("  already in layout 3: nothing to do")
+        return night
+    j2 = load_journal(night)
+    if not a.undo and layout_of(night) == 2 and (j2 is None or (j2["state"] == "done" and os.path.basename(night) == j2["folder_after"])):
+        p = plan3(night, a.camera)
+        say("  layout 2 -> 3: %d entries into %s/, %s written" % (len(p["moves"]), p["camera"], MANIFEST))
+        if a.dry_run:
+            say("  dry run: nothing changed")
+            return night
+        check_free(night, a.force, j2)
+        return apply3(night, p, say)
+    if not a.undo and not a.dry_run and not a.camera and layout_of(night) == 1 and camera_of_night(night) is None:
+        raise LayoutError("which camera recorded it? --camera NAME (its name in Campaign, the name of its folder in "
+                          "layout 3); nothing done")
+    night = migrate_one2(night, a, say)
+    if a.undo or a.dry_run or layout_of(night) != 2:
+        if a.dry_run and not a.undo:
+            cam = a.camera or "?"
+            say("  then layout 2 -> 3: everything into %s/ (--camera NAME)%s" % (cam, "" if a.camera else ": which camera?"))
+        return night
+    p = plan3(night, a.camera)
+    say("  layout 2 -> 3: %d entries into %s/, %s written" % (len(p["moves"]), p["camera"], MANIFEST))
+    return apply3(night, p, say)
+
+
+def migrate_one2(night, a, say=print):
+    """Layout 1 to layout 2 (and its --undo)."""
     j = load_journal(night)
     if a.undo:
         if not a.dry_run:
@@ -544,7 +778,7 @@ def migrate_one(night, a, say=print):
     if j is not None and j["state"] == "done":
         if os.path.basename(night) != j["folder_after"] and not a.dry_run:
             return rename_folder(night, j["folder_after"], say)
-        say("  already in layout 2 (migrated %s): nothing to do" % j["finished"])
+        say("  in layout 2 (migrated %s)" % j["finished"])
         return night
     if j is not None:                                # interrupted: finish it
         say("  migration interrupted (started %s): it goes on from where it stopped" % j["started"])
@@ -553,7 +787,6 @@ def migrate_one(night, a, say=print):
         check_free(night, a.force, j)
         return apply(night, j, say)
     if layout_of(night) == 2:
-        say("  already in layout 2: nothing to do")
         return night
     p = plan(night, zone(a.tz), a.name, a.keep_name)
     describe_plan(night, p, a.verbose, say)
@@ -567,12 +800,16 @@ def migrate_one(night, a, say=print):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="night.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    m = sub.add_parser("migrate", help="layout 1 to layout 2 (renames only, on the same disk); --undo goes back",
-                       description="Moves the files of a night recorded in layout 1 into the folders of layout 2 and "
-                                   "renames the night after its date. Renames only: no copy, the segments are not read.")
+    m = sub.add_parser("migrate", help="layout 1 or 2 to layout 3 (renames only, on the same disk); --undo goes back",
+                       description="Moves the files of a night of layout 1 into the folders of layout 2 and renames the "
+                                   "night after its date, then moves them into the folder of its camera (layout 3). "
+                                   "Renames only: no copy, the segments are not read.")
     m.add_argument("nights", nargs="+", metavar="NIGHT")
     m.add_argument("-n", "--dry-run", action="store_true", help="say what would be done, change nothing")
-    m.add_argument("--undo", action="store_true", help="put the night back in layout 1, from its journal")
+    m.add_argument("--undo", action="store_true", help="put the night back in the layout before, from its journal "
+                                                        "(3 to 2; run again: 2 to 1)")
+    m.add_argument("--camera", help="the name of the camera of the night, the name of its folder (default: the one "
+                                    "written in config/camera.json)")
     m.add_argument("--tz", help="time zone of the site, for the name of the night (default: the one of this machine)")
     m.add_argument("--name", help="the new name of the folder (default: the date of its evening, YYYY-MM-DD)")
     m.add_argument("--keep-name", action="store_true", help="do not rename the folder")
