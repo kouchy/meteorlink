@@ -60,7 +60,7 @@ export function setEffective(key, values) {   // what the camera will get: the v
   ((d || {}).settings || []).forEach(s => o[s.name] = values[s.name] !== undefined ? values[s.name] : s.default);
   return o;
 }
-let DL = 0;   // ids of the lists of files (one per field: the same setting is in Start and in Camera / Replay)
+   // ids of the lists of files (one per field: the same setting is in Start and in Camera / Replay)
 // What this camera takes of a setting (probe, "limits" of the camera: docs/dev/camera-drivers.md): off (the field is
 // greyed, its value not sent: the camera keeps its own), or a range in the unit of the setting (the default of the
 // manifest, "as the camera has it", stays allowed), the choices it has, or the names of its controls. A range that
@@ -121,10 +121,44 @@ function field(drv, s, v, files, lim) {
     return `<label${lclass} title="${t}">${lab}<input type="number" ${data} size="8" step="${s.type === 'int' && !(lim && lim.step) ? 1 : 'any'}"` +
       `${lo != null ? ` min="${lo}"` : ''}${hi != null ? ` max="${hi}"` : ''} placeholder="${esc(String(s.default))}" value="${v !== undefined ? esc(String(v)) : ''}"></label>`;
   }
-  const dl = files && files.length ? 'drvfiles' + (++DL) : '';   // a setting that names a file: the files known, or any path typed
+  const dl = !!(files && files.length);   // a setting that names a file: the files known, or any path typed
   const ph = lim && lim.names && lim.names.length && !s.default ? `e.g. ${lim.names[0]}=…` : String(s.default || '(none)');   // the controls of the camera
-  return `<label${lclass} title="${t}${dl ? '\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.' : ''}">${lab}<input ${data}${dl ? ` list="${dl}"` : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(ph)}" value="${v !== undefined ? esc(String(v)) : ''}">` +
-    (dl ? `<datalist id="${dl}">${files.map(f => `<option value="${esc(f.value)}">${esc(f.label)}</option>`).join('')}</datalist>` : '') + '</label>';
+  const inp = `<input ${data}${dl ? ' class="fpin" autocomplete="off" role="combobox" aria-expanded="false"' : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(ph)}" value="${v !== undefined ? esc(String(v)) : ''}">`;
+  if (!dl) return `<label${lclass} title="${t}">${lab}${inp}</label>`;
+  // our own list, not a <datalist>: a browser shows a datalist only when it likes, and only the files like the text
+  return `<label${lclass} title="${t}\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.">${lab}<span class="filepick">${inp}` +
+    `<button type="button" class="fpbtn" tabindex="-1" aria-label="The files"${off ? ' disabled' : ''}><ui-icon name="chevron-down" size="sm"></ui-icon></button>` +
+    `<div class="pop fplist" role="listbox" hidden>${files.map(f => `<button type="button" class="fprow" role="option" tabindex="-1" data-v="${esc(f.value)}">` +
+      `<span class="mono">${esc(f.value)}</span>${f.label && f.label !== f.value && !f.value.endsWith('/' + f.label) ? `<span class="muted">${esc(f.label)}</span>` : ''}</button>`).join('')}</div></span></label>`;
+}
+// a field with a list of files: every file is listed when the field is entered or its arrow clicked; what is typed
+// narrows the list (all of it again when nothing is like it); a click, or the arrows and Enter, choose one
+function filePick(w) {
+  const el = w.querySelector('input'), pop = w.querySelector('.fplist'), rows = [...pop.querySelectorAll('.fprow')];
+  let cur = -1, typed = false;
+  const vis = () => rows.filter(r => !r.hidden);
+  const mark = i => { cur = i; vis().forEach((r, k) => r.classList.toggle('hi', k === i)); if (i >= 0) vis()[i].scrollIntoView({block: 'nearest'}); };
+  const show = () => {
+    const q = typed ? el.value.trim().toLowerCase() : '';
+    const like = rows.filter(r => !q || r.dataset.v.toLowerCase().includes(q));
+    rows.forEach(r => { r.hidden = like.length && !like.includes(r); r.classList.toggle('on', r.dataset.v === el.value); });
+    pop.hidden = false; el.setAttribute('aria-expanded', 'true'); mark(-1);
+  };
+  const hide = () => { pop.hidden = true; el.setAttribute('aria-expanded', 'false'); typed = false; };
+  const pick = r => { el.value = r.dataset.v; hide(); el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); };
+  el.addEventListener('focus', () => { typed = false; show(); });
+  el.addEventListener('click', () => { if (pop.hidden) show(); });
+  el.addEventListener('input', e => { if (e.isTrusted) { typed = true; show(); } });
+  el.addEventListener('blur', hide);
+  el.addEventListener('keydown', e => {
+    const n = vis().length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (pop.hidden) show(); mark(n ? (cur + (e.key === 'ArrowDown' ? 1 : n - 1)) % n : -1); }
+    else if (e.key === 'Enter' && !pop.hidden && cur >= 0) { e.preventDefault(); pick(vis()[cur]); }
+    else if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); hide(); }
+  });
+  w.querySelector('.fpbtn').addEventListener('mousedown', e => { e.preventDefault(); if (pop.hidden) { el.focus(); show(); } else hide(); });
+  pop.addEventListener('mousedown', e => e.preventDefault());   // the field keeps the focus: no blur before the click
+  rows.forEach(r => r.addEventListener('click', () => pick(r)));
 }
 const SYNC = {on: false};   // a value copied into the other form (its listener does not copy it back)
 export function setFields(box, key, onChange) {   // the fields of the driver of this camera, in a box
@@ -142,15 +176,7 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
     limFix(el, s, lim);
     el.addEventListener('change', () => { if (limFix(el, s, lim)) el.dispatchEvent(new Event('input')); });
   });
-  // a field with a list of files: the browser lists only the files like the text in it; emptied while it has the
-  // focus (its value shown as the placeholder), every file is offered; left without a choice, the value comes back
-  box.querySelectorAll('input[list]').forEach(el => {
-    el.addEventListener('focus', () => { if (!el.value) return; el.dataset.was = el.value; el.dataset.ph = el.placeholder; el.placeholder = el.value; el.value = ''; });
-    el.addEventListener('input', () => { if (el.dataset.was !== undefined) el.dataset.typed = '1'; });   // emptied on purpose: stays empty
-    el.addEventListener('blur', () => { if (el.dataset.was === undefined) return;
-      if (!el.value && !el.dataset.typed) el.value = el.dataset.was;
-      el.placeholder = el.dataset.ph; delete el.dataset.was; delete el.dataset.ph; delete el.dataset.typed; });
-  });
+  box.querySelectorAll('.filepick').forEach(filePick);
   const again = el => { if (deps.has(el.dataset.set)) setTimeout(() => setFields(box, key, onChange)); };   // the ranges that follow it
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
     if (SYNC.on) { again(el); return; }   // a value copied from the other form: stored already
