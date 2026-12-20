@@ -35,6 +35,8 @@ def unit_of(rid):
 
 
 def files(rid=None):
+    if rid and not re.fullmatch(nightrun.RUNNER_RE, rid):   # never a path made of what a request sent
+        raise ValueError("runner id %r" % rid)
     return nightrun.files(STATE_DIR, rid)
 
 
@@ -141,6 +143,10 @@ def retire_legacy():
     """The unit of the one runner of before: disabled once it records no more (it would start it again at boot)."""
     if not os.path.exists(os.path.join(UNIT_DIR, LEGACY_UNIT)) or running(state(None)):
         return
+    p, r = plan(None), state(None)
+    if (p.get("restart_after_reboot") and r.get("status") not in nightrun.STATUS_FINAL
+            and (nightrun.plan_end(p) is None or nightrun.plan_end(p) > time.time())):
+        return   # interrupted, to be resumed at the next boot by that unit: kept until its night is over
     run(["systemctl", "--user", "disable", LEGACY_UNIT], timeout=20)
     try:
         os.remove(os.path.join(UNIT_DIR, LEGACY_UNIT))

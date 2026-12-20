@@ -501,7 +501,7 @@ def _status_loop():
                 if failed:
                     fire("error", why="not acknowledged: " + failed[0].get("msg", "")[:60])
             else:
-                group = lambda k: k.split("|")[0]
+                group = lambda k: k.split("|")[0] + (("@" + k.rsplit("@", 1)[1]) if "|" in k and "@" in k else "")   # per camera
                 old_groups = {group(k) for k in EV["keys"]}
                 for k in set(cur) - EV["keys"]:
                     a, row = cur[k], row_of(cur[k])

@@ -6,11 +6,12 @@ the night does not depend on the dashboard.
 """
 
 import datetime as dt
+import json
 import os
 import threading
 import time
 
-from meteorlink.campaign import camnames, drivers, nightctl, presets
+from meteorlink.campaign import camnames, drivers, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, default_folder, folders, night_dir, write_folder
@@ -119,6 +120,10 @@ def plan_of(p):
     if night_root:
         out = os.path.join(night_root, cam_name)   # layout 3: <night>/<camera>
     out = os.path.abspath(os.path.expanduser(out))
+    other = other_camera(out, key, d["manifest"]["name"], cam["id"])
+    if other:
+        return None, ("%s holds the recording of another camera (%s): two cameras never share a folder; give this "
+                      "camera another name (Camera / Replay), or choose another night" % (out, other))
     settings, err = drivers.check_settings(d, p.get("settings") or {})
     if err:
         return None, err
@@ -162,6 +167,27 @@ def plan_of(p):
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings)}
     plan.update(rec)
     return plan, None
+
+
+def other_camera(out, key, driver, cam_id):
+    """The camera that recorded into the folder out before (its config/camera.json) when it is not this one, else None.
+    The folder of a camera follows its name: a name given since to another camera must not mix their recordings."""
+    try:
+        with open(os.path.join(out, "config", "camera.json")) as f:
+            cj = json.load(f) or {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cj, dict):
+        return None
+    if cj.get("camera_key"):   # driver:id, the id without a path of the machine (nightrun.public_id)
+        drv, _, cid = str(cj["camera_key"]).partition(":")
+        same = drv == driver and (cid in (str(cam_id), str(nightrun.public_id(cam_id))) or drivers.same_camera(cid, cam_id))
+    else:   # written before camera_key: its driver and its id (a playlist of the demo by its file name)
+        same = cj.get("driver") == driver and (cj.get("camera_id") in (cam_id, nightrun.public_id(cam_id))
+                                               or drivers.same_camera(cj.get("camera_id"), cam_id))
+    if same or not (cj.get("camera_key") or cj.get("camera_id")):
+        return None
+    return "%s, %s" % (cj.get("name") or "?", cj.get("label") or cj.get("camera_key") or cj.get("camera_id"))
 
 
 def mem_mb():
@@ -287,7 +313,8 @@ def stop_night(p):
     if p.get("all"):
         rids = nightctl.running_ids()
     elif isinstance(p.get("runners"), list):
-        rids = [r or None for r in p["runners"] if r is None or isinstance(r, str)]
+        known = nightctl.runner_ids()
+        rids = [r or None for r in p["runners"] if (r is None or isinstance(r, str)) and (r or None) in known]
     else:
         rid, err = runner_of(p)
         if err:

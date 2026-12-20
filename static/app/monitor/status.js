@@ -216,7 +216,7 @@ export function render(s) {
   if (typeof renderEnd === 'function') renderEnd(s);
   if ($('#tab-start').classList.contains('active') && typeof updPix === 'function') updPix();
   if (typeof R !== 'undefined' && R.src && R.src.kind === 'preview' && $('#tab-replay').classList.contains('active')) {
-    if (s.night.running && !(s.preview && s.preview.running) && !(MON.prevWas)) rLoadSources();   // a night started: its live view replaces the preview
+    if (s.night.running && !(s.preview && s.preview.running) && MON.prevWas) rLoadSources();   // the preview stopped for a night that started: its live view replaces it
     else rPreviewInfo();
   }
   MON.prevWas = !!(s.preview && s.preview.running);

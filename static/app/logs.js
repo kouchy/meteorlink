@@ -5,7 +5,7 @@ import {MON} from './monitor/status.js';
 export async function loadLog() {
   const which = $('#logWhich').value, run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
   const r = await api(`/api/log?which=${which}&n=${$('#logN').value}&run=${encodeURIComponent(run)}` +
-    (MON.rid !== null && which !== 'preview' ? `&runner=${encodeURIComponent(MON.rid)}` : ''));   // the camera shown in Monitor
+    (MON.rid && which !== 'preview' ? `&runner=${encodeURIComponent(MON.rid)}` : ''));   // the camera shown in Monitor
   $('#logRunL').style.display = which.startsWith('fmdt') ? '' : 'none';
   if (which.startsWith('fmdt')) {   // FMDT runs of the night, newest selected by default
     const keep = r.run || run;

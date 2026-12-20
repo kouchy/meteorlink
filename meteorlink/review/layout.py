@@ -132,15 +132,9 @@ def is_layout2(path):
 
 
 def is_night3(path):
-    """True for a night of layout 3: its night.json, the journal of its migration, or a folder of a camera in it."""
-    if os.path.isfile(os.path.join(path, MANIFEST)) or os.path.isfile(os.path.join(path, JOURNAL3)):
-        return True
-    if is_layout2(path):
-        return False
-    try:
-        return any(is_layout2(os.path.join(path, n)) for n in os.listdir(path))
-    except OSError:
-        return False
+    """True for a night of layout 3: its night.json, or the journal of its migration to layout 3 (a folder that only
+    holds nights of layout 2, the folder of the nights, is not one)."""
+    return os.path.isfile(os.path.join(path, MANIFEST)) or os.path.isfile(os.path.join(path, JOURNAL3))
 
 
 def cameras_of(night):
@@ -164,7 +158,7 @@ def label(folder):
     else the name of the folder."""
     folder = os.path.normpath(os.path.abspath(folder))
     parent = os.path.dirname(folder)
-    if is_layout2(folder) and os.path.isfile(os.path.join(parent, MANIFEST)):
+    if is_layout2(folder) and is_night3(parent):
         return "%s/%s" % (os.path.basename(parent), os.path.basename(folder))
     return os.path.basename(folder)
 
@@ -657,6 +651,14 @@ def undo3(night, say=print):
     if others:
         raise LayoutError("the night holds more than its camera %s now (%s): put them elsewhere first"
                           % (j["camera"], ", ".join(sorted(others)[:5])))
+    moved = {b.split("/", 1)[1] for _a, b in j["moves"]}
+    try:
+        new = sorted(n for n in os.listdir(os.path.join(night, j["camera"])) if n not in moved)
+    except OSError:
+        new = []
+    if new:   # written in the folder of the camera since the migration (ground_truth/ from Replay): nothing moved
+        raise LayoutError("%s/ holds what was written since the migration (%s): it would be left behind; move it out "
+                          "first, or keep layout 3 (nothing done)" % (j["camera"], ", ".join(new[:5])))
     back = 0
     for a, b in reversed(j["moves"]):
         pa, pb = os.path.join(night, a), os.path.join(night, b)

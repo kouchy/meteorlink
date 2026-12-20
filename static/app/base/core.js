@@ -47,7 +47,7 @@ export function ntfOpen(open) {
   if (open) placePop($('#ntfPop'), $('#ntfBtn'));
 }
 function alarm() { up.mixPlayB('error'); }   // the error sound of the mixer (this browser)
-const ntfGroup = k => String(k).split('|')[0];   // "disk-left|1-false": a new step of the same condition
+const ntfGroup = k => { k = String(k); return k.split('|')[0] + (k.includes('|') && k.includes('@') ? '@' + k.split('@').pop() : ''); };   // "disk-left|1-false@east": a new step of the same condition, of the same camera
 export function renderAlerts() {
   const A = (NET.down ? [{level: 'error', key: 'net', msg: `No answer from the dashboard on meteor since ${ntfTime(NET.since)} UTC (Wi-Fi? service stopped?). A running night is NOT affected. What is shown is from before. Retrying…`}] : [])
     .concat(((ST && ST.alerts) || []).map(x => NET.down ? {...x, msg: x.msg + ' (before the connection was lost)'} : x));

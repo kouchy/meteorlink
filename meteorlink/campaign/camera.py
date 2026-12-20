@@ -37,9 +37,10 @@ def set_camera_name(p):
 
 
 def recording(key):
-    """The night of the camera key ("driver:id") when it records now (or stops), else None."""
-    return next((n for n, _, _ in current_nights() if key and n.get("camera_key") == key
-                 and (n["running"] or n.get("stopping"))), None)
+    """The night of the camera key ("driver:id") when it records now (or stops), else None. A night of the runner of
+    before knew one camera only: it keeps every camera busy."""
+    return next((n for n, _, _ in current_nights() if (n["running"] or n.get("stopping"))
+                 and (not n.get("camera_key") or n.get("camera_key") == key)), None)
 
 
 def configure_camera(p):

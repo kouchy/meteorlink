@@ -7,6 +7,7 @@ import time
 from meteorlink.review import layout, segz
 
 from meteorlink.campaign.camera import night_source_label, preview_folder, preview_kind
+from meteorlink.campaign import nightctl
 from meteorlink.campaign.night import current_night
 from meteorlink.review.frames import (
     downscale, frame_to_hi_lo, frame_zero_pct, latest_frame, png_gray8, session_info, to_display, zero_pct,
@@ -39,7 +40,7 @@ BLACK = {"lock": threading.Lock(), "by": {}}   # folder -> (time, value): one pe
 def black_clip(night, procs):
     """Pixels at 0 in the latest frame of the running acquisition (night or preview), None when nothing runs or no
     frame is written yet. 'real' is False for a simulated camera (demo videos, pylon emulator): their black says nothing of a camera."""
-    src = live_source(night, procs)
+    src = live_source(night, procs, night_first=True)   # the night of this camera, not the preview of another one
     if not src:
         return None
     folder, source, _ = src
@@ -147,7 +148,9 @@ def live_frame(q):
     """The latest frame: of the night of the runner q["runner"] (Monitor, a camera chosen), else of the preview, else
     of the night that records."""
     rid = (q.get("runner") or [None])[0]
-    if rid is not None:
+    if rid and rid not in nightctl.runner_ids():
+        raise ValueError("no night of the runner %s" % rid)
+    if rid:
         night, procs, _ = current_night(rid or None)
         src = live_source(night, procs, night_first=True)
     else:

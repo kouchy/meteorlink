@@ -519,6 +519,16 @@ def test_two_cameras(tmp):
         assert err and "no night of the runner" in err
         assert "unit_of" and nightctl.unit_of("east") == "meteorlink-night@east.service"
         assert "--runner %i" in nightctl.unit_text()
+        from meteorlink.campaign import launch   # a folder of a night keeps its camera (config/camera.json)
+        east = os.path.join(root, "East")
+        assert json.load(open(os.path.join(east, "config", "camera.json")))["camera_key"] == "fake:cam0"
+        assert launch.other_camera(east, "fake:cam0", "fake", "cam0") is None
+        assert "East" in launch.other_camera(east, "fake:cam1", "fake", "cam1")
+        try:
+            nightctl.files("../../etc")
+            raise AssertionError("a runner id made of a path")
+        except ValueError:
+            pass
     finally:
         nightctl.STATE_DIR = saved
     return "2 runners"

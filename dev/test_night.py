@@ -314,14 +314,22 @@ def test_layout3(tmp):
     assert rc == 1 and "more than its camera Roof cam" in out, out
     os.rmdir(os.path.join(n, "West", "recording"))
     os.rmdir(os.path.join(n, "West"))
+    # labels made in Replay since the migration: --undo refuses before moving anything
+    os.makedirs(os.path.join(n, "Roof cam", "new_labels"))
+    rc, out = run("migrate", "--undo", n)
+    assert rc == 1 and "new_labels" in out and layout.layout_of(n) == 3 and \
+        os.path.isdir(os.path.join(n, "Roof cam", "recording")), out
+    os.rmdir(os.path.join(n, "Roof cam", "new_labels"))
     rc, out = run("migrate", "--undo", n)
     assert rc == 0 and layout.layout_of(n) == 2, out
+    assert not layout.is_night3(tmp), "the folder of the nights is not a night"
     # a night made by Campaign: night.json and the folders of its cameras; another folder is not a night of layout 3
     new = os.path.join(tmp, "2026-12-20")
     layout.write_manifest(new)
     os.makedirs(os.path.join(new, "East", "recording"))
     assert layout.layout_of(new) == 3 and layout.label(os.path.join(new, "East")) == "2026-12-20/East"
     assert not layout.is_night3(os.path.join(new, "East")) and layout.label(n) == os.path.basename(n)
+    assert layout.layout_of(tmp) is None or layout.layout_of(tmp) != 3
     assert layout.camera_name_error("Night.JSON") and not layout.camera_name_error("Geminids east")
 
 

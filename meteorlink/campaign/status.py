@@ -52,9 +52,12 @@ def paths_info(night, procs, fmdt):
         p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
         n, size = dir_summary(os.path.join(p.recording, "seg_*.bin"))
         nz, zsize = dir_summary(os.path.join(p.recording, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
-        w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), os.path.dirname(out),
-                  "%s and a folder per camera" % layout.MANIFEST))
-        w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
+        if planned or plan.get("layout") == layout.NIGHT_LAYOUT:   # layout 3: <night>/<camera>
+            w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), os.path.dirname(out),
+                      "%s and a folder per camera" % layout.MANIFEST))
+            w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
+        else:   # a folder of its own, a night of before
+            w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
         w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
         if nz:
             w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))

@@ -6,12 +6,15 @@ from meteorlink.review import layout
 from meteorlink.campaign.camera import preview_folder
 from meteorlink.core import tail_lines
 from meteorlink.campaign.fmdt import TermFile, fmdt_runs, terminal_lines
+from meteorlink.campaign import nightctl
 from meteorlink.campaign.night import current_night
 
 
 def log_view(which, n, run="", runner=None):
     """runner: the camera of Monitor ("" the runner of before); None: the one that records."""
-    night, procs, _ = current_night(runner or None) if runner is not None else current_night()
+    if runner and runner not in nightctl.runner_ids():
+        return {"path": None, "lines": [], "runs": [], "error": "no night of the runner %s" % runner}
+    night, procs, _ = current_night(runner or None) if runner else current_night()
     res = {"path": None, "lines": [], "runs": []}
     out = night.get("out")
     if which == "acq" and out:
