@@ -1922,6 +1922,11 @@ def configure_camera(w, now, p):
         if save not in SAVED_FILES.setdefault(cam["driver"], []):
             SAVED_FILES[cam["driver"]].append(save)
         cmd += " --save " + save
+    if p.get("reset"):
+        if not m.get("reset"):
+            return 400, {"error": "the %s driver has no reset" % cam["driver"]}
+        cmd += " --reset"
+        eff = dict({"reset: auto_exposure": 3, "reset: exposure_time_absolute": 156}, **eff)   # as the webcam of meteor
     return 200, {"ok": True, "applied": eff, "output": "\n".join("%s = %s" % kv for kv in eff.items()) or "(nothing to write into this camera)", "cmd": cmd,
                  "saved": save, "save_setting": m.get("save_file") if save else None, "files": manifests()[cam["driver"]]["files"] if save else None}
 

@@ -57,8 +57,8 @@ def recording(key):
 
 
 def configure_camera(p):
-    """POST /api/configure {camera, settings, save_name?}: <driver> configure, the settings that apply to the camera,
-    nothing recorded; with save_name, the configuration the camera took is also saved in a file of the driver
+    """POST /api/configure {camera, settings, save_name?, reset?}: <driver> configure, the settings that apply to the
+    camera, nothing recorded; with reset (a driver with reset = true), its controls are first put back to their defaults; with save_name, the configuration the camera took is also saved in a file of the driver
     (configure --save, a manifest with save_file), in the configuration folder, listed then in its setting."""
     procs = scan_procs()
     if procs["configure"]:
@@ -69,6 +69,9 @@ def configure_camera(p):
     busy = recording(p.get("camera"))
     if busy:
         return 409, {"error": "camera busy: it records the night %s" % busy.get("out")}
+    reset = bool(p.get("reset"))
+    if reset and not d["manifest"].get("reset"):
+        return 400, {"error": "the %s driver has no reset" % d["manifest"]["name"]}
     save = None
     if str(p.get("save_name") or "").strip():
         save, err = drivers.save_path(d, p.get("save_name"))
@@ -82,12 +85,12 @@ def configure_camera(p):
         stop_preview(wait=True, camera=p.get("camera"))   # the preview of this camera (those of the others go on)
     P.CONFIGURING["on"] = True
     try:
-        ok, res = drivers.configure(d, cam["id"], path, save)
+        ok, res = drivers.configure(d, cam["id"], path, save, reset)
     finally:
         P.CONFIGURING["on"] = False
     return 200, {"ok": ok, "applied": res if ok else None, "output": res if not ok else
-                 "\n".join("%s = %s" % kv for kv in res.items()), "cmd": "%s configure --camera %s --settings %s%s"
-                 % (d["binary"], cam["id"], path, " --save %s" % save if save else ""),
+                 "\n".join("%s = %s" % kv for kv in res.items()), "cmd": "%s configure --camera %s --settings %s%s%s"
+                 % (d["binary"], cam["id"], path, " --save %s" % save if save else "", " --reset" if reset else ""),
                  "saved": save if ok and save else None, "save_setting": d["manifest"].get("save_file") if save else None,
                  "files": drivers.setting_files(d) if save else None}
 

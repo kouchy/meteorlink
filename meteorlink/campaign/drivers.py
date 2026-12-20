@@ -196,7 +196,7 @@ def view(d):
     files the settings that name a file may take."""
     m = d["manifest"]
     v = {k: m.get(k) for k in ("name", "label", "description", "simulated", "pixel_formats", "fmdt", "codecs",
-                               "settings", "rates", "frame", "checks", "save_file", "ram_mb")}
+                               "settings", "rates", "frame", "checks", "save_file", "ram_mb", "reset")}
     v["files"] = setting_files(d)
     return v
 
@@ -288,14 +288,20 @@ def check(d, cam_id, settings_path):
                                            "detail": last_line(out) or "check failed (exit %s)" % rc}]}
 
 
-def configure(d, cam_id, settings_path, save=None):
-    """<driver> configure [--save FILE]: (ok, applied or error)."""
+def configure(d, cam_id, settings_path, save=None, reset=False):
+    """<driver> configure [--save FILE] [--reset]: (ok, applied or error); with reset, the controls put back to their
+    defaults come first in what is returned ("reset: <control>")."""
     cmd = [d["binary"], "configure"] + (["--camera", cam_id] if cam_id else []) + ["--settings", settings_path]
     if save:
         cmd += ["--save", save]
+    if reset:
+        cmd += ["--reset"]
     rc, js, out = _json_of(cmd, 120)
     if rc == 0 and js:
-        return True, js.get("applied") or {}
+        res = {"reset: %s" % k: v for k, v in (js.get("reset") or {}).items()} if reset else {}
+        if reset and not res:
+            res["reset"] = "every control had its default already"
+        return True, dict(res, **(js.get("applied") or {}))
     return False, last_line(out) or "configure failed (exit %s)" % rc
 
 

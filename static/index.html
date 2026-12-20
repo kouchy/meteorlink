@@ -418,7 +418,12 @@
   <div id="r_mount"></div>
   <div id="r_slots" hidden>
     <div id="r_right" style="display:none">
-      <h2>Camera settings</h2>
+      <div class="row gt-head cs-head">
+        <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under it); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
+        <h2>Camera settings</h2>
+        <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the preview">◧</button><button class="btn" type="button" data-dock="below" title="under the preview">⬓</button><button class="btn" type="button" data-dock="right" title="right of the preview">◨</button></span>
+      </div>
+      <div class="cs-body">
       <p class="note">Used by <b>▶ Start preview</b>: a preview per camera, several at once (choose a camera, start its
         preview, then another one; the list Camera of the playback bar shows each). <b>Apply &amp; read back</b> writes them into
         the camera (the <span class="mono">configure</span> command of its driver) and shows the values it really took.
@@ -434,13 +439,15 @@
         </div>
         <div class="row campre" id="c_campre"></div>
         <div id="c_set" class="drvset"></div>
-        <div class="row"><button class="btn primary" id="camBtn" data-op>Apply &amp; read back</button></div>
+        <div class="row"><button class="btn primary" id="camBtn" data-op>Apply &amp; read back</button>
+          <button class="btn" type="button" id="camReset" data-op title="Puts the settings of this panel that go into the camera back to their defaults (the file of settings, a .pfs, is kept), then applies them; a camera whose driver can do it (a webcam) also gets all its controls back to their factory values first (configure --reset)">↺ Reset</button></div>
         <div class="row" id="c_saveRow" style="display:none">
           <label title="Applies these settings to the camera, then saves the configuration it took in a file of its driver (a .pfs for a Basler camera), in the configuration folder of this machine. The file is then offered in the list of its setting, in Start and here.">Save the camera configuration as<input id="c_saveName" size="24" placeholder="name (letters, digits, _ . -)"></label>
           <button class="btn" type="button" id="camSave" data-op>Apply &amp; save</button>
         </div>
       </form>
       <pre id="camOut">—</pre>
+      </div>
     </div>
   </div>
 </section>

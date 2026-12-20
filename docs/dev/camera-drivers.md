@@ -84,6 +84,7 @@ disk from it. Every key is required unless said otherwise.
 | `[[settings]]` | the settings the driver takes, one table each (below); `pixel_format` always |
 | `[[checks]]` | the pre-flight checks the driver runs (below) |
 | `save_file` | optional: the name of a `string` setting that has `files`: `configure --save FILE` writes such a file ([configure](#configure)) |
+| `reset` | optional, `true`: `configure --reset` puts the controls of the camera back to their defaults first ([configure](#configure)); Campaign's ↺ Reset uses it |
 | `ram_mb` | optional: the frame pool of a night when `--ram-mb` is not given, in MB (Basler: 4096; the drivers of `mldriver.py` take it, else 1024). Campaign shows it as the default of **RAM frame pool** |
 
 A **setting** is what the Camera tab shows as one field, without knowing the camera:
@@ -198,6 +199,13 @@ on the camera.
 
 Applies the settings of `applies = "camera"` to the camera and **changes nothing else**: no frame is read, no file is
 written. Prints what the camera took (read back from it), in JSON. This is `--configure-only` of `basler_meteor_night`.
+
+`configure --reset`, for a driver whose manifest has `reset = true`: first puts every control of the camera back to the
+default the camera gives (the V4L2 driver: each control `v4l2-ctl --list-ctrls` lists with a `default`, the automatic
+ones first, those they make inactive left as they are), then applies the settings; `"reset"` in the JSON gives the
+controls changed, as read back. The ↺ Reset button of Campaign's camera panel empties the fields of the settings that go
+into the camera (not a file of settings: the `.pfs` of a Basler camera is kept), then calls `configure`, with
+`--reset` when the driver has it.
 
 `configure --save FILE`, for a driver whose manifest has `save_file`: applies the settings in the same way, then writes
 what the camera took into `FILE`, a file of the kind the setting `save_file` names (a `.pfs` for the Basler driver,

@@ -158,6 +158,8 @@ def check_manifest(m):
         p.append("codecs: a list of none, zstd, lz4 that holds none")
     if "ram_mb" in m and (not isinstance(m["ram_mb"], int) or isinstance(m["ram_mb"], bool) or not 16 <= m["ram_mb"] <= 1048576):
         p.append("ram_mb: the frame pool of a night without --ram-mb, in MB (16 to 1048576)")
+    if not isinstance(m.get("reset", False), bool):
+        p.append("reset: true (configure --reset puts the camera controls back to their defaults) or false")
     if not isinstance(m.get("needs", []), list) or not all(isinstance(x, str) for x in m.get("needs", [])):
         p.append("needs: a list of program names")
     fr = m.get("frame")
@@ -336,6 +338,11 @@ class Driver:
         """Apply the settings of 'applies = camera' to the camera and change nothing else; returns what the camera
         took. Default: nothing to set (a camera without controls)."""
         return {}
+
+    def reset(self, cam_id):
+        """configure --reset (a manifest with reset = true): put the controls of the camera back to their defaults
+        (those the camera gives), before the settings are applied; returns {control: value} as read back."""
+        raise DriverError("this driver has no reset")
 
     def save(self, cam_id, settings, path):
         """configure --save PATH (a manifest with save_file): apply the settings as configure does, then write what
@@ -980,6 +987,8 @@ def parser(manifest):
     q = sub.add_parser("configure", help="apply the camera settings, change nothing else (JSON on stdout)")
     common(q)
     q.add_argument("--save", help="then write what the camera took into this file (a manifest with save_file)")
+    q.add_argument("--reset", action="store_true",
+                   help="first put the camera controls back to their defaults (a manifest with reset = true)")
     for name in ("preview", "acquire"):
         pv = name == "preview"
         q = sub.add_parser(name, help="frames for the live view, no night" if pv else "record a night")
@@ -1049,6 +1058,11 @@ def main(manifest_path, driver, argv=None):
             return run_check(args, manifest, driver)
         if args.command == "configure":
             settings = read_settings(args.settings, manifest)
+            reset = None
+            if args.reset:
+                if not manifest.get("reset"):
+                    raise DriverError("--reset: this driver has no reset (no reset = true in its manifest)")
+                reset = driver.reset(args.camera)
             if args.save:
                 if not manifest.get("save_file"):
                     raise DriverError("--save: this driver writes no file of settings (no save_file in its manifest)")
@@ -1058,7 +1072,8 @@ def main(manifest_path, driver, argv=None):
             else:
                 applied = driver.configure(args.camera, settings)
             print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "camera": args.camera,
-                              "applied": applied, "saved": os.path.abspath(args.save) if args.save else None}, indent=2))
+                              "applied": applied, "saved": os.path.abspath(args.save) if args.save else None,
+                              **({"reset": reset} if args.reset else {})}, indent=2))
             return EXIT_OK
         return driver.acquire(args, manifest, preview=args.command == "preview")
     except DriverError as e:

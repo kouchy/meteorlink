@@ -228,6 +228,16 @@ export function init() {
     if (r.error || !r.ok) notify('error', 'Camera not configured: ' + (r.error || 'the driver refused, see the output'));
     else notify('ok', 'Camera configured');
   });
+  $('#camReset').onclick = () => busy($('#camReset'), async () => {   // the fields of the camera back to their defaults, then applied
+    const key = $('#c_cam').value, d = driverOf(key);
+    if (!d) return;
+    (d.settings || []).filter(s => s.applies === 'camera' && !(d.files || {})[s.name]).forEach(s => setSetting(d.name, s.name, '', key));
+    $('#camOut').textContent = d.reset ? 'putting the controls of the camera back to their defaults…' : 'configuring the camera with the defaults…';
+    const r = await api('/api/configure', {camera: key, settings: setValues($('#c_set')), reset: !!d.reset});
+    $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK' : 'FAILED'}`;
+    if (r.error || !r.ok) notify('error', 'Camera not reset: ' + (r.error || 'the driver refused, see the output'));
+    else notify('ok', d.reset ? 'Camera controls back to their defaults' : 'Camera configured with the defaults');
+  });
   $('#camSave').onclick = () => busy($('#camSave'), async () => {   // configure, then its file (a .pfs) saved
     const key = $('#c_cam').value, d = driverOf(key), name = $('#c_saveName').value.trim();
     if (!d || !name) { notify('error', 'Type a name for the file'); return; }

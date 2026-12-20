@@ -155,7 +155,7 @@ input.bad { border-color: var(--err); } input.warnf { border-color: var(--warn);
 form .row, .row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); align-items: flex-end; }
 
 /* ---- cards ------------------------------------------------------------------------------------------------------- */
-.tile, .chart, .sumbox, .fmdtbox, details.adv, #r_pvBox, #gt_bar, #ol_bar {
+.tile, .chart, .sumbox, .fmdtbox, details.adv, #r_pvBox, #gt_bar, #ol_bar, #r_right {
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--glass-hi); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: var(--sp-2); }
 .tile { padding: var(--sp-3); display: flex; flex-direction: column; gap: .143rem; }

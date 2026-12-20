@@ -1,7 +1,8 @@
 import {$, api, busy, esc, notify, sleep, ST} from './base/core.js';
-import {pvOf, updActions} from './availability.js';
+import {PV_STOPPING, pvOf, updActions} from './availability.js';
 import {poll} from './monitor/status.js';
 import {rFitCanvas} from './replay/overlays.js';
+import {dockAdd} from './replay/panels.js';
 import {R} from './replay/source.js';
 import {camOf, setValues} from './start/drivers.js';
 
@@ -50,6 +51,8 @@ export async function rFetchPreview() {
 }
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  // the camera settings: a panel as the ground truth and the list, under the preview or beside it (app/replay/panels.js)
+  dockAdd('cs', {bar: '#r_right', home: '#cs_dockB', key: 'cs_dock', w: 420});
   $('#prevStart').onclick = () => busy($('#prevStart'), async () => {
     const key = $('#c_cam').value, t = notify('info', 'Opening the camera…', 60000);
     const r = await api('/api/preview/start', {camera: key, settings: setValues($('#c_set')), minutes: parseFloat($('#p_min').value)}); t.remove();
@@ -57,11 +60,18 @@ export function init() {
     else notify('ok', `Preview of ${(camOf(key) || {}).name || key} running: it stops by itself after ${$('#p_min').value} min`);
     await poll(); rPreviewInfo();
   });
-  const stop = (btn, camera) => busy(btn, async () => {
-    const r = await api('/api/preview/stop', camera ? {camera} : {});
-    if (r.error) notify('error', 'Preview not stopped: ' + r.error);
-    else notify('info', camera ? `Preview of ${(camOf(camera) || {}).name || camera} stopped, camera released` : 'Every preview stopped, cameras released');
-    await sleep(800); await poll(); rPreviewInfo();
+  const stop = (btn, camera) => busy(btn, async () => {   // Stop and Restart greyed until the preview has ended
+    if (camera) PV_STOPPING.keys.add(camera); else PV_STOPPING.all = true;
+    updActions();
+    try {
+      const r = await api('/api/preview/stop', camera ? {camera} : {});
+      if (r.error) notify('error', 'Preview not stopped: ' + r.error);
+      else notify('info', camera ? `Preview of ${(camOf(camera) || {}).name || camera} stopped, camera released` : 'Every preview stopped, cameras released');
+      await sleep(800); await poll(); rPreviewInfo();
+    } finally {
+      if (camera) PV_STOPPING.keys.delete(camera); else PV_STOPPING.all = false;
+      updActions();
+    }
   });
   $('#prevStop').onclick = () => stop($('#prevStop'), $('#c_cam').value);
   $('#prevStopAll').onclick = () => stop($('#prevStopAll'), null);

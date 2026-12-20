@@ -14,6 +14,7 @@ fmdt = true                         # feeds FMDT in real time (--fmdt-fifo); fal
 codecs = ["none", "zstd", "lz4"]     # seg_*.bin, or seg_*.binz (zstd: Python 3.14 or zstandard; lz4: the lz4 package)
 needs = ["ffmpeg", "ffprobe"]       # reader ffmpeg; v4l2-ctl (package v4l-utils) too when a control is set
 ram_mb = 1024                       # the frame pool of a night without --ram-mb (mldriver.py)
+reset = true                        # configure --reset: the controls of the camera back to their defaults
 
 [frame]
 size = "settings"                   # width and height below; 0 = what the device gives by itself

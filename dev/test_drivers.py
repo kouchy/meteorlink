@@ -494,7 +494,8 @@ for x in a:
         print("                          gamma 0x00980910 (int)    : min=72 max=500 step=1 default=100 value=%d" % vals["gamma"])
         print("\nCamera Controls\n")
         print("                  auto_exposure 0x009a0901 (menu)   : min=0 max=3 default=3 value=%d (Aperture Priority Mode)" % vals["auto_exposure"])
-        print("         exposure_time_absolute 0x009a0902 (int)    : min=1 max=5000 step=1 default=157 value=%d flags=inactive" % vals["exposure_time_absolute"])
+        print("         exposure_time_absolute 0x009a0902 (int)    : min=1 max=5000 step=1 default=157 value=%d%s" % (vals["exposure_time_absolute"],
+              " flags=inactive" if vals["auto_exposure"] != 1 else ""))
     elif x.startswith("--set-ctrl="):
         for kv in x[11:].split(","):
             k, v = kv.split("=")
@@ -782,6 +783,16 @@ def test_v4l2_configure(tmp):
     rc, out, _ = run([V4L2, "configure", "--camera", video0, "--settings", s],
                      env=dict(env, V4L2_CTL=os.path.join(tmp, "nowhere")))
     assert rc == 0 and json.loads(out)["applied"] == {}
+    # --reset: every control back to its default, auto exposure first; the exposure, inactive then, is left
+    rc, out, err = run([V4L2, "configure", "--camera", video0, "--settings", s, "--reset"], env=env)
+    assert rc == 0, err
+    js = json.loads(out)
+    assert js["reset"] == {"auto_exposure": 3, "gain": 0, "gamma": 100, "exposure_time_absolute": 400} \
+        and js["applied"] == {}, js
+    sets = [x[-1] for x in calls(env, "v4l2-ctl") if x[-1].startswith("--set-ctrl")][-3:]
+    assert sets == ["--set-ctrl=auto_exposure=3", "--set-ctrl=gain=0", "--set-ctrl=gamma=100"], sets
+    rc, out, err = run([BASLER, "configure", "--settings", s, "--reset"], env=env)   # no reset in its manifest
+    assert rc != 0 and "no reset" in err, err
 
 
 def test_v4l2_acquire(tmp):

@@ -434,6 +434,8 @@ def list_ctrls(dev):
             c = {"type": m.group(2)}
             for k, v in re.findall(r"(\w+)=(-?\d+)", m.group(3)):
                 c[k] = int(v)
+            f = re.search(r"flags=(.*)$", m.group(3))
+            c["flags"] = f.group(1).strip() if f else ""
             ctrls[m.group(1)] = c
     return ctrls
 
@@ -445,6 +447,26 @@ def set_ctrls(dev, pairs):
     r = subprocess.run([v4l2_ctl(), "-d", dev, "--set-ctrl=" + arg], capture_output=True, text=True, timeout=10)
     if r.returncode:
         raise DriverError("v4l2-ctl --set-ctrl=%s on %s: %s" % (arg, dev, (r.stderr or r.stdout).strip()[-300:]))
+
+
+def reset(cam_id):
+    """Every control that can be set back to its default (v4l2-ctl --list-ctrls gives it): the automatic ones first
+    (auto exposure, white balance), so that those they make inactive are taken then. Returns what changed."""
+    if cam_id.startswith(AVF):
+        raise DriverError("AVFoundation (macOS trial) sets no camera control")
+    ctrls = list_ctrls(cam_id)
+    todo = [(k, c["default"]) for k, c in ctrls.items()
+            if c["type"] in SETTABLE and "default" in c and c.get("value") != c["default"]]
+    autos = [kv for kv in todo if kv[0] in AUTO_EXPOSURE or "auto" in kv[0]]
+    set_ctrls(cam_id, autos)
+    left = [kv for kv in todo if kv not in autos]
+    if left:
+        now = list_ctrls(cam_id)   # inactive now (a manual value under an automatic control): left as it is
+        for k, v in left:
+            if "inactive" not in now.get(k, {}).get("flags", ""):
+                set_ctrls(cam_id, [(k, v)])
+    after = list_ctrls(cam_id)
+    return {k: after.get(k, {}).get("value") for k, _ in todo}
 
 
 def configure(cam_id, s):
@@ -587,6 +609,9 @@ class V4l2Driver(mldriver.Driver):
 
     def configure(self, cam_id, settings):
         return configure(cam_id or first_camera(), settings)
+
+    def reset(self, cam_id):
+        return reset(cam_id or first_camera())
 
     def camera(self, cam_id, settings, stop):
         return V4l2Camera(cam_id, settings, stop)

@@ -161,7 +161,7 @@ const HTML = `
       </div>
       </div>
     </div>
-    <div id="r_right" data-r-slot style="display:none"></div>
+    <div id="cs_dockB"><div id="r_right" data-r-slot style="display:none"></div></div>
   </div>
 `;
 
