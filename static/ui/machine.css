@@ -47,6 +47,17 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 #netIf td:first-child { white-space: nowrap; } #netIf td ui-icon { vertical-align: -.15em; color: var(--accent-strong); }
 #netIf tr.you td { background: var(--surface-3); } #netIf tr.idle td { color: var(--text-muted); }
 #netDev h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); text-transform: none; }
+#netIf .btn.sm { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* changing the role of an interface: the form, its warnings, the change that waits to be kept */
+.netform { margin-top: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); }
+.netform h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-md); text-transform: none; }
+.netform .row { flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.netform label[hidden] { display: none; }
+.netwarn { list-style: none; margin: var(--sp-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); color: var(--text-muted); }
+.netwarn li.warn { color: var(--warn); } .netwarn ui-icon { vertical-align: -.15em; }
+.netpend { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-2) 0; padding: var(--sp-3); border-radius: var(--r-md);
+  background: var(--warn-bg); border: 1px solid var(--warn); }
+.netpend > div { flex: 1; } .netpend ui-icon { color: var(--warn); }
 .netdev { width: auto; } .netdev td, .netdev th { padding: var(--sp-1) var(--sp-3); } .netdev tr.you td { background: var(--surface-3); }
 .cmd { display: block; padding: var(--sp-1) var(--sp-2); background: var(--page); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   color: var(--text); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; cursor: text; }

@@ -86,7 +86,7 @@ export async function mcChecks() {
 
 // ---------------- Machine tab: Wi-Fi access point and RDP server (read-only) ----------------
 // Same table as the configuration: pictogram, name, what was found, and a command to run by hand when there is one.
-const NETW = {t: null, kw: null, kr: null, kn: null};
+const NETW = {t: null, kw: null, kr: null, kn: null, net: null, ch: null, edit: null, tick: null};
 const NET_LVL = {ok: ['ok', 'check', 'ok'], warn: ['warn', 'triangle-alert', 'to look at'], error: ['warn', 'x', 'error'], info: ['unk', 'info', 'for information']};
 const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command (run it yourself on meteor)</th></tr>' + rows.map(c => { const l = NET_LVL[c.level] || NET_LVL.info; return `<tr class="${l[0]}">
     <td class="ic" title="${l[2]}"><ui-icon name="${l[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
@@ -106,23 +106,98 @@ function netIfaces(n) {
     li(md.running !== 'active' ? 'warn' : md.everywhere ? 'ok' : '', md.running !== 'active' ? 'triangle-alert' : md.everywhere ? 'check' : 'info', `<b>${esc(md.name || 'name.local')}</b>: ` +
       (md.running !== 'active' ? `not announced (Avahi ${esc(md.running || 'not installed')})` : md.everywhere ? 'announced on every interface' :
         md.ifaces.length ? `announced on ${esc(md.ifaces.join(', '))} only` : 'announced on no interface'));
-  $('#netIf').innerHTML = '<tr><th>interface</th><th>role</th><th>address</th><th>link</th><th>devices</th><th title="the name of meteor (mDNS) answers there">.local</th></tr>' +
+  const ch = NETW.ch || {};
+  $('#netIf').innerHTML = '<tr><th>interface</th><th>role</th><th>address</th><th>link</th><th>devices</th><th title="the name of meteor (mDNS) answers there">.local</th><th></th></tr>' +
     n.ifaces.map(x => { const r = ROLE_LBL[x.role] || [x.role, '']; return `<tr class="${x.you ? 'you' : ''}${['off', 'unplugged'].includes(x.role) ? ' idle' : ''}">
       <td><ui-icon name="${IF_ICON[x.kind] || 'link'}" size="sm"></ui-icon> <b>${esc(x.label)}</b> <span class="mono muted">${esc(x.iface)}</span>${x.internet ? ' <span class="lvl ok" title="the way out to Internet now (default route)">Internet</span>' : ''}${x.you ? ' <span class="lvl ok">you</span>' : ''}</td>
       <td><span class="lvl ${r[1]}">${esc(r[0])}</span><br><span class="note">${esc(x.role_text)}${x.connection ? ` · connection “${esc(x.connection)}”` : ''}${x.priority ? ` · priority ${x.priority}` : ''}</span></td>
       <td class="mono">${x.address ? esc(x.address + (x.prefix ? '/' + x.prefix : '')) : '—'}${x.gateway ? `<br><span class="note">router ${esc(x.gateway)}</span>` : ''}</td>
       <td>${esc(x.link || '—')}</td>
       <td>${x.devices == null ? (['ap', 'server'].includes(x.role) ? '?' : '—') : x.devices.length}</td>
-      <td>${x.mdns ? '<ui-icon name="check" size="sm"></ui-icon>' : '—'}</td></tr>`; }).join('');
+      <td>${x.mdns ? '<ui-icon name="check" size="sm"></ui-icon>' : '—'}</td>
+      <td>${x.iface === ch.rescue ? '<span class="note" title="chosen at the installation (step net-roles): never changed from this page, so that meteor stays reachable"><ui-icon name="lock" size="sm"></ui-icon> way back in</span>'
+        : NET_KINDS.includes(x.kind) ? `<button class="btn sm" data-netedit="${esc(x.iface)}"${ch.pending ? ' disabled title="a change waits for its confirmation"' : ''}>Change…</button>` : ''}</td></tr>`; }).join('');
+  $('#netIf').querySelectorAll('[data-netedit]').forEach(b => b.onclick = () => { NETW.edit = b.dataset.netedit; netForm(); });
   const srv = n.ifaces.filter(x => x.role === 'server' && x.devices);   // the devices of the access point are in the Wi-Fi section
   $('#netDev').innerHTML = srv.map(x => `<h3>Devices on ${esc(x.label)} ${esc(x.iface)}</h3><table class="netdev"><tr><th>device</th><th>address</th></tr>` +
     (x.devices.length ? x.devices.map(d => `<tr${d.you ? ' class="you"' : ''}><td><span class="mono" title="${esc(d.mac)}">…${esc(d.mac.slice(-8))}</span>${d.you ? ' <span class="lvl ok">this device (you)</span>' : ''}</td><td class="mono">${esc(d.ip || '—')}</td></tr>`).join('')
       : '<tr><td colspan="2" class="muted">no device seen on this port</td></tr>') + '</table>').join('');
 }
+// ---- changing the role of an interface: a form, then the change waits to be kept (undone by itself otherwise) ----
+const NET_KINDS = ['ethernet'];   // the kinds whose role is chosen here
+const nfv = id => ($('#' + id) || {}).value || '';
+function netForm() {
+  const n = NETW.net, x = n && n.ifaces.find(i => i.iface === NETW.edit), box = $('#netEdit');
+  if (!x || (NETW.ch || {}).pending) { NETW.edit = null; box.innerHTML = ''; return; }
+  const cur = x.address ? x.address + (x.prefix ? '/' + x.prefix : '') : '';
+  const role = x.role === 'server' ? 'server' : 'client', manual = x.method === 'manual';
+  box.innerHTML = `<div class="netform"><h3>Change ${esc(x.label)} <span class="mono">${esc(x.iface)}</span> <span class="muted">now: ${esc(x.role_text)}</span></h3>
+    <div class="row">
+      <label>Role <select id="nfRole"><option value="server"${role === 'server' ? ' selected' : ''}>serves a network (DHCP, Internet shared)</option><option value="client"${role === 'client' ? ' selected' : ''}>client of a network (a box, a lab)</option></select></label>
+      <label class="nf-server">Address of meteor on it <input id="nfAddr" size="18" class="mono" placeholder="10.43.0.1/24" value="${esc(role === 'server' ? cur : '')}"></label>
+      <label class="nf-client">Its address <select id="nfMethod"><option value="dhcp">given by the network (DHCP)</option><option value="manual"${manual ? ' selected' : ''}>fixed</option></select></label>
+      <label class="nf-manual">Fixed address <input id="nfCAddr" size="18" class="mono" placeholder="192.168.1.20/24" value="${esc(manual ? cur : '')}"></label>
+      <label class="nf-manual">Router <input id="nfGw" size="14" class="mono" placeholder="192.168.1.1" value="${esc(manual ? x.gateway || '' : '')}"></label>
+      <label class="nf-manual">Name servers (DNS) <input id="nfDns" size="22" class="mono" placeholder="192.168.1.1, 1.1.1.1"></label>
+    </div>
+    <ul class="netwarn" id="nfWarn"></ul>
+    <div class="row"><button class="btn primary" id="nfApply">Apply</button><button class="btn" id="nfCancel">Cancel</button>
+      <span class="note">undone by itself after ${Math.round(((NETW.ch || {}).rollback_s || 120) / 60)} minutes unless you keep it</span></div></div>`;
+  const sync = () => {
+    const r = nfv('nfRole'), m = nfv('nfMethod');
+    box.querySelectorAll('.nf-server').forEach(e => e.hidden = r !== 'server');
+    box.querySelectorAll('.nf-client').forEach(e => e.hidden = r !== 'client');
+    box.querySelectorAll('.nf-manual').forEach(e => e.hidden = r !== 'client' || m !== 'manual');
+    const w = [];
+    if (x.you) w.push(['warn', `This page reaches meteor through ${x.iface}: if the change cuts it, the page goes quiet and the change is undone by itself within 2 minutes.`]);
+    const dv = (x.devices || []).length;
+    if (dv) w.push(['warn', `${dv} device${dv > 1 ? 's are' : ' is'} on ${x.iface} now: ${dv > 1 ? 'they' : 'it'} may lose ${dv > 1 ? 'their' : 'its'} connection.`]);
+    if (r === 'server') w.push(['', `meteor gives the addresses on ${x.iface} (DHCP) and shares its Internet there: never plug this port into a network that has its own server (a box, a lab network), whose devices could take their address from meteor.`]);
+    if (x.internet && r === 'server') w.push(['warn', `Internet comes through ${x.iface} now: it will not any more.`]);
+    $('#nfWarn').innerHTML = w.map(([l, t]) => `<li class="${l}"><ui-icon name="${l ? 'triangle-alert' : 'info'}" size="sm"></ui-icon> ${esc(t)}</li>`).join('');
+  };
+  $('#nfRole').onchange = $('#nfMethod').onchange = sync; sync();
+  $('#nfCancel').onclick = () => { NETW.edit = null; box.innerHTML = ''; };
+  $('#nfApply').onclick = () => busy($('#nfApply'), async () => {
+    const r = nfv('nfRole'), body = {iface: x.iface, role: r};
+    if (r === 'server') body.address = nfv('nfAddr').trim() || '10.43.0.1/24';
+    else { body.method = nfv('nfMethod'); if (body.method === 'manual') Object.assign(body, {address: nfv('nfCAddr').trim(), gateway: nfv('nfGw').trim(), dns: nfv('nfDns').trim()}); }
+    if ((x.you || (x.devices || []).length) && !await ask({title: `Change ${x.iface}?`, danger: true, yes: 'Apply',
+      html: `${x.you ? 'This page reaches meteor through it. ' : ''}${(x.devices || []).length ? 'Devices are on it now. ' : ''}The change is undone by itself after 2 minutes unless you keep it from this page.`})) return;
+    const a = await api('/api/machine/net/apply', body);
+    if (a.error) { notify('error', 'Network: ' + a.error); return; }
+    NETW.edit = null; box.innerHTML = '';
+    notify('info', 'Network: ' + a.what + ': keep it within 2 minutes, or it is undone');
+    await netLoad();
+  });
+}
+function netPending() {   // the change waiting to be kept: what, how long is left, Keep / Undo
+  const c = NETW.ch || {}, p = c.pending, box = $('#netPend');
+  clearInterval(NETW.tick);
+  if (!p) {
+    const l = c.last;
+    box.innerHTML = l && Date.now() / 1000 - l.t_end < 600 ? `<p class="note"><ui-icon name="info" size="sm"></ui-icon> Last change: ${esc(l.what)}: ${esc(l.outcome)}.</p>` : '';
+    return;
+  }
+  const end = Date.now() + p.remaining_s * 1000;
+  box.innerHTML = `<div class="netpend"><ui-icon name="hourglass"></ui-icon><div><b>${esc(p.what)}</b>: keep this change?
+    It is undone by itself in <b id="npLeft"></b>.${p.through_you ? ' This page comes through it: if you read this, meteor is still reachable.' : ''}</div>
+    <button class="btn primary" id="npKeep">Keep it</button><button class="btn" id="npUndo">Undo now</button></div>`;
+  const show = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); $('#npLeft').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (!s) { clearInterval(NETW.tick); netLoad(); } };
+  show(); NETW.tick = setInterval(show, 1000);
+  const act = (b, path, ok) => busy(b, async () => { const r = await api(path, {}); notify(r.error ? 'error' : 'ok', 'Network: ' + (r.error || ok)); await netLoad(); });
+  $('#npKeep').onclick = () => act($('#npKeep'), '/api/machine/net/confirm', 'change kept');
+  $('#npUndo').onclick = () => act($('#npUndo'), '/api/machine/net/undo', 'change undone');
+}
 export async function netLoad() {
   clearTimeout(NETW.t);
   const r = await api('/api/machine/net');
-  if (!r.error) { const kn = JSON.stringify(r.net); if (kn !== NETW.kn && !netSel('#mc-net')) { NETW.kn = kn; netIfaces(r.net); } }
+  if (!r.error) {
+    const kc = JSON.stringify(r.change || null);
+    if (kc !== JSON.stringify(NETW.ch)) { NETW.ch = r.change || null; NETW.kn = null; netPending(); }
+    NETW.net = r.net;
+    const kn = JSON.stringify(r.net); if (kn !== NETW.kn && !netSel('#mc-net')) { NETW.kn = kn; netIfaces(r.net); }
+  }
   if (r.error) { NETW.kw = NETW.kr = NETW.kn = null; netIfaces(null); $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
   else {
     const w = r.wifi, d = r.rdp, kw = JSON.stringify(w), kr = JSON.stringify(d);
@@ -146,7 +221,7 @@ export async function netLoad() {
       $('#netRdp').innerHTML = netRows(d.rows);
     }
   }
-  if (CUR_TAB === 'pre') NETW.t = setTimeout(netLoad, 10000);   // the list of devices and their signal move
+  if (CUR_TAB === 'pre') NETW.t = setTimeout(netLoad, (NETW.ch || {}).pending ? 3000 : 10000);   // the list of devices and their signal move
 }
 
 // ---------------- Machine tab: sound mixer ----------------

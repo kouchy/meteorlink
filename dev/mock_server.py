@@ -48,6 +48,7 @@ from meteorlink.review import proposal     # noqa: E402  (the real comparison of
 from meteorlink.review import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
 from meteorlink.review import frames       # noqa: E402  (the real compact form of a frame, planes_of, with numpy)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
+from meteorlink.machine import netconf      # noqa: E402  (the real checks of a change of the network)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
 from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
 from meteorlink.campaign import presets     # noqa: E402  (the real check of an FMDT preset; the presets of the user stay in memory)
@@ -2655,8 +2656,83 @@ def machine_net(w, now):
     if w.scenario == "problems":   # no Internet: the Ethernet cable of the box unplugged
         over.update(routes="", connectivity="none\n", nm_device=S.NM_DEVICE.replace("enp86s0:ethernet:connected:netplan-enp86s0", "enp86s0:ethernet:unavailable:"),
                     ip_link=S.IP_LINK.replace("<BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP", "<NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN"))
+    over = net_roles_over(w, over)
     rn = S.runner(**over)
-    return machine.net_view(machine.net_gather(rn), S.YOU, "10.42.0.1:8080", machine.client_iface(rn, S.YOU))
+    v = machine.net_view(machine.net_gather(rn), S.YOU, "10.42.0.1:8080", machine.client_iface(rn, S.YOU))
+    v["change"] = net_change_state(w, now)
+    return v
+
+
+# ---- changing the role of an interface: the real checks (netconf.validate); the change waits ROLLBACK_S to be kept,
+# then it is written into the recorded outputs (the way back in of the demo: none, every interface can be changed) ----
+def net_cfg(w):
+    if not hasattr(w, "netcfg"):
+        w.netcfg = {"roles": {}, "pending": None, "last": None}
+    return w.netcfg
+
+
+def net_roles_over(w, over):
+    """The recorded outputs with the roles kept in the demo: an Ethernet port gets the connection meteorlink-<port>."""
+    S, roles = net_samples, net_cfg(w)["roles"]
+    p = net_cfg(w)["pending"]
+    roles = dict(roles, **({p["clean"]["iface"]: p["clean"]} if p else {}))   # a change waiting is in place already
+    if not roles:
+        return over
+    dev, act, addrs = over.get("nm_device", S.NM_DEVICE), S.NM_ACTIVE, S.IP_ADDRS
+    for ifc, c in roles.items():
+        name, uuid = netconf.PREFIX + ifc, "demo-" + ifc
+        dev = "".join(("%s:ethernet:connected:%s\n" % (ifc, name)) if l.split(":")[0] == ifc else l + "\n" for l in dev.splitlines())
+        act = "".join(l + "\n" for l in act.splitlines() if l.split(":")[-1] != ifc) + "%s:%s:802-3-ethernet:%s\n" % (name, uuid, ifc)
+        method = "shared" if c["role"] == "server" else "auto" if c["method"] == "dhcp" else "manual"
+        over["nm_iface:" + uuid] = "connection.id:%s\nconnection.type:802-3-ethernet\nconnection.autoconnect-priority:100\nipv4.method:%s\nipv4.addresses:%s\n" % (
+            name, method, c.get("address", ""))
+        if c.get("address"):
+            keep = [l for l in addrs.splitlines() if l.split()[1:2] != [ifc]]
+            addrs = "".join(l + "\n" for l in keep) + "3: %s    inet %s brd 0.0.0.0 scope global noprefixroute %s\n" % (ifc, c["address"], ifc)
+        if c["role"] == "server":
+            over["neigh:" + ifc] = ""
+    over.update(nm_device=dev, nm_active=act, ip_addrs=addrs)
+    return over
+
+
+def net_change_state(w, now):
+    cfg = net_cfg(w)
+    p = cfg["pending"]
+    if p and now > p["deadline"]:
+        cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "undone by NetworkManager: not confirmed in time", "t_end": now}, None
+        w.machine_event("network: change undone (not confirmed in time)", now)
+        p = None
+    pv = {k: p[k] for k in ("id", "iface", "what", "through_you", "started", "deadline")} | {"remaining_s": max(0, int(p["deadline"] - now))} if p else None
+    return {"pending": pv, "last": cfg["last"], "rescue": None, "rollback_s": netconf.ROLLBACK_S}
+
+
+def net_apply(w, now, p):
+    cfg = net_cfg(w)
+    if net_change_state(w, now)["pending"]:
+        return 409, {"error": "a change waits for its confirmation: keep it or undo it first"}
+    rn = net_samples.runner(**net_roles_over(w, {}))
+    try:
+        c = netconf.validate(p, machine.ifaces_gather(rn), None)
+    except netconf.NetError as e:
+        return e.code, {"error": str(e)}
+    if c["kind"] != "ethernet":
+        return 400, {"error": "the demo changes the Ethernet ports only"}
+    cfg["pending"] = {"id": "%x" % int(now * 1000), "iface": c["iface"], "what": netconf.describe(c), "clean": c,
+                      "through_you": machine.client_iface(rn, net_samples.YOU) == c["iface"], "started": now, "deadline": now + netconf.ROLLBACK_S}
+    w.machine_event("network: %s (to confirm within %d s)" % (cfg["pending"]["what"], netconf.ROLLBACK_S), now)
+    return 200, net_change_state(w, now)["pending"]
+
+
+def net_end(w, now, keep):
+    cfg = net_cfg(w)
+    p = cfg["pending"] if net_change_state(w, now)["pending"] else None
+    if not p:
+        return 409, {"error": "no change waits for its confirmation"}
+    if keep:
+        cfg["roles"][p["iface"]] = p["clean"]
+    cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "kept" if keep else "undone from the page", "t_end": now}, None
+    w.machine_event("network: %s, %s" % (p["what"], "kept" if keep else "undone"), now)
+    return 200, {"kept" if keep else "undone": p["what"]}
 
 
 def machine_job(w, now, label, secs, ok=True, msg=""):
@@ -2828,6 +2904,8 @@ POST_ROUTES = {
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
     "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
+    "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True),
+    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False),
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
 }
 

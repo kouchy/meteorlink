@@ -371,10 +371,12 @@
   </div>
   <div class="msec" id="mc-net">
   <h2><ui-icon name="server"></ui-icon>Network</h2>
-  <p class="note">Every network interface of meteor and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. Read-only for now.</p>
+  <p class="note">Every network interface of meteor and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. <b>Change…</b> sets the role of an interface; every change is <b>undone by itself after 2 minutes</b> unless it is kept from this page, so a change that cuts the page off comes back on its own. The <b>way back in</b> chosen at the installation is never changed from here.</p>
   <div class="row"><button class="btn" id="netBtn">Refresh</button></div>
+  <div id="netPend"></div>
   <ul class="netsum" id="netSum"></ul>
   <table id="netIf"></table>
+  <div id="netEdit"></div>
   <div id="netDev"></div>
   </div>
   <div class="msec" id="mc-wifi">
