@@ -222,6 +222,8 @@ eq((s["role"], s["address"], s["priority"], s["devices"], s["you"]), ("server", 
    [{"mac": "3a:00:11:22:33:44", "ip": "10.43.0.12", "you": True, "detail": None}], True), "Ethernet that serves, its device (you)")
 eq((n["internet"]["iface"], n["internet"]["others"], n["you"]["via"], n["mdns"]["everywhere"], [x["iface"] for x in n["ifaces"]]),
    ("enx0a1b2c3d4e5f", ["enp86s0"], "Ethernet enp87s0", True, ["enp86s0", "enp87s0", "wlp88s0f0", "enx0a1b2c3d4e5f"]), "the phone first; meteor.local everywhere")
+n = nview("10.43.0.12", **dict(phone, ip_link=S.IP_LINK, **{"speed:enp87s0": "-1\n"}))
+eq((iface(n, "enp87s0")["role"], iface(n, "enp87s0")["link"]), ("server", "no cable"), "a port that serves, without its cable")
 n = nview(routes="", connectivity="none\n")
 eq((n["internet"]["level"], n["internet"]["iface"]), ("warn", None), "no default route: no Internet")
 n = nview(connectivity="limited\n")

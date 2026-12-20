@@ -931,6 +931,8 @@ def ifaces_view(f, w, client_dev=None, client_ip=None):
         else:
             sp = f["speed"].get(n)
             spd = (("%d Gb/s" % (sp // 1000)) if sp and sp >= 1000 and sp % 1000 == 0 else "%d Mb/s" % sp) if sp else None
+            if not spd and connected and link and not link.get("carrier"):   # a port that serves stays up without its cable
+                spd = "no cable"
         if not avahi_up:
             mdns = False
         else:
