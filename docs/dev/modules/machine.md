@@ -99,6 +99,37 @@ source of Internet is the default route of lowest metric, with the connectivity 
 (`full`, `limited`, `portal`, `none`); `<name>.local` follows `allow-interfaces` / `deny-interfaces` of
 `/etc/avahi/avahi-daemon.conf`.
 
+### netconf: the role of an interface, undone by itself unless it is kept
+
+`netconf.py` changes the network from the Machine tab: an Ethernet port serves a network (NetworkManager method
+`shared`: DHCP and NAT) or is a client of one (DHCP, or a fixed address with its router and name servers); the Wi-Fi
+is an access point or a client of another network. Every change is made inside a **NetworkManager checkpoint**
+(`busctl call ... CheckpointCreate`, on the device changed, flags `DESTROY_ALL | DELETE_NEW_CONNECTIONS`): unless
+the page confirms it (`CheckpointDestroy`) within `ROLLBACK_S` = 120 s, NetworkManager itself puts the interface
+back, its profiles included, and deletes the connections the change made. The rollback does not depend on Campaign:
+a change that cuts the browser off undoes itself even if the service stops. Tried on meteor (free port `enp87s0`):
+explicit rollback, rollback at the deadline, and a confirmed change that stays. A reboot before the deadline keeps
+the change (the checkpoint lives in NetworkManager's memory): the way back in is there for that.
+
+```python
+from meteorlink.machine import netconf
+
+netconf.apply({"iface": "enp87s0", "role": "server", "address": "10.44.0.1/24"}, client="10.42.0.57")
+netconf.confirm()          # keep it; netconf.undo() puts it back now; nothing: NetworkManager undoes it at 120 s
+netconf.status()           # {"pending": {..., "remaining_s"}, "last": {"what", "outcome"}, "rescue", "rollback_s"}
+```
+
+What is refused before anything runs (`validate`): an unknown interface, **the way back in** chosen at the
+installation (`~/.config/meteorlink/network.toml`, step `net-roles`; HTTP 403), a role the interface cannot take, an
+address that is not private or overlaps a network the machine is already on, a router off the network, an SSID over
+32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
+1-13 (the access point is 2.4 GHz only on the Intel BE200). One change waits at a time (409). A command that fails
+rolls the checkpoint back at once; a port without cable that cannot start is not a failure (it starts when one is
+plugged). The connections made are `meteorlink-<interface>`, `meteorlink-wifi-<network>`, and the access point of the
+install step `wifi-ap` is changed rather than doubled; they start at boot before those of the system (priority 100).
+The passphrase goes to `nmcli` as an argument and is replaced by `********` in any message. Rights: the polkit rule of
+the install step `polkit-net`, no sudo. Tests: `dev/test_netconf.py` (a fake nmcli and a fake busctl).
+
 ### timesource: GPS or Internet, chosen by hand
 
 What chrony follows is chosen on the Machine tab, never automatically: the GPS, or NTP servers (those of the system,

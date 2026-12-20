@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 from meteorlink.machine import machine
+from meteorlink.machine import netconf
 from meteorlink.machine import sounds
 from meteorlink.machine import timesource
 from meteorlink.review import replay
@@ -246,9 +247,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(*compress_estimate((q.get("camera") or [None])[0] or None))
 
     def get_machine_net(self, q):
-        """/api/machine/net: the Wi-Fi access point and the RDP server, read-only, as seen from this browser's
-        address."""
-        return self.send_json(200, machine.net_status(self.client_address[0], self.headers.get("Host")))
+        """/api/machine/net: the interfaces, the Wi-Fi access point and the RDP server as seen from this browser's
+        address, and the change of the network that waits for its confirmation (netconf.status)."""
+        v = machine.net_status(self.client_address[0], self.headers.get("Host"))
+        if "error" not in v:
+            v["change"] = netconf.status()
+        return self.send_json(200, v)
 
     def get_clock(self, q):
         """/api/clock: the state of the clock as chrony tells it (checks.check_clock: source, offset)."""
@@ -456,6 +460,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,
+                  "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
+                  "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": acknowledge}
         fn = routes.get(u.path)
         if not fn:
