@@ -62,6 +62,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `develop`. |
 | `fmdt-build` | req | opt | no | `cmake` with the options of the FMDT README, then `make`: `build/bin/fmdt-detect-opt-no-fail`. |
 | `usbfs` | req | - | yes | `usbfs-memory.service`: 1000 MB of usbfs memory at every boot (the 16 MB default cannot stream the USB3 camera). |
+| `video-group` | req | - | yes | Adds the user to group `video`: the service of the dashboard opens USB webcams (V4L2 driver) even when nobody is logged in to the desktop. Needs a reboot. |
 | `gps` | req | - | yes | `gpsd gpsd-clients`, `/etc/default/gpsd` with the device of the receiver, gpsd enabled. |
 | `chrony-gps` | req | - | yes | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. |
 | `timesource` | req | - | yes | `/usr/local/sbin/meteorlink-timesource` (from `system/`, owned by root) and `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through `pkexec` without a password, as root and as nobody else (the rule checks the target user too). It is how the Machine tab chooses the time source (GPS or NTP servers); the program accepts nothing else. Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. |

@@ -229,7 +229,7 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 19 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 19
+is "--check campaign: the 20 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 20
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog

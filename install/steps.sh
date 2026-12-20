@@ -21,6 +21,7 @@ basler-build|Basler camera driver: build basler_meteor_night (drivers/basler)|re
 fmdt-src|Detection software FMDT: sources (git clone)|req|opt||
 fmdt-build|Detection software FMDT: build (cmake)|req|opt||
 usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|req|-|root|
+video-group|USB webcams opened by the service, without a desktop session (group video)|req|-|root|
 gps|GPS receiver served by gpsd|req|-|root|
 chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
 timesource|Time source chosen from the Machine tab (a root program run through pkexec)|req|-|root|
@@ -1381,26 +1382,38 @@ apply_audio_greeter() {
 }
 remove_audio_greeter() { rm_files audio-greeter; }
 
-check_audio_group() {                                   # same criterion as the Machine tab
-    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" audio "*) st installed "$ME is in group audio" ;; *) st missing "$ME is not in group audio" ;; esac
+# The user in a group (group_check / group_apply / group_remove STEP GROUP [WHY]): usermod -aG, recorded in the
+# manifest; removed again (gpasswd -d) only when this script added it. A new group applies from the next login.
+group_check() {
+    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" $2 "*) st installed "$ME is in group $2" ;; *) st missing "$ME is not in group $2" ;; esac
 }
-apply_audio_group() {
-    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" audio "*) info "$ME is already in group audio"; return 0 ;; esac
-    run --root usermod -aG audio "$ME" || return 1
-    mf_add audio-group group "$ME" audio
-    next "Group audio: reboot the machine (not during a night) for the new group to apply to the remote session."
+group_apply() {
+    case " $(probe id -nG "$ME" 2> /dev/null || true) " in *" $2 "*) info "$ME is already in group $2"; return 0 ;; esac
+    run --root usermod -aG "$2" "$ME" || return 1
+    mf_add "$1" group "$ME" "$2"
+    next "Group $2: reboot the machine (not during a night) for the new group to apply$3."
 }
-remove_audio_group() {
+group_remove() {
     local l u
     while IFS= read -r l <&3; do
         [ -n "$l" ] || continue
         u="${l#*|group|}"; u="${u%%|*}"
-        if confirm "    Remove $u from group audio?" n; then run --root gpasswd -d "$u" audio && mf_del "$l" && did "$u removed from group audio"
-        else kept "$u in group audio"; fi
+        if confirm "    Remove $u from group $2?" n; then run --root gpasswd -d "$u" "$2" && mf_del "$l" && did "$u removed from group $2"
+        else kept "$u in group $2"; fi
     done 3<< EOF
-$(mf_lines audio-group group)
+$(mf_lines "$1" group)
 EOF
 }
+
+check_audio_group() { group_check audio-group audio; }   # same criterion as the Machine tab
+apply_audio_group() { group_apply audio-group audio " to the remote session"; }
+remove_audio_group() { group_remove audio-group audio; }
+
+# video-group: /dev/video* belong to group video; without it only the user of the desktop session in front of the
+# machine may open them (logind), never the service of the dashboard after a boot nobody logged in to
+check_video_group() { group_check video-group video; }
+apply_video_group() { group_apply video-group video " to the service of the dashboard (V4L2 webcams)"; }
+remove_video_group() { group_remove video-group video; }
 
 # ================================================================================================================ #
 # indexer-off: what the Machine tab does with its "indexer" switch (it can use a full core and writes a lot)
