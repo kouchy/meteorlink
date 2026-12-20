@@ -42,12 +42,12 @@ export const nightBase = () => (selFolder() || {}).path || (DEF && DEF.base) || 
 let FOLDER_SIG = '';
 export function fillFolders() {   // the list follows the disks plugged in; the choice is kept (this browser), else the default one
   const L = folderList(), rate = rateNow();
-  const sig = JSON.stringify(L.map(f => [fval(f), f.state, f.default, Math.round(f.free_gb || 0)])) + rate;
+  const sig = JSON.stringify(L.map(f => [fval(f), f.state, f.default, Math.round(f.free_gb || 0)])) + rate + '|' + $('#f_minfree').value;
   if (sig === FOLDER_SIG) return; FOLDER_SIG = sig;
   const want = $('#f_folder').value || store('f_folder'), ok = f => f.state === 'ok';
   const cur = L.find(f => fval(f) === want && ok(f)) || L.find(f => f.default && ok(f)) || L.find(ok) || L[0];
   $('#f_folder').innerHTML = !L.length ? '<option value="">none yet: Machine → Disks and folders</option>' : L.map(f => `<option value="${esc(fval(f))}" ${f === cur ? 'selected' : ''} ${ok(f) ? '' : 'disabled'}>` +
-    esc(f.name + (ok(f) ? ` · ${num(f.free_gb)} GB free` + (rate ? ` · ≈ ${num(Math.max(0, f.free_gb - 20) / rate, 1)} h of ${effPix()}` : '') : ' · ' + f.state.toUpperCase())) + '</option>').join('');
+    esc(f.name + (ok(f) ? ` · ${num(f.free_gb)} GB free` + (rate ? ` · ≈ ${num(Math.max(0, f.free_gb - (v => isNaN(v) || v < 0 ? 20 : v)(parseFloat($('#f_minfree').value))) / rate, 1)} h of ${effPix()}` : '') : ' · ' + f.state.toUpperCase())) + '</option>').join('');
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.

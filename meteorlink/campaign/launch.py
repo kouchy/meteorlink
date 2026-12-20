@@ -119,9 +119,14 @@ def mem_mb():
         return None
 
 
+def pool_max_mb(mem):
+    """The largest frame pool for a machine of mem MB: 80 % of it, and 1.5 GB left for the rest."""
+    return int(min(0.8 * mem, mem - 1536))
+
+
 def recording_options(p, default_ram_mb=None):
     """({segment_s, min_free_gb, ram_mb} given in Start, the others left to the driver), or (None, why not). Bounds: a
-    segment of 10 s to 1 h; a frame pool of 64 MB to 80 % of the memory of the machine, the one of the driver
+    segment of 10 s to 1 h; a frame pool of 64 MB to pool_max_mb of the memory of the machine, the one of the driver
     (default_ram_mb, ram_mb of its manifest) too when none is given: the pool is taken whole when the night starts."""
     rec = {}
     for key, what, lo, hi, whole in (("segment_s", "segment length (s)", 10, 3600, True),
@@ -138,9 +143,10 @@ def recording_options(p, default_ram_mb=None):
             return None, "%s: %s%s to %s" % (what, "a whole number, " if whole else "", lo, hi)
         rec[key] = int(x) if whole else x
     mem, ram = mem_mb(), rec.get("ram_mb") or default_ram_mb
-    if ram and mem and ram > 0.8 * mem:
-        return None, ("RAM frame pool: %d MB%s is more than 80 %% of the memory of this machine (%d MB): give a smaller "
-                      "one (Start, under the compression)" % (ram, "" if rec.get("ram_mb") else ", the driver's,", mem))
+    if ram and mem and ram > pool_max_mb(mem):
+        return None, ("RAM frame pool: %d MB%s leaves too little of the memory of this machine (%d MB; at most %d MB: "
+                      "80 %%, and 1.5 GB left for the system, FMDT and Campaign): give a smaller one (Start, under the "
+                      "compression)" % (ram, "" if rec.get("ram_mb") else ", the driver's,", mem, pool_max_mb(mem)))
     return rec, None
 
 

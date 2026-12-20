@@ -14,7 +14,7 @@ export async function cmpMeasure() {
     const d = selFolder(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;
     for (const k of ['zstd', 'lz4']) if (r.codecs[k] && r.codecs[k].available) CMP[k] = r.codecs[k].ratio;
     const one = (name, c) => !c.available ? `${name}: ${c.why}` :
-      `${name} ÷${num(c.ratio, 2)} → ${num(rate / c.ratio)} GB/h` + (d && d.free_gb != null ? `, ${d.name} holds ≈ ${num(Math.max(0, d.free_gb - 20) / (rate / c.ratio), 1)} h` : '') +
+      `${name} ÷${num(c.ratio, 2)} → ${num(rate / c.ratio)} GB/h` + (d && d.free_gb != null ? `, ${d.name} holds ≈ ${num(Math.max(0, d.free_gb - (v => isNaN(v) || v < 0 ? 20 : v)(parseFloat($('#f_minfree').value))) / (rate / c.ratio), 1)} h` : '') +
       ` (${c.comp_mbps} MB/s here for ${num(r.need_mbps)} needed${c.comp_mbps < r.need_mbps ? ': TOO SLOW' : ''})`;
     info.textContent = `on ${r.frames} frame${r.frames > 1 ? 's' : ''} of the ${r.source.replace('preview-', 'preview of the ').replace('-', ' ')} (${r.pixel_format}, ${num(rate)} GB/h raw): ` +
       one('lossless zstd', r.codecs.zstd) + ' · ' + one('fast lz4', r.codecs.lz4) +

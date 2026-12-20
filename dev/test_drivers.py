@@ -1044,7 +1044,7 @@ def test_campaign_side(tmp):
         {"segment_s": 60, "min_free_gb": 5.5, "ram_mb": 512}, None)
     for bad, what in (({"segment_s": "5"}, "segment length"), ({"segment_s": "60.5"}, "segment length"),
                       ({"min_free_gb": "-1"}, "free space"), ({"ram_mb": "32"}, "RAM frame pool"),
-                      ({"ram_mb": "nan"}, "RAM frame pool"), ({"ram_mb": str(launch.mem_mb())}, "80 %")):
+                      ({"ram_mb": "nan"}, "RAM frame pool"), ({"ram_mb": str(launch.mem_mb() - 1000)}, "1.5 GB left")):
         rec, err = launch.recording_options(bad)
         assert rec is None and what in err, (bad, err)
     rec, err = launch.recording_options({}, default_ram_mb=launch.mem_mb())   # the driver's pool counts too

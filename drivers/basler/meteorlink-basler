@@ -52,7 +52,7 @@ USB = os.environ.get("METEORLINK_USB_SYSFS", "/sys/bus/usb/devices")
 CACHE = os.environ.get("METEORLINK_BASLER_CACHE") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "meteorlink", "basler_cameras.json")
 LIST_TTL_S = 600      # the list of pylon is made again at least this often (when the program does not run)
-LIST_RETRY_S = 30     # ...and after this when it failed, or saw no camera while one is on USB
+LIST_RETRY_S = 30     # ...and after this when it failed, or saw fewer cameras than there are on USB
 LIST_TIMEOUT_S = 15   # basler_meteor_night --list: the initialisation of pylon included
 BASLER_VENDOR = "2676"
 EMULATOR, EMULATOR_SERIAL = "emulator", "0815-0000"
@@ -177,7 +177,7 @@ def pylon_list(usb):
         cams, err = None, "basler_meteor_night --list: %s" % e
     real = [c for c in cams or [] if c.get("device_class") != "BaslerCamEmu"]
     write_cache({"t": time.time(), "usb": sig, "bin": BIN, "cameras": cams, "error": err,
-                 "ttl": LIST_TTL_S if cams is not None and (real or not usb) else LIST_RETRY_S})   # a failure: soon again
+                 "ttl": LIST_TTL_S if cams is not None and len(real) >= len(usb) else LIST_RETRY_S})   # one missing: soon
     return cams, err
 
 

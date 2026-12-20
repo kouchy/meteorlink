@@ -196,7 +196,7 @@ night to the next). The segment length is the time of one raw file (120 s; 10 to
 (20 GB) the driver stops writing segments, FMDT goes on. The RAM frame pool holds the frames while the disk is slow
 for a moment (Basler: 4096 MB, about 50 s at 311 GB/h); the note says how many seconds it holds and how much of the
 memory of the machine it takes: on a small machine (a Raspberry Pi) take less. Start refuses a pool above 80 % of the
-memory.
+memory or that leaves less than 1.5 GB to the rest, the driver's included.
 
 **A camera on USB 2** (a Basler camera on a USB 2 port, or a USB 3 camera that came back at USB 2 speed after a bad
 contact) cannot carry its frames: Start refuses it, even forced, and the notification center shows an error that

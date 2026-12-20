@@ -29,7 +29,8 @@ export function recIssue() {   // why the segment length, the free space or the 
   if (seg != null && !(Number.isInteger(seg) && seg >= 10 && seg <= 3600)) return 'segment length: a whole number of seconds, 10 to 3600';
   if (keep != null && !(keep >= 0 && keep <= 100000)) return 'free space to keep: 0 to 100000 GB';
   if (ram != null && !(Number.isInteger(ram) && ram >= 64)) return 'RAM frame pool: a whole number of MB, 64 or more';
-  if (eff && mem && eff > 0.8 * mem) return `RAM frame pool: ${eff} MB${ram != null ? '' : ", the driver's,"} is more than 80 % of the memory of this machine (${num(mem)} MB): give a smaller one`;
+  const most = mem ? Math.floor(Math.min(0.8 * mem, mem - 1536)) : null;   // as launch.pool_max_mb
+  if (eff && most && eff > most) return `RAM frame pool: ${eff} MB${ram != null ? '' : ", the driver's,"} leaves too little of the memory of this machine (${num(mem)} MB; at most ${most} MB: 80 %, and 1.5 GB left for the system, FMDT and Campaign): give a smaller one`;
   return '';
 }
 export function updRec() {   // the note of the segment length, free space and RAM pool: what the pool holds, the memory
