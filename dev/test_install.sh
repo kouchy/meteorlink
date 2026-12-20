@@ -142,22 +142,36 @@ mkdir -p "$4"
 EOF
 stub nmcli << 'EOF'
 #!/bin/bash
+# a connection = a file of $STUB/nm: autoconnect, ssid, interface, address, type, ipv4.method, wireless mode
 d="$STUB/nm"
+for a in "$@"; do last="$a"; done
+f() { sed -n "$1p" "$d/$last" 2> /dev/null; }
 case "$*" in
-    "-t -f NAME,TYPE connection show") for f in "$d"/*; do [ -e "$f" ] && echo "$(basename "$f"):802-11-wireless"; done; echo "Wired connection 1:802-3-ethernet"; exit 0 ;;
-    "-g 802-11-wireless.mode connection show "*) echo ap; exit 0 ;;
-    "-g connection.autoconnect,"*) for a in "$@"; do n="$a"; done; cat "$d/$n"; exit 0 ;;
-    "-g 802-11-wireless.ssid connection show "*) for a in "$@"; do n="$a"; done; sed -n 2p "$d/$n"; exit 0 ;;
-    "-g connection.interface-name connection show "*) for a in "$@"; do n="$a"; done; sed -n 3p "$d/$n"; exit 0 ;;
-    "-t -f DEVICE,TYPE device") printf 'eth0:ethernet\nwlan7:wifi\n'; exit 0 ;;
-    "-t -f DEVICE,STATE,CONNECTION device") printf 'eth0:connected:Wired connection 1\nwlan7:disconnected:\n'; exit 0 ;;
+    "-t -f NAME,TYPE connection show") for c in "$d"/*; do [ -e "$c" ] && echo "$(basename "$c"):$(sed -n 5p "$c" | grep . || echo 802-11-wireless)"; done
+        echo "Wired connection 1:802-3-ethernet"; exit 0 ;;
+    "-t -f NAME connection show") for c in "$d"/*; do [ -e "$c" ] && basename "$c"; done; echo "Wired connection 1"; exit 0 ;;
+    "-g 802-11-wireless.mode connection show "*) f 7 | grep . || echo ap; exit 0 ;;
+    "-g connection.autoconnect,"*) sed -n 1,4p "$d/$last"; exit 0 ;;
+    "-g 802-11-wireless.ssid connection show "*) f 2; exit 0 ;;
+    "-g connection.interface-name connection show "*) f 3; exit 0 ;;
+    "-g connection.type,ipv4.method,ipv4.addresses connection show "*)
+        if [ -e "$d/$last" ]; then f 5; f 6; f 4; else printf '802-3-ethernet\nauto\n\n'; fi; exit 0 ;;
+    "-t -f DEVICE,TYPE device") printf 'eth0:ethernet\neth1:ethernet\nwlan7:wifi\n'; exit 0 ;;
+    "-t -f DEVICE,STATE,CONNECTION device") printf 'eth0:connected:Wired connection 1\neth1:unavailable:\nwlan7:disconnected:\n'; exit 0 ;;
+    "-t -f SSID,SIGNAL,SECURITY device wifi list "*) printf 'Observatory:78:WPA2\nObservatory:40:WPA2\n:30:WPA2\nNeighbour:22:WPA3\n'; exit 0 ;;
 esac
 echo "nmcli $*" >> "$STUB_LOG"
 case "$1 $2" in
-    "connection add") while [ $# -gt 1 ]; do
-            case "$1" in con-name) name="$2" ;; ssid) ssid="$2" ;; ifname) ifc="$2" ;; ipv4.addresses) addr="$2" ;; esac; shift
+    "connection add"|"connection modify")
+        if [ "$2" = modify ]; then name="$3"; 
+            ac="$(sed -n 1p "$d/$name")"; ssid="$(sed -n 2p "$d/$name")"; ifc="$(sed -n 3p "$d/$name")"; addr="$(sed -n 4p "$d/$name")"
+            ty="$(sed -n 5p "$d/$name")"; meth="$(sed -n 6p "$d/$name")"; mode="$(sed -n 7p "$d/$name")"
+        else ac=yes; ssid=""; ifc=""; addr=""; ty=""; meth=""; mode=""; fi
+        while [ $# -gt 1 ]; do
+            case "$1" in con-name) name="$2" ;; ssid) ssid="$2" ;; ifname) ifc="$2" ;; ipv4.addresses) addr="$2" ;; ipv4.method) meth="$2" ;;
+                802-11-wireless.mode) mode="$2" ;; type) case "$2" in wifi) ty=802-11-wireless ;; ethernet) ty=802-3-ethernet ;; esac ;; esac; shift
         done
-        mkdir -p "$d"; printf 'yes\n%s\n%s\n%s\n' "$ssid" "$ifc" "$addr" > "$d/$name" ;;
+        mkdir -p "$d"; printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$ac" "$ssid" "$ifc" "$addr" "$ty" "$meth" "$mode" > "$d/$name" ;;
     "connection delete") rm -f "$d/$3" ;;
 esac
 EOF
@@ -229,7 +243,7 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 21 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 21
+is "--check campaign: the 23 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 23
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
@@ -380,16 +394,16 @@ has "hostname: the Wi-Fi network still has the former name: the way to rename it
 is "hostname: the Wi-Fi network is not renamed by this step" "$(sed -n 2p "$S/stub/nm/meteorlink-ap")" testhost
 go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http-port
 has "hostname: --check sees it installed and gives the addresses" '^hostname +required +installed +meteorlink: dashboard http://meteorlink.local, ssh .*@meteorlink.local'
-has "mdns: not installed yet" '^mdns +required +missing'
+has "mdns: not installed yet (the file of the package is there)" '^mdns +required +differs +.* does not publish the name in IPv4 only'
 go "$(printf 'y\ny\ny\n')" -- install/install.sh --profile campaign --only mdns,http-port
 A="$S/root/etc/avahi/avahi-daemon.conf"
-is "mdns: Avahi limited to the interface of the access point, IPv4 only" "$(grep -cxE 'allow-interfaces=wlan7|use-ipv6=no|publish-aaaa-on-ipv4=no' "$A")/$(grep -c '^use-ipv6=yes' "$A")/$(grep -c '^#use-ipv6=yes' "$A")" 3/0/1
+is "mdns: Avahi on every network, IPv4 only" "$(grep -cxE 'use-ipv6=no|publish-aaaa-on-ipv4=no' "$A")/$(grep -c '^allow-interfaces=' "$A")/$(grep -c '^use-ipv6=yes' "$A")/$(grep -c '^#use-ipv6=yes' "$A")" 2/0/0/1
 yes_f "mdns: the file of the package is kept aside" "$(ls "$S"/root/etc/avahi/avahi-daemon.conf.meteorlink-bak-* 2> /dev/null | head -1)"
-is "http-port: port 80 of this machine only (not the web sites the clients open through it), from the Wi-Fi only, sent to the dashboard" "$(grep -c 'iifname "wlan7" fib daddr type local tcp dport 80 redirect to :8765' "$S/root/etc/meteorlink/http-redirect.nft" 2> /dev/null)" 1
+is "http-port: port 80 of this machine only (not the web sites the clients open through it), from every network, sent to the dashboard" "$(grep -c '^	\{1,\}fib daddr type local tcp dport 80 redirect to :8765$' "$S/root/etc/meteorlink/http-redirect.nft" 2> /dev/null)/$(grep -c iifname "$S/root/etc/meteorlink/http-redirect.nft" 2> /dev/null)" 1/0
 is "http-port: loaded at boot by its unit, enabled now" "$(grep -c '^ExecStart=/usr/sbin/nft -f /etc/meteorlink/http-redirect.nft$' "$S/root/etc/systemd/system/meteorlink-http.service" 2> /dev/null)/$(cat "$S/stub/systemd/system/meteorlink-http.service" 2> /dev/null)" 1/enabled
 go "" -- install/install.sh --check --profile campaign --only mdns,http-port
-has "mdns: --check sees it installed" '^mdns +required +installed +meteorlink.local answered on wlan7 only'
-has "http-port: --check sees it installed" '^http-port +required +installed +port 80 of wlan7 sent to 8765: http://meteorlink.local/'
+has "mdns: --check sees it installed" '^mdns +required +installed +meteorlink.local answered on every network'
+has "http-port: --check sees it installed" '^http-port +required +installed +port 80 sent to 8765, from every network: http://meteorlink.local/'
 before="$(snap)"
 go "" -- install/install.sh --yes --profile campaign --only mdns,http-port
 is "mdns, http-port: a second run changes nothing (the Avahi file is not commented twice)" "$(snap)" "$before"
@@ -414,6 +428,8 @@ has "mdns: --yes never replaces the configuration of Avahi (it shows the differe
 go "$(printf 'y\ny\ny\ny\n')" -- install/install.sh --profile campaign --only mdns,http-port
 go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http-port
 is "hostname, mdns, http-port: installed again (the name chosen before is proposed)" "$(grep -cE '^(hostname|mdns|http-port) +required +installed' "$OUT")" 3
+go "$(printf 'yes\n\n\n\n\n')" -- install/install.sh --profile campaign --only net-roles
+is "net-roles: every interface kept as it is, the way back in proposed is none: nothing made" "$RC/$(grep -c '^nmcli connection' "$LOG")/$(grep -c '^rescue = "none"$' "$S/home/.config/meteorlink/network.toml")" 0/1/1
 go "$(printf 'y\n\nrdp-pass\nrdp-pass\n')" -- install/install.sh --profile campaign --only rdp
 is "rdp: exit code 0" "$RC" 0
 hasnt "rdp: the password is not in the output" 'rdp-pass'
@@ -556,6 +572,55 @@ no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/stat
 no_f "by hand: its folders keep their names, no new one is made" "$S/home/.local/state/meteorlink"
 no_f "by hand: its service keeps its name, no second one" "$S/home/.config/systemd/user/meteorlink-campaign.service"
 FROM=""; WS=""; BASLER=""
+
+echo "7b. the network: roles of the interfaces, the way back in, the rule of NetworkManager, the former Avahi file"
+new_scn net
+PSK='Obs3rv atory!'
+go "$(printf 'yes\nclient\n192.168.5.20/24\n192.168.5.1\n\nserver\n\nclient\nObservatory\n%s\n%s\n\nno\nyes\nno\n' "$PSK" "$PSK")" -- install/install.sh --profile campaign --only net-roles
+is "net-roles: exit code 0" "$RC" 0
+has "net-roles: dangerous, the word yes is asked" 'DANGER: an interface may leave the network it is on'
+has "net-roles: the role now of each interface is shown" "Ethernet eth0, now client, address given by the network \('Wired connection 1'\)"
+is "net-roles: the networks seen are listed once each, the hidden one left out" "$(grep -c '^      Observatory ' "$OUT")/$(grep -c '^       ' "$OUT" | tr -d ' ')" 1/0
+is "net-roles: eth0 client with a fixed address" "$(sed -n '3,6p' "$S/stub/nm/meteorlink-eth0" | tr '\n' ' ')" 'eth0 192.168.5.20/24 802-3-ethernet manual '
+is "net-roles: eth1 serves a network, 10.44.0.1/24 proposed for the second port" "$(sed -n '3,6p' "$S/stub/nm/meteorlink-eth1" | tr '\n' ' ')" 'eth1 10.44.0.1/24 802-3-ethernet shared '
+is "net-roles: the Wi-Fi joins the network chosen" "$(sed -n '2,3p;5p;7p' "$S/stub/nm/meteorlink-wlan7" | tr '\n' ' ')" 'Observatory wlan7 802-11-wireless infrastructure '
+is "net-roles: the connections start at boot before those of the system" "$(grep -c '^nmcli connection add .*autoconnect yes connection.autoconnect-priority 100' "$LOG")" 3
+is "net-roles: the router and the name server of the fixed address" "$(grep -c 'ipv4.gateway 192.168.5.1 ipv4.dns 192.168.5.1' "$LOG")" 1
+hasnt "net-roles: the passphrase is not in the output" 'Obs3rv'
+has "net-roles: it is masked in the printed command" 'wifi-sec.psk \*{8}'
+is "net-roles: the passphrase is in no file of the home, nmcli not through sudo" "$(grep -rl 'Obs3rv' "$S/home" | wc -l | tr -d ' ')/$(grep -c '^sudo nmcli' "$LOG")" 0/0
+is "net-roles: the way back in proposed is the port that serves" "$(sed -n 's/^rescue = //p' "$S/home/.config/meteorlink/network.toml")" '"eth1"'
+is "net-roles: only the connection confirmed with the word yes is started" "$(grep '^nmcli connection up' "$LOG")" 'nmcli connection up meteorlink-eth1'
+go "" -- install/install.sh --check --profile campaign --only net-roles
+has "net-roles: --check sees it installed and gives the way back in" '^net-roles +required +installed +way back in: eth1'
+: > "$LOG"
+go "$(printf 'y\nyes\nserver\n\nkeep\nkeep\n\nno\n')" -- install/install.sh --profile campaign --only net-roles
+is "net-roles, again: the connection of eth0 is changed, not made twice" "$(grep -c '^nmcli connection modify meteorlink-eth0 ipv4.method shared ipv4.addresses 10.43.0.1/24' "$LOG")/$(grep -c '^nmcli connection add' "$LOG")/$(sed -n 6p "$S/stub/nm/meteorlink-eth0")" 1/0/shared
+is "net-roles, again: the answers of the first run are proposed" "$(grep -c 'Wi-Fi wlan7, now not connected. Role (ap/client/keep) \[client\]' "$OUT")" 1
+go "$(printf 'n\n')" -- install/install.sh --profile campaign --only net-roles
+is "net-roles: run again only when asked" "$(grep -c '^nmcli connection modify' "$LOG")" 1
+go "$(printf 'y\n\n')" -- install/install.sh --profile campaign --only polkit-net
+R2="$S/root/etc/polkit-1/rules.d/50-meteorlink-network.rules"
+is "polkit-net: the rule is for this user and NetworkManager only, not the name of the machine" "$(grep -c "subject.user == \"$(id -un)\"" "$R2")/$(grep -c '"org.freedesktop.NetworkManager.' "$R2")/$(grep -v '^//' "$R2" | grep -c hostname)" 1/9/0
+is "polkit-net: checkpoint-rollback allowed (a change undone by itself)" "$(grep -c '"org.freedesktop.NetworkManager.checkpoint-rollback"$' "$R2")" 1
+go "" -- install/install.sh --check --profile campaign --only polkit-net,polkit-disks
+has "polkit-net: --check sees it installed" '^polkit-net +required +installed'
+hasnt "polkit-disks: the rule of the network is not taken for an older rule of the disks" 'only an older rule is there'
+mkdir -p "$S/root/etc/avahi"
+printf '[server]\n# MeteorLink (install step mdns): the name is published on the Wi-Fi of the access point only, in IPv4.\nallow-interfaces=wlan7\nuse-ipv6=no\n#use-ipv6=yes\n#allow-interfaces=eth0\n[publish]\npublish-aaaa-on-ipv4=no\n' > "$S/root/etc/avahi/avahi-daemon.conf"
+mkdir -p "$S/stub/dpkg"; touch "$S/stub/dpkg/avahi-daemon" "$S/stub/dpkg/nftables"
+go "" -- install/install.sh --check --profile campaign --only mdns,http-port
+has "mdns: the file of the former version (Wi-Fi only) is seen as to change" 'avahi-daemon.conf publishes the name on wlan7 only'
+go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only mdns
+A="$S/root/etc/avahi/avahi-daemon.conf"
+is "mdns: the former mark and its allow-interfaces line are gone, the package's comment kept" "$(grep -c 'Wi-Fi of the access point only' "$A")/$(grep -c '^allow-interfaces=' "$A")/$(grep -c '^#allow-interfaces=eth0$' "$A")/$(grep -c 'every network of the machine' "$A")" 0/0/1/1
+mkdir -p "$S/root/etc/meteorlink"
+printf 'table ip meteorlink {\n\tchain prerouting {\n\t\tiifname "wlan7" fib daddr type local tcp dport 80 redirect to :8765\n\t}\n}\n' > "$S/root/etc/meteorlink/http-redirect.nft"
+go "" -- install/install.sh --check --profile campaign --only http-port
+has "http-port: the file of the former version (Wi-Fi only) is seen as to change" 'http-redirect.nft sends port 80 of wlan7 only'
+go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only net-roles
+is "uninstall net-roles: the connections made are deleted, the way back in forgotten" "$(ls "$S/stub/nm" | tr '\n' ' ')/$(ls "$S/home/.config/meteorlink" 2> /dev/null | wc -l | tr -d ' ')" '/0'
+is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 
 echo "8. optional steps of the campaign profile (Bluetooth, audio, indexer, firewall), then their removal"
 new_scn optional

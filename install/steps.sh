@@ -28,14 +28,16 @@ timesource|Time source chosen from the Machine tab (a root program run through p
 linger|Linger: user services start at boot and survive log out|req|req||
 dashboard-service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
+polkit-net|Change the network from the Machine tab without a password (polkit, NetworkManager)|req|-|root|
 sleep-off|Sleep and hibernation disabled|req|opt|root|
 power-key|A short press of the power button does nothing (system, login screen, desktop)|req|-|root|
-hostname|Name of the machine: how a computer or a phone on its Wi-Fi reaches it (NAME.local)|req|-|root|danger
+hostname|Name of the machine: how a computer or a phone on its networks reaches it (NAME.local)|req|-|root|danger
 ssh|SSH server|req|opt|root|
 rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode)|opt|-|root|
 wifi-ap|Wi-Fi access point (NetworkManager)|req|-||danger
-mdns|The name of the machine published on the Wi-Fi of the access point only (Avahi, mDNS)|req|-|root|
-http-port|Port 80 of the Wi-Fi sent to the dashboard: http://NAME.local without :8765 (nftables)|req|-|root|
+net-roles|Role of each network interface (serves a network or is a client of one) and the way back in|req|-||danger
+mdns|The name of the machine published on every network of the machine (Avahi, mDNS)|req|-|root|
+http-port|Port 80 sent to the dashboard: http://NAME.local without :8765 (nftables)|req|-|root|
 firewall|Firewall (ufw): open the ports of the services above|opt|opt|root|danger
 rfkill-udev|Bluetooth panel usable in a remote session (/dev/rfkill)|opt|-|root|
 bt-audio-user|Bluetooth audio without a local seat (user WirePlumber)|opt|-||
@@ -72,6 +74,8 @@ dash_unit() {
 dash_template() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service; else echo meteorlink-campaign.service; fi; }
 dash_unit_file() { printf '%s' "$HOME/.config/systemd/user/$(dash_unit)"; }
 POLKIT_FILE="$ETC/polkit-1/rules.d/50-meteor-disks.rules"
+NET_RULE="$ETC/polkit-1/rules.d/50-meteorlink-network.rules"
+NET_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/meteorlink/network.toml"   # the way back in, read by Campaign
 USBFS_UNIT="$ETC/systemd/system/usbfs-memory.service"
 USBFS_PARAM="$R/sys/module/usbcore/parameters/usbfs_memory_mb"
 GPSD_FILE="$ETC/default/gpsd"
@@ -818,7 +822,7 @@ check_polkit_disks() {
     local cur rc=0 others
     local d="$ETC/polkit-1/rules.d"
     others="$({ if [ -d "$d" ] && [ ! -r "$d" ] && [ "$SUDO_READ" = 1 ]; then sudo_probe ls "$d/"; else ls "$d/"; fi; } 2> /dev/null \
-        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v '^50-meteorlink-timesource.rules' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
+        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v '^50-meteorlink-timesource.rules' | grep -v '^50-meteorlink-network.rules' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
     cur="$(read_file "$POLKIT_FILE")" || rc=$?
     case "$rc" in
         2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
@@ -843,6 +847,52 @@ apply_polkit_disks() {
 }
 preview_polkit_disks() { show_diff "$POLKIT_FILE" "$(gen_polkit_rule)"; }
 remove_polkit_disks() { rm_files polkit-disks; }
+
+# ================================================================================================================ #
+# polkit-net: NetworkManager asks a password for a change of the network unless the user sits at the machine; the
+# Machine tab changes it from a service, without a desktop session
+# ================================================================================================================ #
+NET_ACTIONS="network-control settings.modify.system settings.modify.own enable-disable-network enable-disable-wifi wifi.scan wifi.share.protected wifi.share.open checkpoint-rollback"
+gen_net_rule() {                                        # the rule, for the user running install.sh
+    local a list="" sep=""
+    for a in $NET_ACTIONS; do list="$list$sep        \"org.freedesktop.NetworkManager.$a\""; sep=",
+"; done
+    cat << EOF
+// Allow user $ME to change the network through NetworkManager without a password, also without a desktop session:
+// MeteorLink Campaign sets the role of each interface from its Machine tab (Wi-Fi access point or client, Ethernet
+// port that serves a network or is a client of one), each change undone by itself unless it is confirmed
+// (checkpoint-rollback). Not the name of the machine (settings.modify.hostname), nor anything for another user.
+// Written by the install.sh of MeteorLink; polkit reloads its rules by itself.
+polkit.addRule(function(action, subject) {
+    var allowed = [
+$list
+    ];
+    if (subject.user == "$ME" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+}
+check_polkit_net() {
+    local cur rc=0
+    cur="$(read_file "$NET_RULE")" || rc=$?
+    case "$rc" in
+        2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
+        1) st missing "no $NET_RULE: NetworkManager asks a password for a change made outside a desktop session" ;;
+        *) if ! printf '%s\n' "$cur" | grep -qF "subject.user == \"$ME\""; then st differs "$NET_RULE is not for user $ME"
+           elif [ "$(printf '%s\n' "$cur" | no_comments)" != "$(gen_net_rule | no_comments)" ]; then st differs "$NET_RULE is not the rule of this version"
+           else st installed "$ME changes the network through NetworkManager without a password"; fi ;;
+    esac
+}
+apply_polkit_net() {
+    local src
+    src="$(tmpf polkit_net)"; gen_net_rule > "$src"
+    write_file --root polkit-net "$src" "$NET_RULE" 644 || return $?
+    info "polkit reloads its rules by itself; test from SSH (nothing changes, no password asked):"
+    info "  nmcli general permissions | grep -E 'network-control|modify.system'   ->  yes"
+}
+preview_polkit_net() { show_diff "$NET_RULE" "$(gen_net_rule)"; }
+remove_polkit_net() { rm_files polkit-net; }
 
 # ================================================================================================================ #
 # sleep-off: nothing inhibits sleep during a night, GNOME or the login screen would suspend the machine
@@ -1070,6 +1120,167 @@ EOF
 }
 
 # ================================================================================================================ #
+# net-roles (dangerous: an interface may leave the network it is on): the role of each Ethernet port and of the
+# Wi-Fi, and the way back in, an interface the Machine tab never changes. The connections made here are called
+# meteorlink-<interface>; they start at boot before those of the system (priority 100). A phone shared by USB is
+# not asked about: it is a client, and the Machine tab chooses whether it carries the Internet.
+# ================================================================================================================ #
+NET_PREFIX=meteorlink-
+NET_CHANGED=""
+key_of() { printf '%s' "$1" | tr -c 'A-Za-z0-9' _; }
+net_devs() {                                            # net_devs ethernet|wifi : the interfaces of this type
+    local d
+    probe nmcli -t -f DEVICE,TYPE device 2> /dev/null | sed -n "s/:$1\$//p" | while IFS= read -r d; do
+        case "$(basename "$(probe readlink -f "$R/sys/class/net/$d/device/driver" 2> /dev/null || true)")" in
+            rndis_host|cdc_ether|cdc_ncm|ipheth|cdc_mbim|qmi_wwan) ;;   # a phone shared by USB
+            *) printf '%s\n' "$d" ;;
+        esac
+    done
+}
+net_con_of() { probe nmcli -t -f DEVICE,STATE,CONNECTION device 2> /dev/null | sed -n "s/^$1:connected[^:]*://p" | head -1; }
+net_role() {                                            # net_role IFACE : what it does now, in words
+    local c v t m a
+    c="$(net_con_of "$1")"
+    [ -n "$c" ] || { printf 'not connected'; return; }
+    v="$(probe nmcli -g connection.type,ipv4.method,ipv4.addresses connection show "$c" 2> /dev/null | tr '\n' '|' || true)"
+    IFS='|' read -r t m a << EOF
+$v
+EOF
+    if [ "$t" = 802-11-wireless ] && [ "$(probe nmcli -g 802-11-wireless.mode connection show "$c" 2> /dev/null || true)" = ap ]; then
+        printf "access point ('%s')" "$c"; return
+    fi
+    case "$m" in
+        shared) printf "serves a network, %s ('%s')" "${a:-?}" "$c" ;;
+        manual) printf "client, fixed address %s ('%s')" "${a:-?}" "$c" ;;
+        *) printf "client, address given by the network ('%s')" "$c" ;;
+    esac
+}
+net_rescue() { [ ! -f "$NET_CONF" ] || sed -n 's/^rescue *= *"\([^"]*\)".*/\1/p' "$NET_CONF" | head -1; }
+# ask_choice KEY "question" default choice... : VALUE = one of the choices, saved once it is valid
+ask_choice() {
+    local key="$1" q="$2" def="$3" ans c tries=0
+    shift 3
+    while :; do
+        if [ "$YES" = 1 ]; then ans="$def"; info "$q: $def (--yes)"
+        else printf '    %s (%s) [%s]: ' "$q" "$(printf '%s' "$*" | tr ' ' /)" "$def"; ans=""; IFS= read -r ans || echo; ans="${ans:-$def}"; fi
+        for c in "$@"; do
+            if [ "$ans" = "$c" ]; then VALUE="$ans"; answer_set "$key" "$ans"; return 0; fi
+        done
+        info "not one of: $*"; tries=$((tries + 1))
+        if [ "$YES" = 1 ] || [ "$tries" -ge 3 ]; then return 1; fi
+    done
+}
+net_con_set() {                                         # net_con_set IFACE TYPE setting value... : meteorlink-IFACE made or changed
+    local d="$1" t="$2" n="$NET_PREFIX$1"
+    shift 2
+    if probe nmcli -t -f NAME connection show 2> /dev/null | grep -xF -- "$n" > /dev/null; then   # not grep -q: pipefail
+        run nmcli connection modify "$n" "$@" || return 1
+    else
+        run nmcli connection add type "$t" ifname "$d" con-name "$n" autoconnect yes connection.autoconnect-priority 100 "$@" || return 1
+        mf_add net-roles nmcon "$n"
+    fi
+    NET_CHANGED="$NET_CHANGED $n"
+}
+danger_net_roles() {
+    info "DANGER: an interface may leave the network it is on: a session opened through it (SSH, RDP, this dashboard)"
+    info "is cut. An Ethernet port that serves a network gives the addresses (DHCP): never plug it into a network that"
+    info "has its own server (a box, the network of a lab), whose devices could take their address from this machine."
+    info "Run this step from the console, or through an interface you keep as it is (keep)."
+}
+check_net_roles() {
+    local d roles="" r
+    have nmcli || { st missing "nmcli not found (NetworkManager is needed)"; return; }
+    for d in $(net_devs ethernet) $(net_devs wifi); do roles="$roles; $d: $(net_role "$d")"; done
+    r="$(net_rescue)"
+    if [ -z "$r" ]; then st missing "the way back in is not chosen yet (no $NET_CONF)${roles}"
+    else st installed "way back in: $r${roles}"; fi
+}
+apply_net_roles() {
+    local d k i=0 addr gw dns ssid eths wifis def n sug=""
+    have nmcli || { info "nmcli not found: NetworkManager is needed"; return 1; }
+    NET_CHANGED=""
+    eths="$(net_devs ethernet | tr '\n' ' ')"; wifis="$(net_devs wifi | tr '\n' ' ')"
+    info "Each interface either serves a network (it gives the addresses, DHCP, and shares the Internet of this machine,"
+    info "NAT) or is a client of one (a box, the network of a lab: address given by the network, or a fixed one)."
+    info "keep = leave it as it is now. Everything can be changed later from the Machine tab."
+    for d in $eths; do
+        i=$((i + 1)); k="$(key_of "$d")"
+        def="$(answer_get "NET_ROLE_$k" || true)"; [ -n "$def" ] || def=keep
+        ask_choice "NET_ROLE_$k" "Ethernet $d, now $(net_role "$d"). Role" "$def" server client keep || return 1
+        case "$VALUE" in
+            server)
+                ask_value "NET_ADDR_$k" "Address of this machine on the network of $d (its devices get the others)" "10.$((42 + i)).0.1/24"; addr="$VALUE"
+                net_con_set "$d" ethernet ipv4.method shared ipv4.addresses "$addr" ipv4.gateway "" ipv4.dns "" ipv6.method disabled || return 1
+                [ -n "$sug" ] || sug="$d" ;;
+            client)
+                ask_value "NET_CLIENT_$k" "Address of this machine on the network of $d: dhcp (given by the network), or a fixed one as a.b.c.d/nn" dhcp; addr="$VALUE"
+                if [ "$addr" = dhcp ] || [ -z "$addr" ]; then
+                    net_con_set "$d" ethernet ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv6.method auto || return 1
+                else
+                    ask_value "NET_GW_$k" "Router of that network (empty: none, the Internet does not come through $d)" ""; gw="$VALUE"
+                    ask_value "NET_DNS_$k" "Name servers (DNS), separated by commas (empty: none)" "${gw}"; dns="$VALUE"
+                    net_con_set "$d" ethernet ipv4.method manual ipv4.addresses "$addr" ipv4.gateway "$gw" ipv4.dns "$dns" ipv6.method auto || return 1
+                fi ;;
+        esac
+    done
+    for d in $wifis; do
+        k="$(key_of "$d")"
+        def="$(answer_get "NET_ROLE_$k" || true)"; [ -n "$def" ] || def=keep
+        ask_choice "NET_ROLE_$k" "Wi-Fi $d, now $(net_role "$d"). Role" "$def" ap client keep || return 1
+        case "$VALUE" in
+            ap) n="$(ap_find || true)"
+                if [ -n "$n" ]; then info "the access point is the connection '$n' (step wifi-ap): nothing to do here"
+                else info "the access point is made by the step wifi-ap"; next "Access point: install/install.sh --only wifi-ap"; fi
+                [ -n "$sug" ] || sug="$d" ;;
+            client)
+                info "Networks seen now by $d:"
+                probe nmcli -t -f SSID,SIGNAL,SECURITY device wifi list ifname "$d" 2> /dev/null | awk -F: '$1 != "" && !seen[$1]++ { printf "      %-32s signal %3s  %s\n", $1, $2, $3 }' | head -15 || true
+                ask_value "NET_SSID_$k" "Name of the network to join (SSID)" ""; ssid="$VALUE"
+                [ -n "$ssid" ] || { info "no network given"; return 1; }
+                if [ "$DRY" = 1 ]; then info "(the passphrase would be asked here, not shown)"; SECRET="passphrase-not-asked-in-a-dry-run"
+                else ask_secret "WPA2 / WPA3 passphrase of '$ssid'" 8 63 || return 1; fi
+                RUN_REDACT="$SECRET"   # never through sudo: the arguments of sudo go to the journal
+                if ! net_con_set "$d" wifi ssid "$ssid" 802-11-wireless.mode infrastructure wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$SECRET"; then
+                    RUN_REDACT=""; SECRET=""; return 1
+                fi
+                RUN_REDACT=""; SECRET=""
+                n="$(ap_find || true)"
+                [ -z "$n" ] || info "the access point '$n' takes over when '$ssid' is out of reach (its priority is lower)" ;;
+        esac
+    done
+    # the way back in: an Ethernet port that serves (plug a computer, it gets an address), else the access point
+    def="$(net_rescue)"; [ -n "$def" ] || def="${sug:-none}"
+    info "The way back in: the Machine tab will never change this interface, so that the machine stays reachable"
+    info "whatever is changed there (by a cable on a port that serves, or by the access point)."
+    # shellcheck disable=SC2086
+    ask_choice NET_RESCUE "Interface kept as the way back in (none: every one can be changed from the page)" "$def" $eths $wifis none || return 1
+    n="$(tmpf network_toml)"
+    { echo "# MeteorLink: written by install/install.sh (step net-roles), read by MeteorLink Campaign."
+      echo "# The way back in: the Machine tab never changes this interface (\"none\": it may change all of them)."
+      printf 'rescue = "%s"\n' "$VALUE"; } > "$n"
+    write_file net-roles "$n" "$NET_CONF" 644 || return $?
+    [ -n "$NET_CHANGED" ] || return 0
+    info "made or changed:$NET_CHANGED (started at boot, before the connections of the system)"
+    for n in $NET_CHANGED; do
+        if confirm_danger "    Start $n now (a session through ${n#"$NET_PREFIX"} is cut; else: at the next boot, or 'nmcli connection up $n')?"; then
+            run nmcli connection up "$n" || info "$n could not start now (no cable, network out of reach?): it starts by itself when it can"
+        fi
+    done
+}
+remove_net_roles() {
+    local l
+    while IFS= read -r l <&3; do
+        [ -n "$l" ] || continue
+        info "DANGER: a session opened through '${l##*|}' is cut; the interface goes back to the connection of the system."
+        if confirm_danger "    Delete the connection '${l##*|}'?"; then run nmcli connection delete "${l##*|}" && mf_del "$l" && did "connection '${l##*|}' deleted"
+        else kept "connection '${l##*|}'"; fi
+    done 3<< EOF
+$(mf_lines net-roles nmcon)
+EOF
+    rm_files net-roles
+}
+
+# ================================================================================================================ #
 # hostname (dangerous: the name by which the other machines reach this one changes)
 # ================================================================================================================ #
 machine_name() { probe head -1 "$ETC/hostname" 2> /dev/null || true; }   # /etc/hostname: what hostnamectl sets
@@ -1109,15 +1320,15 @@ check_hostname() {
     if [ -z "$want" ]; then st missing "the name is not chosen with this script yet (now: ${cur:-?}; proposed: $NAME_DEFAULT)"
     elif [ "$cur" != "$want" ]; then st differs "the machine is called ${cur:-?}, the name chosen is $want"
     elif ! hosts_has "$want"; then st differs "$HOSTS_FILE gives 127.0.1.1 to ${hosts:-no name}, not to $want"
-    else st installed "$want: dashboard http://$want.local, ssh $ME@$want.local (from the Wi-Fi of this machine)"; fi
+    else st installed "$want: dashboard http://$want.local, ssh $ME@$want.local (from every network of this machine)"; fi
 }
 preview_hostname() { local w; w="$(answer_get MACHINE_NAME || true)"; [ -z "$w" ] || hosts_has "$w" || show_diff "$HOSTS_FILE" "$(gen_hosts "$w" "$(machine_name)")"; }
 apply_hostname() {
     local cur name src n ssid def ans tries=0 rc=0
     cur="$(machine_name)"
-    info "The name of this machine is how a computer or a phone on its Wi-Fi reaches it, without its address:"
+    info "The name of this machine is how a computer or a phone on its networks reaches it, without its address:"
     info "  the dashboard: http://NAME.local     SSH: ssh $ME@NAME.local     the Wi-Fi network takes this name by default"
-    info "  (NAME.local is published on the Wi-Fi of the access point by the step mdns; port 80 by the step http-port)."
+    info "  (NAME.local is published on every network of the machine by the step mdns; port 80 by the step http-port)."
     info "Lower case letters, digits and dashes (not first nor last), at most 63. It is also the name shown by the terminal."
     while :; do   # asked here and not through ask_value: a name is saved only once it is valid
         def="$(answer_get MACHINE_NAME || true)"; [ -n "$def" ] || def="$NAME_DEFAULT"
@@ -1153,7 +1364,7 @@ apply_hostname() {
             info "  nmcli connection modify '$n' 802-11-wireless.ssid '$name' && nmcli connection up '$n'"
         fi
     fi
-    next "From the Wi-Fi of this machine: http://$name.local and ssh $ME@$name.local (steps mdns and http-port)."
+    next "From every network of this machine: http://$name.local and ssh $ME@$name.local (steps mdns and http-port)."
 }
 remove_hostname() {
     local l old
@@ -1187,23 +1398,20 @@ EOF2
 }
 
 # ================================================================================================================ #
-# mdns: NAME.local answered by Avahi, on the Wi-Fi of the access point only (not on the network of the cable), in
-# IPv4 (the dashboard listens on IPv4). mDNS asks the machines of the same network only: it cannot clash with the DNS
-# of another network a computer is also on.
+# mdns: NAME.local answered by Avahi on every network of the machine (the Wi-Fi, the cables, a phone shared by USB),
+# in IPv4 (the dashboard listens on IPv4). mDNS asks the machines of the same network only: it cannot clash with the
+# DNS of another network a computer is also on.
 # ================================================================================================================ #
-ap_iface() {                                            # the interface of the access point
-    local n i=""
-    n="$(ap_find || true)"
-    [ -z "$n" ] || i="$(probe nmcli -g connection.interface-name connection show "$n" 2> /dev/null | head -1 || true)"
-    [ -n "$i" ] || i="$(answer_get AP_IFACE || true)"
-    printf '%s' "$i"
-}
-MDNS_MARK="# MeteorLink (install step mdns): the name is published on the Wi-Fi of the access point only, in IPv4."
-gen_avahi() {                                           # the configuration of Avahi as it is, with our three settings
-    read_file "$AVAHI_CONF" | awk -v ifc="$1" -v mark="$MDNS_MARK" '
-        $0 == mark || $0 == "allow-interfaces=" ifc || $0 == "use-ipv6=no" || $0 == "publish-aaaa-on-ipv4=no" { next }
+MDNS_MARK="# MeteorLink (install step mdns): the name is published on every network of the machine, in IPv4."
+MDNS_OLD_MARK="# MeteorLink (install step mdns): the name is published on the Wi-Fi of the access point only, in IPv4."
+gen_avahi() {                                           # the configuration of Avahi as it is, with our settings
+    read_file "$AVAHI_CONF" | awk -v mark="$MDNS_MARK" -v old="$MDNS_OLD_MARK" '
+        $0 == old { skip = 1; next }                    # the former version: its mark, then its allow-interfaces line
+        skip && /^allow-interfaces=/ { skip = 0; next }
+        { skip = 0 }
+        $0 == mark || $0 == "use-ipv6=no" || $0 == "publish-aaaa-on-ipv4=no" { next }
         /^\[/ { sec = $0; print
-                if (sec == "[server]") { print mark; print "allow-interfaces=" ifc; print "use-ipv6=no" }
+                if (sec == "[server]") { print mark; print "use-ipv6=no" }
                 if (sec == "[publish]") print "publish-aaaa-on-ipv4=no"
                 next }
         sec == "[server]" && /^(allow-interfaces|use-ipv6)=/ { print "#" $0; next }
@@ -1211,28 +1419,26 @@ gen_avahi() {                                           # the configuration of A
         { print }'
 }
 check_mdns() {
-    local ifc rc=0
+    local rc=0 only
     pkg_installed avahi-daemon || { st missing "package avahi-daemon missing"; return; }
-    ifc="$(ap_iface)"
-    [ -n "$ifc" ] || { st missing "no access point yet (step wifi-ap): its Wi-Fi interface is not known"; return; }
-    file_cmp "$AVAHI_CONF" "$(gen_avahi "$ifc")" || rc=$?
+    file_cmp "$AVAHI_CONF" "$(gen_avahi)" || rc=$?
     case "$rc" in
-        0) if [ "$(unit_state is-enabled avahi-daemon.service)" = enabled ]; then st installed "$(machine_name).local answered on $ifc only (IPv4)"
+        0) if [ "$(unit_state is-enabled avahi-daemon.service)" = enabled ]; then st installed "$(machine_name).local answered on every network (IPv4)"
            else st differs "avahi-daemon.service is not enabled"; fi ;;
-        1) st differs "$AVAHI_CONF does not limit Avahi to $ifc in IPv4 (now published on every network)" ;;
+        1) only="$(read_file "$AVAHI_CONF" 2> /dev/null | sed -n 's/^allow-interfaces=//p' | head -1 || true)"
+           if [ -n "$only" ]; then st differs "$AVAHI_CONF publishes the name on $only only (wanted: every network, IPv4)"
+           else st differs "$AVAHI_CONF does not publish the name in IPv4 only"; fi ;;
         2) st missing "no $AVAHI_CONF" ;;
         *) st unknown "$AVAHI_CONF cannot be read" ;;
     esac
 }
-preview_mdns() { local i; i="$(ap_iface)"; [ -z "$i" ] || show_diff "$AVAHI_CONF" "$(gen_avahi "$i")"; }
+preview_mdns() { show_diff "$AVAHI_CONF" "$(gen_avahi)"; }
 apply_mdns() {
-    local ifc src
-    ifc="$(ap_iface)"
-    [ -n "$ifc" ] || { info "no access point yet: install the step wifi-ap first, then run this step again"; return 11; }
+    local src
     apt_install mdns avahi-daemon || return 1
     if [ ! -e "$AVAHI_CONF" ]; then info "(no $AVAHI_CONF yet: the package would bring it; nothing more in a dry run)"; return 0; fi
-    src="$(tmpf avahi)"; gen_avahi "$ifc" > "$src"
-    info "NAME.local will answer on $ifc only: from the network of the cable, use the address of this machine."
+    src="$(tmpf avahi)"; gen_avahi > "$src"
+    info "NAME.local will answer on every network of this machine: its Wi-Fi, its cables, a phone shared by USB."
     write_file --root mdns "$src" "$AVAHI_CONF" 644 || return $?
     [ "$WF" != written ] || run --root systemctl restart avahi-daemon.service || return 1
     enable_units mdns system --now avahi-daemon.service
@@ -1245,21 +1451,21 @@ remove_mdns() {
 }
 
 # ================================================================================================================ #
-# http-port: port 80 of the Wi-Fi of the access point sent to the port of the dashboard (nftables redirect, in a table
-# of its own: nothing else of the firewall is touched). The dashboard itself keeps its port and needs no right.
+# http-port: port 80 of this machine sent to the port of the dashboard, from every network (nftables redirect, in a
+# table of its own: nothing else of the firewall is touched). The dashboard itself keeps its port and needs no right.
 # ================================================================================================================ #
 gen_http_nft() {
     cat << EOF
-# MeteorLink (install step http-port): http://NAME.local on the Wi-Fi of the access point reaches the dashboard.
-# Port 80 of this machine, coming from that interface only, is sent to the port of the dashboard: the web sites
-# the clients of the access point open through it (fib daddr type local) are not touched. Loaded at boot by $HTTP_UNIT,
-# removed when it stops. The first two lines make loading it twice harmless.
+# MeteorLink (install step http-port): http://NAME.local reaches the dashboard, from every network of the machine.
+# Port 80 of this machine is sent to the port of the dashboard: the web sites the devices of a network it serves
+# open through it (fib daddr type local) are not touched. Loaded at boot by $HTTP_UNIT, removed when it stops.
+# The first two lines make loading it twice harmless.
 table ip meteorlink
 delete table ip meteorlink
 table ip meteorlink {
 	chain prerouting {
 		type nat hook prerouting priority dstnat; policy accept;
-		iifname "$1" fib daddr type local tcp dport 80 redirect to :$2
+		fib daddr type local tcp dport 80 redirect to :$1
 	}
 }
 EOF
@@ -1267,7 +1473,7 @@ EOF
 gen_http_unit() {
     cat << EOF
 [Unit]
-Description=MeteorLink: port 80 of the Wi-Fi access point sent to the dashboard
+Description=MeteorLink: port 80 sent to the dashboard
 After=network-pre.target
 [Service]
 Type=oneshot
@@ -1279,28 +1485,26 @@ WantedBy=multi-user.target
 EOF
 }
 check_http_port() {
-    local ifc rc=0 rc2=0
-    ifc="$(ap_iface)"
-    [ -n "$ifc" ] || { st missing "no access point yet (step wifi-ap): its Wi-Fi interface is not known"; return; }
-    file_cmp "$HTTP_NFT" "$(gen_http_nft "$ifc" "$(dash_port)")" || rc=$?
+    local rc=0 rc2=0 only
+    file_cmp "$HTTP_NFT" "$(gen_http_nft "$(dash_port)")" || rc=$?
     file_cmp "$HTTP_UNIT_FILE" "$(gen_http_unit)" || rc2=$?
-    if [ "$rc" = 2 ] || [ "$rc2" = 2 ]; then st missing "no $HTTP_NFT or $HTTP_UNIT_FILE"
-    elif [ "$rc" != 0 ]; then st differs "$HTTP_NFT does not send port 80 of $ifc to $(dash_port)"
+    only="$(read_file "$HTTP_NFT" 2> /dev/null | sed -n 's/.*iifname "\([^"]*\)".*dport 80 .*/\1/p' | head -1 || true)"
+    if [ -n "$only" ]; then st differs "$HTTP_NFT sends port 80 of $only only (wanted: every network)"
+    elif [ "$rc" = 2 ] || [ "$rc2" = 2 ]; then st missing "no $HTTP_NFT or $HTTP_UNIT_FILE"
+    elif [ "$rc" != 0 ]; then st differs "$HTTP_NFT does not send port 80 to $(dash_port)"
     elif [ "$rc2" != 0 ]; then st differs "$HTTP_UNIT_FILE differs from what this script writes"
     elif [ "$(unit_state is-enabled "$HTTP_UNIT")" != enabled ]; then st differs "$HTTP_UNIT is not enabled"
     elif [ "$(unit_state is-active "$HTTP_UNIT")" != active ]; then st differs "$HTTP_UNIT is enabled but not active (systemctl status $HTTP_UNIT)"
-    else st installed "port 80 of $ifc sent to $(dash_port): http://$(machine_name).local/"; fi
+    else st installed "port 80 sent to $(dash_port), from every network: http://$(machine_name).local/"; fi
 }
 preview_http_port() {
-    local i; i="$(ap_iface)"; [ -z "$i" ] || show_diff "$HTTP_NFT" "$(gen_http_nft "$i" "$(dash_port)")"
+    show_diff "$HTTP_NFT" "$(gen_http_nft "$(dash_port)")"
     show_diff "$HTTP_UNIT_FILE" "$(gen_http_unit)"
 }
 apply_http_port() {
-    local ifc src changed=0
-    ifc="$(ap_iface)"
-    [ -n "$ifc" ] || { info "no access point yet: install the step wifi-ap first, then run this step again"; return 11; }
+    local src changed=0
     apt_install http-port nftables || return 1
-    src="$(tmpf http_nft)"; gen_http_nft "$ifc" "$(dash_port)" > "$src"
+    src="$(tmpf http_nft)"; gen_http_nft "$(dash_port)" > "$src"
     write_file --root http-port "$src" "$HTTP_NFT" 644 || return $?
     [ "$WF" != written ] || changed=1
     src="$(tmpf http_unit)"; gen_http_unit > "$src"
@@ -1309,7 +1513,7 @@ apply_http_port() {
     if [ "$(unit_state is-enabled "$HTTP_UNIT")" = enabled ]; then
         [ "$changed" = 0 ] || run --root systemctl restart "$HTTP_UNIT" || return 1
     else enable_units http-port system --now "$HTTP_UNIT" || return 1; fi
-    next "http://$(machine_name).local/ from the Wi-Fi of this machine (the address with :$(dash_port) still works)."
+    next "http://$(machine_name).local/ from every network of this machine (the address with :$(dash_port) still works)."
 }
 remove_http_port() {
     local before; before="$(mf_lines http-port file)"
