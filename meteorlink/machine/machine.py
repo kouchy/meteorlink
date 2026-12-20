@@ -753,6 +753,218 @@ def wifi_gather(rn):
     return w
 
 
+# ---- every network interface: its role, its address, its link, the devices it serves; Internet and meteor.local ----
+USB_TETHER_DRIVERS = ("rndis_host", "cdc_ether", "cdc_ncm", "ipheth", "cdc_mbim", "qmi_wwan")   # a phone shared by USB
+NET_SKIP_TYPES = ("loopback", "wifi-p2p", "bridge", "tun", "dummy", "veth")
+
+
+def parse_ip_addrs(out):
+    """`ip -o -4 addr show` -> {interface: (address, prefix length)} (the first IPv4 address of each)."""
+    d = {}
+    for l in (out or "").splitlines():
+        m = re.match(r"\s*\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", l)
+        if m and m.group(1) not in d:
+            d[m.group(1)] = (m.group(2), int(m.group(3)))
+    return d
+
+
+def parse_ip_links(out):
+    """`ip -o link show` -> {interface: {"carrier": bool, "up": bool, "mac": ...}} (NO-CARRIER: no cable, or nothing at
+    the other end)."""
+    d = {}
+    for l in (out or "").splitlines():
+        m = re.match(r"\s*\d+:\s+([^:@\s]+)(?:@\S+)?:\s+<([^>]*)>", l)
+        if not m:
+            continue
+        flags = m.group(2).split(",")
+        mac = re.search(r"link/ether\s+([0-9a-f:]{17})", l)
+        d[m.group(1)] = {"carrier": "NO-CARRIER" not in flags and "LOWER_UP" in flags, "up": "UP" in flags,
+                         "mac": mac.group(1) if mac else None}
+    return d
+
+
+def parse_routes(out):
+    """`ip -4 route show default` -> [{"dev", "via", "metric"}], the one in use first (lowest metric)."""
+    res = []
+    for l in (out or "").splitlines():
+        m = re.match(r"\s*default\s+(?:via\s+(\S+)\s+)?dev\s+(\S+)", l)
+        if not m:
+            continue
+        me = re.search(r"\bmetric\s+(\d+)", l)
+        r = {"dev": m.group(2), "via": m.group(1), "metric": int(me.group(1)) if me else 0}
+        if r not in res:
+            res.append(r)
+    return sorted(res, key=lambda r: r["metric"])
+
+
+def parse_avahi_conf(out):
+    """avahi-daemon.conf -> the interfaces meteor.local is limited to (None: every interface), and those left out."""
+    allow = deny = None
+    sec = None
+    for l in (out or "").splitlines():
+        l = l.split("#")[0].strip()
+        m = re.match(r"^\[(\S+)\]$", l)
+        if m:
+            sec = m.group(1).lower()
+            continue
+        m = re.match(r"^(allow|deny)-interfaces\s*=\s*(.*)$", l)
+        if m and sec == "server":
+            v = [x.strip() for x in m.group(2).split(",") if x.strip()]
+            if m.group(1) == "allow":
+                allow = v
+            else:
+                deny = v
+    return allow, deny
+
+
+def ifaces_gather(rn):
+    """The facts of every network interface (not the loopback, not the P2P device of the Wi-Fi), of the default
+    routes, of the connectivity NetworkManager found, and of Avahi (meteor.local)."""
+    f = {"devices": [], "conns": {}, "addrs": {}, "links": {}, "routes": [], "connectivity": None, "speed": {},
+         "driver": {}, "neigh": {}, "hostname": None, "avahi": None, "avahi_allow": None, "avahi_deny": None, "tools": {}}
+    rc, o = rn(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+    f["tools"]["nmcli"] = tool_state(rc, o)
+    devs = [d for d in parse_nm_table(o, ["device", "type", "state", "connection"]) if d["type"] not in NET_SKIP_TYPES] if rc == 0 else []
+    rc, o = rn(["ip", "-o", "link", "show"])
+    f["tools"]["ip"] = tool_state(rc, o)
+    f["links"] = parse_ip_links(o) if rc == 0 else {}
+    if not devs:   # without NetworkManager: the interfaces of ip, their kind unknown
+        devs = [{"device": n, "type": "wifi" if os.path.isdir("/sys/class/net/%s/wireless" % n) else "ethernet", "state": "", "connection": ""}
+                for n in f["links"] if n != "lo"]
+    f["devices"] = devs
+    rc, o = rn(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show", "--active"])
+    act = {c["device"]: c for c in parse_nm_table(o, ["name", "uuid", "type", "device"])} if rc == 0 else {}
+    for d in devs:
+        a = act.get(d["device"])
+        if not a:
+            continue
+        # named fields only, never a secret
+        rc, o = rn(["nmcli", "-t", "-f", "connection.id,connection.type,connection.autoconnect,connection.autoconnect-priority,"
+                    "ipv4.method,ipv4.addresses,ipv4.gateway", "connection", "show", a["uuid"]])
+        f["conns"][d["device"]] = dict(parse_nm_props(o), uuid=a["uuid"]) if rc == 0 else {"uuid": a["uuid"]}
+    rc, o = rn(["ip", "-o", "-4", "addr", "show"])
+    f["addrs"] = parse_ip_addrs(o) if rc == 0 else {}
+    rc, o = rn(["ip", "-4", "route", "show", "default"])
+    f["routes"] = parse_routes(o) if rc == 0 else []
+    rc, o = rn(["nmcli", "-t", "networking", "connectivity"])
+    f["connectivity"] = o.strip().lower() if rc == 0 and o.strip() else None
+    for d in devs:
+        n = d["device"]
+        rc, o = rn(["cat", "/sys/class/net/%s/speed" % n])
+        try:
+            f["speed"][n] = int(o.strip()) if rc == 0 and int(o.strip()) > 0 else None
+        except ValueError:
+            f["speed"][n] = None
+        rc, o = rn(["readlink", "-f", "/sys/class/net/%s/device/driver" % n])
+        f["driver"][n] = os.path.basename(o.strip()) if rc == 0 and o.strip() else None
+        c = f["conns"].get(n) or {}
+        if (c.get("ipv4.method") or "").lower() == "shared" and d["type"] != "wifi":   # an Ethernet that serves: its devices
+            rc, o = rn(["ip", "neigh", "show", "dev", n])
+            f["neigh"][n] = parse_neigh(o) if rc == 0 else None
+    rc, o = rn(["hostname"])
+    f["hostname"] = o.strip().split(".")[0] if rc == 0 and o.strip() else None
+    rc, o = rn(["systemctl", "is-active", "avahi-daemon.service"])
+    f["avahi"] = None if rc in (124, 127) else o.strip().splitlines()[0] if o.strip() else "unknown"
+    rc, o = rn(["cat", "/etc/avahi/avahi-daemon.conf"])
+    if rc == 0:
+        f["avahi_allow"], f["avahi_deny"] = parse_avahi_conf(o)
+    return f
+
+
+def iface_kind(dev, driver):
+    if dev["type"] == "wifi":
+        return "wifi"
+    if driver in USB_TETHER_DRIVERS:
+        return "usb"
+    if dev["type"] in ("ethernet", "802-3-ethernet"):
+        return "ethernet"
+    if dev["type"] in ("gsm", "cdma", "modem"):
+        return "usb"
+    return "other"
+
+
+def ifaces_view(f, w, client_dev=None, client_ip=None):
+    """The interfaces as the page lists them, the source of Internet and where meteor.local is announced.
+    w: the Wi-Fi of net_view (its mode, network, devices), client_dev / client_ip: the interface and the address the
+    browser comes through / from."""
+    routes = f["routes"]
+    inet_dev = routes[0]["dev"] if routes else None
+    allow, deny = f["avahi_allow"], f["avahi_deny"]
+    avahi_up = f["avahi"] == "active"
+    res = []
+    order = {"ethernet": 0, "wifi": 1, "usb": 2, "other": 3}
+    for d in f["devices"]:
+        n = d["device"]
+        kind = iface_kind(d, f["driver"].get(n))
+        c = f["conns"].get(n) or {}
+        link = f["links"].get(n) or {}
+        addr = f["addrs"].get(n)
+        meth = (c.get("ipv4.method") or "").lower()
+        st = (d["state"] or "").lower()
+        connected = st.startswith("connected") or (not d["state"] and bool(addr))
+        if kind == "wifi" and w.get("iface") == n and w.get("mode") == "ap":
+            role, text = "ap", "access point “%s”" % (w.get("ssid") or "?")
+        elif kind == "wifi" and connected:
+            role, text = "client", "client of “%s”" % (w.get("ssid") or c.get("connection.id") or "?")
+        elif not connected:
+            role = "unplugged" if kind == "ethernet" and link and not link.get("carrier") else "off"
+            text = "no cable (or nothing at the other end)" if role == "unplugged" else \
+                "unavailable" if st == "unavailable" else "not connected" if kind != "wifi" else "off"
+        elif meth == "shared":
+            role, text = "server", "serves the network: DHCP server and Internet shared (NAT)"
+        elif meth == "manual":
+            role, text = "client", "client, fixed address"
+        else:
+            role, text = "client", "client, address given by the network (DHCP)"
+        # the devices it serves: the Wi-Fi stations of the access point, the neighbours of an Ethernet that serves
+        devices = None
+        if role == "ap":
+            devices = [{"mac": s["mac"], "ip": s.get("ip"), "you": s.get("you", False),
+                        "detail": "%s dBm" % s["signal_dbm"] if s.get("signal_dbm") is not None else None} for s in (w.get("stations") or [])] \
+                if w.get("stations") is not None else None
+        elif role == "server":
+            nb = f["neigh"].get(n)
+            devices = None if nb is None else [{"mac": mac, "ip": ip, "you": ip == client_ip, "detail": None}
+                                               for ip, mac in sorted(nb.items()) if ":" not in ip]
+        if kind == "wifi":
+            spd = "%s, channel %s, %s MHz" % (w.get("band") or "?", w.get("channel"), w.get("width_mhz")) if w.get("channel") and w.get("iface") == n else None
+        else:
+            sp = f["speed"].get(n)
+            spd = (("%d Gb/s" % (sp // 1000)) if sp and sp >= 1000 and sp % 1000 == 0 else "%d Mb/s" % sp) if sp else None
+        if not avahi_up:
+            mdns = False
+        else:
+            mdns = (allow is None or n in allow) and not (deny and n in deny)
+        prio = c.get("connection.autoconnect-priority")
+        res.append({"iface": n, "kind": kind, "label": {"wifi": "Wi-Fi", "ethernet": "Ethernet", "usb": "USB (phone)", "other": d["type"]}[kind],
+                    "role": role, "role_text": text, "connection": c.get("connection.id") or (d["connection"] or None),
+                    "method": meth or None, "address": addr[0] if addr else None, "prefix": addr[1] if addr else None,
+                    "gateway": next((r["via"] for r in routes if r["dev"] == n), None), "link": spd,
+                    "mac": link.get("mac") or (w.get("mac") if kind == "wifi" else None),
+                    "priority": int(prio) if prio and re.match(r"^-?\d+$", prio) else None,
+                    "internet": n == inet_dev, "mdns": mdns, "devices": devices, "you": n == client_dev,
+                    "driver": f["driver"].get(n)})
+    res.sort(key=lambda x: (order[x["kind"]], x["iface"]))
+    conn = f["connectivity"]
+    if not routes:
+        inet = {"level": "warn", "iface": None, "text": "no Internet: no interface gives a way out (no default route)"}
+    else:
+        i = next((x for x in res if x["iface"] == inet_dev), None)
+        what = "%s %s" % (i["label"], inet_dev) if i else inet_dev
+        lvl = {"full": "ok", "limited": "warn", "portal": "warn", "none": "warn"}.get(conn, "info")
+        inet = {"level": lvl, "iface": inet_dev, "via": routes[0]["via"],
+                "text": "through %s%s" % (what, " (router %s)" % routes[0]["via"] if routes[0]["via"] else "") +
+                ({"full": ": Internet answers", "limited": ": the network answers but not Internet",
+                  "portal": ": a login page of the network (captive portal) is in the way", "none": ": nothing answers"}.get(conn, ""))}
+    inet["connectivity"] = conn
+    inet["others"] = [r["dev"] for r in routes[1:]]
+    name = f["hostname"]
+    mdns = {"name": "%s.local" % name if name else None, "running": f["avahi"],
+            "everywhere": avahi_up and allow is None and not deny,
+            "ifaces": [x["iface"] for x in res if x["mdns"]]}
+    return {"ifaces": res, "internet": inet, "mdns": mdns, "tools": f["tools"]}
+
+
 def parse_grdctl(out):
     """`grdctl status` -> {section: {key: value}}, keys in lower case. The values of the Username and Password lines
     are dropped here: only 'empty or not' is kept (grdctl prints '(empty)' or '(hidden)' without --show-credentials)."""
@@ -820,7 +1032,21 @@ def rdp_gather(rn):
 
 
 def net_gather(rn=net_run):
-    return {"t": time.time(), "wifi": wifi_gather(rn), "rdp": rdp_gather(rn)}
+    return {"t": time.time(), "wifi": wifi_gather(rn), "rdp": rdp_gather(rn), "ifaces": ifaces_gather(rn)}
+
+
+def client_iface(rn, client):
+    """The interface a browser at this address is reached through (ip route get), None for the machine itself."""
+    cip = norm_ip(client)
+    try:
+        ca = ipaddress.ip_address(cip) if cip else None
+    except ValueError:
+        return None
+    if ca is None or ca.is_loopback or ca.version != 4:
+        return None
+    rc, o = rn(["ip", "-4", "route", "get", cip])
+    m = re.search(r"\bdev\s+(\S+)", o or "") if rc == 0 else None
+    return m.group(1) if m and m.group(1) != "lo" else None
 
 
 def norm_ip(a):
@@ -828,7 +1054,7 @@ def norm_ip(a):
     return a[7:] if a.startswith("::ffff:") else a
 
 
-def net_view(facts, client=None, host=None):
+def net_view(facts, client=None, host=None, client_dev=None):
     """What the page shows. client = address of the browser (to tell 'you are on this Wi-Fi' and mark its line),
     host = the name the browser used to reach the dashboard (address to give to an RDP client when Wi-Fi has none)."""
     w, r = dict(facts["wifi"]), dict(facts["rdp"])
@@ -1003,7 +1229,11 @@ def net_view(facts, client=None, host=None):
             summary = {"level": "warn", "text": "No RDP server is running: the machine cannot be reached by remote desktop."}
     r.update(rows=c, summary=summary, listening=listening, connect=connect, effective_port=port,
              listeners=None if ls is None else [l for l in ls if l["port"] == port or (l["process"] or "").startswith("gnome-remote")])
-    return {"t": facts["t"], "wifi": w, "rdp": r}
+    net = ifaces_view(facts["ifaces"], w, client_dev, cip) if facts.get("ifaces") else None
+    if net is not None:
+        net["you"] = {"address": cip or None, "local": you["local"], "iface": client_dev,
+                      "via": next((x["label"] + " " + x["iface"] for x in net["ifaces"] if x["iface"] == client_dev), None)}
+    return {"t": facts["t"], "wifi": w, "rdp": r, "net": net}
 
 
 def net_status(client=None, host=None):
@@ -1013,7 +1243,7 @@ def net_status(client=None, host=None):
             if NET_CACHE["facts"] is None or time.time() - NET_CACHE["t"] > NET_TTL:
                 NET_CACHE.update(facts=net_gather(), t=time.time())
             facts = NET_CACHE["facts"]
-        return net_view(facts, client, host)
+        return net_view(facts, client, host, client_iface(net_run, client))
     except Exception as e:   # a parser surprised by a tool must not take the page down
         return {"error": "%s: %s" % (type(e).__name__, e)}
 

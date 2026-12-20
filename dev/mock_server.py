@@ -2638,10 +2638,11 @@ def machine_checks(w):
 
 
 def machine_net(w, now):
-    """Wi-Fi access point and RDP server: the recorded outputs of the tools go through the real machine.net_gather /
-    net_view, so the shape is the real one. finished / running: the machine as it is (3 devices, the browser being the
-    second one); problems: the access point does not start at boot, the RDP service is active but nothing listens;
-    idle: GNOME Remote Desktop is not installed."""
+    """The interfaces, the Wi-Fi access point and the RDP server: the recorded outputs of the tools go through the real
+    machine.net_gather / net_view, so the shape is the real one. finished / running: the machine as it is (Internet by
+    the Ethernet of a box, the access point with 3 devices, the browser being the second one); problems: no Internet
+    (the cable of the box unplugged), the access point does not start at boot, the RDP service is active but nothing
+    listens; idle: GNOME Remote Desktop is not installed."""
     S, over = net_samples, {}
     no_rdp = "".join(l + "\n" for l in S.SS.splitlines() if ":3389 " not in l)
     if w.scenario == "problems":
@@ -2651,7 +2652,11 @@ def machine_net(w, now):
     age = int(now - w.t0)   # the devices stay connected while the demo runs
     over["stations"] = S.station("a4:83:e7:12:9c:05", -48, "144.4", 5234 + age) + S.station("f0:18:98:3b:77:d2", -52 - int(now / 7) % 3, "144.4", 1234 + age) + \
         S.station("3c:22:fb:a0:41:6e", -67, "72.2", 311 + age, 4120)
-    return machine.net_view(machine.net_gather(S.runner(**over)), S.YOU, "10.42.0.1:8080")
+    if w.scenario == "problems":   # no Internet: the Ethernet cable of the box unplugged
+        over.update(routes="", connectivity="none\n", nm_device=S.NM_DEVICE.replace("enp86s0:ethernet:connected:netplan-enp86s0", "enp86s0:ethernet:unavailable:"),
+                    ip_link=S.IP_LINK.replace("<BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP", "<NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN"))
+    rn = S.runner(**over)
+    return machine.net_view(machine.net_gather(rn), S.YOU, "10.42.0.1:8080", machine.client_iface(rn, S.YOU))
 
 
 def machine_job(w, now, label, secs, ok=True, msg=""):

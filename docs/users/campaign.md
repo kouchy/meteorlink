@@ -115,6 +115,7 @@ linger). The other blocks of the tab:
 | Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker |
 | Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
 | File indexer | GNOME localsearch: costly, keep it off during a night |
+| Network | read only: every interface (Ethernet, Wi-Fi, a phone by USB) and its role (serves a network or is a client of one), its address and link, the devices it serves, which one brings Internet, which one this page comes through, where `meteor.local` answers |
 | Wi-Fi, Remote desktop | read only: how the machine is reached; what needs rights is shown as a command to type |
 | Configuration | the settings of the machine, checked read only |
 
@@ -431,7 +432,7 @@ for operators (403 `{"need": "operator"}` to an observer), except logging in and
 | `POST /api/configure` (`{camera, settings}`), `/api/preview/start` (`{camera, settings, minutes}`: a preview per camera), `/api/preview/stop` (`{camera}`, or `{}` for all) | the camera settings, the camera previews (`GET /api/frame.png?camera=`, `/api/log?which=preview&camera=`, `/api/black/measure?camera=`, `/api/compress/estimate?camera=`: those of one camera) |
 | `GET /api/camera/presets`, `POST /api/camera/preset` (`{driver, name, settings, model, overwrite}`), `/api/camera/preset/delete` (`{driver, name}`) | the camera presets |
 | `POST /api/auth/login` (`{"password", "name"}`), `/api/auth/logout`, `/api/auth/password` | the roles: 403 wrong password, 409 name already used, 429 too many attempts; `"password": ""` removes it |
-| `GET /api/machine/net` | Wi-Fi and remote desktop, read only, cached 5 s; `rows` are the lines of the page (`{key, name, level, value, detail, cmd}`) |
+| `GET /api/machine/net` | interfaces (`net`: `ifaces`, `internet`, `mdns`, `you`), Wi-Fi and remote desktop, read only, cached 5 s; `rows` are the lines of the page (`{key, name, level, value, detail, cmd}`) |
 | `GET /api/gt?folder=<night>`, `/api/gt/export` | the ground truth, and as an `fmdt-check` file |
 | `POST /api/gt/save` (`{"folder", "entry": {id?, class, gbeg, gend, xbeg, ybeg, xend, yend, note}}`), `/api/gt/delete` (`{"id"}`), `/api/gt/undo` | change the ground truth; frames of the timeline |
 | `POST /api/gt/proposal` (`{"folder", "file"}`) | compare a file of labels with a night: `{rows: [{status: new\|changed\|same, entry, id, num, changes, was}], missing, count, skipped, about}`; writes nothing |

@@ -39,7 +39,7 @@ eq(M.nm_split(r"a\:b:c\\d::e"), ["a:b", "c\\d", "", "e"], "nm_split escapes")
 d = M.parse_nm_table(S.NM_DEVICE + "garbage\n\n", ["device", "type", "state", "connection"])
 eq(len(d), 5, "nm devices")
 eq(d[0], {"device": "wlp88s0f0", "type": "wifi", "state": "connected", "connection": "ap-ssh"}, "nm device 0")
-eq(d[1]["state"], "connected (externally)", "nm state with spaces")
+eq(d[2]["state"], "connected (externally)", "nm state with spaces")
 p = M.parse_nm_props(S.NM_CONN + "Warning: something unexpected\nssid with\\: colon:x\n")
 eq(p["802-11-wireless.mode"], "ap", "nm mode")
 eq(p["ipv4.addresses"], "10.42.0.1/24", "nm address")
@@ -172,6 +172,66 @@ v = view(grdctl=S.GRDCTL.replace("Port: 3389", "Port: 3390"))
 eq((v["rdp"]["connect"], v["rdp"]["listening"]), ("10.42.0.1:3390", False), "another port")
 v = view(version=(1, "dpkg-query: no packages found matching gnome-remote-desktop\n"))
 eq((v["rdp"]["version"], row(v, "rdp", "installed")["value"]), (None, "installed"), "version unknown")
+
+# ---- every interface: role, address, link, devices, Internet, meteor.local ----
+def nview(client=S.YOU, **over):
+    rn = S.runner(**over)
+    v = M.net_view(M.net_gather(rn), client, "10.42.0.1:8080", M.client_iface(rn, client))
+    json.dumps(v)
+    eq(any("psk" in " ".join(c) or "--show-secrets" in c for c in rn.calls), False, "no secret asked (interfaces) %r" % (over,))
+    return v["net"]
+
+
+def iface(n, name):
+    return next((x for x in n["ifaces"] if x["iface"] == name), None)
+
+
+eq(M.parse_routes("default via 10.0.0.1 dev a metric 600\ndefault via 192.168.1.1 dev b proto dhcp metric 100\ndefault dev c\n"),
+   [{"dev": "c", "via": None, "metric": 0}, {"dev": "b", "via": "192.168.1.1", "metric": 100}, {"dev": "a", "via": "10.0.0.1", "metric": 600}],
+   "default routes, the one in use first")
+eq(M.parse_avahi_conf("[server]\n# allow-interfaces=x\nallow-interfaces = a, b\ndeny-interfaces=c\n[publish]\nallow-interfaces=z\n"),
+   (["a", "b"], ["c"]), "avahi interfaces of [server] only")
+eq(M.parse_ip_links(S.IP_LINK)["enp87s0"], {"carrier": False, "up": True, "mac": "58:47:ca:75:fa:91"}, "no carrier")
+n = nview()
+eq([(x["iface"], x["kind"], x["role"]) for x in n["ifaces"]],
+   [("enp86s0", "ethernet", "client"), ("enp87s0", "ethernet", "unplugged"), ("wlp88s0f0", "wifi", "ap")], "the interfaces of meteor")
+e = iface(n, "enp86s0")
+eq((e["address"], e["gateway"], e["link"], e["internet"], e["method"], e["mdns"]), ("192.168.12.96", "192.168.12.1", "1 Gb/s", True, "auto", False), "Ethernet client")
+w = iface(n, "wlp88s0f0")
+eq((w["address"], w["link"], len(w["devices"]), [d["you"] for d in w["devices"]], w["you"], w["mdns"]),
+   ("10.42.0.1", "2.4 GHz, channel 13, 20 MHz", 3, [False, True, False], True, True), "access point, its devices, you")
+eq((n["internet"]["iface"], n["internet"]["level"], n["you"]["iface"], n["mdns"]["name"], n["mdns"]["everywhere"], n["mdns"]["ifaces"]),
+   ("enp86s0", "ok", "wlp88s0f0", "meteor.local", False, ["wlp88s0f0"]), "Internet through the Ethernet, you on the Wi-Fi, meteor.local on the Wi-Fi only")
+# a phone shared by USB, which carries Internet; the second Ethernet serves a laptop (you)
+phone = dict(nm_device=S.NM_DEVICE.replace("enp87s0:ethernet:unavailable:", "enp87s0:ethernet:connected:shared-eth") +
+             "enx0a1b2c3d4e5f:ethernet:connected:Wired connection 2\n",
+             nm_active=S.NM_ACTIVE + "Wired connection 2:aaaa-phone:802-3-ethernet:enx0a1b2c3d4e5f\nshared-eth:bbbb-srv:802-3-ethernet:enp87s0\n",
+             **{"nm_iface:aaaa-phone": "connection.id:Wired connection 2\nconnection.type:802-3-ethernet\nconnection.autoconnect-priority:0\nipv4.method:auto\n",
+                "nm_iface:bbbb-srv": "connection.id:shared-eth\nconnection.type:802-3-ethernet\nconnection.autoconnect-priority:5\nipv4.method:shared\nipv4.addresses:10.43.0.1/24\n",
+                "driver:enx0a1b2c3d4e5f": "/sys/bus/usb/drivers/rndis_host\n", "speed:enp87s0": "1000\n",
+                "neigh:enp87s0": "10.43.0.12 lladdr 3a:00:11:22:33:44 REACHABLE\nfe80::1 lladdr 3a:00:11:22:33:44 STALE\n"},
+             ip_addrs=S.IP_ADDRS + "3: enp87s0    inet 10.43.0.1/24 brd 10.43.0.255 scope global enp87s0\n"
+             "6: enx0a1b2c3d4e5f    inet 192.168.42.17/24 scope global dynamic enx0a1b2c3d4e5f\n",
+             ip_link=S.IP_LINK.replace("<NO-CARRIER,BROADCAST,MULTICAST,UP>", "<BROADCAST,MULTICAST,UP,LOWER_UP>"),
+             routes="default via 192.168.42.129 dev enx0a1b2c3d4e5f proto dhcp metric 50\ndefault via 192.168.12.1 dev enp86s0 metric 100\n",
+             route_get="10.43.0.12 dev enp87s0 src 10.43.0.1 uid 1000\n", avahi_conf="[server]\nuse-ipv6=no\n")
+n = nview("10.43.0.12", **phone)
+u, s = iface(n, "enx0a1b2c3d4e5f"), iface(n, "enp87s0")
+eq((u["kind"], u["label"], u["role"], u["internet"], u["gateway"]), ("usb", "USB (phone)", "client", True, "192.168.42.129"), "phone by USB carries Internet")
+eq((s["role"], s["address"], s["priority"], s["devices"], s["you"]), ("server", "10.43.0.1", 5,
+   [{"mac": "3a:00:11:22:33:44", "ip": "10.43.0.12", "you": True, "detail": None}], True), "Ethernet that serves, its device (you)")
+eq((n["internet"]["iface"], n["internet"]["others"], n["you"]["via"], n["mdns"]["everywhere"], [x["iface"] for x in n["ifaces"]]),
+   ("enx0a1b2c3d4e5f", ["enp86s0"], "Ethernet enp87s0", True, ["enp86s0", "enp87s0", "wlp88s0f0", "enx0a1b2c3d4e5f"]), "the phone first; meteor.local everywhere")
+n = nview(routes="", connectivity="none\n")
+eq((n["internet"]["level"], n["internet"]["iface"]), ("warn", None), "no default route: no Internet")
+n = nview(connectivity="limited\n")
+eq((n["internet"]["level"], "not Internet" in n["internet"]["text"]), ("warn", True), "limited connectivity")
+n = nview(avahi_unit=(3, "inactive\n"))
+eq((n["mdns"]["ifaces"], n["mdns"]["running"]), ([], "inactive"), "Avahi stopped: meteor.local nowhere")
+n = nview(client="127.0.0.1")
+eq((n["you"]["iface"], n["you"]["local"], iface(n, "wlp88s0f0")["you"]), (None, True, False), "the page on the machine itself")
+n = nview(nmcli=S.MISSING)
+eq((n["tools"]["nmcli"]["missing"], sorted(x["iface"] for x in n["ifaces"])), (True, ["enp86s0", "enp87s0", "wlp88s0f0"]), "without NetworkManager: the interfaces of ip")
 
 # ---- the real runner on a machine that has none of the tools must not raise ----
 out = M.net_status("127.0.0.1", "localhost:8080")

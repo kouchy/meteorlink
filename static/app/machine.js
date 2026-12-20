@@ -86,17 +86,44 @@ export async function mcChecks() {
 
 // ---------------- Machine tab: Wi-Fi access point and RDP server (read-only) ----------------
 // Same table as the configuration: pictogram, name, what was found, and a command to run by hand when there is one.
-const NETW = {t: null, kw: null, kr: null};
+const NETW = {t: null, kw: null, kr: null, kn: null};
 const NET_LVL = {ok: ['ok', 'check', 'ok'], warn: ['warn', 'triangle-alert', 'to look at'], error: ['warn', 'x', 'error'], info: ['unk', 'info', 'for information']};
 const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command (run it yourself on meteor)</th></tr>' + rows.map(c => { const l = NET_LVL[c.level] || NET_LVL.info; return `<tr class="${l[0]}">
     <td class="ic" title="${l[2]}"><ui-icon name="${l[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
     <td class="dt"><span class="vl">${esc(c.value)}</span>${c.detail ? '<br>' + esc(c.detail) : ''}</td>
     <td class="fx">${c.cmd ? `<code class="cmd" title="Click to select the whole command">${esc(c.cmd)}</code>` : ''}</td></tr>`; }).join('');
 const netSel = id => { const n = getSelection().anchorNode; return !!n && !getSelection().isCollapsed && $(id).contains(n); };   // a command being selected is not redrawn
+// ---- the interfaces: one line each, their role, address, link, the devices they serve; Internet, you, meteor.local ----
+const IF_ICON = {wifi: 'wifi', ethernet: 'arrow-left-right', usb: 'usb', other: 'link'};
+const ROLE_LBL = {ap: ['access point', 'ok'], server: ['serves (DHCP, NAT)', 'ok'], client: ['client', 'ok'], off: ['off', ''], unplugged: ['no cable', '']};
+function netIfaces(n) {
+  if (!n) { $('#netSum').innerHTML = $('#netIf').innerHTML = $('#netDev').innerHTML = ''; return; }
+  const i = n.internet, you = n.you || {}, md = n.mdns || {};
+  const li = (lvl, ic, html) => `<li class="${lvl}"><ui-icon name="${ic}" size="sm"></ui-icon> ${html}</li>`;
+  $('#netSum').innerHTML = li(i.level === 'ok' ? 'ok' : 'warn', i.level === 'ok' ? 'check' : 'triangle-alert', `<b>Internet</b>: ${esc(i.text)}` +
+      (i.others && i.others.length ? ` <span class="muted">· next if it stops: ${esc(i.others.join(', '))}</span>` : '')) +
+    li('', 'link', `<b>This page</b>: ${you.local ? 'opened on meteor itself' : you.via ? `reached through <b>${esc(you.via)}</b> (your address ${esc(you.address || '?')}): if it stops, this page is cut off` : `your address ${esc(you.address || '?')}`}`) +
+    li(md.running !== 'active' ? 'warn' : md.everywhere ? 'ok' : '', md.running !== 'active' ? 'triangle-alert' : md.everywhere ? 'check' : 'info', `<b>${esc(md.name || 'name.local')}</b>: ` +
+      (md.running !== 'active' ? `not announced (Avahi ${esc(md.running || 'not installed')})` : md.everywhere ? 'announced on every interface' :
+        md.ifaces.length ? `announced on ${esc(md.ifaces.join(', '))} only` : 'announced on no interface'));
+  $('#netIf').innerHTML = '<tr><th>interface</th><th>role</th><th>address</th><th>link</th><th>devices</th><th title="the name of meteor (mDNS) answers there">.local</th></tr>' +
+    n.ifaces.map(x => { const r = ROLE_LBL[x.role] || [x.role, '']; return `<tr class="${x.you ? 'you' : ''}${['off', 'unplugged'].includes(x.role) ? ' idle' : ''}">
+      <td><ui-icon name="${IF_ICON[x.kind] || 'link'}" size="sm"></ui-icon> <b>${esc(x.label)}</b> <span class="mono muted">${esc(x.iface)}</span>${x.internet ? ' <span class="lvl ok" title="the way out to Internet now (default route)">Internet</span>' : ''}${x.you ? ' <span class="lvl ok">you</span>' : ''}</td>
+      <td><span class="lvl ${r[1]}">${esc(r[0])}</span><br><span class="note">${esc(x.role_text)}${x.connection ? ` · connection “${esc(x.connection)}”` : ''}${x.priority ? ` · priority ${x.priority}` : ''}</span></td>
+      <td class="mono">${x.address ? esc(x.address + (x.prefix ? '/' + x.prefix : '')) : '—'}${x.gateway ? `<br><span class="note">router ${esc(x.gateway)}</span>` : ''}</td>
+      <td>${esc(x.link || '—')}</td>
+      <td>${x.devices == null ? (['ap', 'server'].includes(x.role) ? '?' : '—') : x.devices.length}</td>
+      <td>${x.mdns ? '<ui-icon name="check" size="sm"></ui-icon>' : '—'}</td></tr>`; }).join('');
+  const srv = n.ifaces.filter(x => x.role === 'server' && x.devices);   // the devices of the access point are in the Wi-Fi section
+  $('#netDev').innerHTML = srv.map(x => `<h3>Devices on ${esc(x.label)} ${esc(x.iface)}</h3><table class="netdev"><tr><th>device</th><th>address</th></tr>` +
+    (x.devices.length ? x.devices.map(d => `<tr${d.you ? ' class="you"' : ''}><td><span class="mono" title="${esc(d.mac)}">…${esc(d.mac.slice(-8))}</span>${d.you ? ' <span class="lvl ok">this device (you)</span>' : ''}</td><td class="mono">${esc(d.ip || '—')}</td></tr>`).join('')
+      : '<tr><td colspan="2" class="muted">no device seen on this port</td></tr>') + '</table>').join('');
+}
 export async function netLoad() {
   clearTimeout(NETW.t);
   const r = await api('/api/machine/net');
-  if (r.error) { NETW.kw = NETW.kr = null; $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
+  if (!r.error) { const kn = JSON.stringify(r.net); if (kn !== NETW.kn && !netSel('#mc-net')) { NETW.kn = kn; netIfaces(r.net); } }
+  if (r.error) { NETW.kw = NETW.kr = NETW.kn = null; netIfaces(null); $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
   else {
     const w = r.wifi, d = r.rdp, kw = JSON.stringify(w), kr = JSON.stringify(d);
     if (kw !== NETW.kw && !netSel('#mc-wifi')) {

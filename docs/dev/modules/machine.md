@@ -1,6 +1,6 @@
 # meteorlink.machine: the computer
 
-The computer itself, for Campaign: audio and Bluetooth, the network (Wi-Fi access point, remote desktop), the file indexer, the time source (GPS and chrony).
+The computer itself, for Campaign: audio and Bluetooth, the network (every interface, Wi-Fi access point, remote desktop), the file indexer, the time source (GPS and chrony).
 
 | Module | Role |
 |---|---|
@@ -59,7 +59,8 @@ source is not changed at all during a night.
   order of the outputs with automatic fallback, speakers (scan, pair, connect, forget), and a preferred speaker
   reconnected by the thread `watcher()` (a closed RDP session restarts PipeWire and drops it).
 - **Checklist** (`checks()`): the settings the machine needs, read only; each item says its fix.
-- **Network** (`net_status`): the Wi-Fi access point and the remote desktop server, read only.
+- **Network** (`net_status`): every network interface (role, address, link, devices served), the source of Internet,
+  where `<name>.local` is announced, the Wi-Fi access point and the remote desktop server, read only.
 
 A route is a function `fn(p)` that returns `(code, answer)`, as everywhere in Campaign. A slow one runs in the
 background through `job(label, fn)`, one at a time (409 while another runs), its result told by `status()`:
@@ -87,8 +88,16 @@ their outputs (`net_status()` calls it at most once every `NET_TTL` seconds), `n
 from meteorlink.machine import machine
 
 facts = machine.net_gather()                                         # nmcli, iw, ip, ss, grdctl: named fields only
-view = machine.net_view(facts, client="10.42.0.12", host="10.42.0.1:8765")   # what the page shows
+dev = machine.client_iface(machine.net_run, "10.42.0.12")            # the interface this browser comes through
+view = machine.net_view(facts, client="10.42.0.12", host="10.42.0.1:8765", client_dev=dev)   # what the page shows
 ```
+
+`view["net"]` lists the interfaces (`ifaces_view`): `kind` is `ethernet`, `wifi`, `usb` (a phone shared by USB, found
+by its driver: `rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…) or `other`; `role` is `ap` (Wi-Fi access point),
+`server` (NetworkManager method `shared`: DHCP server and NAT), `client`, `off` or `unplugged` (no carrier). The
+source of Internet is the default route of lowest metric, with the connectivity NetworkManager checked
+(`full`, `limited`, `portal`, `none`); `<name>.local` follows `allow-interfaces` / `deny-interfaces` of
+`/etc/avahi/avahi-daemon.conf`.
 
 ### timesource: GPS or Internet, chosen by hand
 

@@ -273,8 +273,8 @@
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
-  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>Wi-Fi</b> access point and the <b>remote desktop</b> (both read-only), and the <b>configuration</b> of the machine.</p>
-  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
+  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>network</b> interfaces and the source of Internet, the <b>Wi-Fi</b> access point and the <b>remote desktop</b> (both read-only), and the <b>configuration</b> of the machine.</p>
+  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-wifi"><ui-icon name="wifi" size="sm"></ui-icon>Wi-Fi</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
   <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
   <div class="row"><button class="btn" id="pfBtn">Refresh</button>
@@ -369,10 +369,18 @@
     <button class="btn" id="mcIdxBtn">—</button>
     <button class="btn danger" id="mcIdxFlush">🗑 Empty the cache</button></div>
   </div>
+  <div class="msec" id="mc-net">
+  <h2><ui-icon name="server"></ui-icon>Network</h2>
+  <p class="note">Every network interface of meteor and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. Read-only for now.</p>
+  <div class="row"><button class="btn" id="netBtn">Refresh</button></div>
+  <ul class="netsum" id="netSum"></ul>
+  <table id="netIf"></table>
+  <div id="netDev"></div>
+  </div>
   <div class="msec" id="mc-wifi">
   <h2><ui-icon name="wifi"></ui-icon>Wi-Fi of meteor</h2>
   <p class="note">The network that carries the dashboard, read from NetworkManager and <span class="mono">iw</span>. Read-only: nothing is changed from here, the password is neither read nor shown. What needs rights is given as a command to run yourself in a terminal on meteor.</p>
-  <div class="row"><button class="btn" id="netBtn">Refresh</button><span class="note" id="netVia"></span></div>
+  <div class="row"><span class="note" id="netVia"></span></div>
   <table id="netWifi" class="chk"></table>
   <table id="netSta" style="margin-top:var(--sp-3)"></table>
   </div>

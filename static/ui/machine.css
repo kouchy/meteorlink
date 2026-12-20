@@ -40,6 +40,14 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 #netSta { width: auto; } #netSta td, #netSta th { padding: var(--sp-1) var(--sp-3); white-space: nowrap; }
 #netSta tr.you td { background: var(--surface-3); }
 #netVia ui-icon { vertical-align: -.15em; }
+/* Network: the summary (Internet, this page, name.local), one line per interface, the devices of an Ethernet that serves */
+.netsum { list-style: none; margin: var(--sp-2) 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.netsum li.ok ui-icon { color: var(--ok); } .netsum li.warn ui-icon { color: var(--warn); } .netsum ui-icon { vertical-align: -.15em; }
+#netIf { width: 100%; } #netIf td, #netIf th { padding: var(--sp-2) var(--sp-3); vertical-align: top; }
+#netIf td:first-child { white-space: nowrap; } #netIf td ui-icon { vertical-align: -.15em; color: var(--accent-strong); }
+#netIf tr.you td { background: var(--surface-3); } #netIf tr.idle td { color: var(--text-muted); }
+#netDev h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); text-transform: none; }
+.netdev { width: auto; } .netdev td, .netdev th { padding: var(--sp-1) var(--sp-3); } .netdev tr.you td { background: var(--surface-3); }
 .cmd { display: block; padding: var(--sp-1) var(--sp-2); background: var(--page); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   color: var(--text); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; cursor: text; }
 :root[data-theme="indoor"] .cmd { background: #00000059; }

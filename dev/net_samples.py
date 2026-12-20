@@ -1,17 +1,56 @@
-"""Recorded outputs of the tools read by the network section of the Machine tab (machine.py: Wi-Fi access point, RDP
-server), and a fake runner that replays them. Used by the demo server and by test_machine_net.py, so that both go
+"""Recorded outputs of the tools read by the network section of the Machine tab (machine.py: the interfaces, the Wi-Fi
+access point, the RDP server), and a fake runner that replays them. Used by the demo server and by test_machine_net.py, so that both go
 through the real parsers. Outputs taken on Ubuntu 26.04 (NetworkManager, iw, GNOME Remote Desktop); the home folder,
 the fingerprint and the addresses of the devices are made up."""
 
 NM_DEVICE = """wlp88s0f0:wifi:connected:ap-ssh
+enp86s0:ethernet:connected:netplan-enp86s0
 lo:loopback:connected (externally):lo
 p2p-dev-wlp88s0f0:wifi-p2p:disconnected:
-enp86s0:ethernet:unavailable:
 enp87s0:ethernet:unavailable:
 """
 NM_ACTIVE = """ap-ssh:01996a2f-5650-47af-8f2e-6d0909737650:802-11-wireless:wlp88s0f0
+netplan-enp86s0:78726eb1-282c-32c9-9ecf-1556ab2dad8d:802-3-ethernet:enp86s0
 lo:51ed5454-a9ab-413a-95da-15d1b5682065:loopback:lo
 """
+# connection show of each active connection, as ifaces_gather asks it (named fields only)
+NM_IFACE = {"01996a2f-5650-47af-8f2e-6d0909737650": """connection.id:ap-ssh
+connection.type:802-11-wireless
+connection.autoconnect:yes
+connection.autoconnect-priority:0
+ipv4.method:shared
+ipv4.addresses:10.42.0.1/24
+ipv4.gateway:
+""", "78726eb1-282c-32c9-9ecf-1556ab2dad8d": """connection.id:netplan-enp86s0
+connection.type:802-3-ethernet
+connection.autoconnect:yes
+connection.autoconnect-priority:0
+ipv4.method:auto
+ipv4.addresses:
+ipv4.gateway:
+"""}
+IP_ADDRS = """1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever
+2: enp86s0    inet 192.168.12.96/24 brd 192.168.12.255 scope global dynamic noprefixroute enp86s0\\       valid_lft 256258sec preferred_lft 256258sec
+4: wlp88s0f0    inet 10.42.0.1/24 brd 10.42.0.255 scope global noprefixroute wlp88s0f0\\       valid_lft forever preferred_lft forever
+"""
+IP_LINK = """1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: enp86s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\\    link/ether 58:47:ca:75:fa:90 brd ff:ff:ff:ff:ff:ff\\    altname enx5847ca75fa90
+3: enp87s0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000\\    link/ether 58:47:ca:75:fa:91 brd ff:ff:ff:ff:ff:ff\\    altname enx5847ca75fa91
+4: wlp88s0f0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DORMANT group default qlen 1000\\    link/ether 6c:f6:da:66:10:3e brd ff:ff:ff:ff:ff:ff\\    altname wlx6cf6da66103e
+"""
+ROUTES = "default via 192.168.12.1 dev enp86s0 proto dhcp src 192.168.12.96 metric 100 \n"
+ROUTE_GET = "10.42.0.57 dev wlp88s0f0 src 10.42.0.1 uid 1000 \n    cache \n"
+AVAHI_CONF = """[server]
+allow-interfaces=wlp88s0f0
+use-ipv6=no
+use-ipv4=yes
+[wide-area]
+[publish]
+publish-aaaa-on-ipv4=no
+"""
+NET_FILES = {"speed:enp86s0": "1000\n", "speed:enp87s0": "-1\n", "speed:wlp88s0f0": (1, "cat: /sys/class/net/wlp88s0f0/speed: Invalid argument\n"),
+             "driver:enp86s0": "/sys/bus/pci/drivers/r8169\n", "driver:enp87s0": "/sys/bus/pci/drivers/r8169\n",
+             "driver:wlp88s0f0": "/sys/bus/pci/drivers/iwlwifi\n"}
 NM_CONN = """connection.id:ap-ssh
 connection.autoconnect:yes
 802-11-wireless.mode:ap
@@ -83,24 +122,40 @@ def runner(**over):
     """A stand-in for machine.net_run: answers the commands of net_gather() with the recorded outputs. An override
     replaces one answer: its value is a text (exit status 0), a pair (status, text) or MISSING. Keys: nm_device,
     nm_active, nm_conn, nm_sec, iw_info, iw_dev, stations, neigh, ip_addr, grdctl, version, user_unit, headless_unit,
-    system_unit, system_enabled, ss; and nmcli, iw, ip, grdctl_bin, ss_bin = MISSING to remove a whole tool."""
+    system_unit, system_enabled, ss; of the interfaces: nm_iface:<uuid>, ip_addrs, ip_link, routes, route_get,
+    connectivity, speed:<iface>, driver:<iface>, neigh:<iface> (an Ethernet that serves), hostname, avahi_unit,
+    avahi_conf; and nmcli, iw, ip, grdctl_bin, ss_bin = MISSING to remove a whole tool."""
     base = {"nm_device": NM_DEVICE, "nm_active": NM_ACTIVE, "nm_conn": NM_CONN, "nm_sec": NM_SEC, "iw_info": IW_INFO, "iw_dev": IW_DEV,
             "stations": STATIONS, "neigh": NEIGH, "ip_addr": IP_ADDR, "grdctl": GRDCTL, "version": "50.0-0ubuntu1",
-            "user_unit": (3, "inactive\n"), "headless_unit": (3, "inactive\n"), "system_unit": "active\n", "system_enabled": "enabled\n", "ss": SS}
+            "user_unit": (3, "inactive\n"), "headless_unit": (3, "inactive\n"), "system_unit": "active\n", "system_enabled": "enabled\n", "ss": SS,
+            "ip_addrs": IP_ADDRS, "ip_link": IP_LINK, "routes": ROUTES, "route_get": ROUTE_GET, "connectivity": "full\n",
+            "hostname": "meteor\n", "avahi_unit": "active\n", "avahi_conf": AVAHI_CONF}
+    base.update({"nm_iface:" + u: v for u, v in NM_IFACE.items()})
+    base.update(NET_FILES)
     base.update(over)
     calls = []
 
     def key_of(cmd):
         c = " ".join(cmd)
         if cmd[0] == "nmcli":
-            return "nm_sec" if "802-11-wireless-security" in c else "nm_conn" if "connection.id" in c else "nm_active" if "--active" in c else "nm_device"
+            return "connectivity" if "networking" in cmd else "nm_iface:" + cmd[-1] if "connection.type" in c else \
+                "nm_sec" if "802-11-wireless-security" in c else "nm_conn" if "connection.id" in c else "nm_active" if "--active" in c else "nm_device"
         if cmd[0] == "iw":
             return "stations" if "station" in cmd else "iw_info" if "info" in cmd else "iw_dev"
         if cmd[0] == "ip":
-            return "neigh" if "neigh" in cmd else "ip_addr"
+            if "neigh" in cmd:
+                dev = cmd[cmd.index("dev") + 1]
+                return "neigh:" + dev if "neigh:" + dev in base else "neigh"
+            if "route" in cmd:
+                return "route_get" if "get" in cmd else "routes"
+            return "ip_link" if "link" in cmd else "ip_addr" if "dev" in cmd else "ip_addrs"
         if cmd[0] == "systemctl":
-            return "headless_unit" if "headless" in c else ("user_unit" if "--user" in cmd else "system_enabled" if "is-enabled" in cmd else "system_unit")
-        return {"grdctl": "grdctl", "dpkg-query": "version", "ss": "ss"}.get(cmd[0])
+            return "avahi_unit" if "avahi" in c else "headless_unit" if "headless" in c else \
+                ("user_unit" if "--user" in cmd else "system_enabled" if "is-enabled" in cmd else "system_unit")
+        if cmd[0] in ("cat", "readlink"):
+            m = cmd[-1].split("/")
+            return "avahi_conf" if "avahi" in cmd[-1] else ("speed:" if m[-1] == "speed" else "driver:") + m[4]
+        return {"grdctl": "grdctl", "dpkg-query": "version", "ss": "ss", "hostname": "hostname"}.get(cmd[0])
 
     def rn(cmd, timeout=4):
         calls.append(list(cmd))
