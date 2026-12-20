@@ -189,7 +189,7 @@ stub chronyc << 'EOF'
 #!/bin/bash
 echo "Reference ID    : 47505300 (GPS)"
 EOF
-for c in udevadm ufw gpasswd; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_LOG"\n' "$c" | stub "$c"; done
+for c in udevadm ufw gpasswd dconf; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_LOG"\n' "$c" | stub "$c"; done
 printf '#!/bin/bash\nexit 1\n' | stub tmux
 printf '#!/bin/bash\nexit 2\n' | stub getent
 printf '#!/bin/bash\necho testhost\n' | stub hostname
@@ -229,7 +229,7 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 20 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 20
+is "--check campaign: the 21 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 21
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
@@ -279,7 +279,7 @@ is "catalog, second run: nothing run by the stubs" "$(mutations)" 0
 
 echo "3. campaign profile: --yes, the steps --yes never does, then a second run"
 new_scn campaign
-mkdir -p "$S/root/dev/serial/by-id" "$S/root/sys/module/usbcore/parameters"
+mkdir -p "$S/root/dev/serial/by-id" "$S/root/sys/module/usbcore/parameters" "$S/root/usr/share/gdm/dconf"
 touch "$S/root/dev/serial/by-id/usb-Some_GPS-if00-port0"; echo 16 > "$S/root/sys/module/usbcore/parameters/usbfs_memory_mb"
 go "" -- install/install.sh --yes --profile campaign
 is "campaign --yes without Pylon: exit code 3 (required steps left)" "$RC" 3
@@ -298,6 +298,9 @@ is "campaign: nothing cloned but FMDT" "$(ls "$S/ws")" fmdt
 is "campaign: polkit rule for the user, any external disk, never an internal one" "$(grep -cE 'subject.user == "'"$(id -un)"'"|filesystem-mount"|filesystem-mount-other-seat"' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules")" 3
 is "campaign: the rule does not allow the internal disks" "$(grep -v '^//' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" | grep -c 'filesystem-mount-system\|indexOf')" 0
 is "campaign: sleep targets masked" "$(cat "$S/stub/systemd/system/suspend.target")" masked
+is "campaign: logind ignores a short press of the power button" "$(grep -c '^HandlePowerKey=ignore$' "$S/root/etc/systemd/logind.conf.d/50-meteorlink-power-key.conf")" 1
+is "campaign: the desktop sessions too (a dconf profile reading db/local)" "$(grep -c "^power-button-action='nothing'$" "$S/root/etc/dconf/db/local.d/50-meteorlink-power-key") $(grep -cx 'system-db:local' "$S/root/etc/dconf/profile/user")" "1 1"
+is "campaign: the login screen too, its settings compiled again" "$(grep -c "^power-button-action='nothing'$" "$S/root/usr/share/gdm/dconf/95-meteorlink-power-key") $(grep -c '^sudo systemctl reload gdm.service' "$LOG")" "1 1"
 is "campaign: optional steps not installed by --yes" "$(ls "$S/root/etc/udev/rules.d" 2> /dev/null | wc -l | tr -d ' ')" 0
 grep -q -- "--acq-dir" "$S/home/.config/systemd/user/meteorlink-campaign.service" && bad "campaign: ExecStart has no --acq-dir (the drivers are in drivers/)" || ok "campaign: ExecStart has no --acq-dir (the drivers are in drivers/)"
 grep -q -- "--fmdt-bin $S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail" "$S/home/.config/systemd/user/meteorlink-campaign.service" && ok "campaign: ExecStart has --fmdt-bin" || bad "campaign: ExecStart has --fmdt-bin"
@@ -489,6 +492,8 @@ is "NTP pools put back as they were" "$(grep -c ' prefer$' "$S/root/etc/chrony/s
 no_f "GPS refclock removed" "$S/root/etc/chrony/conf.d/gps.conf"
 no_f "access point deleted" "$S/stub/nm/meteorlink-ap"
 no_f "sleep targets unmasked" "$S/stub/systemd/system/suspend.target"
+no_f "power key: the logind file removed" "$S/root/etc/systemd/logind.conf.d/50-meteorlink-power-key.conf"
+no_f "power key: the login screen file removed" "$S/root/usr/share/gdm/dconf/95-meteorlink-power-key"
 no_f "clone of FMDT deleted (it was cloned by install.sh)" "$S/ws/fmdt"
 no_f "packages installed by install.sh removed" "$S/stub/dpkg/gpsd"
 yes_f "the Pylon SDK is not touched" "$S/root/opt/pylon/bin/pylon-config"

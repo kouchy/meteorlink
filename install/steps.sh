@@ -29,6 +29,7 @@ linger|Linger: user services start at boot and survive log out|req|req||
 dashboard-service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
 sleep-off|Sleep and hibernation disabled|req|opt|root|
+power-key|A short press of the power button does nothing (system, login screen, desktop)|req|-|root|
 hostname|Name of the machine: how a computer or a phone on its Wi-Fi reaches it (NAME.local)|req|-|root|danger
 ssh|SSH server|req|opt|root|
 rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode)|opt|-|root|
@@ -92,6 +93,11 @@ WP_USER_CONF="$HOME/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf
 IDX_UNITS="localsearch-3.service localsearch-control-3.service localsearch-writeback-3.service"
 IDX_AUTOSTART="$HOME/.config/autostart/localsearch-3.desktop"
 SLEEP_TARGETS="sleep.target suspend.target hibernate.target hybrid-sleep.target"
+PK_LOGIND="$ETC/systemd/logind.conf.d/50-meteorlink-power-key.conf"
+PK_GDM_DIR="$R/usr/share/gdm/dconf"                        # compiled into the settings of the login screen (gdm3)
+PK_GDM="$PK_GDM_DIR/95-meteorlink-power-key"
+PK_PROFILE="$ETC/dconf/profile/user"                    # the desktop sessions: user settings over the system ones
+PK_LOCAL="$ETC/dconf/db/local.d/50-meteorlink-power-key"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 TMPD=""
 APT_UPDATED=0
@@ -856,6 +862,66 @@ apply_sleep_off() {
     run --root systemctl mask $todo || return 1
     mf_add sleep-off mask "${todo# }"
 }
+# ================================================================================================================ #
+# power-key: a short press of the power button does not switch the machine off. In the field it is pressed by
+# mistake, and the night stops a minute later. GNOME handles the key while it runs (login screen or desktop: the
+# dialog "Power off?" that powers off after 60 s), logind otherwise: both are told to do nothing. The machine is
+# switched off from the menu of the desktop or over SSH (systemctl poweroff).
+# ================================================================================================================ #
+gen_pk_logind() {
+    printf '%s\n' "# MeteorLink (install.sh, step power-key): a short press of the power button does nothing" "[Login]" "HandlePowerKey=ignore"
+}
+gen_pk_dconf() {
+    printf '%s\n' "# MeteorLink (install.sh, step power-key): a short press of the power button does nothing" \
+        "[org/gnome/settings-daemon/plugins/power]" "power-button-action='nothing'"
+}
+gen_pk_profile() { printf '%s\n' "user-db:user" "system-db:local"; }
+pk_profile_ok() { read_file "$PK_PROFILE" 2> /dev/null | grep -qx 'system-db:local'; }   # this profile reads db/local
+pk_gdm() { [ -d "$PK_GDM_DIR" ]; }                         # no gdm3: no login screen to tell
+check_power_key() {
+    local a=0 b=0 c=0 miss="" diff=""
+    file_cmp "$PK_LOGIND" "$(gen_pk_logind)" || a=$?
+    file_cmp "$PK_LOCAL" "$(gen_pk_dconf)" || b=$?
+    if pk_gdm; then file_cmp "$PK_GDM" "$(gen_pk_dconf)" || c=$?; fi
+    case "$a$b$c" in *3*) st unknown "the files of this step cannot be read without root"; return ;; esac
+    [ "$a" = 0 ] || { [ "$a" = 2 ] && miss="$miss logind"; } || diff="$diff logind"
+    [ "$b" = 0 ] || { [ "$b" = 2 ] && miss="$miss desktop"; } || diff="$diff desktop"
+    [ "$c" = 0 ] || { [ "$c" = 2 ] && miss="$miss login-screen"; } || diff="$diff login-screen"
+    if [ -z "$miss$diff" ] && ! pk_profile_ok; then diff=" $PK_PROFILE does not read system-db:local"; fi
+    if [ -z "$miss$diff" ]; then st installed "the power button does nothing on a short press (logind, desktop$(pk_gdm && echo ', login screen'))"
+    elif [ -z "$diff" ] && [ "$a$b$c" = 22"$(pk_gdm && echo 2 || echo 0)" ]; then st missing "a short press of the power button switches the machine off (after 60 s)"
+    else st differs "${miss:+missing:$miss}${miss:+${diff:+; }}${diff:+differs:$diff}"; fi
+}
+apply_power_key() {
+    local src
+    src="$(tmpf pk-logind)"; gen_pk_logind > "$src"; write_file --root power-key "$src" "$PK_LOGIND" 644 || return $?
+    src="$(tmpf pk-dconf)"; gen_pk_dconf > "$src"
+    write_file --root power-key "$src" "$PK_LOCAL" 644 || return $?
+    if ! pk_profile_ok; then
+        local pr; pr="$(tmpf pk-profile)"; gen_pk_profile > "$pr"
+        write_file --root power-key "$pr" "$PK_PROFILE" 644 || return $?
+    fi
+    run --root dconf update || return 1
+    if pk_gdm; then
+        write_file --root power-key "$src" "$PK_GDM" 644 || return $?
+        run --root systemctl reload gdm.service || info "the login screen reads it at the next boot"   # its reload: generate-config
+    else info "no gdm3 here ($PK_GDM_DIR): no login screen to tell"; fi
+    run --root systemctl reload systemd-logind || info "logind reads it at the next boot"
+    next "Power button: a short press does nothing now (desktop: log out and in again if it still asks). Switch the machine off from the menu of the desktop or with: systemctl poweroff. Holding the button about 5 s still cuts the power: only for a machine that hangs."
+}
+preview_power_key() {
+    show_diff "$PK_LOGIND" "$(gen_pk_logind)"; show_diff "$PK_LOCAL" "$(gen_pk_dconf)"
+    if pk_gdm; then show_diff "$PK_GDM" "$(gen_pk_dconf)"; fi
+}
+remove_power_key() {
+    local before; before="$(mf_lines power-key file)"
+    rm_files power-key
+    [ "$before" != "$(mf_lines power-key file)" ] || return 0
+    run --root dconf update || true
+    if pk_gdm; then run --root systemctl reload gdm.service || true; fi
+    run --root systemctl reload systemd-logind || true
+}
+
 remove_sleep_off() {
     local l
     while IFS= read -r l <&3; do
