@@ -360,7 +360,59 @@ def limits_of(dev):
         lim["gain"] = {"off": True, "why": "this camera has no gain control"}
     names = sorted(k for k, c in ctrls.items() if c["type"] in SETTABLE and k not in EXPOSURE + AUTO_EXPOSURE + ("gain",))
     lim["controls"] = {"names": names} if names else {"off": True, "why": "this camera has no other control"}
+    lim.update(mode_limits(dev))
     return lim
+
+
+def list_modes(dev):
+    """{fourcc: {(w, h): [fps, ...]}} of the device, from 'v4l2-ctl --list-formats-ext' (discrete sizes and intervals,
+    those of a UVC camera); {} when it cannot be read or gives ranges (stepwise) instead."""
+    try:
+        r = subprocess.run([v4l2_ctl(), "-d", dev, "--list-formats-ext"], capture_output=True, text=True, timeout=10)
+    except (OSError, DriverError, subprocess.TimeoutExpired):
+        return {}
+    modes, fmt, size = {}, None, None
+    for line in r.stdout.splitlines():
+        m = re.match(r"\s*\[\d+\]:\s*'(\S+)'", line)
+        if m:
+            fmt, size = m.group(1), None
+            modes[fmt] = {}
+            continue
+        m = re.match(r"\s*Size: Discrete (\d+)x(\d+)", line)
+        if m and fmt:
+            size = (int(m.group(1)), int(m.group(2)))
+            modes[fmt][size] = []
+            continue
+        m = re.match(r"\s*Interval: Discrete \S+ \(([\d.]+) fps\)", line)
+        if m and fmt and size:
+            modes[fmt][size].append(round(float(m.group(1)), 3))
+        elif re.match(r"\s*(Size|Interval): (Stepwise|Continuous)", line):
+            return {}
+    return {f: s for f, s in modes.items() if s and all(s.values())} if r.returncode == 0 else {}
+
+
+def mode_limits(dev):
+    """The frame rates and the sizes the camera offers (probe, 'limits' of fps, width, height): from its lowest to its
+    highest, with each mode in the help ("YUYV 1920x1080: 5 fps..."); the rates offered in values (the form takes the
+    nearest one). A rate between two it offers, or below the lowest, is not taken: the camera gives the nearest one."""
+    modes = list_modes(dev)
+    if not modes:
+        return {}
+    g = lambda x: "%g" % x   # noqa: E731
+    lines = []
+    for f, sizes in modes.items():
+        rates = {tuple(r) for r in sizes.values()}
+        if len(rates) == 1:   # the same rates at every size
+            lines.append("%s %s: %s fps" % (f, ", ".join("%dx%d" % s for s in sizes), ", ".join(map(g, sorted(next(iter(rates)))))))
+        else:
+            lines.append("%s %s" % (f, ", ".join("%dx%d: %s" % (s[0], s[1], "/".join(map(g, sorted(r)))) for s, r in sizes.items())))
+    note = "; ".join(lines)
+    allr = [x for s in modes.values() for r in s.values() for x in r]
+    ws = [s[0] for x in modes.values() for s in x]
+    hs = [s[1] for x in modes.values() for s in x]
+    return {"fps": {"min": min(allr), "max": max(allr), "values": sorted(set(allr)), "note": "it offers " + note + " (another rate: the nearest one)"},
+            "width": {"min": min(ws), "max": max(ws), "note": "sizes: " + note},
+            "height": {"min": min(hs), "max": max(hs), "note": "sizes: " + note}}
 
 
 def avf_devices():

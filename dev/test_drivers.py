@@ -496,6 +496,13 @@ for x in a:
         print("                  auto_exposure 0x009a0901 (menu)   : min=0 max=3 default=3 value=%d (Aperture Priority Mode)" % vals["auto_exposure"])
         print("         exposure_time_absolute 0x009a0902 (int)    : min=1 max=5000 step=1 default=157 value=%d%s" % (vals["exposure_time_absolute"],
               " flags=inactive" if vals["auto_exposure"] != 1 else ""))
+    elif x == "--list-formats-ext":   # as the colour webcam of meteor, shortened
+        print("ioctl: VIDIOC_ENUM_FMT\n\tType: Video Capture\n\n\t[0]: 'MJPG' (Motion-JPEG, compressed)")
+        for s in ("1280x720", "640x360"):
+            print("\t\tSize: Discrete %s\n\t\t\tInterval: Discrete 0.033s (30.000 fps)" % s)
+        print("\t[1]: 'YUYV' (YUYV 4:2:2)")
+        for s, i in (("1920x1080", "0.200s (5.000 fps)"), ("640x360", "0.033s (30.000 fps)")):
+            print("\t\tSize: Discrete %s\n\t\t\tInterval: Discrete %s" % (s, i))
     elif x.startswith("--set-ctrl="):
         for kv in x[11:].split(","):
             k, v = kv.split("=")
@@ -551,7 +558,10 @@ def test_v4l2_probe_check(tmp):
     assert cams[0] == {"id": video0, "model": "Fake UVC Camera", "serial": "SN1234", "pixel_formats": ["Mono8"],
                        "simulated": False, "detail": "video0, no stable link (udev)"}, cams
     assert lim == {"exposure_us": {"min": 100, "max": 500000, "step": 100}, "gain": {"min": 0, "max": 255},
-                   "controls": {"names": ["gamma"]}}, lim   # what the camera takes, in the units of the settings
+                   "controls": {"names": ["gamma"]}, "fps": lim["fps"], "width": lim["width"], "height": lim["height"]}, lim   # what the camera takes, in the units of the settings
+    assert lim["fps"]["min"] == 5 and lim["fps"]["max"] == 30 and lim["fps"]["values"] == [5, 30], lim["fps"]   # the modes it offers
+    assert "MJPG 1280x720, 640x360: 30 fps" in lim["fps"]["note"] and "YUYV 1920x1080: 5, 640x360: 30" in lim["fps"]["note"], lim["fps"]
+    assert (lim["width"]["min"], lim["width"]["max"], lim["height"]["min"], lim["height"]["max"]) == (640, 1920, 360, 1080), lim
     rc, out, _ = run([V4L2, "probe"], env=dict(env, V4L2_CTL=os.path.join(tmp, "none", "v4l2-ctl")))
     lim = json.loads(out)["cameras"][0]["limits"]   # no v4l2-ctl: no control can be set, said
     assert all(lim[k]["off"] and "v4l-utils" in lim[k]["why"] for k in ("exposure_us", "gain", "controls")), lim

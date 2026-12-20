@@ -86,7 +86,8 @@ function limText(s, lim) {   // what the help of the field adds for this camera
   if (lim.names) return `\nThis camera has: ${lim.names.join(', ')}.`;
   if (lim.choices) return `\nThis camera has: ${lim.choices.join(', ')}.`;
   const [lo, hi] = limRange(s, lim), u = s.unit ? ' ' + s.unit : '';
-  return lo != null && hi != null ? `\nThis camera: ${lo} to ${hi}${u}${s.default < lo || s.default > hi ? ` (and ${s.default}, the default: see above)` : ''}.` : '';
+  return (lo != null && hi != null ? `\nThis camera: ${lo} to ${hi}${u}${s.default < lo || s.default > hi ? ` (and ${s.default}, the default: see above)` : ''}.` : '') +
+    (lim.note ? `\n${lim.note[0].toUpperCase() + lim.note.slice(1)}.` : '');   // what the camera offers, as it says it
 }
 function limFix(el, s, lim) {   // a value out of the range of the camera: brought back into it (the default stays)
   const x = el.value.trim();
@@ -94,7 +95,8 @@ function limFix(el, s, lim) {   // a value out of the range of the camera: broug
   let v = Number(x);   // a word (gain "max") is left as it is
   if (!Number.isFinite(v) || v === Number(s.default)) return false;
   const [lo, hi, step] = limRange(s, lim);
-  if (step && lo != null) v = +(lo + Math.round((v - lo) / step) * step).toFixed(6);
+  if (Array.isArray(lim.values) && lim.values.length) v = lim.values.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);   // the nearest the camera offers
+  else if (step && lo != null) v = +(lo + Math.round((v - lo) / step) * step).toFixed(6);
   if (lo != null) v = Math.max(lo, v);
   if (hi != null) v = Math.min(hi, v);
   if (v === Number(x)) return false;

@@ -1580,11 +1580,15 @@ CAMERAS = [   # what the drivers see on the simulated machine (probe)
      "pixel_formats": ["Mono8"], "detail": "video0, USB port pci-0000:00:14.0-usb-0:6:1.0", "driver": "v4l2",
      "limits": {"exposure_us": {"min": 200, "max": 125000, "step": 100}, "gain": {"off": True, "why": "this camera has no gain control"},
                 "controls": {"names": ["backlight_compensation", "brightness", "contrast", "exposure_dynamic_framerate", "gamma", "hue",
-                                       "power_line_frequency", "saturation", "sharpness", "white_balance_automatic", "white_balance_temperature"]}}},
+                                       "power_line_frequency", "saturation", "sharpness", "white_balance_automatic", "white_balance_temperature"]},
+                "fps": {"min": 5, "max": 30, "values": [5, 10, 15, 30], "note": "it offers MJPG 1280x720, 1920x1080, 960x540, 640x480, 640x360: 30 fps; YUYV 1280x720: 10, 1920x1080: 5, 960x540: 15, 640x480: 30, 640x360: 30 (another rate: the nearest one)"},
+                "width": {"min": 320, "max": 1920}, "height": {"min": 180, "max": 1080}}},
     {"id": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:6:1.2-video-index0", "model": "FHD Webcam: IR Camera", "serial": "01.00.00",
      "pixel_formats": ["Mono8"], "detail": "video2, USB port pci-0000:00:14.0-usb-0:6:1.2", "driver": "v4l2",
-     "limits": {k: {"off": True, "why": w} for k, w in (("exposure_us", "this camera has no exposure control (exposure_time_absolute or exposure_absolute)"),
-                                                        ("gain", "this camera has no gain control"), ("controls", "this camera has no other control"))}},
+     "limits": dict({k: {"off": True, "why": w} for k, w in (("exposure_us", "this camera has no exposure control (exposure_time_absolute or exposure_absolute)"),
+                                                             ("gain", "this camera has no gain control"), ("controls", "this camera has no other control"))},
+                    fps={"min": 15, "max": 30, "values": [15, 30], "note": "it offers GREY 640x360: 15, 30 fps (another rate: the nearest one)"},
+                    width={"min": 640, "max": 640}, height={"min": 360, "max": 360})},
 ]
 
 
