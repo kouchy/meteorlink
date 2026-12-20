@@ -46,6 +46,9 @@ def lsblk():
                      "children": [part("AAAA-1111", "SSD", "sda1"), dict(part("SWAP-1", "", "sda2"), fstype="swap")]})
     if "BBBB-2222" in PLUGGED:
         devs.append(dict(part("BBBB-2222", "My Stick", "sdb"), rm="1", type="disk"))
+    if "CCCC-3333" in PLUGGED:   # a USB SSD through UAS: neither removable nor hotplug for lsblk, only its transport
+        devs.append({"name": "sdc", "path": "/dev/sdc", "uuid": None, "fstype": None, "rm": False, "hotplug": False,
+                     "tran": "usb", "type": "disk", "children": [part("CCCC-3333", "ExtremePro", "sdc1")]})
     return json.dumps({"blockdevices": devs})
 
 
@@ -81,6 +84,11 @@ e = ext()
 check("only the external file systems: the partition of the SSD and the stick (not the internal disk, not the swap)",
       sorted(d["uuid"] for d in e) == ["AAAA-1111", "BBBB-2222"])
 check("an external disk says where it is mounted, or that it is not", {d["uuid"]: d["mount"] for d in e} == MOUNTS)
+PLUGGED.add("CCCC-3333")
+check("a USB SSD that lsblk calls neither removable nor hotplug (UAS) is external by its transport",
+      "CCCC-3333" in [d["uuid"] for d in ext()])
+PLUGGED.discard("CCCC-3333")
+ext()
 
 # ---- no configuration yet
 check("no file: no folder, no default, no night folder, no error", disks.folders() == [] and disks.default_folder() is None

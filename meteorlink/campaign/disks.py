@@ -44,6 +44,7 @@ MAX_FOLDERS = 32
 UUID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 NAME_RE = re.compile(r"^[^/\x00-\x1f\x7f]{1,128}$")   # a new folder: one name, no slash, no control character
 NO_FS = ("", "swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member")
+EXT_TRAN = ("usb", "ieee1394")   # transports of lsblk (TRAN) that make a disk external, whatever RM and HOTPLUG say
 HELD = set()        # UUIDs unmounted from the page: not mounted again automatically until they are unplugged
 LAST = {}           # UUID -> {"t", "ok", "msg"}: the last mount or unmount, shown in the page
 LOCK = threading.Lock()
@@ -177,7 +178,7 @@ def _yes(v):
 
 
 def _lsblk():
-    rc, out = run(["lsblk", "-J", "-b", "-o", "NAME,PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TYPE,RO"], timeout=10)
+    rc, out = run(["lsblk", "-J", "-b", "-o", "NAME,PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TRAN,TYPE,RO"], timeout=10)
     if rc != 0:
         return []
     try:
@@ -187,7 +188,8 @@ def _lsblk():
     found = []
 
     def walk(dev, ext):
-        ext = ext or _yes(dev.get("rm")) or _yes(dev.get("hotplug"))
+        # a USB SSD seen through UAS is often neither removable nor hotplug for lsblk: its transport says it
+        ext = ext or _yes(dev.get("rm")) or _yes(dev.get("hotplug")) or dev.get("tran") in EXT_TRAN
         if ext and dev.get("uuid") and (dev.get("fstype") or "") not in NO_FS and UUID_RE.match(dev["uuid"]):
             size = dev.get("size")
             found.append({"uuid": dev["uuid"], "label": dev.get("label") or "", "dev": dev.get("path") or "",
