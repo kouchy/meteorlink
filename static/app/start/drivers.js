@@ -142,6 +142,15 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
     limFix(el, s, lim);
     el.addEventListener('change', () => { if (limFix(el, s, lim)) el.dispatchEvent(new Event('input')); });
   });
+  // a field with a list of files: the browser lists only the files like the text in it; emptied while it has the
+  // focus (its value shown as the placeholder), every file is offered; left without a choice, the value comes back
+  box.querySelectorAll('input[list]').forEach(el => {
+    el.addEventListener('focus', () => { if (!el.value) return; el.dataset.was = el.value; el.dataset.ph = el.placeholder; el.placeholder = el.value; el.value = ''; });
+    el.addEventListener('input', () => { if (el.dataset.was !== undefined) el.dataset.typed = '1'; });   // emptied on purpose: stays empty
+    el.addEventListener('blur', () => { if (el.dataset.was === undefined) return;
+      if (!el.value && !el.dataset.typed) el.value = el.dataset.was;
+      el.placeholder = el.dataset.ph; delete el.dataset.was; delete el.dataset.ph; delete el.dataset.typed; });
+  });
   const again = el => { if (deps.has(el.dataset.set)) setTimeout(() => setFields(box, key, onChange)); };   // the ranges that follow it
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
     if (SYNC.on) { again(el); return; }   // a value copied from the other form: stored already
