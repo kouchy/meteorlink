@@ -164,8 +164,10 @@ automount = true
 **Camera / Replay → Source: Camera preview** shows a camera for focusing and framing, without recording a night: a
 short acquisition into RAM (the `preview` command of its driver), nothing kept, that stops by itself after the
 minutes chosen. **A preview per camera, several at once**: choose a camera in the **Camera settings** panel, **▶ Start
-preview**, then another camera and its preview; the buttons above the image (one per camera previewed) show each, and
-make it the camera of the panel. **↻ Restart the preview** opens the camera of the panel again with the settings of
+preview**, then another camera and its preview; the buttons at the left of the playback bar (one per camera
+previewed) show each, and make it the camera of the panel. The preview has its commands in the playback bar, in the
+place of Play: **▶ Start preview**, **■ Stop preview**, **■ Stop all**, and at its right how many minutes a preview
+lasts; like the playback bar of a night, its grip ⠿ moves it above the image (compact) or back under it. **↻ Restart the preview** opens the camera of the panel again with the settings of
 the panel; **■ Stop preview** stops its preview, **■ Stop all** every one. A camera that records a night has no
 preview (its live view is in Monitor); starting the night of a camera stops its preview only. A banner says whether
 the image is of the REAL CAMERA or a simulated one. The panel shows the settings of the driver of the camera chosen

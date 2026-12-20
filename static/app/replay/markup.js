@@ -1,7 +1,7 @@
 // The markup of the viewer of a recorded night (Camera / Replay of MeteorLink Campaign, the viewer of MeteorLink
 // Catalog): one copy for both pages. mountReplay() puts it in place of an element, before the init() of the replay
 // modules run (they look their elements up by id). What only a page has goes in its slots: an element of that page
-// with the id of a slot (r_prevRow: the camera preview, r_right: the camera settings) takes the place of the empty one.
+// with the id of a slot (r_right: the camera settings) takes the place of the empty one.
 
 const HTML = `
   <div class="row" id="r_srcRow" style="align-items:center">
@@ -66,7 +66,6 @@ const HTML = `
     </span>
     <div id="r_srcbar" class="srcbar">Source: —</div>
   </div>
-  <div id="r_prevRow" data-r-slot style="display:none"></div>
   <div id="r_load" class="loadbar" style="display:none"><div class="track"><i></i></div><span></span></div>
   <div id="r_imgBox" style="position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#000; border:1px solid var(--line); border-radius:4px">
     <canvas id="r_img" style="display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#000"></canvas>
@@ -80,6 +79,12 @@ const HTML = `
       <span class="gt-grip" id="r_tpGrip" title="Drag the playback bar above the image (at the right of the toolbar, compact) or back under it">⠿</span>
       <button class="btn" id="r_live" title="follow the newest frame of the running night (l)" style="display:none">● Live</button>
       <label id="r_periodL" style="display:none" title="How often the newest frame is shown while following the running night (or the camera preview). Faster = more CPU on meteor (one PNG per image) and more Wi-Fi traffic. The camera makes 25 images per second: 1/25 s shows them all, nothing faster exists. The real rate is limited by the loading time of an image, shown in ms under the timeline (about 30 ms at scale 1/2, 60 to 130 ms at 1/1).">refresh<select id="r_period"><option value="0.04" title="every frame of the camera (25 per second): use Image ▾ Resolution 1/2 or 1/4, at 1/1 an image takes longer than that to load">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+      <span class="seg" id="prevCams" role="tablist" aria-label="The cameras previewed now" title="The cameras previewed now: a click shows one (and its settings)" hidden></span>
+    </span>
+    <span class="tgrp" id="r_pvgrp" role="group" aria-label="Camera preview" style="display:none">
+      <button class="btn" id="prevStart" data-op title="Opens this camera (settings of the Camera panel below) into RAM only; the previews of the other cameras go on">▶ Start preview</button>
+      <button class="btn" id="prevStop" data-op title="Stops the preview of this camera">■ Stop preview</button>
+      <button class="btn" id="prevStopAll" data-op title="Stops the preview of every camera" hidden>■ Stop all</button>
     </span>
     <span class="tgrp rnav" role="group" aria-label="Playback">
       <button class="btn rnav" id="r_prevm" title="previous meteor (p)">⏮</button>
@@ -89,6 +94,8 @@ const HTML = `
       <button class="btn rnav" id="r_nextm" title="next meteor (n)">⏭</button>
     </span>
     <span class="tside end">
+      <span class="lvl warn" id="prevMsg"></span>
+      <label id="r_pvMin" style="display:none" title="A preview stops by itself after this many minutes (0.5 to 30): the camera is never left open">Stops by itself after (min)<input id="p_min" type="number" value="10" min="0.5" max="30" size="4"></label>
       <label class="rnav" title="Playback speed">Speed<select id="r_speed"><option value="0.25">×0.25</option><option value="0.5">×0.5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="10">×10</option></select></label>
     </span>
   </div>

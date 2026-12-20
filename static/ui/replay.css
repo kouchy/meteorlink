@@ -299,3 +299,12 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .gtprow .pdone { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
 .gtprow .pdone.accepted { color: var(--ok); }
 .gtprop .gtfoot .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); gap: var(--sp-1); font-size: var(--fs-sm); }
+/* the camera preview in the playback bar: Start (the main button, as Play), Stop, Stop all; its minutes at the right */
+.transport .tgrp #prevStart { min-width: 9rem; padding: 0 var(--sp-4); margin: 0 var(--sp-1); font-weight: 600;
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.transport .tgrp #prevStart:disabled { background: transparent; border-color: transparent; color: var(--text-muted); }
+.transport .tgrp #prevStop:not(:disabled) { color: var(--err); }
+.transport input#p_min { width: 4.5em; height: var(--ctl-h-sm); font-size: var(--fs-sm); }
+.transport #prevCams button { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
+#r_transport.top label input { font-size: var(--fs-sm); }
+#r_transport.top .tgrp #prevStart { min-width: 0; padding: 0 var(--sp-2); }

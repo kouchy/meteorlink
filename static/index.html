@@ -417,18 +417,10 @@
     Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, b back to the first frame, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</p>
   <div id="r_mount"></div>
   <div id="r_slots" hidden>
-  <div class="row" id="r_prevRow" style="display:none">
-    <span class="seg" id="prevCams" role="tablist" aria-label="The cameras previewed now" title="The cameras previewed now: a click shows one (and its settings)"></span>
-    <button class="btn primary" id="prevStart" data-op title="Opens this camera (settings of the Camera panel below) into RAM only; the previews of the other cameras go on">▶ Start preview</button>
-    <button class="btn danger" id="prevStop" data-op title="Stops the preview of this camera">■ Stop preview</button>
-    <button class="btn" id="prevStopAll" data-op title="Stops the preview of every camera" hidden>■ Stop all</button>
-    <label>Stops by itself after (min)<input id="p_min" type="number" value="10" min="0.5" max="30" size="4"></label>
-    <span class="lvl warn" id="prevMsg" style="align-self:center"></span>
-  </div>
     <div id="r_right" style="display:none">
       <h2>Camera settings</h2>
       <p class="note">Used by <b>▶ Start preview</b>: a preview per camera, several at once (choose a camera, start its
-        preview, then another one; the buttons above the image show each). <b>Apply &amp; read back</b> writes them into
+        preview, then another one; the buttons of the playback bar show each). <b>Apply &amp; read back</b> writes them into
         the camera (the <span class="mono">configure</span> command of its driver) and shows the values it really took.
         A preview goes to RAM only, nothing is kept, and it stops by itself; starting a night of a camera stops its
         preview. The settings are shared with Start; a <b>camera preset</b> keeps a set of them under a name, offered

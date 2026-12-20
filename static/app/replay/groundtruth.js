@@ -412,7 +412,7 @@ export async function rOpen(src) {   // show this source (see R.src in source.js
   document.querySelectorAll('#tab-replay .rnav').forEach(e => e.style.display = pv ? 'none' : '');
   $('#r_tl').style.display = pv ? 'none' : '';
   $('#r_legend').style.display = pv ? 'none' : 'flex';
-  $('#r_prevRow').style.display = pv ? '' : 'none';
+  $('#r_pvgrp').style.display = pv ? '' : 'none'; $('#r_pvMin').style.display = pv ? '' : 'none';   // the preview in the playback bar
   $('#r_left').style.display = pv ? 'none' : ''; $('#r_right').style.display = pv ? '' : 'none';
   $('#ol_bar').style.display = pv ? 'none' : '';   // the list may be docked beside the preview
   rActions();
