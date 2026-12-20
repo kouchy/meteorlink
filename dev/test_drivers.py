@@ -1142,6 +1142,21 @@ if "--list" in a:
     if os.environ.get("PYLON_CAMEMU"):
         cams.append({"serial": "0815-0000", "model": "Emulation", "device_class": "BaslerCamEmu"})
     print(json.dumps({"cameras": cams})); sys.exit(0)
+if "--limits" in a:   # as the acA2040-55um of meteor, or the emulator
+    if os.environ.get("FAKE_LIMITS_FAIL"):
+        say("(EE) The device is controlled by another application"); sys.exit(1)
+    if os.environ.get("PYLON_CAMEMU"):
+        print(json.dumps({"serial": "0815-0000", "model": "Emulation", "pixel_format": "Mono8",
+                          "exposure_us": {"min": 1, "max": 10000000, "step": 0.1}, "gain_db": {"min": 0, "max": 48.0000000435},
+                          "pixel_formats": ["Mono8", "Mono12", "Mono16"], "black_level": {"Mono8": {"min": 0, "max": 1023}}}))
+    else:
+        print(json.dumps({"serial": a[a.index("--serial") + 1], "model": "acA2040-55um", "pixel_format": "Mono12p",
+                          "exposure_us": {"min": 27, "max": 10000000, "step": 1}, "gain_db": {"min": 0, "max": 24},
+                          "gamma": {"min": 0, "max": 3.99998474121}, "fps": {"min": 0.0029, "max": 1000000},
+                          "pixel_formats": ["Mono8", "Mono12p", "Mono12"],
+                          "black_level": {"Mono8": {"min": 0, "max": 31.9375, "step": 0.0625},
+                                          "Mono12p": {"min": 0, "max": 511, "step": 1}, "Mono12": {"min": 0, "max": 511, "step": 1}}}))
+    sys.exit(0)
 if os.environ.get("FAKE_REFUSE"):
     say("(EE) camera configuration failed: PixelFormat not available"); sys.exit(1)
 if "--configure-only" in a:
@@ -1190,7 +1205,7 @@ def basler_calls(env, what=None):
     """The calls of the fake program: acquisitions and configurations, or what = "--list"."""
     with open(env["FAKE_LOG"]) as f:
         calls = [json.loads(line) for line in f if '"--help"' not in line]
-    return [c for c in calls if ("--list" in c["argv"]) == (what == "--list")]
+    return [c for c in calls if ("--list" in c["argv"]) == (what == "--list") and ("--limits" in c["argv"]) == (what == "--limits")]
 
 
 def usb_device(env, port, serial, speed, product="acA1920-40um"):
@@ -1205,6 +1220,34 @@ def probe_ids(env, **more):
     rc, out, err = run([BASLER, "probe"], env=dict(env, **more))
     assert rc == 0, err
     return [(c["id"], c.get("usb_mbps"), bool(c.get("problem"))) for c in json.loads(out)["cameras"]]
+
+
+def test_basler_limits(tmp):
+    """probe: the ranges of each camera, read once (--limits) when the list of pylon is made, kept by serial; a camera
+    that cannot be opened has none, and is tried again with the next list."""
+    env = fake_basler(tmp)
+    rc, out, err = run([BASLER, "probe"], env=dict(env, FAKE_LIMITS_FAIL="1"))
+    assert rc == 0 and not any("limits" in c for c in json.loads(out)["cameras"]), out   # held by another program
+    os.remove(env["METEORLINK_BASLER_CACHE"])   # the next list
+    rc, out, err = run([BASLER, "probe"], env=env)
+    cams = {c["id"]: c for c in json.loads(out)["cameras"]}
+    assert cams["40123456"]["limits"] == {
+        "exposure_us": {"min": 27, "max": 10000000, "step": 1}, "gain": {"min": 0, "max": 24},
+        "pixel_format": {"choices": ["Mono8", "Mono12p", "Mono12"]},
+        "black_level": {"by": {"pixel_format": {"Mono8": {"min": 0, "max": 31.9375, "step": 0.0625},
+                                                "Mono12p": {"min": 0, "max": 511, "step": 1},
+                                                "Mono12": {"min": 0, "max": 511, "step": 1}}}}}, cams["40123456"]["limits"]
+    emu = cams["emulator"]["limits"]   # the emulator records Mono8 only; an exposure step under 1 us is not kept
+    assert emu["pixel_format"] == {"choices": ["Mono8"]} and emu["exposure_us"] == {"min": 1, "max": 10000000}, emu
+    assert emu["gain"] == {"min": 0, "max": 48}, emu
+    n = len(basler_calls(env, "--limits"))
+    assert n == 4 and all(("--serial" in c["argv"]) for c in basler_calls(env, "--limits")), basler_calls(env, "--limits")   # 2 refused, 2 read
+    c = json.load(open(env["METEORLINK_BASLER_CACHE"]))
+    c["t"] = 0   # the list made again: the ranges are not read again
+    json.dump(c, open(env["METEORLINK_BASLER_CACHE"], "w"))
+    rc, out, err = run([BASLER, "probe"], env=env)
+    assert len(basler_calls(env, "--list")) == 3 and len(basler_calls(env, "--limits")) == n
+    assert json.loads(out)["cameras"][0]["limits"]["gain"] == {"min": 0, "max": 24}
 
 
 def test_basler_list(tmp):

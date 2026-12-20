@@ -63,8 +63,17 @@ export function setEffective(key, values) {   // what the camera will get: the v
 let DL = 0;   // ids of the lists of files (one per field: the same setting is in Start and in Camera / Replay)
 // What this camera takes of a setting (probe, "limits" of the camera: docs/dev/camera-drivers.md): off (the field is
 // greyed, its value not sent: the camera keeps its own), or a range in the unit of the setting (the default of the
-// manifest, "as the camera has it", stays allowed), or the names of its controls
-const limOf = (key, name) => ((camOf(key) || {}).limits || {})[name] || null;
+// manifest, "as the camera has it", stays allowed), the choices it has, or the names of its controls. A range that
+// depends on another setting (by: the black level of a Basler camera follows its pixel format) is the one of the
+// value that setting has (vals)
+const limRaw = (key, name) => ((camOf(key) || {}).limits || {})[name] || null;
+function limOf(key, name, vals) {
+  const lim = limRaw(key, name);
+  if (!lim || !lim.by) return lim;
+  const [f, map] = Object.entries(lim.by)[0] || [], v = String((vals || {})[f]);
+  return (map || {})[v] || {off: true, why: `not with the ${f.replace(/_/g, ' ')} ${v}`};
+}
+const limNum = lim => !!lim && !lim.off && (lim.min != null || lim.max != null);   // a range to keep to
 function limRange(s, lim) {   // [lo, hi, step] a value typed must keep to (null: no bound), from the manifest and the camera
   let lo = s.min ?? null, hi = s.max ?? null;
   if (lim && lim.min != null) lo = lo == null ? lim.min : Math.max(lo, lim.min);
@@ -75,16 +84,17 @@ function limText(s, lim) {   // what the help of the field adds for this camera
   if (!lim) return '';
   if (lim.off) return `\nThis camera: not possible (${lim.why || 'no such control'}): it keeps its own.`;
   if (lim.names) return `\nThis camera has: ${lim.names.join(', ')}.`;
+  if (lim.choices) return `\nThis camera has: ${lim.choices.join(', ')}.`;
   const [lo, hi] = limRange(s, lim), u = s.unit ? ' ' + s.unit : '';
-  return lo != null && hi != null ? `\nThis camera: ${lo} to ${hi}${u}${s.default < lo || s.default > hi ? ` (${s.default}: as the camera has it)` : ''}.` : '';
+  return lo != null && hi != null ? `\nThis camera: ${lo} to ${hi}${u}${s.default < lo || s.default > hi ? ` (and ${s.default}, the default: see above)` : ''}.` : '';
 }
 function limFix(el, s, lim) {   // a value out of the range of the camera: brought back into it (the default stays)
   const x = el.value.trim();
-  if (x === '' || !lim || lim.off || lim.names) return false;
-  let v = Number(x);
+  if (x === '' || !limNum(lim)) return false;
+  let v = Number(x);   // a word (gain "max") is left as it is
   if (!Number.isFinite(v) || v === Number(s.default)) return false;
   const [lo, hi, step] = limRange(s, lim);
-  if (step && lo != null) v = lo + Math.round((v - lo) / step) * step;
+  if (step && lo != null) v = +(lo + Math.round((v - lo) / step) * step).toFixed(6);
   if (lo != null) v = Math.max(lo, v);
   if (hi != null) v = Math.min(hi, v);
   if (v === Number(x)) return false;
@@ -98,7 +108,8 @@ function field(drv, s, v, files, lim) {
   const data = `data-drv="${esc(drv)}" data-set="${esc(s.name)}" data-def="${esc(String(s.default))}"${off ? ' disabled' : ''}`;
   const lclass = off ? ' class="off"' : '';
   if (s.type === 'enum')
-    return `<label${lclass} title="${t}">${lab}<select ${data}>${(s.choices || []).map(c => `<option ${String(c) === String(v !== undefined ? v : s.default) ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+    return `<label${lclass} title="${t}">${lab}<select ${data}>${(s.choices || []).map(c => `<option ${String(c) === String(v !== undefined ? v : s.default) ? 'selected' : ''}` +
+      `${lim && lim.choices && !lim.choices.includes(String(c)) ? ' disabled' : ''}>${esc(c)}</option>`).join('')}</select></label>`;   // a choice the camera has not: greyed
   if (s.type === 'bool')
     return `<label class="cb${off ? ' off' : ''}" title="${t}"><input type="checkbox" ${data} ${(v !== undefined ? v === true || v === 'true' : s.default) ? 'checked' : ''}> ${lab}</label>`;
   if (s.type === 'int' || s.type === 'float') {   // the input bounds: those of the camera, widened to the default
@@ -119,16 +130,19 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
   box.dataset.key = key || '';
   if (!d) { box.innerHTML = ''; box.dataset.drv = ''; return; }
   const cur = setStored(d.name), S = d.settings || [];
+  const eff = Object.fromEntries(S.map(s => [s.name, cur[s.name] !== undefined ? cur[s.name] : s.default]));
+  const deps = new Set(S.flatMap(s => { const l = limRaw(key, s.name); return l && l.by ? Object.keys(l.by) : []; }));   // the pixel format of a Basler
   box.dataset.drv = d.name;
-  box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name], (d.files || {})[s.name], limOf(key, s.name))).join('')}</div>` : '<p class="note">this driver has no setting</p>';
+  box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name], (d.files || {})[s.name], limOf(key, s.name, eff))).join('')}</div>` : '<p class="note">this driver has no setting</p>';
   S.forEach(s => {   // the range of this camera: a value kept from another one brought into it now, one typed when it is left
-    const el = box.querySelector(`[data-set="${s.name}"]`), lim = limOf(key, s.name);
-    if (!el || el.type !== 'number' || !lim || lim.off) return;
+    const el = box.querySelector(`[data-set="${s.name}"]`), lim = limOf(key, s.name, eff);
+    if (!el || el.tagName !== 'INPUT' || el.type === 'checkbox' || !limNum(lim)) return;
     limFix(el, s, lim);
     el.addEventListener('change', () => { if (limFix(el, s, lim)) el.dispatchEvent(new Event('input')); });
   });
+  const again = el => { if (deps.has(el.dataset.set)) setTimeout(() => setFields(box, key, onChange)); };   // the ranges that follow it
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
-    if (SYNC.on) return;   // a value copied from the other form: stored already
+    if (SYNC.on) { again(el); return; }   // a value copied from the other form: stored already
     const v = setStored(d.name), x = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (el.type === 'checkbox' ? x === (el.dataset.def === 'true') : x === '') delete v[el.dataset.set]; else v[el.dataset.set] = x;
     setStore(d.name, v);
@@ -139,6 +153,7 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
       try { o.dispatchEvent(new Event('change', {bubbles: true})); } finally { SYNC.on = false; }   // the tab of Start keeps it
     });
     if (onChange) onChange();
+    again(el);
   }));
 }
 

@@ -54,6 +54,7 @@ CACHE = os.environ.get("METEORLINK_BASLER_CACHE") or os.path.join(
 LIST_TTL_S = 600      # the list of pylon is made again at least this often (when the program does not run)
 LIST_RETRY_S = 30     # ...and after this when it failed, or saw fewer cameras than there are on USB
 LIST_TIMEOUT_S = 15   # basler_meteor_night --list: the initialisation of pylon included
+LIMITS_TIMEOUT_S = 20  # basler_meteor_night --limits: pylon, the camera opened, each pixel format tried
 BASLER_VENDOR = "2676"
 EMULATOR, EMULATOR_SERIAL = "emulator", "0815-0000"
 DEFAULT_EXPOSURE_US = 40000    # as run_night.sh: without a .pfs, the exposure of the acA1920-40um at 25 fps
@@ -176,14 +177,68 @@ def pylon_list(usb):
     except (OSError, ValueError, KeyError, TypeError) as e:
         cams, err = None, "basler_meteor_night --list: %s" % e
     real = [c for c in cams or [] if c.get("device_class") != "BaslerCamEmu"]
-    write_cache({"t": time.time(), "usb": sig, "bin": BIN, "cameras": cams, "error": err,
+    limits = dict(cache.get("limits") or {}) if cache.get("bin") == BIN else {}
+    for c in cams or []:   # each camera once: its ranges do not change (kept by serial in the cache)
+        if c["serial"] not in limits:
+            got = read_limits(c["serial"], c.get("device_class") == "BaslerCamEmu")
+            if got:
+                limits[c["serial"]] = got
+    write_cache({"t": time.time(), "usb": sig, "bin": BIN, "cameras": cams, "error": err, "limits": limits,
                  "ttl": LIST_TTL_S if cams is not None and len(real) >= len(usb) else LIST_RETRY_S})   # one missing: soon
     return cams, err
 
 
-def emulator_entry():
-    return {"id": EMULATOR, "model": "pylon camera emulator (test pattern)", "serial": EMULATOR_SERIAL,
-            "simulated": True, "pixel_formats": ["Mono8"], "detail": "no camera used: a test pattern, for a try"}
+def read_limits(serial, emulator=False):
+    """The ranges of one camera (basler_meteor_night --limits: it opens the camera; called only when the program does
+    not run, with no camera then), or None when it cannot be opened (another program holds it, pylon Viewer...)."""
+    try:
+        r = subprocess.run([BIN, "--limits", "--serial", serial], capture_output=True, text=True, errors="replace",
+                           timeout=LIMITS_TIMEOUT_S, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, PYLON_CAMEMU="1") if emulator else None)
+        js = json.loads(r.stdout[r.stdout.find("{"):r.stdout.rfind("}") + 1]) if r.returncode == 0 and "{" in r.stdout else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return js if isinstance(js, dict) else None
+
+
+def limits_view(raw):
+    """What a camera takes of the settings (probe, 'limits': docs/dev/camera-drivers.md), from its --limits: the range
+    of the exposure and of the gain, the pixel formats it has, the black level of each pixel format (its range follows
+    the bit depth). The frame rate and the gamma keep the bounds of the manifest (the highest rate depends on the
+    exposure; the gamma 0 means "as the .pfs")."""
+    lim = {}
+    num = lambda x: int(x) if float(x).is_integer() else round(float(x), 6)   # noqa: E731
+    try:
+        e = raw.get("exposure_us")
+        if isinstance(e, dict):
+            lim["exposure_us"] = dict({"min": max(1, int(-(-float(e["min"]) // 1))), "max": int(float(e["max"]))},
+                                      **({"step": int(e["step"])} if float(e.get("step") or 0) >= 1 else {}))
+        g = raw.get("gain_db")
+        if isinstance(g, dict):
+            lim["gain"] = {"min": num(g["min"]), "max": num(g["max"])}
+        pf = raw.get("pixel_formats")
+        if isinstance(pf, list) and pf:
+            lim["pixel_format"] = {"choices": [str(x) for x in pf]}
+        b = raw.get("black_level")
+        if isinstance(b, dict) and b:
+            lim["black_level"] = {"by": {"pixel_format": {
+                str(f): dict({"min": num(r["min"]), "max": num(r["max"])}, **({"step": num(r["step"])} if r.get("step") else {}))
+                for f, r in b.items() if isinstance(r, dict)}}}
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return lim
+
+
+def cached_limits():
+    return {s: limits_view(v) for s, v in (read_cache().get("limits") or {}).items() if isinstance(v, dict)}
+
+
+def emulator_entry(lim=None):
+    e = {"id": EMULATOR, "model": "pylon camera emulator (test pattern)", "serial": EMULATOR_SERIAL,
+         "simulated": True, "pixel_formats": ["Mono8"], "detail": "no camera used: a test pattern, for a try"}
+    if lim:   # the emulator records Mono8 only (the driver asks for it)
+        e["limits"] = dict(lim, pixel_format={"choices": ["Mono8"]})
+    return e
 
 
 def cameras():
@@ -224,8 +279,12 @@ def cameras():
         c.pop("port", None)
         if usb_problem(c.get("usb_mbps")):
             c["problem"], c["alert"] = usb_problem(c["usb_mbps"]), "error"   # alert: said in the notification center
+    lims = cached_limits()
+    for c in out:   # the ranges read once from each camera (--limits), by serial
+        if lims.get(c["id"]):
+            c["limits"] = lims[c["id"]]
     if os.access(BIN, os.X_OK):
-        out.append(emulator_entry())
+        out.append(emulator_entry(lims.get(EMULATOR_SERIAL)))
     return out
 
 

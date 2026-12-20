@@ -1567,7 +1567,11 @@ def log_view(w, now, which, n_lines, run_name=""):
 
 SHIPPED_BASLER = "fmdt_sen_acA1920-40um_lens_12_5mm_1_4f"
 CAMERAS = [   # what the drivers see on the simulated machine (probe)
-    {"id": "40000000", "model": "acA1920-40um", "serial": "40000000", "port": "USB 3 (SuperSpeed)", "driver": "basler"},
+    {"id": "40000000", "model": "acA1920-40um", "serial": "40000000", "port": "USB 3 (SuperSpeed)", "driver": "basler",
+     "limits": {"exposure_us": {"min": 27, "max": 10000000, "step": 1}, "gain": {"min": 0, "max": 24},   # as its --limits
+                "pixel_format": {"choices": ["Mono8", "Mono12p", "Mono12"]},
+                "black_level": {"by": {"pixel_format": {"Mono8": {"min": 0, "max": 31.9375, "step": 0.0625},
+                                                        "Mono12p": {"min": 0, "max": 511, "step": 1}, "Mono12": {"min": 0, "max": 511, "step": 1}}}}}},
     {"id": "emulator", "model": "pylon camera emulator (test pattern)", "serial": "0815-0000", "simulated": True, "driver": "basler"},
     {"id": DEMO_VIDEOS_DIR + "/geminids_2025.toml#Geminids 2025", "name": "Geminids 2025", "model": "Demo camera", "serial": "Geminids 2025", "simulated": True, "driver": "demo",
      "note": "8 videos of the Geminids 2025, %dx%d" % (DW, DH)},

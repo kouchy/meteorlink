@@ -162,7 +162,8 @@ Campaign), `width`, `height`, `pixel_formats`, `detail` and
 driver knows them; `alert` (`error` or `warn`) when that problem must also be said in the notification center of
 Campaign (a Basler camera on USB 2: a hardware fault to fix on the spot, not a setting). Campaign looks at the
 drivers again every 5 min outside a night (not while a preview or a configuration runs), and at the driver of the night
-during a night. `probe` opens no camera that another program could be using.
+during a night. `probe` takes no camera another program is using (the Basler driver opens each camera once, to
+read its `limits`, only when none records and when no other program holds it).
 
 `limits` (optional, per camera): what this camera takes of the settings of the manifest, one entry per setting it
 narrows. The Camera tab and Start follow it:
@@ -172,6 +173,8 @@ narrows. The Camera tab and Start follow it:
 | `{"off": true, "why": "..."}` | the camera cannot take this setting (no such control) | greyed, its value not sent: the camera keeps its own; `why` in its help |
 | `{"min": a, "max": b, "step": s}` | the range of this camera, in the unit of the setting (`step` optional) | bounded; a value typed out of it is brought back into it when the field is left. The default of the manifest (`0`, `-1`: "as the camera has it") stays allowed |
 | `{"names": [...]}` | for a free setting naming controls: the names this camera has | its help lists them |
+| `{"choices": [...]}` | for an `enum`: the choices this camera has | the others are greyed |
+| `{"by": {"<setting>": {"<value>": entry, ...}}}` | the entry depends on the value of another setting (the range of the black level of a Basler camera follows its pixel format) | the entry of the value chosen; a value without one: off. The field follows when the other one changes |
 
 A camera without `limits`, or a setting without an entry, is bounded by the manifest only. The driver still refuses
 a value the camera cannot take (`configure`, `acquire`: exit status 1).
@@ -491,6 +494,7 @@ the camera is open).
 | Contract | `basler_meteor_night` |
 |---|---|
 | `probe` | `basler_meteor_night --list` (with `PYLON_CAMEMU=1`): the cameras pylon sees, none opened; the id is the serial of pylon, the one `--serial` opens. Matched with the USB devices of vendor `2676` in `/sys/bus/usb/devices` (by serial, or one on each side) for the port and the speed: below 5000 Mb/s, a `problem` (USB 2). The list of pylon is kept in `~/.cache/meteorlink/basler_cameras.json` and made again only when the Basler USB devices change or after 10 min (30 s after a failure, or a list with fewer cameras than on USB), **never while `basler_meteor_night` runs with a camera** (Campaign probes every 10 s during a night): then the cameras of the cache still on USB. Below 5000 Mb/s also `alert = "error"`. Without the program or when pylon fails: the USB devices, by their USB serial. The emulator last |
+| `limits` (probe) | `basler_meteor_night --limits --serial SN`: the camera is opened to read the ranges of `ExposureTime`, `Gain` (dB), the pixel formats it has and the range of `BlackLevel` in each of them (the pixel format is set to read it, then put back; nothing else is written). Once per camera, when the list of pylon is made (never while `basler_meteor_night` runs), kept by serial in the cache of the list. A camera another program holds (pylon Viewer) has none until the next list. The frame rate and the gamma keep the bounds of the manifest |
 | `check` | the program built, the camera seen (as `probe` lists it; on USB 3), `usbfs_memory_mb`, the `.pfs` file |
 | `configure --settings F` | `--configure-only --serial SN --config <pfs> --gain --gamma --fps --pixel-format [--exposure-us]`; prints its line `(II) camera settings:` |
 | `preview --out DIR` | `--night-dir DIR --segment-s 2 --duration-min M ...` |

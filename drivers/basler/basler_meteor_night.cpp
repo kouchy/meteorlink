@@ -61,6 +61,7 @@ struct Options {
     string night_dir;          // the folder of a night, layout 2: the files go into its sub-folders (out_file)
     string serial;             // camera serial number (empty = first camera found)
     bool list = false;         // --list: the cameras pylon sees, as JSON, then exit (no camera opened)
+    bool limits = false;       // --limits: the ranges of the camera (exposure, gain, black level), as JSON, then exit
     double duration_s = 0;     // 0 = no limit
     time_t until = 0;          // UTC stop time (0 = no limit)
     int segment_s = 60;        // duration of one raw segment
@@ -94,6 +95,9 @@ static void usage(const char* prog) {
     cerr << "Usage: " << prog << " [--config <cam.pfs>] --out-dir <dir> [options]\n"
          << "       " << prog << " --configure-only [--config <cam.pfs>] [camera settings] [--save-pfs <out.pfs>]\n"
          << "       " << prog << " --list    the cameras pylon sees (JSON on stdout; none is opened)\n"
+         << "       " << prog << " --limits [--serial <SN>]   the ranges of the camera (JSON on stdout): it is opened,\n"
+         << "                 nothing is written into it (the pixel format, changed to read the black level of each,\n"
+         << "                 is put back)\n"
          << "Camera settings (applied after the .pfs file, auto exposure/gain are always disabled):\n"
          << "  --exposure-us <us>     Fixed exposure time in microseconds (e.g. 40000)\n"
          << "  --gain <dB|max>        Gain in dB, or 'max' for the maximum gain of the camera\n"
@@ -182,6 +186,7 @@ static bool parse_args(int argc, char** argv, Options& o) {
         else if (a == "--pixel-format") o.pixel_format = next();
         else if (a == "--configure-only") o.configure_only = true;
         else if (a == "--list") o.list = true;
+        else if (a == "--limits") o.limits = true;
         else if (a == "--save-pfs") o.save_pfs = next();
         else if (a == "--help" || a == "-h") return false;
         else throw runtime_error("unknown option " + a);
@@ -190,7 +195,7 @@ static bool parse_args(int argc, char** argv, Options& o) {
         if (!o.out_dir.empty()) throw runtime_error("give --out-dir or --night-dir, not both");
         o.out_dir = o.night_dir + "/recording";
     }
-    if (!o.configure_only && !o.list && o.out_dir.empty()) return false;
+    if (!o.configure_only && !o.list && !o.limits && o.out_dir.empty()) return false;
     if (!o.gain.empty() && o.gain != "max") stod(o.gain); // throws if not a number
     if (o.segment_s < 1 || o.fmdt_backlog < 1 || o.status_s < 1) throw runtime_error("invalid option value");
     return true;
@@ -278,6 +283,29 @@ static string node_value(GenApi::INodeMap& nm, initializer_list<const char*> nam
     for (auto n : names) {
         GenApi::CValuePtr v(nm.GetNode(n));
         if (v.IsValid() && GenApi::IsReadable(v)) return string(v->ToString().c_str());
+    }
+    return "";
+}
+
+// The range of the first readable number node among `names`, as JSON {"min": a, "max": b[, "step": s]}; "" when none
+static string node_range(GenApi::INodeMap& nm, initializer_list<const char*> names) {
+    ostringstream js;
+    js << setprecision(12);
+    for (auto n : names) {
+        GenApi::INode* node = nm.GetNode(n);
+        if (!node || !GenApi::IsReadable(node)) continue;
+        GenApi::CFloatPtr f(node);
+        if (f.IsValid()) {
+            js << "{\"min\": " << f->GetMin() << ", \"max\": " << f->GetMax();
+            if (f->HasInc()) js << ", \"step\": " << f->GetInc();
+            js << "}";
+            return js.str();
+        }
+        GenApi::CIntegerPtr i(node);
+        if (i.IsValid()) {
+            js << "{\"min\": " << i->GetMin() << ", \"max\": " << i->GetMax() << ", \"step\": " << i->GetInc() << "}";
+            return js.str();
+        }
     }
     return "";
 }
@@ -1015,6 +1043,63 @@ int main(int argc, char** argv) {
             cout << "\n]}" << endl;
         } catch (const GenericException& e) {
             logmsg(string("(EE) ") + e.GetDescription());
+            r = 1;
+        }
+        PylonTerminate();
+        return r;
+    }
+
+    if (o.limits) {   // the camera is opened to read its ranges; nothing is written into it but the pixel format, put back
+        PylonInitialize();
+        int r = 0;
+        try {
+            CInstantCamera cam(create_device(o));
+            cam.Open();
+            GenApi::INodeMap& nm = cam.GetNodeMap();
+            ostringstream js;
+            js << "{\"serial\": " << json_str(cam.GetDeviceInfo().GetSerialNumber().c_str())
+               << ", \"model\": " << json_str(cam.GetDeviceInfo().GetModelName().c_str())
+               << ", \"pixel_format\": " << json_str(node_value(nm, {"PixelFormat"}));
+            auto add = [&js](const char* key, const string& v) { if (!v.empty()) js << ", " << json_str(key) << ": " << v; };
+            add("exposure_us", node_range(nm, {"ExposureTime", "ExposureTimeAbs"}));
+            add("gain_db", node_range(nm, {"Gain", "GainAbs"}));
+            add("gamma", node_range(nm, {"Gamma"}));
+            add("fps", node_range(nm, {"AcquisitionFrameRate", "AcquisitionFrameRateAbs"}));
+            // the black level of each pixel format (its range follows the bit depth): the format is set to read it
+            GenApi::CEnumerationPtr pf(nm.GetNode("PixelFormat"));
+            string orig = node_value(nm, {"PixelFormat"});
+            js << ", \"pixel_formats\": [";   // those of the driver the camera has
+            bool first = true;
+            for (const char* f : {"Mono8", "Mono12p", "Mono12", "Mono16"}) {
+                GenApi::CEnumEntryPtr e(pf.IsValid() ? pf->GetEntryByName(f) : nullptr);
+                if (e.IsValid() && GenApi::IsAvailable(e)) { js << (first ? "" : ", ") << json_str(f); first = false; }
+            }
+            js << "], \"black_level\": {";
+            first = true;
+            for (const char* f : {"Mono8", "Mono12p", "Mono12", "Mono16"}) {
+                if (!pf.IsValid()) break;
+                GenApi::CEnumEntryPtr e(pf->GetEntryByName(f));
+                if (!e.IsValid() || !GenApi::IsAvailable(e)) continue;
+                try {
+                    if (node_value(nm, {"PixelFormat"}) != f) {   // the one in place now (orig, or the last one set)
+                        if (!GenApi::IsWritable(pf)) continue;
+                        pf->FromString(f);
+                    }
+                    string v = node_range(nm, {"BlackLevel", "BlackLevelAbs"});
+                    if (!v.empty()) { js << (first ? "" : ", ") << json_str(f) << ": " << v; first = false; }
+                } catch (const GenericException& ex) {
+                    logmsg(string("(WW) ") + f + ": " + ex.GetDescription());
+                }
+            }
+            js << "}";
+            if (!orig.empty() && pf.IsValid() && node_value(nm, {"PixelFormat"}) != orig) pf->FromString(orig.c_str());
+            cam.Close();
+            cout << js.str() << "}" << endl;
+        } catch (const GenericException& e) {
+            logmsg(string("(EE) ") + e.GetDescription());
+            r = 1;
+        } catch (const exception& e) {
+            logmsg(string("(EE) ") + e.what());
             r = 1;
         }
         PylonTerminate();
