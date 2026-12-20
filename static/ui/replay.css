@@ -308,3 +308,8 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .transport #prevCams button { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
 #r_transport.top label input { font-size: var(--fs-sm); }
 #r_transport.top .tgrp #prevStart { min-width: 0; padding: 0 var(--sp-2); }
+/* the button of a camera previewed: orange for a real camera, blue for a simulated one (the colours of the banners) */
+#prevCams button.pvcam.real { color: var(--warn); border-color: var(--warn-border); }
+#prevCams button.pvcam.sim { color: var(--info); border-color: var(--info-border); }
+#prevCams button.pvcam.real[aria-pressed="true"] { background: var(--warn-bg); }
+#prevCams button.pvcam.sim[aria-pressed="true"] { background: var(--info-bg); }

@@ -169,8 +169,8 @@ previewed) show each, and make it the camera of the panel. The preview has its c
 place of Play: **▶ Start preview**, **■ Stop preview**, **■ Stop all**, and at its right how many minutes a preview
 lasts; like the playback bar of a night, its grip ⠿ moves it above the image (compact) or back under it. **↻ Restart the preview** opens the camera of the panel again with the settings of
 the panel; **■ Stop preview** stops its preview, **■ Stop all** every one. A camera that records a night has no
-preview (its live view is in Monitor); starting the night of a camera stops its preview only. A banner says whether
-the image is of the REAL CAMERA or a simulated one. The panel shows the settings of the driver of the camera chosen
+preview (its live view is in Monitor); starting the night of a camera stops its preview only. The button of a camera
+previewed says whether it is real (orange, **REAL**) or simulated (blue); the one pressed is the camera shown. The panel shows the settings of the driver of the camera chosen
 (the same values as in Start); **Apply & read back**
 writes them into the camera (the `configure` command of the driver) and shows the values it took. For a driver that
 keeps its settings in a file of its own (a `.pfs` for a Basler camera), **Apply & save** also saves the configuration

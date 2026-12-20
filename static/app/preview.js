@@ -15,15 +15,15 @@ export function rPreviewInfo() {
   $('#r_periodL').style.display = '';
   $('#r_list').innerHTML = ''; $('#r_listNote').textContent = '';
   const L = ((ST && ST.preview) || {}).list || [], key = $('#c_cam').value, cur = pvOf(key);
-  const html = L.map(x => `<button type="button" data-cam="${esc(x.camera)}" aria-pressed="${x.camera === key}" title="${esc(x.label + (x.remaining_s != null ? ' · stops in ' + Math.round(x.remaining_s / 60) + ' min' : ''))}">◉ ${esc(x.camera_name || x.label)}</button>`).join('');
+  // a button per camera previewed: its name, REAL for a real camera (orange), blue for a simulated one; the one pressed
+  // is the camera shown (no banner over the image in a preview: the button says it)
+  const html = L.map(x => `<button type="button" data-cam="${esc(x.camera)}" aria-pressed="${x.camera === key}" class="pvcam ${x.simulated ? 'sim' : 'real'}" title="${esc(x.label + (x.remaining_s != null ? ' · stops in ' + Math.round(x.remaining_s / 60) + ' min' : ''))}">◉ ${esc(x.camera_name || x.label)}${x.simulated ? '' : ' · REAL'}</button>`).join('');
   if ($('#prevCams').dataset.html !== html) { $('#prevCams').innerHTML = html; $('#prevCams').dataset.html = html; }
   $('#prevCams').hidden = !L.length;
   $('#prevStopAll').hidden = L.length < 2;
   updActions();   // Start preview: updActions says why it cannot start
-  if (!cur) {   // no image: the buttons say what can be done (their tips), the banner only names a camera shown
-    $('#r_srcbar').style.display = 'none';
-    $('#r_info').textContent = '';
-  }
+  $('#r_srcbar').style.display = 'none';   // the button of the camera says which one is shown, real or simulated
+  if (!cur) $('#r_info').textContent = '';
 }
 export async function rFetchPreview() {
   const key = $('#c_cam').value;
@@ -40,8 +40,6 @@ export async function rFetchPreview() {
     const c = $('#r_img'), b = R.img;
     if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; rFitCanvas(); }
     const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(b, 0, 0);   // (a night may have left its scale: draw.js)
-    $('#r_srcbar').textContent = 'Source: ' + (meta.source_label || meta.source); $('#r_srcbar').style.display = '';
-    $('#r_srcbar').className = 'srcbar ' + (meta.source === 'preview-camera' ? 'camera' : meta.source === 'night' ? 'night' : 'demo');   // simulated: demo colours
     $('#r_info').textContent = `${meta.segment} #${meta.frame_in_segment} · ${meta.w}x${meta.h} ${meta.fmt} · 1/${meta.scale} · levels ${meta.black}-${meta.white}` +
       ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${Math.round(performance.now() - t0)} ms`;
   } catch (e) { $('#r_info').textContent = 'error: ' + e; }
