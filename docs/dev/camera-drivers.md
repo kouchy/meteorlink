@@ -444,8 +444,8 @@ that Campaign passes the choice like any other setting:
 
 | | `reader = "ffmpeg"` (default) | `reader = "direct"` |
 |---|---|---|
-| How | ffmpeg reads the device and writes 8-bit gray on a pipe (`-f v4l2 ... -f rawvideo -pix_fmt gray`) | the driver reads the device itself: the V4L2 system calls (`ioctl`, buffers mapped with `mmap`), Python standard library |
-| Formats of the device | all: YUYV, MJPEG, NV12, gray... | uncompressed only: GREY, YUYV, UYVY, NV12 (the gray is their luma, no conversion) |
+| How | ffmpeg reads the device and writes 8-bit gray on a pipe (`-f v4l2 ... -vf extractplanes=y -f rawvideo -pix_fmt gray`) | the driver reads the device itself: the V4L2 system calls (`ioctl`, buffers mapped with `mmap`), Python standard library |
+| Formats of the device | all: YUYV, MJPEG, NV12, gray... (the gray is their luma as the device sends it: `extractplanes=y`, not stretched from 16-235 to 0-255) | uncompressed only: GREY, YUYV, UYVY, NV12 (the gray is their luma, no conversion) |
 | Frames lost by the device | not seen: `gaps` stays 0 | counted: `Hardware_BlockID` is the sequence number of the device |
 | Time of a frame | when the driver read it; `Camera_Timestamp`: host monotonic clock | when the kernel took it (`Local_UT` corrected for the delay of the pipe); `timestamp_source = "kernel-monotonic"` |
 | Needs | ffmpeg 5.1 or newer (`-fps_mode`), ffprobe | 64-bit Linux, nothing else |

@@ -790,7 +790,7 @@ def test_v4l2_acquire(tmp):
     assert rc == 0, err
     ff = calls(env, "ffmpeg")[0]
     for x in (["-f", "v4l2"], ["-input_format", "yuyv422"], ["-video_size", "32x24"], ["-i", video0],
-              ["-pix_fmt", "gray"], ["-fps_mode", "passthrough"]):
+              ["-pix_fmt", "gray"], ["-fps_mode", "passthrough"], ["-vf", "extractplanes=y"]):   # Y as sent
         assert any(ff[k:k + 2] == x for k in range(len(ff))), (x, ff)
     s_, segs = segments(out)
     assert (s_["width"], s_["height"], s_["timestamp_source"], s_["camera_serial"]) == (32, 24, "host-monotonic", "SN1234")

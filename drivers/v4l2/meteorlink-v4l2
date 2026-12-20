@@ -5,7 +5,8 @@ docs/dev/camera-drivers.md).
 Two readers, chosen by the setting 'reader':
 
   - ffmpeg: ffmpeg reads the device (any format the webcam gives: YUYV, MJPEG, gray...) and writes 8-bit gray frames
-    on a pipe. Every format, but the frame counter and the time stamp of the device are lost.
+    on a pipe: the Y plane as the device sends it (extractplanes; a plain conversion to gray would stretch the video
+    range 16-235 to 0-255). Every format, but the frame counter and the time stamp of the device are lost.
   - direct: the driver reads the device itself, with the V4L2 system calls (ioctl, mmap: Python standard library,
     64-bit Linux). Uncompressed formats only (GREY, YUYV, UYVY, NV12: the gray is their luma), but each frame keeps its
     sequence number (frames the device dropped are counted as gaps) and the time the kernel took it.
@@ -486,7 +487,8 @@ class V4l2Camera(mldriver.Camera):
         self.w, self.h, self.fps = w, h, fps
         s = dict(self.s, width=w, height=h, fps=fps)
         cmd = [mldriver.ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "warning"] + input_args(self.id, s) + [
-            "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+            "-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "extractplanes=y",   # the Y bytes as the device sends them
+            "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
         self.reader = mldriver.FfmpegReader(cmd, w * h)
         return {"width": w, "height": h, "pixel_format": "Mono8", "fps": fps}
 
