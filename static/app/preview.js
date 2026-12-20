@@ -20,9 +20,8 @@ export function rPreviewInfo() {
   $('#prevCams').hidden = !L.length;
   $('#prevStopAll').hidden = L.length < 2;
   updActions();   // Start preview: updActions says why it cannot start
-  if (!cur) {
-    $('#r_srcbar').textContent = 'Source: camera preview · ' + (L.length ? `this camera is not previewed (${L.length} other${L.length > 1 ? 's are' : ' is'}: the buttons above)` : 'stopped') + ' · ▶ Start preview opens it with the settings of the Camera panel';
-    $('#r_srcbar').className = 'srcbar'; $('#r_srcbar').style.display = '';
+  if (!cur) {   // no image: the buttons say what can be done (their tips), the banner only names a camera shown
+    $('#r_srcbar').style.display = 'none';
     $('#r_info').textContent = '';
   }
 }
