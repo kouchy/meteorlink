@@ -693,6 +693,12 @@ def test_campaign_previews(tmp):
         old = camera.preview_info(east)["pid"]
         assert camera.start_preview({"camera": east, "minutes": 1, "settings": {"fps": 2}})[0] == 200   # again
         assert camera.preview_info(east)["pid"] != old and len(camera.previews()) == 2
+        with open(os.path.join(pl, "gone.toml"), "w") as f:   # a camera its driver lists but cannot open: said
+            f.write('[[camera]]\nname = "Gone"\n[[camera.video]]\npath = "%s"\n' % os.path.join(tmp, "none.mkv"))
+        with drivers._LOCK:
+            drivers._PROBE.clear()
+        code, r = camera.start_preview({"camera": "demo:%s#Gone" % os.path.join(pl, "gone.toml"), "minutes": 1})
+        assert code == 500 and "stopped at once" in r["error"] and len(camera.previews()) == 2, (code, r)
         camera.stop_preview(wait=True, camera=west)
         assert [i["camera"] for i in camera.previews()] == [east]
         try:

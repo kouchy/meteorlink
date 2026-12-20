@@ -4,6 +4,7 @@ can be previewed at once (STATE_DIR/previews/<id>.json each, the id made of the 
 
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -147,6 +148,20 @@ def _reap(proc, folder, file):
             pass
 
 
+PREVIEW_EARLY_S = 1.5   # how long a new preview is watched before it is said running
+
+
+def early_error(log):
+    """What a driver that stopped at once said last: its lines of error, else its last lines (a short text)."""
+    try:
+        with open(log, errors="replace") as f:
+            lines = [x.strip() for x in f.read()[-4000:].splitlines() if x.strip()]
+    except OSError:
+        return ""
+    bad = [x for x in lines if re.search(r"\(EE\)|error|cannot|denied|failed", x, re.I)]
+    return " / ".join((bad or lines)[-2:])[:400]
+
+
 def start_preview(p):
     """POST /api/preview/start {camera, settings, minutes, compress}: <driver> preview into a folder in RAM. Each
     camera its own preview, several at once; the preview of this camera already running starts again with these
@@ -183,6 +198,15 @@ def start_preview(p):
     info = {"pid": proc.pid, "folder": folder, "camera": p.get("camera"), "driver": d["manifest"]["name"],
             "camera_label": cam.get("model") or cam["id"], "camera_name": next((c.get("name") for c in drivers.cameras() if c.get("key") == p.get("camera")), None),
             "simulated": bool(cam.get("simulated")), "start": time.time(), "end": time.time() + minutes * 60, "cmd": cmd}
+    t0 = time.time()
+    while proc.poll() is None and time.time() - t0 < PREVIEW_EARLY_S:   # a driver that cannot open the camera stops at once
+        time.sleep(0.1)
+    if proc.returncode is not None:
+        log.close()
+        tail = early_error(os.path.join(folder, "acquisition", "acquisition.log"))
+        shutil.rmtree(folder, ignore_errors=True)
+        return 500, {"error": "the %s driver stopped at once (exit code %s)%s" % (d["manifest"]["name"], proc.returncode,
+                                                                                ": " + tail if tail else "")}
     file = preview_file(p.get("camera"))
     os.makedirs(P.PREVIEWS_DIR, exist_ok=True)
     write_json(file, info)
