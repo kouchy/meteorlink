@@ -14,7 +14,7 @@
 
 # id | title | campaign | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
 STEPS='
-packages|Base packages (python3, numpy, ffmpeg, git, tmux; Campaign: udisks2, usbutils; Catalog: ldap3, ruamel.yaml)|req|req|root|
+packages|Base packages (python3, numpy, ffmpeg, git, tmux; Campaign: udisks2, usbutils, v4l-utils; Catalog: ldap3, ruamel.yaml)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
 pylon|Basler Pylon SDK (checked only, never downloaded)|req|-||
 basler-build|Basler camera driver: build basler_meteor_night (drivers/basler)|req|-||
@@ -97,7 +97,7 @@ TMPD=""
 APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
 PKGS_BASE="python3 python3-numpy ffmpeg git tmux"
-PKGS_CAMPAIGN="udisks2 usbutils"
+PKGS_CAMPAIGN="udisks2 usbutils v4l-utils"
 PKGS_CATALOG="python3-ldap3 python3-ruamel.yaml"           # the accounts: groups from the LDAP, roles.yaml
 PKGS_BUILD="build-essential cmake libopencv-dev"
 

@@ -55,7 +55,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 
 | id | campaign | catalog | root | what it does, and why |
 |---|---|---|---|---|
-| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils` for campaign, `python3-ldap3 python3-ruamel.yaml` for catalog: the accounts). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
+| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils v4l-utils` for campaign: disks, USB, the controls of a webcam (v4l2-ctl); `python3-ldap3 python3-ruamel.yaml` for catalog: the accounts). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
 | `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build the Basler driver and FMDT (OpenCV draws the text in the clips). |
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
 | `basler-build` | req | - | no | `make basler_meteor_night` in `drivers/basler/` of MeteorLink, where `campaign.py` looks for it (needs Pylon). A machine installed before keeps its clone `../basleracq`: it is no longer used, and never removed by `uninstall.sh`. |
