@@ -1256,11 +1256,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         ok = lambda k, rx: all(rx.fullmatch(v) for v in q.get(k, []))
         if not (all(ok(k, INT_RE) for k in ("g", "gain", "scale", "auto")) and all(ok(k, NUM_RE) for k in ("black", "white"))
-                and all(v in ("linear", "sqrt", "log") for v in q.get("stretch", []))):
+                and all(v in ("linear", "sqrt", "log") for v in q.get("stretch", []))
+                and all(v in review.PACKS for v in q.get("pack", []))):
             return self.send_json(400, {"error": "bad parameter"})
         if int(q.get("g", ["0"])[0]) < 0:
             return self.send_json(400, {"error": "bad parameter"})
-        p = {k: q[k] for k in ("g", "gain", "scale", "auto", "black", "white", "stretch") if k in q}
+        p = {k: q[k] for k in ("g", "gain", "scale", "auto", "black", "white", "stretch", "pack") if k in q}
         p["folder"] = [ds[1]["folder"]]
         if not DECODERS.acquire(timeout=20):
             return self.send_busy(503, "busy, try again")
@@ -1273,9 +1274,10 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             DECODERS.release()
         meta = {k: meta[k] for k in ("g", "w", "h", "fmt", "utc", "total", "scale", "segment", "frame", "frames", "p01", "p50", "p99", "p999",
-                                        "max", "saturated_pct", "black", "white") if k in meta}
+                                        "max", "saturated_pct", "black", "white", "pack", "dw", "dh") if k in meta}
         # kept by the browser only, and not for long: a dataset that stops being public stops being shown
-        self._send(200, png, "image/png", cache="private, max-age=600", extra={"X-Frame-Meta": json.dumps(meta)})
+        self._send(200, png, "application/octet-stream" if meta.get("pack") else "image/png", cache="private, max-age=600",
+                   extra={"X-Frame-Meta": json.dumps(meta)})
 
     def get_thumb(self, q):
         """The thumbnail of a dataset (thumbnail.py): the choice of an admin, else its first labelled meteor, else the

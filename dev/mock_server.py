@@ -46,6 +46,7 @@ from meteorlink import roles  # noqa: E402  (the real roles: operator / observer
 from meteorlink.review import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
 from meteorlink.review import proposal     # noqa: E402  (the real comparison of a proposal of labels with the ground truth)
 from meteorlink.review import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
+from meteorlink.review import frames       # noqa: E402  (the real compact form of a frame, planes_of, with numpy)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
 from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
@@ -516,7 +517,7 @@ def to_display(img, q):
             x = math.log10(1 + 99 * x) / 2
         lut.append(int(round(255 * x)))
     stats.update(black=black, white=white)
-    return img.translate(bytes(lut)), stats
+    return img.translate(bytes(lut)), stats, bytes(lut)
 
 
 def png_gray8(w, h, data):
@@ -536,8 +537,11 @@ def render(seed, w, h, objs, g, q, meta):
     nw, nh = len(range(0, w, f)), len(range(0, h, f))
     buf = bytearray(base)
     draw_objects(buf, nw, nh, f, objs, g)
-    img, stats = to_display(bytes(buf), q)
+    img, stats, lut = to_display(bytes(buf), q)
     meta.update(stats, scale=f)
+    if q.get("pack", [""])[0] == "deflate" and frames.np is not None:   # the compact form, made by the real planes_of
+        meta.update(pack="deflate", dw=nw, dh=nh)
+        return frames.planes_of(frames.np.frombuffer(bytes(buf), frames.np.uint8).reshape(nh, nw), lut), meta
     return png_gray8(nw, nh, img), meta
 
 
@@ -2900,7 +2904,8 @@ class Handler(BaseHTTPRequestHandler):
                     png, meta = fn(w, now, q)
                 except (ValueError, KeyError, OSError) as e:
                     return self.send_json(404, {"error": str(e)})
-                return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+                return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
+                                       {"X-Frame-Meta": json.dumps(meta)})
             if path == "/api/replay/video.mp4":   # no lock: made apart, one at a time
                 try:
                     if q.get("check") == ["1"]:

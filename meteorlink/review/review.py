@@ -18,7 +18,7 @@ from meteorlink.review import rmsnight
 from meteorlink.review import video
 
 from meteorlink.core import STATE_DIR, read_json, run
-from meteorlink.review.frames import display_image
+from meteorlink.review.frames import PACKS, display_image
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()
@@ -121,14 +121,19 @@ def replay_info(q):
 
 
 def display_png(data, meta, q):
-    """The PNG of a raw frame with the display settings of the page (gain, levels, curve, scale)."""
+    """The image of a raw frame with the display settings of the page (gain, levels, curve, scale): a PNG, or with
+    pack=deflate the compact form of frames.planes_of (meta "pack", and the size of the image in "dw" x "dh")."""
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
-    png, stats, _w, _h = display_image(data, meta["w"], meta["h"], meta["fmt"], gain, float(q.get("black", ["0"])[0]),
-                                       float(q.get("white", ["255"])[0]), q.get("auto", ["1"])[0] == "1",
-                                       q.get("stretch", ["linear"])[0], f)
+    pack = q.get("pack", [""])[0]
+    body, stats, w2, h2, kind = display_image(data, meta["w"], meta["h"], meta["fmt"], gain,
+                                              float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]),
+                                              q.get("auto", ["1"])[0] == "1", q.get("stretch", ["linear"])[0], f,
+                                              pack if pack in PACKS else None)
     meta.update(stats, scale=f)
-    return png, meta
+    if kind == "planes":
+        meta.update(pack=pack, dw=w2, dh=h2)
+    return body, meta
 
 
 def replay_frame(q):

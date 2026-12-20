@@ -1,8 +1,8 @@
 """Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0.
 
-display_image() is what the pages show of a frame (Replay, the live view): with numpy, when it is installed, it gives
-the same PNG, byte for byte, several times faster than the pure Python functions it stands for (frame_to_hi_lo,
-to_display, downscale, png_gray8), which stay the way without numpy."""
+display_image() is what the pages show of a frame (Replay): with numpy, when it is installed, it gives the same PNG,
+byte for byte, several times faster than the pure Python functions it stands for (frame_to_hi_lo, to_display,
+downscale, png_gray8), which stay the way without numpy; or, asked, a compact form of the image (planes_of)."""
 
 import math
 import os
@@ -122,16 +122,18 @@ def png_gray8(w, h, data):
     return _png(w, h, b"".join(b"\x00" + data[y * w:(y + 1) * w] for y in range(h)))
 
 
-def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f):
-    """(PNG, stats, width, height) of a raw frame as the pages show it: to_display, then downscale by f, then PNG.
-    numpy, when it is there, gives the same bytes (each step done the same way, the statistics on the same pixels)."""
+def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pack=None):
+    """(body, stats, width, height, kind) of a raw frame as the pages show it: to_display, then downscale by f.
+    kind "png": a PNG, the same bytes with numpy (each step done the same way, the statistics on the same pixels) as
+    without it. pack "deflate" (numpy only, else a PNG): the compact form a page decodes itself (planes_of), smaller
+    than the PNG on the Wi-Fi of a field machine; kind is then "planes"."""
     n = w * h
     need = {"Mono8": n, "Mono12p": 3 * n // 2, "Mono12": 2 * n, "Mono16": 2 * n}.get(fmt)
     if np is None or need is None or n % 2 or len(data) < need:   # anything unusual: the reference way
         hi, lo = frame_to_hi_lo(data, w, h, fmt)
         img, stats = to_display(hi, lo, gain_pow, black, white, auto, stretch)
         img, w2, h2 = downscale(img, w, h, f)
-        return png_gray8(w2, h2, img), stats, w2, h2
+        return png_gray8(w2, h2, img), stats, w2, h2, "png"
     u8 = np.uint8
     if fmt == "Mono8":
         hi, lo = np.frombuffer(data, u8, n), None
@@ -160,9 +162,25 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f):
     stats, lut = _levels(np.sort(img[::_sample_step(n)]), black, white, auto, stretch)
     small = img.reshape(h, w)[::f, ::f] if f > 1 else img.reshape(h, w)
     h2, w2 = small.shape
+    if pack == "deflate":
+        return planes_of(small, lut), stats, w2, h2, "planes"
     raw = np.zeros((h2, w2 + 1), u8)                 # the filter byte of each row, then its pixels
     raw[:, 1:] = np.frombuffer(lut, u8)[small]
-    return _png(w2, h2, raw.tobytes()), stats, w2, h2
+    return _png(w2, h2, raw.tobytes()), stats, w2, h2, "png"
+
+
+PACKS = ("deflate",)   # the compact forms of a frame display_image makes (numpy needed)
+
+
+def planes_of(img, lut):
+    """The compact form of a display image: zlib (deflate) of its LUT (256 bytes: value -> grey shown), one byte
+    saying which of the 8 bit planes of the values follow (bit 7: the plane of the top bit), then those planes, each
+    packed 8 pixels a byte, rows after rows, the first pixel in the top bit. The values are those before the levels:
+    a dark sky uses few of them and few planes, which deflate makes small. app/replay/overlays.js reads it."""
+    flat = np.ascontiguousarray(img).ravel()
+    used = int(np.bitwise_or.reduce(flat)) if flat.size else 0
+    parts = [lut, bytes([used])] + [np.packbits((flat & (0x80 >> b)) != 0).tobytes() for b in range(8) if used & (0x80 >> b)]
+    return zlib.compress(b"".join(parts), 1)
 
 
 def downscale(img, w, h, f):

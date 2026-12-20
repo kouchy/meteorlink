@@ -303,12 +303,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_replay_frame(self, q):
         """/api/replay/frame.png?folder=&g=: one frame of a night as the page shows it (g < 0: the newest one), its
-        facts in the X-Frame-Meta header."""
+        facts in the X-Frame-Meta header; with pack=deflate its compact form (frames.planes_of, meta "pack")."""
         try:
             png, meta = replay_frame(q)
         except (ValueError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
-        return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+        return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
+                               {"X-Frame-Meta": json.dumps(meta)})
 
     def get_live_frame(self, q):
         """/api/frame.png: the newest frame of the acquisition running (night or preview), its facts in X-Frame-Meta;

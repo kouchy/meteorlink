@@ -110,7 +110,7 @@ export function init() {
   $('#r_prevm').onclick = () => rJumpMeteor(-1);
   $('#r_src').onchange = () => rSelect($('#r_src').value);
   $('#r_refresh').onclick = () => rLoadSources(rSrcValue());
-  ['#r_scale', '#r_gain', '#r_stretch', '#r_auto'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? up.fetchPreview() : rFetch(R.g));
+  ['#r_scale', '#r_gain', '#r_stretch', '#r_auto', '#r_compact'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? up.fetchPreview() : rFetch(R.g));
   (() => { const el = $('#r_hidefp'); el.checked = store('ov_r_hidefp') === '1';
     el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); rMeteorNav(); }; })();
   $('#r_stars').onchange = () => {   // at once on the image shown (the tracks may already be loaded), then again once loaded

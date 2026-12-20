@@ -90,18 +90,75 @@ function placeDraw() {
 }
 function imgPop(open) { const p = $('#r_imgPop'); p.hidden = !open; $('#r_imgSetBtn').classList.toggle('primary', open); if (open) placePop(p, $('#r_imgSetBtn')); }
 function drawPop(open) { const p = $('#r_drawPop'); p.hidden = !open; $('#r_drawBtn').classList.toggle('primary', open); if (open) { ovRows(); ovAlphaLbl(); placeDraw(); } }
-// one frame asked to the server: {bmp, meta, ms}, or {net: true} (no answer), or {error}
-async function rLoad(g) {
+// The compact form of a frame (meteorlink/review/frames.py planes_of), asked when "Compact transfer" is on: the
+// browser inflates it (DecompressionStream, native), puts the bit planes back into the values, then the values
+// through the LUT into grey pixels. The same image as the PNG, smaller on the Wi-Fi of a field machine.
+const compact = () => !!$('#r_compact') && $('#r_compact').checked && typeof DecompressionStream === 'function';
+let SPREAD = null;   // the 8 bits of a byte of a plane -> 8 bytes of 0 / 1, as two little endian words (made once)
+function spread() {
+  if (SPREAD) return SPREAD;
+  const lo = new Uint32Array(256), hi = new Uint32Array(256);
+  for (let v = 0; v < 256; v++) for (let k = 0; k < 8; k++) if (v & (0x80 >> k)) { if (k < 4) lo[v] |= 1 << (8 * k); else hi[v] |= 1 << (8 * (k - 4)); }
+  return (SPREAD = [lo, hi]);
+}
+async function rUnpack(buf, w, h) {
+  const d = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const n = w * h, size = (n + 7) >> 3, used = d[256], [lo, hi] = spread();
+  const vals = new Uint8Array(size * 8), v32 = new Uint32Array(vals.buffer);
+  let k = 257;
+  for (let b = 0; b < 8; b++) {
+    if (!(used & (0x80 >> b))) continue;
+    const bit = 0x80 >> b, plane = d.subarray(k, k + size); k += size;
+    for (let q = 0; q < size; q++) { const x = plane[q]; if (x) { v32[2 * q] |= lo[x] * bit; v32[2 * q + 1] |= hi[x] * bit; } }
+  }
+  if (k !== d.length) throw new Error('bad compact frame');
+  const lut = new Uint32Array(256);
+  for (let v = 0; v < 256; v++) lut[v] = (0xFF000000 | (d[v] << 16) | (d[v] << 8) | d[v]) >>> 0;
+  const img = new ImageData(w, h), o32 = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < n; i++) o32[i] = lut[vals[i]];
+  return createImageBitmap(img);
+}
+// one frame asked to the server: {bmp, meta, ms, kb}, or {net: true} (no answer), {aborted: true} (no longer
+// needed), {error}
+async function rLoad(g, signal) {
   const I = R.info;
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
+  if (compact()) q.set('pack', 'deflate');
   const t0 = performance.now();
-  const r = await fetch(`/api/replay/frame.png?${rQuery()}&` + q).catch(() => null);
-  if (!r) return {net: true};
+  let r;
+  try { r = await fetch(`/api/replay/frame.png?${rQuery()}&` + q, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
   if (!r.ok) return {error: (await r.json().catch(() => ({}))).error || r.status};
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}');
-  const bmp = await createImageBitmap(await r.blob()).catch(() => null);
-  return bmp ? {bmp, meta, ms: performance.now() - t0} : {error: 'the image cannot be read'};
+  try {
+    const buf = await r.arrayBuffer();
+    const bmp = meta.pack === 'deflate' ? await rUnpack(buf, meta.dw, meta.dh) : await createImageBitmap(new Blob([buf], {type: 'image/png'}));
+    return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000};
+  } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {error: 'the image cannot be read'}; }
+}
+// The frames asked, ready to be drawn: the AROUND frames on each side of the one shown are asked as soon as it is
+// shown (a step is then at once), and those of the playback. What is no longer needed when the page moves elsewhere
+// (or the settings change) and has not come yet is cancelled: its request stops.
+const CACHE = new Map(), AROUND = 5, CACHE_MAX = 24;
+const rKey = () => [rQuery(), $('#r_scale').value, $('#r_gain').value, $('#r_stretch').value, $('#r_auto').checked, compact()].join('|');
+function rGet(g) {
+  const set = rKey(), k = set + '#' + g;
+  let e = CACHE.get(k);
+  if (e) { CACHE.delete(k); CACHE.set(k, e); return e.p; }   // the most recently used last
+  const ctl = new AbortController();
+  e = {g, set, ctl, done: false};
+  e.p = rLoad(g, ctl.signal).then(f => { e.done = true; if (!f.bmp && CACHE.get(k) === e) CACHE.delete(k); return f; });
+  CACHE.set(k, e);
+  for (const [k2, e2] of CACHE) { if (CACHE.size <= CACHE_MAX) break; if (e2.done) CACHE.delete(k2); }   // the oldest ones that came
+  return e.p;
+}
+function rCancel(keep) {
+  const set = rKey();
+  for (const [k, e] of CACHE) if (!e.done && !(e.set === set && keep(e.g))) { e.ctl.abort(); CACHE.delete(k); }
+}
+function rAround(g) {
+  const last = rTotal() - 1;
+  for (let d = 1; d <= AROUND; d++) for (const x of [g + d, g - d]) if (x >= 0 && x <= last) rGet(x);
 }
 function rFailed(f) {   // a frame that did not come: said, and the playback stops
   if (f.net) { setNet(true); $('#r_info').textContent = 'no answer from ' + NET.server; } else $('#r_info').textContent = 'error: ' + f.error;
@@ -116,15 +173,21 @@ function rShow(f) {   // a frame that came: drawn, with its facts
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur((I.total - 1 - meta.g) / rFps())} behind live`) : '') +
-    ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') + ` · ${Math.round(f.ms)} ms`;
+    ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
+    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB${meta.pack ? ' compact' : ''} · ${Math.round(f.ms)} ms`;
 }
 export async function rFetch(g) {
   const I = R.info; if (!I || !I.total) { $('#r_info').textContent = 'no frame yet'; return; }
+  const live = g < 0;
+  if (!live) g = Math.max(0, Math.min(I.total - 1, Math.round(g)));
   const id = ++R.req; R.loading = true;
   try {
-    const f = await rLoad(g);
+    if (!live) rCancel(x => Math.abs(x - g) <= AROUND);
+    const f = live ? await rLoad(-1) : await rGet(g);
+    if (f.aborted || id !== R.req) return;
     if (!f.bmp) return rFailed(f);
-    if (id === R.req) rShow(f);
+    rShow(f);
+    if (!R.playing && !live) rAround(f.meta.g);
   } finally { if (id === R.req) R.loading = false; }
 }
 export function rSeek(g) {
@@ -145,16 +208,18 @@ async function rPlayLoop() {
   const due = g => R.t0 + (g - R.g0) / rate(), at = t => R.g0 + (t - R.t0) * rate();
   const ahead = [];   // {g, p}: the frames asked, in the order they are shown
   let lat = 150, next = Math.round(R.g0), end = false;   // lat: how long a frame takes to come (ms), measured
+  rCancel(x => x >= next);   // the frames asked behind are no longer needed
   while (on()) {
     const now = performance.now(), last = rTotal() - 1;
     if (at(now) >= last && !ahead.length) { end = true; break; }
     while (ahead.length < PIPE && next <= last && due(next) - lat <= now) {
-      ahead.push({g: next, p: rLoad(next)});
+      ahead.push({g: next, p: rGet(next)});
       next = Math.max(next + 1, Math.round(at(now + lat)));
     }
     if (!ahead.length) { await sleep(Math.max(1, Math.min(40, due(Math.min(next, last)) - lat - now))); continue; }
     const f = await ahead[0].p; ahead.shift();
     if (!on()) break;
+    if (f.aborted) continue;   // cancelled meanwhile (other settings): the next ones
     if (!f.bmp) { rFailed(f); break; }
     lat = 0.8 * lat + 0.2 * f.ms;
     const wait = due(f.meta.g) - performance.now();
@@ -163,7 +228,7 @@ async function rPlayLoop() {
     R.req++; rShow(f);   // a frame asked before the playback (rFetch) is not drawn over it
   }
   if (end && R.playRun === run && R.info.live) { R.follow = true; $('#r_live').className = 'btn danger'; }
-  if (R.playRun === run) rPause();
+  if (R.playRun === run) { rPause(); if (!end && !R.info.live) rAround(R.g); }
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
@@ -236,6 +301,11 @@ export function init() {
     R.follow = false; $('#r_live').className = 'btn';
     R.playing = true; R.t0 = performance.now(); R.g0 = R.g; $('#r_play').textContent = '⏸ Pause'; $('#r_play').className = 'btn pausebtn rnav'; rPlayLoop();
   };
+  // Compact transfer: on by default where the browser can inflate (all recent ones), remembered by this browser
+  const cp = $('#r_compact');
+  if (typeof DecompressionStream !== 'function') { cp.checked = false; cp.disabled = true; cp.closest('label').title += ' (not possible in this browser)'; }
+  else cp.checked = store('r_compact') !== '0';
+  cp.addEventListener('change', () => store('r_compact', cp.checked ? '1' : '0'));
   // another speed while playing: it goes on from the frame shown (the clock of the playback starts again there)
   $('#r_speed').addEventListener('change', () => { if (R.playing) { R.t0 = performance.now(); R.g0 = R.g; } });
   $('#r_live').onclick = () => { rPause(); R.follow = true; $('#r_live').className = 'btn danger'; R.v1 = Math.max(R.v1, rTotal()); rFetch(-1); };

@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """The display image of a frame (meteorlink/review/frames.py display_image, segz.unsplit12p): with numpy it must give
-the same bytes as the pure Python way, which is the reference. Every pixel format, gain, level, curve and scale, on
-random frames of a few sizes (odd ones included) and on a dark sky with a few saturated pixels.
+the same bytes as the pure Python way, which is the reference; its compact form (pack=deflate, frames.planes_of), read
+as app/replay/overlays.js reads it, must give the same pixels as the PNG. Every pixel format, gain, level, curve and
+scale, on random frames of a few sizes (odd ones included) and on a dark sky with a few saturated pixels.
 
     python3 dev/test_display.py          (needs numpy: without it there is nothing to compare)
 """
 
 import os
 import random
+import struct
 import sys
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -50,6 +53,28 @@ def frame(fmt, w, h, sky):
     return b"".join((v << 4 | rnd.randrange(16)).to_bytes(2, "little") for v in vals)   # Mono16
 
 
+def png_pixels(png):
+    """The grey pixels of a PNG made by frames._png (filter 0 on every row)."""
+    w, h = struct.unpack(">II", png[16:24])
+    raw = zlib.decompress(png[41:-12])
+    return bytes(b"".join(raw[y * (w + 1) + 1:(y + 1) * (w + 1)] for y in range(h))), w, h
+
+
+def planes_pixels(body, w, h):
+    """The grey pixels of the compact form, read as the page reads it: LUT, mask of the planes, the planes."""
+    d = zlib.decompress(body)
+    lut, used, k, vals = d[:256], d[256], 257, [0] * (w * h)
+    size = (w * h + 7) // 8
+    for b in range(8):
+        if used & (0x80 >> b):
+            plane = d[k:k + size]
+            k += size
+            for i in range(w * h):
+                if plane[i >> 3] & (0x80 >> (i & 7)):
+                    vals[i] |= 0x80 >> b
+    return bytes(lut[v] for v in vals) if k == len(d) else None
+
+
 def both(data, w, h, fmt, *args):
     fast = frames.display_image(data, w, h, fmt, *args)
     frames.np = None
@@ -74,7 +99,11 @@ for fmt in ("Mono8", "Mono12p", "Mono12", "Mono16"):
                             fast, ref = both(data, w, h, fmt, gain, black, white, auto, stretch, f)
                             if fast != ref:
                                 bad.append((gain, auto, black, white, stretch, f))
-            check("%s %dx%d %s: the PNG and the statistics are the same with numpy (%s)"
+                            if stretch == "linear" and f in (1, 3):   # the compact form: the same image
+                                body, st, w2, h2, kind = frames.display_image(data, w, h, fmt, gain, black, white, auto, stretch, f, "deflate")
+                                if kind != "planes" or st != ref[1] or planes_pixels(body, w2, h2) != png_pixels(ref[0])[0]:
+                                    bad.append(("compact", gain, auto, black, white, f))
+            check("%s %dx%d %s: the PNG and the statistics are the same with numpy, the compact form gives its pixels (%s)"
                   % (fmt, w, h, "dark sky" if sky else "random", "every setting" if not bad else "differ: %s" % bad[:3]),
                   not bad)
 
@@ -84,7 +113,7 @@ frames.np = None
 hi, lo = frames.frame_to_hi_lo(data, w, h, "Mono12p")
 img, st = frames.to_display(hi, lo, 2, 0, 255, True, "sqrt")
 img, w2, h2 = frames.downscale(img, w, h, 2)
-ref = (frames.png_gray8(w2, h2, img), st, w2, h2)
+ref = (frames.png_gray8(w2, h2, img), st, w2, h2, "png")
 check("without numpy, display_image is frame_to_hi_lo + to_display + downscale + png_gray8",
       frames.display_image(data, w, h, "Mono12p", 2, 0, 255, True, "sqrt", 2) == ref)
 frames.np = NP
@@ -98,6 +127,19 @@ try:
     check("an unknown pixel format is refused", False)
 except ValueError:
     check("an unknown pixel format is refused", True)
+
+frames.np = None
+check("without numpy, the compact form is not made: a PNG",
+      frames.display_image(data, w, h, "Mono12p", 0, 0, 255, True, "linear", 1, "deflate")[4] == "png")
+frames.np = NP
+# a sky like those of December 2026: the black level of the camera near 0, the 8 high bits mostly 0 and 1
+vals = [max(0, int(rnd.gauss(8, 10))) for _ in range(240 * 150)]
+dark = b"".join(bytes([p0 & 0xFF, (p0 >> 8) | ((p1 & 0x0F) << 4), p1 >> 4]) for p0, p1 in zip(vals[0::2], vals[1::2]))
+for gain in (0, 1):
+    png = frames.display_image(dark, 240, 150, "Mono12p", gain, 0, 255, True, "linear", 1)[0]
+    cmp_ = frames.display_image(dark, 240, 150, "Mono12p", gain, 0, 255, True, "linear", 1, "deflate")[0]
+    check("gain x%d on a dark sky: the compact form is smaller than the PNG (%d < %d bytes)" % (1 << gain, len(cmp_), len(png)),
+          len(cmp_) < len(png))
 
 # segz: the inverse of split12p, with and without numpy
 for size in (0, 3, 3 * 7, 3 * 1000):
