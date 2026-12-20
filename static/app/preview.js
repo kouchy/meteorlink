@@ -15,9 +15,9 @@ export function rPreviewInfo() {
   $('#r_periodL').style.display = '';
   $('#r_list').innerHTML = ''; $('#r_listNote').textContent = '';
   const L = ((ST && ST.preview) || {}).list || [], key = $('#c_cam').value, cur = pvOf(key);
-  // a button per camera previewed: its name, REAL for a real camera (orange), blue for a simulated one; the one pressed
-  // is the camera shown (no banner over the image in a preview: the button says it)
-  const html = L.map(x => `<button type="button" data-cam="${esc(x.camera)}" aria-pressed="${x.camera === key}" class="pvcam ${x.simulated ? 'sim' : 'real'}" title="${esc(x.label + (x.remaining_s != null ? ' · stops in ' + Math.round(x.remaining_s / 60) + ' min' : ''))}">◉ ${esc(x.camera_name || x.label)}${x.simulated ? '' : ' · REAL'}</button>`).join('');
+  // a button per camera previewed: its name, its dot orange for a real camera, blue for a simulated one; the one
+  // pressed is the camera shown (no banner over the image in a preview: the button says it, its title in full)
+  const html = L.map(x => `<button type="button" data-cam="${esc(x.camera)}" aria-pressed="${x.camera === key}" class="pvcam ${x.simulated ? 'sim' : 'real'}" title="${esc((x.camera_name ? x.camera_name + ' · ' : '') + x.label + (x.remaining_s != null ? ' · stops in ' + Math.round(x.remaining_s / 60) + ' min' : ''))}"><span class="dot"></span>${esc(x.camera_name || x.label)}</button>`).join('');
   if ($('#prevCams').dataset.html !== html) { $('#prevCams').innerHTML = html; $('#prevCams').dataset.html = html; }
   $('#prevCams').hidden = !L.length;
   $('#prevStopAll').hidden = L.length < 2;
