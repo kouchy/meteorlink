@@ -66,7 +66,7 @@ STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catal
                      "/catalog/theme.js": JS, "/catalog/favicon.svg": "image/svg+xml"},
                     **{"/app/base/%s.js" % n: JS for n in ("core", "hooks", "theme")},
                     **{"/app/replay/%s.js" % n: JS for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup", "video")},
-                    **{"/app/vendor/fzstd.js": JS})   # the zstd decoder of the frames (Image > Transfer: zstd)
+                    **{"/app/vendor/fzstd.js": JS, "/app/vendor/zstd.wasm": "application/wasm"})   # the zstd decoders of the frames (Image > Transfer compress)
 OBJECTS_MAX = 500                          # labelled objects in one answer of the search
 THUMB_W = 640                              # width of a thumbnail of a dataset, at most (px)
 THUMBS = {}                                # dataset -> (what it shows, PNG, or None and the time of a failure)
@@ -75,7 +75,9 @@ THUMB_MAKING = {}                          # dataset -> lock held while its thum
 THUMB_RETRY_S = 300                        # a thumbnail that could not be made is not tried again before this
 # img-src data:: the cursor of the viewer while a label is placed is an SVG made in the page (an image cannot run code)
 # the origin of the tiles of the map ([map] of catalog.toml), when there is one, is the only other source of images
-CSP = ("default-src 'self'; img-src 'self' data:%s; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+# script-src 'wasm-unsafe-eval': the zstd decoder of the frames (app/vendor/zstd.wasm) is compiled by the page; no
+# script other than the files of this server runs
+CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:%s; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 CSP_TILES = {"origin": ""}
 

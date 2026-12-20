@@ -90,13 +90,23 @@ function placeDraw() {
 }
 function imgPop(open) { const p = $('#r_imgPop'); p.hidden = !open; $('#r_imgSetBtn').classList.toggle('primary', open); if (open) placePop(p, $('#r_imgSetBtn')); }
 function drawPop(open) { const p = $('#r_drawPop'); p.hidden = !open; $('#r_drawBtn').classList.toggle('primary', open); if (open) { ovRows(); ovAlphaLbl(); placeDraw(); } }
-// The compact form of a frame (meteorlink/review/frames.py planes_of), asked when "Compact transfer" is on: the
-// browser inflates it (DecompressionStream, native; zstd: fzstd, app/vendor, loaded the first time), puts the bit
+// The compact form of a frame (meteorlink/review/frames.py planes_of), asked when "Transfer compress" is not none: the
+// browser inflates it (DecompressionStream, native; zstd: fzstd in JavaScript or zstd.wasm, app/vendor, loaded the first time), puts the bit
 // planes back into the values, then the values through the LUT into grey pixels. The same image as the PNG, smaller
-// on the Wi-Fi of a field machine. Image > Transfer: none (PNG), deflate or zstd, remembered by this browser.
-const pack = () => { const v = $('#r_pack') ? $('#r_pack').value : ''; return v === 'deflate' && typeof DecompressionStream !== 'function' ? '' : v; };
-let ZSTD = null;   // the module fzstd, once loaded
+// on the Wi-Fi of a field machine. Image > Transfer compress: none (PNG), deflate, zstd (js) or zstd (wasm), remembered by this browser.
+const packSel = () => $('#r_pack') ? $('#r_pack').value : '';   // '', deflate, zstd (decoded in JavaScript), zstd-wasm
+const pack = () => { const v = packSel(); return v === 'deflate' && typeof DecompressionStream !== 'function' ? '' : v === 'zstd-wasm' ? 'zstd' : v; };   // asked to the server
+let ZSTD = null, ZWASM = null;   // fzstd (app/vendor/fzstd.js), the decoder of app/vendor/zstd.wasm (dev/zstd_wasm): loaded once
 const unzstd = async buf => (await (ZSTD || (ZSTD = import('../vendor/fzstd.js')))).decompress(new Uint8Array(buf));
+async function unzstdWasm(buf) {   // zd_in: where the frame goes, zd_run: its size once decoded (< 0: an error), zd_out: where it is
+  const x = await (ZWASM || (ZWASM = WebAssembly.instantiateStreaming(fetch(new URL('../vendor/zstd.wasm', import.meta.url))).then(r => r.instance.exports)));
+  const src = new Uint8Array(buf), p = x.zd_in(src.length);
+  if (!p) throw new Error('zstd: no memory');
+  new Uint8Array(x.memory.buffer, p, src.length).set(src);
+  const n = x.zd_run(src.length);
+  if (n < 0) throw new Error('zstd error ' + n);
+  return new Uint8Array(x.memory.buffer, x.zd_out(), n).slice();   // a copy: the next frame reuses the memory
+}
 let SPREAD = null;   // the 8 bits of a byte of a plane -> 8 bytes of 0 / 1, as two little endian words (made once)
 function spread() {
   if (SPREAD) return SPREAD;
@@ -105,7 +115,7 @@ function spread() {
   return (SPREAD = [lo, hi]);
 }
 async function rUnpack(buf, w, h, how) {
-  const d = how === 'zstd' ? await unzstd(buf)
+  const d = how === 'zstd' ? await (packSel() === 'zstd-wasm' ? unzstdWasm(buf) : unzstd(buf))
     : new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
   const n = w * h, size = (n + 7) >> 3, used = d[256], [lo, hi] = spread();
   const vals = new Uint8Array(size * 8), v32 = new Uint32Array(vals.buffer);
@@ -144,7 +154,7 @@ async function rLoad(g, signal) {
 // shown (a step is then at once), and those of the playback. What is no longer needed when the page moves elsewhere
 // (or the settings change) and has not come yet is cancelled: its request stops.
 const CACHE = new Map(), AROUND = 5, CACHE_MAX = 24;
-const rKey = () => [rQuery(), $('#r_scale').value, $('#r_gain').value, $('#r_stretch').value, $('#r_auto').checked, pack()].join('|');
+const rKey = () => [rQuery(), $('#r_scale').value, $('#r_gain').value, $('#r_stretch').value, $('#r_auto').checked, packSel()].join('|');
 function rGet(g) {
   const set = rKey(), k = set + '#' + g;
   let e = CACHE.get(k);
@@ -178,7 +188,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur((I.total - 1 - meta.g) / rFps())} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
-    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB${meta.pack ? ' ' + meta.pack : ' png'} · ${Math.round(f.ms)} ms`;
+    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB${meta.pack ? ' ' + (meta.pack === 'zstd' ? (packSel() === 'zstd-wasm' ? 'zstd wasm' : 'zstd js') : meta.pack) : ' png'} · ${Math.round(f.ms)} ms`;
 }
 export async function rFetch(g) {
   const I = R.info; if (!I || !I.total) { $('#r_info').textContent = 'no frame yet'; return; }
@@ -309,7 +319,7 @@ export function init() {
   // r_compact = 0, the former check box switched off: none)
   const cp = $('#r_pack'), saved = store('r_pack');
   if (typeof DecompressionStream !== 'function') cp.querySelector('option[value=deflate]').disabled = true;
-  cp.value = ['', 'deflate', 'zstd'].includes(saved) ? saved : store('r_compact') === '0' ? '' : 'deflate';
+  cp.value = ['', 'deflate', 'zstd', 'zstd-wasm'].includes(saved) ? saved : store('r_compact') === '0' ? '' : 'deflate';
   if (cp.selectedOptions[0] && cp.selectedOptions[0].disabled) cp.value = '';
   cp.addEventListener('change', () => { store('r_pack', cp.value); });
   // another speed while playing: it goes on from the frame shown (the clock of the playback starts again there)

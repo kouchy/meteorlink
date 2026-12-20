@@ -148,7 +148,8 @@ class Handler(BaseHTTPRequestHandler):
 
     STATIC_DIRS = ("ui", "app")   # the folders of static/ that are served: styles and modules of the page
     STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-                    ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png"}
+                    ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png",
+                    ".wasm": "application/wasm"}   # app/vendor/zstd.wasm: the zstd decoder of the replay
 
     def send_static(self, path):
         """A file of static/ui or static/app (nothing else: no '..', no other folder, known types only)."""
