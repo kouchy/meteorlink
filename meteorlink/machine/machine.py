@@ -833,7 +833,7 @@ def ifaces_gather(rn):
                 for n in f["links"] if n != "lo"]
     f["devices"] = devs
     rc, o = rn(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show", "--active"])
-    act = {c["device"]: c for c in parse_nm_table(o, ["name", "uuid", "type", "device"])} if rc == 0 else {}
+    act = {c["device"]: c for c in parse_nm_table(o, ["name", "uuid", "type", "device"]) if c["type"] != "vpn"} if rc == 0 else {}   # a VPN names its parent device
     for d in devs:
         a = act.get(d["device"])
         if not a:

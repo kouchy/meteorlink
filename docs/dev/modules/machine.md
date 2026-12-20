@@ -149,15 +149,20 @@ the install step `polkit-net`, no sudo. Tests: `dev/test_netconf.py` (a fake nmc
 
 **Where Internet comes from.** The order of the sources is a list of interfaces, `usb` standing for any phone shared
 by USB (found by its driver: `rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…, since its interface name changes with
-the phone), kept in `~/.config/meteorlink/internet.json` (POST `/api/machine/net/order`). The watcher of `netconf`
-(every 15 s, started by `campaign.py`, never while a change waits) gives the active client connection of each
-interface of the list the route metric of its rank (100, 150, 200…, under the defaults of NetworkManager: 100 for
-Ethernet, 600 for the Wi-Fi) and re-applies it (`nmcli device reapply`, no reconnection); a connection that serves
-(shared) is left alone, an interface out of the list keeps its default metric. The same watcher follows the source in
-use (default route of lowest metric, NetworkManager connectivity): an event when it changes, and two alerts of
-Campaign (`netconf.inet_alerts`, in `status.build_status`): `inet-lost` when Internet stops after it was there (a
-machine that never had it, in the field, gets none), `inet-fallback` for 10 minutes when a source further in the
-order takes over from the one in use before.
+the phone; a USB Ethernet adapter on `cdc_ether`/`cdc_ncm` counts as one too), kept in
+`~/.config/meteorlink/internet.json` (POST `/api/machine/net/order`). The watcher of `netconf` (every 15 s, started by
+`campaign.py`; never while a change is being made or waits, nor while NetworkManager holds a checkpoint) gives each
+listed interface that has a default route the metric of its rank, 20, 25, 30…, below every default of NetworkManager
+(100 Ethernet, 600 Wi-Fi): a listed source always wins over one left out. It is set on the device only
+(`nmcli device modify`: the applied connection, no reconnection, the stored profile untouched), compared with the
+metric of the route itself, and given back (-1) when an interface leaves the list; a reconnection starts afresh and
+the watcher sets it again. A metric that cannot be set is tried again after 5 minutes, with one event per new failure.
+The same watcher follows the source in use (default route of lowest metric; NetworkManager connectivity `none`,
+`limited` or `portal` is "not answering", `unknown` is not): a change is believed after 3 looks in a row (about 45 s),
+then an event, and two alerts of Campaign (`netconf.inet_alerts`, in `status.build_status`, never breaking it):
+`inet-lost` when Internet stops after it was there (a machine that never had it, in the field, gets none),
+`inet-fallback` for 10 minutes when a source further in the order takes over (the phone counted as `usb`, whatever its
+interface).
 
 ### timesource: GPS or Internet, chosen by hand
 

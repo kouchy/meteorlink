@@ -133,13 +133,14 @@ function netOrder(n) {
   const rest = cand.filter(k => !order.includes(k));
   const inet = ch.inet || {};
   box.innerHTML = `<h3>Where Internet comes from <span class="muted">the first source of the list that is connected is used; the others take over, in this order, when it stops</span></h3>
-    <ol class="netorder">${order.map((k, i) => `<li><span>${esc(lbl(k))}</span>${inet.iface && (k === inet.iface || (k === 'usb' && inet.prefer === inet.iface && !cand.includes(inet.iface))) ? ' <span class="lvl ok">in use</span>' : ''}
+    <ol class="netorder">${order.map((k, i) => `<li><span>${esc(lbl(k))}</span>${inet.iface && (k === inet.iface || (k === 'usb' && (n.ifaces.find(x => x.iface === inet.iface) || {}).kind === 'usb')) ? ' <span class="lvl ok">in use</span>' : ''}
       <button class="btn sm" data-op data-ord="${i}" data-mv="-1"${i ? '' : ' disabled'} aria-label="${esc(lbl(k))}: up">↑</button><button class="btn sm" data-op data-ord="${i}" data-mv="1"${i < order.length - 1 ? '' : ' disabled'} aria-label="${esc(lbl(k))}: down">↓</button>
       <button class="btn sm" data-op data-ord="${i}" data-mv="0" aria-label="${esc(lbl(k))}: out of the list">×</button></li>`).join('')}</ol>
     ${order.length ? '' : '<p class="note">No order: NetworkManager chooses (Ethernet before Wi-Fi).</p>'}
     ${rest.length ? `<p class="note">Not in the list (NetworkManager decides for them): ${rest.map(k => `<button class="btn sm" data-op data-add="${esc(k)}">+ ${esc(lbl(k))}</button>`).join(' ')}</p>` : ''}`;
   const save = o => busy(box, async () => { const r = await api('/api/machine/net/order', {order: o});
-    notify(r.error ? 'error' : 'ok', 'Internet sources: ' + (r.error || (r.applied && r.applied.length ? 'applied: ' + r.applied.join(', ') : 'saved'))); await netLoad(); });
+    const bad = (r.applied || []).some(s => / failed: /.test(s));
+    notify(r.error ? 'error' : bad ? 'warn' : 'ok', 'Internet sources: ' + (r.error || (r.later ? 'saved; applied once no change of the network waits' : r.applied && r.applied.length ? r.applied.join(', ') : 'saved'))); await netLoad(); });
   box.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => {
     const o = order.slice(), i = Number(b.dataset.ord), mv = Number(b.dataset.mv);
     if (!mv) o.splice(i, 1); else [o[i], o[i + mv]] = [o[i + mv], o[i]];

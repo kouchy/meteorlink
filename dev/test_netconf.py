@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -351,57 +352,99 @@ with tempfile.TemporaryDirectory() as d:
         eq(err(NC.order_save, bad, f)[0], 400, "order refused: %r" % (bad,))
     eq(NC.order_save({"order": ["usb", "enp86s0", "wlp88s0f0"]}, f), {"order": ["usb", "enp86s0", "wlp88s0f0"]}, "order saved")
     eq(NC.order_load(f), ["usb", "enp86s0", "wlp88s0f0"], "order read")
-eq((NC.wanted_metric("enp86s0", "ethernet", ["usb", "enp86s0"]), NC.wanted_metric("enx0a", "usb", ["usb"]), NC.wanted_metric("enp87s0", "ethernet", ["usb"])),
-   (150, 100, None), "metric of a rank; a phone is 'usb'; out of the order: left to NetworkManager")
+eq((NC.wanted_metric("enp86s0", ["usb", "enp86s0"]), NC.wanted_metric("usb", ["usb"]), NC.wanted_metric("enp87s0", ["usb"])),
+   (25, 20, None), "metric of a rank, under every default of NetworkManager; out of the order: left to NetworkManager")
 
 
-class Metrics(NM):
-    def __init__(self, **k):
-        NM.__init__(self, **k)
-        self.metric = {}
+class Routes:
+    """ip route as the kernel has it, and nmcli device modify that changes it (runtime only)."""
+    def __init__(self, routes, fail=None):
+        self.r, self.calls, self.fail = dict(routes), [], fail
 
     def __call__(self, cmd, timeout=4):
-        if cmd[:3] == ["nmcli", "-g", "ipv4.route-metric"]:
-            self.calls.append(list(cmd))
-            return 0, "%s\n" % self.metric.get(cmd[-1], -1)
-        if cmd[:3] == ["nmcli", "connection", "modify"] and "ipv4.route-metric" in cmd:
-            self.calls.append(list(cmd))
-            self.metric[cmd[3]] = int(cmd[cmd.index("ipv4.route-metric") + 1])
-            return 0, ""
-        if cmd[:3] == ["nmcli", "device", "reapply"]:
-            self.calls.append(list(cmd))
-            return 0, "Connection successfully reapplied to device\n"
-        return NM.__call__(self, cmd, timeout)
+        self.calls.append(list(cmd))
+        if cmd[:2] == ["ip", "-4"]:
+            return 0, "".join("default via 10.0.0.1 dev %s proto dhcp metric %d\n" % kv for kv in self.r.items())
+        if cmd[:3] == ["nmcli", "device", "modify"]:
+            if self.fail and cmd[3] in self.fail:
+                return 1, "Error: Reapplying connection to device '%s' failed: Can't reapply changes\n" % cmd[3]
+            m = int(cmd[5])
+            self.r[cmd[3]] = {"enp86s0": 100, "wlp88s0f0": 600}.get(cmd[3], 100) if m == -1 else m
+            return 0, "Connection successfully reapplied to device '%s'.\n" % cmd[3]
+        return 1, "unexpected"
 
 
-nm = Metrics()
-done = NC.enforce_order(nm, ["wlp88s0f0", "enp86s0"])
-eq(done, ["enp86s0 metric 150"], "the client connection of the box gets the metric of its rank; the access point (shared) is left alone")
-eq([c[:4] for c in nm.calls if c[:3] == ["nmcli", "device", "reapply"]], [["nmcli", "device", "reapply", "enp86s0"]], "re-applied without reconnecting")
-eq(NC.enforce_order(nm, ["wlp88s0f0", "enp86s0"]), [], "a second pass changes nothing")
-eq(NC.enforce_order(nm, []), [], "no order: nothing touched")
+KEY = lambda d: "usb" if d.startswith("enx") else d
+NC.ENFORCED.clear(); NC.FAILED.clear(); EVENTS.clear()
+r = Routes({"enp86s0": 100, "wlp88s0f0": 600})
+eq(NC.enforce_order(r, ["wlp88s0f0"], 1000, KEY), ["wlp88s0f0 metric 20"], "a listed source goes under an unlisted one")
+eq([c for c in r.calls if c[1] == "device"], [["nmcli", "device", "modify", "wlp88s0f0", "ipv4.route-metric", "20", "ipv6.route-metric", "20"]], "on the device only: the profile untouched")
+eq(NC.enforce_order(r, ["wlp88s0f0"], 1015, KEY), [], "the route has it: nothing done")
+eq(NC.enforce_order(r, [], 1030, KEY), ["wlp88s0f0 metric of NetworkManager"], "out of the order: its own metric back")
+eq((r.r["wlp88s0f0"], NC.ENFORCED), (600, {}), "as before")
+r = Routes({"enp86s0": 100, "enx0a1b": 100}, fail={"enp86s0"})
+eq(sorted(NC.enforce_order(r, ["usb", "enp86s0"], 2000, KEY)), ["enp86s0 metric 25 failed: Error: Reapplying connection to device 'enp86s0' failed: Can't reapply changes", "enx0a1b metric 20"], "the phone first; a failure said")
+
+n = len(r.calls)
+eq((NC.enforce_order(r, ["usb", "enp86s0"], 2015, KEY), len(r.calls) - n), ([], 1), "a failure is not tried again at once, nor said again")
+eq(NC.enforce_order(r, ["usb", "enp86s0"], 2000 + NC.RETRY_S + 1, KEY), [], "tried again after 5 minutes, the same failure not said again")
+del r.r["enx0a1b"]
+NC.enforce_order(r, ["usb", "enp86s0"], 2400, KEY)
+eq("enx0a1b" in NC.ENFORCED, False, "a phone unplugged is forgotten")
 
 # ---- the watch on the source of Internet ----
-NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None)
+NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None, prefer_key=None, cand=None, seen=0)
 EVENTS.clear()
-NC.kind_key = lambda dev, sys_net=None: "usb" if dev.startswith("usb") else dev
 R = lambda routes, conn="full": (lambda cmd, timeout=4: (0, routes) if cmd[:2] == ["ip", "-4"] else (0, conn + "\n"))
 order = ["usb", "enp86s0", "wlp88s0f0"]
-NC.inet_tick(R("default via 192.168.42.129 dev usb0 metric 100\n"), 1000, order)
-eq((NC.INET["iface"], NC.INET["ok"], NC.INET["prefer"], EVENTS), ("usb0", True, "usb0", []), "first look: no event")
-NC.inet_tick(R("default via 192.168.12.1 dev enp86s0 metric 150\n"), 1015, order)
-eq((NC.INET["iface"], NC.INET["fallback_since"], EVENTS[-1]), ("enp86s0", 1015, "network: Internet through enp86s0"), "the phone stopped: the box takes over")
+tick = lambda routes, t0, conn="full", n=NC.SETTLE_TICKS: [NC.inet_tick(R(routes, conn), t0 + 15 * i, order, KEY) for i in range(n)][-1]
+PH, BOX = "default via 192.168.42.129 dev enx0a1b metric 20\n", "default via 192.168.12.1 dev enp86s0 metric 25\n"
+tick(PH, 1000, n=1)
+eq((NC.INET["iface"], NC.INET["ok"], NC.INET["prefer_key"], EVENTS), ("enx0a1b", True, "usb", []), "first look: no event")
+NC.inet_tick(R(BOX), 1015, order, KEY)
+eq((NC.INET["iface"], EVENTS), ("enx0a1b", []), "one look is not believed")
+NC.inet_tick(R(PH, "unknown"), 1030, order, KEY)
+eq((NC.INET["ok"], EVENTS), (True, []), "'unknown' (NetworkManager checking again): still Internet")
+tick(BOX, 1045)
+eq((NC.INET["iface"], NC.INET["fallback_since"], EVENTS[-1]), ("enp86s0", 1075, "network: Internet through enp86s0"), "the phone unplugged: the box takes over, seen as a fallback")
 eq([a[2] for a in NC.inet_alerts(1100)], ["inet-fallback"], "told")
-eq(NC.inet_alerts(1015 + NC.FALLBACK_ALERT_S + 1), [], "for 10 minutes")
-NC.inet_tick(R(""), 1200, order)
-eq((NC.INET["ok"], NC.INET["was"], [a[2] for a in NC.inet_alerts(1210)], EVENTS[-1]), (False, "enp86s0", ["inet-lost"], "network: Internet lost (it came through enp86s0)"), "Internet lost")
-NC.inet_tick(R("default via 192.168.42.129 dev usb0 metric 100\n"), 1300, order)
-eq((NC.INET["ok"], NC.inet_alerts(1310), NC.INET["fallback_since"]), (True, [], None), "back through the phone: no alert")
-NC.inet_tick(R("default via 192.168.12.1 dev enp86s0 metric 150\n", "limited"), 1400, order)
+eq("usb" in NC.inet_alerts(1100)[0][1], True, "named as the phone")
+eq(NC.inet_alerts(1075 + NC.FALLBACK_ALERT_S + 1), [], "for 10 minutes")
+NC.inet_tick(R(BOX, "limited"), 1200, order, KEY); NC.inet_tick(R(BOX), 1215, order, KEY)
+eq((NC.INET["ok"], len(EVENTS)), (True, 1), "a flap of the connectivity: nothing")
+tick("", 1300)
+eq((NC.INET["ok"], NC.INET["was"], [a[2] for a in NC.inet_alerts(1400)], EVENTS[-1]), (False, "enp86s0", ["inet-lost"], "network: Internet lost (it came through enp86s0)"), "Internet lost")
+tick(PH, 1400)
+eq((NC.INET["ok"], NC.inet_alerts(1500), NC.INET["fallback_since"]), (True, [], None), "back through the phone: no alert")
+tick(BOX, 1500, "limited")
 eq((NC.INET["ok"], EVENTS[-1]), (False, "network: Internet not answering (route through enp86s0)"), "a route but no Internet")
-NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None)
-NC.inet_tick(R(""), 2000, order)
+NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None, prefer_key=None, cand=None, seen=0)
+tick("", 2000)
 eq(NC.inet_alerts(2100), [], "never had Internet (the field): no alert")
+
+# ---- an open network joined with a known profile that is not active: the clone loses its passphrase ----
+reset()
+nm = NM()
+nm.conns["meteorlink-wifi-Cafe"] = "802-11-wireless"
+nm.settings["meteorlink-wifi-Cafe"] = {"802-11-wireless.ssid": "Cafe", "802-11-wireless.mode": "infrastructure", "802-11-wireless-security.key-mgmt": "wpa-psk"}
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Cafe", "security": "open"}, rn=nm, rescue=None, now=12000)
+eq(nm.ran("modify")[-1][3:], ["meteorlink-wifi-Cafe-new", "remove", "802-11-wireless-security"], "the security setting removed from the clone")
+NC.undo(rn=nm, now=12010)
+# two access point profiles: the one bound to this interface
+nm.conns["Hotspot"] = "802-11-wireless"
+nm.settings["Hotspot"] = {"802-11-wireless.mode": "ap"}
+eq(NC.ap_connection(nm, "wlp88s0f0", dict(sorted(nm.conns.items()))), "ap-ssh", "bound to this interface, before one bound to none")
+reset()
+
+# ---- the order saved while a change waits: applied later by the watcher ----
+reset()
+nm = NM()
+NC.apply({"iface": "enp87s0", "role": "server"}, rn=nm, rescue=None, now=time.time())
+eq(NC.enforce_now(nm, ["enp86s0"]), None, "not while a change waits")
+NC.undo(rn=nm)
+nm.ck = {"/org/freedesktop/NetworkManager/Checkpoint/9"}
+eq(NC.enforce_now(nm, ["enp86s0"]), None, "not while NetworkManager holds a checkpoint")
+reset()
 
 # ---- what nmcli never gets, whatever the request ----
 eq(any("--show-secrets" in c or "sudo" in c for c in nm.calls), False, "no secret asked, no sudo")

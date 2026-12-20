@@ -437,8 +437,11 @@ def build_status():
                   % (time.strftime("%H:%M", time.gmtime(ls)), fmt_left((now - ls) / 3600), why), key="gps-lost")
         else:
             alert("warn", "GPS: %s" % why, key="gps-none")
-    for level, msg, key in netconf.inet_alerts(now):   # Internet lost, or from a source further in the order
-        alert(level, msg, key=key)
+    try:
+        for level, msg, key in netconf.inet_alerts(now):   # Internet lost, or from a source further in the order
+            alert(level, msg, key=key)
+    except Exception as e:   # never the status for it
+        print("inet alerts:", e, flush=True)
     if ifree is not None:
         if ifree < 5:
             alert("error", "internal disk almost full: %.1f GB free (FMDT logs, dashboard state)" % ifree, key="int-5")

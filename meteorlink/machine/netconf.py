@@ -21,6 +21,7 @@ import ipaddress
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 
@@ -205,14 +206,19 @@ def conn_names(rn):
 
 def ap_connection(rn, ifc, names):
     """The NetworkManager connection in access point mode for this interface (that of the install step wifi-ap)."""
+    loose = None
     for n, t in names.items():
-        if t != "802-11-wireless":
+        if t != "802-11-wireless" or n.endswith("-new"):
             continue
         rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.mode,connection.interface-name", "connection", "show", n])
         p = M.parse_nm_props(o) if rc == 0 else {}
-        if p.get("802-11-wireless.mode") == "ap" and (ifc is None or p.get("connection.interface-name") in (None, ifc)):
+        if p.get("802-11-wireless.mode") != "ap":
+            continue
+        if ifc is None or p.get("connection.interface-name") == ifc:
             return n
-    return None
+        if p.get("connection.interface-name") is None:
+            loose = loose or n   # bound to no interface: used when none is bound to this one
+    return loose
 
 
 def safe_name(s):
@@ -297,7 +303,7 @@ def commands(c, rn, active=None):
     else:
         cmds = [["nmcli", "connection", "add", "type", typ, "ifname", ifc, "con-name", name, "autoconnect", "yes",
                  "connection.autoconnect-priority", "0" if c.get("role") == "ap" else PRIORITY] + s]   # a known network before the access point
-    if c.get("security") == "open" and name in names:   # a profile that had a passphrase: its security setting goes
+    if c.get("security") == "open" and (swap or name in names):   # a profile that had a passphrase: its security setting goes
         cmds.append(["nmcli", "connection", "modify", name, "remove", "802-11-wireless-security"])
     return name, cmds + [["nmcli", "connection", "up", name]], swap
 
@@ -351,11 +357,13 @@ def pending_view(rn=None, now=None):
 
 def apply(req, client=None, rn=None, rescue=None, now=None):
     """Make the change inside a checkpoint; it waits for confirm() for ROLLBACK_S seconds."""
-    STATE["applying"] = STATE.get("applying", 0) + 1
+    with INET_LOCK:
+        STATE["applying"] = STATE.get("applying", 0) + 1
     try:
         return apply_locked(req, client, rn, rescue, now)
     finally:
-        STATE["applying"] -= 1
+        with INET_LOCK:
+            STATE["applying"] -= 1
         KNOWN_CACHE["t"] = 0
 
 
@@ -535,7 +543,7 @@ api_apply = api(lambda p, client: apply(p, client))
 api_confirm = api(lambda p, client: confirm())
 api_undo = api(lambda p, client: undo())
 api_known = api(lambda p, client: set_known(p))
-api_order = api(lambda p, client: dict(order_save(p), applied=enforce_order(M.net_run, (p or {}).get("order"))))
+api_order = api(lambda p, client: api_order_fn(p))
 
 
 def status():
@@ -560,20 +568,27 @@ def status():
     kn = KNOWN_CACHE["known"]
     return {"pending": pv, "last": None if not last else {k: last.get(k) for k in ("what", "outcome", "t_end")},
             "rescue": rescue_iface(), "rollback_s": ROLLBACK_S, "known": kn, "ap": KNOWN_CACHE["ap"], "order": order_load(),
-            "inet": {k: INET[k] for k in ("iface", "ok", "since", "lost_since", "was", "fallback_since", "prefer")}}
+            "inet": {k: INET[k] for k in ("iface", "ok", "since", "lost_since", "was", "fallback_since", "prefer", "prefer_key")}}
 
 
 # ---- where Internet comes from: an order of the sources, and a watch on the one in use ----
 # The order is a list of interfaces, "usb" standing for any phone shared by USB (its interface name changes with the
-# phone). The source in use is the default route of lowest metric: the watcher gives the active client connection of
-# each interface of the list the metric of its rank (100, 150, 200...: under the defaults of NetworkManager, 100 for
-# Ethernet and 600 for the Wi-Fi) and re-applies it to the device, which moves the routes without reconnecting. An
-# interface left out of the list keeps the metric NetworkManager gives it.
-METRIC_BASE, METRIC_STEP = 100, 50
+# phone; found by its driver, so a USB Ethernet adapter driven by cdc_ether / cdc_ncm counts as one too). The source
+# in use is the default route of lowest metric. The watcher gives each interface of the list that has a default route
+# the metric of its rank, 20, 25, 30...: below every default of NetworkManager (100 Ethernet, 600 Wi-Fi), so a listed
+# source always wins over one left out, which keeps its own. It is set on the device only (`nmcli device modify`: the
+# connection as applied, not the stored profile, no reconnection), so nothing stays once an interface leaves the list
+# or reconnects: the watcher sets it again then.
+METRIC_BASE, METRIC_STEP = 20, 5
 INET = {"iface": None, "ok": None, "since": None, "lost_since": None, "was": None, "ever": False, "fallback_since": None,
-        "prefer": None}
-FALLBACK_ALERT_S = 600   # a source further in the order: told for 10 minutes (the event stays in the log)
+        "prefer": None, "prefer_key": None, "cand": None, "seen": 0}
+SETTLE_TICKS = 3          # a change of the source or of its state is believed after 3 looks in a row (about 45 s)
+FALLBACK_ALERT_S = 600    # a source further in the order: told for 10 minutes (the event stays in the log)
+RETRY_S = 300             # a metric that cannot be set: tried again after 5 minutes, one event per new failure
+ENFORCED = {}             # device -> metric set by the watcher; FAILED: device -> (metric, message, time)
+FAILED = {}
 SYS_NET = "/sys/class/net"
+INET_LOCK = threading.Lock()
 
 
 def kind_key(dev, sys_net=None):
@@ -601,96 +616,145 @@ def order_save(p, path=None):
         raise NetError("order: a list of interface names (and usb for a phone), each once")
     path = path or order_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as f:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".internet-")
+    with os.fdopen(fd, "w") as f:
         json.dump({"order": o}, f)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
     M.event("network: order of the Internet sources: %s" % (", ".join(o) or "the one of NetworkManager"))
-    INET["fallback_since"] = INET["prefer"] = None   # a new order: the source in use is the reference again
+    with INET_LOCK:
+        INET.update(fallback_since=None, prefer=None, prefer_key=None)   # a new order: the source in use is the reference again
+    FAILED.clear()
     return {"order": o}
 
 
-def wanted_metric(ifc, kind, order):
-    key = "usb" if kind == "usb" else ifc
+def wanted_metric(key, order):
     return METRIC_BASE + METRIC_STEP * order.index(key) if key in order else None
 
 
-def enforce_order(rn, order=None, facts=None):
-    """Give each client connection of the order the metric of its rank; -> the changes made, as text."""
+def enforce_order(rn, order=None, now=None, key=kind_key):
+    """Give each interface of the order that has a default route the metric of its rank, on the device only; give
+    back its own to one the watcher changed and that left the order. -> the changes made, as text."""
     order = order_load() if order is None else order
-    if not order:
+    now = now or time.time()
+    rc, o = rn(["ip", "-4", "route", "show", "default"])
+    if rc:
         return []
-    facts = facts or M.ifaces_gather(rn)
+    cur = {}
+    for r in M.parse_routes(o):
+        cur.setdefault(r["dev"], r["metric"])   # the lowest of the device
     done = []
-    for d in facts["devices"]:
-        ifc, c = d["device"], facts["conns"].get(d["device"]) or {}
-        if not (d["state"] or "").startswith("connected") or not c.get("uuid") or (c.get("ipv4.method") or "") in ("shared", "disabled"):
+    for dev, metric in cur.items():
+        want = wanted_metric(key(dev), order)
+        if want is None and dev in ENFORCED:
+            want = -1   # back to the metric of NetworkManager
+        if want is None or metric == want or (want == -1 and metric != ENFORCED.get(dev)):
+            if want == -1:
+                ENFORCED.pop(dev, None)
             continue
-        want = wanted_metric(ifc, M.iface_kind(d, facts["driver"].get(ifc)), order)
-        if want is None:
+        f = FAILED.get(dev)
+        if f and f[0] == want and now - f[2] < RETRY_S:
             continue
-        rc, o = rn(["nmcli", "-g", "ipv4.route-metric", "connection", "show", c["uuid"]])
-        if rc or (o or "").strip() == str(want):
-            continue
-        rc, o = rn(["nmcli", "connection", "modify", c["uuid"], "ipv4.route-metric", str(want), "ipv6.route-metric", str(want)], timeout=10)
+        rc, o = rn(["nmcli", "device", "modify", dev, "ipv4.route-metric", str(want), "ipv6.route-metric", str(want)], timeout=15)
         if rc == 0:
-            rc, o = rn(["nmcli", "device", "reapply", ifc], timeout=15)
-        done.append("%s metric %d%s" % (ifc, want, "" if rc == 0 else " (failed: %s)" % (M.first_line(o) or rc)))
+            FAILED.pop(dev, None)
+            if want == -1:
+                ENFORCED.pop(dev, None)
+            else:
+                ENFORCED[dev] = want
+            done.append("%s metric %s" % (dev, "of NetworkManager" if want == -1 else want))
+        else:
+            msg = M.first_line(o) or "exit status %d" % rc
+            if not f or f[1] != msg or f[0] != want:   # one event per new failure, not one per look
+                done.append("%s metric %s failed: %s" % (dev, want, msg))
+            FAILED[dev] = (want, msg, now)
+    for dev in [d for d in ENFORCED if d not in cur]:   # gone (unplugged, reconnected): NetworkManager starts afresh
+        ENFORCED.pop(dev)
     if done:
-        M.event("network: Internet order applied: " + ", ".join(done))
+        M.event("network: Internet order: " + ", ".join(done))
         M.NET_CACHE["t"] = 0
     return done
 
 
-def inet_tick(rn, now=None, order=None):
-    """Follow the source of Internet: which interface, whether Internet answers; an event when it changes."""
+def inet_tick(rn, now=None, order=None, key=kind_key):
+    """Follow the source of Internet: which interface, whether Internet answers; an event when it changes, once the
+    change has lasted SETTLE_TICKS looks (NetworkManager says "unknown" or "limited" for a moment after a route moves)."""
     now = now or time.time()
     rc, o = rn(["ip", "-4", "route", "show", "default"])
     routes = M.parse_routes(o) if rc == 0 else []
     rc, o = rn(["nmcli", "-t", "networking", "connectivity"])
     conn = o.strip().lower() if rc == 0 and o.strip() else None
     ifc = routes[0]["dev"] if routes else None
-    ok = bool(ifc) and conn in ("full", None)   # no answer from NetworkManager: a route is taken as Internet
-    if INET["since"] is None or ifc != INET["iface"] or ok != INET["ok"]:
-        if INET["since"] is not None:
-            M.event("network: Internet %s" % ("through %s" % ifc if ok else "not answering (route through %s)" % ifc if ifc else
-                                              "lost (it came through %s)" % INET["iface"] if INET["ok"] else "lost"))
-        if not ok and INET["ok"]:
-            INET["lost_since"], INET["was"] = now, INET["iface"]
-        if ok:
-            INET["lost_since"] = None
-        INET.update(iface=ifc, ok=ok, since=now)
-    INET["ever"] = INET["ever"] or ok
+    ok = bool(ifc) and conn not in ("none", "limited", "portal")   # "unknown" or no answer: a route is taken as Internet
     order = order_load() if order is None else order
-    rank = lambda d: order.index(kind_key(d)) if d and kind_key(d) in order else len(order)
-    if ok and (INET["prefer"] is None or rank(ifc) <= rank(INET["prefer"])):
-        INET["prefer"], INET["fallback_since"] = ifc, None   # the best source seen in use: the one to come back to
-    elif ok and rank(ifc) > rank(INET["prefer"]):
-        INET["fallback_since"] = INET["fallback_since"] or now
-    return dict(INET)
+    with INET_LOCK:
+        cand = (ifc, ok)
+        if INET["since"] is not None and cand != (INET["iface"], INET["ok"]):
+            INET["seen"] = INET["seen"] + 1 if INET["cand"] == cand else 1
+            INET["cand"] = cand
+            if INET["seen"] < SETTLE_TICKS:
+                return dict(INET)
+        if INET["since"] is None or cand != (INET["iface"], INET["ok"]):
+            if INET["since"] is not None:
+                M.event("network: Internet %s" % ("through %s" % ifc if ok else "not answering (route through %s)" % ifc if ifc else
+                                                  "lost (it came through %s)" % INET["iface"] if INET["ok"] else "lost"))
+            if not ok and INET["ok"]:
+                INET["lost_since"], INET["was"] = now, INET["iface"]
+            if ok:
+                INET["lost_since"] = None
+            INET.update(iface=ifc, ok=ok, since=now)
+        INET.update(cand=None, seen=0)
+        INET["ever"] = INET["ever"] or ok
+        rank = lambda k: order.index(k) if k in order else len(order)
+        k = key(ifc) if ifc else None
+        if ok and (INET["prefer_key"] is None or rank(k) <= rank(INET["prefer_key"])):
+            INET.update(prefer=ifc, prefer_key=k, fallback_since=None)   # the best source seen in use: the one to come back to
+        elif ok and rank(k) > rank(INET["prefer_key"]):
+            INET["fallback_since"] = INET["fallback_since"] or now
+        return dict(INET)
 
 
 def inet_alerts(now=None):
     """For the alerts of Campaign: Internet lost after it was there, or coming from a source further in the order."""
     now = now or time.time()
+    with INET_LOCK:
+        s = dict(INET)
     out = []
-    if INET["ever"] and INET["ok"] is False and INET["lost_since"]:
+    if s["ever"] and s["ok"] is False and s["lost_since"]:
         out.append(("warn", "Internet LOST since %s UTC (it came through %s): the clock keeps its source, the dashboard works on the local networks"
-                    % (time.strftime("%H:%M", time.gmtime(INET["lost_since"])), INET["was"] or "?"), "inet-lost"))
-    if INET["ok"] and INET["fallback_since"] and now - INET["fallback_since"] < FALLBACK_ALERT_S:
+                    % (time.strftime("%H:%M", time.gmtime(s["lost_since"])), s["was"] or "?"), "inet-lost"))
+    if s["ok"] and s["fallback_since"] and now - s["fallback_since"] < FALLBACK_ALERT_S:
         out.append(("warn", "Internet now comes through %s: %s, higher in the order, stopped at %s UTC (Machine tab, Network)"
-                    % (INET["iface"], INET["prefer"], time.strftime("%H:%M", time.gmtime(INET["fallback_since"]))), "inet-fallback"))
+                    % (s["iface"], s["prefer_key"] if s["prefer_key"] == "usb" else s["prefer"], time.strftime("%H:%M", time.gmtime(s["fallback_since"]))), "inet-fallback"))
     return out
+
+
+def quiet(rn):
+    """No change being made or waiting, no checkpoint of NetworkManager (one left before a restart of Campaign
+    included): the metrics may be set."""
+    return STATE["pending"] is None and not STATE.get("applying") and not checkpoints(rn)
+
+
+def enforce_now(rn, order):
+    if LOCK.acquire(blocking=False):
+        try:
+            if quiet(rn):
+                return enforce_order(rn, order)
+        finally:
+            LOCK.release()
+    return None
+
+
+def api_order_fn(p):
+    r = order_save(p)
+    done = enforce_now(M.net_run, r["order"])
+    return dict(r, applied=done, later=done is None)
 
 
 def watcher(rn=None, period=15):
     rn = rn or M.net_run
     while True:
         try:
-            if STATE["pending"] is None and LOCK.acquire(blocking=False):   # never inside a change that waits
-                try:
-                    enforce_order(rn)
-                finally:
-                    LOCK.release()
+            enforce_now(rn, None)
             inet_tick(rn)
         except Exception as e:
             print("network watcher:", e, flush=True)
