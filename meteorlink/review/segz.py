@@ -16,7 +16,8 @@ scanning its records.
 
 Nothing is ever deleted or overwritten by this tool: an existing destination is refused, the result is written under
 a temporary name and renamed at the end. Standard library only (zstd: compression.zstd of Python >= 3.14, else the
-zstandard package; lz4: the lz4 package to compress, a slow built-in decoder to read when it is missing).
+zstandard package; lz4: the lz4 package to compress, a slow built-in decoder to read when it is missing). numpy, when
+it is installed, only makes the inverse of split12p faster (the same bytes): what Replay reads of every frame.
 """
 
 import argparse
@@ -32,6 +33,11 @@ import time
 import zlib
 
 from meteorlink.review import layout
+
+try:
+    import numpy as np
+except ImportError:   # unsplit12p in pure Python
+    np = None
 
 EXT = ".binz"
 MAGIC = b"MLSEGZ\x1a\n"       # start of file
@@ -97,6 +103,14 @@ def unsplit12p(data):
     t = len(data) // 3
     if t * 3 != len(data):
         raise SegzError("split12p needs a multiple of 3 bytes, got %d" % len(data))
+    if np is not None and t:   # the same bytes, several times faster
+        h = np.frombuffer(data, np.uint8, 2 * t)
+        hp0, low = h[0::2], np.frombuffer(data, np.uint8, t, 2 * t)
+        out = np.empty((t, 3), np.uint8)
+        out[:, 0] = ((hp0 & 0x0F) << 4) | (low & 0x0F)
+        out[:, 1] = (low & 0xF0) | (hp0 >> 4)
+        out[:, 2] = h[1::2]
+        return out.tobytes()
     f = _mask(t, b"\x0f")
     h, l = int.from_bytes(data[0:2 * t:2], "little"), int.from_bytes(data[2 * t:], "little")
     out = bytearray(3 * t)

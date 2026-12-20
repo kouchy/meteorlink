@@ -1,4 +1,8 @@
-"""Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0."""
+"""Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0.
+
+display_image() is what the pages show of a frame (Replay, the live view): with numpy, when it is installed, it gives
+the same PNG, byte for byte, several times faster than the pure Python functions it stands for (frame_to_hi_lo,
+to_display, downscale, png_gray8), which stay the way without numpy."""
 
 import math
 import os
@@ -9,6 +13,11 @@ from meteorlink.review import layout
 from meteorlink.review import segz
 
 from meteorlink.core import iso, read_json
+
+try:
+    import numpy as np
+except ImportError:   # the pure Python functions below do the same, slower
+    np = None
 
 _MASKS = {}
 
@@ -56,17 +65,32 @@ def to_display(hi, lo, gain_pow, black, white, auto, stretch):
     n = len(hi)
     g = 1 << gain_pow
     if gain_pow:
-        lut = bytes(min(255, v * g) if v * g + g - 1 <= 255 else 255 for v in range(256))
-        img = hi.translate(lut)
+        img = hi.translate(_gain_lut(g))
         if lo is not None:
             low = (int.from_bytes(lo, "big") >> (4 - gain_pow)) & _mask(n, 0x0F >> (4 - gain_pow))
             img = (int.from_bytes(img, "big") | low).to_bytes(n, "big")
     else:
         img = hi
-    sample = sorted(img[::max(1, n // 20000)])
-    p = lambda q: sample[min(len(sample) - 1, int(q * len(sample)))]
-    stats = {"p01": p(0.01), "p50": p(0.5), "p99": p(0.99), "p999": p(0.999), "max": sample[-1],
-             "saturated_pct": round(100.0 * sample.count(255) / len(sample), 3)}
+    stats, lut = _levels(sorted(img[::_sample_step(n)]), black, white, auto, stretch)
+    return img.translate(lut), stats
+
+
+def _gain_lut(g):
+    """The digital gain g = 2^k on the 8 high bits (saturated at 255), as to_display applies it."""
+    return bytes(min(255, v * g) if v * g + g - 1 <= 255 else 255 for v in range(256))
+
+
+def _sample_step(n):
+    return max(1, n // 20000)   # about 20000 pixels give the statistics and the automatic levels
+
+
+def _levels(sample, black, white, auto, stretch):
+    """(stats, LUT of 256 bytes) from the sorted sample of the display image: its percentiles, the levels (automatic
+    or given) and the curve."""
+    p = lambda q: int(sample[min(len(sample) - 1, int(q * len(sample)))])
+    sat = sample.count(255) if isinstance(sample, list) else int((sample == 255).sum())
+    stats = {"p01": p(0.01), "p50": p(0.5), "p99": p(0.99), "p999": p(0.999), "max": int(sample[-1]),
+             "saturated_pct": round(100.0 * sat / len(sample), 3)}
     if auto:
         black, white = p(0.005), max(p(0.998), p(0.005) + 8)
     black, white = max(0, min(254, int(black))), max(1, min(255, int(white)))
@@ -81,18 +105,64 @@ def to_display(hi, lo, gain_pow, black, white, auto, stretch):
             x = math.log10(1 + 99 * x) / 2
         lut.append(int(round(255 * x)))
     stats.update(black=black, white=white)
-    return img.translate(bytes(lut)), stats
+    return stats, bytes(lut)
 
 
-def png_gray8(w, h, data):
-    raw = b"".join(b"\x00" + data[y * w:(y + 1) * w] for y in range(h))
-
+def _png(w, h, raw):
+    """A PNG of w x h 8-bit grey pixels from its rows, each one already preceded by its filter byte (0: none)."""
     def chunk(t, d):
         c = t + d
         return struct.pack(">I", len(d)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
 
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+
+
+def png_gray8(w, h, data):
+    return _png(w, h, b"".join(b"\x00" + data[y * w:(y + 1) * w] for y in range(h)))
+
+
+def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f):
+    """(PNG, stats, width, height) of a raw frame as the pages show it: to_display, then downscale by f, then PNG.
+    numpy, when it is there, gives the same bytes (each step done the same way, the statistics on the same pixels)."""
+    n = w * h
+    need = {"Mono8": n, "Mono12p": 3 * n // 2, "Mono12": 2 * n, "Mono16": 2 * n}.get(fmt)
+    if np is None or need is None or n % 2 or len(data) < need:   # anything unusual: the reference way
+        hi, lo = frame_to_hi_lo(data, w, h, fmt)
+        img, stats = to_display(hi, lo, gain_pow, black, white, auto, stretch)
+        img, w2, h2 = downscale(img, w, h, f)
+        return png_gray8(w2, h2, img), stats, w2, h2
+    u8 = np.uint8
+    if fmt == "Mono8":
+        hi, lo = np.frombuffer(data, u8, n), None
+    elif fmt == "Mono12p":   # as frame_to_hi_lo: p0 = b0 | (b1 & 0x0F) << 8, p1 = b1 >> 4 | b2 << 4
+        t = np.frombuffer(data, u8, need).reshape(-1, 3)
+        b0, b1 = t[:, 0], t[:, 1]
+        hi = np.empty(n, u8)
+        hi[0::2], hi[1::2] = (b0 >> 4) | ((b1 & 0x0F) << 4), t[:, 2]
+        lo = None
+        if gain_pow:
+            lo = np.empty(n, u8)
+            lo[0::2], lo[1::2] = b0 & 0x0F, b1 >> 4
+    else:                    # little endian 16-bit container
+        t = np.frombuffer(data, u8, need).reshape(-1, 2)
+        l8, h8 = t[:, 0], t[:, 1]
+        if fmt == "Mono16":
+            hi, lo = h8, (l8 >> 4) & 0x0F
+        else:
+            hi, lo = (l8 >> 4) | ((h8 & 0x0F) << 4), l8 & 0x0F
+    if gain_pow:
+        img = np.frombuffer(_gain_lut(1 << gain_pow), u8)[hi]
+        if lo is not None:
+            img |= (lo >> (4 - gain_pow)) & (0x0F >> (4 - gain_pow))
+    else:
+        img = hi
+    stats, lut = _levels(np.sort(img[::_sample_step(n)]), black, white, auto, stretch)
+    small = img.reshape(h, w)[::f, ::f] if f > 1 else img.reshape(h, w)
+    h2, w2 = small.shape
+    raw = np.zeros((h2, w2 + 1), u8)                 # the filter byte of each row, then its pixels
+    raw[:, 1:] = np.frombuffer(lut, u8)[small]
+    return _png(w2, h2, raw.tobytes()), stats, w2, h2
 
 
 def downscale(img, w, h, f):

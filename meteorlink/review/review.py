@@ -18,7 +18,7 @@ from meteorlink.review import rmsnight
 from meteorlink.review import video
 
 from meteorlink.core import STATE_DIR, read_json, run
-from meteorlink.review.frames import downscale, frame_to_hi_lo, png_gray8, to_display
+from meteorlink.review.frames import display_image
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()
@@ -120,14 +120,15 @@ def replay_info(q):
             "detector": n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT"}   # what found the tracks (the page names it)
 
 
-def display_png(hi, lo, meta, q):
+def display_png(data, meta, q):
+    """The PNG of a raw frame with the display settings of the page (gain, levels, curve, scale)."""
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
-    img, stats = to_display(hi, lo, gain, float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]),
-                            q.get("auto", ["1"])[0] == "1", q.get("stretch", ["linear"])[0])
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
-    img, w, h = downscale(img, meta["w"], meta["h"], f)
+    png, stats, _w, _h = display_image(data, meta["w"], meta["h"], meta["fmt"], gain, float(q.get("black", ["0"])[0]),
+                                       float(q.get("white", ["255"])[0]), q.get("auto", ["1"])[0] == "1",
+                                       q.get("stretch", ["linear"])[0], f)
     meta.update(stats, scale=f)
-    return png_gray8(w, h, img), meta
+    return png, meta
 
 
 def replay_frame(q):
@@ -138,8 +139,7 @@ def replay_frame(q):
         g = n.total - 1
     data, meta = n.frame(g)
     meta["total"] = n.total
-    hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
-    return display_png(hi, lo, meta, q)
+    return display_png(data, meta, q)
 
 
 def replay_video(q, out=None):

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""The display image of a frame (meteorlink/review/frames.py display_image, segz.unsplit12p): with numpy it must give
+the same bytes as the pure Python way, which is the reference. Every pixel format, gain, level, curve and scale, on
+random frames of a few sizes (odd ones included) and on a dark sky with a few saturated pixels.
+
+    python3 dev/test_display.py          (needs numpy: without it there is nothing to compare)
+"""
+
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from meteorlink.review import frames, segz  # noqa: E402
+
+FAIL = 0
+
+
+def check(what, ok):
+    global FAIL
+    print(("ok   " if ok else "FAIL ") + what)
+    FAIL += not ok
+
+
+if frames.np is None or segz.np is None:
+    print("numpy is not installed: nothing to compare (the pure Python way is the only one)")
+    sys.exit(0)
+
+NP = frames.np
+rnd = random.Random(20261220)
+
+
+def frame(fmt, w, h, sky):
+    """Raw bytes of a frame: random, or a dark sky (12-bit values around 200) with a few saturated pixels."""
+    n = w * h
+    vals = [min(4095, max(0, int(rnd.gauss(200, 12)))) if sky else rnd.randrange(4096) for _ in range(n)]
+    for _ in range(max(1, n // 500) if sky else 0):
+        vals[rnd.randrange(n)] = 4095
+    if fmt == "Mono8":
+        return bytes(v >> 4 for v in vals)
+    if fmt == "Mono12p":
+        out = bytearray()
+        for i in range(0, n - 1, 2):
+            p0, p1 = vals[i], vals[i + 1]
+            out += bytes([p0 & 0xFF, (p0 >> 8) | ((p1 & 0x0F) << 4), p1 >> 4])
+        return bytes(out)
+    if fmt == "Mono12":
+        return b"".join(v.to_bytes(2, "little") for v in vals)
+    return b"".join((v << 4 | rnd.randrange(16)).to_bytes(2, "little") for v in vals)   # Mono16
+
+
+def both(data, w, h, fmt, *args):
+    fast = frames.display_image(data, w, h, fmt, *args)
+    frames.np = None
+    try:
+        ref = frames.display_image(data, w, h, fmt, *args)
+    finally:
+        frames.np = NP
+    return fast, ref
+
+
+for fmt in ("Mono8", "Mono12p", "Mono12", "Mono16"):
+    for (w, h) in ((64, 48), (50, 31), (1920 // 8, 1200 // 8)):
+        if fmt == "Mono12p" and (w * h) % 2:
+            continue
+        for sky in (False, True):
+            data = frame(fmt, w, h, sky)
+            bad = []
+            for gain in (0, 1, 2, 4):
+                for auto, black, white in ((True, 0, 255), (False, 10, 200), (False, 200, 10)):
+                    for stretch in ("linear", "sqrt", "log"):
+                        for f in (1, 2, 3, 4, 8):
+                            fast, ref = both(data, w, h, fmt, gain, black, white, auto, stretch, f)
+                            if fast != ref:
+                                bad.append((gain, auto, black, white, stretch, f))
+            check("%s %dx%d %s: the PNG and the statistics are the same with numpy (%s)"
+                  % (fmt, w, h, "dark sky" if sky else "random", "every setting" if not bad else "differ: %s" % bad[:3]),
+                  not bad)
+
+# the reference way is still what it was: display_image without numpy = the functions it stands for
+w, h, data = 64, 48, frame("Mono12p", 64, 48, True)
+frames.np = None
+hi, lo = frames.frame_to_hi_lo(data, w, h, "Mono12p")
+img, st = frames.to_display(hi, lo, 2, 0, 255, True, "sqrt")
+img, w2, h2 = frames.downscale(img, w, h, 2)
+ref = (frames.png_gray8(w2, h2, img), st, w2, h2)
+check("without numpy, display_image is frame_to_hi_lo + to_display + downscale + png_gray8",
+      frames.display_image(data, w, h, "Mono12p", 2, 0, 255, True, "sqrt", 2) == ref)
+frames.np = NP
+try:
+    frames.display_image(data[:-3], w, h, "Mono12p", 0, 0, 255, True, "linear", 1)
+    check("a frame too short takes the reference way, which refuses it", False)
+except ValueError:
+    check("a frame too short takes the reference way, which refuses it", True)
+try:
+    frames.display_image(data, w, h, "RGB8", 0, 0, 255, True, "linear", 1)
+    check("an unknown pixel format is refused", False)
+except ValueError:
+    check("an unknown pixel format is refused", True)
+
+# segz: the inverse of split12p, with and without numpy
+for size in (0, 3, 3 * 7, 3 * 1000):
+    d = bytes(rnd.randrange(256) for _ in range(size))
+    s = segz.split12p(d)
+    fast = segz.unsplit12p(s)
+    segz.np = None
+    try:
+        ref = segz.unsplit12p(s)
+    finally:
+        segz.np = NP
+    check("segz.unsplit12p of %d bytes: same bytes with numpy, and the frame comes back" % size, fast == ref == d)
+
+print("%d failure(s)" % FAIL)
+sys.exit(1 if FAIL else 0)

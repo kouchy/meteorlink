@@ -25,6 +25,7 @@ any failed).
 | `$PY -B dev/test_runner.py` | the runner of requests with a fake FMDT (`dev/fake_fmdt.py`) |
 | `$PY -B dev/test_proposal.py` | proposals of labels (shared with Campaign) |
 | `$PY -B dev/test_segz.py`, `dev/test_logz.py` | the two formats: write, read, verify, damaged files |
+| `$PY -B dev/test_display.py` | the image of a frame in the pages: with numpy, the same PNG as the pure Python way |
 | `$PY -B dev/test_rms.py`, `dev/test_formats_video.py`, `dev/test_video.py` | the RMS and video readers, the mp4 extracts |
 | `$PY -B dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab |
 | `python3 -B dev/test_night.py` | `night.py migrate`: a skeleton of the night of 2026-12-13 (4 sessions, 154 FMDT runs) moved into layout 2 and back byte for byte, a migration interrupted then finished or undone, the refusals (name taken, files still written, a process holding the night), the name of a night by the time zone of the site |
