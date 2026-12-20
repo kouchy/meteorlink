@@ -904,10 +904,11 @@ apply_power_key() {
     run --root dconf update || return 1
     if pk_gdm; then
         write_file --root power-key "$src" "$PK_GDM" 644 || return $?
-        run --root systemctl reload gdm.service || info "the login screen reads it at the next boot"   # its reload: generate-config
+        # its reload compiles the settings again (generate-config); the login screen running now reads them at the next boot
+        run --root systemctl reload gdm.service || info "the login screen reads it at the next boot"
     else info "no gdm3 here ($PK_GDM_DIR): no login screen to tell"; fi
     run --root systemctl reload systemd-logind || info "logind reads it at the next boot"
-    next "Power button: a short press does nothing now (desktop: log out and in again if it still asks). Switch the machine off from the menu of the desktop or with: systemctl poweroff. Holding the button about 5 s still cuts the power: only for a machine that hangs."
+    next "Power button: reboot the machine (not during a night) before trying it: the login screen that runs since the boot keeps its settings, and it is the one that answers the button even while a desktop session is open (it switched the machine off 60 s after a press, without a window, on the 20th of December). Then a short press does nothing. Switch the machine off from the menu of the desktop or with: systemctl poweroff. Holding the button about 5 s still cuts the power: only for a machine that hangs."
 }
 preview_power_key() {
     show_diff "$PK_LOGIND" "$(gen_pk_logind)"; show_diff "$PK_LOCAL" "$(gen_pk_dconf)"
