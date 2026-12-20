@@ -92,8 +92,8 @@ def replay_info(q):
     folder = q.get("folder", [""])[0]
     n = get_night(folder)
     n.refresh(max_age=0)
-    night = host.host().running_night()
-    live = bool(night["running"]) and os.path.realpath(folder) == os.path.realpath(night.get("out") or "")
+    night = host.host().running_night()   # every camera that records: each of its folders is live
+    live = os.path.realpath(folder) in {os.path.realpath(o) for o in running_outs(night)}
     # recomputed as soon as a tracks.txt (end of an FMDT run) or a clip appears
     paths = layout.Paths(folder)
     sig = (tuple(sorted((p, os.path.getsize(p)) for p in glob.glob(os.path.join(paths.runs, "*", "tracks.txt")))),
@@ -398,7 +398,5 @@ def web_clip(path):
 def clip_allowed(path):
     rp = os.path.realpath(path)
     roots = [os.path.realpath(r) for r, _ in host.host().night_roots()]
-    night = host.host().running_night()
-    if night.get("out"):
-        roots.append(os.path.realpath(night["out"]))
+    roots += [os.path.realpath(o) for o in running_outs(host.host().running_night())]   # every camera that records
     return rp.endswith(".mp4") and any(rp.startswith(r + os.sep) for r in roots) and os.path.isfile(rp)
