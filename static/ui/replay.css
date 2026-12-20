@@ -308,11 +308,6 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .transport #prevCams button { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
 #r_transport.top label input { font-size: var(--fs-sm); }
 #r_transport.top .tgrp #prevStart { min-width: 0; padding: 0 var(--sp-2); }
-/* the button of a camera previewed: one line, its name cut if long; its dot orange for a real camera, blue for a
-   simulated one (the title says it in full) */
-#prevCams { flex-wrap: nowrap; }
-#prevCams button.pvcam { white-space: nowrap; max-width: 12em; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: calc(var(--ctl-h-sm) - 2px); }
-#prevCams button.pvcam .dot { display: inline-block; width: .55em; height: .55em; border-radius: 50%; margin-right: .4em; vertical-align: .05em; }
-#prevCams button.pvcam.real .dot { background: var(--warn); }
-#prevCams button.pvcam.sim .dot { background: var(--info); }
+/* the camera of the preview, in the playback bar */
+#prevCam { max-width: 16em; }
 #r_info:empty { display: none; }   /* no image (a camera without preview): no empty status line */

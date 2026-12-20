@@ -154,10 +154,6 @@ def start_preview(p):
     procs = scan_procs()
     if procs["configure"]:
         return 409, {"error": "camera busy (a configuration is running)"}
-    if preview_info(p.get("camera")):
-        stop_preview(wait=True, camera=p.get("camera"))
-        if preview_info(p.get("camera")):
-            return 409, {"error": "the preview of this camera does not stop: try again in a few seconds"}
     d, cam, path, err = _camera(p)
     if err:
         return 400, {"error": err}
@@ -173,6 +169,10 @@ def start_preview(p):
     if comp not in d["manifest"]["codecs"]:
         return 400, {"error": "compression %s: the %s driver writes %s" % (comp, d["manifest"]["name"],
                                                                            ", ".join(d["manifest"]["codecs"]))}
+    if preview_info(p.get("camera")):   # this camera again, with these settings (all checked above)
+        stop_preview(wait=True, camera=p.get("camera"))
+        if preview_info(p.get("camera")):
+            return 409, {"error": "the preview of this camera does not stop: try again in a few seconds"}
     folder = os.path.join(CFG["preview_root"], "%s_%s" % (utc_now().strftime("%Y%m%d_%H%M%S"), preview_id(p.get("camera"))))
     os.makedirs(os.path.join(folder, "acquisition"), exist_ok=True)
     cmd = [d["binary"], "preview", "--camera", cam["id"], "--settings", path, "--out", folder,

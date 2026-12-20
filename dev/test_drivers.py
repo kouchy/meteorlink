@@ -686,6 +686,8 @@ def test_campaign_previews(tmp):
         assert st["list"][0]["camera_name"] == "East" and st["list"][0]["folder"] != st["list"][1]["folder"], st
         m1, m2 = frame(east), frame(west)
         assert m1["source_label"].startswith("preview: East") and m2["source_label"].startswith("preview: West"), (m1, m2)
+        code, r = camera.start_preview({"camera": west, "minutes": 1, "settings": {"fps": "x"}})   # refused: its
+        assert code == 400 and camera.preview_info(west), r                                           # preview goes on
         code, r = live.compress_estimate(west)   # the measure of Start: on the preview of the camera asked
         assert code == 200 and r["source"] == "preview-simulated" and "West" in r["source_label"], r
         old = camera.preview_info(east)["pid"]
@@ -700,6 +702,11 @@ def test_campaign_previews(tmp):
             pass
         camera.stop_preview(wait=True)
         assert camera.previews() == [] and not camera.preview_state(None)["running"]
+        os.makedirs(P.PREVIEWS_DIR, exist_ok=True)   # the file of a preview that ended while Campaign was down: removed
+        dead = os.path.join(P.PREVIEWS_DIR, "dead.json")
+        with open(dead, "w") as f:
+            json.dump({"pid": 999999, "camera": east, "folder": "/nowhere", "start": 1}, f)
+        assert camera.previews() == [] and not os.path.exists(dead)
         code, r = live.compress_estimate(east)   # nothing on this camera: the page opens a preview for the measure
         assert code == 409 and r["idle"], r
         # camera presets
@@ -710,6 +717,12 @@ def test_campaign_previews(tmp):
         assert campresets.save({"driver": "demo", "name": "../x", "settings": {}})[0] == 400
         assert campresets.save({"driver": "demo", "name": "Bad", "settings": {"nope": 1}})[0] == 400
         assert campresets.save({"driver": "nope", "name": "X", "settings": {}})[0] == 400
+        assert campresets.save({"driver": "demo", "name": "Slow_sky", "settings": {"fps": 2}})[0] == 200   # another one
+        assert campresets.save({"driver": "demo", "name": "slow sky", "settings": {"fps": 3}})[0] == 200   # and another
+        assert [p["name"] for p in campresets.all_presets()["demo"]] == ["Slow sky", "slow sky", "Slow_sky"] or \
+            sorted(p["name"] for p in campresets.all_presets()["demo"]) == ["Slow sky", "Slow_sky", "slow sky"]
+        assert campresets.delete({"driver": "demo", "name": "Slow_sky"})[0] == 200
+        assert campresets.delete({"driver": "demo", "name": "slow sky"})[0] == 200
         assert campresets.delete({"driver": "demo", "name": "Slow sky"})[0] == 200
         assert campresets.all_presets()["demo"] == []
     finally:

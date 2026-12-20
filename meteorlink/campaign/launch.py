@@ -52,8 +52,8 @@ def start_several(p):
     segment_s, ram_mb, fmdt_preset, fmdt_off} on top of the choices common to all (night, folder, end, options); a
     key alone ("driver:id") takes the settings and preset of its last night (its driver's defaults and the preset of
     its model when it has none). One after the other; each says its result."""
-    items = [x if isinstance(x, dict) else {"camera": x, "_last": True} for x in p["cameras"]
-             if isinstance(x, (dict, str))]
+    items = [x if isinstance(x, dict) else {"camera": x, "_last": x != p.get("camera")} for x in p["cameras"]
+             if isinstance(x, (dict, str))]   # a bare key: the choices of its last night, the camera of the form its own
     keys = [x.get("camera") for x in items]
     if not items or not all(isinstance(k, str) and k for k in keys):
         return 400, {"error": "choose the cameras to start"}

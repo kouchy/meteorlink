@@ -45,8 +45,16 @@ def preview_infos():
         names = []
     for path in [os.path.join(PREVIEWS_DIR, n) for n in names] + [LEGACY_PREVIEW]:
         pv = read_json(path, None)
-        if isinstance(pv, dict) and alive(pv.get("pid")):
-            out.append(dict(pv, file=path))
+        if not isinstance(pv, dict) or not os.path.exists(path):
+            continue
+        argv = proc_argv(pv.get("pid")) if alive(pv.get("pid")) else None
+        if argv is None or (argv and "preview" not in argv):   # over (Campaign restarted meanwhile), or its pid reused
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            continue
+        out.append(dict(pv, file=path))
     return sorted(out, key=lambda pv: pv.get("start") or 0)
 
 

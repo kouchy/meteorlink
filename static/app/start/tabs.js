@@ -12,7 +12,7 @@ import {updMode} from './options.js';
 // length, RAM pool, FMDT preset or no detection. Start launches every tab at once, each camera with its own runner
 // and in its own folder of the night (<night>/<its name>). The other sections are common to all. The tabs and what
 // they hold are kept in this browser.
-export const TABS = {list: [], cur: 0, applying: false};
+export const TABS = {list: [], cur: 0, applying: false, busy: false};   // busy: Start runs (no other tab meanwhile)
 const KEY = 'start:tabs';
 
 // What the form says of the camera of the tab shown: the fields of the start that are its own
@@ -35,7 +35,13 @@ export function applyTab(t) {
 }
 function applyNow(t) {
   if (t.fmdt_preset) $('#f_preset').dataset.want = t.fmdt_preset;
+  $('#f_cam').querySelectorAll('option[data-missing]').forEach(o => o.remove());
   if (t.camera && [...$('#f_cam').options].some(o => o.value === t.camera)) $('#f_cam').value = t.camera;
+  else {   // its camera is not seen now: no other camera in its place (the tab keeps its own, saveCur skips an empty one)
+    const o = document.createElement('option');
+    o.value = ''; o.dataset.missing = '1'; o.textContent = `${t.camera || 'no camera'} — not seen by the drivers now (Look again once it is plugged in)`;
+    $('#f_cam').prepend(o); $('#f_cam').value = '';
+  }
   camChanged();
   markUsed();
   if (t.settings) $('#f_set').querySelectorAll('[data-set]').forEach(el => {   // its values, else the defaults
@@ -51,6 +57,14 @@ function applyNow(t) {
   ['#f_cmp', '#f_preset', '#f_fmdtOff'].forEach(s => $(s).dispatchEvent(new Event('change')));
   $('#f_set').dispatchEvent(new Event('change'));   // the camera preset of these values (its row says it)
   updPix(); updBlack(); updMode(); updDest();
+}
+// A value given for a camera (the black level calibrated): kept in every tab of that camera, the one shown by its field
+export function setTabValue(key, name, value) {
+  TABS.list.forEach((t, i) => {
+    if (t.camera !== key || i === TABS.cur) return;
+    t.settings = Object.assign({}, t.settings || {}, {[name]: value});
+  });
+  persist();
 }
 // The cameras of the other tabs cannot be chosen in this one
 export function markUsed() {
@@ -83,20 +97,27 @@ export function renderTabs() {
   if ($('#f_tabs').dataset.html !== html) { $('#f_tabs').innerHTML = html; $('#f_tabs').dataset.html = html; }   // redrawn only when it changed (the status comes every few seconds)
   $('#f_tabsNote').textContent = many ? `Start launches these ${L.length} cameras, each in its folder of the night` : 'each tab: one camera, its settings and its detection';
 }
+// The cameras were listed again (Look again, a name saved): the tab shown is drawn again from what it holds
+export function refreshTab() {
+  if (TABS.list.length && !TABS.applying) applyTab(TABS.list[TABS.cur]); else camChanged();
+  markUsed(); renderTabs();
+}
 export function selectTab(i) {
+  if (TABS.busy) return notify('warn', 'Start is running: the tabs stay as they are until it is done');
   if (i === TABS.cur || !TABS.list[i]) return;
   saveCur(); TABS.cur = i; applyTab(TABS.list[i]); renderTabs(); persist(); updActions();
 }
 export function addTab() {
+  if (TABS.busy) return notify('warn', 'Start is running: the tabs stay as they are until it is done');
   saveCur();
   const used = new Set(TABS.list.map(t => t.camera));
   const c = CAMS.list.find(x => x.key && !used.has(x.key) && !camBusy(x.key) && !x.problem);
   if (!c) { notify('warn', 'No other camera to add: every camera the drivers see is in a tab, records already, or has a problem'); return; }
-  TABS.list.push({camera: c.key}); TABS.cur = TABS.list.length - 1;
+  TABS.list.push({camera: c.key, fmdt_off: false}); TABS.cur = TABS.list.length - 1;   // with detection (its driver says when it cannot)
   applyTab(TABS.list[TABS.cur]); saveCur(); renderTabs(); updActions();
 }
 export function removeTab(i) {
-  if (TABS.list.length < 2) return;
+  if (TABS.busy || TABS.list.length < 2) return;
   if (i !== TABS.cur) saveCur();
   TABS.list.splice(i, 1);
   TABS.cur = i < TABS.cur ? TABS.cur - 1 : Math.min(TABS.cur, TABS.list.length - 1);
@@ -106,6 +127,8 @@ export function removeTab(i) {
 export function tabsIssue() {
   if (TABS.list.length < 2) return '';
   if ($('#f_out').value.trim()) return 'a custom output folder is the folder of one camera: clear it, or remove the other tabs';
+  const keys = TABS.list.map(t => t.camera), twice = keys.find((k, i) => k && keys.indexOf(k) !== i);
+  if (twice) return `the camera ${(camOf(twice) || {}).name || twice} is in two tabs: remove one`;
   for (const [i, t] of TABS.list.entries()) {
     const w = i === TABS.cur ? '' : tabIssue(t);
     if (w) return `the tab ${tabName(t)}: ${w}`;
@@ -115,6 +138,7 @@ export function tabsIssue() {
 // The camera of the tab shown changed in its list: a camera of another tab is not taken twice
 export function camPicked() {
   const k = $('#f_cam').value;
+  if (TABS.busy) { $('#f_cam').value = (TABS.list[TABS.cur] || {}).camera || ''; return notify('warn', 'Start is running: the tabs stay as they are until it is done'); }
   if (TABS.list.some((t, i) => i !== TABS.cur && t.camera === k)) {
     notify('warn', 'This camera is in another tab already');
     $('#f_cam').value = (TABS.list[TABS.cur] || {}).camera || '';

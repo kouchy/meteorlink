@@ -30,7 +30,16 @@ def _driver_dir(driver):
 
 
 def _file(driver, name):
-    return os.path.join(_driver_dir(driver), name.replace(" ", "_") + ".json")
+    """The file of a preset: its name made safe for any file system (lower case, the other characters as _), and a
+    short hash of the name itself, so that two names never share a file (Slow sky / Slow_sky, Night / night)."""
+    import hashlib
+    safe = re.sub(r"[^a-z0-9.-]", "_", name.lower())
+    return os.path.join(_driver_dir(driver), "%s_%s.json" % (safe, hashlib.sha1(name.encode()).hexdigest()[:6]))
+
+
+def _existing(driver, name):
+    """The file of the preset of this name of the driver, wherever it is (a file named by a version before too)."""
+    return next((p["path"] for p in all_presets().get(driver, []) if p.get("name") == name and not p.get("error")), None)
 
 
 def all_presets():
@@ -78,8 +87,9 @@ def save(p):
     settings, err = drivers.check_settings(d, p.get("settings") or {})
     if err:
         return 400, {"error": err}
-    path = _file(d["manifest"]["name"], name)
-    if os.path.exists(path) and not p.get("overwrite"):
+    old = _existing(d["manifest"]["name"], name)
+    path = old or _file(d["manifest"]["name"], name)
+    if old and not p.get("overwrite"):
         return 409, {"error": "a preset %s exists for the %s driver: overwrite it?" % (name, d["manifest"]["name"]),
                      "exists": True}
     rec = {"format": FORMAT, "name": name, "driver": d["manifest"]["name"], "model": str(p.get("model") or "")[:80],
@@ -99,8 +109,8 @@ def delete(p):
     name = str(p.get("name") or "").strip()
     if not d or not NAME_RE.fullmatch(name):
         return 404, {"error": "no such preset"}
-    path = _file(d["manifest"]["name"], name)
-    if not os.path.exists(path):
+    path = _existing(d["manifest"]["name"], name)
+    if not path:
         return 404, {"error": "no such preset"}
     try:
         os.remove(path)

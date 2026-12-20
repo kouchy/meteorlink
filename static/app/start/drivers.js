@@ -38,10 +38,13 @@ export function setCams(list, drivers, broken) {
 const KEY = d => 'drvset:' + d;
 export function setStored(driver) { try { return JSON.parse(store(KEY(driver)) || '{}') || {}; } catch (e) { return {}; } }
 function setStore(driver, v) { store(KEY(driver), JSON.stringify(v)); }
-export function setSetting(driver, name, value) {   // a value given by the page (the black level calibrated)
+export function setSetting(driver, name, value, key) {   // a value given by the page (the black level calibrated): in the forms that show this camera
   const v = setStored(driver); if (value === '' || value == null) delete v[name]; else v[name] = value; setStore(driver, v);
   document.querySelectorAll(`[data-drv="${driver}"][data-set="${name}"]`).forEach(el => {
+    if (key && (el.closest('.drvset') || {dataset: {}}).dataset.key !== key) return;
     if (el.type === 'checkbox') el.checked = value === true || value === 'true'; else el.value = value == null ? '' : String(value);
+    SYNC.on = true;
+    try { el.dispatchEvent(new Event('change', {bubbles: true})); } finally { SYNC.on = false; }   // the tab of Start keeps it
   });
 }
 export function setValues(box) {   // {name: value} of the fields of a box (only those typed: the others are the defaults)
@@ -72,18 +75,24 @@ function field(drv, s, v, files) {
   return `<label title="${t}${dl ? '\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.' : ''}">${lab}<input ${data}${dl ? ` list="${dl}"` : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(String(s.default || '(none)'))}" value="${v !== undefined ? esc(String(v)) : ''}">` +
     (dl ? `<datalist id="${dl}">${files.map(f => `<option value="${esc(f.value)}">${esc(f.label)}</option>`).join('')}</datalist>` : '') + '</label>';
 }
+const SYNC = {on: false};   // a value copied into the other form (its listener does not copy it back)
 export function setFields(box, key, onChange) {   // the fields of the driver of this camera, in a box
   const d = driverOf(key);
+  box.dataset.key = key || '';
   if (!d) { box.innerHTML = ''; box.dataset.drv = ''; return; }
   const cur = setStored(d.name), S = d.settings || [];
   box.dataset.drv = d.name;
   box.innerHTML = S.length ? `<div class="row">${S.map(s => field(d.name, s, cur[s.name], (d.files || {})[s.name])).join('')}</div>` : '<p class="note">this driver has no setting</p>';
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
+    if (SYNC.on) return;   // a value copied from the other form: stored already
     const v = setStored(d.name), x = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (el.type === 'checkbox' ? x === (el.dataset.def === 'true') : x === '') delete v[el.dataset.set]; else v[el.dataset.set] = x;
     setStore(d.name, v);
-    document.querySelectorAll(`[data-drv="${d.name}"][data-set="${el.dataset.set}"]`).forEach(o => {   // the other form
-      if (o !== el) { if (o.type === 'checkbox') o.checked = el.checked; else o.value = el.value; }
+    document.querySelectorAll(`[data-drv="${d.name}"][data-set="${el.dataset.set}"]`).forEach(o => {   // the other form, when it shows the same camera
+      if (o === el || (o.closest('.drvset') || {dataset: {}}).dataset.key !== box.dataset.key) return;
+      if (o.type === 'checkbox') o.checked = el.checked; else o.value = el.value;
+      SYNC.on = true;
+      try { o.dispatchEvent(new Event('change', {bubbles: true})); } finally { SYNC.on = false; }   // the tab of Start keeps it
     });
     if (onChange) onChange();
   }));

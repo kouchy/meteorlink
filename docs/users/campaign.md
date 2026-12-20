@@ -164,14 +164,14 @@ automount = true
 **Camera / Replay → Source: Camera preview** shows a camera for focusing and framing, without recording a night: a
 short acquisition into RAM (the `preview` command of its driver), nothing kept, that stops by itself after the
 minutes chosen. **A preview per camera, several at once**: choose a camera in the **Camera settings** panel, **▶ Start
-preview**, then another camera and its preview; the buttons at the left of the playback bar (one per camera
-previewed) show each, and make it the camera of the panel. The preview has its commands in the playback bar, in the
+preview**, then another camera and its preview. The list **Camera** at the left of the playback bar is the camera of
+the panel (choosing one there chooses it in the panel too, without scrolling down): it marks ● a camera previewed now
+and REAL a real camera; choosing a camera previewed shows its image. The preview has its commands in the playback bar, in the
 place of Play: **▶ Start preview**, **■ Stop preview**, **■ Stop all**, and at its right how many minutes a preview
 lasts; like the playback bar of a night, its grip ⠿ moves it above the image (compact) or back under it. **↻ Restart the preview** opens the camera of the panel again with the settings of
 the panel; **■ Stop preview** stops its preview, **■ Stop all** every one. A camera that records a night has no
-preview (its live view is in Monitor); starting the night of a camera stops its preview only. The button of a camera
-previewed has a dot, orange for a real camera, blue for a simulated one (its tip says it in full); the one pressed is
-the camera shown. The panel shows the settings of the driver of the camera chosen
+preview (its live view is in Monitor); starting the night of a camera stops its preview only. The list **Camera** of the
+bar says which camera is shown, real or simulated. The panel shows the settings of the driver of the camera chosen
 (the same values as in Start); **Apply & read back**
 writes them into the camera (the `configure` command of the driver) and shows the values it took. For a driver that
 keeps its settings in a file of its own (a `.pfs` for a Basler camera), **Apply & save** also saves the configuration

@@ -24,7 +24,8 @@ export function updActions() {
   fillFolders(); renderTabs(); const sd = selFolder();
   const cam = camOf($('#f_cam').value), fb = camBusy($('#f_cam').value);
   const why = off || (fb ? `${fb.camera_name ? 'camera ' + fb.camera_name : 'the camera'} records a ${fb.simulated ? 'simulated ' : ''}night already: stop it first (header), or choose another camera` : '')
-    || (!cam ? 'no camera: the drivers see none (Camera: Look again once it is plugged in)' : '')
+    || (!cam ? ($('#f_cam').querySelector('option[data-missing]') ? 'the camera of this tab is not seen by the drivers now: Look again once it is plugged in, or remove its tab'
+      : 'no camera: the drivers see none (Camera: Look again once it is plugged in)') : '')
     || (cam.problem ? `camera ${cam.model || cam.id}: ${cam.problem}` : '')
     || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
     || (!$('#f_out').value.trim() && !(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'

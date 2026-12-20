@@ -2,6 +2,7 @@ import {$, api, ask, esc, notify, num, ST} from '../base/core.js';
 import {selFolder} from '../availability.js';
 import {camOf, hasSetting, setEffective, setSetting, setValues, driverOf} from './drivers.js';
 import {updPix} from './kind.js';
+import {setTabValue} from './tabs.js';
 
 // Compression estimate: measured by the server on the frames being acquired; says what a disk would hold with it.
 export const CMP = {};   // codec -> ratio measured last on the camera (Measure the compression)
@@ -86,7 +87,7 @@ export async function blackCalibrate() {
     let r;
     for (let i = 0; i < 12; i++) {   // the previous preview may still be closing
       r = await api('/api/preview/start', {camera: key, settings: {...values, black_level: String(level)}, minutes: 0.5}, {quiet: true});
-      if (!r.error || !/busy|running/.test(r.error)) break;
+      if (!r.error || !/busy|running|does not stop/.test(r.error)) break;
       await W(1000);
     }
     if (r.error) throw new Error(r.error);
@@ -122,8 +123,9 @@ export async function blackCalibrate() {
       if (v.zero_pct <= 0.001 || i >= 2) break;
       level = up(level + Math.max(4, spread / 2));
     }
-    setSetting(drv, 'black_level', String(level));
-    localStorage.setItem('black_cal', JSON.stringify({level, sig: calSig(key, setValues($('#f_set'))), t: Date.now()}));
+    setSetting(drv, 'black_level', String(level), key);   // the fields of this camera (the tab shown may be another one now)
+    setTabValue(key, 'black_level', String(level));
+    localStorage.setItem('black_cal', JSON.stringify({level, sig: calSig(key, values), t: Date.now()}));
     updBlack();
     notify(v.zero_pct <= 0.001 ? 'ok' : 'warn', `Black level calibrated: ${level} (pixels at 0: ${num(v.zero_pct, 3)} %, darkest pixels around ${v.low}, median ${v.median}). It is in the settings of the camera: used by the next start and preview.`, 20000);
   } catch (e) { updBlack(); notify('error', 'Black level calibration: ' + (e.message || e), 20000); }

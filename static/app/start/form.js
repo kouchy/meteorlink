@@ -8,7 +8,7 @@ import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setE
 import {effPix, fillCodecs, rateNow, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
-import {TABS, applyTab, camPicked, initTabs, markUsed, readDom, renderTabs, saveCur} from './tabs.js';
+import {TABS, applyTab, camPicked, initTabs, readDom, refreshTab, renderTabs, saveCur} from './tabs.js';
 
 // ---------------- defaults / start ----------------
 export async function loadDefaults() {
@@ -35,7 +35,7 @@ export async function loadDefaults() {
 export function camsChanged(want) {   // the camera lists of Start and of Camera / Replay, after a new look at the drivers
   camFill($('#f_cam'), want || $('#f_cam').value);
   camFill($('#c_cam'), $('#c_cam').value || $('#f_cam').value);
-  camChanged(); markUsed(); renderTabs();
+  refreshTab();
   cCamChanged();
 }
 function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, its name, saving its file when it has one
@@ -164,6 +164,10 @@ export function init() {
   $('#pfBtn').onclick = () => busy($('#pfBtn'), preflight);
   $('#startBtn').onclick = () => busy($('#startBtn'), async () => {
     saveCur();
+    TABS.busy = true;   // no other tab until the start is done (the checks take seconds)
+    try { await startAll(); } finally { TABS.busy = false; renderTabs(); }
+  });
+  async function startAll() {
     const fd = formData($('#startForm')), tabs = TABS.list.map(x => ({...x})), cur = TABS.cur, many = tabs.length > 1;
     const all = [];
     for (const [i, x] of tabs.entries()) {   // one after the other (they read the GPS)
@@ -215,7 +219,7 @@ export function init() {
     notify('ok', 'Night started → ' + r.out + (r.fmdt ? '' : ' · without detection: ' + (r.fmdt_why_off || 'FMDT off')));
     await poll();
     document.querySelector('nav button[data-tab=mon]').click();
-  });
+  }
   // ---------------- camera config (Camera / Replay) ----------------
   $('#camBtn').onclick = () => busy($('#camBtn'), async () => {
     $('#camOut').textContent = 'configuring the camera…';
@@ -232,8 +236,8 @@ export function init() {
     $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK, saved: ' + r.saved : 'FAILED'}`;
     if (r.error || !r.ok) { notify('error', 'Not saved: ' + (r.error || 'the driver refused, see the output')); return; }
     if (r.files) d.files = r.files;
-    setSetting(d.name, r.save_setting, r.saved);   // the file saved becomes the one used, in Start too
-    camChanged(); cCamChanged();
+    setSetting(d.name, r.save_setting, r.saved, key);   // the file saved becomes the one used, in Start too (this camera)
+    refreshTab(); cCamChanged();
     notify('ok', 'Camera configuration saved: ' + r.saved);
   });
 }

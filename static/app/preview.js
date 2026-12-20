@@ -15,11 +15,15 @@ export function rPreviewInfo() {
   $('#r_periodL').style.display = '';
   $('#r_list').innerHTML = ''; $('#r_listNote').textContent = '';
   const L = ((ST && ST.preview) || {}).list || [], key = $('#c_cam').value, cur = pvOf(key);
-  // a button per camera previewed: its name, its dot orange for a real camera, blue for a simulated one; the one
-  // pressed is the camera shown (no banner over the image in a preview: the button says it, its title in full)
-  const html = L.map(x => `<button type="button" data-cam="${esc(x.camera)}" aria-pressed="${x.camera === key}" class="pvcam ${x.simulated ? 'sim' : 'real'}" title="${esc((x.camera_name ? x.camera_name + ' · ' : '') + x.label + (x.remaining_s != null ? ' · stops in ' + Math.round(x.remaining_s / 60) + ' min' : ''))}"><span class="dot"></span>${esc(x.camera_name || x.label)}</button>`).join('');
-  if ($('#prevCams').dataset.html !== html) { $('#prevCams').innerHTML = html; $('#prevCams').dataset.html = html; }
-  $('#prevCams').hidden = !L.length;
+  // the camera list of the bar: the cameras of the Camera panel, ● when previewed now, REAL for a real one (no banner
+  // over the image in a preview: this list says which camera is shown)
+  const on = new Set(L.map(x => x.camera));
+  const html = [...$('#c_cam').options].filter(o => o.value).map(o => {
+    const c = camOf(o.value) || {};
+    return `<option value="${esc(o.value)}">${on.has(o.value) ? '● ' : ''}${esc(c.name || c.model || o.value)}${c.simulated ? '' : ' · REAL'}</option>`;
+  }).join('');
+  if ($('#prevCam').dataset.html !== html) { $('#prevCam').innerHTML = html; $('#prevCam').dataset.html = html; }
+  if ($('#prevCam').value !== key) $('#prevCam').value = key;
   $('#prevStopAll').hidden = L.length < 2;
   updActions();   // Start preview: updActions says why it cannot start
   $('#r_srcbar').style.display = 'none';   // the button of the camera says which one is shown, real or simulated
@@ -61,11 +65,9 @@ export function init() {
   });
   $('#prevStop').onclick = () => stop($('#prevStop'), $('#c_cam').value);
   $('#prevStopAll').onclick = () => stop($('#prevStopAll'), null);
-  $('#prevCams').addEventListener('click', e => {   // show a camera previewed: it becomes the camera of the panel
-    const b = e.target.closest('button[data-cam]');
-    if (!b || b.dataset.cam === $('#c_cam').value) return;
-    if (![...$('#c_cam').options].some(o => o.value === b.dataset.cam)) return notify('warn', 'This camera is not seen by its driver now');
-    $('#c_cam').value = b.dataset.cam;
+  $('#prevCam').addEventListener('change', () => {   // the camera of the bar is the camera of the panel
+    if ($('#prevCam').value === $('#c_cam').value) return;
+    $('#c_cam').value = $('#prevCam').value;
     $('#c_cam').dispatchEvent(new Event('change'));
   });
   $('#c_cam').addEventListener('change', () => { if (R.src && R.src.kind === 'preview') { rPreviewInfo(); rFetchPreview(); } });
