@@ -124,11 +124,12 @@ function netIfaces(n) {
       : '<tr><td colspan="2" class="muted">no device seen on this port</td></tr>') + '</table>').join('');
 }
 // ---- changing the role of an interface: a form, then the change waits to be kept (undone by itself otherwise) ----
-const NET_KINDS = ['ethernet'];   // the kinds whose role is chosen here
+const NET_KINDS = ['ethernet', 'wifi'];   // the kinds whose role is chosen here
 const nfv = id => ($('#' + id) || {}).value || '';
 function netForm() {
   const n = NETW.net, x = n && n.ifaces.find(i => i.iface === NETW.edit), box = $('#netEdit');
   if (!x || (NETW.ch || {}).pending) { NETW.edit = null; box.innerHTML = ''; return; }
+  if (x.kind === 'wifi') return wifiForm(x, box);
   const cur = x.address ? x.address + (x.prefix ? '/' + x.prefix : '') : '';
   const role = x.role === 'server' ? 'server' : 'client', manual = x.method === 'manual';
   box.innerHTML = `<div class="netform"><h3>Change ${esc(x.label)} <span class="mono">${esc(x.iface)}</span> <span class="muted">now: ${esc(x.role_text)}</span></h3>
@@ -171,6 +172,68 @@ function netForm() {
     await netLoad();
   });
 }
+// the Wi-Fi: access point (name, passphrase, channel, width, address) or client of a network seen or typed
+function wifiForm(x, box) {
+  const w = NETW.wifi || {}, ap = x.role === 'ap', k = (NETW.ch || {}).known || [];
+  const chans = ['<option value="0">auto</option>'].concat([...Array(13)].map((_, i) => `<option${w.nm_channel === i + 1 ? ' selected' : ''}>${i + 1}</option>`)).join('');
+  box.innerHTML = `<div class="netform"><h3>Change ${esc(x.label)} <span class="mono">${esc(x.iface)}</span> <span class="muted">now: ${esc(x.role_text)}</span></h3>
+    <div class="row">
+      <label>Role <select id="nfRole"><option value="ap"${ap ? ' selected' : ''}>access point (meteor is the network)</option><option value="client"${ap ? '' : ' selected'}>client of another network</option></select></label>
+      <label class="nf-ap">Network name (SSID) <input id="nfSsidAp" size="16" maxlength="32" value="${esc(ap ? w.ssid || '' : '')}"></label>
+      <label class="nf-ap">Passphrase <input id="nfPskAp" type="password" size="16" autocomplete="new-password" placeholder="${ap ? 'unchanged' : '8 to 63 characters'}"></label>
+      <label class="nf-ap">Channel <select id="nfChan">${chans}</select></label>
+      <label class="nf-ap">Width <select id="nfWidth"><option value="auto">auto</option><option value="20">20 MHz</option><option value="40">40 MHz</option></select></label>
+      <label class="nf-ap">Address of meteor on it <input id="nfAddrAp" size="16" class="mono" value="${esc(ap && w.address ? w.address + '/' + (w.prefix || 24) : '10.42.0.1/24')}"></label>
+      <label class="nf-client">Network to join <input id="nfSsid" size="20" maxlength="32" placeholder="its name (SSID)"></label>
+      <label class="nf-client">Passphrase <input id="nfPsk" type="password" size="16" autocomplete="new-password" placeholder="8 to 63 characters"></label>
+    </div>
+    <div class="nf-client" id="nfSeen"><span class="note">looking for the networks around…</span></div>
+    ${k.length ? `<div class="nf-client"><h3>Known networks <span class="muted">the highest priority in reach is joined first; the access point when none is</span></h3><table class="netdev" id="nfKnown"><tr><th>network</th><th>priority</th><th></th></tr>${k.map(c =>
+      `<tr><td>${esc(c.ssid)}${c.secured ? '' : ' <span class="muted">(open)</span>'}</td><td><input type="number" min="1" max="999" size="4" value="${c.priority}" data-kprio="${esc(c.connection)}"></td><td><button class="btn sm" data-kdel="${esc(c.connection)}">Remove</button></td></tr>`).join('')}</table></div>` : ''}
+    <ul class="netwarn" id="nfWarn"></ul>
+    <div class="row"><button class="btn primary" id="nfApply">Apply</button><button class="btn" id="nfCancel">Cancel</button>
+      <span class="note">undone by itself after ${Math.round(((NETW.ch || {}).rollback_s || 120) / 60)} minutes unless you keep it</span></div></div>`;
+  const kn = s => k.find(c => c.ssid === s);
+  const sync = () => {
+    const r = nfv('nfRole');
+    box.querySelectorAll('.nf-ap').forEach(e => e.hidden = r !== 'ap');
+    box.querySelectorAll('.nf-client').forEach(e => e.hidden = r !== 'client');
+    $('#nfPsk').placeholder = kn(nfv('nfSsid').trim()) ? 'known: unchanged' : '8 to 63 characters';
+    const wr = [], dv = (x.devices || []).length;
+    if (x.you) wr.push(['warn', r === 'client' ? `This page comes through the access point: as a client of another network, meteor leaves it. Join that network too and open http://${(NETW.net.mdns || {}).name || 'meteor.local'} to keep the change; else it is undone by itself within 2 minutes.`
+      : 'This page comes through the access point: it restarts, your device has to join it again (with the new passphrase if you change it).']);
+    if (dv) wr.push(['warn', `${dv} device${dv > 1 ? 's are' : ' is'} on the access point now: ${dv > 1 ? 'they lose' : 'it loses'} the connection${r === 'ap' ? ' while it restarts' : ''}.`]);
+    if (r === 'client' && kn(nfv('nfSsid').trim()) === undefined && k.length) wr.push(['', 'A new known network; the access point comes back by itself when no known network is in reach.']);
+    if (r === 'ap' && nfv('nfWidth') === '40') wr.push(['', '40 MHz is refused by the card when other networks are near (20/40 coexistence): it then stays at 20 MHz.']);
+    $('#nfWarn').innerHTML = wr.map(([l, tx]) => `<li class="${l}"><ui-icon name="${l ? 'triangle-alert' : 'info'}" size="sm"></ui-icon> ${esc(tx)}</li>`).join('');
+  };
+  ['nfRole', 'nfWidth'].forEach(id => $('#' + id).onchange = sync); $('#nfSsid').oninput = sync; sync();
+  api('/api/machine/net/scan?iface=' + encodeURIComponent(x.iface)).then(s => {
+    const el = $('#nfSeen'); if (!el) return;
+    const ns = (s.networks || []).filter(m => !(ap && m.in_use));
+    el.innerHTML = s.error ? `<span class="note">${esc(s.error)}</span>` : ns.length ? '<span class="note">seen around (click one):</span> ' + ns.map(m =>
+      `<button class="btn sm" data-ssid="${esc(m.ssid)}">${esc(m.ssid)} <span class="muted">${m.signal}%${m.security ? '' : ', open'}</span></button>`).join(' ')
+      : `<span class="note">no other network seen${ap ? ': while meteor is the access point its card does not look around; type the name' : ''}</span>`;
+    el.querySelectorAll('[data-ssid]').forEach(b => b.onclick = () => { $('#nfSsid').value = b.dataset.ssid; sync(); $('#nfPsk').focus(); });
+  });
+  box.querySelectorAll('[data-kprio]').forEach(i => i.onchange = async () => { const r = await api('/api/machine/net/known', {connection: i.dataset.kprio, priority: Number(i.value)}); notify(r.error ? 'error' : 'ok', 'Known network: ' + (r.error || r.done)); netLoad(); });
+  box.querySelectorAll('[data-kdel]').forEach(b => b.onclick = () => busy(b, async () => {
+    if (!await ask({title: 'Forget this network?', danger: true, yes: 'Remove', html: 'meteor will not join it by itself any more; its passphrase is deleted.'})) return;
+    const r = await api('/api/machine/net/known', {connection: b.dataset.kdel, delete: true}); notify(r.error ? 'error' : 'ok', 'Known network: ' + (r.error || r.done)); await netLoad(); netForm(); }));
+  $('#nfCancel').onclick = () => { NETW.edit = null; box.innerHTML = ''; };
+  $('#nfApply').onclick = () => busy($('#nfApply'), async () => {
+    const r = nfv('nfRole');
+    const body = r === 'ap' ? {iface: x.iface, role: 'ap', ssid: nfv('nfSsidAp').trim(), psk: nfv('nfPskAp'), channel: Number(nfv('nfChan')), width: nfv('nfWidth'), address: nfv('nfAddrAp').trim()}
+      : {iface: x.iface, role: 'client', ssid: nfv('nfSsid').trim(), psk: nfv('nfPsk'), known: !!kn(nfv('nfSsid').trim())};
+    if ((x.you || (x.devices || []).length) && !await ask({title: `Change the Wi-Fi ${x.iface}?`, danger: true, yes: 'Apply',
+      html: (x.you ? 'This page comes through it: it may go quiet. ' : '') + 'The change is undone by itself after 2 minutes unless you keep it from this page' + (r === 'client' && x.you ? `, reached on the new network at http://${esc((NETW.net.mdns || {}).name || 'meteor.local')}` : '') + '.'})) return;
+    const a = await api('/api/machine/net/apply', body);
+    if (a.error) { notify('error', 'Network: ' + a.error); return; }
+    NETW.edit = null; box.innerHTML = '';
+    notify('info', 'Network: ' + a.what + ': keep it within 2 minutes, or it is undone');
+    await netLoad();
+  });
+}
 function netPending() {   // the change waiting to be kept: what, how long is left, Keep / Undo
   const c = NETW.ch || {}, p = c.pending, box = $('#netPend');
   clearInterval(NETW.tick);
@@ -179,6 +242,7 @@ function netPending() {   // the change waiting to be kept: what, how long is le
     box.innerHTML = l && Date.now() / 1000 - l.t_end < 600 ? `<p class="note"><ui-icon name="info" size="sm"></ui-icon> Last change: ${esc(l.what)}: ${esc(l.outcome)}.</p>` : '';
     return;
   }
+  if (p.busy) { box.innerHTML = '<div class="netpend"><ui-icon name="hourglass"></ui-icon><div>A change of the network is being made (up to a minute)…</div></div>'; return; }
   const end = Date.now() + p.remaining_s * 1000;
   box.innerHTML = `<div class="netpend"><ui-icon name="hourglass"></ui-icon><div><b>${esc(p.what)}</b>: keep this change?
     It is undone by itself in <b id="npLeft"></b>.${p.through_you ? ' This page comes through it: if you read this, meteor is still reachable.' : ''}</div>
@@ -195,7 +259,7 @@ export async function netLoad() {
   if (!r.error) {
     const kc = JSON.stringify(r.change || null);
     if (kc !== JSON.stringify(NETW.ch)) { NETW.ch = r.change || null; NETW.kn = null; netPending(); }
-    NETW.net = r.net;
+    NETW.net = r.net; NETW.wifi = r.wifi;
     const kn = JSON.stringify(r.net); if (kn !== NETW.kn && !netSel('#mc-net')) { NETW.kn = kn; netIfaces(r.net); }
   }
   if (r.error) { NETW.kw = NETW.kr = NETW.kn = null; netIfaces(null); $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }

@@ -123,11 +123,23 @@ What is refused before anything runs (`validate`): an unknown interface, **the w
 installation (`~/.config/meteorlink/network.toml`, step `net-roles`; HTTP 403), a role the interface cannot take, an
 address that is not private or overlaps a network the machine is already on, a router off the network, an SSID over
 32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
-1-13 (the access point is 2.4 GHz only on the Intel BE200). One change waits at a time (409). A command that fails
-rolls the checkpoint back at once; a port without cable that cannot start is not a failure (it starts when one is
-plugged). The connections made are `meteorlink-<interface>`, `meteorlink-wifi-<network>`, and the access point of the
-install step `wifi-ap` is changed rather than doubled; they start at boot before those of the system (priority 100).
-The passphrase goes to `nmcli` as an argument and is replaced by `********` in any message. Rights: the polkit rule of
+1-13 (the access point is 2.4 GHz only on the Intel BE200), a new access point or an unknown network without a
+passphrase (never an open network by omission), a fixed address on a network the machine is already on. One change
+waits at a time (409), and none is made while NetworkManager holds a checkpoint left from before a restart of
+Campaign (the flags do not include `DESTROY_ALL`, which would make that one permanent). A command that fails rolls
+the checkpoint back at once; a port without cable that cannot start is not a failure (it starts when one is plugged).
+The deadline counts from `CheckpointCreate`; a checkpoint gone early (rolled back) ends the waiting at once.
+
+A checkpoint restores only the profile **active** on its device (and deletes the profiles made after it): the
+profile active now is changed in place; another existing one (the access point while the Wi-Fi is a client) is
+**cloned** (`<name>-new`) and the clone changed and started, so that NetworkManager deletes it if the change is
+undone; once kept, the old profile is deleted and the clone takes its name. The connections made are
+`meteorlink-<interface>`, `meteorlink-wifi-<network>` (the known networks: `netconf.known()`, priority and removal
+through `set_known`, POST `/api/machine/net/known`), and the access point of the install step `wifi-ap` is changed
+rather than doubled; they are bound to their interface and start at boot before those of the system (priority 100).
+The networks around: `netconf.scan()` (GET `/api/machine/net/scan?iface=`); the BE200 does not scan while it is the
+access point. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs, meteor has
+one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
 the install step `polkit-net`, no sudo. Tests: `dev/test_netconf.py` (a fake nmcli and a fake busctl).
 
 ### timesource: GPS or Internet, chosen by hand

@@ -2680,6 +2680,9 @@ def net_roles_over(w, over):
         return over
     dev, act, addrs = over.get("nm_device", S.NM_DEVICE), S.NM_ACTIVE, S.IP_ADDRS
     for ifc, c in roles.items():
+        if c["kind"] == "wifi":
+            dev, act, addrs = wifi_over(over, c, dev, act, addrs)
+            continue
         name, uuid = netconf.PREFIX + ifc, "demo-" + ifc
         dev = "".join(("%s:ethernet:connected:%s\n" % (ifc, name)) if l.split(":")[0] == ifc else l + "\n" for l in dev.splitlines())
         act = "".join(l + "\n" for l in act.splitlines() if l.split(":")[-1] != ifc) + "%s:%s:802-3-ethernet:%s\n" % (name, uuid, ifc)
@@ -2695,6 +2698,58 @@ def net_roles_over(w, over):
     return over
 
 
+def wifi_over(over, c, dev, act, addrs):
+    """The Wi-Fi of the demo as access point with other settings, or as client of another network."""
+    S, ifc = net_samples, c["iface"]
+    ch = c.get("channel") or (6 if c["role"] == "client" else 13)
+    iw = "Interface %s\n\taddr 6c:f6:da:66:10:3e\n\tssid %s\n\ttype %s\n\tchannel %d (%d MHz), width: %s MHz, center1: %d MHz\n\ttxpower 22.00 dBm\n" % (
+        ifc, c["ssid"], "AP" if c["role"] == "ap" else "managed", ch, 2407 + 5 * ch, "40" if c.get("width") == "40" else "20", 2407 + 5 * ch)
+    over["iw_info"] = iw
+    if c["role"] == "ap":
+        over["nm_conn"] = S.NM_CONN.replace("ssid:meteor", "ssid:" + c["ssid"]).replace("channel:0", "channel:%d" % c["channel"]).replace(
+            "10.42.0.1/24", c["address"])
+        return dev, act, "".join(l + "\n" for l in addrs.splitlines() if l.split()[1:2] != [ifc]) + \
+            "4: %s    inet %s brd 0.0.0.0 scope global noprefixroute %s\n" % (ifc, c["address"], ifc)
+    name = netconf.PREFIX + "wifi-" + netconf.safe_name(c["ssid"])
+    dev = "".join(("%s:wifi:connected:%s\n" % (ifc, name)) if l.split(":")[0] == ifc else l + "\n" for l in dev.splitlines())
+    act = "".join(l + "\n" for l in act.splitlines() if l.split(":")[-1] != ifc) + "%s:demo-wifi:802-11-wireless:%s\n" % (name, ifc)
+    over["nm_conn"] = "connection.id:%s\nconnection.autoconnect:yes\n802-11-wireless.mode:infrastructure\n802-11-wireless.ssid:%s\nipv4.method:auto\nipv4.addresses:\n" % (name, c["ssid"])
+    over["nm_iface:demo-wifi"] = "connection.id:%s\nconnection.type:802-11-wireless\nconnection.autoconnect-priority:100\nipv4.method:auto\n" % name
+    over.update(stations="", neigh="")
+    return dev, act, "".join(l + "\n" for l in addrs.splitlines() if l.split()[1:2] != [ifc]) + \
+        "4: %s    inet 192.168.50.23/24 brd 192.168.50.255 scope global dynamic noprefixroute %s\n" % (ifc, ifc)
+
+
+def net_scan(w, now, q):
+    """The networks around, as the demo has them: the access point sees only itself, as on meteor; a client sees more."""
+    c = net_cfg(w)["roles"].get("wlp88s0f0") or {"role": "ap", "ssid": "meteor"}
+    nets = [{"ssid": c["ssid"], "signal": 100, "security": "WPA2", "channel": 13, "in_use": True}]
+    if c["role"] == "client":
+        nets += [n for n in ({"ssid": "meteor-field", "signal": 71, "security": "WPA2", "channel": 1, "in_use": False},
+                             {"ssid": "Lab-Guest", "signal": 38, "security": "", "channel": 11, "in_use": False}) if n["ssid"] != c["ssid"]]
+    return 200, {"networks": nets}
+
+
+def net_known(w, now, p):
+    k = net_cfg(w).setdefault("known", {})
+    name = p.get("connection") or ""
+    if name not in k:
+        return 404, {"error": "no known network %r" % name}
+    if p.get("delete"):
+        r = net_cfg(w)["roles"].get("wlp88s0f0")
+        if r and r["role"] == "client" and netconf.PREFIX + "wifi-" + netconf.safe_name(r["ssid"]) == name:
+            return 409, {"error": "this network is in use: set the Wi-Fi to the access point first"}
+        del k[name]
+        return 200, {"connection": name, "done": "removed"}
+    try:
+        prio = int(p.get("priority"))
+        assert 1 <= prio <= 999
+    except (TypeError, ValueError, AssertionError):
+        return 400, {"error": "priority: a whole number from 1 to 999"}
+    k[name]["priority"] = prio
+    return 200, {"connection": name, "done": "priority %d" % prio}
+
+
 def net_change_state(w, now):
     cfg = net_cfg(w)
     p = cfg["pending"]
@@ -2703,7 +2758,8 @@ def net_change_state(w, now):
         w.machine_event("network: change undone (not confirmed in time)", now)
         p = None
     pv = {k: p[k] for k in ("id", "iface", "what", "through_you", "started", "deadline")} | {"remaining_s": max(0, int(p["deadline"] - now))} if p else None
-    return {"pending": pv, "last": cfg["last"], "rescue": None, "rollback_s": netconf.ROLLBACK_S}
+    known = sorted(cfg.setdefault("known", {}).values(), key=lambda k: (-k["priority"], k["ssid"]))
+    return {"pending": pv, "last": cfg["last"], "rescue": None, "rollback_s": netconf.ROLLBACK_S, "known": known}
 
 
 def net_apply(w, now, p):
@@ -2715,8 +2771,10 @@ def net_apply(w, now, p):
         c = netconf.validate(p, machine.ifaces_gather(rn), None)
     except netconf.NetError as e:
         return e.code, {"error": str(e)}
-    if c["kind"] != "ethernet":
-        return 400, {"error": "the demo changes the Ethernet ports only"}
+    name = netconf.PREFIX + "wifi-" + netconf.safe_name(c.get("ssid") or "")
+    if c["kind"] == "wifi" and c["role"] == "client" and not c["psk"] and name not in cfg.setdefault("known", {}):
+        return 400, {"error": "%s is not a known network: give its passphrase" % c["ssid"]}
+    c = dict(c, psk=None)   # the demo keeps no passphrase
     cfg["pending"] = {"id": "%x" % int(now * 1000), "iface": c["iface"], "what": netconf.describe(c), "clean": c,
                       "through_you": machine.client_iface(rn, net_samples.YOU) == c["iface"], "started": now, "deadline": now + netconf.ROLLBACK_S}
     w.machine_event("network: %s (to confirm within %d s)" % (cfg["pending"]["what"], netconf.ROLLBACK_S), now)
@@ -2729,7 +2787,10 @@ def net_end(w, now, keep):
     if not p:
         return 409, {"error": "no change waits for its confirmation"}
     if keep:
-        cfg["roles"][p["iface"]] = p["clean"]
+        cfg["roles"][p["iface"]] = c = p["clean"]
+        if c["kind"] == "wifi" and c["role"] == "client":
+            name = netconf.PREFIX + "wifi-" + netconf.safe_name(c["ssid"])
+            cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100, "secured": True})
     cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "kept" if keep else "undone from the page", "t_end": now}, None
     w.machine_event("network: %s, %s" % (p["what"], "kept" if keep else "undone"), now)
     return 200, {"kept" if keep else "undone": p["what"]}
@@ -2905,7 +2966,7 @@ POST_ROUTES = {
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
     "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
     "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True),
-    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False),
+    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False), "/api/machine/net/known": net_known,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
 }
 
@@ -3057,6 +3118,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(*compress_estimate(w, now))
                 if path == "/api/machine/net":
                     return self.send_json(200, machine_net(w, now))
+                if path == "/api/machine/net/scan":
+                    return self.send_json(*net_scan(w, now, q))
                 if path == "/api/sounds":
                     return self.send_json(200, sounds_get(w, now))
                 if path == "/api/machine/timesource":

@@ -254,6 +254,10 @@ class Handler(BaseHTTPRequestHandler):
             v["change"] = netconf.status()
         return self.send_json(200, v)
 
+    def get_machine_net_scan(self, q):
+        """/api/machine/net/scan?iface=&rescan=1: the Wi-Fi networks this interface sees (netconf.scan)."""
+        return self.send_json(*netconf.scan_api(q))
+
     def get_clock(self, q):
         """/api/clock: the state of the clock as chrony tells it (checks.check_clock: source, offset)."""
         return self.send_json(200, check_clock())
@@ -377,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         "/": get_page, "/index.html": get_page,
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/cameras": get_cameras, "/api/preflight": get_preflight,
         "/api/clock": get_clock,
-        "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net,
+        "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
         "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
@@ -462,6 +466,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
+                  "/api/machine/net/known": netconf.api_known,
                   "/api/sounds": sounds.api_set, "/api/sounds/test": sounds.api_test, "/api/sounds/ack": acknowledge}
         fn = routes.get(u.path)
         if not fn:
