@@ -315,12 +315,15 @@ export function init() {
     R.follow = false; $('#r_live').className = 'btn';
     R.playing = true; R.t0 = performance.now(); R.g0 = R.g; $('#r_play').textContent = '⏸ Pause'; $('#r_play').className = 'btn pausebtn rnav'; rPlayLoop();
   };
-  // Transfer: deflate by default where the browser can inflate (all recent ones), remembered by this browser (r_pack;
-  // r_compact = 0, the former check box switched off: none)
+  // Transfer compress: zstd decoded in WebAssembly by default (the fastest, measured on the Wi-Fi of meteor), else
+  // deflate where the browser can inflate; the choice is remembered by this browser (r_pack; r_compact = 0, the former
+  // check box switched off: none)
   const cp = $('#r_pack'), saved = store('r_pack');
   if (typeof DecompressionStream !== 'function') cp.querySelector('option[value=deflate]').disabled = true;
-  cp.value = ['', 'deflate', 'zstd', 'zstd-wasm'].includes(saved) ? saved : store('r_compact') === '0' ? '' : 'deflate';
-  if (cp.selectedOptions[0] && cp.selectedOptions[0].disabled) cp.value = '';
+  if (typeof WebAssembly !== 'object') cp.querySelector('option[value=zstd-wasm]').disabled = true;
+  const best = typeof WebAssembly === 'object' ? 'zstd-wasm' : 'deflate';
+  cp.value = ['', 'deflate', 'zstd', 'zstd-wasm'].includes(saved) ? saved : store('r_compact') === '0' ? '' : best;
+  if (cp.selectedOptions[0] && cp.selectedOptions[0].disabled) cp.value = cp.querySelector('option[value=deflate]').disabled ? '' : 'deflate';
   cp.addEventListener('change', () => { store('r_pack', cp.value); });
   // another speed while playing: it goes on from the frame shown (the clock of the playback starts again there)
   $('#r_speed').addEventListener('change', () => { if (R.playing) { R.t0 = performance.now(); R.g0 = R.g; } });
