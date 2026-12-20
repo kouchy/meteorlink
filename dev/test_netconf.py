@@ -358,13 +358,14 @@ eq((NC.wanted_metric("enp86s0", ["usb", "enp86s0"]), NC.wanted_metric("usb", ["u
 
 class Routes:
     """ip route as the kernel has it, and nmcli device modify that changes it (runtime only)."""
-    def __init__(self, routes, fail=None):
-        self.r, self.calls, self.fail = dict(routes), [], fail
+    def __init__(self, routes, fail=None, penalty=(), fixed=None):
+        self.r, self.calls, self.fail, self.pen, self.fixed = dict(routes), [], fail, set(penalty), fixed or {}
 
     def __call__(self, cmd, timeout=4):
         self.calls.append(list(cmd))
         if cmd[:2] == ["ip", "-4"]:
-            return 0, "".join("default via 10.0.0.1 dev %s proto dhcp metric %d\n" % kv for kv in self.r.items())
+            return 0, "".join("default via 10.0.0.1 dev %s proto dhcp metric %d\n" % (d, m + (NC.PENALTY if d in self.pen else 0)) for d, m in self.r.items()) + \
+                "".join("default via 10.0.0.1 dev %s proto static metric %d\n" % kv for kv in self.fixed.items())
         if cmd[:3] == ["nmcli", "device", "modify"]:
             if self.fail and cmd[3] in self.fail:
                 return 1, "Error: Reapplying connection to device '%s' failed: Can't reapply changes\n" % cmd[3]
@@ -389,8 +390,27 @@ n = len(r.calls)
 eq((NC.enforce_order(r, ["usb", "enp86s0"], 2015, KEY), len(r.calls) - n), ([], 1), "a failure is not tried again at once, nor said again")
 eq(NC.enforce_order(r, ["usb", "enp86s0"], 2000 + NC.RETRY_S + 1, KEY), [], "tried again after 5 minutes, the same failure not said again")
 del r.r["enx0a1b"]
-NC.enforce_order(r, ["usb", "enp86s0"], 2400, KEY)
+NC.enforce_order(r, ["usb", "enp86s0"], 2400, KEY, exists=lambda d: True)
+eq("enx0a1b" in NC.ENFORCED, True, "a route missing for one look: still ours")
+NC.enforce_order(r, ["usb", "enp86s0"], 2415, KEY, exists=lambda d: False)
 eq("enx0a1b" in NC.ENFORCED, False, "a phone unplugged is forgotten")
+# the penalty of NetworkManager on a source without Internet: not a mismatch
+NC.ENFORCED.clear(); NC.FAILED.clear(); NC.TRIED.clear()
+r = Routes({"enp86s0": 100}, penalty={"enp86s0"})
+NC.enforce_order(r, ["enp86s0"], 3000, KEY)
+eq((NC.enforce_order(r, ["enp86s0"], 3015, KEY), len([c for c in r.calls if c[1] == "device"])), ([], 1), "metric 20 + 20000: set, not set again every look")
+eq(NC.enforce_order(r, [], 3030, KEY), ["enp86s0 metric of NetworkManager"], "penalised and out of the order: given back")
+# a default route of its own that the metric does not move: one try, then a failure said once
+NC.ENFORCED.clear(); NC.FAILED.clear(); NC.TRIED.clear()
+r = Routes({}, fixed={"enp86s0": 5})
+NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4000, KEY)
+eq(NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4015, KEY), ["enp86s0 metric 25 failed: the route keeps the metric 5"], "a route that does not move")
+eq((NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4030, KEY), len([c for c in r.calls if c[1] == "device"])), ([], 1), "not tried every look")
+# set before a restart of Campaign: still given back when it leaves the order
+NC.ENFORCED.clear(); NC.FAILED.clear(); NC.TRIED.clear()
+r = Routes({"enp86s0": 20})
+eq(NC.enforce_order(r, ["enp86s0"], 5000, KEY), [], "already at its rank")
+eq(NC.enforce_order(r, [], 5015, KEY), ["enp86s0 metric of NetworkManager"], "owned, so given back")
 
 # ---- the watch on the source of Internet ----
 NC.INET.update(iface=None, ok=None, since=None, lost_since=None, was=None, ever=False, fallback_since=None, prefer=None, prefer_key=None, cand=None, seen=0)
@@ -406,10 +426,10 @@ eq((NC.INET["iface"], EVENTS), ("enx0a1b", []), "one look is not believed")
 NC.inet_tick(R(PH, "unknown"), 1030, order, KEY)
 eq((NC.INET["ok"], EVENTS), (True, []), "'unknown' (NetworkManager checking again): still Internet")
 tick(BOX, 1045)
-eq((NC.INET["iface"], NC.INET["fallback_since"], EVENTS[-1]), ("enp86s0", 1075, "network: Internet through enp86s0"), "the phone unplugged: the box takes over, seen as a fallback")
+eq((NC.INET["iface"], NC.INET["fallback_since"], EVENTS[-1]), ("enp86s0", 1045, "network: Internet through enp86s0"), "the phone unplugged: the box takes over, seen as a fallback")
 eq([a[2] for a in NC.inet_alerts(1100)], ["inet-fallback"], "told")
 eq("usb" in NC.inet_alerts(1100)[0][1], True, "named as the phone")
-eq(NC.inet_alerts(1075 + NC.FALLBACK_ALERT_S + 1), [], "for 10 minutes")
+eq(NC.inet_alerts(1045 + NC.FALLBACK_ALERT_S + 1), [], "for 10 minutes, from when it was first seen")
 NC.inet_tick(R(BOX, "limited"), 1200, order, KEY); NC.inet_tick(R(BOX), 1215, order, KEY)
 eq((NC.INET["ok"], len(EVENTS)), (True, 1), "a flap of the connectivity: nothing")
 tick("", 1300)

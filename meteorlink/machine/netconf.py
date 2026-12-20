@@ -581,12 +581,13 @@ def status():
 # or reconnects: the watcher sets it again then.
 METRIC_BASE, METRIC_STEP = 20, 5
 INET = {"iface": None, "ok": None, "since": None, "lost_since": None, "was": None, "ever": False, "fallback_since": None,
-        "prefer": None, "prefer_key": None, "cand": None, "seen": 0}
+        "prefer": None, "prefer_key": None, "cand": None, "seen": 0, "cand_t": None}
 SETTLE_TICKS = 3          # a change of the source or of its state is believed after 3 looks in a row (about 45 s)
 FALLBACK_ALERT_S = 600    # a source further in the order: told for 10 minutes (the event stays in the log)
 RETRY_S = 300             # a metric that cannot be set: tried again after 5 minutes, one event per new failure
 ENFORCED = {}             # device -> metric set by the watcher; FAILED: device -> (metric, message, time)
 FAILED = {}
+TRIED = {}                # device -> (metric asked, metric of the route then): a route that does not move is a failure
 SYS_NET = "/sys/class/net"
 INET_LOCK = threading.Lock()
 
@@ -631,34 +632,56 @@ def wanted_metric(key, order):
     return METRIC_BASE + METRIC_STEP * order.index(key) if key in order else None
 
 
-def enforce_order(rn, order=None, now=None, key=kind_key):
+PENALTY = 20000   # added by NetworkManager to the default route of a device whose connectivity is not "full"
+
+
+def base_metric(m):
+    return m - PENALTY if m >= PENALTY else m
+
+
+def enforce_order(rn, order=None, now=None, key=kind_key, exists=None):
     """Give each interface of the order that has a default route the metric of its rank, on the device only; give
     back its own to one the watcher changed and that left the order. -> the changes made, as text."""
     order = order_load() if order is None else order
     now = now or time.time()
+    exists = exists or (lambda d: os.path.exists(os.path.join(SYS_NET, d)))
     rc, o = rn(["ip", "-4", "route", "show", "default"])
     if rc:
         return []
     cur = {}
     for r in M.parse_routes(o):
-        cur.setdefault(r["dev"], r["metric"])   # the lowest of the device
+        cur.setdefault(r["dev"], base_metric(r["metric"]))   # the lowest of the device, without the penalty
     done = []
     for dev, metric in cur.items():
         want = wanted_metric(key(dev), order)
-        if want is None and dev in ENFORCED:
-            want = -1   # back to the metric of NetworkManager
-        if want is None or metric == want or (want == -1 and metric != ENFORCED.get(dev)):
-            if want == -1:
-                ENFORCED.pop(dev, None)
+        if want is None:
+            if dev not in ENFORCED:
+                continue
+            if metric != ENFORCED[dev]:   # reconnected since: NetworkManager gave its own again
+                ENFORCED.pop(dev)
+                continue
+            want = -1   # left the order: back to the metric of NetworkManager
+        elif metric == want:
+            ENFORCED[dev] = want   # set before a restart of Campaign: still ours to give back
+            TRIED.pop(dev, None)
             continue
         f = FAILED.get(dev)
         if f and f[0] == want and now - f[2] < RETRY_S:
             continue
+        tr = TRIED.get(dev)
+        if tr and tr[0] == want and tr[1] == metric and want != -1:   # set, yet the route did not move (a route of its own)
+            msg = "the route keeps the metric %d" % metric
+            if not f or f[1] != msg:
+                done.append("%s metric %s failed: %s" % (dev, want, msg))
+            FAILED[dev] = (want, msg, now)
+            continue
         rc, o = rn(["nmcli", "device", "modify", dev, "ipv4.route-metric", str(want), "ipv6.route-metric", str(want)], timeout=15)
         if rc == 0:
             FAILED.pop(dev, None)
+            TRIED[dev] = (want, metric)
             if want == -1:
                 ENFORCED.pop(dev, None)
+                TRIED.pop(dev, None)
             else:
                 ENFORCED[dev] = want
             done.append("%s metric %s" % (dev, "of NetworkManager" if want == -1 else want))
@@ -667,8 +690,9 @@ def enforce_order(rn, order=None, now=None, key=kind_key):
             if not f or f[1] != msg or f[0] != want:   # one event per new failure, not one per look
                 done.append("%s metric %s failed: %s" % (dev, want, msg))
             FAILED[dev] = (want, msg, now)
-    for dev in [d for d in ENFORCED if d not in cur]:   # gone (unplugged, reconnected): NetworkManager starts afresh
+    for dev in [d for d in ENFORCED if d not in cur and not exists(d)]:   # gone (unplugged): NetworkManager starts afresh
         ENFORCED.pop(dev)
+        TRIED.pop(dev, None)
     if done:
         M.event("network: Internet order: " + ", ".join(done))
         M.NET_CACHE["t"] = 0
@@ -689,10 +713,13 @@ def inet_tick(rn, now=None, order=None, key=kind_key):
     with INET_LOCK:
         cand = (ifc, ok)
         if INET["since"] is not None and cand != (INET["iface"], INET["ok"]):
-            INET["seen"] = INET["seen"] + 1 if INET["cand"] == cand else 1
-            INET["cand"] = cand
+            if INET["cand"] == cand:
+                INET["seen"] += 1
+            else:
+                INET.update(cand=cand, seen=1, cand_t=now)
             if INET["seen"] < SETTLE_TICKS:
                 return dict(INET)
+            now = INET["cand_t"]   # the change dates from when it was first seen
         if INET["since"] is None or cand != (INET["iface"], INET["ok"]):
             if INET["since"] is not None:
                 M.event("network: Internet %s" % ("through %s" % ifc if ok else "not answering (route through %s)" % ifc if ifc else
@@ -731,7 +758,10 @@ def inet_alerts(now=None):
 def quiet(rn):
     """No change being made or waiting, no checkpoint of NetworkManager (one left before a restart of Campaign
     included): the metrics may be set."""
-    return STATE["pending"] is None and not STATE.get("applying") and not checkpoints(rn)
+    if STATE["pending"] is not None or STATE.get("applying"):
+        return False
+    cks = checkpoints(rn)
+    return cks is not None and not cks   # not known (busctl failed): not this time
 
 
 def enforce_now(rn, order):

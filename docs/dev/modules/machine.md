@@ -155,8 +155,10 @@ the phone; a USB Ethernet adapter on `cdc_ether`/`cdc_ncm` counts as one too), k
 listed interface that has a default route the metric of its rank, 20, 25, 30…, below every default of NetworkManager
 (100 Ethernet, 600 Wi-Fi): a listed source always wins over one left out. It is set on the device only
 (`nmcli device modify`: the applied connection, no reconnection, the stored profile untouched), compared with the
-metric of the route itself, and given back (-1) when an interface leaves the list; a reconnection starts afresh and
-the watcher sets it again. A metric that cannot be set is tried again after 5 minutes, with one event per new failure.
+metric of the route itself (without the 20000 NetworkManager adds when a device has no full connectivity), and given
+back (-1) when an interface leaves the list, also after a restart of Campaign; a reconnection starts afresh and the
+watcher sets it again. A metric that cannot be set, or a route that does not move (a default route of its own), is
+tried again after 5 minutes, with one event per new failure.
 The same watcher follows the source in use (default route of lowest metric; NetworkManager connectivity `none`,
 `limited` or `portal` is "not answering", `unknown` is not): a change is believed after 3 looks in a row (about 45 s),
 then an event, and two alerts of Campaign (`netconf.inet_alerts`, in `status.build_status`, never breaking it):
