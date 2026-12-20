@@ -428,7 +428,7 @@ def build_status():
         GPS_TRACK.update(last_ok=now, lost_since=None)
     elif GPS_TRACK["lost_since"] is None:
         GPS_TRACK["lost_since"] = now
-    if not gps.get("ok"):
+    if not gps.get("ok") and clock.get("chosen") != "internet":   # Internet chosen: the clock does not need the GPS
         why = "gpsd not answering" if not gps.get("available") else gps.get("fix")
         if GPS_TRACK["last_ok"]:
             ls = GPS_TRACK["lost_since"]

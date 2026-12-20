@@ -163,11 +163,18 @@ export function render(s) {
     L && L.fmdt && !off ? (L.fmdt === 'OFF' ? 'error' : (a.dropped_5min ? 'warn' : 'ok')) : ''));
   tD.push(tile('Meteors', m.total != null ? m.this_launch + '' : '—',
     m.total != null ? `this launch · ${m.total} in folder · ${m.last_hour} last hour · ${m.last_10min} last 10 min` : ''));
+  // the clock: green when synchronized on the source chosen in Machine (GPS or Internet), yellow on another one or with
+  // no single source chosen; the GPS is red without a fix only when the clock is to follow it
+  const viaGps = ck.chosen ? ck.chosen === 'gps' : true, chosenTxt = {gps: 'GPS', internet: 'Internet'}[ck.chosen];
+  const refName = ((ck.reference || '').match(/\(([^)]+)\)/) || [])[1];
   tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : '?',
-    ck.available ? `src ${ck.selected_source || '—'} · ${ck.offset_s != null ? num(ck.offset_s * 1000, 1) + ' ms' : ''}` : '',
-    ck.available ? (ck.leap !== 'Normal' ? 'error' : (!ck.gps_selected ? 'warn' : 'ok')) : 'warn'));
-  tM.push(tile('GPS', g.fix || '—', g.lat != null ? `${num(g.lat, 4)}, ${num(g.lon, 4)}` + (g.sats_used != null ? ` · ${g.sats_used}/${g.sats_seen} sats` : '') : '',
-    g.mode >= 3 ? 'ok' : (g.mode === 2 ? 'warn' : 'error')));
+    ck.available ? [chosenTxt ? `${chosenTxt}${ck.follows_choice === false ? ' chosen, not followed' : ''}` : 'no single source chosen',
+                    `src ${ck.selected_source === 'GPS' ? 'GPS' : refName || ck.selected_source || '—'}`,
+                    ck.offset_s != null ? num(ck.offset_s * 1000, 1) + ' ms' : ''].filter(Boolean).join(' · ') : '',
+    ck.available ? (ck.leap !== 'Normal' ? 'error' : (ck.chosen ? (ck.follows_choice ? 'ok' : 'warn') : (ck.gps_selected ? 'ok' : 'warn'))) : 'warn'));
+  tM.push(tile('GPS', g.fix || '—', [g.lat != null ? `${num(g.lat, 4)}, ${num(g.lon, 4)}` : '', g.sats_used != null ? `${g.sats_used}/${g.sats_seen} sats` : '',
+                                    viaGps ? '' : 'not used by the clock'].filter(Boolean).join(' · '),
+    g.mode >= 3 ? 'ok' : !viaGps ? '' : (g.mode === 2 ? 'warn' : 'error')));
   const Y = s.sys || {};
   if (Y.cpu_pct != null) {
     const pc = (g, lbl) => Y[g] && Y[g].cpu_pct_core != null ? `${lbl} ${num(Y[g].cpu_pct_core)}%` : null;

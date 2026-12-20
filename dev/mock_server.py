@@ -1376,7 +1376,7 @@ def build_status(w, now):
               % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
     elif w.run and clock["chosen"] == "internet":
         alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
-    if not gps["ok"]:
+    if not gps["ok"] and clock["chosen"] != "internet":   # as status.py: Internet chosen, the clock does not need the GPS
         ls = (w.psince or now) - 180
         alert("warn", "GPS LOST since %s UTC (%s): %s; chrony keeps the clock on its last fix (it drifts slowly)"
               % (ut(ls, "%H:%M"), fmt_left((now - ls) / 3600), gps["fix"]), key="gps-lost")
