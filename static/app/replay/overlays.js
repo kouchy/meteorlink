@@ -91,9 +91,12 @@ function placeDraw() {
 function imgPop(open) { const p = $('#r_imgPop'); p.hidden = !open; $('#r_imgSetBtn').classList.toggle('primary', open); if (open) placePop(p, $('#r_imgSetBtn')); }
 function drawPop(open) { const p = $('#r_drawPop'); p.hidden = !open; $('#r_drawBtn').classList.toggle('primary', open); if (open) { ovRows(); ovAlphaLbl(); placeDraw(); } }
 // The compact form of a frame (meteorlink/review/frames.py planes_of), asked when "Compact transfer" is on: the
-// browser inflates it (DecompressionStream, native), puts the bit planes back into the values, then the values
-// through the LUT into grey pixels. The same image as the PNG, smaller on the Wi-Fi of a field machine.
-const compact = () => !!$('#r_compact') && $('#r_compact').checked && typeof DecompressionStream === 'function';
+// browser inflates it (DecompressionStream, native; zstd: fzstd, app/vendor, loaded the first time), puts the bit
+// planes back into the values, then the values through the LUT into grey pixels. The same image as the PNG, smaller
+// on the Wi-Fi of a field machine. Image > Transfer: none (PNG), deflate or zstd, remembered by this browser.
+const pack = () => { const v = $('#r_pack') ? $('#r_pack').value : ''; return v === 'deflate' && typeof DecompressionStream !== 'function' ? '' : v; };
+let ZSTD = null;   // the module fzstd, once loaded
+const unzstd = async buf => (await (ZSTD || (ZSTD = import('../vendor/fzstd.js')))).decompress(new Uint8Array(buf));
 let SPREAD = null;   // the 8 bits of a byte of a plane -> 8 bytes of 0 / 1, as two little endian words (made once)
 function spread() {
   if (SPREAD) return SPREAD;
@@ -101,8 +104,9 @@ function spread() {
   for (let v = 0; v < 256; v++) for (let k = 0; k < 8; k++) if (v & (0x80 >> k)) { if (k < 4) lo[v] |= 1 << (8 * k); else hi[v] |= 1 << (8 * (k - 4)); }
   return (SPREAD = [lo, hi]);
 }
-async function rUnpack(buf, w, h) {
-  const d = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+async function rUnpack(buf, w, h, how) {
+  const d = how === 'zstd' ? await unzstd(buf)
+    : new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
   const n = w * h, size = (n + 7) >> 3, used = d[256], [lo, hi] = spread();
   const vals = new Uint8Array(size * 8), v32 = new Uint32Array(vals.buffer);
   let k = 257;
@@ -124,7 +128,7 @@ async function rLoad(g, signal) {
   const I = R.info;
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
-  if (compact()) q.set('pack', 'deflate');
+  if (pack()) q.set('pack', pack());
   const t0 = performance.now();
   let r;
   try { r = await fetch(`/api/replay/frame.png?${rQuery()}&` + q, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
@@ -132,7 +136,7 @@ async function rLoad(g, signal) {
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}');
   try {
     const buf = await r.arrayBuffer();
-    const bmp = meta.pack === 'deflate' ? await rUnpack(buf, meta.dw, meta.dh) : await createImageBitmap(new Blob([buf], {type: 'image/png'}));
+    const bmp = meta.pack === 'deflate' || meta.pack === 'zstd' ? await rUnpack(buf, meta.dw, meta.dh, meta.pack) : await createImageBitmap(new Blob([buf], {type: 'image/png'}));
     return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000};
   } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {error: 'the image cannot be read'}; }
 }
@@ -140,7 +144,7 @@ async function rLoad(g, signal) {
 // shown (a step is then at once), and those of the playback. What is no longer needed when the page moves elsewhere
 // (or the settings change) and has not come yet is cancelled: its request stops.
 const CACHE = new Map(), AROUND = 5, CACHE_MAX = 24;
-const rKey = () => [rQuery(), $('#r_scale').value, $('#r_gain').value, $('#r_stretch').value, $('#r_auto').checked, compact()].join('|');
+const rKey = () => [rQuery(), $('#r_scale').value, $('#r_gain').value, $('#r_stretch').value, $('#r_auto').checked, pack()].join('|');
 function rGet(g) {
   const set = rKey(), k = set + '#' + g;
   let e = CACHE.get(k);
@@ -174,7 +178,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur((I.total - 1 - meta.g) / rFps())} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
-    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB${meta.pack ? ' compact' : ''} · ${Math.round(f.ms)} ms`;
+    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB${meta.pack ? ' ' + meta.pack : ' png'} · ${Math.round(f.ms)} ms`;
 }
 export async function rFetch(g) {
   const I = R.info; if (!I || !I.total) { $('#r_info').textContent = 'no frame yet'; return; }
@@ -301,11 +305,13 @@ export function init() {
     R.follow = false; $('#r_live').className = 'btn';
     R.playing = true; R.t0 = performance.now(); R.g0 = R.g; $('#r_play').textContent = '⏸ Pause'; $('#r_play').className = 'btn pausebtn rnav'; rPlayLoop();
   };
-  // Compact transfer: on by default where the browser can inflate (all recent ones), remembered by this browser
-  const cp = $('#r_compact');
-  if (typeof DecompressionStream !== 'function') { cp.checked = false; cp.disabled = true; cp.closest('label').title += ' (not possible in this browser)'; }
-  else cp.checked = store('r_compact') !== '0';
-  cp.addEventListener('change', () => store('r_compact', cp.checked ? '1' : '0'));
+  // Transfer: deflate by default where the browser can inflate (all recent ones), remembered by this browser (r_pack;
+  // r_compact = 0, the former check box switched off: none)
+  const cp = $('#r_pack'), saved = store('r_pack');
+  if (typeof DecompressionStream !== 'function') cp.querySelector('option[value=deflate]').disabled = true;
+  cp.value = ['', 'deflate', 'zstd'].includes(saved) ? saved : store('r_compact') === '0' ? '' : 'deflate';
+  if (cp.selectedOptions[0] && cp.selectedOptions[0].disabled) cp.value = '';
+  cp.addEventListener('change', () => { store('r_pack', cp.value); });
   // another speed while playing: it goes on from the frame shown (the clock of the playback starts again there)
   $('#r_speed').addEventListener('change', () => { if (R.playing) { R.t0 = performance.now(); R.g0 = R.g; } });
   $('#r_live').onclick = () => { rPause(); R.follow = true; $('#r_live').className = 'btn danger'; R.v1 = Math.max(R.v1, rTotal()); rFetch(-1); };

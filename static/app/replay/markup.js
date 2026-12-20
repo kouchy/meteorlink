@@ -24,7 +24,7 @@ const HTML = `
           <div class="setrow" title="Digital gain, for display only"><span class="l">Gain</span><select id="r_gain"><option value="0">×1</option><option value="1">×2</option><option value="2">×4</option><option value="3">×8</option><option value="4">×16</option></select></div>
           <div class="setrow" title="Display curve"><span class="l">Curve</span><select id="r_stretch"><option>linear</option><option>sqrt</option><option>log</option></select></div>
           <label class="cb setrow" title="Levels adjusted to each image"><span class="l">Auto levels</span><input type="checkbox" id="r_auto" checked></label>
-          <label class="cb setrow" title="The server sends the image in a compact form that this page unpacks: the same image, about 1.5 times fewer bytes on the network (faster on Wi-Fi). Off: a PNG"><span class="l">Compact transfer</span><input type="checkbox" id="r_compact" checked></label>
+          <div class="setrow" title="How the server sends the image. none: a PNG. deflate: a compact form this page unpacks, the same image, about 1.5 times fewer bytes on the network (faster on Wi-Fi). zstd: the same compact form, 10 to 25 % smaller again, and quicker to make on the machine (the size and time of each image are shown under it)"><span class="l">Transfer</span><select id="r_pack"><option value="">none</option><option value="deflate">deflate</option><option value="zstd">zstd</option></select></div>
         </div>
       </div>
     </span>

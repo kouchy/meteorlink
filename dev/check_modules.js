@@ -21,7 +21,8 @@ const files = [];
 (function scan(d) {
   for (const n of fs.readdirSync(d).sort()) {
     const p = path.join(d, n);
-    if (fs.statSync(p).isDirectory()) scan(p); else if (n.endsWith('.js')) files.push(p);
+    if (fs.statSync(p).isDirectory()) { if (n !== 'vendor') scan(p); }   // vendor/: code of others, kept as it is (not ours to check)
+    else if (n.endsWith('.js')) files.push(p);
   }
 })(app);
 const prog = ts.createProgram(files, { allowJs: true, checkJs: false, noEmit: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler });

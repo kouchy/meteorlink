@@ -539,9 +539,10 @@ def render(seed, w, h, objs, g, q, meta):
     draw_objects(buf, nw, nh, f, objs, g)
     img, stats, lut = to_display(bytes(buf), q)
     meta.update(stats, scale=f)
-    if q.get("pack", [""])[0] == "deflate" and frames.np is not None:   # the compact form, made by the real planes_of
-        meta.update(pack="deflate", dw=nw, dh=nh)
-        return frames.planes_of(frames.np.frombuffer(bytes(buf), frames.np.uint8).reshape(nh, nw), lut), meta
+    pk = q.get("pack", [""])[0]
+    if pk in frames.PACKS and frames.np is not None:   # the compact form (deflate, zstd), made by the real planes_of
+        meta.update(pack=pk, dw=nw, dh=nh)
+        return frames.planes_of(frames.np.frombuffer(bytes(buf), frames.np.uint8).reshape(nh, nw), lut, pk), meta
     return png_gray8(nw, nh, img), meta
 
 

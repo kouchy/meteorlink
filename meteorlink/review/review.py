@@ -132,7 +132,7 @@ def replay_info(q):
 
 def display_png(data, meta, q):
     """The image of a raw frame with the display settings of the page (gain, levels, curve, scale): a PNG, or with
-    pack=deflate the compact form of frames.planes_of (meta "pack", and the size of the image in "dw" x "dh")."""
+    pack=deflate or pack=zstd the compact form of frames.planes_of (meta "pack", and the size of the image in "dw" x "dh")."""
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
     pack = q.get("pack", [""])[0]

@@ -103,6 +103,10 @@ for fmt in ("Mono8", "Mono12p", "Mono12", "Mono16"):
                                 body, st, w2, h2, kind = frames.display_image(data, w, h, fmt, gain, black, white, auto, stretch, f, "deflate")
                                 if kind != "planes" or st != ref[1] or planes_pixels(body, w2, h2) != png_pixels(ref[0])[0]:
                                     bad.append(("compact", gain, auto, black, white, f))
+                                if frames.zstd and gain == 1:   # zstd: the same planes as deflate
+                                    z = frames.display_image(data, w, h, fmt, gain, black, white, auto, stretch, f, "zstd")[0]
+                                    if frames.zstd.decompress(z) != zlib.decompress(body):
+                                        bad.append(("zstd", gain, auto, black, white, f))
             check("%s %dx%d %s: the PNG and the statistics are the same with numpy, the compact form gives its pixels (%s)"
                   % (fmt, w, h, "dark sky" if sky else "random", "every setting" if not bad else "differ: %s" % bad[:3]),
                   not bad)
