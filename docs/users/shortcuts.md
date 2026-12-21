@@ -67,8 +67,10 @@ The keys of the viewer do nothing while the cursor is in a text field or a drop-
 | ++ctrl+y++ | redo, same as ++ctrl+shift+z++ |
 | drag a handle of the selected label in the image | the square (start) or round (end) point slides along the line of the object; the label then starts or ends at the frame shown |
 | ++shift++ + drag a handle | moves the point freely (position only) |
+| ++shift++ + click on ◀ or ▶ of the playback bar | 25 steps, as ++shift+arrow-left++ / ++shift+arrow-right++ |
 | drag an end of the selected label in the ground truth lane | its first or last frame |
-| ++esc++ | closes the *Image* and *Draw* panels and the *Show*, *Columns*, *Stats* lists when one is open |
+| ++esc++ | closes the *Image* and *Draw* panels and the *Show*, *Columns*, *Stats* lists when one is open; in Campaign also the list of the cameras (the camera button above the image) and the bubble of the frame rate shown |
+| a click elsewhere | closes the list of the cameras and the bubble of the frame rate |
 
 ### Panels of the viewer (mouse)
 
@@ -128,6 +130,15 @@ keys win over those of the tab.
 | date and time picker | ++enter++ in a field | take the value typed |
 | date and time picker | wheel over a column | step the hours, minutes or seconds |
 | Machine → Chrony | ++enter++ in the server field | add the server |
+| Machine | wheel over the bar of the sections | scrolls the bar sideways while it can, then the page |
+| Machine → Wi-Fi of the machine (its window) | ++esc++ | close it (a question asked over it is answered first) |
+| a field with its list (Machine: time zone; Start: a setting that names a file) | ++arrow-down++ / ++arrow-up++ | open the list, then move in it |
+| a field with its list | ++enter++ / ++esc++ | take the line marked / close the list |
+| a field with its list | typing | filters the list; any value may be typed |
+| Start → name of the night, name of a camera | ++enter++ in the field | *Save the name* |
+| Start → camera presets | ++enter++ in the name field | save the preset |
+| Monitor → Files & folders, list of the acquisitions | ++arrow-down++ / ++arrow-up++ | open the list, then move in it |
+| Monitor → Files & folders, list of the acquisitions | ++enter++ / ++esc++, or a click elsewhere | take the acquisition marked / close the list |
 | header, full screen button | ++esc++ | leave the full screen (the browser) |
 
 ## Pages of MeteorLink Catalog
