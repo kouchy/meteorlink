@@ -1,8 +1,13 @@
 import {$, DEF, esc, num} from '../base/core.js';
-import {formData} from '../base/datetime.js';
+import {dtVal, formData} from '../base/datetime.js';
 import {selFolder} from '../availability.js';
-import {CMP} from './camera.js';
+import {cmpRatio} from './camera.js';
 import {camOf, driverOf, pixOf, rateOf, setValues} from './drivers.js';
+
+// When the night stops by itself: a duration typed takes the place of the stop time (its field is greyed, not sent)
+export const durTyped = () => $('#startForm').elements.duration_min.value.trim();
+export const durMin = () => { const v = durTyped(), x = Number(v); return v !== '' && isFinite(x) && x > 0 ? x : null; };
+export const untilVal = () => durTyped() ? '' : dtVal($('#f_until'));
 
 // ---------------- what Start will record: the camera, its raw format and data rate ----------------
 export const camNow = () => $('#f_cam').value;
@@ -18,7 +23,8 @@ export function updPix() {
   if (rate && d && d.free_gb != null) txt += ` · ${d.name} (${num(d.free_gb)} GB free) holds ≈ ${num(Math.max(0, d.free_gb - keep) / rate, 1)} h`;
   const t = Date.parse((fd.until || '') + 'Z');
   if (rate && !isNaN(t)) { const need = (t - Date.now()) / 3.6e6; txt += ` · needed until the stop time: ${num(need, 1)} h (${num(need * rate)} GB)`; }
-  const cr = fd.compress && fd.compress !== 'none' ? CMP[fd.compress] : null;
+  else if (rate && durMin()) txt += ` · needed for ${num(durMin())} min: ${num(durMin() / 60 * rate, 1)} GB`;
+  const cr = fd.compress && fd.compress !== 'none' ? cmpRatio(key, fd.compress) : null;
   if (rate && fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - keep) / (rate / cr), 1)} h`
     : ` · with ${fd.compress}: fewer GB/h, Measure the compression says how many`;
   $('#pixInfo').textContent = txt;

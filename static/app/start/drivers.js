@@ -35,11 +35,21 @@ export function setCams(list, drivers, broken) {
 }
 
 // ---- settings of a driver ----
-const KEY = d => 'drvset:' + d;
-export function setStored(driver) { try { return JSON.parse(store(KEY(driver)) || '{}') || {}; } catch (e) { return {}; } }
-function setStore(driver, v) { store(KEY(driver), JSON.stringify(v)); }
+// The values typed are kept for each camera: two cameras of a driver have each their file and their black level. A
+// camera never set starts from the values last typed for its driver when there was one set per driver (drvset:), but
+// not from those that belong to one camera: its file, its black level (calibrated on it).
+const KEY = k => 'camset:' + k;
+export function setStored(key) {
+  const read = k => { try { return JSON.parse(store(k) || 'null'); } catch (e) { return null; } };
+  const own = read(KEY(key));
+  if (own && typeof own === 'object') return own;
+  const d = driverOf(key), old = (d && read('drvset:' + d.name)) || {}, o = {};
+  Object.keys(old).forEach(n => { if (n !== 'black_level' && !(d.files || {})[n]) o[n] = old[n]; });
+  return o;
+}
+function setStore(key, v) { store(KEY(key), JSON.stringify(v)); }
 export function setSetting(driver, name, value, key) {   // a value given by the page (the black level calibrated): in the forms that show this camera
-  const v = setStored(driver); if (value === '' || value == null) delete v[name]; else v[name] = value; setStore(driver, v);
+  const v = setStored(key); if (value === '' || value == null) delete v[name]; else v[name] = value; setStore(key, v);
   document.querySelectorAll(`[data-drv="${driver}"][data-set="${name}"]`).forEach(el => {
     if (key && (el.closest('.drvset') || {dataset: {}}).dataset.key !== key) return;
     if (el.type === 'checkbox') el.checked = value === true || value === 'true'; else el.value = value == null ? '' : String(value);
@@ -165,7 +175,7 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
   const d = driverOf(key);
   box.dataset.key = key || '';
   if (!d) { box.innerHTML = ''; box.dataset.drv = ''; return; }
-  const cur = setStored(d.name), S = d.settings || [];
+  const cur = setStored(key), S = d.settings || [];
   const eff = Object.fromEntries(S.map(s => [s.name, cur[s.name] !== undefined ? cur[s.name] : s.default]));
   const deps = new Set(S.flatMap(s => { const l = limRaw(key, s.name); return l && l.by ? Object.keys(l.by) : []; }));   // the pixel format of a Basler
   box.dataset.drv = d.name;
@@ -180,9 +190,9 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
   const again = el => { if (deps.has(el.dataset.set)) setTimeout(() => setFields(box, key, onChange)); };   // the ranges that follow it
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
     if (SYNC.on) { again(el); return; }   // a value copied from the other form: stored already
-    const v = setStored(d.name), x = el.type === 'checkbox' ? el.checked : el.value.trim();
+    const v = setStored(key), x = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (el.type === 'checkbox' ? x === (el.dataset.def === 'true') : x === '') delete v[el.dataset.set]; else v[el.dataset.set] = x;
-    setStore(d.name, v);
+    setStore(key, v);
     document.querySelectorAll(`[data-drv="${d.name}"][data-set="${el.dataset.set}"]`).forEach(o => {   // the other form, when it shows the same camera
       if (o === el || (o.closest('.drvset') || {dataset: {}}).dataset.key !== box.dataset.key) return;
       if (o.type === 'checkbox') o.checked = el.checked; else o.value = el.value;

@@ -2,10 +2,11 @@ import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
 import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
+import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
-import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack} from './camera.js';
+import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
 import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
-import {effPix, fillCodecs, rateNow, updPix} from './kind.js';
+import {durMin, durTyped, effPix, fillCodecs, rateNow, untilVal, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
 import {TABS, applyTab, camPicked, initTabs, readDom, refreshTab, renderTabs, saveCur} from './tabs.js';
@@ -69,20 +70,34 @@ export function camChanged() {   // another camera in Start: its driver's settin
   if (c) nameFill($('#f_name'), $('#f_nameInfo'), c);
   $('#f_camDesc').innerHTML = !c ? '' : esc(d ? d.description : '') + (c.simulated ? ' <span class="lvl warn">SIMULATED: not an observation.</span>' : '') +
     (c.port ? ` · ${esc(c.port)}` : '') + (c.note ? ` · ${esc(c.note)}` : '');
-  fillCodecs(); presetFill(key); updPix(); updBlack(); updMode();
+  fillCodecs(); presetFill(key); updPix(); updBlack(); updCmp(); updMode();
 }
-export function untilErr() {   // why the stop time cannot be used ('' when it can)
-  const v = dtVal($('#f_until'));
+export function untilErr() {   // why the stop time, or the duration typed in its place, cannot be used ('' when it can)
+  if (durTyped()) return durMin() ? '' : 'the duration must be a positive number of minutes';
+  const v = untilVal();
   if (!v) return '';
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v) || isNaN(Date.parse(v + 'Z'))) return 'the stop time must be YYYY-mm-ddTHH:MM:SS (UTC)';
   if (Date.parse(v + 'Z') <= Date.now()) return 'the stop time is in the past';
   return '';
 }
+// When the night stops, in UTC and in the local time of this computer
+const hm = (t, utc) => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return utc ? `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}` : `${p(d.getHours())}:${p(d.getMinutes())}`; };
+const stopAt = t => `<b>${hm(t, true)} UTC</b> · <b>${hm(t)} ${esc(tzLabel(t))}</b>`;
+function untilDraw() {
+  const err = untilErr(), v = untilVal(), t = Date.parse(v + 'Z'), dur = durMin();
+  $('#untilInfo').innerHTML = err ? `<span class="lvl error">${esc(err)}</span>`
+    : dur ? `→ ${fmtDur(dur * 60)} after the start: started now, the night stops at ${stopAt(Date.now() + dur * 60000)}`
+    : v && !isNaN(t) ? `→ ${stopAt(t)}, ${fmtDur((t - Date.now()) / 1000)} from now`
+    : 'no stop time and no duration: the night runs until you stop it';
+}
 export function updUntil() {
-  const v = dtVal($('#f_until')), err = untilErr(), t = Date.parse(v + 'Z');
-  $('#f_until').classList.toggle('bad', !!err);
-  $('#untilInfo').innerHTML = err ? `<span class="lvl error">${esc(err)}</span>` : v && !isNaN(t) ? `→ ${fmtDur((t - Date.now()) / 1000)} from now`
-    : ($('#startForm').elements.duration_min.value ? '' : 'no stop time and no duration: the night runs until you stop it');
+  const dur = durTyped(), u = $('#f_until'), btn = u.closest('.dtwrap') && u.closest('.dtwrap').querySelector('.dtbtn');
+  u.disabled = !!dur;   // a duration typed: the stop time is not used
+  if (dur) u.dataset.unused = '1'; else delete u.dataset.unused;
+  if (btn) btn.disabled = !!dur;
+  u.classList.toggle('bad', !dur && !!untilErr());
+  $('#startForm').elements.duration_min.classList.toggle('bad', !!dur && !!untilErr());
+  untilDraw();
   updActions();
 }
 
@@ -140,7 +155,8 @@ export async function preflight() {   // Pre-flight tab
 export function init() {
   $('#f_until').oninput = $('#f_until').onchange = updUntil;
   dtAttach($('#f_until'));
-  $('#startForm').elements.duration_min.oninput = () => { updUntil(); updMode(); };
+  $('#startForm').elements.duration_min.oninput = () => { updUntil(); updPix(); updMode(); };
+  setInterval(() => { if ($('#tab-start').classList.contains('active')) untilDraw(); }, 20000);   // the times it gives move with the clock
   $('#f_out').oninput = () => { updDest(); updActions(); };
   $('#f_night').onchange = () => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#f_night').value);   // the night: the date of its evening
