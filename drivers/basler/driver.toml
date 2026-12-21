@@ -47,10 +47,10 @@ gb_per_hour = 424.7
 name = "pfs"
 label = "Camera file (.pfs)"
 type = "string"
-default = "configs/acA1920-40um_meteor.pfs"
+default = "auto"
 pattern = "[^\\n]*"
 applies = "camera"
-help = "A pylon .pfs file loaded first (relative to drivers/basler/, or an absolute path); empty: none. Each camera model needs its own, to keep its frame rate (exposure)."
+help = "A pylon .pfs file loaded first (relative to drivers/basler/, or an absolute path); auto: configs/<model>_meteor.pfs of the model of the camera when one is shipped, else none; empty: none. Each camera model needs its own, to keep its frame rate (exposure)."
 files = ["configs/*.pfs"]           # Campaign lists the .pfs of drivers/basler/configs/ and those saved from its page
 
 [[settings]]

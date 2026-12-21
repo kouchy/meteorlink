@@ -57,7 +57,7 @@ LIST_TIMEOUT_S = 15   # basler_meteor_night --list: the initialisation of pylon 
 LIMITS_TIMEOUT_S = 20  # basler_meteor_night --limits: pylon, the camera opened, each pixel format tried
 BASLER_VENDOR = "2676"
 EMULATOR, EMULATOR_SERIAL = "emulator", "0815-0000"
-DEFAULT_EXPOSURE_US = 40000    # as run_night.sh: without a .pfs, the exposure of the acA1920-40um at 25 fps
+AUTO_PFS = "auto"   # setting pfs: configs/<model>_meteor.pfs of the model of the camera when it is shipped, else none
 BLACK_LINE_RE = re.compile(r"^(BlackLevel\t(?:\{[^}\n]*\}\t)?)(\S+)[ \t]*$", re.M)
 
 
@@ -288,10 +288,33 @@ def cameras():
     return out
 
 
-def pfs_path(settings):
+def default_exposure_us(settings):
+    """Without a .pfs nor an exposure given: the whole period of a frame at the rate asked (40 000 us at 25 frames/s)."""
+    fps = settings.get("fps") or 25.0
+    return int(1e6 / fps) if fps > 0 else 40000
+
+
+def model_of(cam_id):
+    """The model pylon gives for a camera (its id, or the first one when none is named), None when it is not seen."""
+    cam = next((c for c in cameras() if c["id"] != EMULATOR and (not cam_id or c["id"] == cam_id)), None)
+    return cam["model"] if cam else None
+
+
+def shipped_pfs(model):
+    """configs/<model>_meteor.pfs when this driver ships one for that model, else None."""
+    if not model or not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+        return None
+    p = os.path.join(HERE, "configs", "%s_meteor.pfs" % model)
+    return p if os.path.isfile(p) else None
+
+
+def pfs_path(settings, model=None):
     """The .pfs of the settings (relative: to this folder, the shipped ones in configs/), None for none; DriverError when
-    it is missing. A bare name of a shipped .pfs (settings written before they moved into configs/) is found there."""
+    it is missing. "auto": the shipped one of the model of the camera, none when there is none. A bare name of a
+    shipped .pfs (settings written before they moved into configs/) is found there."""
     p = settings["pfs"].strip()
+    if p == AUTO_PFS:
+        return shipped_pfs(model)
     if not p:
         return None
     if not os.path.isabs(p):   # a bare name of a shipped one: configs/ first (an old copy may stay next to this file)
@@ -328,13 +351,14 @@ def camera_args(cam_id, s, folder):
         env["PYLON_CAMEMU"] = "1"   # with it the real camera is still listed first: the emulator is chosen by serial
         return ["--serial", EMULATOR_SERIAL, "--fps", "%g" % s["fps"], "--pixel-format", "Mono8"], env
     args = ["--serial", cam_id] if cam_id else []
-    pfs = with_black_level(pfs_path(s), s["black_level"], folder)
+    model = model_of(cam_id) if s["pfs"].strip() == AUTO_PFS else None
+    pfs = with_black_level(pfs_path(s, model), s["black_level"], folder)
     if pfs:
         args += ["--config", pfs]
     if s["exposure_us"] > 0:
         args += ["--exposure-us", str(s["exposure_us"])]
     elif not pfs:
-        args += ["--exposure-us", str(DEFAULT_EXPOSURE_US)]
+        args += ["--exposure-us", str(default_exposure_us(s))]
     args += ["--gain", s["gain"]]
     if s["gamma"] > 0:
         args += ["--gamma", "%g" % s["gamma"]]
@@ -385,10 +409,13 @@ class BaslerDriver(mldriver.Driver):
             if mb.isdigit():
                 r["usbfs"] = (int(mb) >= 1000 or int(mb) == 0, "%s MB" % mb)
         try:
-            p = pfs_path(settings)
+            auto = settings["pfs"].strip() == AUTO_PFS
+            p = pfs_path(settings, cam["model"] if auto and args.camera != EMULATOR and cam else None)
             if not p and settings.get("black_level", -1) >= 0 and args.camera != EMULATOR:
-                raise DriverError("a black level (%g) needs a .pfs file: it is written in a copy of it" % settings["black_level"])
-            r["pfs"] = (True, p or "none: the settings of the camera itself, exposure %d us" % DEFAULT_EXPOSURE_US)
+                raise DriverError("a black level (%g) needs a .pfs file: it is written in a copy of it%s"
+                                  % (settings["black_level"], " (auto: none is shipped for this model)" if auto else ""))
+            r["pfs"] = (True, p or "none%s: the settings of the camera itself, exposure %d us" % (
+                " shipped for this model (auto)" if auto else "", default_exposure_us(settings)))
         except DriverError as e:
             r["pfs"] = (False, str(e))
         return r

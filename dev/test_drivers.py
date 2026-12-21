@@ -1466,6 +1466,27 @@ def test_basler_probe_check_configure(tmp):
     assert rc == 1 and ".pfs file is needed" in err, err
 
 
+def test_basler_pfs_auto(tmp):
+    """pfs = "auto" (the default): the shipped .pfs of the model of the camera; a model with none: no .pfs, and the
+    exposure of a whole frame at the rate asked."""
+    env = fake_basler(tmp)
+    rc, out, err = run([BASLER, "configure", "--camera", "40123456"], env=env)   # acA1920-40um: its own .pfs
+    a = basler_calls(env)[-1]["argv"]
+    assert rc == 0 and opt(a, "--config").endswith(os.path.join("configs", "acA1920-40um_meteor.pfs")), (a, err)
+    assert "--exposure-us" not in a
+    other = dict(env, FAKE_LIST='[{"serial": "40123456", "model": "acA1300-60gm", "device_class": "BaslerUsb"}]')
+    os.remove(env["METEORLINK_BASLER_CACHE"])
+    s = os.path.join(tmp, "s.toml")
+    with open(s, "w") as f:
+        f.write("fps = 20.0\n")
+    rc, out, err = run([BASLER, "configure", "--camera", "40123456", "--settings", s], env=other)
+    a = basler_calls(env)[-1]["argv"]
+    assert rc == 0 and "--config" not in a and opt(a, "--exposure-us") == "50000", (a, err)
+    rc, out, _ = run([BASLER, "check", "--camera", "40123456", "--settings", s], env=other)
+    c = {x["name"]: x for x in json.loads(out)["checks"]}["pfs"]
+    assert c["level"] == "ok" and "none shipped for this model (auto)" in c["detail"] and "50000 us" in c["detail"], c
+
+
 def test_basler_acquire(tmp):
     """acquire: the options of the program, the settings file in config/ once the camera is open, SIGTERM passed on."""
     env = fake_basler(tmp)

@@ -43,6 +43,11 @@ in [raw segments](../segment-format.md), with its hardware time stamp.
 | Basler ace acA2040-55um (USB 3, 2048 × 1536) | settings written, not tried at night | `configs/acA2040-55um_meteor.pfs` |
 | Other Basler monochrome cameras (pylon) | should work: to be tried | a `.pfs` of your own |
 
+The *Camera file (.pfs)* setting of the Start tab is `auto` by default: the file of the model of the camera when
+MeteorLink ships one (`configs/<model>_meteor.pfs`), else none. Without a `.pfs` nor an exposure given, the exposure
+is the whole period of a frame at the rate asked (40 000 µs at 25 frames/s). Choose another file in the list, or
+type the path of your own.
+
 Pixel formats offered by the Start tab (those the camera has among them):
 
 | Format | Bits | Raw data rate (acA1920-40um, 1920 × 1200 at 25 frames/s) |
