@@ -6,6 +6,7 @@
 # The machine, its folder and the address of the dashboard can be given in the environment, or in deploy.local next
 # to this script (not in git: one VAR=value per line):
 #   HOST=meteorlink.local  DEST=workspace/meteorlink  URL=http://10.42.0.1:8765  ./deploy.sh
+# URL not given: the address the ssh connection to HOST reaches, port 8765 (whichever network this computer is on).
 # What is copied is the working tree as it is now (not a commit): the branch and its state are shown first.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -13,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -f "$(dirname "$0")/deploy.local" ] && . "$(dirname "$0")/deploy.local"
 HOST="${HOST:-meteorlink.local}"   # the name install.sh proposes for the machine
 DEST="${DEST:-workspace/meteorlink}"
-URL="${URL:-http://10.42.0.1:8765}"
+URL="${URL:-}"
 DRY=0; FORCE=0
 for a in "$@"; do
     case "$a" in
@@ -36,7 +37,18 @@ python3 -m compileall -q "$HERE/campaign.py" "$HERE/segz.py" "$HERE/meteorlink" 
 [ -f "$HERE/static/index.html" ] && [ -d "$HERE/static/ui" ] && [ -f "$HERE/static/app/main.js" ] || die "static/index.html, static/ui or static/app/main.js is missing: nothing sent"
 
 # 2. the machine answers, and no acquisition is running (unless --force)
-ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" true 2> /dev/null || die "$HOST cannot be reached by ssh: nothing sent"
+# shellcheck disable=SC2016
+CONN="$(ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" 'echo "ok $SSH_CONNECTION"' 2> /dev/null)" || die "$HOST cannot be reached by ssh: nothing sent"
+if [ -z "$URL" ]; then
+    # where the dashboard is checked: the very address this ssh connection reached (ok, client, its port, SERVER, its
+    # port). Not the name: HOST may be an alias of ~/.ssh/config, and a .local name can take curl 5 s to resolve.
+    ADDR="$(printf '%s\n' "$CONN" | awk '$1 == "ok" { print $4; exit }')"
+    case "$ADDR" in
+        ''|fe80:*) ADDR="$(ssh -G "$HOST" 2> /dev/null | awk '$1 == "hostname" { print $2; exit }')"; ADDR="${ADDR:-$HOST}" ;;   # link-local: needs its interface
+    esac
+    case "$ADDR" in *:*) ADDR="[$ADDR]" ;; esac   # an IPv6 address
+    URL="http://$ADDR:8765"
+fi
 # the service of a machine installed before server.py became campaign.py still runs server.py, which the copy does not
 # remove (it would start the old file with the new package): its unit is updated after the copy, once, when it is the
 # unit of this repository as start_dashboard.sh installed it; any other unit is left to the person who deploys.
@@ -74,16 +86,23 @@ ssh "$HOST" "b=~/$DEST/drivers/basler/basler_meteor_night; [ -x \$b ] && [ ! \$b
 
 # 4. restart, then check that the new page and its components are served
 ssh "$HOST" "~/$DEST/scripts/start_dashboard.sh" || die "the dashboard did not restart: see 'ssh $HOST ~/$DEST/scripts/start_dashboard.sh status'"
-OK=1
-for path in / /app/main.js /ui/tokens.css /ui/icons.js /api/status; do
-    code=""
-    for try in 1 2 3 4 5; do
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL$path")"
-        [ "$code" = 200 ] && break
-        sleep 1
-    done
+# the dashboard takes a few seconds to answer after a restart: the page is waited for, then its components checked
+T0=$SECONDS; code=""
+while :; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$URL/")"
+    [ "$code" = 200 ] && break
+    [ $((SECONDS - T0)) -lt 40 ] || break
+    sleep 1
+done
+say "  $code  $URL/  (after $((SECONDS - T0)) s)"
+# no connection at all is not a wrong answer: the service did restart (start_dashboard.sh above says so)
+[ "$code" != 000 ] || die "the files are copied and the dashboard restarted, but $URL did not answer within 40 s from this computer, so the
+     page was not checked (another network? give the address this computer reaches the machine at: URL=http://...:8765 ./deploy.sh)"
+OK=1; [ "$code" = 200 ] || OK=0
+for path in /app/main.js /ui/tokens.css /ui/icons.js /api/status; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$URL$path")"
     say "  $code  $URL$path"
     [ "$code" = 200 ] || OK=0
 done
-[ "$OK" -eq 1 ] || die "the dashboard does not answer as expected at $URL (from another network, give URL=...)"
+[ "$OK" -eq 1 ] || die "the dashboard is restarted but does not answer as expected at $URL"
 say "deployed: reload the page in the browser ($URL/)"

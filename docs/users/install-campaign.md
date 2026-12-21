@@ -198,7 +198,9 @@ From a development copy on another computer, `./deploy.sh` sends the working tre
 the dashboard and checks that it answers; `./deploy.sh -n` lists what it would send. It refuses while a night runs
 (`--force`: a restart never stops a night). The machine (`meteorlink.local` by default), its folder and the address
 of the dashboard are given by `HOST`, `DEST` and `URL`, in the environment or in a file `deploy.local` next to the
-script, which git ignores (`./deploy.sh --help`).
+script, which git ignores (`./deploy.sh --help`). Without `URL` the page is checked at the address the SSH
+connection reached, port 8765, whichever network your computer is on; when it does not answer within 40 s the script
+says that the page was not checked (the files are copied and the dashboard restarted all the same).
 
 ## When something goes wrong
 
