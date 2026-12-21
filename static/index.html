@@ -168,7 +168,7 @@
         <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS" autocomplete="off" title="Date and time of the end of the night, in UTC: typed, or picked with the calendar button. Not used when a duration is typed."></label>
       <label title="Minutes after the start. Typed, it takes the place of the stop time (greyed): empty it to stop at a time.">or duration (min, in place of the stop time)
         <input name="duration_min" size="8" inputmode="decimal" autocomplete="off"></label>
-      <span class="note" id="untilInfo" style="align-self:center"></span>
+      <span class="note" id="untilInfo"></span>
     </div>
     </div>
     <div class="camtabs" id="f_tabsBox">
@@ -445,7 +445,7 @@
         <div class="row" id="c_nameRow">
           <label title="A name of your own for this camera on this machine (East, Zenith, Roof webcam…): shown in Start and Monitor and written in the night (config/camera.json). Unique on the machine; letters, digits, space _ . - (it can name a folder). Empty: the camera's own name (a demo camera of a playlist, the user-defined name of a Basler camera), else its model and serial number">Name of this camera<input id="c_name" size="28" maxlength="40" autocomplete="off"></label>
           <button class="btn" type="button" id="camName" data-op>Save the name</button>
-          <span class="note" id="c_nameInfo"></span>
+          <span class="note onfield" id="c_nameInfo"></span>
         </div>
         <div class="row campre" id="c_campre"></div>
         <div id="c_set" class="drvset"></div>

@@ -153,6 +153,10 @@ input[type=range] { height: 1.143rem; padding: 0; border: none; background: none
 input[type=range]:focus { box-shadow: none; }
 input.bad { border-color: var(--err); } input.warnf { border-color: var(--warn); }
 form .row, .row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); align-items: flex-end; }
+/* A note next to fields that have their label above: centred on the fields (the bottom line of the row), not on the
+   row with its labels. As tall as a field when on one line, taller when it wraps. */
+.row > .note.onfield, .fsec .row > .note, .row.fields > .note { align-self: flex-end; padding-block: max(0px, calc((var(--ctl-h) - 1lh) / 2)); }
+.row > .note:empty { padding-block: 0; }
 
 /* ---- cards ------------------------------------------------------------------------------------------------------- */
 .tile, .chart, .sumbox, .fmdtbox, details.adv, #r_pvBox, #gt_bar, #ol_bar, #r_right {

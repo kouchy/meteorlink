@@ -10,7 +10,6 @@
 .fsk .sub { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; }
 .fsk .sub::before { content: "· "; }
 .fsec .note.mono, .fsec p.note { margin: 0 0 var(--sp-3); }
-.fsec .row > .note { align-self: center; }
 .fsec .fmdtbox { background: none; border: none; box-shadow: none; padding: 0; margin: 0; }
 .fsec details.adv { margin: var(--sp-3) 0 0; background: var(--surface-1); }
 
