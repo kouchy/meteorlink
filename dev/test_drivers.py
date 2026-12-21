@@ -307,6 +307,49 @@ def test_demo_cameras(tmp):
     assert sum(n for _, n, _ in segs) == 20                              # b.mkv twice
 
 
+def test_demo_folder(tmp):
+    """A camera whose videos are those of a folder, sorted by name, hidden files and other files left out; played
+    once (loop = false), the acquisition ends with the last video. A pattern narrows the names; a folder that is
+    missing or holds no video is a camera listed with its problem."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    d = os.path.join(tmp, "samples")
+    os.makedirs(d)
+    make_video(os.path.join(d, "s2.mkv"), "testsrc", frames=4)
+    make_video(os.path.join(d, "s1.mkv"), "testsrc2", frames=6)
+    make_video(os.path.join(d, "other.avi"), "testsrc", frames=3)
+    for junk in ("._s1.mkv", "notes.txt", ".hidden.mkv"):
+        with open(os.path.join(d, junk), "w") as f:
+            f.write("not a video")
+    os.makedirs(os.path.join(d, "sub.mkv"))                                  # a folder named as a video: not a file
+    os.makedirs(os.path.join(tmp, "empty"))
+    pl = os.path.join(tmp, "f.toml")
+    with open(pl, "w") as f:
+        f.write('fps = 50\nloop = false\nrealtime = false\n'
+                '[[camera]]\nname = "All"\nfolder = "samples"\n'
+                '[[camera]]\nname = "Mkv"\nfolder = "%s"\npattern = "s*.mkv"\n'
+                '[[camera]]\nname = "Both"\nfolder = "samples"\npattern = "s2*"\n[[camera.video]]\npath = "samples/s1.mkv"\n' % d)
+    for name, text in (("gone", 'folder = "nowhere"\n'), ("none", 'folder = "empty"\n'), ("pat", 'folder = "samples"\npattern = "a/b"\n')):
+        with open(os.path.join(tmp, name + ".toml"), "w") as f:
+            f.write(text)
+    rc, out, _ = run([DEMO, "probe", "--search", tmp])
+    cams = {c.get("name") or c["detail"]: c for c in json.loads(out)["cameras"]}
+    assert rc == 0 and set(cams) == {"All", "Mkv", "Both", "gone.toml", "none.toml", "pat.toml"}, sorted(cams)
+    assert "3 videos, played once" in cams["All"]["detail"] and "2 videos" in cams["Mkv"]["detail"], cams
+    assert "cannot be read" in cams["gone.toml"]["problem"] and "no video in the folder" in cams["none.toml"]["problem"], cams
+    assert "not a path" in cams["pat.toml"]["problem"], cams
+    night = os.path.join(tmp, "night")
+    rc, _, log = run([DEMO, "acquire", "--camera", pl + "#Mkv", "--out", night])
+    assert rc == 0, log
+    assert "frame 0 is frame 0 of video 1/2 s1.mkv" in log and "frame 6 is frame 0 of video 2/2 s2.mkv" in log, log
+    assert "end of the playlist" in log, log
+    sess = open_night(night)
+    assert sess.frames == 10, sess.frames
+    assert b"".join(sess.frame(i) for i in range(10)) == decode(os.path.join(d, "s1.mkv")) + decode(os.path.join(d, "s2.mkv"))
+    rc, _, log = run([DEMO, "acquire", "--camera", pl + "#Both", "--out", os.path.join(tmp, "night2")])   # its listed videos, then its folder
+    assert rc == 0 and "video 1/2 s1.mkv" in log and "video 2/2 s2.mkv" in log, log
+
+
 def test_demo_gain(tmp):
     if needs_ffmpeg():
         return needs_ffmpeg()

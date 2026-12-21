@@ -5,7 +5,8 @@ docs/dev/camera-drivers.md).
 A "camera" of this driver is a playlist: videos (any format ffmpeg reads, all of the same size), the frame rate, and
 whether to loop, in a TOML file. One file may hold several cameras, each a [[camera]] with its name and its
 [[camera.video]] (its id: FILE#NAME); a file of one camera lists its [[video]] at its top (its id: FILE). The videos
-may be anywhere (a path relative to the file, absolute, or ~/...). The frames are decoded by ffmpeg to 8-bit gray,
+may be anywhere (a path relative to the file, absolute, or ~/...); a camera may also give a folder, whose videos it
+plays sorted by name (folder = "...", pattern = "*.avi"). The frames are decoded by ffmpeg to 8-bit gray,
 paced at the frame rate and written exactly as a real camera's: raw segments, .csv, session_*.json, status lines, FMDT
 feed. A whole demo night thus runs without any camera, on Linux or macOS.
 
@@ -17,6 +18,7 @@ Each video that starts is said in acquisition.log ("(II) demo: frame N is frame 
 frame of the night can be traced back to its video. Needs ffmpeg and ffprobe on the PATH (or FFMPEG, FFPROBE).
 """
 
+import fnmatch
 import glob
 import os
 import re
@@ -45,11 +47,36 @@ def load_toml(path):
         raise DriverError("playlist %s: %s" % (path, e)) from None
 
 
+VIDEO_EXT = (".avi", ".mkv", ".mp4", ".mov", ".m4v", ".webm", ".mpg", ".mpeg", ".ts", ".y4m")   # of a folder, with no pattern
+
+
+def folder_videos(path, base, c, what):
+    """The videos of the folder of a camera (its key folder), sorted by name: the files whose name matches its pattern
+    (a glob; without one, those that end like a video, VIDEO_EXT). Hidden files are left out (the ._NAME a Mac leaves
+    on a disk are not videos). Read each time the playlist is: a video added to the folder is in the next start."""
+    folder, pat = c.get("folder"), c.get("pattern")
+    if not isinstance(folder, str) or not folder:
+        raise DriverError("playlist %s: folder of %s must be a path" % (path, what))
+    if pat is not None and (not isinstance(pat, str) or not pat or "/" in pat):
+        raise DriverError("playlist %s: pattern of %s is a pattern on the names of the files (*.avi), not a path" % (path, what))
+    d = os.path.normpath(os.path.join(base, os.path.expanduser(folder)))
+    try:
+        names = sorted(os.listdir(d))
+    except OSError as e:
+        raise DriverError("playlist %s: folder %s of %s cannot be read: %s" % (path, d, what, e.strerror)) from None
+    ok = (lambda n: fnmatch.fnmatch(n, pat)) if pat else (lambda n: n.lower().endswith(VIDEO_EXT))
+    out = [os.path.join(d, n) for n in names if not n.startswith(".") and ok(n) and os.path.isfile(os.path.join(d, n))]
+    if not out:
+        raise DriverError("playlist %s: no video in the folder %s of %s (%s)" % (path, d, what, pat or "*" + ", *".join(VIDEO_EXT)))
+    return out
+
+
 def one_camera(path, c, top, what):
     """{path, name, model, serial, fps, loop, realtime, videos: [absolute paths]} of a camera of a playlist: c holds
-    its keys, top those of the file (defaults of its cameras)."""
-    vids = c.get("video")
-    if not isinstance(vids, list) or not vids:
+    its keys, top those of the file (defaults of its cameras). Its videos: those it lists ([[video]]), then those of
+    its folder (folder_videos)."""
+    vids = c.get("video", [] if "folder" in c else None)
+    if not isinstance(vids, list) or not vids and "folder" not in c:
         raise DriverError("playlist %s: %s has no video" % (path, what))
     base = os.path.dirname(os.path.abspath(path))
     out = []
@@ -60,6 +87,8 @@ def one_camera(path, c, top, what):
         if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
             raise DriverError("playlist %s: repeat of %s must be an integer >= 1" % (path, v["path"]))
         out += [os.path.normpath(os.path.join(base, os.path.expanduser(v["path"])))] * rep
+    if "folder" in c:
+        out += folder_videos(path, base, c, what)
     get = lambda k, d: c.get(k, top.get(k, d))   # noqa: E731  (the camera's, else the file's)
     fps = get("fps", 0)
     if not isinstance(fps, (int, float)) or isinstance(fps, bool) or fps < 0:
@@ -76,9 +105,9 @@ def one_camera(path, c, top, what):
 def read_playlist(path):
     """The cameras of a playlist file: [camera of one_camera, with its id]; DriverError when it is not a playlist."""
     p = load_toml(path)
-    has_v, has_c = "video" in p, "camera" in p
+    has_v, has_c = "video" in p or "folder" in p, "camera" in p
     if has_v and has_c:
-        raise DriverError("playlist %s: [[video]] (one camera) or [[camera]] (several), not both" % path)
+        raise DriverError("playlist %s: [[video]] or folder at the top (one camera) or [[camera]] (several), not both" % path)
     if has_v:
         name = p.get("name")
         if name is not None and (not isinstance(name, str) or not NAME_RE.fullmatch(name)):
@@ -88,7 +117,7 @@ def read_playlist(path):
         return [cam]
     cams = p.get("camera")
     if not isinstance(cams, list) or not cams or not all(isinstance(c, dict) for c in cams):
-        raise DriverError("playlist %s: no [[video]] nor [[camera]]" % path)
+        raise DriverError("playlist %s: no [[video]], folder nor [[camera]]" % path)
     out, seen = [], set()
     for i, c in enumerate(cams):
         name = c.get("name")
@@ -156,7 +185,7 @@ def find_playlists(folders):
                     keys = load_toml(p)
                 except DriverError:
                     keys = {"video": None}   # TOML that cannot be read: maybe a playlist with a typo, said
-                if "video" in keys or isinstance(keys.get("camera"), list):   # a playlist with an error: said
+                if "video" in keys or isinstance(keys.get("folder"), str) or isinstance(keys.get("camera"), list):   # a playlist with an error: said
                     out.append({"id": os.path.abspath(p), "path": os.path.abspath(p), "name": None,
                                 "model": "Demo camera", "serial": os.path.splitext(os.path.basename(p))[0],
                                 "videos": [], "error": str(e)})

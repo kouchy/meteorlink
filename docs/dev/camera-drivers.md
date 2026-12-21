@@ -433,7 +433,16 @@ name = "Pattern"
 loop = false                   # a key of the camera wins over the one of the file
 [[camera.video]]
 path = "/data/pattern.mkv"
+
+[[camera]]
+name = "Samples"
+loop = false                   # played once: the acquisition ends after the last video
+folder = "~/videos/samples"    # every video of the folder, sorted by name (after its [[camera.video]], if any)
+pattern = "*.avi"              # optional: the names to take (default: the usual video files)
 ```
+
+A `folder` is read each time the playlist is (when the cameras are listed, when a night starts): a video added to it
+is in the next start. Hidden files are left out (the `._NAME` files a Mac leaves on a disk are not videos).
 
 A file of one camera may list its `[[video]]` at its top, without `[[camera]]` (the form of before; its id: the file,
 its name: an optional `name` key). Campaign passes `--search` for the folder of `--demo-playlists` (else

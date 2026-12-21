@@ -25,6 +25,13 @@ path = "~/meteor_videos/meteor_2.avi"
 repeat = 2                      # played twice in a row
 
 [[camera]]
+name = "Samples"
+loop = false                    # played once: the acquisition ends after the last video
+folder = "~/meteor_videos/samples"   # every video of this folder, sorted by name (hidden files left out); read at
+# pattern = "*.avi"                  # each start. pattern: only the files whose name matches (default: the usual
+#                                    # video files: .avi .mkv .mp4 .mov .m4v .webm .mpg .mpeg .ts .y4m)
+
+[[camera]]
 name = "Pattern"
 loop = false                    # this one ends with its video
 
