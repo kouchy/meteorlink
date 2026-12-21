@@ -49,7 +49,7 @@ export function ntfOpen(open) {
 function alarm() { up.mixPlayB('error'); }   // the error sound of the mixer (this browser)
 const ntfGroup = k => { k = String(k); return k.split('|')[0] + (k.includes('|') && k.includes('@') ? '@' + k.split('@').pop() : ''); };   // "disk-left|1-false@east": a new step of the same condition, of the same camera
 export function renderAlerts() {
-  const A = (NET.down ? [{level: 'error', key: 'net', msg: `No answer from the dashboard on meteor since ${ntfTime(NET.since)} UTC (Wi-Fi? service stopped?). A running night is NOT affected. What is shown is from before. Retrying…`}] : [])
+  const A = (NET.down ? [{level: 'error', key: 'net', msg: `No answer from the dashboard on the machine since ${ntfTime(NET.since)} UTC (Wi-Fi? service stopped?). A running night is NOT affected. What is shown is from before. Retrying…`}] : [])
     .concat(((ST && ST.alerts) || []).map(x => NET.down ? {...x, msg: x.msg + ' (before the connection was lost)'} : x));
   const cur = new Map(A.map(x => [x.key || x.msg, x])), fresh = new Set();
   if (NTF.seen) {
@@ -143,8 +143,8 @@ export function fmtDur(s) {
   return (neg ? '-' : '') + (h ? h + 'h' + String(m).padStart(2, '0') : m + 'm' + String(x).padStart(2, '0') + 's');
 }
 export const num = (v, d = 0) => v == null || isNaN(v) ? '—' : Number(v).toFixed(d);
-// ---------------- header clock: meteor's time (GPS-disciplined), ticking every second, UTC and local time ----------------
-// the offset between meteor and this computer is taken from each status (every 5 s): the clock shown is meteor's,
+// ---------------- header clock: the machine's time (GPS-disciplined), ticking every second, UTC and local time ----------------
+// the offset between the machine and this computer is taken from each status (every 5 s): the clock shown is the machine's,
 // even if this computer's own clock is off
 export const CLK = {off: 0, ok: false};
 // a bubble always entirely on the screen: placed under its button, pushed left / up to fit, scrolls inside if too high

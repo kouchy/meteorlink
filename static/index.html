@@ -26,7 +26,7 @@
 <header>
   <h1 title="MeteorLink Campaign · night control and review"><ui-icon name="meteor"></ui-icon>MeteorLink Campaign<span class="demob" id="demoB" title="A demonstration: no camera, no acquisition, the data are made up" hidden>demo</span></h1>
   <span id="phase" class="badge b-idle">…</span>
-  <span id="net" class="badge b-offline" hidden title="The page gets no answer from the dashboard on meteor: what is shown is old">OFFLINE</span>
+  <span id="net" class="badge b-offline" hidden title="The page gets no answer from the dashboard on the machine: what is shown is old">OFFLINE</span>
   <span class="clock" id="utc"></span>
   <span class="clock" id="elapsed"></span>
   <span class="spacer"></span>
@@ -35,7 +35,7 @@
   <span class="setw" id="ntfW">
     <button class="btn hicon" id="ntfBtn" type="button" title="Notifications: the last messages and the alerts that appeared / were resolved" aria-haspopup="true"><ui-icon name="bell"></ui-icon><span id="ntfN" hidden></span></button>
     <div id="ntfPop" class="pop" hidden>
-      <div style="display:flex;gap:8px;align-items:center"><b>Notifications</b><span class="muted" style="font-size:0.857rem">history times in UTC (meteor clock), kept until the page is reloaded</span><span class="spacer" style="flex:1"></span><button class="btn" id="ntfClear" type="button">clear</button></div>
+      <div style="display:flex;gap:8px;align-items:center"><b>Notifications</b><span class="muted" style="font-size:0.857rem">history times in UTC (clock of the machine), kept until the page is reloaded</span><span class="spacer" style="flex:1"></span><button class="btn" id="ntfClear" type="button">clear</button></div>
       <div class="ntfh">Active now</div>
       <div id="ntfActive" class="ntfact"></div>
       <div class="ntfh">History</div>
@@ -70,8 +70,8 @@
       </div>
       <div class="setgrp">
         <span class="t">Sounds</span>
-        <table class="setsnd" title="Shortcuts of the sound mixer (Machine tab): meteor = played by meteor itself (shared by every browser), browser = played by this browser">
-          <tr><th></th><th><ui-icon name="speaker" size="sm"></ui-icon> meteor</th><th><ui-icon name="laptop" size="sm"></ui-icon> browser</th></tr>
+        <table class="setsnd" title="Shortcuts of the sound mixer (Machine tab): machine = played by the machine itself (shared by every browser), browser = played by this browser">
+          <tr><th></th><th><ui-icon name="speaker" size="sm"></ui-icon> machine</th><th><ui-icon name="laptop" size="sm"></ui-icon> browser</th></tr>
           <tr><td><ui-icon name="octagon-alert" size="sm"></ui-icon> errors</td><td><input type="checkbox" id="errSndM"></td><td><input type="checkbox" id="errSnd"></td></tr>
           <tr><td><ui-icon name="meteor" size="sm"></ui-icon> meteors</td><td><input type="checkbox" id="m_soundM"></td><td><input type="checkbox" id="m_sound"></td></tr>
         </table>
@@ -316,7 +316,7 @@
   </div>
   <div class="msec" id="mc-clock">
   <h2><ui-icon name="clock"></ui-icon>Chrony</h2>
-  <p class="note">The clock of meteor follows <b>one</b> time source, chosen here before the night: the <b>GPS</b> (in the field)
+  <p class="note">The clock of the machine follows <b>one</b> time source, chosen here before the night: the <b>GPS</b> (in the field)
     or <b>Internet</b> time servers. The other one stays watched (its offset is shown) but is never followed, and nothing switches
     by itself: plugging a phone in does not take the clock off the GPS. A change restarts chrony; it is refused during a night.</p>
   <h3>Available sources</h3>
@@ -338,13 +338,13 @@
   <pre id="chrony">—</pre>
   </div>
   <div class="msec" id="mc-audio">
-  <h2><ui-icon name="speaker"></ui-icon>Audio output of meteor</h2>
-  <p class="note">Sounds played by meteor itself (speaker next to the instrument). With <b>automatic</b>, the first available kind of the order becomes the output; the preferred Bluetooth speaker is reconnected every 30 s when it is off the link (a closed remote desktop session restarts PipeWire and drops it).</p>
+  <h2><ui-icon name="speaker"></ui-icon>Audio output of the machine</h2>
+  <p class="note">Sounds played by the machine itself (speaker next to the instrument). With <b>automatic</b>, the first available kind of the order becomes the output; the preferred Bluetooth speaker is reconnected every 30 s when it is off the link (a closed remote desktop session restarts PipeWire and drops it).</p>
   <div class="row" style="align-items:center">
     <label class="cb"><input type="checkbox" id="mcAuto"> automatic output, order:</label>
     <span id="mcOrder" class="mono"></span>
     <label class="cb" title="Reconnect the preferred speaker when it is off the link (every 30 s, every 2 min after 10 failures)"><input type="checkbox" id="mcRecon"> reconnect the preferred speaker</label>
-    <label class="cb" title="A Bluetooth speaker on battery switches itself off after a while without audio, and cannot be switched on remotely. When no sound was played for this long, meteor sends it 2 s of an inaudible signal (20 Hz, very low level). Costs some battery. Only when the output is a Bluetooth speaker."><input type="checkbox" id="mcAwake"> keep the speaker awake, every <input type="number" id="mcAwakeMin" min="0.5" max="60" step="0.5" style="width:4.2em;padding:1px 4px;font-size:0.929rem"> min</label>
+    <label class="cb" title="A Bluetooth speaker on battery switches itself off after a while without audio, and cannot be switched on remotely. When no sound was played for this long, the machine sends it 2 s of an inaudible signal (20 Hz, very low level). Costs some battery. Only when the output is a Bluetooth speaker."><input type="checkbox" id="mcAwake"> keep the speaker awake, every <input type="number" id="mcAwakeMin" min="0.5" max="60" step="0.5" style="width:4.2em;padding:1px 4px;font-size:0.929rem"> min</label>
     <span id="mcAwakeState" style="opacity:.6;font-size:0.857rem"></span>
   </div>
   <table id="mcSinks" style="table-layout:fixed"></table>
@@ -361,11 +361,11 @@
   </div>
   <div class="msec" id="mc-mixer">
   <h2><ui-icon name="volume-2"></ui-icon>Sounds (mixer)</h2>
-  <p class="note">For each event, one sound (the same on meteor and in every browser), and where it is played: by <b>meteor</b> (its audio output above: the setting is on meteor, shared by every browser) and/or by <b>this browser</b> (stored in this browser only). Meteor opens its audio stream only to play (450 ms of silence first to wake the speaker up) and closes it 25 s later: the speaker battery lasts. A meteor is heard a few tenths of a second after FMDT classifies it; an error opened in the notification center 🔔 is acknowledged (no more repeats).</p>
+  <p class="note">For each event, one sound (the same on the machine and in every browser), and where it is played: by <b>the machine</b> (its audio output above: the setting is on the machine, shared by every browser) and/or by <b>this browser</b> (stored in this browser only). Meteor opens its audio stream only to play (450 ms of silence first to wake the speaker up) and closes it 25 s later: the speaker battery lasts. A meteor is heard a few tenths of a second after FMDT classifies it; an error opened in the notification center 🔔 is acknowledged (no more repeats).</p>
   <table id="mixT" style="table-layout:fixed; width:auto"></table>
   <div class="row" style="margin-top:6px; align-items:center">
-    <label class="cb" title="Outside a night, meteor stays silent (the ▶ tests always play)"><input type="checkbox" id="mixNight"> meteor plays only while a night runs</label>
-    <label class="cb" title="An error still active and not acknowledged is played again on meteor (0: never)">repeat an active error every <input type="number" id="mixRep" min="0" max="120" style="width:3.5em"> min</label>
+    <label class="cb" title="Outside a night, the machine stays silent (the ▶ tests always play)"><input type="checkbox" id="mixNight"> the machine plays only while a night runs</label>
+    <label class="cb" title="An error still active and not acknowledged is played again on the machine (0: never)">repeat an active error every <input type="number" id="mixRep" min="0" max="120" style="width:3.5em"> min</label>
     <button class="btn" id="mixAck" style="display:inline-flex; align-items:center; gap:6px" title="Stop the repeats of the errors active now (opening the notification center does the same)">🔕 silence the current errors</button>
     <span class="note" id="mixState"></span>
   </div>
@@ -373,14 +373,14 @@
   </div>
   <div class="msec" id="mc-indexer">
   <h2><ui-icon name="search"></ui-icon>File indexer (GNOME localsearch)</h2>
-  <p class="note">Indexes the files of the home folder for the GNOME search. Useless on meteor and costly: up to a full core and a cache of tens of GB on the internal disk (61 GB found on 15 Dec). Keep it off during a night.</p>
+  <p class="note">Indexes the files of the home folder for the GNOME search. Useless on the machine and costly: up to a full core and a cache of tens of GB on the internal disk (61 GB found on 15 Dec). Keep it off during a night.</p>
   <div class="row"><span id="mcIdx">—</span>
     <button class="btn" id="mcIdxBtn">—</button>
     <button class="btn danger" id="mcIdxFlush">🗑 Empty the cache</button></div>
   </div>
   <div class="msec" id="mc-net">
   <h2><ui-icon name="server"></ui-icon>Network</h2>
-  <p class="note">Every network interface of meteor and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. <b>Details</b>, on the line of the Wi-Fi, shows its settings and the devices connected to it. <b>Change…</b> sets the role of an interface; every change is <b>undone by itself after 2 minutes</b> unless it is kept from this page, so a change that cuts the page off comes back on its own. The <b>way back in</b> chosen at the installation is never changed from here.</p>
+  <p class="note">Every network interface of the machine and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. <b>Details</b>, on the line of the Wi-Fi, shows its settings and the devices connected to it. <b>Change…</b> sets the role of an interface; every change is <b>undone by itself after 2 minutes</b> unless it is kept from this page, so a change that cuts the page off comes back on its own. The <b>way back in</b> chosen at the installation is never changed from here.</p>
   <div class="row"><button class="btn" id="netBtn">Refresh</button></div>
   <div id="netPend" role="status"></div>
   <ul class="netsum" id="netSum"></ul>
@@ -391,13 +391,13 @@
   </div>
   <div class="msec" id="mc-rdp">
   <h2><ui-icon name="monitor"></ui-icon>Remote desktop (RDP)</h2>
-  <p class="note">GNOME Remote Desktop serves RDP in two ways: the <b>remote login</b> of the system service (the login screen, no session needs to be open on meteor) and the <b>session sharing</b> of the user (the session already open). Read-only; the credentials are never read: only whether they are set, as <span class="mono">grdctl status</span> reports it.</p>
+  <p class="note">GNOME Remote Desktop serves RDP in two ways: the <b>remote login</b> of the system service (the login screen, no session needs to be open on the machine) and the <b>session sharing</b> of the user (the session already open). Read-only; the credentials are never read: only whether they are set, as <span class="mono">grdctl status</span> reports it.</p>
   <p class="note" id="netRdpSum"></p>
   <table id="netRdp" class="chk"></table>
   </div>
   <div class="msec" id="mc-config">
   <h2><ui-icon name="settings"></ui-icon>Machine configuration</h2>
-  <p class="note">The settings the installation puts in place, checked read-only. What is not as expected is fixed by a step of the installer of MeteorLink, given as a command to run yourself in a terminal on meteor (it says what it will do, asks before each change, and calls sudo itself when the step needs it); the dashboard never runs it.</p>
+  <p class="note">The settings the installation puts in place, checked read-only. What is not as expected is fixed by a step of the installer of MeteorLink, given as a command to run yourself in a terminal on the machine (it says what it will do, asks before each change, and calls sudo itself when the step needs it); the dashboard never runs it.</p>
   <div class="row"><button class="btn" id="mcChkBtn">Refresh</button></div>
   <table id="mcChk" class="chk"></table>
   </div>
@@ -469,10 +469,10 @@
 <div id="wifiModal" class="modal" hidden>
   <div class="modalBox" id="wifiBox" role="dialog" aria-modal="true" aria-labelledby="wifiTitle">
     <div class="row" style="margin:0">
-      <h2 id="wifiTitle" style="flex:1; margin:0"><ui-icon name="wifi"></ui-icon>Wi-Fi of meteor</h2>
+      <h2 id="wifiTitle" style="flex:1; margin:0"><ui-icon name="wifi"></ui-icon>Wi-Fi of the machine</h2>
       <button class="btn" id="wifiClose" title="close (Esc)" aria-label="Close">✕</button>
     </div>
-    <p class="note">The Wi-Fi of meteor in detail, read from NetworkManager and <span class="mono">iw</span>, every 10 s. Its role is changed with Change… in the Network section; this table only reads, and the password is neither read nor shown. What needs rights is given as a command to run yourself in a terminal on meteor.</p>
+    <p class="note">The Wi-Fi of the machine in detail, read from NetworkManager and <span class="mono">iw</span>, every 10 s. Its role is changed with Change… in the Network section; this table only reads, and the password is neither read nor shown. What needs rights is given as a command to run yourself in a terminal on the machine.</p>
     <div class="row"><span class="note" id="netVia"></span></div>
     <table id="netWifi" class="chk"></table>
     <table id="netSta" style="margin-top:var(--sp-3)"></table>

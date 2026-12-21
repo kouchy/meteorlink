@@ -450,7 +450,7 @@ export function init() {
     R.follow = false; $('#r_live').className = 'btn';
     R.playing = true; R.t0 = performance.now(); R.g0 = R.g; $('#r_play').textContent = '⏸ Pause'; $('#r_play').className = 'btn pausebtn rnav'; rPlayLoop();
   };
-  // Transfer compress: zstd decoded in WebAssembly by default (the fastest, measured on the Wi-Fi of meteor), else
+  // Transfer compress: zstd decoded in WebAssembly by default (the fastest, measured on the Wi-Fi of the machine), else
   // deflate where the browser can inflate; the choice is remembered by this browser (r_pack; r_compact = 0, the former
   // check box switched off: none)
   const cp = $('#r_pack'), saved = store('r_pack');

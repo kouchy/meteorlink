@@ -117,7 +117,7 @@ export function render(s) {
   const rec = recordingCams(s).length, pa = s.phase_all || s.phase;   // the header: every camera
   const ph = $('#phase'); ph.textContent = pa.toUpperCase() + (rec > 1 ? ` ×${rec}` : ''); ph.className = 'badge b-' + pa;
   ph.title = rec > 1 ? `${rec} cameras record: ` + recordingCams(s).map(b => b.name).join(', ') : '';
-  if (s.now_epoch) { CLK.off = s.now_epoch * 1000 - Date.now(); CLK.ok = true; tickClock(); }   // meteor's (GPS) clock
+  if (s.now_epoch) { CLK.off = s.now_epoch * 1000 - Date.now(); CLK.ok = true; tickClock(); }   // the machine's (GPS) clock
   $('#elapsed').textContent = n.running ? (rec > 1 && n.camera_name ? `| ${n.camera_name} ` : '') + `| elapsed ${fmtDur(n.elapsed_s)} | ` + (n.remaining_s != null && n.end_iso
     ? `ends in ${fmtDur(n.remaining_s)} at ${n.end_iso.slice(11, 16)} UTC · ${new Date(Date.parse(n.end_iso)).toTimeString().slice(0, 5)} ${tzLabel(Date.parse(n.end_iso))}` : 'no end time') : '';
   $('#stopBtn').style.display = rec ? '' : 'none';

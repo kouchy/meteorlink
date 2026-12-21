@@ -1,6 +1,6 @@
 import {$, api, ask, busy, CUR_TAB, esc, notify, num, setDis} from './base/core.js';
 
-// ---------------- Machine tab, section Chrony: the time source of meteor ----------------
+// ---------------- Machine tab, section Chrony: the time source of the machine ----------------
 // Two sources, chosen here before the night and never switched by themselves: the GPS (in the field) or Internet
 // time servers (NTP), those of Ubuntu or addresses given here, which take their place. The server does the change
 // through a small root program (install step timesource); this page only shows and asks.
@@ -98,7 +98,7 @@ async function tsChoose(mode) {
   const s = TS.st;
   if (!s || (mode === s.mode && !s.dhcp_selectable)) return;   // the same choice again: only to put the DHCP servers back in their place
   const src = mode === 'gps' ? s.gps.reachable : s.internet.reachable;
-  const html = `The clock of meteor will follow <b>${LBL[mode]}</b>; ${mode === 'gps' ? 'the Internet servers' : 'the GPS'} will only be watched.
+  const html = `The clock of the machine will follow <b>${LBL[mode]}</b>; ${mode === 'gps' ? 'the Internet servers' : 'the GPS'} will only be watched.
     chrony is restarted and the clock may jump to the new source. Nothing switches back by itself.`
     + (src ? '' : `<br><br><b>${LBL[mode]} gives no time now</b>: until it does, the clock is not corrected.`);
   const same = mode === s.mode;   // chosen again: only the servers given by the network go back to watched

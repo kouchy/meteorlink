@@ -13,7 +13,7 @@ export function tickClock() {
   const loc = `${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
   const tz = tzLabel(t.getTime());
   $('#utc').textContent = `${utc} UTC · ${loc} ${tz}`;
-  $('#utc').title = `meteor's clock (synchronized on the time source chosen in Machine, GPS or Internet, when Clock says sync); ${tz} = time zone of this computer` +
+  $('#utc').title = `The machine's clock (synchronized on the time source chosen in Machine, GPS or Internet, when Clock says sync); ${tz} = time zone of this computer` +
     (Math.abs(CLK.off) > 1000 ? ` · this computer's own clock is ${(CLK.off / 1000).toFixed(1)} s off` : '');
 }
 
@@ -35,5 +35,5 @@ export function init() {
     };
     d.addEventListener('fullscreenchange', upd); d.addEventListener('webkitfullscreenchange', upd); upd();
   })();
-  (function align() { setTimeout(() => { tickClock(); align(); }, 1000 - ((Date.now() + CLK.off) % 1000) + 5); })();   // on each second of meteor
+  (function align() { setTimeout(() => { tickClock(); align(); }, 1000 - ((Date.now() + CLK.off) % 1000) + 5); })();   // on each second of the machine
 }
