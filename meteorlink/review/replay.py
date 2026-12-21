@@ -151,6 +151,25 @@ class Night:
                 g += s.n
             self.segs, self.starts, self.total, self.t = segs, starts, g, time.time()
 
+    def refresh_tail(self, full_age=0.1):
+        """The newest frames of a night being written, at the price of one stat: only its last segment is looked at
+        again, which is where the frames come. When it did not grow (a new segment may have started, or nothing is
+        written), the whole night is looked at again, at most every full_age seconds. For the live image, asked up to
+        the frame rate of the camera: refresh() reads every session file and stats every segment."""
+        with self.lock:
+            s = self.segs[-1] if self.segs else None
+            if s is not None:
+                try:
+                    size = os.path.getsize(s.path)
+                    n = s.n if size == s.size else segz.frame_count(s.path) if segz.is_compressed(s.path) else (size // s.fb if s.fb else 0)
+                except OSError:
+                    n = -1
+                if n > s.n:   # (the same Segment as in self.segs: its start does not move, the total grows)
+                    self.total += n - s.n
+                    s.size, s.n = size, n
+                    return
+        self.refresh(max_age=full_age)
+
     def locate(self, g):
         self.refresh()
         if not self.total:

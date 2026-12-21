@@ -151,8 +151,9 @@ def replay_frame(q):
     t0 = time.perf_counter()
     n = get_night(q.get("folder", [""])[0])
     g = int(q.get("g", ["0"])[0])
-    if g < 0:  # newest frame (live follow)
-        n.refresh(max_age=0.3)
+    if g < 0:  # newest frame (live follow): asked up to the frame rate of the camera
+        tail = getattr(n, "refresh_tail", None)   # (a night of our files; the other kinds are not written while read)
+        tail() if tail else n.refresh(max_age=0.3)
         g = n.total - 1
     data, meta = n.frame(g)
     meta.update(total=n.total, srv={"read": ms_since(t0)})

@@ -233,6 +233,7 @@ async function rPlayLoop() {
   const run = R.playRun = (R.playRun || 0) + 1, on = () => R.playing && R.playRun === run && $('#tab-replay').classList.contains('active');
   const rate = () => rFps() * parseFloat($('#r_speed').value) / 1000;                                    // frames per ms
   const due = g => R.t0 + (g - R.g0) / rate(), at = t => R.g0 + (t - R.t0) * rate();
+  const step = () => Math.max(1, Math.round(rPeriod() * rate()));   // "refresh": frames from one image shown to the next (1: every frame)
   const ahead = [];   // {g, p}: the frames asked, in the order they are shown
   let lat = 150, next = Math.round(R.g0), end = false;   // lat: how long a frame takes to come (ms), measured
   rCancel(x => x >= next);   // the frames asked behind are no longer needed
@@ -241,7 +242,7 @@ async function rPlayLoop() {
     if (at(now) >= last && !ahead.length) { end = true; break; }
     while (ahead.length < PIPE && next <= last && due(next) - lat <= now) {
       ahead.push({g: next, p: rGet(next)});
-      next = Math.max(next + 1, Math.round(at(now + lat)));
+      next = Math.max(next + step(), Math.round(at(now + lat)));
     }
     if (!ahead.length) { await sleep(Math.max(1, Math.min(40, due(Math.min(next, last)) - lat - now))); continue; }
     const f = await ahead[0].p; ahead.shift();
@@ -253,9 +254,99 @@ async function rPlayLoop() {
     if (wait > 1) await sleep(wait);
     if (!on()) break;
     R.req++; rShow(f);   // a frame asked before the playback (rFetch) is not drawn over it
+    rRate(true, true, step() / rate(), true);   // what is really shown per second, against what this speed and refresh ask
   }
   if (end && R.playRun === run && R.info.live) { R.follow = true; $('#r_live').className = 'btn danger'; }
-  if (R.playRun === run) { rPause(); if (!end && !R.info.live) rAround(R.g); }
+  if (R.playRun === run) { rPause(); rRate(false); if (!end && !R.info.live) rAround(R.g); }
+}
+
+// ---- the refresh of the image: what is asked, what the page really shows ----
+// How often a new image is shown: the newest frame of a running night followed or of a camera preview (live), a frame
+// of the night played (playback: the speed stays that of Speed, the frames in between are skipped). "native" is the
+// frame rate of the camera, "half native" one frame out of two. The choice is remembered apart for the two: live is a
+// load for the machine that records (1 s until asked otherwise), a playback shows every frame until asked otherwise.
+const PER = {mode: '', live: '1', play: 'native'};
+const perMode = () => (R.src && R.src.kind === 'preview') || (R.info && R.info.live && R.follow && !R.playing) ? 'live' : 'play';
+export function rPeriod() {   // ms between two images, for what is going on now (the select shows that choice)
+  const m = perMode(); if (m !== PER.mode) { PER.mode = m; $('#r_period').value = PER[m]; }
+  rPeriodNames();
+  const v = $('#r_period').value, fps = rFps();
+  return 1000 * Math.max(0.005, v === 'native' ? 1 / fps : v === 'half' ? 2 / fps : parseFloat(v) || 1);
+}
+const fpsTxt = v => (v >= 100 ? Math.round(v) : v >= 1 ? +v.toFixed(1) : +v.toFixed(2)) + ' fps';
+function rPeriodNames() {   // the two native rates say what they are for this camera
+  const fps = rFps(), o = $('#r_period').options, t = [`native (${fpsTxt(fps)})`, `half native (${fpsTxt(fps / 2)})`];
+  [0, 1].forEach(i => { if (o[i].textContent !== t[i]) o[i].textContent = t[i]; });
+}
+// RATE: the last refreshes (c: when each one ended) and the last new images (d: when each one was shown), over a window
+// of 3 s or 6 refreshes. The number shown is the rate of the new images; the refresh is "not held" when the refreshes
+// themselves come slower than asked (an image takes longer to come than the period), said once per choice.
+const RATE = {key: '', c: [], d: [], t: [], id: '', drawn: 0, told: '', txt: null, tm: null, want: 0, shown: 0};
+const mean = a => a.length < 2 ? 0 : 1000 * (a.length - 1) / (a[a.length - 1] - a[0]);   // events per second
+export function rRate(on, asked, period, play) {   // play: a playback (period: ms between two frames shown at this speed)
+  const el = $('#r_fps'), now = performance.now();
+  const key = [period, play ? 'play' : 'live', R.src && R.src.kind, $('#c_cam').value, $('#r_scale').value, packSel()].join('|');
+  if (!on || document.hidden || key !== RATE.key) { RATE.key = key; RATE.late = 0; RATE.c = []; RATE.d = []; RATE.t = []; RATE.id = ''; RATE.drawn = 0; if (!on) { rRateDraw(el, '', '', ''); rRatePop(false); } if (!on || document.hidden) return; }
+  if (!asked) return;
+  const m = R.meta || {}, id = [m.segment, m.frame_in_segment, m.frame, m.g].join('#');
+  const win = Math.max(3000, 6 * period);
+  RATE.c.push(now); if (id !== RATE.id) { if (RATE.id) RATE.d.push(now); RATE.id = id; }   // (the first image is not a new one: it may be an old one still there)
+  if (R.tm && R.tm !== RATE.tm) { RATE.tm = R.tm; RATE.t.push(R.tm); if (RATE.t.length > Math.max(6, RATE.c.length)) RATE.t.shift(); }   // the steps of the same refreshes
+  for (const a of [RATE.c, RATE.d]) while (a.length && now - a[0] > win) a.shift();
+  if (now - RATE.drawn < 500) return;
+  RATE.drawn = now; RATE.play = !!play;
+  const d = RATE.d, want = 1000 / period;
+  if (d.length < 2) return rRateDraw(el, '', '', '');
+  const stale = now - d[d.length - 1] > 3 * (d[d.length - 1] - d[0]) / (d.length - 1);   // no new image for a while: counted up to now
+  const shown = stale ? 1000 * (d.length - 1) / (now - d[0]) : mean(d), done = mean(RATE.c);
+  RATE.want = want; RATE.shown = shown; rRateDetail();
+  const full = RATE.c.length >= 5 && now - RATE.c[0] >= 0.6 * win, late = full && done < 0.87 * want;
+  if (!late) { RATE.late = 0; return rRateDraw(el, fpsTxt(shown), '', `Images shown per second by this page, over the last seconds (${play ? 'the playback' : 'the refresh'} asks ${fpsTxt(want).replace(' fps', '')} per second). Click: where the time of a refresh goes, step by step.`); }
+  const tips = ['a slower refresh'].concat(+$('#r_scale').value < 4 ? ['a smaller Resolution (Image ▾)'] : [], packSel() ? [] : ['a Transfer compress (Image ▾)'], play ? ['a slower Speed'] : []);
+  const why = (play ? `The playback asks ${fpsTxt(want).replace(' fps', '')} images per second and this page shows ${fpsTxt(shown).replace(' fps', '')}: the images come too slowly, frames are skipped to keep the speed of the night.`
+    : `The refresh asked (${fpsTxt(want).replace(' fps', '')} per second) is not held: an image takes about ${Math.round(1000 / done)} ms to come, this page shows ${fpsTxt(shown).replace(' fps', '')} per second.`) + ` Choose ${tips.join(tips.length > 2 ? ', ' : ' or ').replace(/, ([^,]*)$/, ' or $1')}. Click the number beside the refresh: where the time goes, step by step.`;
+  rRateDraw(el, `${fpsTxt(shown)} of ${fpsTxt(want).replace(' fps', '')}`, 'warn', why);
+  RATE.late = RATE.late || now;
+  if (RATE.told !== key && now - RATE.late >= 2000) { RATE.told = key; notify('warn', why, 12000); }   // said once per choice, when it lasts
+}
+function rRateDraw(el, txt, lvl, title) {
+  const k = txt + '|' + lvl + '|' + title; if (k === RATE.txt) return;
+  if (!txt) rRatePop(false);
+  RATE.txt = k; el.hidden = !txt; el.className = 'btn rfps' + (lvl ? ' ' + lvl : ''); el.title = title;
+  el.innerHTML = (lvl ? '<ui-icon name="triangle-alert" size="sm"></ui-icon> ' : '') + txt;
+}
+
+// The bubble of that number: where the time of one refresh goes, each step on average over the last refreshes. The
+// machine says its own steps with each image (meta.srv); what is left of the wait for the answer is the network.
+export function rRatePop(open) {
+  const p = $('#r_fpsPop'); if (p.hidden === !open) return;
+  p.hidden = !open; $('#r_fps').setAttribute('aria-expanded', String(open));
+  if (open) { rRateDetail(); placePop(p, $('#r_fps')); }
+}
+function rRateDetail() {
+  const p = $('#r_fpsPop'), T = RATE.t; if (p.hidden) return;
+  if (!T.length) { p.innerHTML = '<p class="note">no image yet</p>'; return; }
+  const avg = f => { const v = T.map(f).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const last = T[T.length - 1], srv = k => avg(t => t.srv ? t.srv[k] : null), comp = srv('compress'), packed = srv('pack');
+  const zip = last.pack === 'png' ? '' : last.pack.split(' ')[0];   // deflate, zstd
+  const onSrv = avg(t => t.srv ? ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0) : null);
+  const rows = [
+    ['machine', RATE.play ? 'read the frame' : 'read the newest frame', srv('read')], ['machine', 'count its pixels at 0', srv('zero')], ['machine', 'image: pixels, levels, scale', srv('image')],
+    ['machine', comp == null ? 'make the PNG (deflate inside)' : 'bit planes', packed == null ? null : packed - (comp || 0)],
+    ['machine', `compress (${zip})`, comp],
+    ['network', onSrv == null ? 'request, machine, answer' : 'request and answer, waiting', avg(t => Math.max(0, t.wait - (onSrv == null ? 0 : ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0))))],
+    ['network', `the image comes (${last.kb < 10 ? last.kb.toFixed(1) : Math.round(last.kb)} kB)`, avg(t => t.down)],
+    ['this page', `decompress (${last.pack})`, avg(t => t.unzip)], ['this page', 'image from the bit planes', avg(t => t.build)], ['this page', 'decode the PNG', avg(t => t.png)],
+    ['this page', 'draw', avg(t => t.draw)],
+  ].filter(r => r[2] != null);
+  const total = rows.reduce((a, r) => a + r[2], 0), ms = v => v < 99.95 ? v.toFixed(1) : String(Math.round(v)), period = RATE.want ? 1000 / RATE.want : 0, slow = !RATE.play && period && total > period;
+  let grp = '';
+  p.innerHTML = `<table><colgroup><col class="cg"><col><col class="cn"><col class="cb"></colgroup><tr><th colspan="2">one ${RATE.play ? 'image' : 'refresh'}, on average over the last ${T.length}</th><th class="n">ms</th><th></th></tr>` + rows.map(r => {
+    const g = r[0] === grp ? '' : r[0]; grp = r[0]; const sh = total ? 100 * r[2] / total : 0;
+    return `<tr class="${g ? 'first' : ''}"><td class="g">${g}</td><td>${esc(r[1])}</td><td class="n">${ms(r[2])}</td><td class="b"><i style="width:${sh.toFixed(1)}%"></i></td></tr>`; }).join('') +
+    `<tr class="first tot"><td class="g">total</td><td></td><td class="n">${ms(total)}</td><td></td></tr></table>` +
+    `<p class="note${slow ? ' warn' : ''}">asked: one image every ${ms(period)} ms (${fpsTxt(RATE.want)}) · shown: ${fpsTxt(RATE.shown)}${slow ? ' · one refresh takes longer than that' : ''}` +
+    `${RATE.play ? ' · while playing, the images are asked ahead, several at once: one may take longer than that' : ''}</p>`;
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
@@ -276,8 +367,16 @@ export function init() {
     const upd = () => { const on = fsEl() === box; b.textContent = on ? '⛶ exit' : '⛶'; b.classList.toggle('primary', on); setTimeout(rFitCanvas, 50); };
     d.addEventListener('fullscreenchange', upd); d.addEventListener('webkitfullscreenchange', upd);
   })();
-  (() => { const v = store('r_period'); if (v && [...$('#r_period').options].some(o => o.value === v)) $('#r_period').value = v;
-    $('#r_period').addEventListener('change', () => store('r_period', $('#r_period').value)); })();
+  (() => {   // the refresh: one choice for the live image, one for the playback, each remembered by this browser
+    const ok = v => v && [...$('#r_period').options].some(o => o.value === v);
+    if (ok(store('r_period'))) PER.live = store('r_period');
+    if (ok(store('r_period_play'))) PER.play = store('r_period_play');
+    $('#r_period').addEventListener('change', () => { const m = PER.mode || perMode(); PER[m] = $('#r_period').value; store(m === 'live' ? 'r_period' : 'r_period_play', PER[m]); });
+    rPeriod(); })();
+  $('#r_fps').onclick = e => { e.stopPropagation(); rRatePop($('#r_fpsPop').hidden); };
+  document.addEventListener('click', e => { if (!$('#r_fpsPop').hidden && !e.target.closest('#r_fpsPop') && !e.target.closest('#r_fps')) rRatePop(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_fpsPop').hidden) { e.stopPropagation(); rRatePop(false); } }, true);
+  ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => placePop($('#r_fpsPop'), $('#r_fps')), {passive: true}));
   $('#r_keysBtn').onclick = keysHelp;
   OVTV = (() => { try { const v = JSON.parse(store('ov_types') || 'null'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })();
   $('#r_ovalpha').addEventListener('input', () => { store('ov_r_ovalpha', $('#r_ovalpha').value); ovAllGlobal(); });   // global: every type to it

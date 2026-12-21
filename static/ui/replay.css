@@ -333,12 +333,14 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .transport .tgrp .btn.rfps.warn, .btn.rfps.warn { color: var(--warn); font-weight: 700; }
 .rfps ui-icon { vertical-align: -.15em; }
 /* its bubble: where the time of one refresh goes, a line per step (machine, network, this page), a bar for its share */
-.pop.rfpspop { padding: var(--sp-3); gap: var(--sp-2); font-size: var(--fs-xs); min-width: 24rem; }
-.rfpspop table { border-collapse: collapse; width: 100%; }
+/* fixed columns: a value that goes from 0.8 to 999.9 ms moves nothing */
+.pop.rfpspop { padding: var(--sp-3); gap: var(--sp-2); font-size: var(--fs-xs); width: 32rem; max-width: calc(100vw - 1rem); box-sizing: border-box; white-space: normal; }
+.rfpspop table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rfpspop col.cg { width: 5.5rem; } .rfpspop col.cn { width: 4.5rem; } .rfpspop col.cb { width: 6.5rem; }
 .rfpspop th { text-align: left; font-weight: 600; color: var(--muted); padding: 0 var(--sp-2) var(--sp-1) 0; }
 .rfpspop td { padding: 2px var(--sp-2) 2px 0; }
 .rfpspop tr.first td { border-top: 1px solid var(--line); }
 .rfpspop td.g { color: var(--muted); font-weight: 600; } .rfpspop tr.tot td { font-weight: 700; }
-.rfpspop td.n, .rfpspop th:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
-.rfpspop td.b { width: 6rem; padding-right: 0; } .rfpspop td.b i { display: block; height: .5rem; min-width: 1px; border-radius: 2px; background: var(--accent); }
+.rfpspop td.n, .rfpspop th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rfpspop td.b { padding-right: 0; } .rfpspop td.b i { display: block; height: .5rem; min-width: 1px; border-radius: 2px; background: var(--accent); }
 .rfpspop .note { margin: 0; } .rfpspop .note.warn { color: var(--warn); }

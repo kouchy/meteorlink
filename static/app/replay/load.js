@@ -48,7 +48,7 @@ export async function rLoadInfo(reset) {
     R.v1 = Math.max(R.v1, I.total);   // keep the newest frames in view
   }
   $('#r_live').style.display = I.live ? '' : 'none';
-  $('#r_periodL').style.display = I.live ? '' : 'none';
+  $('#r_periodL').style.display = '';   // live (the newest frame) or playback (a frame every that long): overlays.js rPeriod
   $('#r_live').className = 'btn ' + (R.follow ? 'danger' : '');
   const kind = `${I.live ? 'RUNNING ' : ''}${I.simulated ? 'simulated night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(I.total / rFps())})`;
   $('#r_srcbar').textContent = 'Source: ' + kind;
