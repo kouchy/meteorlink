@@ -212,7 +212,13 @@ def test_demo_probe_check(tmp):
     rc, out, _ = run([DEMO, "probe", "--search", tmp])
     cams = json.loads(out)["cameras"]
     assert rc == 0 and len(cams) == 1 and cams[0]["id"] == pl and cams[0]["simulated"] is True, cams
-    assert (cams[0]["width"], cams[0]["height"]) == (W, H)
+    assert (cams[0]["width"], cams[0]["height"]) == (W, H) and cams[0]["fps"] == 50, cams[0]
+    from meteorlink.campaign import drivers   # the disk plan: the rate of the manifest, scaled to the frames of the camera
+    d = drivers.get("demo")
+    raw = lambda w, h, fps: w * h * fps * 3600 / 1e9   # noqa: E731  (Mono8)
+    assert abs(drivers.rate_gb_h(d, {}, cams[0]) - raw(W, H, 50)) < 0.01 * raw(W, H, 50), drivers.rate_gb_h(d, {}, cams[0])
+    assert abs(drivers.rate_gb_h(d, {"fps": 10.0}, cams[0]) - raw(W, H, 10)) < 0.01 * raw(W, H, 10)   # a setting wins
+    assert abs(drivers.rate_gb_h(d, {}) - 82.9) < 0.1 and abs(drivers.rate_gb_h(d, {}, {"width": {"min": 1}}) - 82.9) < 0.1
     rc, out, _ = run([DEMO, "check", "--camera", pl])
     assert rc == 0 and all(c["level"] == "ok" for c in json.loads(out)["checks"]), out
     make_video(os.path.join(tmp, "c.mkv"), "testsrc", w=48)

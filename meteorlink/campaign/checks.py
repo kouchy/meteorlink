@@ -114,7 +114,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     procs = scan_procs()
     d, cam = drivers.camera(camera, fresh=True) if camera else (None, None)
     vals, err = drivers.check_settings(d, settings or {}) if d else ({}, None)
-    rate = (drivers.rate_gb_h(d, vals or {}) if d else None) or GB_PER_HOUR["Mono12p"]
+    rate = (drivers.rate_gb_h(d, vals or {}, cam) if d else None) or GB_PER_HOUR["Mono12p"]
     what = (vals or {}).get("pixel_format") or "raw"
     fl = [f for f in folders() if f["write"]]
     chosen = write_folder(folder) if folder else default_folder()

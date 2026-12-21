@@ -209,7 +209,8 @@ export function rateOf(key, values) {
   const d = driverOf(key); if (!d) return null;
   const e = setEffective(key, values), pix = e.pixel_format || (d.pixel_formats || [])[0];
   const r = (d.rates || []).find(x => x.pixel_format === pix); if (!r) return null;
-  const w = parseFloat(e.width) || r.width, h = parseFloat(e.height) || r.height, fps = parseFloat(e.fps) || r.fps;
+  const own = k => { const v = (camOf(key) || {})[k]; return typeof v === 'number' && v > 0 ? v : 0; };   // what the camera says it has (the videos of a demo camera)
+  const w = parseFloat(e.width) || own('width') || r.width, h = parseFloat(e.height) || own('height') || r.height, fps = parseFloat(e.fps) || own('fps') || r.fps;
   return r.gb_per_hour * (w * h * fps) / (r.width * r.height * r.fps);
 }
 export const pixOf = (key, values) => setEffective(key, values).pixel_format || ((driverOf(key) || {}).pixel_formats || [])[0] || '?';

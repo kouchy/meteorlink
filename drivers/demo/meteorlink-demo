@@ -299,7 +299,8 @@ class DemoDriver(mldriver.Driver):
                                                    "loop" if pl["loop"] else "played once")
             try:
                 first = probe_videos(pl, known)[pl["videos"][0]]
-                cam.update(width=first["width"], height=first["height"], pixel_formats=["Mono8"])
+                cam.update(width=first["width"], height=first["height"], pixel_formats=["Mono8"],
+                           fps=pl["fps"] or first["fps"] or 25.0)   # the rate its frames come at, unless a setting says another
             except DriverError as e:
                 cam["problem"] = str(e)
             cams.append(cam)

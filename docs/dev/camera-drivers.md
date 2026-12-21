@@ -158,7 +158,8 @@ The id must not change when the camera is plugged again or the machine restarts:
 opens it by its id (a serial number, a link of `/dev/v4l/by-id`, a playlist and the name of a camera in it).
 `id`, `model`, `serial` and `simulated` are always there; `name` (a name the camera carries itself: the
 user-defined name of a Basler camera, the name of a demo camera in its playlist; the operator may give it another in
-Campaign), `width`, `height`, `pixel_formats`, `detail` and
+Campaign), `width`, `height`, `fps` (the size and rate of its frames when no setting sets them: the videos of a demo
+camera; Campaign scales the `[[rates]]` of the manifest to them for the disk plan), `pixel_formats`, `detail` and
 `problem` (why it cannot be used now, for instance no access to the device: Start refuses it, even forced) when the
 driver knows them; `alert` (`error` or `warn`) when that problem must also be said in the notification center of
 Campaign (a Basler camera on USB 2: a hardware fault to fix on the spot, not a setting). Campaign looks at the

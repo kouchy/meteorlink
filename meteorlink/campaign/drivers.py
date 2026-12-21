@@ -305,9 +305,10 @@ def configure(d, cam_id, settings_path, save=None, reset=False):
     return False, last_line(out) or "configure failed (exit %s)" % rc
 
 
-def rate_gb_h(d, settings):
+def rate_gb_h(d, settings, cam=None):
     """Raw data per hour for these settings: the [[rates]] of the manifest for this format, scaled to the frame size
-    and rate asked when they are settings; None when the manifest gives no rate for this format."""
+    and rate asked when they are settings, else to those the camera says it has (probe: width, height, fps; the
+    videos of a demo camera, a camera whose size is its own); None when the manifest gives no rate for this format."""
     m = d["manifest"]
     pix = settings.get("pixel_format") or m["pixel_formats"][0]
     rates = [r for r in m.get("rates") or [] if r["pixel_format"] == pix]
@@ -318,7 +319,9 @@ def rate_gb_h(d, settings):
     if not rates:
         return None
     r = rates[0]
-    w, h, fps = settings.get("width") or r["width"], settings.get("height") or r["height"], settings.get("fps") or r["fps"]
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None   # noqa: E731
+    own = {k: num((cam or {}).get(k)) for k in ("width", "height", "fps")}
+    w, h, fps = (settings.get(k) or own[k] or r[k] for k in ("width", "height", "fps"))
     try:
         return r["gb_per_hour"] * (float(w) * float(h) * float(fps)) / (r["width"] * r["height"] * r["fps"])
     except (TypeError, ValueError, ZeroDivisionError):
