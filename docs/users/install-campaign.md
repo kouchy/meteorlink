@@ -116,7 +116,7 @@ You will be asked:
 | Options of gpsd | `-n -s 4800` | the speed of your receiver (the default, 4800 baud, is the one of the receiver of the first machine) |
 | Offset of the GPS time | `-0.25` | the delay of the receiver's serial output, in seconds; the default was measured for that same receiver: another one needs its own value |
 | Name of this machine | `meteorlink` | how phones and laptops will reach it: `http://meteorlink.local` |
-| Extra arguments of `campaign.py serve` | empty | the options of the service ([the list](campaign.md#open-the-page)) |
+| Extra arguments of `campaign.py serve` | empty | the options of the service ([the list](campaign/night.md#open-the-page)) |
 | RDP user and password (optional step) | your user | to open the desktop of the machine from a laptop |
 | Wi-Fi interface, network name, address, passphrase | `wlp2s0`, `meteorlink`, `10.42.0.1/24`, 8 to 63 characters | the Wi-Fi network the machine creates for the field |
 | Role of each Ethernet port and of the Wi-Fi | `server`, `client` or `keep`; `ap`, `client` or `keep` | what each interface does (the figure above); a port that serves proposes `10.43.0.1/24` |
@@ -195,12 +195,12 @@ See [operators and observers](multi-user.md#meteorlink-campaign-operators-and-ob
 
 In the dashboard, tab **Machine**:
 
-1. **[Disks and folders](campaign.md#disks-and-folders)**: plug the external disk in, mount it, and choose the folder where the nights will be
+1. **[Disks and folders](campaign/night.md#disks-and-folders)**: plug the external disk in, mount it, and choose the folder where the nights will be
    recorded.
 2. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera on
    USB, free space for the night).
 
-Then tab **Start**: [the night itself](campaign.md).
+Then tab **Start**: [the night itself](campaign/night.md).
 
 ## Update
 

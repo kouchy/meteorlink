@@ -39,7 +39,7 @@ Camera preset, FMDT preset
 
 Preview
 :   The live view of a camera before a night, to focus and frame. It records nothing in a night. See
-    [the camera preview](campaign.md#focus-and-frame-the-camera-preview).
+    [the camera preview](campaign/night.md#focus-and-frame-the-camera-preview).
 
 Frame
 :   One image of the camera, with its UTC time. A night at 25 frames a second holds about a million frames.
@@ -67,11 +67,11 @@ Shift
 Simulated night
 :   A night recorded by a simulated camera, without a real sky: the demo camera (videos played as a camera) or the
     pylon camera emulator. It goes through the whole chain like any night, marked `simulated`. See
-    [Without a camera](campaign.md#without-a-camera).
+    [Without a camera](campaign/night.md#without-a-camera).
 
 Pre-flight checks
 :   What MeteorLink Campaign checks before a night starts: the folders of the nights and the hours they hold,
-    the camera, the clock and the GPS, the programs. In the Machine tab, and again when Start is clicked. See [Check the machine](campaign.md#check-the-machine).
+    the camera, the clock and the GPS, the programs. In the Machine tab, and again when Start is clicked. See [Check the machine](campaign/night.md#check-the-machine).
 
 ## Detection and labels
 
@@ -97,7 +97,7 @@ Label
 
 Ground truth
 :   The labels of a night, as reviewed by people: what FMDT is compared with. Never changed by FMDT. See
-    [Label the ground truth](campaign.md#label-the-ground-truth).
+    [Label the ground truth](campaign/night.md#label-the-ground-truth).
 
 Proposal
 :   Labels a visitor of the Catalog sends to the team. The team accepts or refuses each object; nothing is published

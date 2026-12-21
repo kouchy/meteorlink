@@ -29,7 +29,8 @@ nav = [
     ] },
     "users/cameras.md",
     { "MeteorLink Campaign" = [
-      "users/campaign.md",
+      "users/campaign/index.md",
+      "users/campaign/night.md",
       "users/multi-user.md",
       "users/shortcuts.md",
     ] },

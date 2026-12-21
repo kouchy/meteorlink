@@ -159,7 +159,7 @@ def set_night_end(p):                                       # campaign/launch.py
 | A POST that observers may call | only if it changes nothing: add it to `roles.OPEN_POST` | try it in the demo with `--operator-password` |
 | A rule of the roles (names, sessions, password) | `roles.py` (used by `web.py` and `dev/mock_server.py`) | no test suite of its own yet: the demo and the [regression bench](../testing.md#the-regression-bench-of-the-interface); [Multi-user](../../users/multi-user.md), [Security](../../users/security.md) |
 | A new option of `campaign.py serve` | `campaign.py` (argparse, then `CFG.update`), read as `CFG["..."]` | `system/meteorlink-campaign.service` if the service must pass it; [Installation](../../users/install.md) |
-| A new file kept between two starts | under `STATE_DIR`, with `write_json` / `read_json` | say it in [Campaign](../../users/campaign.md) if a user may need to find it |
+| A new file kept between two starts | under `STATE_DIR`, with `write_json` / `read_json` | say it in [Campaign](../../users/campaign/night.md) if a user may need to find it |
 | A new helper used by several packages | `core.py`, standard library only | `python3 dev/check_names.py` |
 
 ## Reference

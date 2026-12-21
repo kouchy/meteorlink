@@ -32,7 +32,7 @@ datasets.** MeteorLink is two web applications that share one Python package and
     On the machine at the telescope: start, watch and stop a whole night of acquisition with real-time meteor
     detection (FMDT), then review the detections and label them, several people at once.
 
-    [:lucide-arrow-right: Use Campaign](users/campaign.md)
+    [:lucide-arrow-right: Use Campaign](users/campaign/index.md)
 
 -   :lucide-library: **MeteorLink Catalog**
 

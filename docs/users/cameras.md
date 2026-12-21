@@ -29,7 +29,7 @@ the first rate of the manifest: set the size and the rate to get the real one.
 The cameras of the demo driver are **playlists**: TOML files that list videos, or a folder of videos
 (`folder`, `pattern`), in `~/.config/meteorlink/drivers/demo/` or the folder given to
 `campaign.py serve --demo-playlists`. `drivers/demo/example-playlist.toml` is a commented example; see
-[Without a camera](campaign.md#without-a-camera).
+[Without a camera](campaign/night.md#without-a-camera).
 
 ## Basler cameras
 

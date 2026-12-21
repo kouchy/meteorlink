@@ -165,8 +165,8 @@ raises an unacknowledged one again when Campaign starts.
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
-| A new check before the start | `preflight()` in `checks.py` (`add(name, level, detail)`) | the same check, simulated, in `preflight()` of `dev/mock_server.py`; [Campaign](../../users/campaign.md) |
-| A new alert of the Monitor tab | `build_status()` in `status.py` (`alert(level, msg, key)`) | the `problems` scenario of `dev/mock_server.py`; [Campaign](../../users/campaign.md) |
+| A new check before the start | `preflight()` in `checks.py` (`add(name, level, detail)`) | the same check, simulated, in `preflight()` of `dev/mock_server.py`; [Campaign](../../users/campaign/night.md) |
+| A new alert of the Monitor tab | `build_status()` in `status.py` (`alert(level, msg, key)`) | the `problems` scenario of `dev/mock_server.py`; [Campaign](../../users/campaign/night.md) |
 | A new field of the Start form | `launch.plan_of` (check it, put it in the plan), `nightrun.py` (use it), `launch.defaults()`; `static/app/start/form.js`, and `static/app/start/tabs.js` when each camera has its own value | `start_night` and `defaults` of `dev/mock_server.py`; `dev/test_nightrun.py` |
 | A new camera | a driver in `drivers/` ([Camera drivers](../camera-drivers.md)): nothing in Campaign | `dev/test_drivers.py` |
 | A new setting of FMDT in the presets | `presets.check`, `nightrun.start_fmdt`, the editor of `static/app/start/presets.js` | `dev/test_nightrun.py` |

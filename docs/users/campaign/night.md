@@ -1,14 +1,14 @@
-# MeteorLink Campaign
+# A night with MeteorLink Campaign
 
 MeteorLink Campaign is the dashboard of the night. It runs on the machine at the telescope and serves one web page
 from which an observer starts, watches and stops the whole-night acquisition (a camera, through its driver of
 `drivers/` → raw segments on the external disk + real-time detection by FMDT), then replays and labels what was
 recorded. The page needs no external resource: it works on the Wi-Fi of the machine, without Internet.
 
-![The field machine: a night runner per camera starts the camera driver, FMDT and the time log; Campaign starts and watches the runners; the Catalog publishes copies of the nights](../assets/diagrams/overview.svg){ width="100%" }
+![The field machine: a night runner per camera starts the camera driver, FMDT and the time log; Campaign starts and watches the runners; the Catalog publishes copies of the nights](../../assets/diagrams/overview.svg){ width="100%" }
 
-To install it, see [Installation](install.md); for the cameras and programs it drives,
-[Cameras and dependencies](cameras.md). New words are in the [Glossary](glossary.md).
+To install it, see [Installation](../install.md); for the cameras and programs it drives,
+[Cameras and dependencies](../cameras.md). New words are in the [Glossary](../glossary.md).
 
 ## Open the page
 
@@ -44,7 +44,7 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 
 Everybody who opens the page is an **observer** (read only). With an operator password defined
 (`python3 campaign.py set-operator-password`, on the machine), one becomes **operator** from the role button of
-the header. Without a password everybody can do everything (open mode). See [Several people at once](multi-user.md).
+the header. Without a password everybody can do everything (open mode). See [Several people at once](../multi-user.md).
 
 !!! note "Machines installed in 2026"
     On a machine installed by the first versions (2026), the older names stay: `meteor-dashboard.service`, `~/.local/state/meteor_dashboard`. Nothing is renamed or moved. `--acq-dir` and `--demo-videos`, which their units may still give, are accepted and ignored.
@@ -78,7 +78,7 @@ the header. Without a password everybody can do everything (open mode). See [Sev
     disabled at the first start of a runner. Without systemd (a Mac, a container) the runner runs in a session of
     its own: it outlives the dashboard, nothing restarts it.
 
-![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted](../assets/diagrams/night-cycle.svg){ width="100%" }
+![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted](../../assets/diagrams/night-cycle.svg){ width="100%" }
 
 The state of a night is the one its runner writes: *starting*, *running*, *stopping*, then *finished* (its end, or
 stopped), *refused* (a check or the driver refused to start: nothing recorded), *failed* (the driver stopped while
@@ -121,7 +121,7 @@ linger). The other blocks of the tab:
 | Block | What |
 |---|---|
 | Disks and folders | where the nights are recorded and read, and the external disks; see below |
-| Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](night-layout.md#the-time-log) |
+| Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../night-layout.md#the-time-log) |
 | Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker |
 | Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
 | File indexer | GNOME localsearch: costly, keep it off during a night |
@@ -136,7 +136,7 @@ and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the s
 
 - **Folders of the nights.** Each one holds night folders (`<folder>/<night>/<camera>`, a night being named after the
   date of its evening, `2026-12-13`, and holding a folder per camera, named after it: [The folder of a
-  night](night-layout.md)). Replay reads them all; Start records
+  night](../night-layout.md)). Replay reads them all; Start records
   in the one marked ★ unless another one is chosen in its list, and only in those ticked *write*. **Add a folder…**
   opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
   made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
@@ -226,7 +226,7 @@ The form has five sections. Sections 3 and 4 are inside a bar of tabs, **a tab p
 | 5 Options | **Time log** (the clock of the machine every minute in `time/chrony_<launch>.csv`, whatever the time source, and the GPS when there is one), **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized, allow the internal disk) |
 
 **Camera and its settings.** The list holds the cameras the drivers see now, as `driver:camera`
-([Cameras and dependencies](cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked
+([Cameras and dependencies](../cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked
 *SIMULATED*: it records a night like a camera, without a sky. The fields under it come from the manifest of its
 driver (`driver.toml`: for a Basler, the `.pfs`, the pixel format, the frame rate, the exposure, the gain, the gamma
 and the black level); a field left empty keeps the default shown in grey, and a range is the one the camera
@@ -236,7 +236,7 @@ settings (from the manifest), how many hours the chosen folder holds and how muc
 time.
 
 **Compression.** `none` writes `seg_*.bin`; `zstd` or `lz4` ask the driver to write lossless `seg_*.binz`
-([format](../segment-format.md)); the list holds the codecs the driver can write, and starts on `zstd` when the
+([format](../../segment-format.md)); the list holds the codecs the driver can write, and starts on `zstd` when the
 driver has it and no choice was made in this browser. **Measure the compression** reads
 the frames of the camera of the tab and reports the ratio, the GB per hour, the hours the disk would hold and the
 speed of this machine; nothing is written, and the result stays in the tab of that camera. The frames: those of its night when it records (the camera is not
@@ -352,7 +352,7 @@ anyway; one still running 5 min after the planned end of the night is stopped.
 
 **Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
 H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not
-changed. Keys: [shortcuts](shortcuts.md#meteor-clip-player).
+changed. Keys: [shortcuts](../shortcuts.md#meteor-clip-player).
 
 **Sounds.** The machine and the browser can play a sound for each new meteor clip and for errors: tick them in ⚙ →
 Sounds (or Machine → Sounds). A browser plays sound only after a click or a key on the page: click once after
@@ -393,7 +393,7 @@ and the camera preview.
   (precision, recall, number of objects of each kind). The panels can be dragged to the left or the right of the
   image.
 
-Every key and mouse gesture: [Keyboard shortcuts](shortcuts.md), or the key ++question++ in the page.
+Every key and mouse gesture: [Keyboard shortcuts](../shortcuts.md), or the key ++question++ in the page.
 
 During a night, a meteor is placed on the timeline once its track is finished (from the per-frame logs of FMDT,
 4 to 8 s after the meteor); before that it is outlined, from the time of its clip. When the run ends, `tracks.txt`
@@ -428,7 +428,7 @@ meteor that FMDT cut count as one true positive. `fmdt-check` does its own match
 
 With an operator password defined, only operators change labels, and each change is signed with the operator's
 name. Every change is written at once, with its history, so several people can label the same night:
-see [Several people at once](multi-user.md).
+see [Several people at once](../multi-user.md).
 
 | Source | File |
 |---|---|
@@ -445,9 +445,9 @@ Other buttons of the Ground truth panel:
   displayed, with or without the labels, the FMDT tracks and the UTC time, at the speed of the night or slowed
   down (×½, ×¼); at most a minute. To look at, not to measure.
 
-Where the files of a night are: [The folder of a night](night-layout.md). The compressed segments, and how to make
-them after a night with `segz.py compress`: [Raw segments](../segment-format.md) and
-[Command line tools](python.md#command-line-tools).
+Where the files of a night are: [The folder of a night](../night-layout.md). The compressed segments, and how to make
+them after a night with `segz.py compress`: [Raw segments](../../segment-format.md) and
+[Command line tools](../python.md#command-line-tools).
 
 ## Without a camera
 
@@ -459,14 +459,14 @@ Everything can be tried without a camera and without a sky.
   several cameras (`[[camera]]`, each its name and its videos, which may be anywhere: a list of files, or a
   `folder` whose videos are played sorted by name, with an optional `pattern`); the files are read in
   `drivers/demo/` of the configuration folder (`~/.config/meteorlink/drivers/demo/`), in `drivers/demo/playlists/` of MeteorLink when it exists (or `--demo-playlists`). Example:
-  `drivers/demo/example-playlist.toml`. See [Cameras and dependencies](cameras.md).
+  `drivers/demo/example-playlist.toml`. See [Cameras and dependencies](../cameras.md).
 - **Pylon camera emulator** (driver `basler`, built with pylon): a test pattern instead of the real camera, listed as
   a simulated camera.
 - **The page without the machine**: `dev/run.sh` serves the real page with simulated data, for development; a *demo*
-  badge then shows in the header. See [Tests and local demos](../dev/testing.md#local-demos).
+  badge then shows in the header. See [Tests and local demos](../../dev/testing.md#local-demos).
 
 ## The API
 
 The page talks to the dashboard in JSON over HTTP. Every `GET` only reads and is open to everyone; every `POST` is
 for operators (403 `{"need": "operator"}` to an observer), except logging in and out and `/api/start/check`.
-Every route, with its parameters: [The HTTP API of Campaign](../dev/api.md).
+Every route, with its parameters: [The HTTP API of Campaign](../../dev/api.md).
