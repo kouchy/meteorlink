@@ -50,6 +50,7 @@ nav = [
       "users/security.md",
     ] },
     { "Data on disk" = [
+      "users/data/index.md",
       "users/night-layout.md",
       "users/formats.md",
       { "Raw segments (.bin, .binz)" = "segment-format.md" },
