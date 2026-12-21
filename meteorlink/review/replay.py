@@ -1105,7 +1105,7 @@ def night_summary(folder):
     m0, m1 = SEG_RE.search(segs[0]), SEG_RE.search(segs[-1])
     out = {"folder": folder, "segments": len(segs), "gb": round(size / 1e9, 1),
            "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
-           "clips": len(paths.clip_files()), "compressed": nz, "layout": paths.layout}
+           "clips": len(paths.clip_files()), "clips_dir": paths.clips, "compressed": nz, "layout": paths.layout}
     if nz and zdisk:   # what the compressed segments would take raw, for the ratio shown next to the size on disk
         out.update(ratio=round(zraw / zdisk, 2))
     sess = paths.sessions()

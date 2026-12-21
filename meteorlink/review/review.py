@@ -73,7 +73,7 @@ def replay_sources(q):
     for o in outs:   # a night started with a custom output folder, outside the folders of the nights: listed too
         if os.path.realpath(o) not in seen and os.path.isdir(o) and not add(o, o, "custom", o):
             rec.append({"folder": o, "kind": "custom", "name": o, "night": os.path.basename(o), "camera_folder": None,
-                        "running": True, "segments": 0, "gb": 0, "clips": 0, "labels": 0,
+                        "running": True, "segments": 0, "gb": 0, "clips": 0, "clips_dir": layout.Paths(o).clips, "labels": 0,
                         "start": time.time(), "end": time.time()})   # no segment yet
     rec.sort(key=lambda x: (x.get("start") or 0, x["name"]), reverse=True)
     return {"running": outs[0] if outs else None, "running_all": outs, "nights": rec}

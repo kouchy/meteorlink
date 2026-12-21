@@ -103,7 +103,7 @@ export function rList() {
     ['smax', 'max S', 'largest surface of the FMDT track, in pixels (on the frame where the object is the biggest)', (t, c) => c === 'gt' ? '' : num(t.smax), (t, c) => c === 'gt' ? null : t.smax, 'mono'],
     ['smin', 'min S', 'smallest surface of the FMDT track, in pixels', (t, c) => c === 'gt' ? '' : num(t.smin), (t, c) => c === 'gt' ? null : t.smin, 'mono'],
     ...(all.some(r => r.c === 'det' && r.t.mag != null) ? [['mag', 'magnitude', 'largest magnitude computed by FMDT over the track', (t, c) => c === 'gt' ? '' : num(t.mag), (t, c) => c === 'gt' ? null : t.mag, 'mono']] : []),
-    ['clip', 'clip', '', t => t.clip && R.src.folder ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc(R.src.folder + '/meteors/' + t.clip)}">clip</a>` : '', t => t.clip ? 1 : null, '']];
+    ['clip', 'clip', '', t => t.clip && R.src.folder ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc((R.src.clips_dir || R.src.folder + '/fmdt/meteor_clips') + '/' + t.clip)}">clip</a>` : '', t => t.clip ? 1 : null, '']];
   // columns shown: one choice for the panel under the timeline (default: all), another one at a side (default: a few)
   const side = $('#ol_bar').classList.contains('side'), ck = side ? 'ol_cols_side' : 'ol_cols_below';
   let sel = null; try { sel = JSON.parse(store(ck) || 'null'); } catch (e) {}
