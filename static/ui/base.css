@@ -258,7 +258,7 @@ tr.selrow td, tr.selrow:hover td { background: var(--sel-bg); box-shadow: inset 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* long paths never widen the page: they break inside their cell, at any interface size */
-td.mono, #pathsTbl td { overflow-wrap: anywhere; }
+td.mono, table.paths td { overflow-wrap: anywhere; }
 
 /* header on one line: the title, the state and the actions never move; the clocks give way (cut with an ellipsis,
    the wall clock first, the time left of the night last) */

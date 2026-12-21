@@ -210,12 +210,7 @@ export function render(s) {
   }
   $('#msgs').textContent = msgs.map(x => (x.t ? x.t.slice(11, 19) + ' ' : '') + x.msg).join('\n') || '—';
   if (s.summary) { $('#summaryBox').style.display = ''; $('#summary').textContent = s.summary.text; } else $('#summaryBox').style.display = 'none';
-  const P = s.paths || {};
-  $('#pathsNote').textContent = P.planned ? `(nothing started yet: planned for night ${P.night})` : '';
-  const prow = x => `<tr><td>${esc(x.what)}</td><td class="mono">${esc(x.path)}</td><td class="mono muted">${esc(x.info)}</td></tr>`;
-  $('#pathsTbl').innerHTML = '<tr><th colspan="3">' + (P.planned ? 'Will write' : 'Writes') + '</th></tr>' + (P.write || []).map(prow).join('') +
-    '<tr><th colspan="3">Reads</th></tr>' + (P.read || []).map(prow).join('');
-  $('#paths').textContent = [n.camera_name && (n.running || n.out) ? `camera “${n.camera_name}”` : '', a.camera_settings ? `camera: ${a.camera_settings}` : ''].filter(Boolean).join(' · ');
+  renderPaths(s);
   camPhases(s);
   setPHASE(s.phase_all || s.phase);
   updActions();
@@ -244,8 +239,66 @@ export async function poll() {
   try { sndCheck(s); } catch (e) { /* the sound must never break the status */ }
 }
 
+// ---------------- Files & folders: what does not depend on the acquisition, then the files of one acquisition ----------------
+// The acquisitions: those of the status (one per camera of the night shown: recording, or the last one), then every
+// acquisition recorded before (the nights that can be replayed), whose files are asked when it is chosen.
+const PATHS = {sel: null, nights: null, asked: 0, past: {}};   // sel: the folder chosen (null: the camera Monitor shows)
+async function pathsNights() {   // the acquisitions recorded: asked when the panel is first drawn, again when its list opens
+  if (Date.now() - PATHS.asked < 5000) return;
+  PATHS.asked = Date.now();
+  const r = await api('/api/replay/sources', undefined, {quiet: true});
+  if (r && !r.error) { PATHS.nights = r.nights || []; if (MON.raw) renderPaths(pickCamera(MON.raw)); }
+}
+async function pathsPast(folder) {
+  const r = await api('/api/paths?folder=' + encodeURIComponent(folder), undefined, {quiet: true});
+  PATHS.past[folder] = r && !r.error ? r : {error: (r && r.error) || 'no answer', write: [], read: []};
+  if (MON.raw) renderPaths(pickCamera(MON.raw));
+}
+function renderPaths(s) {
+  const prow = x => `<tr><td>${esc(x.what)}</td><td class="mono">${esc(x.path)}</td><td class="mono muted">${esc(x.info)}</td></tr>`;
+  const put = (el, html) => { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } };   // redrawn only when it changed (a selection in it is kept)
+  put($('#pathsFix'), (s.paths_machine || []).map(prow).join(''));
+  if (!PATHS.nights) pathsNights();
+  const cams = (s.cameras || []).filter(b => b.paths && !b.paths.planned && b.paths.folder);
+  const now = new Set(cams.map(b => b.paths.folder));
+  const past = (PATHS.nights || []).filter(x => !now.has(x.folder));
+  if (PATHS.sel != null && !now.has(PATHS.sel) && !past.some(x => x.folder === PATHS.sel)) PATHS.sel = null;
+  const shown = cams.find(c => camRid(c) === MON.rid) || cams[0] || null;
+  const sel = PATHS.sel != null ? PATHS.sel : shown ? shown.paths.folder : '';
+  const b = cams.find(c => c.paths.folder === sel) || null, old = b ? null : past.find(x => x.folder === sel) || null;
+  const state = c => c.phase === 'running' || c.phase === 'stopping' ? c.phase : c.paths.status || 'not running';
+  const lblNow = c => [c.paths.camera || c.name || camRid(c) || 'camera', c.paths.night ? 'night ' + c.paths.night : '', state(c)].filter(Boolean).join(' · ');
+  const day = x => x.start ? new Date(x.start * 1000).toISOString().slice(0, 10) : '';
+  const lblOld = x => { const who = x.camera_folder || (x.night && x.night !== x.name ? x.name : ''), night = x.night || x.name;   // the night, its camera when it has a folder of its own
+    return [`night ${night}`, who, day(x) && !String(night).includes(day(x)) ? 'recorded ' + day(x) : '', `${x.segments} segment${x.segments === 1 ? '' : 's'}, ${num(x.gb, 1)} GB`, x.disk || ''].filter(Boolean).join(' · '); };
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  put($('#pathsSel'), (cams.length ? `<optgroup label="${cams.some(c => state(c) === 'running') ? 'Recording now' : 'The last night'}">${cams.map(c => opt(c.paths.folder, lblNow(c))).join('')}</optgroup>` : opt('', 'none yet: where the next start would write')) +
+    (past.length ? `<optgroup label="Recorded before">${past.map(x => opt(x.folder, lblOld(x))).join('')}</optgroup>` : ''));
+  $('#pathsSel').value = sel;
+  let P = (b ? b.paths : s.paths) || {};
+  if (old) {
+    P = PATHS.past[sel];
+    if (!P) { P = {write: [], read: [], wait: true}; pathsPast(sel); }
+  }
+  $('#pathsNote').textContent = P.wait ? 'reading its folder…' : P.error ? 'not read: ' + P.error
+    : P.planned ? `nothing started yet: planned for night ${P.night}`
+    : old ? 'recorded before: what it read then (its plan, its settings) is kept in config/ of its folder'
+    : cams.length > 1 ? `${cams.length} cameras in this night` : '';
+  put($('#pathsTbl'), '<tr><th colspan="3">' + (P.planned ? 'Will write' : old ? 'Wrote' : 'Writes') + '</th></tr>' + (P.write || []).map(prow).join('') +
+    ((P.read || []).length ? '<tr><th colspan="3">Reads</th></tr>' + P.read.map(prow).join('') : ''));
+  const a = (b ? b.acq : old ? null : s.acq) || {};
+  $('#paths').textContent = a.camera_settings ? `camera: ${a.camera_settings}` : '';
+}
+
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  $('#pathsSel').addEventListener('change', () => {
+    PATHS.sel = $('#pathsSel').value || null;
+    if (PATHS.sel) delete PATHS.past[PATHS.sel];   // an acquisition of before: its folder is read again
+    if (MON.raw) try { renderPaths(pickCamera(MON.raw)); } catch (x) { notify('error', 'Cannot show the files: ' + x.message); }
+  });
+  $('#pathsSel').addEventListener('mousedown', pathsNights);   // its list opens: the nights recorded, as they are now
+  $('#pathsSel').addEventListener('focus', pathsNights);
   $('#monCams').addEventListener('click', e => {
     const b = e.target.closest('button[data-rid]'); if (!b || !MON.raw) return;
     MON.rid = b.dataset.rid;

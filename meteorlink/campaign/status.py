@@ -8,21 +8,30 @@ import time
 from meteorlink.review import layout
 from meteorlink.review import segz
 
-from meteorlink.campaign import drivers, nightctl, presets
+from meteorlink.campaign import camnames, campresets, drivers, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
-from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
-from meteorlink.campaign.disks import default_folder, disk_of, folders, fs_root, night_dir
+from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
+from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir
 from meteorlink.campaign.fmdt import fmdt_info
 from meteorlink.review.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
 from meteorlink.review.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
-from meteorlink.machine import netconf
+from meteorlink.machine import netconf, timesource
 from meteorlink.review.review import gt_count
 from meteorlink.campaign.nightname import default_night
+
+
+def gps_expected():
+    """A GPS is a time source of this machine (its refclock is in the files of chrony): its log is expected. On a
+    machine without one, the time log is the clock alone and gpspipe not running is no news."""
+    try:
+        return bool(timesource.config()["gps_configured"])
+    except (OSError, KeyError):
+        return True
 
 
 def dir_summary(pattern):
@@ -36,8 +45,98 @@ def dir_summary(pattern):
     return n, size
 
 
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # this copy of MeteorLink
+
+
+def machine_paths(fl):
+    """Files & folders, first table: what MeteorLink reads and writes on this machine whatever the acquisition.
+    fl: the folders of the nights (disks.folders())."""
+    rows = []
+    for f in fl:
+        info = [f.get("label") or f.get("disk") or "", "written by Start" if f.get("write") else "read only"]
+        info += ["the default"] if f.get("default") else []
+        info += [f["state"]] if f.get("state") not in (None, "ok") else []
+        rows.append(("Folder of the nights", f.get("path") or f.get("name") or "-", ", ".join(x for x in info if x)))
+    if not fl:
+        rows.append(("Folder of the nights", "-", "none yet: Machine, Disks and folders"))
+    rows += [
+        ("Configuration: disks, folders, time zone", config_path(), "written by the Machine tab"),
+        ("Names given to the cameras", camnames.path(), "the folder of each camera in a night"),
+        ("Camera presets", campresets.user_dir(), "made in Start, one folder per driver"),
+        ("FMDT presets", "%s, %s" % (presets.shipped_dir(), presets.user_dir()), "shipped with MeteorLink, made in Start"),
+        ("Camera drivers", drivers.drivers_dir(), ""),
+        ("FMDT program", CFG.get("fmdt_bin") or "-", ""),
+        ("Night runners: one folder per camera", os.path.join(nightctl.nights_dir(), "<runner>"),
+         "plan.json, run.json, camera_settings.toml, fmdt_live.json"),
+        ("FMDT per-frame logs (internal disk)", os.path.join(SHARE_DIR, "fmdt_logs", "<night>", "<camera>"),
+         "packed into the night once a run has ended"),
+        ("State of Campaign", STATE_DIR, "preferences, camera previews, sounds, operator password"),
+        ("Units of the night runners (systemd, user)", os.path.join(nightctl.UNIT_DIR, nightctl.UNIT), "one instance per camera that records"),
+        ("MeteorLink (this copy)", ROOT, ""),
+    ]
+    return [{"what": a, "path": b, "info": c} for a, b, c in rows]
+
+
+def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None):
+    """What an acquisition writes in its folder: the rows of Files & folders. planned: a night to come (its folders
+    do not exist yet); plan: the plan of its night runner, when it is still the one of this acquisition; fmdt: the
+    FMDT of the status, while it runs. An acquisition of before has neither: its rows are what its folder holds."""
+    plan = plan or {}
+    fm = plan.get("fmdt") or {}
+    w = []
+    p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
+    n, size = dir_summary(os.path.join(p.recording, "seg_*.bin"))
+    nz, zsize = dir_summary(os.path.join(p.recording, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
+    if planned or plan.get("layout") == layout.NIGHT_LAYOUT or layout.cameras_of(os.path.dirname(out)):   # layout 3: <night>/<camera>
+        w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), os.path.dirname(out),
+                  "%s and a folder per camera" % layout.MANIFEST))
+        w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
+    else:   # a folder of its own, a night of before
+        w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
+    w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
+    if nz:
+        w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
+    n, size = dir_summary(os.path.join(p.clips, "*.mp4"))
+    w.append(("Meteor clips (mp4)", p.clips, "%d clips, %.1f MB" % (n, size / 1e6)))
+    if fmdt and fmdt.get("current_dir"):
+        w.append(("FMDT tracks (current run)", os.path.join(fmdt["current_dir"], "tracks.txt"), ""))
+        try:
+            with open(os.path.join(fmdt["current_dir"], "log_path.txt")) as f:
+                w.append(("FMDT per-frame logs (internal disk)", f.read().strip(), ""))
+        except OSError:
+            pass
+    else:
+        nr = len(p.run_dirs()) if not planned else 0
+        w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), "" if planned else "%d run%s" % (nr, "" if nr == 1 else "s")))
+        if planned or plan:   # (an acquisition of before: where its logs were is not known any more, they are packed in the night)
+            w.append(("FMDT per-frame logs (internal disk)", os.path.join(fm.get("logs_dir") or os.path.join(SHARE_DIR, "fmdt_logs", nightn or "<night>", "<camera>"),
+                                                                          "<launch>_run_<N>", "log"), ""))
+    npk = len(glob.glob(os.path.join(glob.escape(p.runs), "*_run_*", "frame_logs.logz")))
+    w.append(("FMDT per-frame logs, packed", os.path.join(p.runs, "<launch>_run_<N>", "frame_logs.logz"),
+              "%d run%s packed" % (npk, "" if npk == 1 else "s") if not planned else "once a run has ended"))
+    w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
+    gtf = p.gt_file
+    ngt = "%d labels" % gt_count(gtf)
+    w.append(("Ground truth (labels made by hand in Camera / Replay)", gtf,
+              ngt if os.path.exists(gtf) else "created with the first label"))
+    w.append(("Acquisition log", os.path.join(p.acquisition, "acquisition.log"), ""))
+    w.append(("Final summaries", os.path.join(p.acquisition, "summary_<UTC>.txt"), ""))
+    w.append(("Camera settings applied", os.path.join(p.acquisition, "session_<UTC>.json") + ", "
+              + os.path.join(p.config, "camera_config*"), ""))
+    w.append(("FMDT preset of the night", os.path.join(p.config, "fmdt_preset.json"), ""))
+    w.append(("The camera of the night, by its name", os.path.join(p.config, "camera.json"), ""))
+    w.append(("Time: clock of the frames, clock of the machine, GPS",
+              os.path.join(p.time, "clock_sync.csv, chrony_start_<launch>.txt, chrony_end_<launch>.txt, chrony_<launch>.csv, gps_<launch>.json"),
+              "the last two with the option Time log"))
+    log = os.path.join(p.acquisition, "night_runner.log")
+    if planned or os.path.exists(log):
+        w.append(("Night runner log", log, ""))
+    return w
+
+
 def paths_info(night, procs, fmdt):
-    """Where the night reads and writes (for the Files & folders panel)."""
+    """Files & folders, second table: where ONE acquisition reads and writes (the night of one camera, of its night
+    runner); before any start, where the next one would. What does not depend on the acquisition is in machine_paths."""
     out = night.get("out")
     rid = night.get("runner")
     plan, run = nightctl.plan(rid), nightctl.state(rid)
@@ -48,46 +147,9 @@ def paths_info(night, procs, fmdt):
         out = os.path.join(root, "<camera>") if root else None   # layout 3: the folder of each camera in the night
     nightn = plan.get("night") or (os.path.basename(out) if out else None)
     fm = plan.get("fmdt") or {}
-    w, r = [], []
-    if out:
-        p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
-        n, size = dir_summary(os.path.join(p.recording, "seg_*.bin"))
-        nz, zsize = dir_summary(os.path.join(p.recording, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
-        if planned or plan.get("layout") == layout.NIGHT_LAYOUT:   # layout 3: <night>/<camera>
-            w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), os.path.dirname(out),
-                      "%s and a folder per camera" % layout.MANIFEST))
-            w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
-        else:   # a folder of its own, a night of before
-            w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
-        w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
-        if nz:
-            w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
-        n, size = dir_summary(os.path.join(p.clips, "*.mp4"))
-        w.append(("Meteor clips (mp4)", p.clips, "%d clips, %.1f MB" % (n, size / 1e6)))
-        if fmdt and fmdt.get("current_dir"):
-            w.append(("FMDT tracks (current run)", os.path.join(fmdt["current_dir"], "tracks.txt"), ""))
-            try:
-                with open(os.path.join(fmdt["current_dir"], "log_path.txt")) as f:
-                    w.append(("FMDT per-frame logs (internal disk)", f.read().strip(), ""))
-            except OSError:
-                pass
-        else:
-            w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), ""))
-            w.append(("FMDT per-frame logs (internal disk)", os.path.join(fm.get("logs_dir") or os.path.join(SHARE_DIR, "fmdt_logs", nightn or "<night>", "<camera>"),
-                                                                          "<launch>_run_<N>", "log"), ""))
-        w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
-        gtf = p.gt_file
-        ngt = "%d labels" % gt_count(gtf)
-        w.append(("Ground truth (labels made by hand in Camera / Replay)", gtf,
-                  ngt if os.path.exists(gtf) else "created with the first label"))
-        w.append(("Acquisition log", os.path.join(p.acquisition, "acquisition.log"), ""))
-        w.append(("Final summaries", os.path.join(p.acquisition, "summary_<UTC>.txt"), ""))
-        w.append(("Camera settings applied", os.path.join(p.acquisition, "session_<UTC>.json") + ", "
-                  + os.path.join(p.config, "camera_config*"), ""))
-        w.append(("FMDT preset of the night", os.path.join(p.config, "fmdt_preset.json"), ""))
-        w.append(("The camera of the night, by its name", os.path.join(p.config, "camera.json"), ""))
-        w.append(("Clock / GPS", os.path.join(p.time, "clock_sync.csv, gps_<launch>.json, chrony_*.txt"), ""))
-    if night.get("console_log"):
+    w = night_rows(out, planned, plan, fmdt, nightn) if out else []
+    r = []
+    if night.get("console_log") and not any(x[1] == night["console_log"] for x in w):
         w.append(("Night runner log", night["console_log"], ""))
     pre = fm.get("preset") or {}
     fpv = (fmdt or {}).get("params") or pre.get("params") or {}
@@ -100,20 +162,31 @@ def paths_info(night, procs, fmdt):
         lj = read_json(live, {}) or {}
         src = "applied live at %s" % lj["t"][11:19] if lj.get("t") else "preset %s" % pre.get("name")
     r.append(("FMDT detection settings", " ".join("%s %s" % (o, fpv.get(k)) for k, _, o, _, _ in FMDT_PARAMS) if fpv else "-", src))
-    r.append(("FMDT presets", "%s, %s" % (presets.shipped_dir(), presets.user_dir()), "shipped with MeteorLink, made in Start"))
     r.append(("FMDT values applied live", live, "present (read at each FMDT start)" if os.path.exists(live) else "none"))
     r.append(("Plan of the night (night runner)", nightctl.files(rid)["plan"],
               "%s, %s" % (run.get("status") or "-", nightctl.unit_of(rid) if rid or plan else nightctl.UNIT)))
     if plan:
         r.append(("Camera driver", (plan.get("driver") or {}).get("binary"), "camera %s" % plan.get("camera_label")))
         r.append(("Camera settings", nightctl.files(rid)["settings"], ""))
-        r.append(("FMDT program", fm.get("bin") or CFG.get("fmdt_bin"), ""))
-        if run.get("fifo"):
+        if fm.get("enabled"):
+            r.append(("FMDT program", fm.get("bin") or CFG.get("fmdt_bin"), ""))
+        if run.get("fifo") and os.path.exists(run["fifo"]):   # there only while the driver runs
             r.append(("Camera -> FMDT pipe (FIFO)", run["fifo"], ""))
-    else:
-        r.append(("FMDT program", CFG.get("fmdt_bin"), ""))
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
-    return {"write": fmt(w), "read": fmt(r), "base": (default_folder() or {}).get("path"), "planned": planned, "night": nightn}
+    return {"write": fmt(w), "read": fmt(r), "base": (default_folder() or {}).get("path"), "planned": planned, "night": nightn,
+            "camera": plan.get("camera_name") or plan.get("camera_label"), "status": run.get("status"), "folder": out}
+
+
+def past_paths(folder):
+    """/api/paths?folder=: the rows of Files & folders for an acquisition of before (a folder of the nights that can
+    be replayed). What it read then (its plan, its settings) was the state of its night runner, used again since:
+    what is kept of it is in config/ of its folder."""
+    from meteorlink.review.review import night_allowed   # (review.py is heavy: only here)
+    if not folder or not night_allowed(folder):
+        return 400, {"error": "folder not allowed: %s" % folder}
+    fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
+    return 200, {"write": fmt(night_rows(folder)), "read": [], "past": True, "planned": False, "folder": folder,
+                 "night": os.path.basename(os.path.dirname(folder) if layout.cameras_of(os.path.dirname(folder)) else folder)}
 
 
 class SysMonitor:
@@ -324,6 +397,7 @@ def build_status():
 
     # the disks of the folders of the nights, the internal disk
     fl = folders()
+    r["paths_machine"] = machine_paths(fl)
     ifree, itotal = disk_free_gb(os.path.expanduser("~"))  # internal disk: FMDT per-frame logs, dashboard state, console logs
     disks, seen_m = [], set()
     for f in fl:   # one line per disk that holds a writable folder of the nights (its free space is shared)
@@ -672,8 +746,8 @@ def camera_alerts(now, b, many, alert0):
                     and night.get("status") == "running" and not night.get("waiting")):   # the driver up for 8 s at least
                 alert("error", "raw segments not written for %s on %s (disk lost? write error?)"
                       % ("ever" if mt is None else "%d s" % (now - mt), disk["label"]), key="seg-stale")
-    if running and b["_plan"].get("gps_log") and not procs["gps"] and (night.get("elapsed_s") or 0) > 60 \
-            and not b["_run"].get("gps_missing"):
+    if running and b["_plan"].get("time_log", b["_plan"].get("gps_log")) and not procs["gps"] \
+            and (night.get("elapsed_s") or 0) > 60 and not b["_run"].get("gps_missing") and gps_expected():
         alert("warn", "GPS log stopped: gpspipe no longer runs (positions not recorded in gps_*.json)", key="gps-log")
     black = b.get("black")
     if black and black["real"] and black["clipped"]:

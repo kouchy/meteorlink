@@ -35,7 +35,7 @@ from meteorlink.review.review import (
     replay_sources, replay_video, web_clip,
 )
 from meteorlink.review import video
-from meteorlink.campaign.status import build_status
+from meteorlink.campaign.status import build_status, past_paths
 
 def acknowledge(p):
     """POST /api/sounds/ack: the operator has seen the errors (bell opened, or the mixer button): no repeat of their
@@ -284,6 +284,10 @@ class Handler(BaseHTTPRequestHandler):
         """/api/replay/sources: the nights that can be replayed, recorded or running (review.replay_sources)."""
         return self.send_json(200, replay_sources(q))
 
+    def get_paths(self, q):
+        """/api/paths?folder=: the files of an acquisition of before (Monitor, Files & folders: status.past_paths)."""
+        return self.send_json(*past_paths(q.get("folder", [""])[0]))
+
     def get_replay_progress(self, q):
         """/api/replay/progress?folder=: how far the opening of a night is (asked while /api/replay/info is awaited)."""
         return self.send_json(200, replay.progress(q.get("folder", [""])[0]) or {"frac": None})
@@ -390,7 +394,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
-        "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress,
+        "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/video.mp4": get_replay_video,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }

@@ -556,11 +556,96 @@ def test_two_cameras(tmp):
     return "2 runners"
 
 
+FAKE_CHRONYC = r'''#!/bin/sh
+if [ "$1" = "-c" ]; then
+  [ -f "$FAKE_CHRONY_DOWN" ] && { echo "506 Cannot talk to daemon" >&2; exit 1; }
+  echo "B97DBE7B,185.125.190.123,3,1797850813.032844034,-0.000000002,-0.001296958,0.000597925,-3.420,-0.483,0.506,0.009672063,0.002112533,1037.8,Normal"
+else
+  printf 'Reference ID    : B97DBE7B (ntp)\nStratum         : 3\nLeap status     : Normal\n'
+fi
+'''
+FAKE_GPSPIPE = "#!/bin/sh\necho '{\"class\":\"VERSION\"}'\nexec sleep 600\n"
+FAKE_GPSPIPE_DOWN = "#!/bin/sh\necho 'gpspipe: could not connect to gpsd' >&2\nexit 1\n"
+
+
+def fake_bin(tmp, **progs):
+    d = os.path.join(tmp, "bin")
+    os.makedirs(d, exist_ok=True)
+    for name, text in progs.items():
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(d, name), 0o755)
+    return d + os.pathsep + os.environ["PATH"]
+
+
+def clock_rows(out, launch):
+    with open(os.path.join(out, "time", "chrony_%s.csv" % launch)) as f:
+        return [line.rstrip("\n").split(",") for line in f]
+
+
+def test_time_log(tmp):
+    """The time log: the clock every period in time/chrony_<launch>.csv (a line even when chrony does not answer),
+    the GPS log next to it; the clock at the start and at the end in every case."""
+    state, out, _ = setup(tmp, until=until_in(6), time_log=True, clock_log_s=1, force=True, fmdt={"enabled": False})
+    down = os.path.join(tmp, "chrony_down")
+    pr = start(state, env={"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC, gpspipe=FAKE_GPSPIPE), "FAKE_CHRONY_DOWN": down})
+    launch = wait_for(lambda: run_of(state).get("launch"), what="the launch")
+    wait_for(lambda: os.path.exists(os.path.join(out, "time", "chrony_%s.csv" % launch)) and len(clock_rows(out, launch)) >= 3, what="two lines of the clock")
+    open(down, "w").close()
+    n = len(clock_rows(out, launch))
+    wait_for(lambda: len(clock_rows(out, launch)) >= n + 2, what="lines while chrony does not answer")
+    os.remove(down)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    rows = clock_rows(out, launch)
+    assert rows[0] == nightrun.CLOCK_COLS.split(",") and len(rows[0]) == 16, rows[0]
+    assert all(len(r) == 16 for r in rows), [r for r in rows if len(r) != 16]
+    full, holes = [r for r in rows[1:] if r[2]], [r for r in rows[1:] if not r[2]]
+    assert len(full) >= 3 and holes, (len(full), len(holes))
+    assert full[0][2:5] == ["B97DBE7B", "185.125.190.123", "3"] and full[0][6] == "-0.000000002" and full[0][15] == "Normal", full[0]
+    assert all(r[0].endswith("Z") and len(r[0]) == 24 for r in rows[1:]), rows[1]
+    assert rows[-1][2], "the last line is the clock at the end: %s" % rows[-1]
+    ts = [r[0] for r in rows[1:]]
+    assert ts == sorted(ts) and 4 <= len(ts) <= 12, ts
+    time_dir = sorted(os.listdir(os.path.join(out, "time")))
+    assert "chrony_start_%s.txt" % launch in time_dir and "chrony_end_%s.txt" % launch in time_dir, time_dir
+    assert "VERSION" in open(os.path.join(out, "time", "gps_%s.json" % launch)).read()
+    log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert "time log: the clock every 1 s" in log and "GPS log: gpspipe" in log, log
+
+
+def test_time_log_without_gps(tmp):
+    """No gpsd (a machine on an Internet time source): the clock is logged all the same, and the GPS log that ends
+    is said once, not every time it is tried again."""
+    state, out, _ = setup(tmp, until=until_in(5), time_log=True, clock_log_s=1, force=True, fmdt={"enabled": False})
+    pr = start(state, env={"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC, gpspipe=FAKE_GPSPIPE_DOWN)})
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    launch = run_of(state)["launch"]
+    assert len(clock_rows(out, launch)) >= 4
+    log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert log.count("the GPS log ended") == 1 and log.count("GPS log: gpspipe") == 1, log
+
+
+def test_time_log_off(tmp):
+    """Option off (and the old name of the option, gps_log, still read): no clock log, no GPS log; the clock at the
+    start and at the end is kept."""
+    state, out, _ = setup(tmp, until=until_in(3), force=True, fmdt={"enabled": False})
+    pr = start(state, env={"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC, gpspipe=FAKE_GPSPIPE)})
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    launch = run_of(state)["launch"]
+    names = sorted(os.listdir(os.path.join(out, "time")))
+    assert names == ["chrony_end_%s.txt" % launch, "chrony_start_%s.txt" % launch], names
+    state, out, _ = setup(os.path.join(tmp, "old"), until=until_in(3), gps_log=True, clock_log_s=1, force=True, fmdt={"enabled": False})
+    pr = start(state, env={"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC, gpspipe=FAKE_GPSPIPE)})
+    assert pr.wait(30) == 0
+    assert os.path.exists(os.path.join(out, "time", "chrony_%s.csv" % run_of(state)["launch"]))
+
+
 TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
          test_end_passed_while_down, test_without_fmdt, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
-         test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost]
+         test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
+         test_time_log, test_time_log_without_gps, test_time_log_off]
 
 
 def main():

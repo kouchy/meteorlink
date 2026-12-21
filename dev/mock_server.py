@@ -1306,6 +1306,7 @@ def build_status(w, now):
             r["summary"] = {"path": "%s/summary_%s.txt" % (out, ut(a.end, "%Y%m%d_%H%M%S")), "text": summ}
     r["acq"] = acq
     r["paths"] = paths_info(w, n, run, r.get("fmdt"), now)
+    r["paths_machine"] = machine_paths(w, now)
     if night.get("console_log"):
         r["console_tail"] = console_lines(w, n, run, now)[-40:]
 
@@ -1428,6 +1429,7 @@ def paths_info(w, n, run, fmdt, now):
     else:
         wr.append(("FMDT tracks", out + "/fmdt/live/<launch>_run_<N>/tracks.txt", ""))
         wr.append(("FMDT per-frame logs (internal disk)", "%s/workspace/mission/output/%s/<launch>_run_<N>/log" % (HOME, nightn), ""))
+    wr.append(("FMDT per-frame logs, packed", out + "/fmdt/live/<launch>_run_<N>/frame_logs.logz", "1 run packed" if n and not n.live else "once a run has ended" if planned else "0 runs packed"))
     wr.append(("FMDT frame -> UTC index", out + "/fmdt/live/fmdt_index.csv", ""))
     ngt = gt_count_folder(out) if n else 0
     wr.append(("Ground truth (labels made by hand in Camera / Replay)", out + "/ground_truth/ground_truth.json",
@@ -1435,7 +1437,8 @@ def paths_info(w, n, run, fmdt, now):
     wr.append(("Acquisition log", out + "/acquisition/acquisition.log", ""))
     wr.append(("Final summaries", out + "/acquisition/summary_<UTC>.txt", ""))
     wr.append(("Camera settings applied", out + "/acquisition/session_<UTC>.json, " + out + "/config/camera_config*.pfs", ""))
-    wr.append(("Clock / GPS", out + "/time/clock_sync.csv, gps_<launch>.json, chrony_*.txt", ""))
+    wr.append(("Time: clock of the frames, clock of the machine, GPS",
+               out + "/time/clock_sync.csv, chrony_start_<launch>.txt, chrony_end_<launch>.txt, chrony_<launch>.csv, gps_<launch>.json", "the last two with the option Time log"))
     if run and run.get("console_log"):
         wr.append(("Night runner log", out + "/acquisition/night_runner.log", ""))
     wr.append(("FMDT preset of the night (a copy)", out + "/config/fmdt_preset.json", ""))
@@ -1444,16 +1447,36 @@ def paths_info(w, n, run, fmdt, now):
                                                       if w.fmdt_applied and n.live else "preset %s" % ((run or {}).get("preset") or SHIPPED_BASLER))
     rd = [("FMDT detection settings", "--ccl-hyst-lo %s --ccl-hyst-hi %s --knn-d %s --trk-ddev %s"
            % (p["hyst_lo"], p["hyst_hi"], p["knn_d"], p["trk_ddev"]), src),
-          ("FMDT presets shipped with MeteorLink", HOME + "/workspace/meteorlink/presets/fmdt", ""),
-          ("FMDT presets made in Start", USER_PRESETS, ", ".join(sorted(w.user_presets)) or "none yet"),
-          ("Plan of the night (night runner)", STATE_DIR + "/night/plan.json", ""),
-          ("State of the night (night runner)", STATE_DIR + "/night/run.json", ""),
           ("FMDT values applied live", STATE_DIR + "/night/fmdt_live.json", "present (read at each FMDT start)" if w.fmdt_applied and w.run else "none"),
-          ("Camera drivers", DRIVERS_DIR, "basler, demo, v4l2"),
-          ("FMDT program", FMDT_BIN, ""),
-          ("Camera -> FMDT pipe (FIFO)", "/run/user/1000/meteorlink_fmdt.fifo", "")]
+          ("Plan of the night (night runner)", STATE_DIR + "/night/plan.json", "-" if planned else "running" if n.live else "finished")]
+    if not planned:
+        rd += [("Camera driver", DRIVERS_DIR + "/basler/meteorlink-basler", "camera acA1920-40um SN 40000000"),
+               ("Camera settings", STATE_DIR + "/night/camera_settings.toml", ""),
+               ("FMDT program", FMDT_BIN, "")]
+        if n.live:
+            rd.append(("Camera -> FMDT pipe (FIFO)", "/run/user/1000/meteorlink_fmdt.fifo", ""))
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]
-    return {"write": fmt(wr), "read": fmt(rd), "base": df["path"] if df else None, "planned": planned, "night": nightn}
+    return {"write": fmt(wr), "read": fmt(rd), "base": df["path"] if df else None, "planned": planned, "night": nightn, "folder": out,
+            "camera": None if planned else "acA1920-40um 40000000", "status": None if planned else "running" if n.live else "finished"}
+
+
+def machine_paths(w, now):
+    """As status.machine_paths: what does not depend on the acquisition."""
+    rows = [("Folder of the nights", f["path"] or f["name"], ", ".join(x for x in (f.get("label") or f.get("disk") or "", "written by Start" if f["write"] else "read only",
+                                                                                  "the default" if f.get("default") else "", f["state"] if f.get("state") not in (None, "ok") else "") if x))
+            for f in stor_folders(w, now)]
+    rows += [("Configuration: disks, folders, time zone", HOME + "/.config/meteorlink/campaign.toml", "written by the Machine tab"),
+             ("Names given to the cameras", HOME + "/.config/meteorlink/camera_names.json", "the folder of each camera in a night"),
+             ("Camera presets", HOME + "/.config/meteorlink/camera_presets", "made in Start, one folder per driver"),
+             ("FMDT presets", "%s/workspace/meteorlink/presets/fmdt, %s" % (HOME, USER_PRESETS), "shipped with MeteorLink, made in Start"),
+             ("Camera drivers", DRIVERS_DIR, ""),
+             ("FMDT program", FMDT_BIN, ""),
+             ("Night runners: one folder per camera", STATE_DIR + "/nights/<runner>", "plan.json, run.json, camera_settings.toml, fmdt_live.json"),
+             ("FMDT per-frame logs (internal disk)", HOME + "/.local/share/meteorlink/fmdt_logs/<night>/<camera>", "packed into the night once a run has ended"),
+             ("State of Campaign", STATE_DIR, "preferences, camera previews, sounds, operator password"),
+             ("Units of the night runners (systemd, user)", HOME + "/.config/systemd/user/meteorlink-night@.service", "one instance per camera that records"),
+             ("MeteorLink (this copy)", HOME + "/workspace/meteorlink", "")]
+    return [{"what": a, "path": b, "info": c} for a, b, c in rows]
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -1724,7 +1747,7 @@ def defaults(w, now):
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": manifests(), "presets": presets_api(w),
             "preset_for": {c["key"]: preset_for(c.get("model")) for c in cams},
-            "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "gps_log": True},
+            "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "time_log": True},
             "last_preset": SHIPPED_BASLER, "mem_mb": 8064, "fmdt_bin": FMDT_BIN, "fmdt_built": True, "systemd": True, "unit": NIGHT_UNIT,
             "state_dir": STATE_DIR, "logs_base": HOME + "/.local/share/meteorlink/fmdt_logs", "folders": stor_folders(w, now)}
 
@@ -3187,6 +3210,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, replay_sources(w, now))
                 if path == "/api/replay/progress":
                     return self.send_json(200, {"frac": None})
+                if path == "/api/paths":   # the files of an acquisition of before (Monitor, Files & folders)
+                    try:
+                        n = get_night(w, q.get("folder", [""])[0])
+                    except (KeyError, ValueError):
+                        return self.send_json(400, {"error": "folder not allowed: %s" % q.get("folder", [""])[0]})
+                    p = paths_info(w, n, None, None, now)
+                    drop = ("FMDT per-frame logs (internal disk)",)
+                    return self.send_json(200, {"write": [x for x in p["write"] if x["what"] not in drop], "read": [], "past": True,
+                                                "planned": False, "folder": n.folder, "night": p["night"]})
                 if path in ("/api/replay/info", "/api/gt"):
                     try:
                         return self.send_json(200, replay_info(w, now, q) if path == "/api/replay/info" else gt_list(w, q, now))

@@ -40,7 +40,7 @@ The folder of a camera:
   config/
     camera_config.<ext>  camera_config_applied.<ext>  fmdt_preset.json  camera.json (the camera, by its name)
   time/
-    gps_<UTC>.json  gps.log  chrony_start_<UTC>.txt  chrony_end_<UTC>.txt  clock_sync.csv
+    gps_<UTC>.json  gps.log  chrony_<UTC>.csv  chrony_start_<UTC>.txt  chrony_end_<UTC>.txt  clock_sync.csv
   calibration/              dark frames, black level; later astrometry, flats
   fmdt/                     everything that comes from FMDT
     index.csv                 the runs of the night
@@ -109,7 +109,7 @@ python3 night.py migrate --undo NIGHT                    # layout 3 back to 2; o
 | `seg_*.binz`, `seg_*.bin`, `seg_*.csv` | `recording/` |
 | `session_*.json`, `summary_*.txt`, `acquisition.log` | `acquisition/` |
 | `*.pfs` | `config/` |
-| `gps_*.json`, `gps.log`, `gps.csv`, `chrony_start_*.txt`, `chrony_end_*.txt`, `clock_sync.csv` | `time/` |
+| `gps_*.json`, `gps.log`, `gps.csv`, `chrony_*.csv`, `chrony_start_*.txt`, `chrony_end_*.txt`, `clock_sync.csv` | `time/` |
 | `fmdt_index.csv`, `fmdt/<launch>_run_<n>/` | `fmdt/live/` |
 | `meteors/` | `fmdt/meteor_clips/` |
 | `ground_truth.json`, `ground_truth.history.jsonl` | `ground_truth/` |

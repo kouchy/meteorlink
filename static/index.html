@@ -135,8 +135,13 @@
       <div id="summaryBox" style="display:none"><h2>Final summary</h2><pre id="summary"></pre></div>
     </div>
   </div>
-  <h2>Files &amp; folders <span class="muted" id="pathsNote"></span></h2>
-  <table id="pathsTbl"></table>
+  <h2>Files &amp; folders</h2>
+  <h3 class="pathsH">This machine <span class="muted">the same for every acquisition</span></h3>
+  <table id="pathsFix" class="paths"></table>
+  <h3 class="pathsH"><label for="pathsSel">Acquisition</label>
+    <select id="pathsSel" title="The acquisition whose files are listed below: the night of one camera (of its night runner), the one that records or the last one. It does not change the camera Monitor shows."></select>
+    <span class="muted" id="pathsNote"></span></h3>
+  <table id="pathsTbl" class="paths"></table>
   <p class="note" id="paths"></p>
 </section>
 
@@ -245,9 +250,9 @@
     </div>
     </div>
     </div>
-    <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">GPS log, restart, advanced settings</span></div>
+    <div class="fsec"><div class="fsk"><span class="n">5</span>Options<span class="sub">time log, restart, advanced settings</span></div>
     <div class="row">
-      <label class="cb" title="gpspipe writes the GPS of the night next to it (time/gps.log): the position and the time of the station"><input type="checkbox" name="gps_log" id="f_gps" checked> GPS log</label>
+      <label class="cb" title="The time of the night, kept next to it (time/), whatever the time source (GPS, Internet). The clock: every minute, the source chrony follows and how far the clock of the machine is from it (chrony_&lt;launch&gt;.csv). The GPS, when there is one: its position and its time (gpspipe, gps_&lt;launch&gt;.json). The clock at the start and at the end of the night is kept in every case."><input type="checkbox" name="time_log" id="f_timelog" checked> Time log</label>
       <label class="cb" title="If the machine restarts during the night (power cut, crash), the night runner starts again by itself, in the same folder, until the planned end. Without it a restart stops the night with an error"><input type="checkbox" name="restart_after_reboot" id="f_reboot"> Restart acquisition automatically after reboot</label>
     </div>
     <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>

@@ -22,7 +22,7 @@ export async function loadDefaults() {
   if (!$('#f_until').value) $('#f_until').value = DEF.until;
   if (!$('#f_cam').dataset.init && DEF.last) {   // the first time: the options of the last night
     if (DEF.last.restart_after_reboot != null) $('#f_reboot').checked = !!DEF.last.restart_after_reboot;
-    if (DEF.last.gps_log != null) $('#f_gps').checked = DEF.last.gps_log !== false;
+    if (DEF.last.time_log != null) $('#f_timelog').checked = DEF.last.time_log !== false;
     for (const [sel, k] of [['#f_seg', 'segment_s'], ['#f_minfree', 'min_free_gb'], ['#f_ram', 'ram_mb']])   // those of the last night
       if (localStorage.getItem('rec:' + k) == null && DEF.last[k] != null) $(sel).value = DEF.last[k];
   }

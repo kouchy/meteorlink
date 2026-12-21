@@ -14,8 +14,10 @@ What it runs, all in the folder of the night (docs/users/night-layout.md):
     the camera driver      <driver> acquire --out NIGHT ... >> acquisition/acquisition.log   (docs/dev/camera-drivers.md)
     FMDT                   fmdt/live/<launch>_run_<n>/, started again when it ends while the driver runs; given up
                            after FMDT_GIVE_UP quick failures in a row (a crash loop), the recording going on
-    the GPS log            gpspipe -w > time/gps_<launch>.json (gpsd), started again if it ends
-    the clock              chronyc tracking > time/chrony_start_<launch>.txt, chrony_end_<launch>.txt
+    the clock              chronyc tracking > time/chrony_start_<launch>.txt, chrony_end_<launch>.txt (always)
+    the time log (option)  the clock every minute, whatever the time source (GPS, Internet): one line of
+                           chronyc -c tracking in time/chrony_<launch>.csv, with the source chosen in Campaign;
+                           and the GPS: gpspipe -w > time/gps_<launch>.json (gpsd), started again if it ends
 
 Outcome of a night (run.json "status"): finished (its end, the end of the input, or stopped), refused (the driver or a
 check refused to start: nothing recorded), failed (the driver stopped while recording, or the machine restarted and the
@@ -26,7 +28,8 @@ Restarts: when this program itself ends without its night being over (a crash: s
 the night in the same folder (a new launch); after a restart of the machine, only when the plan says so
 ("Restart acquisition automatically after reboot", plan["restart_after_reboot"]) and the end is still to come.
 
-Standard library only; meteorlink.review.layout for the folders.
+Standard library only; meteorlink.review.layout for the folders, meteorlink.machine.timesource for the time source
+chosen (the files of chrony, read).
 """
 
 import datetime as dt
@@ -38,6 +41,7 @@ import subprocess
 import sys
 import time
 
+from meteorlink.machine import timesource
 from meteorlink.review import layout
 
 STATUS_FINAL = ("finished", "refused", "failed")
@@ -45,6 +49,11 @@ FMDT_QUICK_S = 60          # an FMDT run shorter than this, not asked for, is a 
 FMDT_GIVE_UP = 5           # quick failures in a row: FMDT is given up for the night (the recording goes on)
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
 GPS_RETRY_S = 30
+CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s" for another period)
+# time/chrony_<launch>.csv: when (UTC of the machine), the source chosen in Campaign (gps | internet | both | none),
+# then the 14 values of `chronyc -c tracking` (system_offset_s > 0: the clock of the machine is slow of the source)
+CLOCK_COLS = ("utc,source_chosen,ref_id,ref_name,stratum,ref_time,system_offset_s,last_offset_s,rms_offset_s,freq_ppm,"
+              "residual_freq_ppm,skew_ppm,root_delay_s,root_dispersion_s,update_interval_s,leap_status")
 CLOCK_WAIT_S = 600         # after a restart of the machine: time left to chrony to synchronize before recording anyway
 DISK_WAIT_S = 900          # on a resume: time left to the disk of the night to be mounted (Campaign mounts it at its start)
 CAMERA_WAIT_S = 300        # on a resume: time left to the camera to be seen by its driver (USB after a restart)
@@ -248,6 +257,7 @@ class Runner:
         self.fmdt_next = 0.0
         self.restart_asked = -1e9
         self.gps_next = 0.0
+        self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
         self.usr1 = self.usr2 = False
         self.force = False         # a second SIGTERM while stopping: the driver is killed at once
@@ -423,9 +433,63 @@ class Runner:
             fo.write(txt)
         return None
 
+    # --- the time log (option): the clock every minute, and the GPS ------------------------------------------------
+    def time_log(self):
+        p = self.plan
+        return bool(p.get("time_log", p.get("gps_log")))   # gps_log: a plan written when the option was the GPS log only
+
+    def log_clock(self, out, launch):
+        """One more line in time/chrony_<launch>.csv: the clock of the machine now, as chrony sees it (the source it
+        follows, how far the clock is from it). A line is written even when chrony does not answer: the hole is seen."""
+        if not shutil.which("chronyc"):
+            return
+        try:
+            r = subprocess.run(["chronyc", "-c", "tracking"], capture_output=True, text=True, timeout=5)
+            line = (r.stdout.strip().splitlines() or [""])[-1] if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            line = ""
+        if line.count(",") != 13:
+            line = "," * 13
+        try:
+            mode = timesource.config()["mode"]
+        except (OSError, KeyError, ValueError):
+            mode = ""
+        path = os.path.join(out, "time", "chrony_%s.csv" % launch)
+        try:
+            new = not os.path.exists(path)
+            with open(path, "a") as fo:
+                fo.write((CLOCK_COLS + "\n" if new else "") + "%s,%s,%s\n" % (
+                    dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", mode, line))
+            if new:
+                self.say("(II) time log: the clock every %g s in time/chrony_%s.csv" % (self.clock_period(), launch))
+        except OSError as e:
+            if not self.run.get("clock_log_error"):
+                self.say("(WW) time log: time/chrony_%s.csv not written: %s" % (launch, e))
+                self.run["clock_log_error"] = True
+
+    def clock_period(self):
+        try:
+            return max(1.0, float(self.plan.get("clock_log_s") or CLOCK_LOG_S))
+        except (TypeError, ValueError):
+            return float(CLOCK_LOG_S)
+
+    def tend_time_log(self, out, launch):
+        if not self.time_log():
+            return
+        if time.time() >= self.clock_next:
+            self.clock_next = time.time() + self.clock_period()
+            self.log_clock(out, launch)
+        if (self.gps is None or self.gps.poll() is not None) and time.time() >= self.gps_next:
+            if self.gps is not None and not self.run.get("gps_ended"):   # said once: it is tried again every GPS_RETRY_S
+                self.say("(WW) the GPS log ended (exit code %s): no GPS, or gpsd does not run; tried again every %d s"
+                         % (self.gps.returncode, GPS_RETRY_S))
+                self.run["gps_ended"] = True
+            self.gps_next = time.time() + GPS_RETRY_S
+            self.start_gps(out, launch)
+
     # --- the processes -------------------------------------------------------------------------------------------
     def start_gps(self, out, launch):
-        if not self.plan.get("gps_log") or self.term:
+        if not self.time_log() or self.term:
             return
         if not shutil.which("gpspipe"):
             if not self.run.get("gps_missing"):
@@ -435,7 +499,8 @@ class Runner:
         try:
             self.gps = subprocess.Popen(["gpspipe", "-w"], stdout=open(os.path.join(out, "time", "gps_%s.json" % launch), "ab"),
                                         stderr=open(os.path.join(out, "time", "gps.log"), "ab"), stdin=subprocess.DEVNULL)
-            self.say("(II) GPS log: gpspipe -w > time/gps_%s.json (pid %d)" % (launch, self.gps.pid))
+            if not self.run.get("gps_ended"):
+                self.say("(II) GPS log: gpspipe -w > time/gps_%s.json (pid %d)" % (launch, self.gps.pid))
         except OSError as e:
             self.say("(WW) GPS log not started: %s" % e)
 
@@ -764,11 +829,7 @@ class Runner:
             if fifo:
                 self.tend_fmdt(out, launch, fifo, now)
                 self.tend_pack(out)
-            if self.plan.get("gps_log") and (self.gps is None or self.gps.poll() is not None) and time.time() >= self.gps_next:
-                if self.gps is not None:
-                    self.say("(WW) the GPS log ended (exit code %s): started again" % self.gps.returncode)
-                self.gps_next = time.time() + GPS_RETRY_S
-                self.start_gps(out, launch)
+            self.tend_time_log(out, launch)
             if now - last_save >= 5:
                 last_save = now
                 self.save()
@@ -846,6 +907,8 @@ class Runner:
                 os.remove(fifo)
             except OSError:
                 pass
+        if self.time_log():
+            self.log_clock(out, launch)   # the last line: the clock at the end
         if shutil.which("chronyc"):
             try:
                 r = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=10)

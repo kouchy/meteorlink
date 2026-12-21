@@ -553,7 +553,7 @@ atomically (`<state>/night/`: the one runner of before, still read):
 
 | File | Written by | What |
 |---|---|---|
-| `plan.json` | Campaign, at the start | the night: `plan_id`, `runner`, `out` (the folder of the camera), `layout` (3), `night`, `camera_name`, `camera_key`, `until` / `duration_min`, `driver` (`name`, `binary`), `camera`, `settings`, `compress`, `gps_log`, `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
+| `plan.json` | Campaign, at the start | the night: `plan_id`, `runner`, `out` (the folder of the camera), `layout` (3), `night`, `camera_name`, `camera_key`, `until` / `duration_min`, `driver` (`name`, `binary`), `camera`, `settings`, `compress`, `time_log`, `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
 | `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch`, the `pids` (runner, driver, FMDT, GPS), `error` and `error_id`, `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
 | `stop.json` | Campaign (Stop) | the night is to end; with SIGTERM to the runner |
 | `fmdt_live.json`, `fmdt_paused` | Campaign (Monitor) | new FMDT values, FMDT stopped; with SIGUSR1 to the runner |

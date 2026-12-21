@@ -66,7 +66,7 @@ the header. Without a password everybody can do everything (open mode). See [Sev
     runner being named after the camera: `east`, `geminids-west`) and starts its **night runner** (`nightrun.py`) in
     its own systemd user unit, `meteorlink-night@<runner>.service` (the template `meteorlink-night@.service` is
     written by Campaign). **One runner per camera**: several cameras record at the same time, each in its folder of
-    the night, and each can be stopped alone. A runner starts the camera driver, FMDT, the GPS log and the clock
+    the night, and each can be stopped alone. A runner starts the camera driver, FMDT, the time log (the clock every minute, the GPS) and the clock
     records, restarts FMDT when it ends, and writes what it does in `nights/<runner>/run.json` and in
     `acquisition/night_runner.log` of the folder of its camera. Closing the browser, restarting or a crash of
     the dashboard, or losing the RDP / SSH link does not stop it: the dashboard only reads `run.json`. A crash of the
@@ -205,7 +205,7 @@ The form has five sections. Sections 3 and 4 are inside a bar of tabs, **a tab p
 | 2 Duration | stop time in UTC (`--until`, default: next day 05:45 UTC), or a duration in minutes |
 | 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), its **Name** (the name of its folder in the night, as in Camera / Replay), the settings of its driver, compression, the black level calibration |
 | 4 Detection | the FMDT preset (**See / edit** shows all of it), or **No detection** |
-| 5 Options | GPS log, **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized, allow the internal disk) |
+| 5 Options | **Time log** (the clock of the machine every minute in `time/chrony_<launch>.csv`, whatever the time source, and the GPS when there is one), **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized, allow the internal disk) |
 
 **Camera and its settings.** The list holds the cameras the drivers see now, as `driver:camera`
 ([Cameras and dependencies](cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked
@@ -428,7 +428,7 @@ for operators (403 `{"need": "operator"}` to an observer), except logging in and
 | `POST /api/fmdt/apply`, `/api/fmdt/pause`, `/api/fmdt/retry` | FMDT during the night: new values, stop / start, try again after it was given up; `runner` names the camera when several record |
 | `GET /api/log?which=acq\|console\|fmdt\|preview&n=300&runner=` | the Logs tab |
 | `GET /api/frame.png?scale=2&gain=0&auto=1&stretch=linear`, `/api/clip?path=` | the latest frame, a meteor clip |
-| `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, gps_log, restart_after_reboot, force, allow_internal}`; `cameras: [{camera, settings, compress, segment_s, ram_mb, fmdt_preset, fmdt_off}, ...]` starts several, each with its own choices on top of the common ones (a bare key: the choices of its last night), `results` says each), `/api/stop` (`{runner}`, `{runners: [...]}` or `{all: true}`), `/api/start/check` | start, stop, check FMDT options typed by hand |
+| `POST /api/start` (`{night, folder, until\|duration_min, camera, settings, compress, fmdt_preset\|fmdt_off, time_log, restart_after_reboot, force, allow_internal}`; `cameras: [{camera, settings, compress, segment_s, ram_mb, fmdt_preset, fmdt_off}, ...]` starts several, each with its own choices on top of the common ones (a bare key: the choices of its last night), `results` says each), `/api/stop` (`{runner}`, `{runners: [...]}` or `{all: true}`), `/api/start/check` | start, stop, check FMDT options typed by hand |
 | `POST /api/configure` (`{camera, settings}`), `/api/preview/start` (`{camera, settings, minutes}`: a preview per camera), `/api/preview/stop` (`{camera}`, or `{}` for all) | the camera settings, the camera previews (`GET /api/frame.png?camera=`, `/api/log?which=preview&camera=`, `/api/black/measure?camera=`, `/api/compress/estimate?camera=`: those of one camera) |
 | `GET /api/camera/presets`, `POST /api/camera/preset` (`{driver, name, settings, model, overwrite}`), `/api/camera/preset/delete` (`{driver, name}`) | the camera presets |
 | `POST /api/auth/login` (`{"password", "name"}`), `/api/auth/logout`, `/api/auth/password` | the roles: 403 wrong password, 409 name already used, 429 too many attempts; `"password": ""` removes it |
