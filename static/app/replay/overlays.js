@@ -401,7 +401,8 @@ export function init() {
   ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => placePop($('#r_fpsPop'), $('#r_fps')), {passive: true}));
   $('#r_keysBtn').onclick = keysHelp;
   OVTV = (() => { try { const v = JSON.parse(store('ov_types') || 'null'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })();
-  $('#r_ovalpha').addEventListener('input', () => { store('ov_r_ovalpha', $('#r_ovalpha').value); ovAllGlobal(); });   // global: every type to it
+  // global: every type to it. The same scale as the sliders of the types (0 to 100), but it stops at 5 %: 0 would hide everything
+  $('#r_ovalpha').addEventListener('input', () => { const a = $('#r_ovalpha'); if (+a.value < 5) a.value = 5; store('ov_r_ovalpha', a.value); ovAllGlobal(); });
   $('#r_ovSame').onclick = ovAllGlobal;
   try { DRAW.pos = JSON.parse(store('draw_pos') || 'null'); DRAW.size = JSON.parse(store('draw_size') || 'null'); } catch (e) {}
   window.addEventListener('resize', placeDraw, {passive: true});
