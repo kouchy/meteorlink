@@ -104,7 +104,7 @@ source of Internet is the default route of lowest metric, with the connectivity 
 `netconf.py` changes the network from the Machine tab: an Ethernet port serves a network (NetworkManager method
 `shared`: DHCP and NAT) or is a client of one (DHCP, or a fixed address with its router and name servers); the Wi-Fi
 is an access point or a client of another network. Every change is made inside a **NetworkManager checkpoint**
-(`busctl call ... CheckpointCreate`, on the device changed, flags `DESTROY_ALL | DELETE_NEW_CONNECTIONS`): unless
+(`busctl call ... CheckpointCreate`, on the device changed, flag `DELETE_NEW_CONNECTIONS`): unless
 the page confirms it (`CheckpointDestroy`) within `ROLLBACK_S` = 120 s, NetworkManager itself puts the interface
 back, its profiles included, and deletes the connections the change made. The rollback does not depend on Campaign:
 a change that cuts the browser off undoes itself even if the service stops. Tried on meteor (free port `enp87s0`):
@@ -121,31 +121,47 @@ netconf.status()           # {"pending": {..., "remaining_s"}, "last": {"what", 
 
 What is refused before anything runs (`validate`): an unknown interface, **the way back in** chosen at the
 installation (`~/.config/meteorlink/network.toml`, step `net-roles`; HTTP 403), a role the interface cannot take, an
-address that is not private or overlaps a network the machine is already on, a router off the network, an SSID over
+address that is not private or overlaps a network the machine is already on (or the network of the profile of
+another interface that serves or has a fixed address: a port without its cable has no address yet), an address no
+machine can have (loopback, link-local, multicast), a router off the network or that is not another machine, an SSID over
 32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
 1-13 (the access point is 2.4 GHz only on the Intel BE200), a new access point or an unknown network without a
 passphrase (never an open network by omission), a fixed address on a network the machine is already on. One change
 waits at a time (409), and none is made while NetworkManager holds a checkpoint left from before a restart of
-Campaign (the flags do not include `DESTROY_ALL`, which would make that one permanent). A command that fails rolls
-the checkpoint back at once; a port without cable that cannot start is not a failure (it starts when one is plugged).
-The deadline counts from `CheckpointCreate`; a checkpoint gone early (rolled back) ends the waiting at once.
+Campaign (the flags do not include `DESTROY_ALL`, which would make that one permanent), nor while its checkpoints
+cannot be read (502: not known is not "none"). A read of NetworkManager that fails is never taken as "there is none"
+(502): a second access point or a profile made twice would follow. A command that fails, or that cannot even be run,
+rolls the checkpoint back at once; a port without cable that cannot start is not a failure (it starts when one is
+plugged). The deadline counts from `CheckpointCreate`, on the monotonic clock (a step of the wall clock by chrony does
+not end a change). A checkpoint gone at its time is "undone by NetworkManager"; gone well before (NetworkManager
+restarted, somebody rolled it back), the outcome is told from the profile the change made: still there, the change
+is in place. Keep and Undo carry the id of the change they were shown (409 for another one), and a
+`CheckpointDestroy` whose answer was lost is checked before Keep is refused. A change that waits is also an alert
+of Campaign (`net-pending`), seen from every tab.
 
 A checkpoint restores only the profile **active** on its device (and deletes the profiles made after it): the
 profile active now is changed in place; another existing one (the access point while the Wi-Fi is a client) is
 **cloned** (`<name>~new`) and the clone changed and started, so that NetworkManager deletes it if the change is
-undone; once kept, the old profile is deleted and the clone takes its name. A clone left under its temporary name
-(the renaming failed, or Campaign stopped between the two) is given its name by `finish_swaps()`, before the next
-change and by the watcher, only while NetworkManager holds no checkpoint: a clone left then is a change that was
-kept. The connections made are
+undone; once kept, the old profile is deleted and the clone takes its name, only when the deletion went through
+(never two profiles of one name). While both exist the clone has the priority of its profile + 1, given back with the
+name: a cable plugged while the change waits starts the new role. A clone left under its temporary name (the
+renaming or the deletion failed, Campaign stopped between the two, NetworkManager restarted) is settled by
+`finish_swaps()`, before the next change and by the watcher, only while NetworkManager holds no checkpoint and no
+change waits: a clone left then is a change in place, and takes the place of its profile, unless that profile is the
+one in use and the clone is not (the clone is deleted). A profile bound to another interface, or in use on one, is
+never taken from it. The connections made are
 `meteorlink-<interface>` and `meteorlink-wifi-<network>` (a short hash added when two names of networks give the same
 profile name); a network that already has a client profile (made by the installer or by hand) is joined with that
 one. The known networks are every client Wi-Fi profile (`netconf.known()`, priority and removal through `set_known`,
-POST `/api/machine/net/known`, refused while a change waits); a client is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open
+POST `/api/machine/net/known`, refused while a change waits, and for the networks of the way back in when it is a
+Wi-Fi); their names are kept as they are, a space at either end included; a client is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open
 (asked for explicitly), and may be hidden. A known network joined without its security being said keeps the one of
 its profile (the page sends none for a profile of another kind, WPA-Enterprise made by hand); its security setting is
 removed only when open is asked and the profile had one, and a known open network is never turned into one that
-asks for a passphrase it does not have. The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
-channel is auto; `netconf.ap_settings()` fills the form); a new one gets priority 0, the known networks 100: they
+asks for a passphrase it does not have; it also keeps what the request does not say (hidden, a fixed address set by
+hand). The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
+channel is auto, its channel and width kept when the request gives none, as the form does for a 5 GHz channel or
+80 MHz set by hand; `netconf.ap_settings()` fills the form); a new one gets priority 0, the known networks 100: they
 start at boot before it. NetworkManager only chooses among them when it looks for a network (at start-up, or when the
 Wi-Fi is a client and loses its own): while meteor is the access point it does not scan. The networks around:
 `netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan every 30 s at most).
@@ -156,8 +172,13 @@ activations, cables and checkpoints kept as the real one keeps them): `dev/test_
 `dev/test_netconf_scenarios.py` (whole role changes, then 3000 random sequences of changes kept, undone, left to
 their deadline or cut by a restart of Campaign, on four machines: an undone, refused or failed change must leave
 NetworkManager exactly as it was, a kept one the role asked and no clone, the way back in is never named by a
-command, an access point never loses its passphrase). What they cannot tell is what the real NetworkManager does
-where `net_fake.py` only supposes it.
+command, an access point never loses its passphrase; then one scenario per defect an independent reading found).
+What they cannot tell is what the real NetworkManager does where `net_fake.py` only supposes it. **Still to check on
+a real NetworkManager** (only the free Ethernet port was tried on meteor, no Wi-Fi command): a passphrase changed in
+place on the profile in use is restored by a rollback; the port connects again by itself after the rollback of a
+device that had nothing active; `DELETE_NEW_CONNECTIONS` is global, so a connection NetworkManager made by itself
+while a change waited (a phone plugged) is deleted by a rollback; deleting a profile that came from netplan; an SSID
+or a passphrase that starts with `--`.
 
 **Where Internet comes from.** The order of the sources is a list of interfaces, `usb` standing for any phone shared
 by USB (found by its driver: `rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…, since its interface name changes with
@@ -169,8 +190,10 @@ listed interface that has a default route the metric of its rank, 20, 25, 30…,
 (`nmcli device modify`: the applied connection, no reconnection, the stored profile untouched), compared with the
 metric of the route itself (without the 20000 NetworkManager adds when a device has no full connectivity), and given
 back (-1) when an interface leaves the list, also after a restart of Campaign; a reconnection starts afresh and the
-watcher sets it again. A metric that cannot be set, or a route that does not move (a default route of its own), is
-tried again after 5 minutes, with one event per new failure.
+watcher sets it again. A metric that cannot be set, or a route that does not move (a default route of its own, or a
+device that reconnected right after), is set again every 5 minutes, with one event per new failure and one when it
+holds at last. A route whose own metric equals that of its rank is taken as set by the watcher; two phones shared at
+once get the same metric (`usb`); the way back in is not left out of the order: only its metric moves, never its role.
 The same watcher follows the source in use (default route of lowest metric; NetworkManager connectivity `none`,
 `limited` or `portal` is "not answering", `unknown` is not): a change is believed after 3 looks in a row (about 45 s),
 then an event, and two alerts of Campaign (`netconf.inet_alerts`, in `status.build_status`, never breaking it):

@@ -124,10 +124,11 @@ export function setNet(down) {
 // Roles (operator / observer): the state of this browser, from the presence of /api/status. See "roles" below.
 export const ROLE = {p: null, asking: false, deniedAt: 0, mine: 0};   // mine: when this page last changed its own role (login, logout, password)
 const DENIED_MSG = 'reserved to the operators';
-export async function api(path, body, opt) {   // never throws: {error} when the dashboard cannot be reached or refuses. opt.quiet: no dialog when an observer is refused
+export async function api(path, body, opt) {   // never throws: {error} when the dashboard cannot be reached or refuses. opt.quiet: no dialog when an observer is refused; opt.timeout (ms): no answer after it is "offline"
   const req = body === undefined ? {headers: up.headers()} : {method: 'POST', headers: {'Content-Type': 'application/json', ...up.headers()}, body: JSON.stringify(body)};
-  let r;
-  try { r = await fetch(path, req); } catch (e) { setNet(true); return {error: 'no answer from ' + NET.server, offline: true}; }
+  let r, timer = null;
+  if (opt && opt.timeout) { const ac = new AbortController(); req.signal = ac.signal; timer = setTimeout(() => ac.abort(), opt.timeout); }   // a link that drops everything never answers nor fails
+  try { r = await fetch(path, req); } catch (e) { setNet(true); return {error: 'no answer from ' + NET.server, offline: true}; } finally { clearTimeout(timer); }
   setNet(false);
   let j = null; try { j = await r.json(); } catch (e) { j = {error: 'bad response ' + r.status}; }
   if (j === null || typeof j !== 'object') j = {error: 'bad response ' + r.status};

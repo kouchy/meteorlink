@@ -106,10 +106,15 @@ eq((nm.rolled, NC.STATE["last"]["outcome"]), (["/org/freedesktop/NetworkManager/
 NC.apply({"iface": "enp87s0", "role": "server", "address": "10.45.0.1/24"}, client="10.44.0.12", rn=nm, rescue=None, now=3000)
 eq(NC.pending_view(nm, 3010)["through_you"], True, "the browser comes through this interface")
 eq(NC.pending_view(nm, 3010)["deadline"], 3120, "the deadline counted from the checkpoint")
-nm.ck.clear()   # NetworkManager rolled back
-eq(NC.pending_view(nm, 3050), None, "seen as over before the deadline")
+nm.ck.clear()   # NetworkManager rolled back, at its time (seen a little before ours)
+eq(NC.pending_view(nm, 3118), None, "seen as over before the deadline")
 eq(NC.STATE["last"]["outcome"], "undone by NetworkManager: not confirmed in time", "the outcome told")
-eq(err(NC.confirm, rn=nm, now=3051), (409, "no change waits for its confirmation (the last one was undone: undone by NetworkManager: not confirmed in time)"), "too late to keep it")
+eq(err(NC.confirm, rn=nm, now=3119), (409, "no change waits for its confirmation (the last one: undone by NetworkManager: not confirmed in time)"), "too late to keep it")
+# a checkpoint gone well before its time (NetworkManager restarted, somebody else rolled it back): never "not confirmed in time"
+NC.apply({"iface": "enp87s0", "role": "server", "address": "10.45.0.1/24"}, rn=nm, rescue=None, now=3200)
+nm.ck.clear()
+eq((NC.pending_view(nm, 3230), NC.STATE["last"]["outcome"]), (None, "its checkpoint ended before its time: undone, unless NetworkManager restarted (the change is then in place)"),
+   "a profile changed in place: cannot be told, said so")
 
 # ---- a failure in the middle: rolled back at once, the passphrase never shown ----
 reset()
@@ -139,9 +144,13 @@ m = nm.ran("modify")[0]
 eq((m[3], m[m.index("802-11-wireless.channel") + 1], m[m.index("802-11-wireless.channel-width") + 1], "wifi-sec.psk" in m, nm.ran("add")),
    ("ap-ssh", "5", "40mhz", False, []), "access point modified, passphrase kept when none given")
 NC.undo(rn=nm, now=6001)
-NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor"}, rn=nm, rescue=None, now=6100)
+NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor", "channel": 0, "width": "auto"}, rn=nm, rescue=None, now=6100)
 m = nm.ran("modify")[-1]
 eq((m[m.index("802-11-wireless.channel") + 1], m[m.index("802-11-wireless.channel-width") + 1]), ("", "auto"), "channel chosen by NetworkManager")
+NC.undo(rn=nm, now=6101)
+NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor"}, rn=nm, rescue=None, now=6150)
+m = nm.ran("modify")[-1]
+eq([k for k in m if k in ("802-11-wireless.channel", "802-11-wireless.band", "802-11-wireless.channel-width")], [], "channel and width not said: those of the profile are kept (a 5 GHz channel set by hand)")
 NC.undo(rn=nm, now=6101)
 
 # ---- a profile that is not active is cloned: a rollback cannot restore it, a kept change replaces it ----
@@ -168,7 +177,7 @@ eq((nm.ran("add"), nm.ran("modify")), ([], []), "nothing changed")
 eq(V({"iface": "wlp88s0f0", "role": "ap", "ssid": "m", "address": "8.8.8.1/24"})[1].startswith("address of the machine on the access point: a private address"), True, "access point: public address refused")
 eq(V({"iface": "wlp88s0f0", "role": "ap", "ssid": "m", "address": "10.50.0.1/32"})[1][-24:], "a prefix from /16 to /30", "access point: /32 refused")
 eq(V({"iface": "enp87s0", "role": "client", "method": "manual", "address": "10.42.0.9/24"})[1], "fixed address: 10.42.0.0/24 overlaps 10.42.0.0/24, a network the machine is already on", "fixed address on another network of the machine")
-eq(V({"iface": "enp87s0", "role": "server", "address": "127.0.0.2/24"})[1][:40], "address of the machine: a private addres", "loopback refused")
+eq(V({"iface": "enp87s0", "role": "server", "address": "127.0.0.2/24"})[1][:40], "address of the machine: 127.0.0.2 is not", "loopback refused")
 eq(V({"iface": 5, "role": "server"}), (400, "iface: a text"), "a number for the interface")
 eq(V({"iface": "wlp88s0f0", "role": "ap", "ssid": "m", "channel": "x"})[0], 400, "channel not a number")
 eq(V({"iface": "wlp88s0f0", "role": "ap", "ssid": "m", "channel": 5.9})[0], 400, "channel not whole")
@@ -186,7 +195,7 @@ nm.conns["netplan-wlp88s0f0-Lab"] = "802-11-wireless"
 nm.settings["netplan-wlp88s0f0-Lab"] = {"802-11-wireless.ssid": "Lab", "802-11-wireless.mode": "infrastructure", "connection.autoconnect-priority": "0",
                                         "802-11-wireless-security.key-mgmt": "wpa-psk", SECRET: "lab passphrase"}
 eq([(k["connection"], k["ssid"]) for k in NC.known(nm)], [("netplan-wlp88s0f0-Lab", "Lab")], "a client profile made elsewhere is known; the access point is not")
-eq(NC.ap_settings(nm), {"connection": "ap-ssh", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}, "the access point as it is set")
+eq(NC.ap_settings(nm), {"connection": "ap-ssh", "iface": "wlp88s0f0", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}, "the access point as it is set")
 NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=None, now=10000)
 eq((nm.ran("add"), nm.ran("clone")[0][3:]), ([], ["netplan-wlp88s0f0-Lab", "netplan-wlp88s0f0-Lab~new"]), "the existing profile of that network is used, not a second one")
 eq("wifi-sec.psk" in nm.ran("modify")[0], False, "known: its passphrase kept")
@@ -301,6 +310,21 @@ r = Routes({}, fixed={"enp86s0": 5})
 NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4000, KEY)
 eq(NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4015, KEY), ["enp86s0 metric 25 failed: the route keeps the metric 5"], "a route that does not move")
 eq((NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4030, KEY), len([c for c in r.calls if c[1] == "device"])), ([], 1), "not tried every look")
+eq((NC.enforce_order(r, ["wlp88s0f0", "enp86s0"], 4400, KEY), len([c for c in r.calls if c[1] == "device"])), ([], 2), "tried again after RETRY_S: one command, no new event")
+# a route that went back to its own metric right after it was set (the link dropped, a phone plugged again)
+NC.ENFORCED.clear(); NC.FAILED.clear(); NC.TRIED.clear()
+r = Routes({"enp86s0": 100})
+NC.enforce_order(r, ["enp86s0"], 5000, KEY)
+r.r["enp86s0"] = 100   # reconnected: NetworkManager gave its own again
+NC.enforce_order(r, ["enp86s0"], 5015, KEY)
+eq((NC.enforce_order(r, ["enp86s0"], 5320, KEY), r.r["enp86s0"]), ([], 20), "set again after RETRY_S, not given up for ever")
+eq((NC.enforce_order(r, ["enp86s0"], 5335, KEY), NC.FAILED), (["enp86s0 metric 20"], {}), "and said once it holds")
+NC.ENFORCED.clear(); NC.FAILED.clear(); NC.TRIED.clear()
+r = Routes({"enp86s0": 100})
+NC.enforce_order(r, ["enp86s0"], 5000, KEY); r.r["enp86s0"] = 100; NC.enforce_order(r, ["enp86s0"], 5015, KEY)
+import tempfile as _tf
+NC.order_save({"order": ["enp86s0"]}, path=os.path.join(_tf.mkdtemp(), "internet.json"))
+eq(NC.enforce_order(r, ["enp86s0"], 5030, KEY), ["enp86s0 metric 20"], "an order saved again is tried at once")
 # set before a restart of Campaign: still given back when it leaves the order
 NC.ENFORCED.clear(); NC.FAILED.clear(); NC.TRIED.clear()
 r = Routes({"enp86s0": 20})

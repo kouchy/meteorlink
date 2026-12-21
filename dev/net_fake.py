@@ -7,7 +7,8 @@ back the profile that was active on that device (its settings, its secrets) and 
 made after it, and nothing else: a profile changed while it was not active stays changed. nmcli names a property by
 its setting or by an alias (wifi-sec.psk is 802-11-wireless-security.psk); a secret is never shown; removing a setting
 a profile does not have is an error; an Ethernet port without a cable, a Wi-Fi network out of reach or a passphrase
-missing make the activation fail; deleting an active profile stops it."""
+missing make the activation fail; deleting an active profile stops it; a profile that does not exist is an error
+(exit status 10) for the command that reads it. broken: the commands that fail as if NetworkManager did not answer."""
 import json
 
 import net_samples as S
@@ -44,12 +45,13 @@ class NM:
         self.active = active or {"wlp88s0f0": "ap-ssh", "enp86s0": "netplan-enp86s0"}
         self.ck, self.n, self.calls, self.fail = set(), 0, [], fail
         self.rolled, self.destroyed, self.snap = [], [], {}
+        self.broken = []   # texts: a command that holds one fails as a tool that timed out (NetworkManager busy)
 
     # ---- the profiles ----
     def profile(self, name, typ, **settings):
         """A profile that exists already (made by the installer, by hand, by an earlier change)."""
         self.conns[name] = typ
-        self.settings[name] = {k.replace("__", "."): v for k, v in settings.items()}
+        self.settings[name] = {k.replace("__", ".").replace("_", "-") if "__" in k else k: v for k, v in settings.items()}   # connection__interface_name
         return self
 
     def set(self, name, pairs):
@@ -150,6 +152,8 @@ class NM:
     def __call__(self, cmd, timeout=4):
         self.calls.append(list(cmd))
         c = " ".join(cmd)
+        if any(b in c for b in self.broken):
+            return 1, "Error: Timeout 4 seconds expired\n"
         if cmd[0] == "busctl":
             return self.bus(cmd)
         if c.startswith("nmcli -g GENERAL.DBUS-PATH device show "):
@@ -165,6 +169,10 @@ class NM:
         if cmd[:3] == ["nmcli", "-t", "-f"] and cmd[4:6] == ["connection", "show"] and len(cmd) == 7 and cmd[-1] in self.conns:   # fields of a profile
             s = self.settings[cmd[-1]]
             return 0, "".join("%s:%s\n" % (k, s[k].replace(":", "\\:")) for k in cmd[3].split(",") if k in s and k != SECRET)
+        if cmd[:3] == ["nmcli", "-t", "-f"] and cmd[4:6] == ["connection", "show"] and len(cmd) == 7 and cmd[-1] not in UUIDS.values():
+            return 10, "Error: %s - no such connection profile.\n" % cmd[-1]
+        if c == "nmcli -t -f DEVICE,TYPE device":
+            return 0, "".join("%s:%s\n" % (d, "wifi" if d.startswith("wl") else "ethernet") for d in DEVICES) + "lo:loopback\n"
         if cmd[:3] == ["nmcli", "connection", "add"]:
             if self.fail == "add":
                 return 4, "Error: failed to add: " + c

@@ -1386,6 +1386,9 @@ def build_status(w, now):
     if black and black["real"] and black["clipped"]:
         alert("warn", "black level clipped: %.0f %% of the pixels are at 0 (the camera cuts the dark half of the sky noise: "
               "raise BlackLevel in its configuration)" % black["zero_pct"], key="blackclip")
+    np = (getattr(w, "netcfg", None) or {}).get("pending")
+    if np and now <= np["deadline"]:   # as netconf.inet_alerts: a change of the network that waits, seen from every tab
+        alert("warn", "Network: “%s” waits to be kept (Machine tab, Network): undone by itself at %s UTC" % (np["what"], ut(np["deadline"], "%H:%M:%S")), key="net-pending")
     if disk["int_free_gb"] < 20:
         alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % disk["int_free_gb"], key="int-20")
     r["alerts"] = alerts
@@ -2764,17 +2767,22 @@ def net_change_state(w, now):
     inet = {"iface": "enp86s0", "ok": True, "since": w.t0, "lost_since": None, "was": None, "fallback_since": None, "prefer": "enp86s0"}
     if w.scenario == "problems":
         inet.update(iface=None, ok=False, lost_since=w.t0, was="enp86s0")
-    a = cfg.get("ap_set") or {"connection": "ap-ssh", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}
-    return {"pending": pv, "last": cfg["last"], "rescue": None, "rollback_s": netconf.ROLLBACK_S, "known": known, "ap": a,
+    a = net_ap_set(cfg)
+    last = cfg["last"] and dict(cfg["last"], age_s=max(0, int(now - cfg["last"]["t_end"])))
+    return {"pending": pv, "last": last, "rescue": None, "rollback_s": netconf.ROLLBACK_S, "known": known, "ap": a,
             "order": cfg.setdefault("order", ["enp86s0", "wlp88s0f0"]), "inet": inet}
+
+
+def net_ap_set(cfg):
+    return cfg.get("ap_set") or {"connection": "ap-ssh", "iface": "wlp88s0f0", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}
 
 
 def net_order(w, now, p):
     try:
         o = p.get("order")
-        if not isinstance(o, list) or len(set(o)) != len(o) or not all(isinstance(x, str) for x in o):
+        if not isinstance(o, list) or len(o) > 12 or len(set(o)) != len(o) or not all(isinstance(x, str) and re.fullmatch(r"usb|[A-Za-z0-9._-]{1,15}", x) for x in o):
             raise ValueError
-    except ValueError:
+    except (ValueError, TypeError):
         return 400, {"error": "order: a list of interface names (and usb for a phone), each once"}
     net_cfg(w)["order"] = o
     w.machine_event("network: order of the Internet sources: %s" % (", ".join(o) or "the one of NetworkManager"), now)
@@ -2799,6 +2807,9 @@ def net_apply(w, now, p):
         if sec != "open" and not c["psk"] and not kn["secured"]:
             return 400, {"error": "%s is known as an open network: give its passphrase, or choose open" % c["ssid"]}
         c["security"] = sec
+    if c["kind"] == "wifi" and c["role"] == "ap":   # channel, width not said: those of the profile are kept
+        cur = net_ap_set(cfg)
+        c.update(channel=cur["channel"] if c["channel"] is None else c["channel"], width=cur["width"] if c["width"] is None else c["width"])
     c = dict(c, psk=None)   # the demo keeps no passphrase
     cfg["pending"] = {"id": "%x" % int(now * 1000), "iface": c["iface"], "what": netconf.describe(c), "clean": c,
                       "through_you": machine.client_iface(rn, net_samples.YOU) == c["iface"], "started": now, "deadline": now + netconf.ROLLBACK_S}
@@ -2806,11 +2817,13 @@ def net_apply(w, now, p):
     return 200, net_change_state(w, now)["pending"]
 
 
-def net_end(w, now, keep):
+def net_end(w, now, keep, q=None):
     cfg = net_cfg(w)
     p = cfg["pending"] if net_change_state(w, now)["pending"] else None
     if not p:
         return 409, {"error": "no change waits for its confirmation"}
+    if isinstance(q, dict) and isinstance(q.get("id"), str) and q["id"] != p["id"]:
+        return 409, {"error": "this is not the change that waits now (another one was made since): look at the page again"}
     if keep:
         cfg["roles"][p["iface"]] = c = p["clean"]
         if c["kind"] == "wifi" and c["role"] == "client":
@@ -2818,7 +2831,7 @@ def net_end(w, now, keep):
             k = cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100})
             k.update(secured=c.get("security") != "open", kind=c.get("security") or "psk")
         if c["kind"] == "wifi" and c["role"] == "ap":
-            cfg["ap_set"] = {"connection": "ap-ssh", "ssid": c["ssid"], "channel": c["channel"], "width": c["width"], "band": "bg", "address": c["address"]}
+            cfg["ap_set"] = {"connection": "ap-ssh", "iface": c["iface"], "ssid": c["ssid"], "channel": c["channel"], "width": c["width"], "band": "bg", "address": c["address"]}
     cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "kept" if keep else "undone from the page", "t_end": now}, None
     w.machine_event("network: %s, %s" % (p["what"], "kept" if keep else "undone"), now)
     return 200, {"kept" if keep else "undone": p["what"]}
@@ -2993,8 +3006,8 @@ POST_ROUTES = {
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
     "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
-    "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True),
-    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False), "/api/machine/net/known": net_known, "/api/machine/net/order": net_order,
+    "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True, p),
+    "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False, p), "/api/machine/net/known": net_known, "/api/machine/net/order": net_order,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
 }
 

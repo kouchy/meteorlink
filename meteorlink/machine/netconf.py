@@ -53,17 +53,30 @@ def conf_path():
     return os.path.join(base, "meteorlink", "network.toml")
 
 
-def rescue_iface(path=None):
-    """The way back in chosen at the installation: an interface the page never changes (None: none chosen)."""
+def rescue_iface(path=None, strict=False):
+    """The way back in chosen at the installation: an interface the page never changes (None: none chosen, no file).
+    strict (before a change): a file that is there and cannot be read is an error, not "none"."""
     try:
         with open(path or conf_path()) as f:
             for line in f:
                 m = re.match(r'^\s*rescue\s*=\s*"([^"]*)"', line)
                 if m:
                     return None if m.group(1) in ("", "none") else m.group(1)
-    except OSError:
+    except FileNotFoundError:
         pass
+    except (OSError, UnicodeDecodeError) as e:
+        if strict:
+            raise NetError("the way back in cannot be read (%s: %s): nothing is changed" % (path or conf_path(), type(e).__name__), 502)
     return None
+
+
+def clock(now=None):
+    """The time a change is counted on: not moved by a step of the wall clock (chrony after a GPS fix)."""
+    return time.monotonic() if now is None else now
+
+
+def wall(now=None):
+    return time.time() if now is None else now
 
 
 # ---- what is checked before anything is changed ----
@@ -78,6 +91,8 @@ def ipv4_iface(s, what):
     n = a.network
     if a.ip in (n.network_address, n.broadcast_address) and n.prefixlen < 31:
         raise NetError("%s: %s is the address of the network itself, not of a machine on it" % (what, a.ip))
+    if a.ip.is_loopback or a.ip.is_multicast or a.ip.is_link_local or a.ip.is_reserved or a.ip.is_unspecified or int(a.ip) >> 24 == 0:
+        raise NetError("%s: %s is not an address a machine can have on a network" % (what, a.ip))
     return a
 
 
@@ -95,7 +110,11 @@ def ipv4_list(s, what):
 
 def check_ssid(s):
     s = s or ""   # not stripped: a space at either end is part of the name of the network
-    if not s.strip() or len(s.encode()) > 32:
+    try:
+        size = len(s.encode())
+    except UnicodeEncodeError:
+        raise NetError("network name (SSID): not a text")
+    if not s.strip() or size > 32:
         raise NetError("network name (SSID): 1 to 32 bytes")
     if any(ord(c) < 32 for c in s):
         raise NetError("network name (SSID): no control character")
@@ -130,13 +149,15 @@ def served(s, default, others, what):
 
 
 def apart(a, others, what):
-    clash = next((n for n in others if n.overlaps(a.network)), None)
-    if clash:
-        raise NetError("%s: %s overlaps %s, a network the machine is already on" % (what, a.network, clash))
+    """others: [(network, what it is)], the networks of the other interfaces."""
+    for n, why in others:
+        if n.overlaps(a.network):
+            raise NetError("%s: %s overlaps %s, %s" % (what, a.network, n, why))
 
 
-def validate(req, facts, rescue=None):
-    """The request as sent by the page -> a clean one, or NetError. facts: machine.ifaces_gather()."""
+def validate(req, facts, rescue=None, extra=()):
+    """The request as sent by the page -> a clean one, or NetError. facts: machine.ifaces_gather(); extra: the networks
+    of the profiles of the other interfaces (profile_nets), which have no address while they are not connected."""
     req = dict(req) if isinstance(req, dict) else {}
     for k in ("iface", "role", "address", "method", "gateway", "dns", "ssid", "psk", "width", "security"):
         if req.get(k) is not None and not isinstance(req[k], str):
@@ -158,7 +179,8 @@ def validate(req, facts, rescue=None):
     if role not in ROLES[kind]:
         raise NetError("role of %s: one of %s" % (ifc, ", ".join(ROLES[kind])))
     out = {"iface": ifc, "kind": kind, "role": role}
-    others = [ipaddress.IPv4Interface("%s/%s" % a).network for n, a in facts["addrs"].items() if n not in (ifc, "lo")]
+    others = [(ipaddress.IPv4Interface("%s/%s" % a).network, "a network the machine is already on") for n, a in facts["addrs"].items() if n not in (ifc, "lo")]
+    others += list(extra)
     if kind == "ethernet" and role == "server":
         out["address"] = str(served(req.get("address"), "10.43.0.1/24", others, "address of the machine"))
     elif kind == "ethernet":
@@ -172,6 +194,8 @@ def validate(req, facts, rescue=None):
                 raise NetError("router: one address")
             if gw and ipaddress.IPv4Address(gw[0]) not in a.network:
                 raise NetError("router: %s is not on the network %s" % (gw[0], a.network))
+            if gw and ipaddress.IPv4Address(gw[0]) in ((a.network.network_address, a.network.broadcast_address) if a.network.prefixlen < 31 else ()) + (a.ip,):
+                raise NetError("router: %s is not the address of another machine of the network %s" % (gw[0], a.network))
             out.update(method="manual", address=str(a), gateway=gw[0] if gw else "", dns=",".join(ipv4_list(req.get("dns"), "name servers")))
     elif role == "client":
         out["ssid"] = check_ssid(req.get("ssid"))
@@ -187,11 +211,12 @@ def validate(req, facts, rescue=None):
     else:   # access point
         out["ssid"] = check_ssid(req.get("ssid"))
         out["psk"] = check_psk(req.get("psk"), required=False)
-        ch = int(str(ch or 0).strip() or 0)
-        if not 0 <= ch <= 13:
-            raise NetError("channel: auto (0) or 1 to 13 (2.4 GHz)")
-        w = str(req.get("width") or "auto")
-        if w not in ("auto", "20", "40"):
+        if ch is not None:   # not said: an existing access point keeps its channel and band (one set by hand, 5 GHz)
+            ch = int(str(ch).strip() or 0)
+            if not 0 <= ch <= 13:
+                raise NetError("channel: auto (0) or 1 to 13 (2.4 GHz)")
+        w = req.get("width") or None   # not said: kept, as the channel
+        if w not in (None, "auto", "20", "40"):
             raise NetError("channel width: auto, 20 or 40 MHz")
         out.update(channel=ch, width=w)
         out["address"] = str(served(req.get("address"), "10.42.0.1/24", others, "address of the machine on the access point"))
@@ -200,9 +225,55 @@ def validate(req, facts, rescue=None):
 
 # ---- what is run ----
 
+def unread(what, rc, o):
+    """A read of NetworkManager that failed is never taken as "there is none": a second access point, a profile made
+    twice would follow."""
+    return NetError("NetworkManager does not answer (%s: %s): nothing is changed, try again" % (what, M.first_line(o) or "exit status %d" % rc), 502)
+
+
 def conn_names(rn):
     rc, o = rn(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"])
-    return {} if rc else {c["name"]: c["type"] for c in M.parse_nm_table(o, ["name", "type"])}
+    if rc:
+        raise unread("its connections", rc, o)
+    return {c["name"]: c["type"] for c in M.parse_nm_table(o, ["name", "type"])}
+
+
+def conn_props(rn, name, fields):
+    """The settings of a profile, {} when it does not exist any more (deleted since it was listed)."""
+    rc, o = rn(["nmcli", "-t", "-f", ",".join(fields), "connection", "show", name])
+    if rc == 10:   # nmcli: connection, device or access point does not exist
+        return {}, ""
+    if rc:
+        raise unread("the connection %s" % name, rc, o)
+    return M.parse_nm_props(o), o
+
+
+def raw_prop(o, key):
+    """A value as nmcli -t printed it, its spaces kept (the name of a Wi-Fi network may start or end with one)."""
+    for l in (o or "").splitlines():
+        f = M.nm_split(l.rstrip("\r\n"))
+        if len(f) >= 2 and f[0].strip().lower() == key:
+            return ":".join(f[1:]) or None
+    return None
+
+
+def profile_nets(rn, names, skip):
+    """The networks of the profiles of the other interfaces that start by themselves with an address of their own (a
+    port that serves, a fixed address): a port without its cable has no address, yet its network is taken."""
+    out = []
+    for n in names:
+        if n.endswith(TMP):
+            continue
+        p, _ = conn_props(rn, n, ("connection.interface-name", "connection.autoconnect", "ipv4.method", "ipv4.addresses"))
+        dev = p.get("connection.interface-name")
+        if not dev or dev == skip or p.get("connection.autoconnect") == "no" or p.get("ipv4.method") not in ("shared", "manual"):
+            continue
+        for a in (p.get("ipv4.addresses") or "").split(","):
+            try:
+                out.append((ipaddress.IPv4Interface(a.strip()).network, "the network of the profile “%s” of %s" % (n, dev)))
+            except ValueError:
+                pass
+    return out
 
 
 def ap_connection(rn, ifc, names):
@@ -211,8 +282,7 @@ def ap_connection(rn, ifc, names):
     for n, t in names.items():
         if t != "802-11-wireless" or n.endswith(TMP):
             continue
-        rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.mode,connection.interface-name", "connection", "show", n])
-        p = M.parse_nm_props(o) if rc == 0 else {}
+        p, _ = conn_props(rn, n, ("802-11-wireless.mode", "connection.interface-name"))
         if p.get("802-11-wireless.mode") != "ap":
             continue
         if ifc is None or p.get("connection.interface-name") == ifc:
@@ -226,7 +296,8 @@ def safe_name(s):
     return re.sub(r"[^A-Za-z0-9._-]", "_", s)[:40]
 
 
-AP_FIELDS = ("802-11-wireless.ssid", "802-11-wireless.channel", "802-11-wireless.channel-width", "802-11-wireless.band", "ipv4.addresses")
+AP_FIELDS = ("802-11-wireless.ssid", "802-11-wireless.channel", "802-11-wireless.channel-width", "802-11-wireless.band", "ipv4.addresses",
+             "connection.interface-name")
 
 
 def ap_settings(rn, ifc=None, names=None):
@@ -235,23 +306,23 @@ def ap_settings(rn, ifc=None, names=None):
     n = ap_connection(rn, ifc, names)
     if not n:
         return None
-    rc, o = rn(["nmcli", "-t", "-f", ",".join(AP_FIELDS), "connection", "show", n])
-    p = M.parse_nm_props(o) if rc == 0 else {}
-    w = (p.get("802-11-wireless.channel-width") or "auto").replace("mhz", "")
+    p, o = conn_props(rn, n, AP_FIELDS)
+    w = re.match(r"\d+", p.get("802-11-wireless.channel-width") or "")   # "20mhz", "20", "20 (20mhz)" by the version of nmcli
     try:
         ch = int(p.get("802-11-wireless.channel") or 0)
     except ValueError:
         ch = 0
-    return {"connection": n, "ssid": p.get("802-11-wireless.ssid"), "channel": ch, "width": w if w in ("20", "40") else "auto",
+    return {"connection": n, "iface": p.get("connection.interface-name"), "ssid": raw_prop(o, "802-11-wireless.ssid"), "channel": ch,
+            "width": w.group(0) if w and int(w.group(0)) else "auto",   # 80, 160: kept by the form, not offered
             "band": p.get("802-11-wireless.band"), "address": (p.get("ipv4.addresses") or "").split(",")[0].strip() or None}
 
 
-def client_profile(rn, ssid, names):
+def client_profile(rn, ssid, names, ifc=None):
     """The connection to use for a network to join, and what is known of it: the existing client profile of that name
-    of network (made here, by the installer or by hand), else a new name and None; two networks never share one
-    (safe_name alike: a short hash)."""
+    of network (made here, by the installer or by hand; not one bound to another interface, which keeps it), else a
+    new name and None; two networks never share one (safe_name alike: a short hash)."""
     for k in known(rn, names):
-        if k["ssid"] == ssid:
+        if k["ssid"] == ssid and k["iface"] in (None, ifc):
             return k["connection"], k
     name = PREFIX + "wifi-" + safe_name(ssid)
     if name in names:
@@ -259,14 +330,17 @@ def client_profile(rn, ssid, names):
     return name, None
 
 
-def commands(c, rn, active=None):
-    """The nmcli commands of a clean request: (connection started, [argv, ...], (old, new) or None); the last command
-    starts the connection. active: the connection active on the interface now. A checkpoint restores the profile
-    active on its device and deletes the profiles made after it, nothing else: the profile active now is changed in
-    place; another existing one is cloned first and the clone changed (deleted by NetworkManager if the change is
-    undone; it replaces the old one once the change is kept: the pair is returned)."""
+def commands(c, rn, active=None, elsewhere=None):
+    """The nmcli commands of a clean request: (connection started, [argv, ...], (old, new, priority) or None); the
+    last command starts the connection. active: the connection active on the interface now; elsewhere: {connection:
+    interface} for those active on the other interfaces. A checkpoint restores the profile active on its device and
+    deletes the profiles made after it, nothing else: the profile active now is changed in place; another existing
+    one is cloned first and the clone changed (deleted by NetworkManager if the change is undone; it replaces the old
+    one once the change is kept: the pair is returned). The clone starts by itself before its profile while both
+    exist (its priority + 1, given back with its name): a cable plugged while the change waits starts the new role."""
     names = conn_names(rn)
     ifc = c["iface"]
+    drop_sec = False
     if c["kind"] == "ethernet":
         name, typ = PREFIX + ifc, "ethernet"
         if c["role"] == "server":
@@ -276,9 +350,12 @@ def commands(c, rn, active=None):
         else:
             s = ["ipv4.method", "manual", "ipv4.addresses", c["address"], "ipv4.gateway", c["gateway"], "ipv4.dns", c["dns"], "ipv6.method", "auto"]
     elif c["role"] == "client":
-        (name, kn), typ = client_profile(rn, c["ssid"], names), "wifi"
-        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "infrastructure", "802-11-wireless.hidden",
-             "yes" if c.get("hidden") else "no", "ipv4.method", "auto", "ipv6.method", "auto"]
+        (name, kn), typ = client_profile(rn, c["ssid"], names, ifc), "wifi"
+        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "infrastructure"]
+        if not kn:   # a known network keeps what is not asked here: a fixed address set by hand, its hidden flag
+            s += ["802-11-wireless.hidden", "yes" if c.get("hidden") else "no", "ipv4.method", "auto", "ipv6.method", "auto"]
+        elif c.get("hidden"):
+            s += ["802-11-wireless.hidden", "yes"]
         sec = c.get("security")
         if sec is None and (c["psk"] or not kn):
             sec = "psk"
@@ -292,28 +369,38 @@ def commands(c, rn, active=None):
     else:
         cur = ap_settings(rn, ifc, names)
         name, typ = cur["connection"] if cur else PREFIX + ifc + "-ap", "wifi"
-        band = "bg" if c["channel"] or not cur else cur.get("band") or "bg"   # a channel 1-13 is 2.4 GHz; auto keeps the band set
-        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "ap", "802-11-wireless.band", band,
-             "802-11-wireless.channel", str(c["channel"]) if c["channel"] else "", "802-11-wireless.channel-width",
-             {"auto": "auto", "20": "20mhz", "40": "40mhz"}[c["width"]], "ipv4.method", "shared", "ipv4.addresses", c["address"]]
+        s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "ap"]
+        if c["channel"] is not None or not cur:
+            band = "bg" if c["channel"] or not cur else cur.get("band") or "bg"   # a channel 1-13 is 2.4 GHz; auto keeps the band set
+            s += ["802-11-wireless.band", band, "802-11-wireless.channel", str(c["channel"]) if c["channel"] else ""]
+        if c["width"] is not None or not cur:
+            s += ["802-11-wireless.channel-width", {"auto": "auto", "20": "20mhz", "40": "40mhz"}[c["width"] or "auto"]]
+        s += ["ipv4.method", "shared", "ipv4.addresses", c["address"]]
         if c["psk"]:
             s += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", c["psk"]]
     if name not in names and c["role"] == "ap" and not c["psk"]:   # never open by omission
         raise NetError("passphrase: needed for a new access point")
-    s = ["connection.interface-name", ifc] + s   # an existing profile bound to another device is brought here
+    if name in names and name != active and name in (elsewhere or {}):   # never taken from the interface that runs it
+        raise NetError("the profile “%s” is in use on %s: it is not moved to %s from here" % (name, elsewhere[name], ifc), 409)
+    s = ["connection.interface-name", ifc] + s   # an existing profile bound to no device is bound here
     swap = None
     if name in names and name == active:
         cmds = [["nmcli", "connection", "modify", name] + s]
     elif name in names:
         new = name + TMP
-        if new in names:   # (finish_swaps() gives a clone left its name: this one could not be)
+        if new in names:   # (finish_swaps() settles a clone left: this one could not be)
             raise NetError("a profile “%s” is left from an earlier change, beside “%s”: delete the one that is not in use (nmcli connection delete NAME)" % (new, name), 409)
-        cmds = [["nmcli", "connection", "clone", name, new], ["nmcli", "connection", "modify", new] + s]
-        swap, name = (name, new), new
+        p, _ = conn_props(rn, name, ("connection.autoconnect-priority",))
+        try:
+            prio = int(p.get("connection.autoconnect-priority") or 0)
+        except ValueError:
+            prio = 0
+        cmds = [["nmcli", "connection", "clone", name, new], ["nmcli", "connection", "modify", new] + s + ["connection.autoconnect-priority", str(prio + 1)]]
+        swap, name = (name, new, prio), new
     else:
         cmds = [["nmcli", "connection", "add", "type", typ, "ifname", ifc, "con-name", name, "autoconnect", "yes",
                  "connection.autoconnect-priority", "0" if c.get("role") == "ap" else PRIORITY] + s]   # a known network before the access point
-    if c["kind"] == "wifi" and c["role"] == "client" and drop_sec:
+    if drop_sec:
         cmds.append(["nmcli", "connection", "modify", name, "remove", "802-11-wireless-security"])
     return name, cmds + [["nmcli", "connection", "up", name]], swap
 
@@ -351,10 +438,23 @@ def describe(c):
 
 # ---- the change, its confirmation, its undoing ----
 
+def swap_back(rn, old, new, prio=None):
+    """The clone takes the name of its profile, and its priority (the clone had one more). -> (rc, output)."""
+    if prio is None:
+        p, _ = conn_props(rn, new, ("connection.autoconnect-priority",))
+        try:
+            prio = int(p.get("connection.autoconnect-priority") or 1) - 1
+        except ValueError:
+            prio = None
+    return rn(["nmcli", "connection", "modify", new, "connection.id", old] + ([] if prio is None else ["connection.autoconnect-priority", str(prio)]), timeout=10)
+
+
 def finish_swaps(rn, names=None):
-    """A clone left under its temporary name (its renaming failed when the change was kept, or Campaign stopped in
-    between) takes the name of its profile. Only called while NetworkManager holds no checkpoint: a clone left then
-    is a change that was kept (undone, NetworkManager would have deleted it). -> the names of the connections after."""
+    """A clone left under its temporary name (its renaming failed when the change was kept, Campaign stopped in
+    between, or NetworkManager restarted while the change waited) is settled. Only called while NetworkManager holds
+    no checkpoint and no change waits: a clone left then is a change in place (undone, NetworkManager would have
+    deleted it). It takes the place of its profile, unless that profile is the one in use and the clone is not
+    (started again by hand): the clone is then deleted. -> the names of the connections after."""
     names = conn_names(rn) if names is None else names
     left = [n for n in names if n.endswith(TMP)]
     if not left:
@@ -363,29 +463,56 @@ def finish_swaps(rn, names=None):
     active = [M.nm_split(l)[0] for l in (o or "").splitlines()] if rc == 0 else None
     for new in left:
         old = new[:-len(TMP)]
-        if old in names:   # both left: the clone replaces its profile if it is the one in use, else the operator decides
-            if active is None or new not in active or old in active:
+        if old in names:
+            if active is None or (new in active and old in active):
+                continue   # not known, or both in use (two interfaces): the operator decides
+            if old in active:
+                if rn(["nmcli", "connection", "delete", new], timeout=10)[0] == 0:
+                    M.event("network: the profile %s, left by a change and not in use, is deleted" % new)
                 continue
             if rn(["nmcli", "connection", "delete", old], timeout=10)[0]:
                 continue
-        if rn(["nmcli", "connection", "modify", new, "connection.id", old], timeout=10)[0] == 0:
+        if swap_back(rn, old, new)[0] == 0:
             M.event("network: the profile %s has its name again" % old)
     KNOWN_CACHE["t"] = 0
     return conn_names(rn)
 
 
+def lost_outcome(rn, p):
+    """The checkpoint of a change ended well before its time: undone by somebody else, or lost by NetworkManager (it
+    restarted), the change then being in place. Told from the profile the change made, when it made one."""
+    made = p.get("made")
+    try:
+        names = conn_names(rn) if made else None
+    except NetError:
+        names = None
+    if names is None:
+        return "its checkpoint ended before its time: undone, unless NetworkManager restarted (the change is then in place)"
+    return "in place, not undone: NetworkManager lost its checkpoint (restarted?)" if made in names else "undone: its checkpoint was rolled back before its time"
+
+
 def pending_view(rn=None, now=None):
     """The change waiting for its confirmation, or None. Past its deadline, or gone from NetworkManager, it is over."""
-    p, now = STATE["pending"], now or time.time()
+    p, t = STATE["pending"], clock(now)
     cks = checkpoints(rn) if p and rn else None   # None: not known (busctl failed), not "gone"
-    if p and (now > p["deadline"] + 2 or (cks is not None and p["checkpoint"] not in cks)):
-        STATE["last"] = dict(p, outcome="undone by NetworkManager: not confirmed in time", t_end=now)
+    gone = p is not None and cks is not None and p["checkpoint"] not in cks
+    if p and (t > p["until"] + 2 or gone):
+        outcome = "undone by NetworkManager: not confirmed in time"
+        if gone and t < p["until"] - 5:
+            outcome = lost_outcome(rn, p)
+        STATE["last"] = dict(p, outcome=outcome, t_end=wall(now))
         STATE["pending"] = p = None
-        M.event("network: change undone by NetworkManager (not confirmed in time)")
-        M.NET_CACHE["t"] = 0
+        M.event("network: change %s" % outcome)
+        M.NET_CACHE["t"] = KNOWN_CACHE["t"] = 0
     if not p:
         return None
-    return {k: p[k] for k in ("id", "iface", "what", "through_you", "started", "deadline")} | {"remaining_s": max(0, int(p["deadline"] - now))}
+    return {k: p[k] for k in ("id", "iface", "what", "through_you", "started", "deadline")} | {"remaining_s": max(0, int(p["until"] - t))}
+
+
+def same_change(p, cid):
+    """Keep and Undo name the change they were shown: a page left open acts on no other one."""
+    if cid is not None and cid != p["id"]:
+        raise NetError("this is not the change that waits now (another one was made since): look at the page again", 409)
 
 
 def apply(req, client=None, rn=None, rescue=None, now=None):
@@ -405,75 +532,101 @@ def apply_locked(req, client, rn, rescue, now):
     with LOCK:
         if pending_view(rn, now):
             raise NetError("a change waits for its confirmation: keep it or undo it first", 409)
-        if checkpoints(rn):
+        cks = checkpoints(rn)
+        if cks is None:   # not known is not "none": a clone must not be settled, a second checkpoint made, under one
+            raise NetError("NetworkManager does not answer (its checkpoints cannot be read): nothing is changed, try again", 502)
+        if cks:
             raise NetError("NetworkManager holds a checkpoint already (a change made before Campaign restarted?): it is "
                            "undone by itself within %d s; try again then" % ROLLBACK_S, 409)
-        finish_swaps(rn)   # before the facts are read: the profile in use has its name
+        names = finish_swaps(rn)   # before the facts are read: the profile in use has its name
         facts = M.ifaces_gather(rn)
-        c = validate(req, facts, rescue_iface() if rescue is None else rescue)
+        c = validate(req, facts, rescue_iface(strict=True) if rescue is None else rescue,
+                     profile_nets(rn, names, req.get("iface") if isinstance(req, dict) else None))
         rc, o = rn(["nmcli", "-g", "GENERAL.DBUS-PATH", "device", "show", c["iface"]])
         dev = (o or "").strip().splitlines()[0] if rc == 0 and (o or "").strip() else ""
         if not dev.startswith("/org/freedesktop/NetworkManager/Devices/"):
             raise NetError("NetworkManager does not know the interface %s" % c["iface"], 502)
-        name, cmds, swap = commands(c, rn, (facts["conns"].get(c["iface"]) or {}).get("connection.id"))
+        conns = facts["conns"]
+        name, cmds, swap = commands(c, rn, (conns.get(c["iface"]) or {}).get("connection.id"),
+                                    {v["connection.id"]: d for d, v in conns.items() if d != c["iface"] and (v or {}).get("connection.id")})
         you = M.client_iface(rn, client) if client else None   # before the change moves the routes
-        t0 = now or time.time()   # NetworkManager counts from the checkpoint
+        t0, w0 = clock(now), wall(now)   # NetworkManager counts from the checkpoint
         ck = (bus(rn, "CheckpointCreate", "aouu", 1, dev, ROLLBACK_S, CK_FLAGS) or [None])[0]
         if not ck:
             raise NetError("NetworkManager made no checkpoint: nothing changed", 502)
-        for cmd in cmds:
-            up = cmd[2] == "up"
-            rc, o = rn(cmd, timeout=UP_TIMEOUT if up else 10)
-            if rc and up and c["kind"] == "ethernet" and not (facts["links"].get(c["iface"]) or {}).get("carrier", True):
-                break   # no cable: the connection starts by itself when one is plugged
-            if rc:
-                try:
-                    bus(rn, "CheckpointRollback", "o", ck)
-                finally:
-                    M.NET_CACHE["t"] = 0
-                msg = next((x.strip() for x in redact(o, c).splitlines() if x.strip()), "")[:200]   # nmcli says why: "Secrets were required"
-                raise NetError("%s: %s; the interface is back as it was" % (" ".join(cmd[:3]), msg or "exit status %d" % rc), 502)
-        STATE["pending"] = {"id": "%x" % int(t0 * 1000), "checkpoint": ck, "iface": c["iface"], "what": describe(c), "connection": name,
-                            "swap": swap, "through_you": you == c["iface"], "started": t0, "deadline": t0 + ROLLBACK_S}
+        failed = None
+        try:
+            for cmd in cmds:
+                up = cmd[2] == "up"
+                rc, o = rn(cmd, timeout=UP_TIMEOUT if up else 10)
+                if rc and up and c["kind"] == "ethernet" and not (facts["links"].get(c["iface"]) or {}).get("carrier", True):
+                    break   # no cable: the connection starts by itself when one is plugged
+                if rc:
+                    msg = next((x.strip() for x in redact(o, c).splitlines() if x.strip()), "")[:200]   # nmcli says why: "Secrets were required"
+                    failed = "%s: %s" % (" ".join(cmd[:3]), msg or "exit status %d" % rc)
+                    break
+        except Exception as e:   # a command that could not even be run: never a change half made left without its Undo
+            failed = "the change could not be made (%s)" % type(e).__name__
+        if failed:
+            try:
+                bus(rn, "CheckpointRollback", "o", ck)
+            except NetError as e:
+                raise NetError("%s; and its undoing failed (%s): NetworkManager undoes it by itself within %d s" % (failed, e, ROLLBACK_S), 502)
+            finally:
+                M.NET_CACHE["t"] = 0
+            raise NetError("%s; the interface is back as it was" % failed, 502)
+        STATE["pending"] = {"id": "%x" % int(w0 * 1000), "checkpoint": ck, "iface": c["iface"], "what": describe(c), "connection": name,
+                            "made": name if cmds[0][2] in ("add", "clone") else None, "swap": swap, "through_you": you == c["iface"],
+                            "started": w0, "deadline": w0 + ROLLBACK_S, "until": t0 + ROLLBACK_S}
         M.NET_CACHE["t"] = 0
         M.event("network: %s (to confirm within %d s)" % (describe(c), ROLLBACK_S))
-        return pending_view(None, now or t0)
+        return pending_view(None, t0)
 
 
-def confirm(rn=None, now=None):
+def confirm(rn=None, now=None, cid=None):
     rn = rn or M.net_run
     KNOWN_CACHE["t"] = 0
     with LOCK:
         p = STATE["pending"]
         if not pending_view(rn, now):
-            raise NetError("no change waits for its confirmation" + (" (the last one was undone: %s)" % STATE["last"]["outcome"]
-                                                                     if STATE["last"] and STATE["last"].get("outcome", "").startswith("undone") else ""), 409)
-        bus(rn, "CheckpointDestroy", "o", p["checkpoint"])
+            last = STATE["last"]
+            raise NetError("no change waits for its confirmation" + (" (the last one: %s)" % last["outcome"] if last and not last.get("outcome", "").startswith("kept") else ""), 409)
+        same_change(p, cid)
+        try:
+            bus(rn, "CheckpointDestroy", "o", p["checkpoint"])
+        except NetError:   # an answer lost is not a refusal: the checkpoint gone well before its time was destroyed
+            cks = checkpoints(rn)
+            if cks is None or p["checkpoint"] in cks or clock(now) > p["until"] - 5:
+                raise
         note = ""
-        if p.get("swap"):   # the clone becomes the profile: the old one deleted, the clone given its name
-            old, new = p["swap"]
+        if p.get("swap"):   # the clone becomes the profile: the old one deleted, the clone given its name and priority
+            old, new, prio = p["swap"]
             rc, o = rn(["nmcli", "connection", "delete", old], timeout=10)
-            for _ in range(2):   # a clone that keeps its temporary name is named again later (finish_swaps)
-                rc, o = rn(["nmcli", "connection", "modify", new, "connection.id", old], timeout=10)
-                if rc == 0:
-                    break
-            if rc:
-                note = "; its profile is named “%s” for now (%s)" % (new, M.first_line(o) or "exit status %d" % rc)
-        STATE["last"], STATE["pending"] = dict(p, outcome="kept" + note, t_end=now or time.time()), None
+            if rc:   # never two profiles of one name: the clone keeps its own until the old one can go (finish_swaps)
+                note = "; the former profile “%s” could not be deleted yet, the new one is named “%s” for now (%s)" % (old, new, M.first_line(o) or "exit status %d" % rc)
+            else:
+                for _ in range(2):   # a clone that keeps its temporary name is named again later (finish_swaps)
+                    rc, o = swap_back(rn, old, new, prio)
+                    if rc == 0:
+                        break
+                if rc:
+                    note = "; its profile is named “%s” for now (%s)" % (new, M.first_line(o) or "exit status %d" % rc)
+        STATE["last"], STATE["pending"] = dict(p, outcome="kept" + note, t_end=wall(now)), None
         M.NET_CACHE["t"] = 0
         M.event("network: %s, kept" % p["what"])
         return {"kept": p["what"] + note}
 
 
-def undo(rn=None, now=None):
+def undo(rn=None, now=None, cid=None):
     rn = rn or M.net_run
     KNOWN_CACHE["t"] = 0
     with LOCK:
         p = STATE["pending"]
         if not pending_view(rn, now):
             raise NetError("no change waits for its confirmation", 409)
+        same_change(p, cid)
         bus(rn, "CheckpointRollback", "o", p["checkpoint"])
-        STATE["last"], STATE["pending"] = dict(p, outcome="undone from the page", t_end=now or time.time()), None
+        STATE["last"], STATE["pending"] = dict(p, outcome="undone from the page", t_end=wall(now)), None
         M.NET_CACHE["t"] = 0
         M.event("network: %s, undone" % p["what"])
         return {"undone": p["what"]}
@@ -518,23 +671,29 @@ def known(rn=None, names=None):
     for n, typ in (conn_names(rn) if names is None else names).items():
         if typ != "802-11-wireless" or n.endswith(TMP):
             continue
-        rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.ssid,802-11-wireless.mode,connection.autoconnect-priority,802-11-wireless-security.key-mgmt", "connection", "show", n])
-        p = M.parse_nm_props(o) if rc == 0 else {}
-        if p.get("802-11-wireless.mode") in ("ap", "adhoc", "mesh"):
+        p, o = conn_props(rn, n, ("802-11-wireless.ssid", "802-11-wireless.mode", "connection.autoconnect-priority",
+                                  "802-11-wireless-security.key-mgmt", "connection.interface-name"))
+        if not p or p.get("802-11-wireless.mode") in ("ap", "adhoc", "mesh"):
             continue
         try:
             prio = int(p.get("connection.autoconnect-priority") or 0)
         except ValueError:
             prio = 0
         km = p.get("802-11-wireless-security.key-mgmt")
-        out.append({"connection": n, "ssid": p.get("802-11-wireless.ssid") or n, "priority": prio, "secured": bool(km),
+        out.append({"connection": n, "ssid": raw_prop(o, "802-11-wireless.ssid") or n, "priority": prio, "secured": bool(km), "iface": p.get("connection.interface-name"),
                     "kind": "open" if not km else "sae" if km == "sae" else "psk" if km == "wpa-psk" else "other"})
     return sorted(out, key=lambda k: (-k["priority"], k["ssid"]))
 
 
-def set_known(p, rn=None):
+def is_wifi(rn, dev):
+    rc, o = rn(["nmcli", "-t", "-f", "DEVICE,TYPE", "device"])
+    return rc != 0 or any(d["device"] == dev and d["type"] == "wifi" for d in M.parse_nm_table(o, ["device", "type"]))   # not known: taken as one
+
+
+def set_known(p, rn=None, rescue=None):
     """Priority of a known network (the highest one in reach is joined first), or its removal. Neither touches the
-    network in use: a removal of the one in use is refused (switch the Wi-Fi to the access point first)."""
+    network in use: a removal of the one in use is refused (switch the Wi-Fi to the access point first). The networks
+    of the way back in are not changed from here either: what it joins at the next boot is part of it."""
     rn = rn or M.net_run
     name = (p or {}).get("connection") or ""
     if not isinstance(name, str):
@@ -542,8 +701,12 @@ def set_known(p, rn=None):
     with LOCK:
         if STATE["pending"] is not None:   # a change that waits may hold a clone of this very profile
             raise NetError("a change waits for its confirmation: keep it or undo it first", 409)
-        if name not in {k["connection"] for k in known(rn)}:
+        kn = next((k for k in known(rn) if k["connection"] == name), None)
+        if not kn:
             raise NetError("no known network %r" % name, 404)
+        rescue = rescue_iface(strict=True) if rescue is None else rescue
+        if rescue and (kn["iface"] == rescue or (kn["iface"] is None and is_wifi(rn, rescue))):
+            raise NetError("%s is the way back in chosen at the installation: the networks it joins are not changed from this page" % rescue, 403)
         if p.get("delete"):
             rc, o = rn(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
             if rc or name in [M.nm_split(l)[0] for l in o.splitlines()]:
@@ -579,8 +742,13 @@ def api(fn):
 
 
 api_apply = api(lambda p, client: apply(p, client))
-api_confirm = api(lambda p, client: confirm())
-api_undo = api(lambda p, client: undo())
+def change_id(p):
+    cid = p.get("id") if isinstance(p, dict) else None
+    return cid if isinstance(cid, str) else None
+
+
+api_confirm = api(lambda p, client: confirm(cid=change_id(p)))
+api_undo = api(lambda p, client: undo(cid=change_id(p)))
 api_known = api(lambda p, client: set_known(p))
 api_order = api(lambda p, client: api_order_fn(p))
 
@@ -605,7 +773,7 @@ def status():
         except Exception:   # a list that cannot be read must not hide the rest
             KNOWN_CACHE.update(t=now, known=None, ap=None)
     kn = KNOWN_CACHE["known"]
-    return {"pending": pv, "last": None if not last else {k: last.get(k) for k in ("what", "outcome", "t_end")},
+    return {"pending": pv, "last": None if not last else {k: last.get(k) for k in ("what", "outcome", "t_end")} | {"age_s": max(0, int(now - last["t_end"]))},
             "rescue": rescue_iface(), "rollback_s": ROLLBACK_S, "known": kn, "ap": KNOWN_CACHE["ap"], "order": order_load(),
             "inet": {k: INET[k] for k in ("iface", "ok", "since", "lost_since", "was", "fallback_since", "prefer", "prefer_key")}}
 
@@ -664,6 +832,7 @@ def order_save(p, path=None):
     with INET_LOCK:
         INET.update(fallback_since=None, prefer=None, prefer_key=None)   # a new order: the source in use is the reference again
     FAILED.clear()
+    TRIED.clear()
     return {"order": o}
 
 
@@ -703,6 +872,8 @@ def enforce_order(rn, order=None, now=None, key=kind_key, exists=None):
         elif metric == want:
             ENFORCED[dev] = want   # set before a restart of Campaign: still ours to give back
             TRIED.pop(dev, None)
+            if FAILED.pop(dev, None):   # it held this time: said now, not at each new try
+                done.append("%s metric %s" % (dev, want))
             continue
         f = FAILED.get(dev)
         if f and f[0] == want and now - f[2] < RETRY_S:
@@ -713,17 +884,21 @@ def enforce_order(rn, order=None, now=None, key=kind_key, exists=None):
             if not f or f[1] != msg:
                 done.append("%s metric %s failed: %s" % (dev, want, msg))
             FAILED[dev] = (want, msg, now)
+            TRIED.pop(dev, None)   # set again after RETRY_S: the device may only have reconnected right after
             continue
         rc, o = rn(["nmcli", "device", "modify", dev, "ipv4.route-metric", str(want), "ipv6.route-metric", str(want)], timeout=15)
         if rc == 0:
-            FAILED.pop(dev, None)
+            again = bool(f) and f[0] == want and want != -1   # a new try of a metric that did not hold: told once it holds
+            if not again:
+                FAILED.pop(dev, None)
             TRIED[dev] = (want, metric)
             if want == -1:
                 ENFORCED.pop(dev, None)
                 TRIED.pop(dev, None)
             else:
                 ENFORCED[dev] = want
-            done.append("%s metric %s" % (dev, "of NetworkManager" if want == -1 else want))
+            if not again:
+                done.append("%s metric %s" % (dev, "of NetworkManager" if want == -1 else want))
         else:
             msg = M.first_line(o) or "exit status %d" % rc
             if not f or f[1] != msg or f[0] != want:   # one event per new failure, not one per look
@@ -785,6 +960,10 @@ def inet_alerts(now=None):
     with INET_LOCK:
         s = dict(INET)
     out = []
+    p = STATE["pending"]
+    if p:   # seen from every tab: the banner is in the Machine tab only
+        out.append(("warn", "Network: “%s” waits to be kept (Machine tab, Network): undone by itself at %s UTC"
+                    % (p["what"], time.strftime("%H:%M:%S", time.gmtime(p["deadline"]))), "net-pending"))
     if s["ever"] and s["ok"] is False and s["lost_since"]:
         out.append(("warn", "Internet LOST since %s UTC (it came through %s): the clock keeps its source, the dashboard works on the local networks"
                     % (time.strftime("%H:%M", time.gmtime(s["lost_since"])), s["was"] or "?"), "inet-lost"))
@@ -807,7 +986,10 @@ def enforce_now(rn, order):
     if LOCK.acquire(blocking=False):
         try:
             if quiet(rn):
-                finish_swaps(rn)
+                try:
+                    finish_swaps(rn)
+                except NetError:   # NetworkManager busy: next look
+                    pass
                 return enforce_order(rn, order)
         finally:
             LOCK.release()

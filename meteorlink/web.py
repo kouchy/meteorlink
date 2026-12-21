@@ -250,8 +250,10 @@ class Handler(BaseHTTPRequestHandler):
         """/api/machine/net: the interfaces, the Wi-Fi access point and the RDP server as seen from this browser's
         address, and the change of the network that waits for its confirmation (netconf.status)."""
         v = machine.net_status(self.client_address[0], self.headers.get("Host"))
-        if "error" not in v:
+        try:   # also when the interfaces could not be read: a change that waits keeps its Keep and Undo
             v["change"] = netconf.status()
+        except Exception as e:
+            v.setdefault("error", "%s: %s" % (type(e).__name__, e))
         return self.send_json(200, v)
 
     def get_machine_net_scan(self, q):

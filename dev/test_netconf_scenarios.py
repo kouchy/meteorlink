@@ -105,7 +105,7 @@ pv = NC.apply({"iface": BOX, "role": "client", "method": "manual", "address": "1
               rn=nm, rescue=SPARE, now=1200)
 eq((len(nm.ran("add")), nm.ran("clone"), nm.settings["meteorlink-enp86s0"]["ipv4.method"]), (2, [], "manual"), "1 the profile active is changed in place")
 nm.expire()   # nobody keeps it
-eq((NC.pending_view(nm, 1300), nm.state()), (None, kept), "1 left to its deadline: back to the change kept before")
+eq((NC.pending_view(nm, 1318), nm.state()), (None, kept), "1 left to its deadline: back to the change kept before")
 eq(NC.STATE["last"]["outcome"], "undone by NetworkManager: not confirmed in time", "1 the page is told")
 
 # ---- 2. the Wi-Fi: access point -> client of a known network -> access point again ----
@@ -210,18 +210,187 @@ pv, e = tried(NC.apply, {"iface": WIFI, "role": "client", "ssid": "Lab", "known"
 eq((e, sorted(n for n in nm.conns if "Lab" in n), len(nm.ran("clone")) - n_clone, nm.active[WIFI]), (None, ["meteorlink-wifi-Lab"], 0, "meteorlink-wifi-Lab"),
    "6 the next change finishes the swap first, then changes the profile in use in place")
 NC.undo(rn=nm, now=6301)
-# a clone left that is NOT in use beside its profile: nothing is guessed
+# a clone left beside its profile, neither in use (a change kept on a port without cable, a network out of reach):
+# no checkpoint holds it, so it is a change in place: it takes the place of its profile, with its priority
 reset()
 nm = with_known(meteor())
-nm.profile("meteorlink-wifi-Lab~new", "802-11-wireless", **dict(nm.settings["meteorlink-wifi-Lab"]))
-before = nm.state()
+nm.profile("meteorlink-wifi-Lab~new", "802-11-wireless", **dict(nm.settings["meteorlink-wifi-Lab"], **{"802-11-wireless.hidden": "yes", "connection.autoconnect-priority": "101"}))
 r, e = tried(NC.apply, {"iface": WIFI, "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=SPARE, now=6400)
-eq((e.code, nm.state()), (409, before), "6 a clone left that is not in use: refused, nothing deleted")
+eq((e, sorted(n for n in nm.conns if "Lab" in n), nm.settings["meteorlink-wifi-Lab"].get("802-11-wireless.hidden"), nm.settings["meteorlink-wifi-Lab"]["connection.autoconnect-priority"]),
+   (None, ["meteorlink-wifi-Lab", "meteorlink-wifi-Lab~new"], "yes", "100"), "6 a clone left, neither in use: it replaces its profile (never a dead end), then the change is made")
+NC.undo(rn=nm, now=6401)
+# the profile started again by hand while its clone was left: the clone is the one that goes
+reset()
+nm = with_known(meteor())
+nm.profile("meteorlink-wifi-Lab~new", "802-11-wireless", **dict(nm.settings["meteorlink-wifi-Lab"], **{"802-11-wireless.hidden": "yes"}))
+nm.active[WIFI] = "meteorlink-wifi-Lab"
+NC.finish_swaps(nm)
+eq((sorted(n for n in nm.conns if "Lab" in n), nm.settings["meteorlink-wifi-Lab"].get("802-11-wireless.hidden"), nm.active[WIFI]), (["meteorlink-wifi-Lab"], None, "meteorlink-wifi-Lab"),
+   "6 the profile in use beside a clone that is not: the clone is deleted, the profile untouched")
 # a profile made by hand whose name ends in -new is a profile like another
 reset()
 nm = meteor().profile("Lab-new", "802-11-wireless", **{"802-11-wireless.ssid": "Lab-new", "802-11-wireless.mode": "infrastructure"})
 NC.finish_swaps(nm)
 eq(("Lab-new" in nm.conns, [k["ssid"] for k in NC.known(nm)]), (True, ["Lab-new"]), "6 a network named ...-new is known, its profile untouched")
+
+
+# ---- 7. what an independent reading of the engine found ----
+# the checkpoints cannot be read while one lives (Campaign restarted during a change): never taken as "none"
+reset()
+nm = wifi_client()
+before = nm.state()
+NC.apply({"iface": WIFI, "role": "ap", "ssid": "meteor", "psk": "", "address": "10.42.0.1/24"}, rn=nm, rescue=SPARE, now=7000)
+waiting = nm.state()
+reset()
+nm.broken = ["get-property"]
+r, e = tried(NC.apply, {"iface": BOX, "role": "server"}, rn=nm, rescue=SPARE, now=7020)
+eq((e.code, nm.state(), NC.quiet(nm)), (502, waiting, False), "7 checkpoints not readable: no change, the clone not settled under a live checkpoint")
+nm.broken = []
+nm.expire()
+eq(nm.state(), before, "7 and NetworkManager still puts everything back")
+
+# a cable plugged while a change of a port without cable waits: the new role starts, not the old one
+reset()
+nm = meteor()
+NC.apply({"iface": SPARE, "role": "client"}, rn=nm, rescue="", now=7100)
+nm.plug(SPARE)
+eq((nm.active.get(SPARE), nm.settings["meteorlink-enp87s0~new"]["connection.autoconnect-priority"]), ("meteorlink-enp87s0~new", "1"), "7 the clone starts before its profile while both exist")
+NC.confirm(rn=nm, now=7110)
+eq((sorted(n for n in nm.conns if SPARE in n), nm.settings["meteorlink-enp87s0"]["ipv4.method"], nm.settings["meteorlink-enp87s0"]["connection.autoconnect-priority"], nm.active[SPARE]),
+   (["meteorlink-enp87s0"], "auto", "0", "meteorlink-enp87s0"), "7 kept: one profile, its name and its priority back")
+
+# the way back in is a Wi-Fi: the networks it joins by itself are not changed either
+reset()
+nm = with_known(meteor())
+st = nm.state()
+eq([tried(NC.set_known, p, rn=nm, rescue=WIFI)[1].code for p in ({"connection": "meteorlink-wifi-Lab", "priority": 5}, {"connection": "Gare", "delete": True})], [403, 403],
+   "7 priority and removal of a network of the way back in: refused")
+eq((nm.state(), tried(NC.set_known, {"connection": "Gare", "priority": 5}, rn=nm, rescue=SPARE)[1]), (st, None), "7 nothing changed; allowed when the way back in is a cable")
+# a profile of that network bound to another interface is not taken from it
+reset()
+nm = with_known(meteor()).profile("other-card", "802-11-wireless", **{"802-11-wireless.ssid": "Obs", "802-11-wireless.mode": "infrastructure", "connection.interface-name": "wlan9",
+                                                                      "802-11-wireless-security.key-mgmt": "wpa-psk", SECRET: "another passphrase!"})
+other = dict(nm.settings["other-card"])
+eq(str(tried(NC.apply, {"iface": WIFI, "role": "client", "ssid": "Obs", "known": True}, rn=nm, rescue=SPARE, now=7200)[1]), "Obs is not a known network: give its passphrase",
+   "7 a network known on another card only is not known here")
+NC.apply({"iface": WIFI, "role": "client", "ssid": "Obs", "psk": "a new passphrase"}, rn=nm, rescue=SPARE, now=7210)
+NC.confirm(rn=nm, now=7215)
+eq((nm.settings["other-card"], nm.active[WIFI]), (other, "meteorlink-wifi-Obs"), "7 its profile untouched, a profile of our own made")
+c = {"iface": WIFI, "kind": "wifi", "role": "client", "ssid": "Gare", "psk": None, "security": None, "hidden": False}
+eq(tried(NC.commands, c, nm, None, {"Gare": "wlan9"})[1].code, 409, "7 a profile in use on another interface is not moved")
+
+# the former profile cannot be deleted when the change is kept: never two profiles of one name
+reset()
+nm = with_known(meteor())
+NC.apply({"iface": WIFI, "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=SPARE, now=7300)
+nm.broken = ["connection delete"]
+out = NC.confirm(rn=nm, now=7310)
+eq(("could not be deleted yet" in out["kept"], sorted(n for n in nm.conns if "Lab" in n), [c for c in nm.ran("modify") if "connection.id" in c]),
+   (True, ["meteorlink-wifi-Lab", "meteorlink-wifi-Lab~new"], []), "7 the clone keeps its name while its profile is there")
+nm.broken = []
+NC.finish_swaps(nm)
+eq((sorted(n for n in nm.conns if "Lab" in n), nm.active[WIFI], nm.settings["meteorlink-wifi-Lab"]["connection.autoconnect-priority"]),
+   (["meteorlink-wifi-Lab"], "meteorlink-wifi-Lab", "100"), "7 settled at the next look")
+
+# a read that fails is not "there is none"
+reset()
+nm = meteor()
+st = nm.state()
+for broken in ("-f NAME,TYPE connection show", "802-11-wireless.mode,connection.interface-name"):
+    nm.broken = [broken]
+    r, e = tried(NC.apply, {"iface": WIFI, "role": "ap", "ssid": "meteor", "psk": ""}, rn=nm, rescue=SPARE, now=7400)
+    eq((e.code, "NetworkManager does not answer" in str(e), nm.state(), nm.ran("add"), len(nm.ck)), (502, True, st, [], 0), "7 %s not readable: no second access point made" % broken)
+nm.broken = []
+
+# the wall clock steps (chrony after a GPS fix): the change still waits its two minutes
+reset()
+nm = meteor()
+NC.apply({"iface": BOX, "role": "server"}, rn=nm, rescue=SPARE)
+real = NC.time.time
+NC.time.time = lambda: real() + 3600
+try:
+    eq(NC.pending_view(nm) is not None, True, "7 a step of the clock does not end the change")
+finally:
+    NC.time.time = real
+NC.undo(rn=nm)
+
+# the answer of CheckpointDestroy is lost, yet it went through: the change is kept, not said undone
+reset()
+nm = with_known(meteor())
+NC.apply({"iface": WIFI, "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=SPARE, now=7500)
+
+
+def lossy(cmd, timeout=4):
+    r = nm(cmd, timeout)
+    return (1, "Failed to activate: timeout") if "CheckpointDestroy" in cmd else r
+
+
+out, e = tried(NC.confirm, rn=lossy, now=7510)
+eq((e, sorted(n for n in nm.conns if "Lab" in n), NC.STATE["last"]["outcome"]), (None, ["meteorlink-wifi-Lab"], "kept"), "7 kept although the answer was lost")
+# NetworkManager restarted while a change waited: nothing was rolled back, and the page does not say "undone"
+reset()
+nm = with_known(meteor())
+NC.apply({"iface": WIFI, "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=SPARE, now=7600)
+nm.ck.clear()
+eq((NC.pending_view(nm, 7630), NC.STATE["last"]["outcome"][:20]), (None, "in place, not undone"), "7 checkpoint lost, the profile made is there: in place")
+NC.finish_swaps(nm)
+eq((sorted(n for n in nm.conns if "Lab" in n), nm.active[WIFI]), (["meteorlink-wifi-Lab"], "meteorlink-wifi-Lab"), "7 and its profile is settled")
+
+# the name of a network with a space at each end
+reset()
+nm = meteor().profile("by-hand", "802-11-wireless", **{"802-11-wireless.ssid": " Obs 3 ", "802-11-wireless.mode": "infrastructure",
+                                                       "802-11-wireless-security.key-mgmt": "wpa-psk", SECRET: "another passphrase!"})
+eq([k["ssid"] for k in NC.known(nm)], [" Obs 3 "], "7 known under its exact name")
+pv, e = tried(NC.apply, {"iface": WIFI, "role": "client", "ssid": " Obs 3 ", "known": True}, rn=nm, rescue=SPARE, now=7700)
+eq((e, nm.ran("add"), nm.settings["by-hand~new"]["802-11-wireless.ssid"]), (None, [], " Obs 3 "), "7 joined again with its profile, its name untouched")
+NC.undo(rn=nm, now=7701)
+
+# the network of a port that serves but is not connected (no address yet) is taken all the same
+reset()
+nm = meteor().profile("usb-port", "802-3-ethernet", connection__interface_name="enx00aa", ipv4__method="shared", ipv4__addresses="10.50.0.1/24")
+r, e = tried(NC.apply, {"iface": BOX, "role": "server", "address": "10.50.0.9/24"}, rn=nm, rescue=SPARE, now=7800)
+eq(str(e), "address of the machine: 10.50.0.0/24 overlaps 10.50.0.0/24, the network of the profile “usb-port” of enx00aa", "7 two ports never serve the same network")
+
+# a known network keeps what the request does not say: hidden, a fixed address
+reset()
+nm = meteor().profile("hid", "802-11-wireless", **{"802-11-wireless.ssid": "Cave", "802-11-wireless.mode": "infrastructure", "802-11-wireless.hidden": "yes",
+                                                   "ipv4.method": "manual", "ipv4.addresses": "10.60.0.7/24", "802-11-wireless-security.key-mgmt": "wpa-psk", SECRET: "another passphrase!"})
+NC.apply({"iface": WIFI, "role": "client", "ssid": "Cave", "known": True, "hidden": False}, rn=nm, rescue=SPARE, now=7900)
+NC.confirm(rn=nm, now=7905)
+eq((nm.settings["hid"]["802-11-wireless.hidden"], nm.settings["hid"]["ipv4.method"], nm.settings["hid"]["ipv4.addresses"]), ("yes", "manual", "10.60.0.7/24"),
+   "7 a hidden network known is joined again as it was")
+
+# Keep and Undo name the change they were shown
+reset()
+nm = meteor()
+pv = NC.apply({"iface": BOX, "role": "server"}, rn=nm, rescue=SPARE, now=8000)
+eq([tried(f, rn=nm, now=8001, cid="0")[1].code for f in (NC.confirm, NC.undo)] + [len(nm.ck)], [409, 409, 1], "7 a page left open on an older change acts on none")
+eq(tried(NC.inet_alerts, 8001)[0][0][2], "net-pending", "7 a change that waits is an alert, seen from every tab")
+eq(tried(NC.undo, rn=nm, now=8002, cid=pv["id"])[1], None, "7 the right one is undone")
+
+# a command that cannot even be run after the checkpoint: rolled back, nothing left waiting without its Undo
+reset()
+nm = meteor()
+st = nm.state()
+
+
+def dies(cmd, timeout=4):
+    if cmd[:3] == ["nmcli", "connection", "up"]:
+        raise OSError(24, "Too many open files")
+    return nm(cmd, timeout)
+
+
+r, e = tried(NC.apply, {"iface": BOX, "role": "server"}, rn=dies, rescue=SPARE, now=8100)
+eq((e.code, nm.state(), len(nm.ck), NC.STATE["pending"]), (502, st, 0, None), "7 an exception in the middle of a change: undone at once")
+
+# inputs at the edges
+V = lambda req: str(tried(NC.apply, req, rn=meteor(), rescue=SPARE, now=8200)[1])
+eq(V({"iface": WIFI, "role": "client", "ssid": "\ud800", "psk": "a new passphrase"}), "network name (SSID): not a text", "7 a name that is not a text is refused, not an error 500")
+eq(V({"iface": BOX, "role": "client", "method": "manual", "address": "169.254.3.4/16"})[:44], "fixed address: 169.254.3.4 is not an address", "7 a link-local fixed address is refused")
+eq(V({"iface": BOX, "role": "client", "method": "manual", "address": "192.168.7.4/24", "gateway": "192.168.7.4"})[:28], "router: 192.168.7.4 is not t", "7 the router is another machine")
+d = os.path.dirname(os.path.abspath(__file__))
+eq((tried(NC.rescue_iface, d, True)[1].code, NC.rescue_iface(d), NC.rescue_iface(os.path.join(d, "no-such-file"), True)), (502, None, None),
+   "7 a way back in that cannot be read stops a change; no file is none chosen")
 
 
 # ================= random sequences =================
