@@ -764,7 +764,7 @@ def wifi_gather(rn):
     return w
 
 
-# ---- every network interface: its role, its address, its link, the devices it serves; Internet and meteor.local ----
+# ---- every network interface: its role, its address, its link, the devices it serves; Internet and <name>.local ----
 USB_TETHER_DRIVERS = ("rndis_host", "cdc_ether", "cdc_ncm", "ipheth", "cdc_mbim", "qmi_wwan")   # a phone shared by USB
 NET_SKIP_TYPES = ("loopback", "wifi-p2p", "bridge", "tun", "dummy", "veth")
 
@@ -809,7 +809,7 @@ def parse_routes(out):
 
 
 def parse_avahi_conf(out):
-    """avahi-daemon.conf -> the interfaces meteor.local is limited to (None: every interface), and those left out."""
+    """avahi-daemon.conf -> the interfaces <name>.local is limited to (None: every interface), and those left out."""
     allow = deny = None
     sec = None
     for l in (out or "").splitlines():
@@ -830,7 +830,7 @@ def parse_avahi_conf(out):
 
 def ifaces_gather(rn):
     """The facts of every network interface (not the loopback, not the P2P device of the Wi-Fi), of the default
-    routes, of the connectivity NetworkManager found, and of Avahi (meteor.local)."""
+    routes, of the connectivity NetworkManager found, and of Avahi (<name>.local)."""
     f = {"devices": [], "conns": {}, "addrs": {}, "links": {}, "routes": [], "connectivity": None, "speed": {},
          "driver": {}, "neigh": {}, "hostname": None, "avahi": None, "avahi_allow": None, "avahi_deny": None, "tools": {}}
     rc, o = rn(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
@@ -895,7 +895,7 @@ def iface_kind(dev, driver):
 
 
 def ifaces_view(f, w, client_dev=None, client_ip=None):
-    """The interfaces as the page lists them, the source of Internet and where meteor.local is announced.
+    """The interfaces as the page lists them, the source of Internet and where <name>.local is announced.
     w: the Wi-Fi of net_view (its mode, network, devices), client_dev / client_ip: the interface and the address the
     browser comes through / from."""
     routes = f["routes"]

@@ -16,11 +16,8 @@ T=(tmux -L meteorlink)
 URLS="open http://10.42.0.1:8765/ (hotspot) or http://localhost:8765/"
 
 has_service() { systemctl --user is-enabled -q "$UNIT" 2>/dev/null; }
-stop_tmux() {   # also in the tmux server of the first versions, "geminids"
-    local a b
-    "${T[@]}" kill-session -t dashboard 2>/dev/null; a=$?
-    tmux -L geminids kill-session -t dashboard 2>/dev/null; b=$?
-    [ "$a" -eq 0 ] || [ "$b" -eq 0 ]
+stop_tmux() {
+    "${T[@]}" kill-session -t dashboard 2>/dev/null
 }
 
 case "${1:-}" in

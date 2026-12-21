@@ -49,7 +49,6 @@ refuse_root
 
 # --- profile ------------------------------------------------------------------------------------------------------
 if [ -z "$PROFILE" ]; then PROFILE="$(answer_get PROFILE || true)"; fi
-[ "$PROFILE" = mission ] && PROFILE=campaign   # the name of this profile before the application was called MeteorLink Campaign
 if [ -z "$PROFILE" ]; then
     if [ "$MODE" = check ]; then PROFILE=campaign; say "no --profile given: checking the profile 'campaign' (--profile catalog for a server that only browses recorded nights)"
     elif [ "$YES" = 1 ]; then die "--yes needs --profile campaign or --profile catalog"

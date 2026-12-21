@@ -457,12 +457,6 @@ is "campaign, second run: byte-identical" "$(snap)" "$before"
 is "campaign, second run: nothing run by the stubs" "$(mutations)" 0
 f="$(grep -rlE '^PROFILE[= ]' "$S/home" | head -1)"
 [ -n "$f" ] && ok "the profile is saved in the answers file" || bad "the profile is saved in the answers file"
-sed 's/^PROFILE\([= ]\).*/PROFILE\1mission/' "$f" > "$f.t" && mv "$f.t" "$f"
-go "" -- install/install.sh --check
-is "a profile saved as 'mission' by an older version is read as campaign: --check is clean" "$RC" 0
-hasnt "a profile saved as 'mission': not refused" 'unknown profile'
-go "" -- install/install.sh --yes
-is "a profile saved as 'mission': the next run writes campaign" "$(grep -cE '^PROFILE[= ]campaign' "$f")" 1
 go "$(printf 'p\n')" -- install/install.sh --profile campaign --only fmdt-src
 has "an existing clone: pull is offered and is fast-forward only" 'git -C .*/ws/fmdt pull --ff-only'
 is "an existing clone is never cloned again" "$(grep -c 'git clone' "$LOG")" 0

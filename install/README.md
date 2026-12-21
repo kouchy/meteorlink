@@ -58,7 +58,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `packages` | req | req | yes | `python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git` (+ `udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base` for campaign: disks, USB, the controls of a webcam (v4l2-ctl), the network as the Machine tab reads it; `python3-ldap3 python3-ruamel.yaml` for catalog: the accounts). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; tmux is only what `scripts/start_dashboard.sh` falls back on when the service is not installed. |
 | `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev libzstd-dev`, to build the Basler driver and FMDT (OpenCV draws the text in the clips; libzstd: the zstd segments of the Basler driver). |
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
-| `basler-build` | req | - | no | `make basler_meteor_night` in `drivers/basler/` of MeteorLink, where `campaign.py` looks for it (needs Pylon). A machine installed before keeps its clone `../basleracq`: it is no longer used, and never removed by `uninstall.sh`. |
+| `basler-build` | req | - | no | `make basler_meteor_night` in `drivers/basler/` of MeteorLink, where `campaign.py` looks for it (needs Pylon). |
 | `fmdt-src` | req | opt | no | `git clone --recurse-submodules` of FMDT (`../fmdt`), branch `develop`. |
 | `fmdt-build` | req | opt | no | `cmake` with the options of the FMDT README, then `make`: `build/bin/fmdt-detect-opt-no-fail`. |
 | `usbfs` | req | - | yes | `usbfs-memory.service`: 1000 MB of usbfs memory at every boot (the 16 MB default cannot stream the USB3 camera). |
@@ -179,7 +179,7 @@ written by Campaign) is offered too. Deleting a clone, the access point, a conne
 rule or the time sources, and putting the former name of the machine back, want the word `yes`.
 
 Never removed: anything that is not in the manifest (installed by hand, or already there), the Pylon SDK, the backups,
-`~/workspace/mission`, and the **data**: the nights and their `ground_truth.json` on the disks are never touched by
+and the **data**: the nights and their `ground_truth.json` on the disks are never touched by
 either script. MeteorLink's own state (`~/.local/state/meteorlink`, `meteor_dashboard` on a machine of the first versions: copies of the ground truth, presets, logs)
 is kept too, unless `--purge-data` is given: then each item is offered separately and wants the word `yes`.
 

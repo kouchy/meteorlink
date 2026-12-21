@@ -60,7 +60,7 @@ SHARE_DIR="$(first_install "$HOME/.local/share/meteorlink" "$HOME/.local/share/m
 MANIFEST="$STATE_DIR/install-manifest"
 ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (device names, labels...), reused as defaults
 WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../fmdt by default
-# the Basler driver, in this folder (it was the repository basleracq, cloned next to it); METEORLINK_BASLER_DIR: tests only
+# the Basler driver, in this folder; METEORLINK_BASLER_DIR: tests only
 ACQ_DIR="${METEORLINK_BASLER_DIR:-$HERE/drivers/basler}"
 FMDT_DIR="$WORKSPACE/fmdt"
 FMDT_REPO="${FMDT_REPO:-https://github.com/alsoc/fmdt.git}"
@@ -426,7 +426,6 @@ EOF
 
 # ================================================================================================================ #
 # The Basler driver: its sources are in this folder (drivers/basler), only its acquisition program is built here.
-# A machine installed before kept its clone ../basleracq: it is not used any more and never removed by this script.
 # ================================================================================================================ #
 check_basler_build() {
     local b="$ACQ_DIR/basler_meteor_night"
@@ -482,7 +481,7 @@ apply_fmdt_build() {
 remove_fmdt_build() { rm_builds fmdt-build; }
 
 # ================================================================================================================ #
-# usbfs memory (setup_meteor_root.sh of basleracq, before): Pylon needs more than the 16 MB default to stream in USB3
+# usbfs memory: Pylon needs more than the 16 MB default to stream in USB3
 # ================================================================================================================ #
 gen_usbfs_unit() {
     cat << 'EOF'
@@ -787,11 +786,8 @@ apply_dashboard_service() {
     write_file dashboard-service "$src" "$uf" 644 || rc=$?
     [ "$rc" = 0 ] || return "$rc"
     # a dashboard started by hand in tmux (start_dashboard.sh without the service) holds the port: stop that one only
-    local srv
     if [ "$PROFILE" != catalog ]; then
-        for srv in meteorlink geminids; do   # geminids: the tmux server of the first versions (2026)
-            if probe tmux -L "$srv" has-session -t dashboard 2> /dev/null; then run tmux -L "$srv" kill-session -t dashboard || true; fi
-        done
+        if probe tmux -L meteorlink has-session -t dashboard 2> /dev/null; then run tmux -L meteorlink kill-session -t dashboard || true; fi
     fi
     run systemctl --user daemon-reload || return 1
     enable_units dashboard-service user $now "$u" || return 1

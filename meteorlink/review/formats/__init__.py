@@ -1,7 +1,7 @@
 """Readers of the recording formats: one module per format, all with the same small interface.
 
     from meteorlink.review import formats
-    s = formats.open_session("/data/nights/2026-12-13")          # the format is recognised from the files
+    s = formats.open_session("/data/nights/2026-12-13/East")     # a camera of a night; the format is recognised from the files
     s = formats.open_session(path, "meteorlink-segments")  # or named
     s.frames, s.width, s.height, s.fps, s.start_utc
     raw = s.frame(0)             # the bytes of one frame, as the camera gave them
