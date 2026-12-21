@@ -77,10 +77,11 @@ def machine_paths(fl):
     return [{"what": a, "path": b, "info": c} for a, b, c in rows]
 
 
-def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None):
+def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None, live=False):
     """What an acquisition writes in its folder: the rows of Files & folders. planned: a night to come (its folders
     do not exist yet); plan: the plan of its night runner, when it is still the one of this acquisition; fmdt: the
-    FMDT of the status, while it runs. An acquisition of before has neither: its rows are what its folder holds."""
+    FMDT of the status, while it runs; live: it records now. An acquisition of before has neither: its rows are what
+    its folder holds, and what it holds none of is not listed (so for a night that has ended)."""
     plan = plan or {}
     fm = plan.get("fmdt") or {}
     w = []
@@ -93,7 +94,7 @@ def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None):
         w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
     else:   # a folder of its own, a night of before
         w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
-    past = not planned and not plan   # an acquisition of before: what it holds none of is not listed
+    past = not planned and not live   # it has ended: what it holds none of is not listed
     if n or not (nz or past):   # (none, with compressed segments: a night recorded compressed, or compressed since)
         w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
     if nz:
@@ -152,7 +153,7 @@ def paths_info(night, procs, fmdt):
         out = os.path.join(root, "<camera>") if root else None   # layout 3: the folder of each camera in the night
     nightn = plan.get("night") or (os.path.basename(out) if out else None)
     fm = plan.get("fmdt") or {}
-    w = night_rows(out, planned, plan, fmdt, nightn) if out else []
+    w = night_rows(out, planned, plan, fmdt, nightn, live=bool(night.get("running") or night.get("stopping"))) if out else []
     r = []
     if night.get("console_log") and not any(x[1] == night["console_log"] for x in w):
         w.append(("Night runner log", night["console_log"], ""))
