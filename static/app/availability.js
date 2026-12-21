@@ -56,7 +56,8 @@ export function updActions() {
 // ---------------- folders of the nights (Machine > Disks and folders): the night is recorded in the one chosen in Start ----------------
 const folderList = () => ((ST && ST.disk && ST.disk.folders) || (DEF && DEF.folders) || []).filter(f => f.write);
 const fval = f => f.path || f.key;   // a folder whose disk is not there has no path: its key stands for it
-export const selFolder = () => folderList().find(f => fval(f) === $('#f_folder').value) || null;
+export const folderOf = v => folderList().find(f => fval(f) === v) || null;   // the folder of a value of the list (a tab of Start keeps one)
+export const selFolder = () => folderOf($('#f_folder').value);
 export const nightBase = () => (selFolder() || {}).path || (DEF && DEF.base) || '(no folder of the nights)';
 let FOLDER_SIG = '';
 export function fillFolders() {   // the list follows the disks plugged in; the choice is kept (this browser), else the default one

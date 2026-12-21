@@ -201,7 +201,7 @@ The form has five sections. Sections 3 and 4 are inside a bar of tabs, **a tab p
 
 | Section | Fields |
 |---|---|
-| 1 Destination | folder of the nights, night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (one camera; the resulting paths are shown); **Keep free on the disk**, shared by the cameras that write on it |
+| 1 Destination | night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (one camera; the resulting paths are shown); **Keep free on the disk**, shared by the cameras that write on it. The folder of the nights is chosen per camera, in section 3 |
 | 2 Duration | stop time in UTC (`--until`, default: next day 05:45 UTC), or a duration in minutes |
 | 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), its **Name** (the name of its folder in the night, as in Camera / Replay), the settings of its driver, compression, the black level calibration |
 | 4 Detection | the FMDT preset (**See / edit** shows all of it), or **No detection** |
@@ -260,7 +260,8 @@ until its planned end (see [After a reboot](#after-a-reboot)).
 <a id="several-cameras"></a>**Several cameras.** Each camera records its own night, in its folder
 `<night>/<its name>/`, with its own runner. Above the sections Camera and Detection, a tab per camera to start, and
 **+ Add a camera** last: it adds a tab with the first camera that is free (in no other tab, not recording). Each tab
-holds the choices of its camera: the camera, the settings of its driver, the compression, the segment length, the RAM
+holds the choices of its camera: the camera, the settings of its driver, its **folder of the nights** (two cameras
+may record on two disks: each then has its own `<folder>/<night>/`), the compression, the segment length, the RAM
 pool, the black level, the FMDT preset or **No detection**; **×** removes a tab. A camera in a tab cannot be chosen in
 another one. The tabs and their choices are kept in the browser. **Start** launches every tab at once, after the
 pre-flight checks of each camera: the confirmation says once what is common to all (the disk, the GPS, the clock, the
@@ -268,8 +269,8 @@ stop time) and then each camera with its own checks and choices; each one then s
 camera to the ones that record, start it alone later (a tab with it only): Start refuses only a camera that records
 already, and names the tab that does. A camera preview or configuration is refused only on a camera that records.
 
-A banner always says what the button will start: **REAL NIGHT** (orange, real camera) or **SIMULATED NIGHT**
-(blue, no real camera). Clicking it runs the pre-flight checks; the confirmation lists the
+A banner always says what the button will start, one line per camera of the tabs with the folder it records in:
+**REAL NIGHT** (orange, real camera) or **SIMULATED NIGHT** (blue, no real camera). Clicking it runs the pre-flight checks; the confirmation lists the
 failed checks and the warnings.
 
 ## During the night

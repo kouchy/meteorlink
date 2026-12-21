@@ -534,14 +534,15 @@ def test_two_cameras(tmp):
         real = launch._start_night
         launch._start_night = lambda q: (seen.append(q) or (200, {"ok": True, "out": "/x/" + q["camera"]}))
         try:
-            code, r = launch.start_several({"night": "2026-12-20", "compress": "none", "segment_s": "120", "cameras": [
+            code, r = launch.start_several({"night": "2026-12-20", "compress": "none", "segment_s": "120", "folder": "/disk1", "cameras": [
                 {"camera": "fake:a", "settings": {"fps": 10}, "compress": "zstd", "segment_s": "60", "fmdt_off": True,
-                 "night": "1999-01-01"},
+                 "night": "1999-01-01", "folder": "/disk2"},
                 {"camera": "fake:b", "settings": {}, "fmdt_preset": "fmdt_x", "fmdt_off": False}]})
             assert code == 200 and r["started"] == 2, r
             a, b = seen
             assert a["camera"] == "fake:a" and a["compress"] == "zstd" and a["segment_s"] == "60" and a["fmdt_off"]
             assert a["settings"] == {"fps": 10} and a["night"] == "2026-12-20", a   # the night is common to all
+            assert a["folder"] == "/disk2" and b["folder"] == "/disk1", (a, b)      # its folder of the nights, else the common one
             assert b["compress"] == "none" and b["segment_s"] == "120" and b["fmdt_preset"] == "fmdt_x" and not b["fmdt_off"]
             assert "cameras" not in a
             code, r = launch.start_several({"cameras": [{"camera": "fake:a"}, {"camera": "fake:a"}]})

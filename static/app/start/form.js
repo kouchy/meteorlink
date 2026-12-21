@@ -1,7 +1,7 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
-import {fillFolders, nightBase, selFolder, updActions} from '../availability.js';
+import {fillFolders, folderOf, nightBase, selFolder, updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
@@ -116,7 +116,7 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   const t = Date.parse((fd.until || '') + 'Z');
   const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
   const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
-  if (!fd.out && fd.folder) q.set('folder', fd.folder);
+  if (!fd.out && (tab.folder || fd.folder)) q.set('folder', tab.folder || fd.folder);   // the folder of the nights of this camera
   if (!fd.out && fd.night) q.set('night', fd.night);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
   const r = await api('/api/preflight?' + q);
@@ -204,12 +204,13 @@ export function init() {
     const nBad = all.flat().filter(c => c.level === 'error').length, real = blocks.filter(b => b.real).length;
     const bad = common.filter(c => c.level === 'error'), warn = common.filter(c => c.level === 'warn');
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
-    const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc((selFolder() || {}).name || 'the chosen folder')}`
+    const where = [...new Set(tabs.map(x => (folderOf(x.folder) || selFolder() || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
+    const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc(where.join(' and ') || 'the chosen folder')}`
       : `SIMULATED NIGHT · no real camera`}</div>` +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table>${pfRows(bad)}</table>` : '') +
       (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
       (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
-      '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
+      '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
       row('Stops', fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
       row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
@@ -219,7 +220,7 @@ export function init() {
     if (!fd.until) delete fd.until;
     fd.settings = tabs[cur].settings || {};
     if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, segment_s: x.segment_s,
-                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off}));
+                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off, ...(x.folder ? {folder: x.folder} : {})}));
     $('#startMsg').textContent = many ? `starting ${tabs.length} cameras…` : 'starting…';
     const r = await api('/api/start', fd);
     $('#startMsg').textContent = '';

@@ -49,7 +49,8 @@ def last_choices(key):
 
 def start_several(p):
     """Several cameras at once (Start: a tab per camera). cameras: one entry per camera, {camera, settings, compress,
-    segment_s, ram_mb, fmdt_preset, fmdt_off} on top of the choices common to all (night, folder, end, options); a
+    segment_s, ram_mb, fmdt_preset, fmdt_off, folder} on top of the choices common to all (night, end, options; the
+    folder of the nights of a camera that gives none); a
     key alone ("driver:id") takes the settings and preset of its last night (its driver's defaults and the preset of
     its model when it has none). One after the other; each says its result."""
     items = [x if isinstance(x, dict) else {"camera": x, "_last": x != p.get("camera")} for x in p["cameras"]
@@ -66,7 +67,7 @@ def start_several(p):
         key = item["camera"]
         q = dict(p)
         q.pop("cameras", None)
-        q.update({k: v for k, v in item.items() if k != "_last" and k not in ("night", "folder", "out", "until", "duration_min")})
+        q.update({k: v for k, v in item.items() if k != "_last" and k not in ("night", "out", "until", "duration_min")})
         if item.get("_last"):
             last = last_choices(key)
             q["settings"] = last.get("settings") or {}

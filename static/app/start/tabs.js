@@ -1,6 +1,6 @@
 import {$, esc, notify} from '../base/core.js';
 import {store} from '../base/theme.js';
-import {camBusy, updActions} from '../availability.js';
+import {camBusy, folderOf, updActions} from '../availability.js';
 import {camChanged, updDest} from './form.js';
 import {updBlack} from './camera.js';
 import {CAMS, camOf, setValues} from './drivers.js';
@@ -11,7 +11,7 @@ import {updMode} from './options.js';
 // a time (the tab chosen); each tab keeps what was set for its camera: its driver's settings, compression, segment
 // length, RAM pool, FMDT preset or no detection. Start launches every tab at once, each camera with its own runner
 // and in its own folder of the night (<night>/<its name>). The other sections are common to all. The tabs and what
-// they hold are kept in this browser.
+// they hold are kept in this browser. The folder of the nights is a choice of each tab too (a camera per disk).
 export const TABS = {list: [], cur: 0, applying: false, busy: false};   // busy: Start runs (no other tab meanwhile)
 const KEY = 'start:tabs';
 
@@ -19,7 +19,7 @@ const KEY = 'start:tabs';
 export function readDom() {
   return {camera: $('#f_cam').value, settings: setValues($('#f_set')), compress: $('#f_cmp').value,
           segment_s: $('#f_seg').value.trim(), ram_mb: $('#f_ram').value.trim(),
-          fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').checked};
+          fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').checked, folder: $('#f_folder').value};
 }
 function persist() { store(KEY, JSON.stringify({list: TABS.list, cur: TABS.cur})); }
 export function saveCur() {   // the form into the tab shown
@@ -51,6 +51,7 @@ function applyNow(t) {
     else el.value = v !== undefined ? String(v) : '';
   });
   if (t.compress && [...$('#f_cmp').options].some(o => o.value === t.compress && !o.disabled)) $('#f_cmp').value = t.compress;
+  if (t.folder && [...$('#f_folder').options].some(o => o.value === t.folder && !o.disabled)) $('#f_folder').value = t.folder;   // (none of its own yet: the one shown)
   if ('segment_s' in t) $('#f_seg').value = t.segment_s || '';
   if ('ram_mb' in t) $('#f_ram').value = t.ram_mb || '';
   if ('fmdt_off' in t && !$('#f_fmdtOff').disabled) $('#f_fmdtOff').checked = !!t.fmdt_off;
@@ -83,6 +84,7 @@ export function tabIssue(t) {   // why the camera of a tab cannot start now ('' 
   if (!t.camera || !c) return 'its camera is not seen by the drivers now (Look again once it is plugged in)';
   if (b) return `it records a ${b.simulated ? 'simulated ' : ''}night already: stop it first (header), or remove its tab`;
   if (c.problem) return c.problem;
+  if (t.folder && (folderOf(t.folder) || {}).state !== 'ok') return 'its folder of the nights cannot be written now (Machine → Disks and folders): choose another one in its tab';
   if (!t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset, or tick “No detection”';
   return '';
 }
@@ -169,7 +171,7 @@ export function init() {
     if (b) selectTab(+b.dataset.i);
   });
   // every change of the fields of the tab shown is kept in it
-  ['#f_set', '#f_cmp', '#f_seg', '#f_ram', '#f_preset', '#f_fmdtOff'].forEach(s => {
+  ['#f_set', '#f_cmp', '#f_seg', '#f_ram', '#f_preset', '#f_fmdtOff', '#f_folder'].forEach(s => {
     $(s).addEventListener('change', saveCur); $(s).addEventListener('input', saveCur);
   });
 }
