@@ -160,9 +160,9 @@
     <div class="fsec"><div class="fsk"><span class="n">2</span>Duration<span class="sub">when the night stops by itself</span></div>
     <div class="row">
       <label>Stop at (UTC, --until)
-        <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS" autocomplete="off" title="Date and time of the end of the night, in UTC: typed, or picked with the calendar button"></label>
-      <label>or duration (min, if no --until)
-        <input name="duration_min" size="8"></label>
+        <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS" autocomplete="off" title="Date and time of the end of the night, in UTC: typed, or picked with the calendar button. Not used when a duration is typed."></label>
+      <label title="Minutes after the start. Typed, it takes the place of the stop time (greyed): empty it to stop at a time.">or duration (min, in place of the stop time)
+        <input name="duration_min" size="8" inputmode="decimal" autocomplete="off"></label>
       <span class="note" id="untilInfo" style="align-self:center"></span>
     </div>
     </div>

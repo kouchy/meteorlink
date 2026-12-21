@@ -1,9 +1,9 @@
 import {$, DEF, esc, setDis} from '../base/core.js';
-import {dtVal, formData} from '../base/datetime.js';
+import {formData} from '../base/datetime.js';
 import {nightBase} from '../availability.js';
 import {updUntil} from './form.js';
 import {camOf, driverOf} from './drivers.js';
-import {camNow, effPix} from './kind.js';
+import {camNow, durTyped, effPix, untilVal} from './kind.js';
 
 export function optRows(list) { return list.map(i => `<div class="lvl ${i.level === 'error' ? 'error' : 'warn'}">${i.level === 'error' ? '✖' : '⚠'} <b>${esc(i.label)}</b>: ${esc(i.msg)}</div>`).join(''); }
 function updAdv() {   // the advanced settings that differ from the defaults are named on the closed box
@@ -27,7 +27,7 @@ export function updMode() {
   const key = camNow(), cam = camOf(key), sim = !!(cam && cam.simulated), b = $('#startBtn'), bar = $('#modeBar');
   updAdv(); updUntil(); updDetection();
   const folder = $('#f_out').value.trim() || (DEF ? `${nightBase()}/${$('#f_night').value}` : '');
-  const when = $('#f_until').value ? 'until ' + dtVal($('#f_until')) + ' UTC' : $('#startForm').elements.duration_min.value ? 'for ' + $('#startForm').elements.duration_min.value + ' min' : 'until you stop it';
+  const when = durTyped() ? 'for ' + durTyped() + ' min' : untilVal() ? 'until ' + untilVal() + ' UTC' : 'until you stop it';
   if (!cam) {
     bar.textContent = 'No camera: the drivers see none (Look again once it is plugged in)'; bar.className = 'srcbar'; b.textContent = '▶ Start the night';
   } else if (sim) {

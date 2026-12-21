@@ -282,6 +282,7 @@ header > #elapsed { flex-shrink: 1; color: var(--text); }
   background: none; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--r-md) var(--r-md) 0; color: var(--text-muted); cursor: pointer; }
 .dtbtn:hover, .dtbtn.on { background: var(--surface-3); color: var(--accent-strong); }
 .dtwrap > input:disabled + .dtbtn { opacity: .4; cursor: not-allowed; }
+input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:disabled, textarea:disabled { opacity: .45; cursor: not-allowed; }   /* a field that is not used now: greyed, as the buttons */
 #dtPop { position: fixed; z-index: 90; display: flex; gap: var(--sp-5); padding: var(--sp-4); background: var(--glass-bg);
   border: 1px solid var(--glass-border); border-radius: var(--r-lg); box-shadow: var(--shadow-pop), var(--glass-hi);
   backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); color: var(--text); user-select: none; }
