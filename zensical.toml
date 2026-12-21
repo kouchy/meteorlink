@@ -82,6 +82,7 @@ nav = [
 
 [project.theme]
 language = "en"
+custom_dir = "overrides"            # overrides/main.html: the title of the tab of the home page
 logo = "assets/logo.svg"
 favicon = "assets/favicon.svg"
 font = false                       # the fonts of the system, as the Catalog: nothing loaded from another site

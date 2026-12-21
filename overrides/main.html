@@ -1,0 +1,10 @@
+{#- The theme of the documentation site, as Zensical gives it, with one change: the tab of the home page says
+    "MeteorLink - Documentation" (the theme would give "MeteorLink - MeteorLink", its title and the name of the site). -#}
+{% extends "base.html" %}
+{% block htmltitle %}
+  {% if page.url == "" %}{#- the home page (Zensical gives no page.is_homepage) #}
+    <title>{{ config.site_name }} - Documentation</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
