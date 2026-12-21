@@ -12,13 +12,25 @@ MeteorLink is two web applications that share one Python package and one interfa
 | **MeteorLink Campaign** | the machine at the telescope | starts, watches and stops a whole night of acquisition with real-time meteor detection ([FMDT](https://github.com/alsoc/fmdt)), then replays the night and labels what was detected, several people at once, from any phone or laptop on the Wi-Fi of the machine |
 | **MeteorLink Catalog** | a server | publishes the recorded nights as datasets: a timeline and a map, a viewer in the browser, downloads, labels proposed by visitors, and a version and a fingerprint to cite each dataset |
 
-Python 3.11 or newer, the standard library and numpy; the page of Campaign needs no Internet. The field machine
-runs Ubuntu 26.04 with a Basler camera (Pylon SDK). MeteorLink is in **beta**: it recorded its first campaign in
-December 2026.
+**Who it is for.** People who observe meteors with video cameras and want to keep every frame: a research team on
+a campaign, an observatory, an amateur with a webcam. And people who want to read such recordings: the formats are
+documented and a small Python package reads them.
+
+**State of the project.** MeteorLink is in **beta**: it recorded its first campaign in December 2026, and its
+formats and its HTTP API may still change. The field machine is installed and tried on Ubuntu 26.04 with a Basler
+camera (pylon SDK); USB webcams (V4L2) and videos played as a camera are supported through the same
+[driver contract](https://kouchy.github.io/meteorlink/dev/camera-drivers/), which is how another camera is added.
+The tests and the demos also run on macOS.
+
+**Built with** Python 3.11 or newer, its standard library and numpy; plain JavaScript modules in the browser, no
+build step. The page of Campaign needs no Internet.
 
 **Documentation: <https://kouchy.github.io/meteorlink/>** (the sources are in [`docs/`](docs/)).
 
 ## Try it without a camera
+
+**The interface, on simulated data.** Python 3.11 or newer is all it needs; nothing is installed and nothing is
+written outside a temporary folder:
 
 ```bash
 git clone https://github.com/kouchy/meteorlink && cd meteorlink
@@ -26,7 +38,21 @@ dev/run.sh                          # MeteorLink Campaign with a simulated night
 dev/run.sh --scenario running       # also: finished, idle, problems
 ```
 
-The page is the real one; the night, its meteors and its labels are simulated. Nothing is installed.
+The page is the real one; the night, its meteors and its labels are simulated.
+
+**A real night, from videos.** The `demo` camera driver plays your own videos as if a camera gave them: Campaign
+records, replays and labels them as any night (marked *simulated*). On Linux or macOS, with numpy
+([Python packages](#python-packages)) and ffmpeg:
+
+```bash
+mkdir -p ~/meteorlink-demo/nights
+cp drivers/demo/example-playlist.toml ~/meteorlink-demo/sky.toml     # then edit it: the paths of your videos
+python3 campaign.py serve --bind 127.0.0.1 --base ~/meteorlink-demo/nights --demo-playlists ~/meteorlink-demo
+```
+
+Open <http://127.0.0.1:8765/>, choose the demo camera in **Start** and start a short night. Detection during the
+night needs [FMDT](https://github.com/alsoc/fmdt) built (`--fmdt-bin`); without it, turn the detection off in
+Start. Campaign keeps its state in `~/.local/state/meteorlink` and its settings in `~/.config/meteorlink`.
 
 ## Install
 
@@ -63,7 +89,7 @@ The recordings are documented formats, and `meteorlink.review` reads them withou
 ```python
 from meteorlink.review import formats
 
-s = formats.open_session("/data/nights/2026-12-13")      # the format is recognised from the files
+s = formats.open_session("/data/nights/2026-12-13/East")   # the folder of a camera in a night
 print(s.frames, s.width, s.height, s.fps, s.pixel_format)
 pix = s.pixels(0)                    # the first frame as 16-bit values
 t = s.time_of(1000)                  # UTC time of frame 1000, in seconds since 1970
@@ -79,22 +105,32 @@ t = s.time_of(1000)                  # UTC time of frame 1000, in seconds since 
 campaign.py      MeteorLink Campaign: the dashboard (serve) and its operator password
 catalog.py       MeteorLink Catalog: check, fingerprint, index, serve, run-requests
 segz.py logz.py  the command lines of the compressed segments and of the FMDT per-frame logs
-night.py         the folder of a night: night.py migrate moves a night of layout 1 into layout 2
+night.py         the folder of a night: night.py migrate moves a night of an older layout into the current one
 nightrun.py      the night runner: records a night (driver, FMDT, GPS), started by Campaign in its own systemd unit
 meteorlink/      the Python package: campaign/, review/ (reads recorded nights), catalog/, machine/
 static/          the pages: HTML, styles, ES modules
-drivers/         camera drivers, separate programs: basler (formerly basleracq), demo (videos as a camera), v4l2 (webcams)
+drivers/         camera drivers, separate programs: basler (pylon), v4l2 (webcams), demo (videos as a camera)
 presets/fmdt/    the FMDT presets shipped with MeteorLink (Start offers them, and those made by the user)
 install/         install.sh, uninstall.sh and their steps
-system/          systemd units, polkit rules, the example of a front server
+system/          systemd units, the root helper of the time source, the example of a front server
 scripts/         start_dashboard.sh
 dev/             local demos, tests, static checks, the regression bench of the interface
 docs/            the documentation (Zensical)
-deploy.sh        sends a development copy to the field machine
+deploy.sh        sends a development copy to the field machine (rsync)
+.github/         the workflow that builds and publishes the documentation
 ```
 
-How it is built and why: [the developer guide](https://kouchy.github.io/meteorlink/dev/).
+How it is built and why, how to test a change, how to write a camera driver:
+[the developer guide](https://kouchy.github.io/meteorlink/dev/).
 
 ## Contributing and licence
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Code under the [MIT licence](LICENSE); documentation under CC-BY-4.0.
+See [CONTRIBUTING.md](CONTRIBUTING.md); coding agents read [AGENTS.md](AGENTS.md) first. Code under the
+[MIT licence](LICENSE); documentation under CC-BY-4.0.
+
+Third-party code kept in the repository, each under its own licence: the zstd decoders of the browser
+(`static/app/vendor/`: fzstd, MIT; a WebAssembly build of zstd, BSD), a subset of the Lucide icons
+(`static/ui/icons.js`, ISC) the land of the map from Natural Earth (`static/catalog/world.js`, public domain) and one recorded sound
+(a duck, CC0). The list, with versions: [Technical choices](https://kouchy.github.io/meteorlink/dev/choices/#third-party-code-in-the-repository).
+MeteorLink runs [FMDT](https://github.com/alsoc/fmdt) and the pylon SDK of Basler as separate programs; neither is
+part of this repository.
