@@ -63,6 +63,7 @@ reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteo
 | `restart_after_reboot`, `force`, `allow_internal` | the options of section 5 of Start |
 | `camera`, `settings`, `compress`, `folder`, `segment_s`, `ram_mb`, `fmdt_preset` or `fmdt_off` | the choices of one camera: its key `driver:id`, the settings of its driver, the codec, its folder of the nights, the length of a segment, the RAM frame pool, its FMDT preset or no detection |
 | `min_free_gb` | the free space to keep on the disk |
+| `compress_level` | optional, 1 to 19: the level of zstd or the acceleration of lz4, given to the driver (`--compress-level`); 1 when absent. No field of Start sets it |
 | `cameras` | several cameras at once: one object per camera with the keys of the line above, on top of the common ones; a bare key (`"driver:id"`) takes the choices of the last night of that camera |
 
 With `cameras` the answer is `{"ok", "started", "results": [{"camera", "code", "out" or "error", ...}], "out",

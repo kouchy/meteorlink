@@ -159,7 +159,9 @@ def needs_ffmpeg():
 # ------------------------------------------------------------------------------------------------------------------ #
 
 def test_manifests(tmp):
-    for d in ("demo", "v4l2", "basler"):
+    found = sorted(d for d in os.listdir(os.path.join(ROOT, "drivers")) if os.path.isfile(os.path.join(ROOT, "drivers", d, "driver.toml")))
+    assert {"demo", "v4l2", "basler"} <= set(found), found
+    for d in found:   # every driver of the repository, the ones added later too
         m = mldriver.load_manifest(os.path.join(ROOT, "drivers", d, "driver.toml"))
         assert m["name"] == d and os.access(os.path.join(ROOT, "drivers", d, m["binary"]), os.X_OK)
         names = {s["name"] for s in m["settings"]}

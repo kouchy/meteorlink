@@ -39,8 +39,8 @@ def main():
         if name == "fingerprint":
             p.add_argument("--jobs", type=int, default=None, help="processes that read at the same time (default: every core)")
         if name == "run-requests":
-            p.add_argument("--fmdt", required=True, help="the FMDT program (fmdt-detect-opt-no-fail of the night)")
-            p.add_argument("--opts", default=None, help="the fixed options of FMDT, as run_night.sh gives them "
+            p.add_argument("--fmdt", required=True, help="the FMDT program (fmdt-detect-opt-no-fail, the one the nights ran)")
+            p.add_argument("--opts", default=None, help="the fixed options of FMDT, as the night runner gives them "
                            "(default: %s)" % runner.DEFAULT_OPTS)
             p.add_argument("--once", action="store_true", help="run the requests waiting now, then stop (default: wait for more)")
             p.add_argument("--max-hours", type=float, default=None, help="a run that takes longer is stopped and failed "

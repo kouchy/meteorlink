@@ -49,7 +49,7 @@ FMDT_QUICK_S = 60          # an FMDT run shorter than this, not asked for, is a 
 FMDT_GIVE_UP = 5           # quick failures in a row: FMDT is given up for the night (the recording goes on)
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
 GPS_RETRY_S = 30
-CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s" for another period)
+CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s": another period, for the tests; no field of Start sets it)
 # time/chrony_<launch>.csv: when (UTC of the machine), the source chosen in Campaign (gps | internet | both | none),
 # then the 14 values of `chronyc -c tracking` (system_offset_s > 0: the clock of the machine is slow of the source)
 CLOCK_COLS = ("utc,source_chosen,ref_id,ref_name,stratum,ref_time,system_offset_s,last_offset_s,rms_offset_s,freq_ppm,"

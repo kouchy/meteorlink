@@ -25,7 +25,7 @@ What changes, from layout 1:
     seg_*.binz, seg_*.bin, seg_*.csv                      -> recording/
     session_*.json, summary_*.txt, acquisition.log       -> acquisition/
     *.pfs                                                 -> config/
-    gps_*.json, gps.log, gps.csv, chrony_*_*.txt, clock_sync.csv  -> time/
+    gps_*.json, gps.log, gps.csv, chrony_*.txt, chrony_*.csv, clock_sync.csv  -> time/
     fmdt_index.csv                                        -> fmdt/live/
     fmdt/<launch>_run_<n>/                                -> fmdt/live/<launch>_run_<n>/
     meteors/                                              -> fmdt/meteor_clips/
@@ -64,7 +64,7 @@ ROOT_FILES = (   # (pattern of a file at the root of a layout 1 night, its folde
     (r"seg_.+\.(binz|bin|csv)", RECORDING),
     (r"session_.+\.json|summary_.+\.txt|acquisition\.log", ACQUISITION),
     (r".+\.pfs", CONFIG),
-    (r"gps_.+\.json|gps\.log|gps\.csv|chrony_(start|end)_.+\.txt|clock_sync\.csv", TIME),
+    (r"gps_.+\.json|gps\.log|gps\.csv|chrony_.+\.(txt|csv)|clock_sync\.csv", TIME),
     (r"fmdt_index\.csv", FMDT_LIVE),
     (r"ground_truth(\.history)?\.jsonl?", GROUND_TRUTH),
 )

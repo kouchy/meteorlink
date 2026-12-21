@@ -3308,7 +3308,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # "kill <pid>": leave through the finally below (temporary folder removed)
     srv = ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.daemon_threads = True
-    print("Meteor dashboard LOCAL DEMO on http://%s:%d/  (scenario %s, simulated data ready in %.1f s, ground truth files in %s)"
+    print("MeteorLink Campaign LOCAL DEMO on http://%s:%d/  (scenario %s, simulated data ready in %.1f s, ground truth files in %s)"
           % (a.bind, a.port, a.scenario, time.time() - t0, TMP), flush=True)
     try:
         srv.serve_forever()

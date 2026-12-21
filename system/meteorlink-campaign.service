@@ -9,7 +9,7 @@ After=default.target
 ExecStart=/usr/bin/python3 %h/workspace/meteorlink/campaign.py serve
 Restart=on-failure
 RestartSec=5
-# Only the web server is stopped on stop/restart: the night (tmux server "meteorlink", preview) must never be killed
+# Only the web server is stopped on stop/restart: the night (its own systemd units, meteorlink-night-*) and the preview must never be killed
 KillMode=process
 
 [Install]

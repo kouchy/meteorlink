@@ -214,13 +214,15 @@ def pool_max_mb(mem):
 
 
 def recording_options(p, default_ram_mb=None):
-    """({segment_s, min_free_gb, ram_mb} given in Start, the others left to the driver), or (None, why not). Bounds: a
+    """({segment_s, min_free_gb, ram_mb, compress_level} given to /api/start, the others left to the driver), or (None,
+    why not). compress_level has no field in Start: the level of zstd or the acceleration of lz4, 1 when not given. Bounds: a
     segment of 10 s to 1 h; a frame pool of 64 MB to pool_max_mb of the memory of the machine, the one of the driver
     (default_ram_mb, ram_mb of its manifest) too when none is given: the pool is taken whole when the night starts."""
     rec = {}
     for key, what, lo, hi, whole in (("segment_s", "segment length (s)", 10, 3600, True),
                                      ("min_free_gb", "free space to keep (GB)", 0, 100000, False),
-                                     ("ram_mb", "RAM frame pool (MB)", 64, 1048576, True)):
+                                     ("ram_mb", "RAM frame pool (MB)", 64, 1048576, True),
+                                     ("compress_level", "compression level", 1, 19, True)):
         v = p.get(key)
         if v is None or str(v).strip() == "":
             continue

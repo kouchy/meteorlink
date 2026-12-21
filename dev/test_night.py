@@ -27,9 +27,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 LAUNCHES = ("20261213_174951", "20261214_054903", "20261214_055046", "20261214_061011")
 SESSIONS = ("20261213_174953.414614", "20261214_054905.607441", "20261214_055048.072261", "20261214_061013.405134")
 SUMMARIES = ("20261214_054504.226933", "20261214_055035.145123", "20261214_060918.988054", "20261214_062912.962310")
-PFS = "/home/cassagnea/workspace/basleracq/acA1920-40um_meteor.pfs"
+PFS = "/home/observer/workspace/basleracq/acA1920-40um_meteor.pfs"
 FIFO = "/run/user/1000/fmdt_meteor.fifo"
-LOGS = "/home/cassagnea/workspace/mission/output/13"
+LOGS = "/home/observer/workspace/mission/output/13"
 
 
 def write(path, text=""):
