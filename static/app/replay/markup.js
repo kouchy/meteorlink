@@ -56,10 +56,10 @@ const HTML = `
           <div class="setgrp">
             <span class="t">Style</span>
             <div class="setrow" title="Line on the object, or a box around it that does not cover it"><span class="l">Marker</span><select id="r_ovstyle"><option value="line">line</option><option value="box">box</option></select></div>
-            <div class="setrow" title="How visible the drawings are: lower it to see the object through them. Moving it sets every type of object to this value"><span class="l">Opacity</span>
-              <input type="range" id="r_ovalpha" min="10" max="100" step="5" value="45"><span id="r_ovalphaV" class="v"></span></div>
             <div class="setrow" title="Size of the names written next to the objects, in pixels of the screen: the same whatever the resolution of the image (16 by default)"><span class="l">Text size</span>
               <input type="range" id="r_ovtxtsz" min="8" max="40" step="1" value="16"><span id="r_ovtxtszV" class="v"></span></div>
+            <div class="setrow" title="How visible the drawings are: lower it to see the object through them. Moving it sets every type of object to this value"><span class="l">Global opacity</span>
+              <input type="range" id="r_ovalpha" min="10" max="100" step="5" value="45"><span id="r_ovalphaV" class="v"></span></div>
           </div>
           <div class="setgrp">
             <span class="t">Opacity by type of object <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400">· 0 % hides a type</span></span>
