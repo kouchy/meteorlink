@@ -534,17 +534,24 @@ def png_gray8(w, h, data):
 
 def render(seed, w, h, objs, g, q, meta):
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
+    t0 = time.perf_counter()
     base = sky(seed, w, h, f, (g * 7 + g // 3) % VARIANTS)
     nw, nh = len(range(0, w, f)), len(range(0, h, f))
     buf = bytearray(base)
     draw_objects(buf, nw, nh, f, objs, g)
     img, stats, lut = to_display(bytes(buf), q)
     meta.update(stats, scale=f)
+    t1 = time.perf_counter()
+    srv = meta.setdefault("srv", {"read": 0.3})   # the time of each step, as the real server says it (read: made up, nothing is read)
+    srv["image"] = round(1000 * (t1 - t0), 2)
     pk = q.get("pack", [""])[0]
     if pk in frames.PACKS and frames.np is not None:   # the compact form (deflate, zstd), made by the real planes_of
         meta.update(pack=pk, dw=nw, dh=nh)
-        return frames.planes_of(frames.np.frombuffer(bytes(buf), frames.np.uint8).reshape(nh, nw), lut, pk), meta
-    return png_gray8(nw, nh, img), meta
+        body = frames.planes_of(frames.np.frombuffer(bytes(buf), frames.np.uint8).reshape(nh, nw), lut, pk, srv)
+    else:
+        body = png_gray8(nw, nh, img)
+    srv["pack"] = frames.ms_since(t1)
+    return body, meta
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -2008,7 +2015,7 @@ def live_frame(w, now, q):
         objs, fmt, wd, hg, seed = n.active(g), n.fmt, n.w, n.h, n.sky
     else:
         raise ValueError("no acquisition running: start a night or a preview")
-    meta = {"w": wd, "h": hg, "fmt": fmt, "segment": seg, "frame_in_segment": k, "mtime": iso(now)}
+    meta = {"w": wd, "h": hg, "fmt": fmt, "segment": seg, "frame_in_segment": k, "mtime": iso(now), "fps": FPS, "srv": {"read": 0.3, "zero": 0.4}}
     png, meta = render(seed, wd, hg, objs, g, q, meta)
     meta.update(source=source, source_label=label, zero_pct=demo_zero_pct(w, now))
     return png, meta

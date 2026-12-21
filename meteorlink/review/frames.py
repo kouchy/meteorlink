@@ -7,6 +7,7 @@ downscale, png_gray8), which stay the way without numpy; or, asked, a compact fo
 import math
 import os
 import struct
+import time
 import zlib
 
 try:
@@ -127,18 +128,30 @@ def png_gray8(w, h, data):
     return _png(w, h, b"".join(b"\x00" + data[y * w:(y + 1) * w] for y in range(h)))
 
 
-def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pack=None):
+def ms_since(t0):
+    """Milliseconds since time.perf_counter() gave t0, to 0.01 (the time of a step, said with the image)."""
+    return round(1000 * (time.perf_counter() - t0), 2)
+
+
+def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pack=None, times=None):
     """(body, stats, width, height, kind) of a raw frame as the pages show it: to_display, then downscale by f.
     kind "png": a PNG, the same bytes with numpy (each step done the same way, the statistics on the same pixels) as
     without it. pack "deflate" or "zstd" (numpy only, else a PNG): the compact form a page decodes itself (planes_of),
-    smaller than the PNG on the Wi-Fi of a field machine; kind is then "planes"."""
+    smaller than the PNG on the Wi-Fi of a field machine; kind is then "planes". times (a dict): receives the ms of
+    its two steps, "image" (the pixels, the levels, the scale) and "pack" (the PNG or the compact form; "compress":
+    the part of it that deflate or zstd took, for a compact form)."""
     n = w * h
+    t0 = time.perf_counter()
     need = {"Mono8": n, "Mono12p": 3 * n // 2, "Mono12": 2 * n, "Mono16": 2 * n}.get(fmt)
     if np is None or need is None or n % 2 or len(data) < need:   # anything unusual: the reference way
         hi, lo = frame_to_hi_lo(data, w, h, fmt)
         img, stats = to_display(hi, lo, gain_pow, black, white, auto, stretch)
         img, w2, h2 = downscale(img, w, h, f)
-        return png_gray8(w2, h2, img), stats, w2, h2, "png"
+        t1 = time.perf_counter()
+        body = png_gray8(w2, h2, img)
+        if times is not None:
+            times.update(image=round(1000 * (t1 - t0), 2), pack=ms_since(t1))
+        return body, stats, w2, h2, "png"
     u8 = np.uint8
     if fmt == "Mono8":
         hi, lo = np.frombuffer(data, u8, n), None
@@ -167,11 +180,16 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
     stats, lut = _levels(np.sort(img[::_sample_step(n)]), black, white, auto, stretch)
     small = img.reshape(h, w)[::f, ::f] if f > 1 else img.reshape(h, w)
     h2, w2 = small.shape
+    t1 = time.perf_counter()
     if pack in PACKS:
-        return planes_of(small, lut, pack), stats, w2, h2, "planes"
-    raw = np.zeros((h2, w2 + 1), u8)                 # the filter byte of each row, then its pixels
-    raw[:, 1:] = np.frombuffer(lut, u8)[small]
-    return _png(w2, h2, raw.tobytes()), stats, w2, h2, "png"
+        body, kind = planes_of(small, lut, pack, times), "planes"
+    else:
+        raw = np.zeros((h2, w2 + 1), u8)                 # the filter byte of each row, then its pixels
+        raw[:, 1:] = np.frombuffer(lut, u8)[small]
+        body, kind = _png(w2, h2, raw.tobytes()), "png"
+    if times is not None:
+        times.update(image=round(1000 * (t1 - t0), 2), pack=ms_since(t1))
+    return body, stats, w2, h2, kind
 
 
 # the compact forms of a frame display_image makes (numpy needed): deflate, zstd when this Python has it (level 1:
@@ -179,7 +197,7 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
 PACKS = ("deflate",) + (("zstd",) if zstd else ())
 
 
-def planes_of(img, lut, pack="deflate"):
+def planes_of(img, lut, pack="deflate", times=None):
     """The compact form of a display image: zlib (deflate), or zstd (pack "zstd"), of its LUT (256 bytes: value -> grey shown), one byte
     saying which of the 8 bit planes of the values follow (bit 7: the plane of the top bit), then those planes, each
     packed 8 pixels a byte, rows after rows, the first pixel in the top bit. The values are those before the levels:
@@ -188,7 +206,11 @@ def planes_of(img, lut, pack="deflate"):
     used = int(np.bitwise_or.reduce(flat)) if flat.size else 0
     parts = [lut, bytes([used])] + [np.packbits((flat & (0x80 >> b)) != 0).tobytes() for b in range(8) if used & (0x80 >> b)]
     raw = b"".join(parts)
-    return zstd.compress(raw, 1) if pack == "zstd" else zlib.compress(raw, 1)
+    t0 = time.perf_counter()
+    out = zstd.compress(raw, 1) if pack == "zstd" else zlib.compress(raw, 1)
+    if times is not None:
+        times["compress"] = ms_since(t0)   # the compression alone (the rest of "pack": the bit planes)
+    return out
 
 
 def downscale(img, w, h, f):
@@ -205,14 +227,27 @@ def session_info(out):
     return read_json(max(files, key=os.path.getmtime), {}) if files else {}
 
 
+def session_fps(sess):
+    """Frames per second of an acquisition, from its session_*.json as read (a number, or a text that starts with
+    one); None when it does not say."""
+    try:
+        fps = float(str(sess.get("resulting_frame_rate") or sess.get("frame_rate") or "").split()[0])
+    except (ValueError, IndexError, AttributeError, OverflowError):
+        return None
+    return fps if 0 < fps < 100000 else None   # (not nan, not inf)
+
+
 def latest_frame(folder):
-    """Read the latest complete frame of the newest seg_*.bin / .binz in folder. Returns (data, meta) or raises."""
+    """Read the latest complete frame of the newest seg_*.bin / .binz in folder. Returns (data, meta) or raises.
+    meta "fps": the frame rate of the acquisition, when its session file says it."""
     sess = session_info(folder)
     if not sess:
         raise ValueError("no session_*.json in %s yet" % folder)
     w, h = int(sess["width"]), int(sess["height"])
     fb = int(sess["frame_bytes"])
     fmt = sess.get("pixel_format", "Mono8")
+    fps = session_fps(sess)
+    rate = {"fps": fps} if fps else {}
     segs = segz.list_segments(layout.Paths(folder).recording)
     for seg in reversed(segs[-3:]):
         if segz.is_compressed(seg):   # the newest record that is entirely written and whose CRC is right
@@ -220,8 +255,8 @@ def latest_frame(folder):
                 k, data = segz.latest_frame(seg)
             except (OSError, ValueError):
                 continue
-            return data, {"w": w, "h": h, "fmt": fmt, "segment": os.path.basename(seg), "frame_in_segment": k,
-                          "mtime": iso(os.path.getmtime(seg))}
+            return data, dict({"w": w, "h": h, "fmt": fmt, "segment": os.path.basename(seg), "frame_in_segment": k,
+                               "mtime": iso(os.path.getmtime(seg))}, **rate)
         try:
             size = os.path.getsize(seg)
         except OSError:
@@ -233,16 +268,24 @@ def latest_frame(folder):
             f.seek((k - 1) * fb)
             data = f.read(fb)
         if len(data) == fb:
-            return data, {"w": w, "h": h, "fmt": fmt, "segment": os.path.basename(seg), "frame_in_segment": k - 1,
-                          "mtime": iso(os.path.getmtime(seg))}
+            return data, dict({"w": w, "h": h, "fmt": fmt, "segment": os.path.basename(seg), "frame_in_segment": k - 1,
+                               "mtime": iso(os.path.getmtime(seg))}, **rate)
     raise ValueError("no complete frame yet in %s" % folder)
 
 
 def frame_zero_pct(data, w, h, fmt):
     """zero_pct of a raw frame. Mono16 is counted on its 16 bits: (hi, lo) keep the top 12 only, where a pixel of 1 to
     15 would read as 0."""
+    n = w * h
+    if np is not None and n and not n % 2:   # the same count on the raw bytes, a few ms instead of 20 (asked with every live image)
+        if fmt == "Mono12p" and len(data) >= 3 * n // 2:   # p0 = b0 | (b1 & 0x0F) << 8, p1 = b1 >> 4 | b2 << 4
+            t = np.frombuffer(data, np.uint8, 3 * n // 2).reshape(-1, 3)
+            b1 = t[:, 1]
+            return 100.0 * int(np.count_nonzero((t[:, 0] | (b1 & 0x0F)) == 0) + np.count_nonzero(((b1 >> 4) | t[:, 2]) == 0)) / n
+        if fmt in ("Mono12", "Mono16") and len(data) >= 2 * n:   # Mono12: its 12 bits, as (hi, lo) keep them
+            v = np.frombuffer(data, "<u2", n)
+            return 100.0 * int(np.count_nonzero((v if fmt == "Mono16" else v & 0x0FFF) == 0)) / n
     if fmt == "Mono16":
-        n = w * h
         lo8, hi8 = int.from_bytes(data[0:2 * n:2], "big"), int.from_bytes(data[1:2 * n:2], "big")
         return 100.0 * (lo8 | hi8).to_bytes(n, "big").count(0) / n
     return zero_pct(*frame_to_hi_lo(data, w, h, fmt))

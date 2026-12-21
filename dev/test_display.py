@@ -111,6 +111,37 @@ for fmt in ("Mono8", "Mono12p", "Mono12", "Mono16"):
                   % (fmt, w, h, "dark sky" if sky else "random", "every setting" if not bad else "differ: %s" % bad[:3]),
                   not bad)
 
+# the pixels at 0 of a raw frame: counted on the raw bytes with numpy, the same count as the reference way
+for fmt in ("Mono8", "Mono12p", "Mono12", "Mono16"):
+    for (w, h) in ((64, 48), (50, 31), (1920 // 8, 1200 // 8)):
+        if (w * h) % 2 and fmt == "Mono12p":
+            continue
+        n = w * h
+        size = {"Mono8": n, "Mono12p": 3 * n // 2}.get(fmt, 2 * n)
+        for kind in ("dark", "noise", "zero", "low bits"):
+            if kind == "zero":
+                data = bytes(size)
+            elif kind == "noise":
+                data = bytes(rnd.getrandbits(8) for _ in range(size))
+            elif kind == "low bits":   # values of 1 to 15: not 0, whatever the bits a display keeps
+                data = bytes(rnd.choice((0, 0, 1, 16)) for _ in range(size))
+            else:
+                data = bytes(rnd.choice((0, 0, 0, 3)) if i % 3 else 0 for i in range(size))
+            if fmt == "Mono12":   # 12 bits in 16: the top 4 are 0
+                data = bytes(b & 0x0F if i % 2 else b for i, b in enumerate(data))
+            fast = frames.frame_zero_pct(data, w, h, fmt)
+            frames.np = None
+            try:
+                ref = frames.frame_zero_pct(data, w, h, fmt)
+            finally:
+                frames.np = NP
+            check("pixels at 0, %s %dx%d %s: numpy counts as the reference (%.3f %%)" % (fmt, w, h, kind, ref), fast == ref)
+check("the frame rate of a session: a number, a text, none",
+      (frames.session_fps({"resulting_frame_rate": 25}), frames.session_fps({"resulting_frame_rate": "30.0 Hz"}),
+       frames.session_fps({"frame_rate": "12.5"}), frames.session_fps({}), frames.session_fps({"frame_rate": "auto"}),
+       frames.session_fps({"resulting_frame_rate": "nan"}), frames.session_fps({"resulting_frame_rate": 0, "frame_rate": 0})) ==
+      (25.0, 30.0, 12.5, None, None, None, None))
+
 # the reference way is still what it was: display_image without numpy = the functions it stands for
 w, h, data = 64, 48, frame("Mono12p", 64, 48, True)
 frames.np = None

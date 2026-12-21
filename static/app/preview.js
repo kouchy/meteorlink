@@ -1,7 +1,7 @@
 import {$, api, busy, esc, notify, placePop, sleep, ST} from './base/core.js';
 import {camBusy, PV_STOPPING, pvOf, updActions} from './availability.js';
 import {poll} from './monitor/status.js';
-import {rFitCanvas} from './replay/overlays.js';
+import {pack, packName, rBitmap, rFitCanvas} from './replay/overlays.js';
 import {dockAdd} from './replay/panels.js';
 import {R} from './replay/source.js';
 import {camOf, setValues} from './start/drivers.js';
@@ -11,7 +11,7 @@ import {camOf, setValues} from './start/drivers.js';
 // panel (c_cam), the buttons above it show each camera previewed now.
 // ---- camera preview source: the camera itself when no night runs (nothing kept, so no timeline)
 export function rPreviewInfo() {
-  R.info = {total: 0, live: false, bands: [], detected: [], expected: [], preview: true};
+  R.info = {total: 0, live: false, bands: [], detected: [], expected: [], preview: true, fps: R.info && R.info.preview ? R.info.fps : undefined};   // (fps: said by each image)
   $('#r_live').style.display = 'none';
   $('#r_periodL').style.display = '';
   $('#r_list').innerHTML = ''; $('#r_listNote').textContent = '';
@@ -43,19 +43,23 @@ export async function rFetchPreview() {
   const key = $('#c_cam').value;
   if (!pvOf(key)) return;   // this camera is not previewed (rPreviewInfo says so)
   const q = new URLSearchParams({camera: key, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0', _: Date.now()});
+  if (pack()) q.set('pack', pack());   // Image ▾ Transfer compress: the compact form, as for a night
   const t0 = performance.now();
   try {
     const r = await fetch('/api/frame.png?' + q).catch(() => null);
     if (!r) { $('#r_info').textContent = 'no answer from the dashboard'; return; }
     if (!r.ok) { $('#r_info').textContent = 'waiting for a frame: ' + ((await r.json().catch(() => ({}))).error || r.status); return; }
-    const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}');
+    const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
     if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key) return;   // another camera chosen meanwhile
-    R.img = await createImageBitmap(await r.blob()); R.meta = meta;
+    const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1}, img = await rBitmap(buf, meta, tm), t3 = performance.now();
+    if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key) return;
+    R.img = img; R.meta = meta; if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
     const c = $('#r_img'), b = R.img;
     if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; rFitCanvas(); }
     const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(b, 0, 0);   // (a night may have left its scale: draw.js)
     $('#r_info').textContent = `${meta.segment} #${meta.frame_in_segment} · ${meta.w}x${meta.h} ${meta.fmt} · 1/${meta.scale} · levels ${meta.black}-${meta.white}` +
-      ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${Math.round(performance.now() - t0)} ms`;
+      ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${buf.byteLength < 10000 ? (buf.byteLength / 1000).toFixed(1) : Math.round(buf.byteLength / 1000)} kB ${packName(meta)} · ${Math.round(performance.now() - t0)} ms`;
+    R.tm = {...tm, draw: performance.now() - t3, kb: buf.byteLength / 1000, srv: meta.srv, pack: packName(meta)};   // where the time went (the bubble of the refresh)
   } catch (e) { $('#r_info').textContent = 'error: ' + e; }
 }
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.

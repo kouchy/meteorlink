@@ -324,12 +324,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_live_frame(self, q):
         """/api/frame.png: the newest frame of the acquisition running (night or preview), its facts in X-Frame-Meta;
-        404 when nothing runs."""
+        with pack=deflate or pack=zstd its compact form (meta "pack"); 404 when nothing runs."""
         try:
             png, meta = live_frame(q)
         except (ValueError, KeyError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
-        return self.send_bytes(png, "image/png", {"X-Frame-Meta": json.dumps(meta)})
+        return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
+                               {"X-Frame-Meta": json.dumps(meta)})
 
     def get_replay_video(self, q):
         """/api/replay/video.mp4?folder=&a=&b= and the display settings (video.py): the frames as the page shows them,

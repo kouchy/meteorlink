@@ -94,8 +94,8 @@ function drawPop(open) { const p = $('#r_drawPop'); p.hidden = !open; $('#r_draw
 // browser inflates it (DecompressionStream, native; zstd: fzstd in JavaScript or zstd.wasm, app/vendor, loaded the first time), puts the bit
 // planes back into the values, then the values through the LUT into grey pixels. The same image as the PNG, smaller
 // on the Wi-Fi of a field machine. Image > Transfer compress: none (PNG), deflate, zstd (js) or zstd (wasm), remembered by this browser.
-const packSel = () => $('#r_pack') ? $('#r_pack').value : '';   // '', deflate, zstd (decoded in JavaScript), zstd-wasm
-const pack = () => { const v = packSel(); return v === 'deflate' && typeof DecompressionStream !== 'function' ? '' : v === 'zstd-wasm' ? 'zstd' : v; };   // asked to the server
+export const packSel = () => $('#r_pack') ? $('#r_pack').value : '';   // '', deflate, zstd (decoded in JavaScript), zstd-wasm
+export const pack = () => { const v = packSel(); return v === 'deflate' && typeof DecompressionStream !== 'function' ? '' : v === 'zstd-wasm' ? 'zstd' : v; };   // asked to the server
 let ZSTD = null, ZWASM = null;   // fzstd (app/vendor/fzstd.js), the decoder of app/vendor/zstd.wasm (dev/zstd_wasm): loaded once
 const unzstd = async buf => (await (ZSTD || (ZSTD = import('../vendor/fzstd.js')))).decompress(new Uint8Array(buf));
 async function unzstdWasm(buf) {   // zd_in: where the frame goes, zd_run: its size once decoded (< 0: an error), zd_out: where it is
@@ -114,9 +114,11 @@ function spread() {
   for (let v = 0; v < 256; v++) for (let k = 0; k < 8; k++) if (v & (0x80 >> k)) { if (k < 4) lo[v] |= 1 << (8 * k); else hi[v] |= 1 << (8 * (k - 4)); }
   return (SPREAD = [lo, hi]);
 }
-async function rUnpack(buf, w, h, how) {
+export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of its two steps (unzip, build)
+  const t0 = performance.now();
   const d = how === 'zstd' ? await (packSel() === 'zstd-wasm' ? unzstdWasm(buf) : unzstd(buf))
     : new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const t1 = performance.now();
   const n = w * h, size = (n + 7) >> 3, used = d[256], [lo, hi] = spread();
   const vals = new Uint8Array(size * 8), v32 = new Uint32Array(vals.buffer);
   let k = 257;
@@ -130,8 +132,18 @@ async function rUnpack(buf, w, h, how) {
   for (let v = 0; v < 256; v++) lut[v] = (0xFF000000 | (d[v] << 16) | (d[v] << 8) | d[v]) >>> 0;
   const img = new ImageData(w, h), o32 = new Uint32Array(img.data.buffer);
   for (let i = 0; i < n; i++) o32[i] = lut[vals[i]];
-  return createImageBitmap(img);
+  const bmp = await createImageBitmap(img);
+  if (tm) { tm.unzip = t1 - t0; tm.build = performance.now() - t1; }
+  return bmp;
 }
+// The image of an answer: a compact form (unpacked here) or a PNG (decoded by the browser); tm receives the ms it took
+export async function rBitmap(buf, meta, tm) {
+  if (meta.pack === 'deflate' || meta.pack === 'zstd') return rUnpack(buf, meta.dw, meta.dh, meta.pack, tm);
+  const t = performance.now(), bmp = await createImageBitmap(new Blob([buf], {type: 'image/png'}));
+  tm.png = performance.now() - t;
+  return bmp;
+}
+export const packName = meta => meta.pack ? (meta.pack === 'zstd' ? (packSel() === 'zstd-wasm' ? 'zstd wasm' : 'zstd js') : meta.pack) : 'png';
 // one frame asked to the server: {bmp, meta, ms, kb}, or {net: true} (no answer), {aborted: true} (no longer
 // needed), {error}
 async function rLoad(g, signal) {
@@ -143,11 +155,11 @@ async function rLoad(g, signal) {
   let r;
   try { r = await fetch(`/api/replay/frame.png?${rQuery()}&` + q, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
   if (!r.ok) return {error: (await r.json().catch(() => ({}))).error || r.status};
-  const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}');
+  const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
   try {
-    const buf = await r.arrayBuffer();
-    const bmp = meta.pack === 'deflate' || meta.pack === 'zstd' ? await rUnpack(buf, meta.dw, meta.dh, meta.pack) : await createImageBitmap(new Blob([buf], {type: 'image/png'}));
-    return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000};
+    const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1};   // where the time went (navigate.js: the bubble of the refresh)
+    const bmp = await rBitmap(buf, meta, tm);
+    return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000, tm};
   } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {error: 'the image cannot be read'}; }
 }
 // The frames asked, ready to be drawn: the AROUND frames on each side of the one shown are asked as soon as it is
@@ -179,7 +191,7 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
   rPause();
 }
 function rShow(f) {   // a frame that came: drawn, with its facts
-  const I = R.info, meta = f.meta;
+  const I = R.info, meta = f.meta, t0 = performance.now();
   R.img = f.bmp; R.meta = meta; R.g = meta.g; rMeteorNav();
   if (meta.total && meta.total > I.total) { I.total = meta.total; if (R.follow) R.v1 = Math.max(R.v1, I.total); }
   rDrawImage(); rDrawTimeline();
@@ -188,7 +200,8 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur((I.total - 1 - meta.g) / rFps())} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
-    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB${meta.pack ? ' ' + (meta.pack === 'zstd' ? (packSel() === 'zstd-wasm' ? 'zstd wasm' : 'zstd js') : meta.pack) : ' png'} · ${Math.round(f.ms)} ms`;
+    ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB ${packName(meta)} · ${Math.round(f.ms)} ms`;
+  if (f.tm) R.tm = {...f.tm, draw: performance.now() - t0, kb: f.kb, srv: meta.srv, pack: packName(meta)};
 }
 export async function rFetch(g) {
   const I = R.info; if (!I || !I.total) { $('#r_info').textContent = 'no frame yet'; return; }

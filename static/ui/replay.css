@@ -328,3 +328,17 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .camrow > .muted { grid-column: 1; font-size: var(--fs-sm); }
 .camrow > :last-child { grid-column: 2; grid-row: 1 / span 2; font-size: var(--fs-sm); white-space: nowrap; }
 #r_info:empty { display: none; }   /* no image (a camera without preview): no empty status line */
+/* beside the refresh of the live image: the images this page really shows per second, a warning when the refresh asked is not held */
+.transport .tgrp .btn.rfps, .btn.rfps { font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.transport .tgrp .btn.rfps.warn, .btn.rfps.warn { color: var(--warn); font-weight: 700; }
+.rfps ui-icon { vertical-align: -.15em; }
+/* its bubble: where the time of one refresh goes, a line per step (machine, network, this page), a bar for its share */
+.pop.rfpspop { padding: var(--sp-3); gap: var(--sp-2); font-size: var(--fs-xs); min-width: 24rem; }
+.rfpspop table { border-collapse: collapse; width: 100%; }
+.rfpspop th { text-align: left; font-weight: 600; color: var(--muted); padding: 0 var(--sp-2) var(--sp-1) 0; }
+.rfpspop td { padding: 2px var(--sp-2) 2px 0; }
+.rfpspop tr.first td { border-top: 1px solid var(--line); }
+.rfpspop td.g { color: var(--muted); font-weight: 600; } .rfpspop tr.tot td { font-weight: 700; }
+.rfpspop td.n, .rfpspop th:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+.rfpspop td.b { width: 6rem; padding-right: 0; } .rfpspop td.b i { display: block; height: .5rem; min-width: 1px; border-radius: 2px; background: var(--accent); }
+.rfpspop .note { margin: 0; } .rfpspop .note.warn { color: var(--warn); }

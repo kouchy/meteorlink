@@ -10,7 +10,7 @@ from meteorlink.campaign.camera import night_source_label, preview_kind
 from meteorlink.campaign import nightctl
 from meteorlink.campaign.night import current_night
 from meteorlink.review.frames import (
-    downscale, frame_to_hi_lo, frame_zero_pct, latest_frame, png_gray8, session_info, to_display, zero_pct,
+    PACKS, display_image, frame_to_hi_lo, frame_zero_pct, latest_frame, ms_since, session_info,
 )
 
 
@@ -172,7 +172,9 @@ def compress_estimate(camera=None):
 
 def live_frame(q):
     """The latest frame: of the night of the runner q["runner"] (Monitor, a camera chosen), else of the preview, else
-    of the night that records."""
+    of the night that records. (body, meta): a PNG, or with pack=deflate or pack=zstd the compact form of
+    frames.planes_of (meta "pack", the size of the image in "dw" x "dh"), as review.display_png. meta "srv": the ms of
+    each step (read the frame, count its pixels at 0, make the image, pack it)."""
     rid = (q.get("runner") or [None])[0]
     cam = (q.get("camera") or [None])[0]
     if rid and rid not in nightctl.runner_ids():
@@ -191,14 +193,19 @@ def live_frame(q):
     if not src:
         raise ValueError("no acquisition running: start a night or a preview")
     folder, source, label = src
+    t0 = time.perf_counter()
     data, meta = latest_frame(folder)
-    hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
-    meta["zero_pct"] = round(frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"]) if meta["fmt"] == "Mono16" else zero_pct(hi, lo), 2)
+    t1 = time.perf_counter()
+    meta["zero_pct"] = round(frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"]), 2)
+    srv = {"read": round(1000 * (t1 - t0), 2), "zero": ms_since(t1)}   # the ms of each step, said with the image
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
-    auto = q.get("auto", ["1"])[0] == "1"
-    img, stats = to_display(hi, lo, gain, float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]), auto,
-                            q.get("stretch", ["linear"])[0])
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
-    img, w, h = downscale(img, meta["w"], meta["h"], f)
-    meta.update(stats, source=source, source_label=label, scale=f)
-    return png_gray8(w, h, img), meta
+    pack = q.get("pack", [""])[0]
+    body, stats, w2, h2, kind = display_image(data, meta["w"], meta["h"], meta["fmt"], gain,
+                                              float(q.get("black", ["0"])[0]), float(q.get("white", ["255"])[0]),
+                                              q.get("auto", ["1"])[0] == "1", q.get("stretch", ["linear"])[0], f,
+                                              pack if pack in PACKS else None, times=srv)
+    meta.update(stats, source=source, source_label=label, scale=f, srv=srv)
+    if kind == "planes":
+        meta.update(pack=pack, dw=w2, dh=h2)
+    return body, meta
