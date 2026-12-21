@@ -21,6 +21,11 @@ FMDT in real time, and writes raw segments (`.bin`) or compressed ones (`.binz`,
 where lossless zstd is the default when the driver can write it on this machine. A night
 recorded by the demo driver is marked `simulated` in its `session_*.json`.
 
+The hours a disk holds, shown in Start and in the pre-flight checks, come from the data rate of the camera: the
+rates of the manifest, scaled to the size and frame rate asked in the settings, or to those the camera says it has
+(the videos of a demo camera). For a webcam whose size and rate are left to the device, the estimate is that of
+the first rate of the manifest: set the size and the rate to get the real one.
+
 The cameras of the demo driver are **playlists**: TOML files that list videos, or a folder of videos
 (`folder`, `pattern`), in `~/.config/meteorlink/drivers/demo/` or the folder given to
 `campaign.py serve --demo-playlists`. `drivers/demo/example-playlist.toml` is a commented example; see

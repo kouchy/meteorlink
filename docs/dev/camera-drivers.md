@@ -492,6 +492,9 @@ that Campaign passes the choice like any other setting:
 - **probe** reads `/sys/class/video4linux`: one camera per device (the node of index 0; index 1 is its metadata),
   with its name and the serial of its USB device.
 - **limits** of each webcam (probe): `v4l2-ctl --list-ctrls`, which opens the device without taking it: `exposure_us` from the range of `exposure_time_absolute` (units of 100 us), `gain` from the control `gain`, `controls` the names of its other controls. A webcam without one of them, or v4l2-ctl missing, has it off, with why. `fps`, `width` and `height` from `v4l2-ctl --list-formats-ext` (discrete modes, those of a UVC camera): from the lowest to the highest the camera offers, its modes in `note`. A UVC camera takes only the rates of its list: asked another one, it gives the nearest (a camera of 15 or 30 fps gives 15 when asked 1).
+- **Disk plan**: `probe` does not say the size and rate the device gives by itself, so while `width`, `height` or
+  `fps` are left at 0 the disk plan of Start counts the first `[[rates]]` line of the manifest. Set them to get the
+  rate of the mode asked.
 - **Settings**: `reader`, `input_format` (what the device sends: `auto`, `yuyv422`, `mjpeg`, `gray`...), `width`,
   `height`, `fps` (0: what the device gives by itself), `exposure_us` (0: left as the camera has it, often
   automatic; else manual exposure), `gain` (-1: left), `controls` (any other V4L2 control, `name=value,...`).
