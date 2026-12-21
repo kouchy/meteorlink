@@ -46,7 +46,7 @@ eq(p["ipv4.addresses"], "10.42.0.1/24", "nm address")
 eq(M.parse_nm_props("802-11-wireless.ssid:my\\:net\n802-11-wireless.band:--\n"), {"802-11-wireless.ssid": "my:net", "802-11-wireless.band": None}, "nm escaped ssid, empty value")
 i = M.parse_iw_info(S.IW_INFO)
 eq((i["iface"], i["mac"], i["ssid"], i["type"], i["channel"], i["freq_mhz"], i["width_mhz"], i["txpower_dbm"]),
-   ("wlp88s0f0", "6c:f6:da:66:10:3e", "meteor", "AP", 13, 2472, 20, 22.0), "iw info")
+   ("wlp88s0f0", "02:00:5e:20:10:3e", "meteor", "AP", 13, 2472, 20, 22.0), "iw info")
 i = M.parse_iw_info("Interface wlan0\n\tifindex 3\n\ttype managed\n\tsomething new 12\n")
 eq((i["iface"], i["type"], i["channel"], i["ssid"]), ("wlan0", "managed", None, None), "iw info, interface down")
 eq(M.parse_iw_info("")["iface"], None, "iw info empty")
@@ -87,7 +87,7 @@ v = view()
 w, r = v["wifi"], v["rdp"]
 eq((w["iface"], w["mode"], w["ssid"], w["security"], w["band"], w["channel"], w["freq_mhz"], w["address"], w["prefix"], w["autoconnect"]),
    ("wlp88s0f0", "ap", "meteor", "WPA2-Personal", "2.4 GHz", 13, 2472, "10.42.0.1", 24, True), "wifi nominal")
-eq(w["uuid"], "01996a2f-5650-47af-8f2e-6d0909737650", "uuid of the active connection")
+eq(w["uuid"], "0a1b2c3d-0000-4000-8000-00000000a001", "uuid of the active connection")
 eq([s["you"] for s in w["stations"]], [False, True, False], "your device is marked")
 eq([s["ip"] for s in w["stations"]], ["10.42.0.23", "10.42.0.57", "10.42.0.142"], "addresses of the devices (IPv4 preferred)")
 eq((w["you"]["via_wifi"], w["you"]["mac"]), (True, "f0:18:98:3b:77:d2"), "you are on the Wi-Fi")
@@ -115,7 +115,7 @@ eq(v["wifi"]["you"]["address"], None, "no client address")
 # ---- degraded ----
 v = view(nm_conn=S.NM_CONN.replace("autoconnect:yes", "autoconnect:no"))
 a = row(v, "wifi", "autoconnect")
-eq((a["level"], a["cmd"]), ("warn", "sudo nmcli connection modify 01996a2f-5650-47af-8f2e-6d0909737650 connection.autoconnect yes"), "autoconnect off")
+eq((a["level"], a["cmd"]), ("warn", "sudo nmcli connection modify 0a1b2c3d-0000-4000-8000-00000000a001 connection.autoconnect yes"), "autoconnect off")
 v = view(stations="")
 eq((v["wifi"]["stations"], row(v, "wifi", "stations")["value"]), ([], "0"), "empty station dump")
 v = view(nmcli=S.MISSING)
@@ -132,7 +132,7 @@ eq((v["wifi"]["address"], row(v, "wifi", "ip")["level"], any(s["you"] for s in v
 v = view(nm_device="lo:loopback:connected (externally):lo\nenp86s0:ethernet:connected:Wired\n", iw_dev="")
 eq((v["wifi"]["iface"], row(v, "wifi", "iface")["value"], v["wifi"]["you"]["via_wifi"]), (None, "no Wi-Fi interface", False), "no Wi-Fi device")
 eq(v["rdp"]["connect"], "10.42.0.1:3389", "without Wi-Fi address, the host used by the browser")
-v = view(nm_device="wlp88s0f0:wifi:disconnected:\n", iw_info="Interface wlp88s0f0\n\tifindex 4\n\taddr 6c:f6:da:66:10:3e\n\ttype managed\n", ip_addr="", host="localhost:8080")
+v = view(nm_device="wlp88s0f0:wifi:disconnected:\n", iw_info="Interface wlp88s0f0\n\tifindex 4\n\taddr 02:00:5e:20:10:3e\n\ttype managed\n", ip_addr="", host="localhost:8080")
 eq((v["wifi"]["mode"], row(v, "wifi", "mode")["level"], v["wifi"]["stations"], v["rdp"]["connect"]), ("off", "warn", None, None), "Wi-Fi off")
 v = view(nm_device="wlan0:wifi:connected:Home\\: box\n", nm_active="Home\\: box:11111111-2222-3333-4444-555555555555:802-11-wireless:wlan0\n",
          nm_conn="connection.id:Home\\: box\nconnection.autoconnect:yes\n802-11-wireless.mode:infrastructure\n802-11-wireless.ssid:Home\\: box\n"
@@ -200,7 +200,7 @@ eq(M.parse_routes("default via 10.0.0.1 dev a metric 600\ndefault via 192.168.1.
    "default routes, the one in use first")
 eq(M.parse_avahi_conf("[server]\n# allow-interfaces=x\nallow-interfaces = a, b\ndeny-interfaces=c\n[publish]\nallow-interfaces=z\n"),
    (["a", "b"], ["c"]), "avahi interfaces of [server] only")
-eq(M.parse_ip_links(S.IP_LINK)["enp87s0"], {"carrier": False, "up": True, "mac": "58:47:ca:75:fa:91"}, "no carrier")
+eq(M.parse_ip_links(S.IP_LINK)["enp87s0"], {"carrier": False, "up": True, "mac": "02:00:5e:10:00:91"}, "no carrier")
 n = nview()
 eq([(x["iface"], x["kind"], x["role"]) for x in n["ifaces"]],
    [("enp86s0", "ethernet", "client"), ("enp87s0", "ethernet", "unplugged"), ("wlp88s0f0", "wifi", "ap")], "the interfaces of meteor")

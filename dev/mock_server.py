@@ -2735,7 +2735,7 @@ def wifi_over(over, c, dev, act, addrs):
     """The Wi-Fi of the demo as access point with other settings, or as client of another network."""
     S, ifc = net_samples, c["iface"]
     ch = c.get("channel") or (6 if c["role"] == "client" else 13)
-    iw = "Interface %s\n\taddr 6c:f6:da:66:10:3e\n\tssid %s\n\ttype %s\n\tchannel %d (%d MHz), width: %s MHz, center1: %d MHz\n\ttxpower 22.00 dBm\n" % (
+    iw = "Interface %s\n\taddr 02:00:5e:20:10:3e\n\tssid %s\n\ttype %s\n\tchannel %d (%d MHz), width: %s MHz, center1: %d MHz\n\ttxpower 22.00 dBm\n" % (
         ifc, c["ssid"], "AP" if c["role"] == "ap" else "managed", ch, 2407 + 5 * ch, "40" if c.get("width") == "40" else "20", 2407 + 5 * ch)
     over["iw_info"] = iw
     if c["role"] == "ap":

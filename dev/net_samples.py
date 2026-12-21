@@ -9,19 +9,19 @@ lo:loopback:connected (externally):lo
 p2p-dev-wlp88s0f0:wifi-p2p:disconnected:
 enp87s0:ethernet:unavailable:
 """
-NM_ACTIVE = """ap-ssh:01996a2f-5650-47af-8f2e-6d0909737650:802-11-wireless:wlp88s0f0
-netplan-enp86s0:78726eb1-282c-32c9-9ecf-1556ab2dad8d:802-3-ethernet:enp86s0
+NM_ACTIVE = """ap-ssh:0a1b2c3d-0000-4000-8000-00000000a001:802-11-wireless:wlp88s0f0
+netplan-enp86s0:0a1b2c3d-0000-4000-8000-00000000a002:802-3-ethernet:enp86s0
 lo:51ed5454-a9ab-413a-95da-15d1b5682065:loopback:lo
 """
 # connection show of each active connection, as ifaces_gather asks it (named fields only)
-NM_IFACE = {"01996a2f-5650-47af-8f2e-6d0909737650": """connection.id:ap-ssh
+NM_IFACE = {"0a1b2c3d-0000-4000-8000-00000000a001": """connection.id:ap-ssh
 connection.type:802-11-wireless
 connection.autoconnect:yes
 connection.autoconnect-priority:0
 ipv4.method:shared
 ipv4.addresses:10.42.0.1/24
 ipv4.gateway:
-""", "78726eb1-282c-32c9-9ecf-1556ab2dad8d": """connection.id:netplan-enp86s0
+""", "0a1b2c3d-0000-4000-8000-00000000a002": """connection.id:netplan-enp86s0
 connection.type:802-3-ethernet
 connection.autoconnect:yes
 connection.autoconnect-priority:0
@@ -34,9 +34,9 @@ IP_ADDRS = """1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever 
 4: wlp88s0f0    inet 10.42.0.1/24 brd 10.42.0.255 scope global noprefixroute wlp88s0f0\\       valid_lft forever preferred_lft forever
 """
 IP_LINK = """1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
-2: enp86s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\\    link/ether 58:47:ca:75:fa:90 brd ff:ff:ff:ff:ff:ff\\    altname enx5847ca75fa90
-3: enp87s0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000\\    link/ether 58:47:ca:75:fa:91 brd ff:ff:ff:ff:ff:ff\\    altname enx5847ca75fa91
-4: wlp88s0f0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DORMANT group default qlen 1000\\    link/ether 6c:f6:da:66:10:3e brd ff:ff:ff:ff:ff:ff\\    altname wlx6cf6da66103e
+2: enp86s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\\    link/ether 02:00:5e:10:00:90 brd ff:ff:ff:ff:ff:ff\\    altname enx5847ca75fa90
+3: enp87s0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000\\    link/ether 02:00:5e:10:00:91 brd ff:ff:ff:ff:ff:ff\\    altname enx5847ca75fa91
+4: wlp88s0f0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DORMANT group default qlen 1000\\    link/ether 02:00:5e:20:10:3e brd ff:ff:ff:ff:ff:ff\\    altname wlx6cf6da66103e
 """
 ROUTES = "default via 192.168.12.1 dev enp86s0 proto dhcp src 192.168.12.96 metric 100 \n"
 ROUTE_GET = "10.42.0.57 dev wlp88s0f0 src 10.42.0.1 uid 1000 \n    cache \n"
@@ -66,14 +66,14 @@ NM_SEC = """802-11-wireless-security.key-mgmt:wpa-psk
 IW_INFO = """Interface wlp88s0f0
 \tifindex 4
 \twdev 0x1
-\taddr 6c:f6:da:66:10:3e
+\taddr 02:00:5e:20:10:3e
 \tssid meteor
 \ttype AP
 \twiphy 0
 \tchannel 13 (2472 MHz), width: 20 MHz, center1: 2472 MHz
 \ttxpower 22.00 dBm
 """
-IW_DEV = "phy#0\n\tUnnamed/non-netdev interface\n\t\twdev 0x2\n\t\taddr 6c:f6:da:66:10:3f\n\t\ttype P2P-device\n" + \
+IW_DEV = "phy#0\n\tUnnamed/non-netdev interface\n\t\twdev 0x2\n\t\taddr 02:00:5e:20:10:3f\n\t\ttype P2P-device\n" + \
     "".join("\t" + l + "\n" for l in IW_INFO.splitlines())
 
 

@@ -75,17 +75,17 @@ def test_helper():
         check("the files as they were are kept once (.meteorlink-orig)", read(tmp, "conf.d/gps.conf.meteorlink-orig") == GPS
               and read(tmp, "sources.d/ubuntu-ntp-pools.sources.meteorlink-orig") == UBUNTU)
         old = os.umask(0)
-        rc, res = helper(tmp, "set", "internet", "ntp.lip6.fr,192.168.1.10,2001:db8::1")
+        rc, res = helper(tmp, "set", "internet", "ntp.example.org,192.168.1.10,2001:db8::1")
         os.umask(old)
         modes = {f: oct(os.stat(os.path.join(d, f)).st_mode & 0o777) for d, _, fs in os.walk(etc) for f in fs if "meteorlink" in f}
         check("files written with mode 644 whatever the umask of the caller", set(modes.values()) == {"0o644"}, modes)
         c = timesource.config(etc)
         check("internet, own servers: they take the place of Ubuntu's", rc == 0 and c["mode"] == "internet" and not c["ubuntu"]
-              and c["servers"] == ["ntp.lip6.fr", "192.168.1.10", "2001:db8::1"], (res, c))
+              and c["servers"] == ["ntp.example.org", "192.168.1.10", "2001:db8::1"], (res, c))
         check("the servers of Ubuntu are then only watched", "noselect" in read(tmp, "sources.d/ubuntu-ntp-pools.sources").splitlines()[1])
-        rc, res = helper(tmp, "set", "gps", "ntp.lip6.fr")
+        rc, res = helper(tmp, "set", "gps", "ntp.example.org")
         c = timesource.config(etc)
-        check("back to the GPS: own servers kept, watched", rc == 0 and c["mode"] == "gps" and c["servers"] == ["ntp.lip6.fr"]
+        check("back to the GPS: own servers kept, watched", rc == 0 and c["mode"] == "gps" and c["servers"] == ["ntp.example.org"]
               and read(tmp, "sources.d/meteorlink.sources").rstrip().endswith("noselect"), (res, c))
         rc, res = helper(tmp, "set", "gps", "ubuntu")
         check("reset to the servers of Ubuntu: our file is removed, the two others are as at the start",
@@ -101,7 +101,7 @@ def test_helper():
         check("no temporary file left", not [f for _, _, fs in os.walk(tmp) for f in fs if f.endswith("-tmp")])
         before = {r: read(tmp, r) for r in ("conf.d/gps.conf", "sources.d/ubuntu-ntp-pools.sources")}
         for bad in ("", "a b", "a;rm -rf /", "-x", "a,,b", "a,a", "srv noselect", "a\nserver evil", "x" * 300, ",".join("s%d" % i for i in range(9)),
-                    "$(id)", "a/b", "ntp.lip6.fr.", "::::::::::::::::::::::::::::::::::::::::::", "::", "999.999.999.999", "noselect", "prefer",
+                    "$(id)", "a/b", "ntp.example.org.", "::::::::::::::::::::::::::::::::::::::::::", "::", "999.999.999.999", "noselect", "prefer",
                     "fe80::1%x\nserver 9.9.9.9 prefer trust iburst\npeer 1.1.1.1", "fe80::1%eth0", "ff02::1", "224.0.0.1"):
             rc, res = helper(tmp, "set", "internet", bad)
             check("refused: %r" % bad[:24], rc == 1 and not res.get("ok"), res)
@@ -111,7 +111,7 @@ def test_helper():
         check("a refusal writes nothing", before == {r: read(tmp, r) for r in before} and not os.path.exists(os.path.join(etc, "sources.d/meteorlink.sources")))
         with open(os.path.join(etc, "sources.d/meteorlink.sources"), "w") as f:
             f.write("server somebody.else iburst\n")
-        rc, res = helper(tmp, "set", "internet", "ntp.lip6.fr")
+        rc, res = helper(tmp, "set", "internet", "ntp.example.org")
         check("a meteorlink.sources written by someone else is left alone", rc == 1 and "left alone" in res.get("error", ""), res)
     with tempfile.TemporaryDirectory() as tmp:
         etc = tree(tmp, gps="makestep 1 -1\n")
@@ -237,9 +237,9 @@ def test_reader():
         check("GPS and servers both selectable: mode 'both' (chrony would choose)", timesource.config(etc)["mode"] == "both")
         etc = tree(tmp, gps=GPS.replace("delay 0.2", "delay 0.2 noselect"), ubuntu=UBUNTU)
         check("nothing selectable: mode 'none'", timesource.config(etc)["mode"] == "none")
-    for good in (None, ["ntp.lip6.fr"], ["10.0.0.1", "a-b.example.org"]):
+    for good in (None, ["ntp.example.org"], ["10.0.0.1", "a-b.example.org"]):
         check("accepted by the server: %r" % (good,), timesource.check_servers(good) == good)
-    for bad in ([], "ntp.lip6.fr", ["a b"], ["a", "A"], [5], ["-x"], ["a"] * 9, ["a,b"], ["fe80::1%x\nserver 9.9.9.9 prefer"], ["::"], ["noselect"]):
+    for bad in ([], "ntp.example.org", ["a b"], ["a", "A"], [5], ["-x"], ["a"] * 9, ["a,b"], ["fe80::1%x\nserver 9.9.9.9 prefer"], ["::"], ["noselect"]):
         try:
             timesource.check_servers(bad)
             check("refused by the server: %r" % (bad,), False)

@@ -15,7 +15,7 @@ import net_samples as S
 
 DEVICES = {"enp86s0": 2, "enp87s0": 3, "wlp88s0f0": 4}
 DEV_PATH = "/org/freedesktop/NetworkManager/Devices/%d"
-UUIDS = {"ap-ssh": "01996a2f-5650-47af-8f2e-6d0909737650", "netplan-enp86s0": "78726eb1-282c-32c9-9ecf-1556ab2dad8d", "lo": "51ed5454-a9ab-413a-95da-15d1b5682065"}
+UUIDS = {"ap-ssh": "0a1b2c3d-0000-4000-8000-00000000a001", "netplan-enp86s0": "0a1b2c3d-0000-4000-8000-00000000a002", "lo": "51ed5454-a9ab-413a-95da-15d1b5682065"}
 ALIASES = {"wifi-sec.": "802-11-wireless-security.", "wifi.": "802-11-wireless.", "con.": "connection.", "ip4.": "ipv4.", "ip6.": "ipv6."}
 SECRET = "802-11-wireless-security.psk"
 PSK = "s3cret pass!"
