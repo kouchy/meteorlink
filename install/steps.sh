@@ -262,12 +262,14 @@ show_diff() {
     DIFF_SHOWN="$DIFF_SHOWN|$1|"
 }
 
-# write_file [--root] [--owner user:group] STEP SOURCE DEST MODE
+# write_file [--root] [--owner user:group] [--replace] STEP SOURCE DEST MODE
 # 0 = written or already identical (WF=written|same), 10 = the existing file was kept (WF=kept), 1 = failure.
+# --replace: a file of our own whose content was just chosen by an answer: replaced without a second question and
+# without a backup.
 WF=""
 write_file() {
-    local rootopt="" root=0 owner="" step src dest mode cur rc=0 bak="-"
-    while :; do case "$1" in --root) rootopt=--root; root=1; shift ;; --owner) owner="$2"; shift 2 ;; *) break ;; esac; done
+    local rootopt="" root=0 owner="" force=0 step src dest mode cur rc=0 bak="-"
+    while :; do case "$1" in --root) rootopt=--root; root=1; shift ;; --owner) owner="$2"; shift 2 ;; --replace) force=1; shift ;; *) break ;; esac; done
     step="$1"; src="$2"; dest="$3"; mode="$4"; WF=""
     cur="$(tmpf current)"
     read_file "$dest" > "$cur" || rc=$?
@@ -279,13 +281,15 @@ write_file() {
             *) info "$dest exists and differs from what this script writes (- existing, + new):"
                diff -u "$cur" "$src" | sed -e '1,2d' -e 's/^/      /' || true ;;
         esac
-        if ! confirm "    Replace it (a backup is made next to it first)?" n; then WF=kept; info "kept: $dest"; return 10; fi
-        bak="$dest.meteorlink-bak-$STAMP"
-        case "$(dirname "$dest")" in   # a folder whose every file is run: the backup hidden (dot) and not executable
-            */dispatcher.d|*/dispatcher.d/*) bak="$(dirname "$dest")/.$(basename "$dest").meteorlink-bak-$STAMP" ;;
-        esac
-        run $rootopt cp -p "$dest" "$bak" || return 1
-        case "$bak" in */.*) run $rootopt chmod a-x "$bak" || return 1 ;; esac
+        if [ "$force" = 0 ] && ! confirm "    Replace it (a backup is made next to it first)?" n; then WF=kept; info "kept: $dest"; return 10; fi
+        if [ "$force" = 0 ]; then
+            bak="$dest.meteorlink-bak-$STAMP"
+            case "$(dirname "$dest")" in   # a folder whose every file is run: the backup hidden (dot) and not executable
+                */dispatcher.d|*/dispatcher.d/*) bak="$(dirname "$dest")/.$(basename "$dest").meteorlink-bak-$STAMP" ;;
+            esac
+            run $rootopt cp -p "$dest" "$bak" || return 1
+            case "$bak" in */.*) run $rootopt chmod a-x "$bak" || return 1 ;; esac
+        fi
     fi
     if [ ! -d "$(dirname "$dest")" ]; then run $rootopt install -d "$(dirname "$dest")" || return 1; fi
     if [ -n "$owner" ]; then run $rootopt install -m "$mode" -o "${owner%:*}" -g "${owner#*:}" "$src" "$dest" || return 1
@@ -1077,6 +1081,8 @@ check_wifi_ap() {
 apply_wifi_ap() {
     local ifc ssid name addr cur
     have nmcli || { info "nmcli not found: NetworkManager is needed"; return 1; }
+    nm_allowed || return 1
+    NET_TAKEN_READ=0
     cur="$(ap_find || true)"
     if [ -n "$cur" ]; then
         info "the access point connection '$cur' already exists: it is not modified, and no second one is created"
@@ -1087,13 +1093,14 @@ apply_wifi_ap() {
     [ -n "$ifc" ] || { info "no Wi-Fi interface"; return 1; }
     ask_value AP_SSID "Name of the Wi-Fi network (SSID; by default the name of the machine)" "$(machine_name_wanted)"; ssid="$VALUE"
     ask_value AP_NAME "Name of the NetworkManager connection" "meteorlink-ap"; name="$VALUE"
-    ask_value AP_ADDRESS "Address of this machine on that network (its clients get the others from NetworkManager)" "10.42.0.1/24"; addr="$VALUE"
+    ask_addr AP_ADDRESS "Address of this machine on that network (its clients get the others from NetworkManager)" "10.42.0.1/24" served "$ifc" || return 1; addr="$VALUE"
+    shared_ready
     if [ "$DRY" = 1 ]; then info "(the WPA2 passphrase would be asked here, not shown)"; SECRET="passphrase-not-asked-in-a-dry-run"
     else ask_secret "WPA2 passphrase of the network" 8 63 || return 1; fi
     cur="$(probe nmcli -t -f DEVICE,STATE,CONNECTION device 2> /dev/null | sed -n "s/^$ifc:connected://p" | head -1 || true)"
     [ -z "$cur" ] || info "NOTE: $ifc is connected to '$cur' now. NetworkManager may switch it to the access point at once."
     # no sudo on purpose: the arguments of a sudo command go to the system journal, and the passphrase is one of
-    # them. NetworkManager asks for the rights itself when the session is not allowed to add a system connection.
+    # them. At the console NetworkManager asks for the rights itself; through SSH it cannot (nm_allowed, polkit-net).
     RUN_REDACT="$SECRET"
     if ! run nmcli connection add type wifi ifname "$ifc" con-name "$name" autoconnect yes ssid "$ssid" \
             802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv4.addresses "$addr" \
@@ -1127,6 +1134,105 @@ EOF
 # ================================================================================================================ #
 NET_PREFIX=meteorlink-
 NET_CHANGED=""
+NET_ADDED=""
+# ip4_net A.B.C.D/NN : "first last host prefix" of its network, as integers; 1 = not an IPv4 address with its prefix
+ip4_net() {
+    local ip p a b c d x n m
+    case "$1" in */*) ;; *) return 1 ;; esac
+    ip="${1%/*}"; p="${1##*/}"
+    IFS=. read -r a b c d << EOF
+$ip
+EOF
+    for x in "$a" "$b" "$c" "$d" "$p"; do
+        case "$x" in ''|*[!0-9]*|????*) return 1 ;; esac
+    done
+    a=$((10#$a)); b=$((10#$b)); c=$((10#$c)); d=$((10#$d)); p=$((10#$p))
+    [ "$a" -le 255 ] && [ "$b" -le 255 ] && [ "$c" -le 255 ] && [ "$d" -le 255 ] && [ "$p" -le 32 ] || return 1
+    n=$(( (a << 24) + (b << 16) + (c << 8) + d ))
+    m=$(( p == 0 ? 0 : (0xFFFFFFFF << (32 - p)) & 0xFFFFFFFF ))
+    printf '%s %s %s %s\n' "$(( n & m ))" "$(( (n & m) | (0xFFFFFFFF ^ m) ))" "$n" "$p"
+}
+# The networks this machine is on, or will be on after this run: one "interface address/prefix" per line.
+NET_TAKEN=""; NET_TAKEN_READ=0
+net_taken() { [ "$NET_TAKEN_READ" = 1 ] || { NET_TAKEN="$(probe ip -o -4 addr show 2> /dev/null | awk '$2 != "lo" { print $2, $4 }' || true)"; NET_TAKEN_READ=1; }; }
+net_take() {                                            # net_take IFACE [address/prefix] : what IFACE will have (nothing: not known yet)
+    net_taken
+    NET_TAKEN="$(printf '%s\n' "$NET_TAKEN" | awk -v i="$1" '$1 != i')"
+    [ -z "${2:-}" ] || NET_TAKEN="$NET_TAKEN
+$1 $2"
+}
+# net_addr_ok ADDRESS served|fixed IFACE : 0, or 1 with the reason in WHY. The same rules as the Machine tab
+# (meteorlink/machine/netconf.py): the prefix given, an address of a machine, apart from every network this machine
+# is on; a network served is private and /16 to /30.
+WHY=""
+net_addr_ok() {
+    local r lo hi h p o ol oh x ifc a
+    r="$(ip4_net "$1")" || { WHY="not an IPv4 address with its prefix, as 10.43.0.1/24"; return 1; }
+    read -r lo hi h p << EOF
+$r
+EOF
+    if [ "$p" -lt 31 ] && { [ "$h" = "$lo" ] || [ "$h" = "$hi" ]; }; then WHY="it is the address of the network itself, not of a machine on it"; return 1; fi
+    if [ "$2" = served ]; then
+        [ "$p" -ge 16 ] && [ "$p" -le 30 ] || { WHY="a network served has a prefix from /16 to /30"; return 1; }
+        [ "$((h >> 24))" = 10 ] || [ "$((h >> 20))" = "$((0xAC1))" ] || [ "$((h >> 16))" = "$((0xC0A8))" ] || {
+            WHY="a network served has a private address (10.x, 172.16-31.x, 192.168.x)"; return 1; }
+    fi
+    net_taken
+    while read -r ifc a; do
+        [ -n "$a" ] && [ "$ifc" != "$3" ] || continue
+        o="$(ip4_net "$a")" || continue
+        read -r ol oh x x << EOF
+$o
+EOF
+        if [ "$lo" -le "$oh" ] && [ "$ol" -le "$hi" ]; then WHY="it overlaps $a, the network of $ifc"; return 1; fi
+    done << EOF
+$NET_TAKEN
+EOF
+}
+# ask_addr KEY "question" default served|fixed IFACE [word] : VALUE = a valid address with its prefix, or the word;
+# saved once it is valid, asked again (3 times at most) when it is not
+ask_addr() {
+    local def ans tries=0
+    def="$(answer_get "$1")" || def="$3"
+    while :; do
+        if [ "$YES" = 1 ]; then ans="$def"; info "$2: ${def:-(empty)} (--yes)"
+        else printf '    %s [%s]: ' "$2" "$def"; ans=""; IFS= read -r ans || echo; ans="${ans:-$def}"; fi
+        if { [ -n "${6:-}" ] && [ "$ans" = "$6" ]; } || net_addr_ok "$ans" "$4" "$5"; then VALUE="$ans"; answer_set "$1" "$ans"; return 0; fi
+        info "${ans:-(empty)}: $WHY"; tries=$((tries + 1))
+        if [ "$YES" = 1 ] || [ "$tries" -ge 3 ]; then return 1; fi
+    done
+}
+# ask_ips KEY "question" default : VALUE = IPv4 addresses separated by commas, or empty for the word none (the only
+# way to drop a value saved by an earlier run); saved once valid
+ask_ips() {
+    local def ans x ok tries=0
+    def="$(answer_get "$1")" || def="$3"
+    [ -n "$def" ] || def=none
+    while :; do
+        if [ "$YES" = 1 ]; then ans="$def"; info "$2: $def (--yes)"
+        else printf '    %s [%s]: ' "$2" "$def"; ans=""; IFS= read -r ans || echo; ans="${ans:-$def}"; fi
+        if [ "$ans" = none ] || [ "$ans" = - ]; then VALUE=""; answer_set "$1" none; return 0; fi
+        ans="$(printf '%s' "$ans" | tr -s ' ,' ',,' | sed -e 's/^,//' -e 's/,$//')"; ok=1
+        for x in $(printf '%s' "$ans" | tr ',' ' '); do ip4_net "$x/32" > /dev/null || ok=0; done
+        if [ "$ok" = 1 ] && [ -n "$ans" ]; then VALUE="$ans"; answer_set "$1" "$ans"; return 0; fi
+        info "$ans: IPv4 addresses as 192.168.1.1, separated by commas, or none"; tries=$((tries + 1))
+        if [ "$YES" = 1 ] || [ "$tries" -ge 3 ]; then return 1; fi
+    done
+}
+# nm_allowed : 0 unless NetworkManager says this session may not change the connections of the system (through SSH
+# no question can be asked: the step polkit-net gives the right)
+nm_allowed() {
+    case "$(probe nmcli -t general permissions 2> /dev/null | sed -n 's/^org\.freedesktop\.NetworkManager\.settings\.modify\.system://p' | head -1 || true)" in
+        no|auth) info "NetworkManager does not let $ME change the connections of the system from this session (through SSH it"
+                 info "cannot ask for a password): install the step polkit-net first, or run this step at the console."
+                 next "The right to change the network: install/install.sh --only polkit-net"; return 1 ;;
+    esac
+}
+shared_ready() {                                        # a network served needs the DHCP server NetworkManager starts
+    have dnsmasq || [ -x "$R/usr/sbin/dnsmasq" ] || {
+        info "NOTE: dnsmasq is not installed: NetworkManager needs it to give the addresses on a network it serves"
+        next "A network served gives no address without dnsmasq: sudo apt install dnsmasq-base"; }
+}
 key_of() { printf '%s' "$1" | tr -c 'A-Za-z0-9' _; }
 net_devs() {                                            # net_devs ethernet|wifi : the interfaces of this type
     local d
@@ -1178,8 +1284,35 @@ net_con_set() {                                         # net_con_set IFACE TYPE
     else
         run nmcli connection add type "$t" ifname "$d" con-name "$n" autoconnect yes connection.autoconnect-priority 100 "$@" || return 1
         mf_add net-roles nmcon "$n"
+        NET_ADDED="$NET_ADDED $n"
     fi
     NET_CHANGED="$NET_CHANGED $n"
+}
+# What is asked is first written down (net_plan), checked as a whole, and only then run (net_plan_run): a question
+# that fails, a passphrase typed wrong or an address refused leaves nothing made.
+PLAN=()
+net_plan() { local d="$1" t="$2"; shift 2; PLAN+=("$d" "$t" "$#" "$@"); }
+net_plan_run() {
+    local i=0 n
+    while [ "$i" -lt "${#PLAN[@]}" ]; do
+        n="${PLAN[$((i + 2))]}"
+        net_con_set "${PLAN[$i]}" "${PLAN[$((i + 1))]}" "${PLAN[@]:$((i + 3)):$n}" || return 1
+        i=$((i + 3 + n))
+    done
+}
+net_failed() {                                          # a command failed half-way: say what is in place, offer to take back what was made
+    local n l
+    [ -n "$NET_CHANGED" ] || { info "nothing was made or changed"; return 0; }
+    info "made or changed BEFORE the failure:$NET_CHANGED. They are in place and start at boot (or when their cable is"
+    info "plugged): a connection changed is not put back as it was, run this step again to set it."
+    for n in $NET_ADDED; do
+        if confirm "    Delete '$n', made by this run?" y; then
+            run nmcli connection delete "$n" || continue
+            while IFS= read -r l; do [ "${l##*|}" != "$n" ] || mf_del "$l"; done << EOF
+$(mf_lines net-roles nmcon)
+EOF
+        fi
+    done
 }
 danger_net_roles() {
     info "DANGER: an interface may leave the network it is on: a session opened through it (SSH, RDP, this dashboard)"
@@ -1193,34 +1326,50 @@ check_net_roles() {
     for d in $(net_devs ethernet) $(net_devs wifi); do roles="$roles; $d: $(net_role "$d")"; done
     r="$(net_rescue)"
     if [ -z "$r" ]; then st missing "the way back in is not chosen yet (no $NET_CONF)${roles}"
+    elif [ "$r" != none ] && ! { net_devs ethernet; net_devs wifi; } | grep -xF -- "$r" > /dev/null; then
+        st differs "the way back in, $r, is not an interface of this machine: nothing is protected${roles}"
     else st installed "way back in: $r${roles}"; fi
 }
 apply_net_roles() {
-    local d k i=0 addr gw dns ssid eths wifis def n sug=""
+    local d k i=0 addr gw dns ssid eths wifis def n sug="" serves="" saved r lo hi x g
     have nmcli || { info "nmcli not found: NetworkManager is needed"; return 1; }
-    NET_CHANGED=""
+    nm_allowed || return 1
+    NET_CHANGED=""; NET_ADDED=""; PLAN=(); NET_TAKEN_READ=0; SECRET=""
     eths="$(net_devs ethernet | tr '\n' ' ')"; wifis="$(net_devs wifi | tr '\n' ' ')"
     info "Each interface either serves a network (it gives the addresses, DHCP, and shares the Internet of this machine,"
     info "NAT) or is a client of one (a box, the network of a lab: address given by the network, or a fixed one)."
     info "keep = leave it as it is now. Everything can be changed later from the Machine tab."
+    info "Nothing is made before every question is answered."
     for d in $eths; do
         i=$((i + 1)); k="$(key_of "$d")"
         def="$(answer_get "NET_ROLE_$k" || true)"; [ -n "$def" ] || def=keep
         ask_choice "NET_ROLE_$k" "Ethernet $d, now $(net_role "$d"). Role" "$def" server client keep || return 1
         case "$VALUE" in
             server)
-                ask_value "NET_ADDR_$k" "Address of this machine on the network of $d (its devices get the others)" "10.$((42 + i)).0.1/24"; addr="$VALUE"
-                net_con_set "$d" ethernet ipv4.method shared ipv4.addresses "$addr" ipv4.gateway "" ipv4.dns "" ipv6.method disabled || return 1
-                [ -n "$sug" ] || sug="$d" ;;
+                ask_addr "NET_ADDR_$k" "Address of this machine on the network of $d (its devices get the others)" "10.$((42 + i)).0.1/24" served "$d" || return 1
+                addr="$VALUE"; net_take "$d" "$addr"; serves="$serves $d"
+                net_plan "$d" ethernet ipv4.method shared ipv4.addresses "$addr" ipv4.gateway "" ipv4.dns "" ipv6.method disabled ;;
             client)
-                ask_value "NET_CLIENT_$k" "Address of this machine on the network of $d: dhcp (given by the network), or a fixed one as a.b.c.d/nn" dhcp; addr="$VALUE"
-                if [ "$addr" = dhcp ] || [ -z "$addr" ]; then
-                    net_con_set "$d" ethernet ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv6.method auto || return 1
+                ask_addr "NET_CLIENT_$k" "Address of this machine on the network of $d: dhcp (given by the network), or a fixed one as a.b.c.d/nn" dhcp fixed "$d" dhcp || return 1
+                addr="$VALUE"
+                if [ "$addr" = dhcp ]; then
+                    net_take "$d"
+                    net_plan "$d" ethernet ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv6.method auto
                 else
-                    ask_value "NET_GW_$k" "Router of that network (empty: none, the Internet does not come through $d)" ""; gw="$VALUE"
-                    ask_value "NET_DNS_$k" "Name servers (DNS), separated by commas (empty: none)" "${gw}"; dns="$VALUE"
-                    net_con_set "$d" ethernet ipv4.method manual ipv4.addresses "$addr" ipv4.gateway "$gw" ipv4.dns "$dns" ipv6.method auto || return 1
+                    net_take "$d" "$addr"
+                    ask_ips "NET_GW_$k" "Router of that network (none: the Internet does not come through $d)" "" || return 1; gw="$VALUE"
+                    case "$gw" in *,*) info "one router only"; return 1 ;; esac
+                    if [ -n "$gw" ]; then
+                        r="$(ip4_net "$addr")"; read -r lo hi x x << EOF
+$r
+EOF
+                        g="$(ip4_net "$gw/32")"; g="${g%% *}"
+                        [ "$g" -ge "$lo" ] && [ "$g" -le "$hi" ] || { info "the router $gw is not on the network of $addr"; return 1; }
+                    fi
+                    ask_ips "NET_DNS_$k" "Name servers (DNS), separated by commas (none: names do not resolve through $d)" "$gw" || return 1; dns="$VALUE"
+                    net_plan "$d" ethernet ipv4.method manual ipv4.addresses "$addr" ipv4.gateway "$gw" ipv4.dns "$dns" ipv6.method auto
                 fi ;;
+            keep) case "$(net_role "$d")" in "serves a network"*) serves="$serves $d" ;; esac ;;
         esac
     done
     for d in $wifis; do
@@ -1229,50 +1378,78 @@ apply_net_roles() {
         ask_choice "NET_ROLE_$k" "Wi-Fi $d, now $(net_role "$d"). Role" "$def" ap client keep || return 1
         case "$VALUE" in
             ap) n="$(ap_find || true)"
-                if [ -n "$n" ]; then info "the access point is the connection '$n' (step wifi-ap): nothing to do here"
+                if [ -n "$n" ]; then info "the access point is the connection '$n' (step wifi-ap): nothing to do here"; serves="$serves $d"
                 else info "the access point is made by the step wifi-ap"; next "Access point: install/install.sh --only wifi-ap"; fi
-                [ -n "$sug" ] || sug="$d" ;;
+                if probe nmcli -t -f NAME connection show 2> /dev/null | grep -xF -- "$NET_PREFIX$d" > /dev/null; then
+                    info "NOTE: the connection '$NET_PREFIX$d' (client of a network) is kept: when its network is in reach at boot, it"
+                    info "is joined before the access point starts. Remove it from the Machine tab (known networks) if this is not wanted."
+                fi ;;
             client)
                 info "Networks seen now by $d:"
                 probe nmcli -t -f SSID,SIGNAL,SECURITY device wifi list ifname "$d" 2> /dev/null | awk -F: '$1 != "" && !seen[$1]++ { printf "      %-32s signal %3s  %s\n", $1, $2, $3 }' | head -15 || true
                 ask_value "NET_SSID_$k" "Name of the network to join (SSID)" ""; ssid="$VALUE"
                 [ -n "$ssid" ] || { info "no network given"; return 1; }
-                if [ "$DRY" = 1 ]; then info "(the passphrase would be asked here, not shown)"; SECRET="passphrase-not-asked-in-a-dry-run"
-                else ask_secret "WPA2 / WPA3 passphrase of '$ssid'" 8 63 || return 1; fi
-                RUN_REDACT="$SECRET"   # never through sudo: the arguments of sudo go to the journal
-                if ! net_con_set "$d" wifi ssid "$ssid" 802-11-wireless.mode infrastructure wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$SECRET"; then
-                    RUN_REDACT=""; SECRET=""; return 1
+                if [ "$(probe nmcli -g 802-11-wireless.ssid connection show "$NET_PREFIX$d" 2> /dev/null || true)" = "$ssid" ] &&
+                        confirm "    Keep the passphrase already saved for '$ssid'?" y; then
+                    net_plan "$d" wifi ssid "$ssid" 802-11-wireless.mode infrastructure
+                else
+                    if [ "$DRY" = 1 ]; then info "(the passphrase would be asked here, not shown)"; SECRET="passphrase-not-asked-in-a-dry-run"
+                    else ask_secret "WPA2 / WPA3 passphrase of '$ssid'" 8 63 || return 1; fi
+                    net_plan "$d" wifi ssid "$ssid" 802-11-wireless.mode infrastructure wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$SECRET"
                 fi
-                RUN_REDACT=""; SECRET=""
                 n="$(ap_find || true)"
                 [ -z "$n" ] || info "the access point '$n' takes over when '$ssid' is out of reach (its priority is lower)" ;;
+            keep) case "$(net_role "$d")" in "access point"*) serves="$serves $d" ;; esac ;;
         esac
     done
     # the way back in: an Ethernet port that serves (plug a computer, it gets an address), else the access point
-    def="$(net_rescue)"; [ -n "$def" ] || def="${sug:-none}"
+    for d in $serves; do sug="$d"; break; done
+    saved="$(net_rescue)"; def="${sug:-none}"
+    case " $eths $wifis none " in
+        *" $saved "*) [ -z "$saved" ] || def="$saved" ;;
+        *) [ -z "$saved" ] || info "the way back in saved, $saved, is not an interface of this machine any more" ;;
+    esac
     info "The way back in: the Machine tab will never change this interface, so that the machine stays reachable"
     info "whatever is changed there (by a cable on a port that serves, or by the access point)."
+    [ "$def" != none ] || [ -z "$sug" ] || info "(none is the choice saved; $sug serves a network and could be it)"
     # shellcheck disable=SC2086
-    ask_choice NET_RESCUE "Interface kept as the way back in (none: every one can be changed from the page)" "$def" $eths $wifis none || return 1
+    ask_choice NET_RESCUE "Interface kept as the way back in (none: every one can be changed from the page)" "$def" $eths $wifis none || { SECRET=""; return 1; }
+    case " $serves none " in
+        *" $VALUE "*) ;;
+        *) info "NOTE: $VALUE neither serves a network nor is the access point: it is a way back in only while the network it"
+           info "is a client of is in reach." ;;
+    esac
+    case " ${PLAN[*]:-} " in *" shared "*) shared_ready ;; esac
+    # every answer is given and valid: now the connections, then the file
+    RUN_REDACT="$SECRET"   # never through sudo: the arguments of sudo go to the journal
+    if ! net_plan_run; then RUN_REDACT=""; SECRET=""; PLAN=(); net_failed; return 1; fi
+    RUN_REDACT=""; SECRET=""; PLAN=()
     n="$(tmpf network_toml)"
     { echo "# MeteorLink: written by install/install.sh (step net-roles), read by MeteorLink Campaign."
       echo "# The way back in: the Machine tab never changes this interface (\"none\": it may change all of them)."
       printf 'rescue = "%s"\n' "$VALUE"; } > "$n"
-    write_file net-roles "$n" "$NET_CONF" 644 || return $?
+    write_file --replace net-roles "$n" "$NET_CONF" 644 || { net_failed; return 1; }
     [ -n "$NET_CHANGED" ] || return 0
     info "made or changed:$NET_CHANGED (started at boot, before the connections of the system)"
     for n in $NET_CHANGED; do
-        if confirm_danger "    Start $n now (a session through ${n#"$NET_PREFIX"} is cut; else: at the next boot, or 'nmcli connection up $n')?"; then
-            run nmcli connection up "$n" || info "$n could not start now (no cable, network out of reach?): it starts by itself when it can"
+        if confirm_danger "    Start $n now (a session through ${n#"$NET_PREFIX"} is cut; else: at the next boot, when its cable is plugged, or 'nmcli connection up $n')?"; then
+            run nmcli connection up "$n" || info "$n could not start now (the reason is above; no cable, network out of reach?): it starts by itself when it can"
         fi
     done
 }
 remove_net_roles() {
-    local l
+    local l d
     while IFS= read -r l <&3; do
         [ -n "$l" ] || continue
-        info "DANGER: a session opened through '${l##*|}' is cut; the interface goes back to the connection of the system."
-        if confirm_danger "    Delete the connection '${l##*|}'?"; then run nmcli connection delete "${l##*|}" && mf_del "$l" && did "connection '${l##*|}' deleted"
+        if ! probe nmcli -t -f NAME connection show 2> /dev/null | grep -xF -- "${l##*|}" > /dev/null; then
+            mf_del "$l"; info "the connection '${l##*|}' is gone already (deleted by hand or from the Machine tab)"; continue
+        fi
+        info "DANGER: a session opened through '${l##*|}' is cut; the interface goes back to another connection of the"
+        info "system if it has one (it is asked to connect again right after)."
+        if confirm_danger "    Delete the connection '${l##*|}'?"; then
+            run nmcli connection delete "${l##*|}" && mf_del "$l" && did "connection '${l##*|}' deleted"
+            d="${l##*|}"; d="${d#"$NET_PREFIX"}"
+            [ ! -e "$R/sys/class/net/$d" ] || run nmcli device connect "$d" || info "$d has no other connection to start: make one (nmcli device connect $d), or run install/install.sh --only net-roles"
         else kept "connection '${l##*|}'"; fi
     done 3<< EOF
 $(mf_lines net-roles nmcon)

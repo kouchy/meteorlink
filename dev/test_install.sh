@@ -157,6 +157,7 @@ case "$*" in
     "-g connection.type,ipv4.method,ipv4.addresses connection show "*)
         if [ -e "$d/$last" ]; then f 5; f 6; f 4; else printf '802-3-ethernet\nauto\n\n'; fi; exit 0 ;;
     "-t -f DEVICE,TYPE device") printf 'eth0:ethernet\neth1:ethernet\nwlan7:wifi\n'; exit 0 ;;
+    "-t general permissions") echo "org.freedesktop.NetworkManager.settings.modify.system:$(cat "$STUB/nm-perm" 2> /dev/null || echo yes)"; exit 0 ;;
     "-t -f DEVICE,STATE,CONNECTION device") printf 'eth0:connected:Wired connection 1\neth1:unavailable:\nwlan7:disconnected:\n'; exit 0 ;;
     "-t -f SSID,SIGNAL,SECURITY device wifi list "*) printf 'Observatory:78:WPA2\nObservatory:40:WPA2\n:30:WPA2\nNeighbour:22:WPA3\n'; exit 0 ;;
 esac
@@ -174,6 +175,13 @@ case "$1 $2" in
         mkdir -p "$d"; printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$ac" "$ssid" "$ifc" "$addr" "$ty" "$meth" "$mode" > "$d/$name" ;;
     "connection delete") rm -f "$d/$3" ;;
 esac
+EOF
+stub ip << 'EOF'
+#!/bin/bash
+# the addresses of the machine: eth0 on the box, the access point once it exists
+[ "$*" = "-o -4 addr show" ] || exit 0
+printf '1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever\n2: eth0    inet 192.168.1.50/24 brd 192.168.1.255 scope global eth0\\       valid_lft forever\n'
+[ ! -e "$STUB/nm/meteorlink-ap" ] || printf '4: wlan7    inet 10.42.0.1/24 brd 10.42.0.255 scope global wlan7\\       valid_lft forever\n'
 EOF
 stub id << 'EOF'
 #!/bin/bash
@@ -599,6 +607,31 @@ is "net-roles, again: the connection of eth0 is changed, not made twice" "$(grep
 is "net-roles, again: the answers of the first run are proposed" "$(grep -c 'Wi-Fi wlan7, now not connected. Role (ap/client/keep) \[client\]' "$OUT")" 1
 go "$(printf 'n\n')" -- install/install.sh --profile campaign --only net-roles
 is "net-roles: run again only when asked" "$(grep -c '^nmcli connection modify' "$LOG")" 1
+# nothing is made before every question is answered: a passphrase typed wrong, an address refused, a right missing
+NCH() { grep -cE '^nmcli connection (add|modify|delete|up)' "$LOG" || true; }
+N0="$(NCH)"
+go "$(printf 'y\nyes\nclient\ndhcp\nkeep\nclient\nObservatory\nn\nabcd1234\ndifferent\n')" -- install/install.sh --profile campaign --only net-roles
+is "net-roles: a passphrase typed wrong after a role was chosen: failure, and no connection made nor changed" "$((RC != 0))/$(($(NCH) - N0))/$(grep -c 'the two entries differ' "$OUT")" 1/0/1
+go "$(printf 'y\nyes\nkeep\nserver\n10.44.0.1\n192.168.1.9/24\n8.8.8.1/24\n')" -- install/install.sh --profile campaign --only net-roles
+has "net-roles: an address without its prefix is refused, and asked again" '10.44.0.1: not an IPv4 address with its prefix'
+has "net-roles: a network served that overlaps the one of another interface is refused" '192.168.1.9/24: it overlaps 192.168.1.50/24, the network of eth0'
+has "net-roles: a network served is private" '8.8.8.1/24: a network served has a private address'
+is "net-roles: three refusals: failure, nothing made nor changed" "$((RC != 0))/$(($(NCH) - N0))" 1/0
+echo auth > "$S/stub/nm-perm"
+go "$(printf 'y\nyes\nserver\n\n')" -- install/install.sh --profile campaign --only net-roles
+is "net-roles: NetworkManager would refuse this session (SSH without polkit-net): said before any question" "$((RC != 0))/$(grep -c 'install/install.sh --only polkit-net' "$OUT")/$(grep -c 'Role (' "$OUT")/$(($(NCH) - N0))" 1/1/0/0
+rm "$S/stub/nm-perm"
+# the way back in changed and a router dropped in a later run: written without a second question, no backup left
+go "$(printf 'y\nyes\nclient\n192.168.5.20/24\nnone\nnone\nkeep\nkeep\neth0\nno\n')" -- install/install.sh --profile campaign --only net-roles
+is "net-roles: the way back in typed is the one written (no second question that keeps the old one)" "$RC/$(sed -n 's/^rescue = //p' "$S/home/.config/meteorlink/network.toml")/$(ls "$S/home/.config/meteorlink" | wc -l | tr -d ' ')" '0/"eth0"/1'
+is "net-roles: 'none' drops the router and the name servers saved by an earlier run" "$(grep -c '^nmcli connection modify meteorlink-eth0 ipv4.method manual ipv4.addresses 192.168.5.20/24 ipv4.gateway  ipv4.dns  ipv6.method auto' "$LOG")" 1
+has "net-roles: a way back in that serves nothing is said" 'NOTE: eth0 neither serves a network nor is the access point'
+printf 'rescue = "eth9"\n' > "$S/home/.config/meteorlink/network.toml"
+go "" -- install/install.sh --check --profile campaign --only net-roles
+has "net-roles: --check says a way back in that is not an interface protects nothing" '^net-roles +required +differs +the way back in, eth9, is not an interface'
+go "$(printf 'yes\nkeep\nkeep\nkeep\n\n')" -- install/install.sh --profile campaign --only net-roles
+has "net-roles: a way back in saved that is gone is not proposed" 'the way back in saved, eth9, is not an interface of this machine any more'
+is "net-roles: none is proposed instead" "$(sed -n 's/^rescue = //p' "$S/home/.config/meteorlink/network.toml")" '"none"'
 go "$(printf 'y\n\n')" -- install/install.sh --profile campaign --only polkit-net
 R2="$S/root/etc/polkit-1/rules.d/50-meteorlink-network.rules"
 is "polkit-net: the rule is for this user and NetworkManager only, not the name of the machine" "$(grep -c "subject.user == \"$(id -un)\"" "$R2")/$(grep -c '"org.freedesktop.NetworkManager.' "$R2")/$(grep -v '^//' "$R2" | grep -c hostname)" 1/9/0
@@ -618,7 +651,9 @@ mkdir -p "$S/root/etc/meteorlink"
 printf 'table ip meteorlink {\n\tchain prerouting {\n\t\tiifname "wlan7" fib daddr type local tcp dport 80 redirect to :8765\n\t}\n}\n' > "$S/root/etc/meteorlink/http-redirect.nft"
 go "" -- install/install.sh --check --profile campaign --only http-port
 has "http-port: the file of the former version (Wi-Fi only) is seen as to change" 'http-redirect.nft sends port 80 of wlan7 only'
+rm "$S/stub/nm/meteorlink-wlan7"   # deleted from the Machine tab meanwhile
 go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only net-roles
+has "uninstall net-roles: a connection deleted meanwhile is forgotten, not asked about for ever" "the connection 'meteorlink-wlan7' is gone already"
 is "uninstall net-roles: the connections made are deleted, the way back in forgotten" "$(ls "$S/stub/nm" | tr '\n' ' ')/$(ls "$S/home/.config/meteorlink" 2> /dev/null | wc -l | tr -d ' ')" '/0'
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 
