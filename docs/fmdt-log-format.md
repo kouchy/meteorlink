@@ -169,6 +169,13 @@ During a night recorded by Campaign this is done by itself: the night runner pac
 (`--run`, one at a time, at a low priority), and hands the runs left at the end of the night to a process of its own.
 The command is for the nights recorded before, and for a run left unpacked (a shutdown during the night).
 
+**What Campaign reads it for.** The Replay draws the tracks of a finished run from `fmdt/live/<run>/trajectories.json`,
+which it wrote once from the frame logs. When that file is missing and the frame files are not there any more (the
+night is on another disk or machine), Campaign reads `frame_logs.logz` in their place, in the background, and writes
+`trajectories.json` again: the same file, byte for byte. Only a closed `.logz` of an ended run is read this way; a file
+that is cut or damaged is left alone and nothing is written. Catalog computes nothing: it reads the
+`trajectories.json` the recording left.
+
 **Getting the text files back, or one frame:**
 
 ```bash

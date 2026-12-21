@@ -27,6 +27,7 @@ import time
 
 from meteorlink.review import host
 from meteorlink.review import layout
+from meteorlink.review import logz
 from meteorlink.review import segz
 
 SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
@@ -440,7 +441,11 @@ class FrameLogReader:
     """Reads the per-frame FMDT logs of a run (--log-path: one NNNNN.txt per FMDT frame, on the internal disk) while
     the run goes on, in a background thread. Keeps, for every track, its frames, its type at each frame and its
     centre: enough to place a track exactly on the night timeline as soon as it is finished, long before tracks.txt
-    (written only when the run ends)."""
+    (written only when the run ends).
+
+    Once the run has ended, the same frames are read from its packed logs (frame_logs.logz in the run folder,
+    logz.py) when the frame files are not there any more: the night went to another disk or machine. The packed
+    file holds the same bytes, so the trajectories are the same."""
 
     def __init__(self, run_dir):
         self.run_dir = run_dir
@@ -449,7 +454,10 @@ class FrameLogReader:
                 self.log_dir = f.read().strip()
         except OSError:
             self.log_dir = None
-        self.next = 0             # next frame file to read
+        self.packed = None        # the packed logs (logz.Reader), once they are what is read: see _packed
+        self.bad = None           # why the packed logs cannot be read (damaged): not tried again
+        self.from_packed = 0      # frames read from the packed logs
+        self.next = 0             # next frame to read
         self.tracks = {}          # tid -> {"f0", "f1", "type", "pts": [(frame, x, y)]}
         self.window = {}          # last frames: frame -> (RoIs, associations), to find where a new track started
         self.lock = threading.Lock()
@@ -463,12 +471,15 @@ class FrameLogReader:
         return run_ended(self.run_dir)
 
     def _parse(self, path, frame):
-        """RoIs of frame t (track id, type, centre) and associations RoI(t-1) -> RoI(t)."""
         try:
             with open(path, errors="replace") as f:
                 lines = f.read().split("\n")
         except OSError:
             return False
+        return self._parse_lines(lines, frame)
+
+    def _parse_lines(self, lines, frame):
+        """RoIs of frame t (track id, type, centre) and associations RoI(t-1) -> RoI(t)."""
         section, rois, assoc = None, {}, {}
         for line in lines:
             if line.startswith("# Frame n"):
@@ -525,8 +536,66 @@ class FrameLogReader:
             add_point(t, frame, cx, cy)
         return True
 
+    def _packed(self):
+        """The packed logs of the run, when they are what is to be read: the next frame file is not there and the run
+        has ended. Only a closed file (its footer says how many frames it holds): one being written, or cut, would
+        give trajectories that stop early and would be saved as those of the whole run. None otherwise."""
+        if self.bad or (self.log_dir and os.path.exists(os.path.join(self.log_dir, "%05d.txt" % self.next))):
+            return None
+        if self.packed is None:
+            path = os.path.join(self.run_dir, logz.NAME)
+            if not os.path.isfile(path) or not self.run_ended():
+                return None
+            try:
+                z = logz.Reader(path)
+            except logz.LogzError as e:
+                self.bad = str(e)
+                return None
+            except OSError:
+                return None
+            if not z.complete:
+                return None
+            self.packed = z
+        return self.packed
+
+    def _step_packed(self, z, budget):
+        """Same reading as the frame files, from the packed logs: the frames in order from self.next, up to the first
+        one that is missing. A block that cannot be read (damaged, disk gone) leaves the reading where it is: never
+        marked complete, nothing saved."""
+        n = 0
+        k = max(0, bisect.bisect_right([b[1] for b in z.blocks], self.next) - 1)
+        try:
+            while k < len(z.blocks) and n < budget:
+                for frame, text in z.block(k):
+                    if frame < self.next:
+                        continue
+                    if frame > self.next or n >= budget:
+                        break
+                    lines = text.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                    with self.lock:
+                        self._parse_lines(lines, frame)
+                        self.next += 1
+                    n += 1
+                    self.from_packed += 1
+                else:
+                    k += 1
+                    continue
+                break
+        except logz.LogzError as e:
+            self.bad = str(e)
+            return n
+        except OSError:
+            return n
+        if n < budget:   # stopped before the budget: the end of the file, or a frame that is missing
+            self.complete = True
+        return n
+
     def step(self, budget=20000):
-        """Read the frame files that are complete (the next one exists, or the run has ended)."""
+        """Read the frame files that are complete (the next one exists, or the run has ended); the packed logs of an
+        ended run when its frame files are not there."""
+        z = self._packed()
+        if z is not None:
+            return self._step_packed(z, budget)
         if not self.log_dir:
             return 0
         n = 0
@@ -537,6 +606,9 @@ class FrameLogReader:
                 if ended is None:
                     ended = self.run_ended()
                 if ended and os.path.isdir(self.log_dir):
+                    z = self._packed()   # frame files gone since they were packed: the packed logs have the others
+                    if z is not None:
+                        return n + self._step_packed(z, budget - n)
                     self.complete = True
                 break
             if not os.path.exists(os.path.join(self.log_dir, "%05d.txt" % (self.next + 1))):
@@ -729,7 +801,8 @@ def _load_trajectories(run_dir):
 
 def run_trajectories(run_dir):
     """Trajectories of a finished run, or None while they are not all known: in memory, else from TRAJ_FILE, else
-    the frame logs are read again in the background (low priority) and saved to TRAJ_FILE."""
+    the frame logs (the frame files, else the packed logs of the run: frame_logs.logz) are read again in the
+    background (low priority) and saved to TRAJ_FILE."""
     with READERS_LOCK:
         r = READERS.get(run_dir)
     if r is not None:
@@ -746,7 +819,7 @@ def run_trajectories(run_dir):
         if not saved.measured:
             upgrade_measures(run_dir)
         return saved
-    if os.path.exists(os.path.join(run_dir, "log_path.txt")):
+    if os.path.exists(os.path.join(run_dir, "log_path.txt")) or os.path.isfile(os.path.join(run_dir, logz.NAME)):
         frame_log_reader(run_dir, low=True)
     return None
 
