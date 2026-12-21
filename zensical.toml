@@ -139,6 +139,9 @@ pymdownx.superfences = { custom_fences = [{ name = "mermaid", class = "mermaid",
 pymdownx.tabbed = { alternate_style = true }
 pymdownx.tasklist = { custom_checkbox = true }
 pymdownx.snippets = { base_path = ["."], check_paths = true }   # --8<-- "AGENTS.md": one text, in the repository and in the site
+# a click on a figure (a screenshot, a diagram) shows it enlarged over the page (GLightbox, built into Zensical);
+# auto_themed: in each theme only its own variant of an image (#only-light, #only-dark) is shown and browsed
+zensical.extensions.glightbox = { auto_themed = true }
 
 # the reference of the Python modules, read from their docstrings (static analysis: nothing is imported or run)
 [project.plugins.mkdocstrings]

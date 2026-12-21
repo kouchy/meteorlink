@@ -124,3 +124,22 @@ body { background: var(--ml-page-bg); background-attachment: fixed; }
 
 /* ---- four cards: two by two on a wide screen, rather than three and one ---- */
 @media (min-width: 45em) { .md-typeset .grid.cards.ml-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* GLightbox (zensical.toml): a figure clicked fills the screen, whatever its own size (an SVG file says only its
+   proportions, a screenshot may be smaller than the screen): as wide as the screen, kept whole within its height.
+   The diagrams follow the colours of the system (prefers-color-scheme): they sit on their own background, not on the
+   dark veil of the lightbox. */
+.glightbox-container .gslide-image img {
+  width: 96vw;
+  max-width: none;
+  height: auto;
+  max-height: 92vh;
+  object-fit: contain;
+}
+.glightbox-container .gslide-image img[src$=".svg"] {
+  border-radius: 6px;
+  background: #fff;   /* the .bg of the diagrams */
+}
+@media (prefers-color-scheme: dark) {
+  .glightbox-container .gslide-image img[src$=".svg"] { background: #0f1626; }
+}
