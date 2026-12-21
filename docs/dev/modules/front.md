@@ -8,7 +8,7 @@ static/
   index.html     the page of MeteorLink Campaign
   catalog.html   the page of MeteorLink Catalog
   ui/            design tokens, shared styles, icons, settings (both applications)
-  app/           Campaign: base/ and replay/ are shared with the Catalog
+  app/           Campaign: base/ and replay/ are shared with the Catalog; vendor/ holds third-party code
   catalog/       the Catalog's own modules: routing, timelines, map and globe, viewer, the visitor's labels
 ```
 
@@ -54,7 +54,7 @@ at start (listeners, first drawing, values read from `localStorage`) is in `expo
 The modules import each other in circles (the tabs call each other). A function imported in a circle is harmless;
 a value computed while a module loads depends on which module loaded first. With the rule, nothing is computed at
 load time, and the only order left is the one written in `main.js`. An imported name cannot be assigned, so the
-module that owns a shared variable exports a setter (`setST`, `setPHASE`, `setDEF`, `setDEMOI`, `setCUR_TAB` in
+module that owns a shared variable exports a setter (`setST`, `setPHASE`, `setDEF`, `setNet`, `setCUR_TAB` in
 `base/core.js`).
 
 ## The layers of `static/app`
@@ -77,7 +77,8 @@ flowchart BT
 |---|---|---|
 | `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `datetime.js` (a date picker drawn by the page) | `base/` |
 | `replay/` | the viewer of a recorded night: `source.js` (state `R`), `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js` (the HTML of the viewer, one copy for both pages), `video.js` | `base/`, `replay/` |
-| the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/`, `start/`, `machine.js`, `logs.js`, `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `video.js`, `timesource.js` | everything |
+| the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/` (`status.js`, `end.js`), `start/` (`form.js`, `tabs.js`: a tab per camera, `drivers.js`: the settings a driver declares, `camera.js`, `kind.js`, `presets.js`, `options.js`), `machine.js`, `storage.js` (disks and folders), `timesource.js`, `logs.js`, `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `video.js` | everything |
+| `vendor/` | third-party code, as published: `fzstd.js` and `zstd.wasm`, the two zstd decoders of the frames ([Technical choices](../choices.md)); loaded by `replay/overlays.js` only when a frame comes packed with zstd | nothing |
 
 A lower layer never imports a higher one. What it needs from above is a **hook** of `base/hooks.js`, an object of
 functions that do nothing until a page gives them:
@@ -106,6 +107,7 @@ under `static/` is a 404 (the modules that drive a campaign are not a visitor's 
 | `static/ui` | `tokens.css`, `dashboard.css`, `base.css`, `replay.css`, `icons.js`, `glyphs.js`, `settings.js` |
 | `static/app/base` | `core.js`, `hooks.js`, `theme.js` |
 | `static/app/replay` | `source`, `load`, `list`, `draw`, `overlays`, `navigate`, `groundtruth`, `panels`, `markup`, `video` |
+| `static/app/vendor` | `fzstd.js`, `zstd.wasm` (the policy of the Catalog allows `'wasm-unsafe-eval'` for the second) |
 
 `catalog/viewer.js` mounts the viewer of Campaign once and runs its `init()` functions in Campaign's order:
 
@@ -238,6 +240,14 @@ texture drawn from the same `LAND`, a little light; zoomed in, a second texture 
 the screen's resolution. `project(lat, lon, st)` tells `map.js` where to put each HTML pin, or `null` on the far
 side. Without WebGL, `makeGlobe()` returns `null` and the flat map stays.
 
+## What the browser keeps
+
+Nothing a night needs is kept in the browser: a page can be closed at any time. `localStorage` holds only the
+comfort of one browser: the theme and the interface size (`ui_settings`), and in Campaign the choices of the Start
+form and of the viewer (display settings, opacity of what is drawn, compression of the transfer of the frames),
+kept **per camera** where the camera matters (`store` of `base/theme.js`). The Catalog also keeps the visitor's own
+labels (IndexedDB, below).
+
 ## Adding a module or a file
 
 1. **Pick its layer.** Helpers with no knowledge of tabs go in `app/base/`; anything about showing or labelling a
@@ -255,7 +265,7 @@ side. Without WebGL, `makeGlobe()` returns `null` and the flat map stays.
 
 ## Checking a change
 
-- `python3 dev/check_page.py` checks the scripts of the Campaign page: syntax (`node --check`), names used but
+- `python3 dev/check_page.py` (needs Node.js) checks the scripts of the Campaign page: syntax (`node --check`), names used but
   defined nowhere or not exported (the TypeScript compiler through `npx`, on the JavaScript as it is), and through
   `dev/check_modules.js` the rules of `static/app`: only declarations outside `init()`, `init()` exported, no import
   upwards, every module imported by `main.js` and its `init()` called once, every hook of `base/hooks.js` given
@@ -264,5 +274,5 @@ side. Without WebGL, `makeGlobe()` returns `null` and the flat map stays.
 - **The regression bench** (`dev/regress/`) runs the page of a reference commit and of the working tree on the
   demo server, operates every control of every tab of Campaign, and compares the requests sent and the script
   errors: see `dev/regress/README.md` and [Tests and local demos](../testing.md).
-- **Look at it** in the demos (`dev/run.sh`, `catalog.py serve … --dev-roles`), in **the three themes** and at a
+- **Look at it** in the demos (`dev/run.sh`, `catalog.py serve … --dev-roles`), in **every theme** (Outdoor and Indoor in Campaign; Light, Dark and Night in the Catalog) and at a
   large and a small interface size: the bench does not look at the screen.

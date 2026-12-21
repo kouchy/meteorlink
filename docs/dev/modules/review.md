@@ -9,6 +9,7 @@ Everything that reads a recorded night, shared by Campaign and the Catalog: the 
 | [`meteorlink.review.frames`](#meteorlink.review.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.review.groundtruth`](#meteorlink.review.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
 | [`meteorlink.review.host`](#meteorlink.review.host) | What review/ asks of the application that embeds it. |
+| [`meteorlink.review.layout`](#meteorlink.review.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`night.py migrate`). |
 | [`meteorlink.review.logz`](#meteorlink.review.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
 | [`meteorlink.review.overlay`](#meteorlink.review.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
 | [`meteorlink.review.proposal`](#meteorlink.review.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
@@ -26,7 +27,7 @@ Everything that reads a recorded night, shared by Campaign and the Catalog: the 
 ## How it fits together
 
 Two ways into a recording. The **viewer** (`review.review`, behind the routes `/api/replay/*` and `/api/gt*` of both
-applications) opens a folder as a *night*, a timeline of frames numbered `g` with its detections and labels. The
+applications) opens the folder of a camera (`<night>/<camera>/`, or a night of layout 2) as a *night*, a timeline of frames numbered `g` with its detections and labels. The
 **readers** (`formats`) open a folder as a *session* with a small fixed interface: the Catalog indexes and
 fingerprints through them, and users read their data with them ([The Python package](../../users/python.md)).
 
@@ -48,16 +49,20 @@ flowchart TB
   formats["formats: open_session"] --> seg["formats.segments"] --> replay
   formats --> fr
   logz[logz] -- "codecs" --> segz
+  replay --> layout["layout: paths in the folder of a camera"]
+  seg --> layout
+  rv --> layout
 ```
 
 `fmdtparams` and `formats.rms_write` stand apart: the first is the one copy of the bounds of the FMDT settings
-(used by `campaign.fmdt`, `catalog.admin`, `catalog.runner`), the second writes RMS files for the downloads of the
+(used by `campaign.presets`, `campaign.options`, `campaign.fmdt`, `campaign.nightrun`, `catalog.admin`,
+`catalog.runner`), the second writes RMS files for the downloads of the
 Catalog.
 
 **What the package must never do.** Import anything but itself and `meteorlink.core` (`dev/check_names.py` refuses
 it): what it needs from an application comes through `host`. Read a folder the host did not give
 (`review.night_allowed`, `clip_allowed`). Write in a recording (apart from the command line tools `segz.py` / `logz.py`, run by a user), with two exceptions decided by the application: the
-ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in the night folder, saved by Campaign only), and
+ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in the folder of the camera, saved by Campaign only), and
 `trajectories.json` next to an FMDT run when the application calls `replay.set_traj_dir(replay.TRAJ_IN_RUN)`
 (Campaign does, the Catalog never). A reader of `formats` writes nothing, ever.
 
@@ -85,8 +90,9 @@ host.set_host(FolderHost("/data/nights"))
 replay.set_traj_dir(None)   # write nothing next to the runs (the default)
 replay.set_follow(False)    # tracks from tracks.txt and saved trajectories only (the default)
 
-info = review.replay_info({"folder": ["/data/nights/12"]})            # q as parse_qs gives it
-png, meta = review.replay_frame({"folder": ["/data/nights/12"], "g": ["1000"]})
+cam = "/data/nights/2026-12-13/East"                                   # the folder of a camera in a night
+info = review.replay_info({"folder": [cam]})                           # q as parse_qs gives it
+png, meta = review.replay_frame({"folder": [cam], "g": ["1000"]})
 ```
 
 ### formats: one reader per format
@@ -100,7 +106,7 @@ long recording piece by piece; `objects()` feeds the search of the Catalog.
 ```python
 from meteorlink.review import formats
 
-s = formats.open_session("/data/nights/2026-12-13")          # meteorlink-segments, rms-ff or video
+s = formats.open_session("/data/nights/2026-12-13/East")    # meteorlink-segments, rms-ff or video
 print(s.frames, s.width, s.height, s.pixel_format, s.fps)
 i = s.index_at(s.start_utc + 60)                       # the frame a minute after the start
 pix = s.pixels(i)                                      # numpy uint16 (height, width) when numpy is there
@@ -123,6 +129,22 @@ our segments, an `RmsNight` or a `VideoNight` for the others, so the page shows 
 ground truth (`gt_list`, `gt_save`, `gt_delete`, `gt_undo`, `gt_redo`, `gt_proposal`, `gt_export`). Each takes the
 query or the JSON body of the request and returns the answer (or `(code, answer)` for a POST). Nights and detections
 are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is indexed once.
+
+### layout: where the files of a night are
+
+Nothing else in the package builds a path inside a night: `layout.Paths(folder)` gives the folders of a camera
+(`p.recording`, `p.acquisition`, `p.config`, `p.time`, `p.runs` for `fmdt/live`, `p.clips` for
+`fmdt/meteor_clips`, `p.ground_truth`) and two files (`p.fmdt_index`, `p.gt_file`); a flat folder (a night of
+layout 1, an extract of the Catalog) is read as it is, everything at its root. `layout.cameras_of(night)` lists the folders of the cameras of a night of layout 3,
+`layout.night_name(start_utc, tz)` names a night after the date of its evening. The module is also the code of
+`night.py migrate` ([Night layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
+
+```python
+from meteorlink.review import layout
+
+for cam in layout.cameras_of("/data/nights/2026-12-13"):     # [] for a night of layout 1 or 2
+    print(cam, layout.Paths(cam).recording)
+```
 
 ### segz and logz: the reference implementations of the formats
 
@@ -169,7 +191,9 @@ accepts the differences through `gt_save`, so every accepted object is signed an
 
 The four settings an operator may change (`FMDT_PARAMS`: key, variable of the old `run_night.sh`, option of FMDT, bounds,
 integer or not), and their check, shared by Campaign and the Catalog: a value reaches a command line only as a
-number within its bounds.
+number within its bounds. The other options are checked the same way: `check_fmdt_more` (`FMDT_MORE`, numbers with
+bounds) and `check_fmdt_extra` (free options, at most `EXTRA_MAX` = 300 characters of a small alphabet, each one
+known to `fmdt-detect --help` and not already set elsewhere).
 
 ```python
 from meteorlink.review.fmdtparams import check_fmdt_params
@@ -193,7 +217,8 @@ writes FF and FTPdetectinfo files.
 | Something the viewer needs from the application | a method of `host.Host` with an answer for "nothing", then `campaign/reviewhost.py` and `CatalogHost` in `catalog/web.py` | `python3 dev/check_names.py` (the layers) |
 | A new field of a label | `review.gt_save` (checked and copied field by field), `groundtruth.Store`; `proposal.FIELDS` if a proposal may carry it | `dev/test_proposal.py`; the page `static/app/replay/groundtruth.js` |
 | A new class of label | `groundtruth.CLASSES` (keys 1-6 follow its order), the colours of `overlay.CLASS_RGB` and of the page | [Keyboard shortcuts](../../users/shortcuts.md) |
-| A new FMDT setting an operator may change | `fmdtparams.FMDT_PARAMS` (bounds), then `campaign/fmdt.py` (presets), the forms of Campaign and of the Catalog | `dev/test_runner.py`, `dev/test_catalog.py`; `dev/mock_server.py` |
+| Where a file of a night is | `layout.py` (`Paths`; the migration if recorded nights must follow) | `dev/test_night.py`; [Night layout](../../users/night-layout.md) |
+| A new FMDT setting an operator may change | `fmdtparams.FMDT_PARAMS` (bounds), then `campaign/presets.py` (the presets), `campaign/nightrun.py` (the command line), the forms of Campaign and of the Catalog | `dev/test_runner.py`, `dev/test_catalog.py`; `dev/mock_server.py` |
 | What the viewer shows of a night | `review.replay_info` / `replay.detections` | `dev/test_segz.py`, `dev/test_rms.py`, `dev/test_formats_video.py`; the same answer from `dev/mock_server.py` |
 | A new video option | `video.settings` (checked), `video.make` | `dev/test_video.py` |
 
@@ -220,6 +245,11 @@ writes FF and FTPdetectinfo files.
       heading_level: 3
 
 ::: meteorlink.review.host
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.review.layout
     options:
       show_root_heading: true
       heading_level: 3

@@ -1,12 +1,14 @@
-# dev — local demo server of the dashboard
+# dev: local demo server of MeteorLink Campaign
 
-`mock_server.py` serves `../static/` exactly like `server.py` (`/` → `static/index.html`, the other static files
+`mock_server.py` serves `../static/` exactly like `campaign.py serve` (`/` → `static/index.html`, the other static files
 next to it) and answers every `/api/*` endpoint of the page with **simulated data of the same JSON shape** as the
 real server. It is meant for UI / ergonomics work when the acquisition machine is not reachable.
 
-- Python 3 standard library only, runs on macOS / Linux, no network access.
-- Nothing touches the real system: no subprocess, no camera, no disk. The only files written are the ground truth
-  files of the demo, in a temporary folder removed when the server stops.
+- Python 3.11 or newer, standard library only (with numpy: the real sounds and the packed transfer of the frames),
+  runs on macOS / Linux, no network access.
+- Nothing touches the real system: no camera, no disk, no driver run. The only programs started are a Python that
+  renders the sounds once and, when a video is asked, ffmpeg. The only files written are the ground truth files
+  and the sounds of the demo, in a temporary folder removed when the server stops.
 - Deterministic (seeded): the demo looks the same at each start.
 
 ## Run
@@ -69,3 +71,6 @@ Start and the Machine tab settings are kept until the server stops.
 
 An unknown `/api/...` path answers 404 `{"error": ...}` and prints a line `UNKNOWN API ...` on stdout: this is how
 an endpoint added to the page but missing here is spotted.
+
+The other files of this folder (tests, static checks, tools, the regression bench) are described in
+`../docs/dev/testing.md`.

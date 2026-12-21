@@ -10,7 +10,7 @@ without the Internet**, and **it must stay small enough for one person, or one a
 |---|---|
 | Python 3.11+, servers on `http.server` (`ThreadingHTTPServer`) | in every Ubuntu; no framework to install, upgrade or learn; a route is a method that reads a request and writes an answer |
 | numpy as the only required package | fast frame reading and images; packaged by Ubuntu (`python3-numpy`), so the field machine needs no `pip` |
-| Every other package optional, and said in `requirements.txt` | `zstandard` before Python 3.14, `lz4`, `ldap3` and `ruamel.yaml` for the accounts of the Catalog: a feature that lacks its package says so, the rest works |
+| Every other package optional, and said in `requirements.txt` | `zstandard` before Python 3.14 (zstd is in the standard library from 3.14), `lz4`, `ldap3` and `ruamel.yaml` for the accounts of the Catalog: a feature that lacks its package says so, the rest works |
 | Processes and files, not a database | a night is a folder that can be copied and read without MeteorLink; the state of a server is in JSON files written atomically (temporary file, then rename) |
 | `tomllib` for the descriptions, YAML for the roles | TOML is read by the standard library and edited by hand; `ruamel.yaml` keeps the comments an admin wrote |
 
@@ -19,11 +19,27 @@ without the Internet**, and **it must stay small enough for one person, or one a
 | Choice | Why |
 |---|---|
 | Plain JavaScript modules (`<script type="module">`), no bundler, no npm | what is in the repository is what runs: nothing to build, nothing to install, a change is seen after a reload |
-| No resource from another site (no CDN, no web font) | the field machine has no Internet; the Catalog sends nothing about its visitors to a third party |
+| No resource from another site (no CDN, no web font); the little third-party code is kept in the repository (below) | the field machine has no Internet; the Catalog sends nothing about its visitors to a third party |
 | One stylesheet of **design tokens** (`static/ui/tokens.css`) | every colour and size is a variable; themes are sets of values: *outdoor* (nearly black, for the eyes at night), *indoor*, *light* |
 | Every length in `rem` | "Interface size" scales the whole interface at once |
 | Icons inlined from Lucide (ISC) | one file, no request, the colour of the text |
 | WebGL for the globe, Canvas 2D for the frames | no library; the frames are drawn from the 16-bit values sent by the server |
+
+## Third-party code in the repository
+
+No package manager runs for the browser, so the little third-party code the pages need is kept in the repository,
+as published, each with its licence:
+
+| What | Where | Version, licence | Why |
+|---|---|---|---|
+| fzstd | `static/app/vendor/fzstd.js`, `fzstd.LICENSE` | 0.1.1, MIT | a zstd decoder in JavaScript, for the frames the viewer asks packed with zstd (Image ▾ Transfer compress: zstd (js)) |
+| zstd | `static/app/vendor/zstd.wasm`, `zstd.LICENSE` | 1.5.7, BSD; the decoder only, built by `dev/zstd_wasm/build.sh` from the published sources | the same in WebAssembly (zstd (wasm)) |
+| Lucide | `static/ui/icons.js` (a subset, notice in the file) | 1.92.0, ISC | the icons |
+| Natural Earth | `static/catalog/world.js` (land 1:110m, made by `dev/world_map.py`) | 4.1.0, public domain | the map of the Catalog without a tile server |
+| A duck | in `static/app/sounds.js`, read by `meteorlink/machine/sounds.py` | freesound 418509, CC0 | one of the alert sounds |
+
+The Python side has none: numpy and the optional packages are installed, not copied. FMDT and the pylon SDK are
+separate programs, built or installed on the machine.
 
 ## Data formats of our own, documented
 
@@ -49,4 +65,5 @@ bench. See [Tests and local demos](testing.md).
 ## Documentation
 
 Zensical builds this site from Markdown in `docs/`; the reference of the modules is read from their docstrings
-(mkdocstrings, static analysis: nothing is imported). The same theme as the Catalog, light and dark.
+(mkdocstrings, static analysis: nothing is imported). The same theme as the Catalog, light and dark. The diagrams
+are SVG files written by hand (`docs/assets/diagrams/`), which follow the light or dark preference of the reader.

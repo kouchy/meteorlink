@@ -10,7 +10,7 @@ Configuration, the state folder, JSON files written atomically, commands: what e
 
 `core` is the bottom layer: every package may import it, it imports nothing of MeteorLink. `roles` and `web` are
 the HTTP side of **MeteorLink Campaign**: they sit at the top, above `campaign`, `machine` and `review`. Of the
-application, only `campaign.py` imports `web` (and `web` imports `roles`); `dev/mock_server.py` uses `roles` too. The Catalog has its own HTTP side (`meteorlink.catalog.web`) and takes only `HERE`
+application, only `campaign.py` imports `web` and `roles` (and `web` imports `roles`); `dev/mock_server.py` uses `roles` too. The Catalog has its own HTTP side (`meteorlink.catalog.web`) and takes only `HERE`
 from `core`.
 
 ## How it fits together
@@ -36,13 +36,15 @@ or `review` that does the work and returns `(code, answer)` → `send_json`. The
 
 ### core: shared state and helpers
 
-- **State filled at start.** `CFG` holds the command line of `campaign.py serve` (`base`, `drivers_dir`,
+- **State filled at start.** `CFG` holds the command line of `campaign.py serve` (`config`, `base`, `drivers_dir`,
   `fmdt_bin`, `preview_root`, `demo_playlists`, `verbose`). It is a dict updated in place by `campaign.py`
   (`CFG.update(...)`): a module that imported it sees the values. **Never re-bind it** (`CFG = {...}` would leave
   every other module with the old dict).
-- **`STATE_DIR`** (`~/.local/state/meteorlink`) holds what the dashboard keeps between two starts: the night
+- **`STATE_DIR`** (`~/.local/state/meteorlink`) holds what the dashboard keeps between two starts: the nights
   started from the page, one runner per camera (`nights/<runner>/plan.json`, `nights/<runner>/run.json`), the previews (`previews/<id>.json`, one per camera), the
-  operator password, the copies of the ground truth, the cache of the clips. The FMDT presets of the user are in the
+  operator password, the copies of the ground truth, the cache of the clips, and `campaign.lock` (`hold_lock`: one Campaign per user). `SHARE_DIR`
+  (`~/.local/share/meteorlink`) holds the per-frame logs FMDT writes during a night (`fmdt_logs/`), before they are
+  packed into the night. The FMDT presets of the user are in the
   configuration folder (`~/.config/meteorlink/fmdt_presets/`). `first_install(new, old)` keeps the folder of a
   machine installed by the first versions (`~/.local/state/meteor_dashboard`) where it is: nothing is ever moved.
 - **Helpers that never raise for an ordinary failure**: `run(cmd, timeout)` returns `(rc, output)` (127 when the
@@ -60,7 +62,7 @@ import os
 from meteorlink.core import STATE_DIR, Cached, read_json, run, write_json
 
 rc, out = run(["chronyc", "tracking"], timeout=5)   # (127, "chronyc: not found") on a laptop: no exception
-plan = read_json(os.path.join(STATE_DIR, "night", "plan.json"), {}) or {}   # {} when no night was ever started
+plan = read_json(os.path.join(STATE_DIR, "nights", "East", "plan.json"), {}) or {}   # {} when this runner never started
 write_json(os.path.join(STATE_DIR, "example.json"), {"night": plan.get("night")})   # temporary file, then os.replace
 
 CLOCK = Cached(10, lambda: run(["chronyc", "tracking"], timeout=5))
@@ -123,7 +125,8 @@ What it must never do: hold the logic of a feature (it lives in `campaign`, `mac
 route to observers by any other way than `OPEN_POST`, serve a path it has not checked (frames and clips go through
 `review.review.night_allowed` and `clip_allowed`).
 
-Adding a route takes one line in a table; the work is a function of the package that owns it. Two real routes:
+Adding a route takes one line in a table; the work is a function of the package that owns it. The routes that
+exist, with their parameters: [the HTTP API](../api.md). Two real routes:
 
 ```python
 # GET: a method that only reads, and its line in Handler.GET
@@ -135,8 +138,11 @@ Adding a route takes one line in a table; the work is a function of the package 
 # POST: a function fn(p) -> (code, answer), and its line in the table `routes` of do_POST.
 # It is for operators at once (default-deny); an error is an answer, never an exception.
 def set_night_end(p):                                       # campaign/launch.py
-    night, procs, state = current_night()
-    if not night["running"] or not procs["acq"]:
+    rid, err = runner_of(p)                                 # the night runner the request names
+    if err:
+        return 400, {"error": err}
+    night, procs, state = current_night(rid)
+    if not night["running"]:
         return 409, {"error": "no night running"}
     ...
     return 200, {"ok": True, "end": iso(t)}

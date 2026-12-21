@@ -25,7 +25,7 @@ in `main.js`, which is the order in which the page has always started.
 
 What a lower layer needs from a higher one is a **hook** of `base/hooks.js`: `up.updActions()`, `up.previewInfo()`...
 `main.js` gives every hook before anything runs. A hook that is not given does nothing: `replay/` can be loaded
-without the campaign (this is what a catalog of recorded nights will do).
+without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.js` gives the hooks it needs).
 
 `python3 dev/check_page.py` checks the rule of `init()`, the layers, the hooks (declared, given, used), the names
 (used but not imported, imported but not exported), and that `main.js` imports every module and calls every
@@ -53,18 +53,23 @@ without the campaign (this is what a catalog of recorded nights will do).
 | `base/theme.js` | `store`, colours and sizes read from the theme |
 | `base/datetime.js` | date and time picker drawn by the page |
 | `base/hooks.js` | what the lower layers ask of the campaign |
-| `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js` | a recorded night: frames, timeline, list of objects, ground truth |
-| `preview.js` | what the Camera / Replay tab shows of the campaign itself: camera preview, demo videos |
+| `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js`, `video.js` | a recorded night: frames, timeline, list of objects, ground truth; the HTML of the viewer (one copy for both applications); the video of an extract |
+| `vendor/fzstd.js`, `vendor/zstd.wasm` | third-party zstd decoders of the frames, with their licences; loaded by `replay/overlays.js` when asked |
+| `preview.js` | what the Camera / Replay tab shows of the campaign itself: the camera preview |
 | `shell.js` | the tabs, the introductions of the tabs |
 | `roles.js` | operator / observer, people connected, login, settings bubble |
 | `monitor/status.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; end of the night |
 | `sounds.js` | meteor chime, bank of sounds, mixer of this browser |
-| `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network, sound mixer |
+| `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network and the roles of its interfaces, sound mixer |
+| `storage.js` | Machine tab: disks and folders of the nights |
+| `timesource.js` | Machine tab: the time source (GPS or Internet), the time zone of the site |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |
 | `header.js` | full screen, clock |
-| `start/form.js`, `demo.js`, `presets.js`, `kind.js`, `options.js`, `camera.js` | Start tab; `camera.js`: black level and compression measured on the camera |
+| `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js` | Start tab; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera |
 | `logs.js` | Logs tab |
 | `clip.js` | meteor clip player |
+| `proposal.js` | labels proposed by somebody else, compared with the ground truth |
+| `video.js` | the button that makes a video of an extract |
 
 Checks before a commit: `python3 dev/check_page.py` and the regression bench (`dev/regress/`).
 
@@ -72,4 +77,5 @@ Still to do:
 - inside `replay/` and inside the campaign, modules still import each other in circles (harmless with the rule of
   `init()`, but they hide what depends on what);
 - `replay/` still knows the kinds of sources of the campaign (`preview`, `demo`) in its `if`s, and its list of
-  sources comes from the server of the campaign: to be put behind one "source" object before the catalog uses it.
+  sources comes from the server of the campaign: to be put behind one "source" object (the Catalog works around it
+  with its hooks).

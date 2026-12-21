@@ -1,51 +1,51 @@
 # Camera drivers
 
-MeteorLink Campaign was written around one camera: a Basler acquired by `basler_meteor_night` (repository
-*basleracq*) and started by a shell script, `run_night.sh`. Everything Campaign knew of that camera was spread over
-its code: the names of the programs, their options, a USB id, the `.pfs` files of pylon, the Pylon camera emulator for
-the demo.
-
-A **camera driver** puts the camera behind one door. It is a separate program that follows the contract of this
+A **camera driver** puts a camera behind one door. It is a separate program that follows the contract of this
 page; Campaign runs it, reads what it writes, and knows nothing else of the camera. A new camera is a new driver: a
 folder with a manifest and a program, in any language.
 
-This page is **contract 1**. It was written from what Campaign expected of `basler_meteor_night`, so that the
-Basler acquisition became a driver without changing a byte of what a night holds. Three drivers follow it:
-[`basler`](#the-basler-driver) (the Basler cameras, formerly basleracq), [`demo`](#the-demo-driver) (videos played
-as a camera) and [`v4l2`](#the-v4l2-driver) (USB webcams on Linux). Campaign drives all of them the same way:
-[How Campaign runs a night](#how-campaign-runs-a-night).
+This page is **contract 1**. Three drivers follow it: [`basler`](#the-basler-driver) (Basler cameras through pylon),
+[`v4l2`](#the-v4l2-driver) (USB webcams on Linux) and [`demo`](#the-demo-driver) (videos played as a camera, for a
+night without hardware). Campaign drives all of them the same way.
+
+| You want to | Read |
+|---|---|
+| write a driver for another camera | [Writing a driver](#writing-a-driver), then [the manifest](#the-manifest) and [the commands](#commands) |
+| know what a driver must write | [acquire](#acquire) and [FMDT](#fmdt) |
+| know what happens around the driver during a night | [How Campaign runs a night](#how-campaign-runs-a-night) |
+
+**Where the contract comes from.** MeteorLink Campaign was first written around one camera: a Basler acquired by
+`basler_meteor_night` and started by a shell script, `run_night.sh`. The contract was written from what Campaign
+expected of that program, so that the Basler acquisition became a driver without changing a byte of what a night
+holds. Some names on this page (`run_night`, `acq`) come from there.
 
 ## What Campaign asks of a driver
 
 | Campaign does | With | Where |
 |---|---|---|
-| List the cameras (Start, Camera / Replay) | `<driver> probe` of every driver of `drivers/` (kept 10 s); a camera is `driver:id` | `campaign/drivers.py` |
-| Check the camera before a night | `<driver> check --camera ID --settings F`: its checks become lines of the pre-flight checks | `campaign/drivers.py`, `campaign/checks.py` |
-| Apply the camera settings, without recording | `<driver> configure --camera ID --settings F` | `campaign/camera.py` |
+| List the cameras (Start, Camera / Replay) | `<driver> probe` of every driver of `drivers/` (at most 20 s, its answer kept 10 s); a camera is `driver:id` | `campaign/drivers.py` |
+| Check the camera before a night | `<driver> check --camera ID --settings F` (at most 60 s): its checks become lines of the pre-flight checks | `campaign/drivers.py`, `campaign/checks.py` |
+| Apply the camera settings, without recording | `<driver> configure --camera ID --settings F [--reset] [--save FILE]` (at most 120 s) | `campaign/camera.py` |
 | Show the camera before a night (live view) | `<driver> preview --out <RAM folder> --duration-min M`; Campaign reads the newest frame | `campaign/camera.py`, `campaign/live.py` |
-| Record a night | the night runner runs `<driver> acquire --out <night> --settings F --until ... --fmdt-fifo ...` | `campaign/nightrun.py` |
+| Record a night | the night runner runs `<driver> acquire --out <night>/<camera> --settings F --until ... --fmdt-fifo ...` | `campaign/nightrun.py` |
 | Follow the night | the pids of `run.json` (the night runner); the status lines of `acquisition.log`; `session_*.json`; `summary_*.txt` | `campaign/procs.py`, `campaign/night.py`, `campaign/acqlog.py`, `campaign/status.py` |
 | Stop the night | `stop.json` and SIGTERM to the night runner, which passes SIGTERM to the driver | `campaign/nightctl.py`, `campaign/nightrun.py` |
 | Restart FMDT with new settings | SIGUSR1 to the night runner, which sends SIGUSR1 to the driver: it closes the FIFO, FMDT ends, the runner starts it again | `campaign/fmdt.py`, `campaign/nightrun.py` |
 | Know the settings, codecs, rates | the manifest (`driver.toml`), read by `drivers/common/mldriver.py` | `campaign/drivers.py` |
 | Know that the camera stays there | `probe` again during the night: an error when the camera is no longer seen | `campaign/checks.py`, `campaign/status.py` |
 
-What a night folder holds is generic: [raw segments](../segment-format.md), their `.csv`, `session_*.json`,
+What the folder of a camera holds is generic: [raw segments](../segment-format.md), their `.csv`, `session_*.json`,
 `acquisition.log`. The readers of MeteorLink (Replay, Catalog, `meteorlink.review.formats`) never ask which camera
-wrote them. The contract keeps these files exactly as they were, in the folders of
-[layout 2](../users/night-layout.md).
+wrote them.
+
+**`--out` is the folder of one camera.** In a night of [layout 3](../users/night-layout.md) it is
+`<night>/<camera name>/`: Campaign makes the night, names the folder after the camera and writes `night.json`; the
+driver only fills the folder it is given (`recording/`, `acquisition/`, `config/`, `fmdt/live/`) and never looks
+above it. This page calls that folder `--out`, or "the folder of the camera".
 
 ## The contract in one picture
 
-```mermaid
-flowchart LR
-  C[Campaign] -- "probe, check, configure (JSON)" --> D[driver]
-  C -- "preview / acquire --out NIGHT" --> D
-  C -- "SIGTERM: stop · SIGUSR1: restart FMDT" --> D
-  D -- "recording/, acquisition/, config/, fmdt/live/" --> N[(NIGHT)]
-  D -- "stderr: status lines, (II)/(WW)/(EE)" --> L[NIGHT/acquisition/acquisition.log]
-  D -- "8-bit frames, RAW-STREAM" --> F[FIFO] --> M[FMDT]
-```
+![The contract of a camera driver: Campaign calls probe, check, configure and preview; the night runner calls acquire; the driver writes the folder of the camera, its log and the 8-bit frames for FMDT](../assets/diagrams/driver-contract.svg){ width="100%" }
 
 ## A driver
 
@@ -64,25 +64,26 @@ The drivers of this repository are in `drivers/`. The ones written in Python sha
 ### The manifest
 
 `driver.toml` is read **without running the driver**: Campaign lists the drivers, builds the Camera tab and plans the
-disk from it. Every key is required unless said otherwise.
+disk from it. Every key is required unless said otherwise; `mldriver.check_manifest` is the check, and a driver
+whose manifest fails it is never run (Start shows its error).
 
 | Key | Holds |
 |---|---|
 | `contract` | `1` |
-| `name` | short name, lower case: `demo`, `v4l2`, `basler` |
+| `name` | short name: a lower case letter, then lower case letters, digits, `-` or `_` (`demo`, `v4l2`, `basler`) |
 | `label`, `description` | what the operator reads |
 | `binary` | the program, relative to the folder of the manifest |
 | `platforms` | the `sys.platform` values it runs on: `linux`, `darwin`, `win32` |
 | `kind` | `frames`: a stream of frames. Contract 1 defines nothing else ([event cameras](#event-cameras)) |
-| `simulated` | `true` when the frames are not observations (the demo): Campaign and the Catalog must say so, never mix them with real nights |
+| `simulated` | `true` when the frames are not observations (the demo): Campaign says so, and relaxes for such a camera what only matters for observations (clock, GPS, the internal disk). The default of each camera of `probe`, which may say otherwise for one camera (the pylon emulator of the Basler driver) |
 | `pixel_formats` | the formats it can write (PFNC names: `Mono8`, `Mono12p`, `Mono12`, `Mono16`...) |
 | `fmdt` | `true` when it feeds FMDT in real time ([FMDT](#fmdt)); `false` while a driver is being written: its capture can be tried first, the FMDT feed comes after |
-| `codecs` | the segments it can write: `none` (`seg_*.bin`), `zstd`, `lz4` (`seg_*.binz`); `none` always. Which ones this machine can write now (a library may be missing) is said by `check` |
+| `codecs` | the segments it can write: `none` (`seg_*.bin`), `zstd`, `lz4` (`seg_*.binz`); `none` always. Which ones this machine can write now (a library may be missing) is said by `check`: those are the choices of Start, where zstd is the default when it is among them |
 | `needs` | optional: the programs that must be on the `PATH` |
 | `[frame]` | `size`: where the frame size comes from: `settings` (width and height settings), `camera` (fixed by the camera or its own file), `input` (the videos of the demo); `min`, `max`: `[width, height]` |
-| `[[rates]]` | at least one: `pixel_format`, `width`, `height`, `fps`, `gb_per_hour`: the raw data per hour, for the disk plan before a night. `gb_per_hour` must be `width × height × bytes per pixel × fps × 3600 / 10⁹` (checked) |
+| `[[rates]]` | at least one: `pixel_format`, `width`, `height`, `fps`, `gb_per_hour`: the raw data per hour, for the disk plan before a night. `gb_per_hour` must be `width × height × bytes per pixel × fps × 3600 / 10⁹`, within 1 % (checked) |
 | `[[settings]]` | the settings the driver takes, one table each (below); `pixel_format` always |
-| `[[checks]]` | the pre-flight checks the driver runs (below) |
+| `[[checks]]` | optional: the pre-flight checks the driver runs (below) |
 | `save_file` | optional: the name of a `string` setting that has `files`: `configure --save FILE` writes such a file ([configure](#configure)) |
 | `reset` | optional, `true`: `configure --reset` puts the controls of the camera back to their defaults first ([configure](#configure)); Campaign's ↺ Reset uses it |
 | `ram_mb` | optional: the frame pool of a night when `--ram-mb` is not given, in MB (Basler: 4096; the drivers of `mldriver.py` take it, else 1024). Campaign shows it as the default of **RAM frame pool** |
@@ -91,13 +92,13 @@ A **setting** is what the Camera tab shows as one field, without knowing the cam
 
 | Key | Holds |
 |---|---|
-| `name` | the key in the settings file: lower case, digits, `_` |
-| `label`, `help` | the field and its explanation |
+| `name` | the key in the settings file: a lower case letter, then lower case letters, digits, `_` or `-` |
+| `label`, `help` | the field and its explanation (both required) |
 | `type` | `int`, `float`, `enum`, `bool`, `string` |
-| `default` | the value when the settings file does not give it |
+| `default` | the value when the settings file does not give it (required, and checked as any value) |
 | `unit` | optional: `us`, `dB`, `frames/s`, `px`... |
 | `min`, `max` | optional, numbers |
-| `choices` | `enum` only: the values |
+| `choices` | `enum` only, required: the values |
 | `pattern` | optional, `string` only: a regular expression the whole value must match |
 | `files` | optional, `string` only: the value names a file (relative: to the folder of the driver); a list of name patterns, relative to the folder of the driver, `["configs/*.pfs"]`. Campaign offers those files of the driver's folder and those saved from its page (`save_file`) |
 | `applies` | `camera`: `configure` sets it in the camera (exposure, gain); `start`: read when frames start (size, rate, format) |
@@ -118,21 +119,21 @@ exposure_us = 40000
 ```
 
 A setting not given takes its default. A name the manifest does not declare, a wrong type, a value out of range or
-not in `choices` is refused (exit status 1) before the camera is touched. The settings file replaces the `.pfs` and
-`CAM_OPTS` of `run_night.sh`: a driver that has a file format of its own (the `.pfs` of pylon) can declare a `string` setting
-that names it.
+not in `choices` is refused (exit status 1) before the camera is touched. A driver that has a file format of its own (the `.pfs` of pylon) declares a `string` setting that names such a
+file.
 
 ## Commands
 
 ```text
 <binary> probe     [--search DIR]...
 <binary> check     [--camera ID] [--settings FILE] [--search DIR]...
-<binary> configure [--camera ID] [--settings FILE] [--save FILE]
+<binary> configure [--camera ID] [--settings FILE] [--reset] [--save FILE]
 <binary> preview   [--camera ID] [--settings FILE] --out DIR [--duration-min M] [options]
 <binary> acquire   [--camera ID] [--settings FILE] --out DIR [--until UTC | --duration-min M] [options]
 ```
 
-`--camera` is an id that `probe` gave; without it, the first camera `probe` would give. `--search` is for drivers
+`--camera` is an id that `probe` gave. Campaign always gives it; without it a driver takes the first camera it
+sees (the demo driver, whose cameras are playlists, asks for it). `--search` is for drivers
 that must be told where to look (the demo driver: the folders of its playlists); others ignore it.
 
 | Exit status | Means |
@@ -142,7 +143,7 @@ that must be told where to look (the demo driver: the folders of its playlists);
 | 2 | failed while recording: the frames written so far are good, the night did not go to its end (the frame size changed after the camera came back, for instance) |
 
 A lost camera is not a failure: the driver says it in the log and opens it again every `--retry-s` seconds until the
-end time, as `basler_meteor_night` does today.
+end time.
 
 ### probe
 
@@ -223,8 +224,9 @@ what the camera took into `FILE`, a file of the kind the setting `save_file` nam
 ### preview
 
 Frames for the live view, **not a night**: `acquire` with other defaults, no FMDT, and only the newest segments left on
-the disk. Campaign gives a folder in RAM; the live view reads the newest frame of the newest segment, as it does today
-(`meteorlink/review/frames.latest_frame`).
+the disk. Campaign gives a folder in RAM; the live view reads the newest frame of the newest segment
+(`meteorlink/review/frames.latest_frame`). Campaign asks for 10 minutes by default, 30 at most, and runs one
+preview per camera.
 
 | Option | Default | |
 |---|---|---|
@@ -241,25 +243,26 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 
 | Option | Default | |
 |---|---|---|
-| `--out NIGHT` | required | the folder of the night (created when missing): the driver writes in its sub-folders (below) |
+| `--out DIR` | required | the folder of the camera (`<night>/<camera>/`, created when missing): the driver writes in its sub-folders (below) |
 | `--until YYYY-mm-ddTHH:MM:SS` | | UTC end time; or `--duration-min M`; neither: until SIGTERM |
 | `--segment-s S` | 120 | seconds of frames per segment (Start: **Segment length**, 10 to 3600 s) |
 | `--status-s S` | 10 | seconds between two status lines |
 | `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) (Start: **Keep free on the disk**) |
 | `--ram-mb MB` | the driver's (`ram_mb`) | frames waiting for the disk; when it is full a frame is lost (`overflow`). Basler: 4096 (about 50 s of Mono12p 1920 x 1200), the Python drivers 1024; a preview 256. Start: **RAM frame pool**, 64 MB to 80 % of the memory of the machine with 1.5 GB left for the rest (the driver's too) |
 | `--retry-s S` | 5 | seconds between two tries to open a lost camera |
-| `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Campaign lets the operator choose, as today |
+| `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Start offers the codecs of `check`, zstd first |
 | `--compress-level N` | 1 | zstd level (1: fastest) or lz4 acceleration, 1 to 19 |
 | `--fmdt-fifo PATH` | | feed FMDT through this FIFO ([FMDT](#fmdt)); none: no feed (tests, preview) |
 | `--fmdt-shift N` | from the format | right shift to 8 bits: `Mono8` 0, `Mono10` 2, `Mono12` 4 (the presets of Campaign: `auto`, 2 for `Mono12*`), `Mono16` 8 |
-| `--fmdt-black V\|auto` | 0 | black level subtracted before the shift (raw units), or `auto`: the median of the frame, every `--fmdt-black-period` s |
+| `--fmdt-black V\|auto` | 0 | black level subtracted before the shift (raw units), or `auto`: the median of the frame, measured again every `--fmdt-black-period` s |
+| `--fmdt-black-period S` | 1 | seconds between two measures of the automatic black level |
 | `--fmdt-black-offset V` | 0 | added to the automatic black level (raw units; negative: more of the background is kept) |
 | `--fmdt-black-sigma S` | 2 | the automatic black level is raised by S times the sky noise (1.4826 × the median absolute deviation, raw units)... |
 | `--fmdt-black-noise-free N` | 8 | ... minus N levels of noise (in 8-bit levels) left for FMDT to see: `black = median + offset + max(0, S × noise / 2^shift − N) × 2^shift` |
 | `--fmdt-backlog N` | 50 | frames waiting for FMDT; older ones are dropped (`dropped`) |
 
-**The files** are those of today, each in its folder of [layout 2](../users/night-layout.md), so that a night is in
-order from its first second, even when everything stops in the middle:
+**The files**, each in its folder ([Night layout](../users/night-layout.md)), so that a night is in order from its
+first second, even when everything stops in the middle:
 
 | File, in `--out` | What |
 |---|---|
@@ -273,9 +276,9 @@ order from its first second, even when everything stops in the middle:
 | `fmdt/live/fmdt_index.csv` | with `--fmdt-fifo`: one row per frame sent to FMDT; a header line at every start of `acquire` |
 | `time/clock_sync.csv` | optional: pairs of the camera clock and the host clock (`basler_meteor_night` writes it) |
 
-The driver creates the folders it writes in; the rest of the night (`night.json`, `README.md`, `time/` of the GPS and
-chrony, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's. The readers of MeteorLink read layout 2
-(`meteorlink/review/layout.py`).
+The driver creates the folders it writes in; the rest (`night.json` above `--out`, `time/` of the GPS and of
+chrony, `config/fmdt_preset.json`, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's. The readers find
+every file through `meteorlink/review/layout.py`.
 
 `<UTC>` is `YYYYmmdd_HHMMSS.uuuuuu`, the time of the first frame of the segment (of the start, for the session file).
 A file is written to a hidden temporary name and renamed when it is a state file (session, summary); segments grow
@@ -299,13 +302,13 @@ in place, as the readers expect.
 | `start_utc` | ISO time of the start |
 | `driver`, `driver_contract` | the name of the driver, `1` |
 | `camera_id`, `camera_model`, `camera_serial` | as `probe` gives them; an id that is a path outside the night (a playlist of the demo) is written as its file name |
-| `simulated` | from the manifest: a demo night says it here, where the Catalog will read it |
+| `simulated` | of the camera (`Camera.simulated` in `mldriver.py`; the manifest gives the default of `probe`): a demo night says it here |
 | `config`, `settings` | the settings file as given, relative to the night (`config/camera_config.toml`); the settings in use (as `camera_config_applied`) |
 | `frame_rate`, `resulting_frame_rate` | asked, and given by the camera |
 | `timestamp_tick_frequency`, `timestamp_source` | what `Camera_Timestamp` counts: `camera`, `kernel-monotonic`, `host-monotonic`, `simulated` |
 | `segment_s`, `compression`, `compression_level` | |
-| `fmdt_feed`, `fmdt_shift`, `fmdt_black` | the FMDT feed: on or not, and its conversion to 8 bits |
-| `ram_pool_frames` | |
+| `fmdt_feed`, `fmdt_shift`, `fmdt_black`, `fmdt_black_offset`, `fmdt_black_sigma`, `fmdt_black_noise_free` | the FMDT feed: on or not, and its conversion to 8 bits |
+| `ram_pool_frames`, `preview` | the frames the pool holds; `true` for the session of a preview |
 
 A driver may add keys of its own (`basler_meteor_night` writes exposure, gain, gamma).
 
@@ -347,10 +350,10 @@ the disks of the machine, use the network.
 
 ## FMDT
 
-Today `basler_meteor_night` feeds FMDT itself, in real time, while it records: each frame goes both to the disk and,
+A driver feeds FMDT itself, in real time, while it records: each frame goes both to the disk and,
 converted to 8 bits, into a FIFO that `fmdt-detect --vid-in-dec RAW-STREAM --vid-in-path <fifo>` reads.
-The night runner creates the FIFO, starts FMDT, and starts it again when it ends while the acquisition runs. The
-contract keeps this, because it costs nothing more than the frames already in memory and never slows the recording:
+The night runner creates the FIFO, starts FMDT, and starts it again when it ends while the acquisition runs. It
+costs nothing more than the frames already in memory and never slows the recording:
 
 - **A driver feeds FMDT** (`fmdt = true`): detection during the night is what MeteorLink is for. The shared library of
   the Python drivers does it, and so does `basler_meteor_night`. A driver being written may say `fmdt = false`, so that
@@ -393,8 +396,7 @@ noise margin (`--fmdt-black-offset`, `--fmdt-black-sigma`, `--fmdt-black-noise-f
 An event camera (Prophesee, for instance) gives no frames: it gives a stream of events (x, y, time, polarity), each
 pixel on its own, at rates that change with the scene. Nothing of `seg_*.bin`, `frame_bytes` or the RAW-STREAM of FMDT
 fits it. Contract 1 is for **frames** (`kind = "frames"`); an event camera will need another kind, another recording
-format (`recording/` of [the night layout](../users/night-layout.md) and `sensor.kind = "event"` of `night.json` are
-already named for it), and its own detection. It will be a contract 2 when samples or a specification are at hand.
+format and its own detection. It will be a contract 2 when samples or a specification are at hand.
 
 ## The drivers of this repository
 
@@ -459,6 +461,7 @@ playlist), `gain_db` (a digital gain, values clipped at 255). The frame size is 
 - Each video that starts is a line of the log: `(II) demo: frame 1250 is frame 0 of video 2/3 meteor_2.avi`, so that a
   frame of the night can be traced to its video.
 - `simulated = true`: a night of the demo driver says it in `session_*.json` and in `probe`.
+- `serial` is empty; the name of a camera is unique in its file, and Campaign compares names without case.
 
 **What it replaced.** A demo night went through the Pylon camera emulator: Campaign extracted every frame of the demo
 videos to PNG, wrote a `.pfs` for the emulator, and `run_night.sh` ran `basler_meteor_night` with `PYLON_CAMEMU=1
@@ -488,7 +491,7 @@ that Campaign passes the choice like any other setting:
 
 - **probe** reads `/sys/class/video4linux`: one camera per device (the node of index 0; index 1 is its metadata),
   with its name and the serial of its USB device.
-- **limits** of each webcam (probe): `v4l2-ctl --list-ctrls`, which opens the device without taking it: `exposure_us` from the range of `exposure_time_absolute` (units of 100 us), `gain` from the control `gain`, `controls` the names of its other controls. A webcam without one of them, or v4l2-ctl missing, has it off, with why. `fps`, `width` and `height` from `v4l2-ctl --list-formats-ext` (discrete modes, those of a UVC camera): from the lowest to the highest the camera offers, its modes in `note`. A UVC camera takes only the rates of its list: asked another one, it gives the nearest (the IR camera of the AtomMan, 15 or 30 fps, gives 15 when asked 1).
+- **limits** of each webcam (probe): `v4l2-ctl --list-ctrls`, which opens the device without taking it: `exposure_us` from the range of `exposure_time_absolute` (units of 100 us), `gain` from the control `gain`, `controls` the names of its other controls. A webcam without one of them, or v4l2-ctl missing, has it off, with why. `fps`, `width` and `height` from `v4l2-ctl --list-formats-ext` (discrete modes, those of a UVC camera): from the lowest to the highest the camera offers, its modes in `note`. A UVC camera takes only the rates of its list: asked another one, it gives the nearest (a camera of 15 or 30 fps gives 15 when asked 1).
 - **Settings**: `reader`, `input_format` (what the device sends: `auto`, `yuyv422`, `mjpeg`, `gray`...), `width`,
   `height`, `fps` (0: what the device gives by itself), `exposure_us` (0: left as the camera has it, often
   automatic; else manual exposure), `gain` (-1: left), `controls` (any other V4L2 control, `name=value,...`).
@@ -505,9 +508,8 @@ of the structures are those of `linux/videodev2.h` on 64 bits, but no real webca
 
 ### The Basler driver
 
-`drivers/basler/`: **Basler monochrome cameras** (ace USB 3) through the pylon SDK. It was the repository
-*basleracq*; it moved here with its history (`git subtree`). `basler_meteor_night` still does the acquisition, as
-during the Geminids 2026; `meteorlink-basler` turns the commands of the contract into its options and stays its parent
+`drivers/basler/`: **Basler monochrome cameras** (ace USB 3) through the pylon SDK. It was a repository of its
+own, *basleracq*, and moved here with its history (`git subtree`). `basler_meteor_night` does the acquisition; `meteorlink-basler` turns the commands of the contract into its options and stays its parent
 (it passes on SIGTERM, SIGINT, SIGUSR1, prunes the segments of a preview, and writes `config/camera_config.toml` once
 the camera is open).
 
@@ -523,7 +525,7 @@ the camera is open).
 | settings | `pfs` (relative to `drivers/basler/`: the shipped ones are in `configs/`; a bare name of a shipped one, as written before they moved, is found there), `pixel_format` (`Mono12p`, `Mono8`, `Mono12`, `Mono16`), `fps`, `exposure_us` (0: from the `.pfs`), `gain` (dB or `max`), `gamma`, `black_level` (-1: from the `.pfs`) |
 | `codecs` | `none`, and `zstd`, `lz4` when built in (`--help` says `Codecs built in:`) |
 
-`--night-dir` is the one change of `basler_meteor_night` itself: the files go into the folders of layout 2, and
+`--night-dir` is the one change of `basler_meteor_night` itself: the files go into the folders of the camera, and
 `session_*.json` gains the keys of the contract (`driver`, `simulated` for the emulator, `timestamp_source = "camera"`,
 `fmdt_feed`). Without it the program writes as before, in `--out-dir` (the nights of layout 1). The black level is a
 setting the driver writes in a copy of the `.pfs` (`with_black_level`).
@@ -531,18 +533,221 @@ The program was compiled on macOS against the pylon framework; it has not run wi
 
 ## Writing a driver
 
-1. Make a folder `drivers/<name>/` with its `driver.toml`: start from `drivers/v4l2/driver.toml`.
-2. Write the program. In Python, `drivers/common/mldriver.py` does the generic part; the driver gives a `Driver`
-   (`probe`, `check`, `configure`, `camera`) and a `Camera` (`open` gives the frame size, format and rate; `read`
-   gives one frame). `drivers/demo/meteorlink-demo` is the smallest example. A camera that comes with its own
-   recording program keeps it, as `drivers/basler/meteorlink-basler` does (`Driver.acquire`, `Driver.codecs`). In
-   another language, follow this page; the files are those of `basler_meteor_night --night-dir`.
-3. It may say `fmdt = false` at first: its capture is tried on its own, the FMDT feed comes next.
-4. Test it as Campaign runs it: `dev/test_drivers.py` shows how, with fake programs where the camera would be.
-5. Add it to [Cameras and dependencies](../users/cameras.md).
+A driver written in Python is two files: `drivers/common/mldriver.py` does everything that does not depend on the
+camera (the command line, the manifest and the settings, the segments and their `.csv`, the session file, the
+status lines, the FMDT feed for a `Mono8` camera, the signals). The driver says how to find its cameras and how to
+read one frame. The example below is complete: a camera that gives frames of random noise. It needs no hardware, so
+you can run every step of this section.
 
-The library checks a manifest (`mldriver.check_manifest`) and a settings file (`mldriver.read_settings`) the way a
-driver in any language should.
+### 1. The manifest
+
+`drivers/noise/driver.toml`:
+
+```toml
+contract = 1
+name = "noise"
+label = "Noise camera"
+description = "Frames of random noise: the smallest driver, to learn the contract."
+binary = "meteorlink-noise"
+platforms = ["linux", "darwin"]
+kind = "frames"
+simulated = true                 # not observations
+pixel_formats = ["Mono8"]
+fmdt = true                      # mldriver.py feeds FMDT for a Mono8 camera
+codecs = ["none", "zstd", "lz4"]
+
+[frame]
+size = "settings"                # the frame size comes from the settings width and height
+min = [16, 16]
+max = [4096, 4096]
+
+[[rates]]                        # width x height x bytes per pixel x fps x 3600 / 1e9
+pixel_format = "Mono8"
+width = 640
+height = 480
+fps = 25
+gb_per_hour = 27.6
+
+[[settings]]
+name = "pixel_format"
+label = "Pixel format"
+type = "enum"
+choices = ["Mono8"]
+default = "Mono8"
+applies = "start"
+help = "8-bit gray."
+
+[[settings]]
+name = "width"
+label = "Width"
+type = "int"
+unit = "px"
+min = 16
+max = 4096
+default = 640
+applies = "start"
+help = "Width of the frames."
+
+[[settings]]
+name = "height"
+label = "Height"
+type = "int"
+unit = "px"
+min = 16
+max = 4096
+default = 480
+applies = "start"
+help = "Height of the frames."
+
+[[settings]]
+name = "fps"
+label = "Frame rate"
+type = "float"
+unit = "frames/s"
+min = 1
+max = 100
+default = 25
+applies = "start"
+help = "Frames per second."
+
+[[checks]]
+name = "entropy"
+level = "error"
+what = "the system gives random bytes"
+```
+
+### 2. The program
+
+`drivers/noise/meteorlink-noise` (executable: `chmod +x`):
+
+```python
+#!/usr/bin/env python3
+"""meteorlink-noise: a MeteorLink camera driver whose camera gives frames of random noise (contract 1)."""
+
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
+
+import mldriver  # noqa: E402
+from mldriver import TIMEOUT  # noqa: E402
+
+
+class NoiseCamera(mldriver.Camera):
+    model, serial, simulated = "Noise camera", "N0001", True
+
+    def __init__(self, settings, stop):
+        self.s, self.stop, self.k = settings, stop, 0
+
+    def open(self):   # called once, and again after a lost camera
+        self.t0 = time.monotonic()
+        return {"width": self.s["width"], "height": self.s["height"],
+                "pixel_format": self.s["pixel_format"], "fps": self.s["fps"]}
+
+    def read(self, timeout):   # one frame, or TIMEOUT; None: the camera is lost (or the input is over)
+        due = self.t0 + self.k / self.s["fps"]
+        if self.stop.wait(max(0.0, min(timeout, due - time.monotonic()))) or time.monotonic() < due:
+            return TIMEOUT
+        self.k += 1
+        return os.urandom(self.s["width"] * self.s["height"]), None, None   # frame, camera timestamp, block id
+
+    def applied(self):   # config/camera_config_applied.toml and "settings" of session_*.json
+        return dict(self.s)
+
+    def describe(self):   # the line "(II) camera settings: ..." of acquisition.log
+        return "%s | %dx%d Mono8 | %g fps" % (self.model, self.s["width"], self.s["height"], self.s["fps"])
+
+
+class NoiseDriver(mldriver.Driver):
+    def probe(self, args):   # the id must stay the same from one start to the next
+        return [{"id": "noise0", "model": NoiseCamera.model, "serial": NoiseCamera.serial}]
+
+    def check(self, args, settings):   # {name of a [[checks]] of the manifest: (passed, detail)}
+        return {"entropy": (len(os.urandom(4)) == 4, "os.urandom answers")}
+
+    def camera(self, cam_id, settings, stop):
+        if cam_id not in (None, "noise0"):
+            raise mldriver.DriverError("no such camera: %s" % cam_id)
+        return NoiseCamera(settings, stop)
+
+
+if __name__ == "__main__":
+    sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), NoiseDriver()))
+```
+
+What `mldriver` asks of the two classes:
+
+| Method | Must | Default |
+|---|---|---|
+| `Driver.probe(args)` | return the cameras seen now, `[{"id", "model", "serial", ...}]` ([probe](#probe)); `args.search` holds the `--search` folders | required |
+| `Driver.camera(cam_id, settings, stop)` | return a `Camera`; `cam_id` is `None` when `--camera` was not given; `stop` is a `threading.Event` set when the command must end | required |
+| `Driver.check(args, settings)` | return `{name: (passed, detail)}` for checks declared in `[[checks]]`; a name the manifest does not have is refused | no check |
+| `Driver.configure(cam_id, settings)` | apply the settings of `applies = "camera"`, return what the camera took | nothing to set |
+| `Driver.reset`, `Driver.save` | `configure --reset`, `configure --save` (manifest: `reset = true`, `save_file`) | refused |
+| `Driver.codecs(manifest)`, `Driver.acquire(args, manifest, preview)` | for a camera that comes with its own recording program (as `drivers/basler/meteorlink-basler`) | those of `mldriver` |
+| `Camera.open()` | open the camera, apply the settings, return `{"width", "height", "pixel_format", "fps"}`; called again after a lost camera | required |
+| `Camera.read(timeout)` | return `(frame bytes, camera timestamp or None, block id or None)`, with a fourth value, the UTC of the frame in ns, when the camera knows it; `TIMEOUT` when no frame came in `timeout` seconds (return it promptly when `stop` is set); `None` when the camera is lost, or the input over (`self.input_over = True`) | required |
+| `Camera.applied()`, `Camera.describe()`, `Camera.close()` | the settings in use; the text of the line `camera settings:`; release the camera | empty |
+
+A refusal is `raise mldriver.DriverError("why")`: the message is logged as `(EE)` and the command ends with status 1.
+Raise it in `open()` before anything is written when the camera cannot be used. The class attributes `model`,
+`serial`, `simulated`, `timestamp_source` and `tick_hz` go into `session_*.json`.
+
+### 3. Try it by hand
+
+```bash
+D=drivers/noise/meteorlink-noise
+$D probe                                    # the JSON of the cameras; a bad manifest is said here, status 1
+$D check                                    # the checks and the codecs this machine can write
+$D acquire --out /tmp/night/Noise --duration-min 0.1 --segment-s 2 --status-s 2
+python3 segz.py info /tmp/night/Noise/recording/*.bin 2>/dev/null; ls -R /tmp/night/Noise
+```
+
+`acquire` prints its status lines and, at the end, its summary (150 frames at 25 frames/s for 6 s); the folder
+holds `recording/seg_*.bin` and `.csv`, `acquisition/session_*.json` and `summary_*.txt`,
+`config/camera_config_applied.toml`. The readers open it as any recording:
+
+```python
+from meteorlink.review import formats
+s = formats.open_session("/tmp/night/Noise")
+print(s.frames, s.width, s.height, s.pixel_format, s.fps)     # 150 640 480 Mono8 25.0
+```
+
+Then stop it as Campaign does: start `acquire` without an end, send it SIGTERM, and check that it exits with
+status 0 within a few seconds and that the last segment is whole.
+
+### 4. See it in Campaign
+
+Campaign lists every folder of `drivers/` that has a valid `driver.toml` (or of the folder given to
+`campaign.py serve --drivers-dir`): restart it, and the camera is in Start and in Camera / Replay, its settings
+built from the manifest. Preview it, then record a short night with it. A driver whose manifest has an error is
+never used: Start lists it with its error instead of its cameras.
+
+### 5. For a real camera
+
+- **The id must not change** when the camera is plugged again or the machine restarts: a serial number, never an
+  index or a `/dev` name that follows the order of plugging.
+- **A lost camera is not an error**: `read()` returns `None` (say why in `self.error`); `mldriver` logs it, calls
+  `close()` then `open()` again every `--retry-s` seconds. Only a frame size that changed after the camera came back
+  ends the acquisition (status 2).
+- **Time**: give the camera timestamp and the frame counter when the camera has them (gaps are counted from the
+  counter), and set `timestamp_source` and `tick_hz`.
+- **`probe` must not disturb a recording**: Campaign runs it every 10 s during a night, to know that the camera is
+  still there. Do not open a camera that records.
+- **Other pixel formats**: `mldriver` writes any format of `BYTES_PER_PIXEL` to the disk, but feeds FMDT only from
+  `Mono8`. A driver for a 12-bit camera converts for FMDT itself, as the Basler driver does, or says `fmdt = false`
+  at first: Campaign then records with it without detection during the night.
+- **In another language**, follow this page to the letter: the commands, the exit statuses, the files of
+  [acquire](#acquire), the status lines, the signals. `basler_meteor_night --night-dir` is the example.
+
+### 6. Tests and documentation
+
+- `dev/test_drivers.py` runs each driver as Campaign does, with fake programs where the camera would be: add the
+  cases of your driver there (its first test checks the manifests of the three drivers shipped, by name: add yours).
+- Add the camera to [Cameras and dependencies](../users/cameras.md), and what it needs to the installer
+  (`install/steps.sh`) when it needs a package.
 
 ## How Campaign runs a night
 
@@ -563,7 +768,7 @@ atomically (`<state>/night/`: the one runner of before, still read):
 
 | File | Written by | What |
 |---|---|---|
-| `plan.json` | Campaign, at the start | the night: `plan_id`, `runner`, `out` (the folder of the camera), `layout` (3), `night`, `camera_name`, `camera_key`, `until` / `duration_min`, `driver` (`name`, `binary`), `camera`, `settings`, `compress`, `time_log`, `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
+| `plan.json` | Campaign, at the start | the night: `plan_id`, `runner`, `out` (the folder of the camera), `layout` (3; none for a custom output folder), `night`, `camera_name`, `camera_key`, `camera_label`, `camera_model`, `camera_serial`, `until` / `duration_min`, `driver` (`name`, `binary`, `probe_args`), `camera`, `settings`, `compress`, `segment_s`, `min_free_gb`, `ram_mb` (when Start gave them), `time_log` (`gps_log` in the plans of before; `clock_log_s`, read but written by nothing yet: the period of the time log, 60 s), `force`, `allow_internal`, `simulated`, `restart_after_reboot`, `rate_gb_h`, `fmdt` (`enabled`, `bin`, `logs_dir`, the whole `preset`, `why_off`) |
 | `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch`, the `pids` (runner, driver, FMDT, GPS), `error` and `error_id`, `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
 | `stop.json` | Campaign (Stop) | the night is to end; with SIGTERM to the runner |
 | `fmdt_live.json`, `fmdt_paused` | Campaign (Monitor) | new FMDT values, FMDT stopped; with SIGUSR1 to the runner |
@@ -572,8 +777,11 @@ atomically (`<state>/night/`: the one runner of before, still read):
 | `camera_settings.toml` | the runner | the settings file given to the driver |
 
 The runner, in order: checks (the driver, FMDT, the disk of `--out` is not the internal one unless allowed or
-simulated); the clock (chrony synchronized, unless forced or simulated; on a resume it waits up to 10 min); the GPS
-log (`gpspipe -w`, in `time/`); `config/fmdt_preset.json` (a copy of the preset); the FIFO; FMDT
+simulated); `night.json` of the night and the folders of the camera; `config/fmdt_preset.json` (a copy of the
+preset) and `config/camera.json` (which camera, by its name); the settings file; the clock (chrony synchronized,
+unless forced or simulated; on a resume it waits up to 10 min; `time/chrony_start_<launch>.txt`); the FIFO; the
+time log when the plan asks for it (`gpspipe -w` into `time/gps_<launch>.json`, and the clock as chrony sees it
+every minute in `time/chrony_<launch>.csv`: [the time log](../users/night-layout.md#the-time-log)); FMDT
 (`fmdt-detect --vid-in-dec RAW-STREAM --vid-in-path <fifo>`, its run in `fmdt/live/<launch>_run_<N>/`, its per-frame
 logs on the internal disk); the driver (`acquire`, its stdout and stderr appended to `acquisition/acquisition.log`,
 in a process group of its own); then FMDT, on its first turn. The night is `starting` until the driver has lived 8 s,
@@ -619,7 +827,9 @@ then `running`: a driver that refuses at once makes the start fail in the page. 
 
 `dev/test_nightrun.py` runs the runner with fake drivers and a fake FMDT: end of the night, stop, failure, refusal,
 the FMDT crash loop, live values and pause, a crash of the runner, a reboot (with a disk and a camera that come late,
-or a disk that never comes), a stop while waiting, a shutdown, the packing of the per-frame logs.
+or a disk that never comes), a stop while waiting, a shutdown, the packing of the per-frame logs, the time log.
+
+![The cycle of a night: Start, the pre-flight checks, the plan, the states of the night runner](../assets/diagrams/night-cycle.svg){ width="100%" }
 
 ## Open questions
 

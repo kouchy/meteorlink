@@ -61,6 +61,7 @@ nav = [
     "dev/choices.md",
     "dev/structure.md",
     "dev/testing.md",
+    "dev/api.md",
     "dev/camera-drivers.md",
     { "Modules" = [
       "dev/modules/index.md",

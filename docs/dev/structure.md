@@ -7,18 +7,19 @@ meteorlink/                 the repository
   campaign.py               MeteorLink Campaign: serve (the dashboard of the night), set-operator-password
   catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
   segz.py  logz.py          command line tools of the formats (raw segments, FMDT logs)
-  night.py                  the folder of a night: migrate (layout 1 to layout 2); the code is review/layout.py
+  night.py                  the folder of a night: migrate (layout 1 or 2 to layout 3); the code is review/layout.py
   nightrun.py               the night runner, started by Campaign in its own systemd unit; the code is campaign/nightrun.py
   meteorlink/               the Python package
     core.py                   shared state and helpers: configuration, JSON files written atomically, commands
-    roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes
+    roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes (docs/dev/api.md)
     review/                   reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
     campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
-    machine/                  the computer itself: network, audio, time source
+    machine/                  the computer itself: network and its roles, audio, sounds, time source
     catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner
   static/                   the browser side, served as it is (no build step)
     ui/                       design tokens, shared styles, icons, settings (both applications)
     app/                      Campaign; app/base and app/replay are shared with the Catalog
+      vendor/                   third-party code kept in the repository: the zstd decoders (docs/dev/choices.md)
     catalog/                  the Catalog's own pages: home, timeline, map, globe, viewer
     index.html  catalog.html  the two pages
   drivers/                  camera drivers (separate programs, docs/dev/camera-drivers.md)
@@ -26,10 +27,13 @@ meteorlink/                 the repository
     basler/                   Basler cameras: basler_meteor_night (C++, pylon) and its driver (formerly basleracq)
     demo/  v4l2/              videos played as a camera; USB webcams on Linux
   presets/fmdt/             the FMDT presets shipped with MeteorLink, one JSON file each
-  dev/                      tests, static checks, demo servers, regression bench
+  dev/                      tests, static checks, demo servers, regression bench (docs/dev/testing.md)
   docs/                     this documentation (Zensical); zensical.toml at the root
   install/                  installation of a machine (Ubuntu 26.04), and its removal
-  system/                   service files, polkit rules, an nginx example
+  scripts/start_dashboard.sh  Campaign as a service of the user: install, start, stop, status, logs
+  deploy.sh                 copies a clone to another machine with rsync, for those who develop on a laptop
+  .github/workflows/        builds this documentation and publishes it
+  system/                   service files, the root helper of the time source, an nginx example
 ```
 
 ## Layers
@@ -39,21 +43,37 @@ The package is in layers, and **an import never goes up**:
 ```mermaid
 flowchart BT
   core[meteorlink.core] --> review[meteorlink.review]
-  review --> campaign[meteorlink.campaign]
-  review --> catalog[meteorlink.catalog]
   core --> machine[meteorlink.machine]
+  review --> machine
+  review --> campaign[meteorlink.campaign]
   machine --> campaign
+  review --> catalog[meteorlink.catalog]
+  campaign --> web[meteorlink.web, meteorlink.roles]
+  machine --> web
+  review --> web
 ```
+
+An arrow goes from a module to one that may import it.
 
 - `meteorlink.review` reads recorded nights and must work without the rest: it imports only itself and
   `meteorlink.core`. What it needs from an application comes through `review/host.py`.
 - `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`: the Catalog runs on a server
-  with no camera.
+  with no camera. Its routes are in `meteorlink/catalog/web.py`.
+- `meteorlink.machine` imports `meteorlink.core` and one module of the review, `review.layout` (the sounds need
+  the folder of a night). What it needs from the campaign (is a night running?) is handed to it by `campaign.py`.
+- `meteorlink.web` and `meteorlink.roles` are Campaign's HTTP side, above everything else; nothing imports them
+  but `campaign.py`.
+- The camera drivers (`drivers/`) are separate programs: they never import the package, and the package talks to
+  them only through their command line ([camera drivers](camera-drivers.md)).
 - On the browser side, the modules of `static/app` are in three layers too: `base/` (helpers and state),
   `replay/` (shows and labels a night), the rest (drives the campaign). A lower layer reaches a higher one only
   through a hook of `base/hooks.js`.
 
-`dev/check_names.py` and `dev/check_page.py` check these rules: run them before every commit.
+`dev/check_names.py` refuses the two imports that matter most (`meteorlink.review` may import only itself and
+`meteorlink.core`; `meteorlink.catalog` only itself, `meteorlink.core` and `meteorlink.review`), any relative import
+in these two packages and any cycle of imports at load time. The other rules above are kept by review, not by a
+tool. `dev/check_page.py` checks the layers of the browser side. Run both before every commit
+([tests and checks](testing.md)).
 
 ## Conventions
 
@@ -65,7 +85,8 @@ choice, a limit, a case that once went wrong.
 
 **Data are read-only.** Nothing in MeteorLink writes in a recorded night except the acquisition, FMDT during the
 night and the ground truth store. A reader opens files for reading only; the Catalog writes only in its own folder.
-A test checks that the data folder is byte-identical after a run of each application.
+`dev/test_catalog.py` checks that the data folder is byte-identical after a walk through every address of the
+Catalog; Campaign has no such test yet.
 
 **Generic code.** No disk name, night, user or path is written in the code: they come from the command line, the
 configuration or the files of the night.

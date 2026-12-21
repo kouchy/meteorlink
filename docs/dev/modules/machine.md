@@ -1,15 +1,18 @@
 # meteorlink.machine: the computer
 
-The computer itself, for Campaign: audio and Bluetooth, the network (every interface, Wi-Fi access point, remote desktop), the file indexer, the time source (GPS and chrony).
+The computer itself, for Campaign: audio and Bluetooth, the network (every interface and its role, Wi-Fi access
+point, remote desktop), the file indexer, the time source (GPS and chrony).
 
 | Module | Role |
 |---|---|
 | [`meteorlink.machine.machine`](#meteorlink.machine.machine) | Machine tab: the settings of the machine that the dashboard can change without sudo (indexer, audio and Bluetooth), its checklist, its network, read only. |
+| [`meteorlink.machine.netconf`](#meteorlink.machine.netconf) | The roles of the network interfaces, changed from the Machine tab: each change undoes itself unless it is kept; the order of the Internet sources. |
 | [`meteorlink.machine.sounds`](#meteorlink.machine.sounds) | Sounds of the dashboard: one bank of sounds, played by the machine itself (its audio output: Bluetooth speaker, jack...) and/or by the browsers, as set in the sound mixer (Machine tab). |
 | [`meteorlink.machine.timesource`](#meteorlink.machine.timesource) | Time source of the machine (Machine tab, section Chrony): what chrony can follow, what it is set to follow, and the change of one for the other. |
 
 This package serves the **Machine tab** of Campaign and the sounds of the dashboard. It changes what a user may
-change without `sudo`, reads the rest, and shows as a command what needs root. It never touches the acquisition nor
+change without `sudo` (some of it through polkit rules the installer adds: steps `polkit-net`, `timesource`),
+reads the rest, and shows as a command what needs root. It never touches the acquisition nor
 FMDT.
 
 ## How it fits together
@@ -20,6 +23,9 @@ flowchart LR
   cli -- "hooks: status_fn, keep_awake_period, keep_awake_wanted" --> sounds["sounds: bank, player, events"]
   web["web.py routes"] --> machine
   web --> sounds
+  web --> netconf["netconf: roles of the interfaces, Internet order"]
+  netconf --> machine
+  netconf -- "nmcli, busctl (checkpoints)" --> system
   web --> ts["timesource: state, change"]
   machine --> ts
   checks["campaign.checks"] -- "config" --> ts
@@ -29,13 +35,14 @@ flowchart LR
   sounds -- "pw-cat" --> speaker[("audio output")]
 ```
 
-**The package never imports `meteorlink.campaign`.** What it needs from the campaign is given to it by
+**The package never imports `meteorlink.campaign`** (of the review it imports only `review.layout`, for the sounds). What it needs from the campaign is given to it by
 `campaign.py` at start, as functions (a default answers "no night" before that):
 
 ```python
 # campaign.py, main()
-machine.night_running = lambda: bool(scan_procs()["acq"])
+machine.night_running = lambda: nightctl.running()
 machine.start()
+netconf.start()   # the order of the Internet sources, the watch on the one in use
 sounds.status_fn = build_status
 sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
 machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
@@ -101,20 +108,22 @@ source of Internet is the default route of lowest metric, with the connectivity 
 
 ### netconf: the role of an interface, undone by itself unless it is kept
 
+![The roles an interface can take: Wi-Fi access point, Ethernet that serves a network, client of a network, a phone shared by USB](../../assets/diagrams/network-roles.svg){ width="100%" }
+
 `netconf.py` changes the network from the Machine tab: an Ethernet port serves a network (NetworkManager method
 `shared`: DHCP and NAT) or is a client of one (DHCP, or a fixed address with its router and name servers); the Wi-Fi
 is an access point or a client of another network. Every change is made inside a **NetworkManager checkpoint**
 (`busctl call ... CheckpointCreate`, on the device changed, flag `DELETE_NEW_CONNECTIONS`): unless
 the page confirms it (`CheckpointDestroy`) within `ROLLBACK_S` = 120 s, NetworkManager itself puts the interface
 back, its profiles included, and deletes the connections the change made. The rollback does not depend on Campaign:
-a change that cuts the browser off undoes itself even if the service stops. Tried on meteor (free port `enp87s0`):
+a change that cuts the browser off undoes itself even if the service stops. Tried on the first machine (a free Ethernet port):
 explicit rollback, rollback at the deadline, and a confirmed change that stays. A reboot before the deadline keeps
 the change (the checkpoint lives in NetworkManager's memory): the way back in is there for that.
 
 ```python
 from meteorlink.machine import netconf
 
-netconf.apply({"iface": "enp87s0", "role": "server", "address": "10.44.0.1/24"}, client="10.42.0.57")
+netconf.apply({"iface": "enp3s0", "role": "server", "address": "10.44.0.1/24"}, client="10.42.0.57")
 netconf.confirm()          # keep it; netconf.undo() puts it back now; nothing: NetworkManager undoes it at 120 s
 netconf.status()           # {"pending": {..., "remaining_s"}, "last": {"what", "outcome"}, "rescue", "rollback_s"}
 ```
@@ -125,7 +134,7 @@ address that is not private or overlaps a network the machine is already on (or 
 another interface that serves or has a fixed address: a port without its cable has no address yet), an address no
 machine can have (loopback, link-local, multicast), a router off the network or that is not another machine, an SSID over
 32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
-1-13 (the access point is 2.4 GHz only on the Intel BE200), a new access point or an unknown network without a
+1-13 (the access point made here is on the 2.4 GHz band), a new access point or an unknown network without a
 passphrase (never an open network by omission), a fixed address on a network the machine is already on. One change
 waits at a time (409), and none is made while NetworkManager holds a checkpoint left from before a restart of
 Campaign (the flags do not include `DESTROY_ALL`, which would make that one permanent), nor while its checkpoints
@@ -163,10 +172,10 @@ hand). The access point of the install step `wifi-ap` is changed rather than dou
 channel is auto, its channel and width kept when the request gives none, as the form does for a 5 GHz channel or
 80 MHz set by hand; `netconf.ap_settings()` fills the form); a new one gets priority 0, the known networks 100: they
 start at boot before it. NetworkManager only chooses among them when it looks for a network (at start-up, or when the
-Wi-Fi is a client and loses its own): while meteor is the access point it does not scan. The networks around:
+Wi-Fi is a client and loses its own): while the machine is the access point it does not scan. The networks around:
 `netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan every 30 s at most).
-While `apply` runs (up to a minute), GET `/api/machine/net` answers `pending.busy` instead of waiting. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs, meteor has
-one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
+While `apply` runs (up to a minute), GET `/api/machine/net` answers `pending.busy` instead of waiting. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs: the
+machine is meant to have one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
 the install step `polkit-net`, no sudo. Tests, on the NetworkManager of `dev/net_fake.py` (profiles, secrets,
 activations, cables and checkpoints kept as the real one keeps them): `dev/test_netconf.py` (each rule) and
 `dev/test_netconf_scenarios.py` (whole role changes, then 3000 random sequences of changes kept, undone, left to
@@ -174,7 +183,7 @@ their deadline or cut by a restart of Campaign, on four machines: an undone, ref
 NetworkManager exactly as it was, a kept one the role asked and no clone, the way back in is never named by a
 command, an access point never loses its passphrase; then one scenario per defect an independent reading found).
 What they cannot tell is what the real NetworkManager does where `net_fake.py` only supposes it. **Still to check on
-a real NetworkManager** (only the free Ethernet port was tried on meteor, no Wi-Fi command): a passphrase changed in
+a real NetworkManager** (only a free Ethernet port was tried on the first machine, no Wi-Fi command): a passphrase changed in
 place on the profile in use is restored by a rollback; the port connects again by itself after the rollback of a
 device that had nothing active; `DELETE_NEW_CONNECTIONS` is global, so a connection NetworkManager made by itself
 while a change waited (a phone plugged) is deleted by a rollback; deleting a profile that came from netplan; an SSID
@@ -236,6 +245,7 @@ meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds
 | A new item of the checklist | `machine.checks()`: `add(name, ok, detail, fix)`, the fix a command shown, never run: the step of the installer that puts the setting in place, `machine.install_step("<step>")` (the full path of `install/install.sh` of this copy, `--profile campaign --only <step>`) | `machine_checks` of `dev/mock_server.py`; [Installation](../../users/install.md) |
 | A new action of the Machine tab | `fn(p) -> (code, answer)` in `machine.py` (`job()` when slow, `need_force` when it may disturb a night); its route in `meteorlink/web.py`; `static/app/machine.js` | the same route in `dev/mock_server.py`; [Campaign](../../users/campaign.md) |
 | A new fact of the network | a pure `parse_*`, then `net_gather` / `net_view` | outputs recorded in `dev/net_samples.py`, checked by `dev/test_machine_net.py` |
+| A role of an interface, a rule of refusal | `netconf.validate` and `netconf.apply`; `static/app/machine.js` | `dev/test_netconf.py` (the rule), `dev/test_netconf_scenarios.py` (nothing else broke), on `dev/net_fake.py`; [the HTTP API](../api.md#machine) |
 | The time source | the read side in `timesource.py`, the write side in `system/meteorlink-timesource` (same night test), the install step `timesource` of `install/steps.sh`; `static/app/timesource.js` | `dev/test_timesource.py` (the root program in a fake `/etc`); `dev/test_install.sh` |
 | A new sound | its synthesis and a line in `sounds.CATALOG`; `BANK_VERSION` + 1 so that the WAV files are rendered again | listen on the Machine tab of the demo (`dev/run.sh`) |
 | When a sound plays | the threads of `sounds.py`; the alerts and their `key` in `campaign/status.py` | the `problems` scenario of `dev/mock_server.py` |
@@ -243,6 +253,11 @@ meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds
 ## Reference
 
 ::: meteorlink.machine.machine
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.machine.netconf
     options:
       show_root_heading: true
       heading_level: 3

@@ -7,6 +7,7 @@ drivers, the night runner, FMDT and its presets, the checks before the start, th
 |---|---|
 | [`meteorlink.campaign.acqlog`](#meteorlink.campaign.acqlog) | Incremental reading of acquisition.log: status lines and messages of the camera driver. |
 | [`meteorlink.campaign.camera`](#meteorlink.campaign.camera) | The camera outside a night, through its driver: apply its settings (configure), and the preview of the live view. |
+| [`meteorlink.campaign.camnames`](#meteorlink.campaign.camnames) | The names the operator gives to the cameras: a name is shown in the pages and is the folder of the camera in a night. |
 | [`meteorlink.campaign.campresets`](#meteorlink.campaign.campresets) | Camera presets: a named set of settings of a camera driver, for any driver, made in Start or in Camera / Replay. |
 | [`meteorlink.campaign.checks`](#meteorlink.campaign.checks) | Checks of the machine before a night: clock, GPS, the camera through its driver, and the pre-flight list. |
 | [`meteorlink.campaign.disks`](#meteorlink.campaign.disks) | External disks and night folders: where the nights are recorded, on whichever disk is mounted. |
@@ -31,10 +32,14 @@ The night itself is not run by the web server: a start writes the **plan** of th
 runner** (`nightrun.py`) in its own systemd user unit, `meteorlink-night@<runner>.service`, one per camera that
 records (several cameras at once, `nightctl.py`). The runner starts the camera
 driver (`<driver> acquire`), which writes the raw segments and feeds FMDT through a FIFO, starts and restarts FMDT,
-records the GPS and the clock, and writes its state in `run.json`. The web server only **watches**: everything it
-shows is read again from `plan.json`, `run.json` and the files of the night. The dashboard can be restarted, crash,
+records the GPS and the clock (the time log, `time/chrony_<launch>.csv`, a line a minute), and writes its state in
+`run.json`. Plan and state of a runner are in `<state>/nights/<runner>/`. The web server only **watches**:
+everything it shows is read again from `plan.json`, `run.json` and the files of the night. The dashboard can be restarted, crash,
 or be opened from three browsers at once: the night does not notice. The contract of the drivers and the files of
-the runner: [Camera drivers](../camera-drivers.md).
+the runner: [Camera drivers](../camera-drivers.md); what is written in the night:
+[Night layout](../../users/night-layout.md); the routes: [the HTTP API](../api.md).
+
+![The cycle of a night: the Start tab, the pre-flight checks, the plan, the states of the night runner](../../assets/diagrams/night-cycle.svg){ width="100%" }
 
 ```mermaid
 flowchart LR
@@ -46,6 +51,7 @@ flowchart LR
   web --> presets["presets: FMDT presets"]
   web --> live["live: latest frame, black level"]
   web --> logs["logs: Logs tab"]
+  launch --> camnames["camnames: the name of a camera, its folder"]
   launch --> drivers["drivers: manifests, probe, check"]
   camera --> drivers
   checks --> drivers
@@ -73,33 +79,40 @@ night runs. Write in a night folder: the driver, FMDT and the runner do (the gro
 
 ### launch and nightctl: start and stop a night
 
-`start_night(p)` (`POST /api/start`) builds the plan (`plan_of`): the night or the output folder, the disk, `--until`
-or a duration, the camera (`drivers.camera`, seen now by its driver), its settings (`drivers.check_settings`), the
-checks of the driver (`drivers.check`: an error refuses the start), the codec (one of those the driver writes), the
-FMDT preset (or no detection: asked, or a driver with `fmdt = false`). Then `nightctl.start(plan)` writes
-`plan.json` and the unit, starts it, and `wait_started` waits for the runner to say `running` (or why it refused).
+`start_night(p)` (`POST /api/start`) starts one camera, or several at once when the body has `cameras: [...]`
+(`start_several`: one entry per camera with its own settings, codec, FMDT preset and folder of the nights, on top
+of the choices common to all; one start after the other, each with its own result). For each camera `plan_of`
+builds the plan: the folder of the nights (the one sent, else the default one of `disks`), the night and, in it,
+the folder of the camera (its name, `camnames`: layout 3), or a custom output folder; `--until` or a duration; the
+camera (`drivers.camera`, seen now by its driver), its settings (`drivers.check_settings`), the checks of the
+driver (`drivers.check`: an error refuses the start), the codec (one of those the driver writes), the FMDT preset
+(or no detection: asked, or a driver with `fmdt = false`). Then `nightctl.start(plan, rid)` writes `plan.json` and
+the unit of the runner `rid`, starts it, and `wait_started` waits for the runner to say `running` (or why it
+refused).
 
-`stop_night(p)` writes `stop.json` and sends SIGTERM to the runner, which stops the driver cleanly. `set_night_end(p)`
-moves the end earlier (`end_override.json`); the thread `end_watch()`, started by `campaign.py`, stops the night at
-that time.
+`stop_night(p)` stops the night of one camera (`runner`), of several (`runners`) or of all (`all`):
+`nightctl.stop(rid)` writes `stop.json` and sends SIGTERM to the runner, which stops the driver cleanly.
+`set_night_end(p)` moves the end of one runner earlier (`end_override.json`); the thread `end_watch()`, started by
+`campaign.py`, stops the night at that time.
 
 ### night and procs: the state, read again every time
 
 ```python
 from meteorlink.campaign.night import current_night
 
-night, procs, state = current_night()
+night, procs, state = current_night()        # the first night Monitor shows; current_night(rid): the one of a runner
 night["running"], night["status"], night["out"], night["end"]   # from plan.json and run.json
 night["error"], night["error_id"], night["fmdt_state"]           # a failure, FMDT given up
 [p["pid"] for p in procs["fmdt"]]                                # procs: run_night (the runner), acq, preview, configure, fmdt, gps, viewer
 ```
 
-`procs.scan_procs()` takes the pids of `run.json` (alive ones only), the previews from `previews/<id>.json` (a preview
+`current_nights()` gives the same for every runner Monitor shows. `procs.scan_procs()` takes the pids of the
+`run.json` of every runner (alive ones only), the previews from `previews/<id>.json` (a preview
 per camera, the id a hash of the camera key; `preview.json` of the versions before is still read).
 
 ### checks: before the start
 
-`preflight(camera, settings, hours, folder, night)` (`GET /api/preflight`) returns a list of
+`preflight(camera, settings, hours, folder, night, keep_gb)` (`GET /api/preflight`) returns a list of
 `{"name", "level", "detail"}`, `level` being `ok`, `warn` or `error`: the folders of the nights and the hours of
 recording they hold at the rate of the camera (from the manifest), a night folder that already has segments, the
 clock (chrony, and the time source chosen on the Machine tab), the GPS fix (both only warnings for a simulated
@@ -114,7 +127,8 @@ program is an answer, rc 127); a check also polled by the status is wrapped in `
 
 `build_status()` (`GET /api/status`) gathers the night, the processes, the last status lines of `acquisition.log`
 (`acqlog`), FMDT runs and meteors, disks and their autonomy, clock, GPS, load of the machine (`SysMonitor`, a
-thread) and the **alerts**. Every page asks it every 5 s (it is also how `roles` counts who is connected), and
+thread), the paths of **Files & folders** (`paths_info`; `past_paths(folder)`, `GET /api/paths?folder=`, gives those
+of an acquisition recorded before) and the **alerts**. Every page asks it every 5 s (it is also how `roles` counts who is connected), and
 `machine/sounds.py` reads it to play the sound of a new alert. An alert is one call, with a stable `key` when its
 text carries numbers that change (the page flashes, the speaker sounds, only for a new key):
 
@@ -132,6 +146,10 @@ raises an unacknowledged one again when Campaign starts.
 
 - `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`), `probe` of each driver
   (kept 10 s), `cameras()` for the page, `check`, `configure`, the settings file, the data rate of a set of settings.
+- `camnames`: the names of the cameras (`<config>/camera_names.json`), unique on the machine, fit to name a folder.
+  `campresets`: the camera presets, named sets of settings of a driver.
+- `disks`: the folders of the nights and the disks (`campaign.toml`); `automount_loop`, a thread of
+  `campaign.py serve`, mounts the known disks that come.
 - `presets`: the FMDT presets, shipped (`presets/fmdt/`) and of the user (`<config>/fmdt_presets/`); `check` of a
   preset, `save`, `delete`, `listing` for the page.
 - `fmdt`: `apply_fmdt_live` (writes `fmdt_live.json`, then SIGUSR1 to the runner: FMDT ends cleanly and starts again
@@ -149,9 +167,11 @@ raises an unacknowledged one again when Campaign starts.
 |---|---|---|
 | A new check before the start | `preflight()` in `checks.py` (`add(name, level, detail)`) | the same check, simulated, in `preflight()` of `dev/mock_server.py`; [Campaign](../../users/campaign.md) |
 | A new alert of the Monitor tab | `build_status()` in `status.py` (`alert(level, msg, key)`) | the `problems` scenario of `dev/mock_server.py`; [Campaign](../../users/campaign.md) |
-| A new field of the Start form | `launch.plan_of` (check it, put it in the plan), `nightrun.py` (use it), `launch.defaults()`; `static/app/start/form.js` | `start_night` and `defaults` of `dev/mock_server.py`; `dev/test_nightrun.py` |
+| A new field of the Start form | `launch.plan_of` (check it, put it in the plan), `nightrun.py` (use it), `launch.defaults()`; `static/app/start/form.js`, and `static/app/start/tabs.js` when each camera has its own value | `start_night` and `defaults` of `dev/mock_server.py`; `dev/test_nightrun.py` |
 | A new camera | a driver in `drivers/` ([Camera drivers](../camera-drivers.md)): nothing in Campaign | `dev/test_drivers.py` |
 | A new setting of FMDT in the presets | `presets.check`, `nightrun.start_fmdt`, the editor of `static/app/start/presets.js` | `dev/test_nightrun.py` |
+| A new file written in the night | `nightrun.py`; its row in `status.night_rows` (Files & folders); `review/layout.py` if a reader needs its path | `dev/test_nightrun.py`; [Night layout](../../users/night-layout.md) |
+| A new route | `meteorlink/web.py`, `roles.OPEN_POST` if an observer may post it | [the HTTP API](../api.md); `dev/mock_server.py` |
 | A new value of `/api/status` | `status.build_status`; its reader in `static/app/monitor/status.js` | `dev/mock_server.py`; `dev/snapshot_api.py` compares it before and after |
 | Disks and night folders | `disks.py` (the configuration `campaign.toml`, `lsblk` for the external disks, `udisksctl` to mount), `static/app/storage.js` (Machine → Disks and folders); the install step `polkit-disks` (`install/steps.sh`); `dev/test_disks.py` | [Installation](../../users/install.md), [Night layout](../../users/night-layout.md) |
 | What `review` asks of Campaign | `reviewhost.py` | `python3 dev/check_names.py` |
@@ -169,6 +189,11 @@ every read-only answer of the real dashboard before and after a change.
       heading_level: 3
 
 ::: meteorlink.campaign.camera
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.campaign.camnames
     options:
       show_root_heading: true
       heading_level: 3
