@@ -1,4 +1,4 @@
-import {$, api, ask, busy, CUR_TAB, esc, fmtDur, notify, num, ROLE} from './base/core.js';
+import {$, api, ask, ASK, busy, CUR_TAB, esc, fmtDur, notify, num, ROLE} from './base/core.js';
 import {MIX, MIX_ROWS, MIXB, mixSaveB, playSound, SB, sndCtx, sndShow} from './sounds.js';
 
 // ---------------- Machine tab: audio output, Bluetooth, file indexer, configuration checks ----------------
@@ -96,12 +96,20 @@ const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command 
     <td class="dt"><span class="vl">${esc(c.value)}</span>${c.detail ? '<br>' + esc(c.detail) : ''}</td>
     <td class="fx">${c.cmd ? `<code class="cmd" title="Click to select the whole command">${esc(c.cmd)}</code>` : ''}</td></tr>`; }).join('');
 const netSel = id => { const n = getSelection().anchorNode; return !!n && !getSelection().isCollapsed && $(id).contains(n); };   // a command being selected is not redrawn
+// ---- the Wi-Fi in detail: a dialog opened from its line (Details), kept up to date while it is open ----
+const wifiBad = w => { const r = ((w || {}).rows || []).find(c => ['warn', 'error'].includes(c.level)); return r ? `${r.name}: ${r.value}` : ''; };   // what the button warns about
+function wifiOpen(on) {
+  const m = $('#wifiModal'); if (m.hidden === !on) return;
+  m.hidden = !on;
+  if (on) $('#wifiClose').focus();
+  else { NETW.kw = null; const b = document.querySelector('[data-wifidet]'); if (b) b.focus({preventScroll: true}); }   // (kw: drawn again at the next look, a selection may have held it)
+}
 // ---- the interfaces: one line each, their role, address, link, the devices they serve; Internet, you, meteor.local ----
 const IF_ICON = {wifi: 'wifi', ethernet: 'arrow-left-right', usb: 'usb', other: 'link'};
 const ROLE_LBL = {ap: ['access point', 'ok'], server: ['serves (DHCP, NAT)', 'ok'], client: ['client', 'ok'], off: ['off', ''], unplugged: ['no cable', '']};
 function netIfaces(n) {
   if (!n) { $('#netSum').innerHTML = $('#netIf').innerHTML = $('#netDev').innerHTML = $('#netOrder').innerHTML = ''; return; }
-  const fa = document.activeElement, fk = fa && $('#mc-net').contains(fa) ? ['netedit', 'ord', 'mv', 'add'].map(k => fa.dataset[k] === undefined ? '' : `[data-${k}="${CSS.escape(fa.dataset[k])}"]`).join('') : '';
+  const fa = document.activeElement, fk = fa && $('#mc-net').contains(fa) ? ['netedit', 'wifidet', 'ord', 'mv', 'add'].map(k => fa.dataset[k] === undefined ? '' : `[data-${k}="${CSS.escape(fa.dataset[k])}"]`).join('') : '';
   const i = n.internet, you = n.you || {}, md = n.mdns || {};
   const li = (lvl, ic, html) => `<li class="${lvl}"><ui-icon name="${ic}" size="sm"></ui-icon> ${html}</li>`;
   $('#netSum').innerHTML = li(i.level === 'ok' ? 'ok' : 'warn', i.level === 'ok' ? 'check' : 'triangle-alert', `<b>Internet</b>: ${esc(i.text)}` +
@@ -110,7 +118,8 @@ function netIfaces(n) {
     li(md.running !== 'active' ? 'warn' : md.everywhere ? 'ok' : '', md.running !== 'active' ? 'triangle-alert' : md.everywhere ? 'check' : 'info', `<b>${esc(md.name || 'name.local')}</b>: ` +
       (md.running !== 'active' ? `not announced (Avahi ${esc(md.running || 'not installed')})` : md.everywhere ? 'announced on every interface' :
         md.ifaces.length ? `announced on ${esc(md.ifaces.join(', '))} only` : 'announced on no interface'));
-  const ch = NETW.ch || {};
+  const ch = NETW.ch || {}, wf = NETW.wifi || {}, wbad = wifiBad(wf);
+  const det = x => x.kind !== 'wifi' || (wf.iface && wf.iface !== x.iface) ? '' : `<button class="btn sm" data-wifidet="${esc(x.iface)}" aria-haspopup="dialog" title="${wbad ? esc(wbad) + ': ' : ''}the settings of the Wi-Fi and the devices connected to it">${wbad ? '<ui-icon name="triangle-alert" size="sm"></ui-icon> ' : ''}Details</button> `;
   $('#netIf').innerHTML = '<tr><th>interface</th><th>role</th><th>address</th><th>link</th><th>devices</th><th title="the name of meteor (mDNS) answers there">.local</th><th></th></tr>' +
     n.ifaces.map(x => { const r = ROLE_LBL[x.role] || [x.role, '']; return `<tr class="${x.you ? 'you' : ''}${['off', 'unplugged'].includes(x.role) ? ' idle' : ''}">
       <td><ui-icon name="${IF_ICON[x.kind] || 'link'}" size="sm"></ui-icon> <b>${esc(x.label)}</b> <span class="mono muted">${esc(x.iface)}</span>${x.internet ? ' <span class="lvl ok" title="the way out to Internet now (default route)">Internet</span>' : ''}${x.you ? ' <span class="lvl ok">you</span>' : ''}</td>
@@ -119,11 +128,16 @@ function netIfaces(n) {
       <td>${esc(x.link || '—')}</td>
       <td>${x.devices == null ? (['ap', 'server'].includes(x.role) ? '?' : '—') : x.devices.length}</td>
       <td>${x.mdns ? '<ui-icon name="check" size="sm"></ui-icon>' : '—'}</td>
-      <td>${x.iface === ch.rescue ? '<span class="note" title="chosen at the installation (step net-roles): never changed from this page, so that meteor stays reachable"><ui-icon name="lock" size="sm"></ui-icon> way back in</span>'
+      <td class="act">${det(x)}${x.iface === ch.rescue ? '<span class="note" title="chosen at the installation (step net-roles): never changed from this page, so that meteor stays reachable"><ui-icon name="lock" size="sm"></ui-icon> way back in</span>'
         : NET_KINDS.includes(x.kind) && NETW.ch ? `<button class="btn sm" data-op data-netedit="${esc(x.iface)}" aria-label="Change ${esc(x.label)} ${esc(x.iface)}"${ch.pending ? ' disabled title="a change waits for its confirmation"' : ''}>Change…</button>` : ''}</td></tr>`; }).join('');
   $('#netIf').querySelectorAll('[data-netedit]').forEach(b => b.onclick = () => { NETW.edit = b.dataset.netedit; netForm(); });
+  $('#netIf').querySelectorAll('[data-wifidet]').forEach(b => b.onclick = () => wifiOpen(true));
+  if (wbad && !n.ifaces.some(x => det(x))) {   // no line of the Wi-Fi to carry the button (no interface, a tool missing): said here
+    $('#netSum').insertAdjacentHTML('beforeend', li('warn', 'triangle-alert', `<b>Wi-Fi</b>: ${esc(wbad)} <button class="btn sm" data-wifidet="" aria-haspopup="dialog">Details</button>`));
+    $('#netSum').querySelector('[data-wifidet]').onclick = () => wifiOpen(true);
+  }
   netOrder(n);
-  const srv = n.ifaces.filter(x => x.role === 'server' && x.devices);   // the devices of the access point are in the Wi-Fi section
+  const srv = n.ifaces.filter(x => x.role === 'server' && x.devices);   // the devices of the access point are in the details of the Wi-Fi
   $('#netDev').innerHTML = srv.map(x => `<h3>Devices on ${esc(x.label)} ${esc(x.iface)}</h3><table class="netdev"><tr><th>device</th><th>address</th></tr>` +
     (x.devices.length ? x.devices.map(d => `<tr${d.you ? ' class="you"' : ''}><td><span class="mono" title="${esc(d.mac)}">…${esc(d.mac.slice(-8))}</span>${d.you ? ' <span class="lvl ok">this device (you)</span>' : ''}</td><td class="mono">${esc(d.ip || '—')}</td></tr>`).join('')
       : '<tr><td colspan="2" class="muted">no device seen on this port</td></tr>') + '</table>').join('');
@@ -348,7 +362,7 @@ function netPending() {   // the change waiting to be kept: what, how long is le
   $('#npKeep').onclick = () => act($('#npKeep'), '/api/machine/net/confirm', 'change kept');
   $('#npUndo').onclick = () => act($('#npUndo'), '/api/machine/net/undo', 'change undone');
 }
-const netKey = (net, ch) => JSON.stringify([net, ch && ch.inet && ch.inet.iface], (k, v) => k === 'detail' || k === 'driver' ? undefined : v);   // what the table shows, not a signal that moves
+const netKey = (net, ch) => JSON.stringify([net, ch && ch.inet && ch.inet.iface, wifiBad(NETW.wifi), (NETW.wifi || {}).iface], (k, v) => k === 'detail' || k === 'driver' ? undefined : v);   // what the table shows, not a signal that moves
 export async function netLoad() {
   clearTimeout(NETW.t);
   const my = ++NETW.seq;
@@ -378,10 +392,12 @@ function netDraw(r) {
     $('#npNote').innerHTML = r.offline ? '<b class="lvl warn">meteor does not answer this page</b>: the change is undone by itself when the countdown ends, unless it is kept from elsewhere.'
       : `<b class="lvl warn">meteor answers with an error</b> (${esc(r.error)}): the change is undone by itself when the countdown ends unless it is kept.`;
   }
-  if (r.error) { NETW.kw = NETW.kr = NETW.kn = null; netIfaces(null); $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
+  if (r.error) { NETW.kw = NETW.kr = NETW.kn = null; netIfaces(null);
+    $('#netSum').innerHTML = `<li class="warn"><ui-icon name="triangle-alert" size="sm"></ui-icon> The network cannot be read: ${esc(r.error)}</li>`;   // (the Wi-Fi table is in its dialog)
+    $('#netWifi').innerHTML = $('#netRdp').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; $('#netSta').innerHTML = $('#netVia').innerHTML = $('#netRdpSum').innerHTML = ''; }
   else {
     const w = r.wifi, d = r.rdp, kw = JSON.stringify(w), kr = JSON.stringify(d);
-    if (kw !== NETW.kw && !netSel('#mc-wifi')) {
+    if (kw !== NETW.kw && !netSel('#wifiModal')) {
       NETW.kw = kw;
       $('#netVia').innerHTML = w.you.via_wifi ? '<ui-icon name="link" size="sm"></ui-icon> <b>You reach the dashboard through this network</b>: if it stops, this page is cut off.'
         : w.you.local ? 'This page is opened on meteor itself, not through the Wi-Fi.' : '';
@@ -495,4 +511,7 @@ export function init() {
   });
   $('#mcChkBtn').onclick = () => busy($('#mcChkBtn'), mcChecks);
   $('#netBtn').onclick = () => busy($('#netBtn'), netLoad);
+  $('#wifiClose').onclick = () => wifiOpen(false);
+  $('#wifiModal').addEventListener('click', e => { if (e.target === $('#wifiModal')) wifiOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#wifiModal').hidden && !ASK) wifiOpen(false); });
 }
