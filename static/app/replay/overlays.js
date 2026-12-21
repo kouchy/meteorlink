@@ -44,7 +44,7 @@ const OVT = [['fmdt_meteor', 'FMDT meteor, not reviewed', () => FKC.meteor], ['m
   ['false positive', 'false positive', () => GTC['false positive']], ['plane', 'plane', () => GTC.plane],
   ['satellite', 'satellite', () => GTC.satellite], ['star', 'star', () => FKC.star],
   ['other', 'other', () => GTC.other], ['noise', 'noise', () => FKC.noise],
-  ['selected', 'selected object', () => PAL.select]];   // the object being labelled: its own level (10-100 %, 80 % by default)
+  ['selected', 'selected object', () => PAL.select]];   // the object being labelled: its own level (5-100 %, 80 % by default)
 const OV_SEL_DEF = 80;
 let OVTV;   // set in init()
 const ovGlobal = () => +$('#r_ovalpha').value || 45;
@@ -67,11 +67,11 @@ const ovAlphaLbl = () => {
 export function ovRows() {
   $('#r_ovRows').innerHTML = OVT.map(([k, lbl, col]) => { const sel = k === 'selected', v = OVTV[k] != null ? OVTV[k] : (sel ? OV_SEL_DEF : ovGlobal());
     return (sel ? '<span class="rule"></span>' : '') +
-      `<span class="dot${sel ? ' ring' : ''}" style="--c:${col()}"></span><span title="${sel ? 'the object selected for labelling, whatever its type: never hidden (10 % at least); not changed by the global slider' : ''}">${esc(lbl)}</span>` +
+      `<span class="dot${sel ? ' ring' : ''}" style="--c:${col()}"></span><span title="${sel ? 'the object selected for labelling, whatever its type: never hidden (5 % at least); not changed by the global slider' : ''}">${esc(lbl)}</span>` +
       `<input type="range" min="0" max="100" step="5" value="${v}" data-ovt="${esc(k)}"><span class="v" data-ovv="${esc(k)}">${v} %</span>`; }).join('');
   $('#r_ovRows').querySelectorAll('[data-ovt]').forEach(r => r.addEventListener('input', () => {
     const k = r.dataset.ovt;
-    if (k === 'selected' && +r.value < 10) r.value = 10;   // same scale as the other sliders, but never under 10 %
+    if (k === 'selected' && +r.value < 5) r.value = 5;   // same scale as the other sliders, but never under 5 %
     OVTV[k] = +r.value; store('ov_types', JSON.stringify(OVTV));
     $('#r_ovRows').querySelector(`[data-ovv="${CSS.escape(k)}"]`).textContent = r.value + ' %'; ovAlphaLbl(); rDrawImage(); }));
 }
