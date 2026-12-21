@@ -18,7 +18,7 @@ them. Every test suite, what it covers and what it needs:
 
 ## A change
 
-1. A branch of your own, from `dev`.
+1. A branch of your own, from `main`.
 2. One change per commit. Its message is in English: a first line in the imperative that says what changes
    (`Start: one line per acquisition above the button`), then why when it is not obvious.
 3. Before each commit, with the Python of the virtual environment:
@@ -37,7 +37,7 @@ them. Every test suite, what it covers and what it needs:
 5. A change of the interface: look at it in the demo, in every theme (Outdoor and Indoor in Campaign; Light, Dark
    and Night in the Catalog), and run the
    [regression bench](https://github.com/kouchy/meteorlink/blob/main/dev/regress/README.md) for Campaign.
-6. Open a pull request against `dev`, saying what you changed, why, and what you checked (the suites run, the
+6. Open a pull request against `main`, saying what you changed, why, and what you checked (the suites run, the
    demo looked at, a real camera or not).
 
 A bug, a question, an idea: open an issue. For a bug, say the version (`git rev-parse --short HEAD`), the system,
