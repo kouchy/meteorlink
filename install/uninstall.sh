@@ -100,4 +100,4 @@ say "Summary"
 [ -z "$KEPT_LIST" ] || { say "  kept:"; printf '%s' "$KEPT_LIST" | sed 's/^/    /'; }
 [ -n "$DONE_LIST$KEPT_LIST" ] || say "  nothing to do"
 if [ -s "$MANIFEST" ]; then say "Still recorded as installed: see install/uninstall.sh --list"; fi
-say "Never touched by this script: the nights and their ground_truth.json on the data disks, $WORKSPACE/mission, the Pylon SDK, the backups *.meteorlink-bak-*."
+say "Never touched by this script: the nights and their ground_truth.json on the data disks, the Pylon SDK, the backups *.meteorlink-bak-*."

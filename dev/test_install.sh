@@ -543,7 +543,7 @@ echo enabled > "$S/stub/systemd/user/meteorlink-catalog.service"
 go "" -- install/install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
 MF="$S/home/.local/state/meteorlink/install-manifest"
-is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|ffmpeg packages|pkg|tmux packages|pkg|python3-ldap3 packages|pkg|python3-ruamel.yaml '
+is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|python3-zstandard packages|pkg|python3-lz4 packages|pkg|ffmpeg packages|pkg|python3-ldap3 packages|pkg|python3-ruamel.yaml '
 go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteorlink-catalog.service"
 yes_f "by hand first: linger that was on before stays" "$S/root/var/lib/systemd/linger/$(id -un)"

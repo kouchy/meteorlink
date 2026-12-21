@@ -77,8 +77,8 @@ detail. On a fresh machine almost everything is `missing`:
     ```text
     MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/workspace/meteorlink
     STEP               REQUIRED  STATE      DETAIL
-    packages           required  missing    packages to install: python3 python3-numpy ffmpeg git tmux udisks2 usbutils v4l-utils iw iproute2
-    build-tools        required  missing    packages to install: build-essential cmake libopencv-dev
+    packages           required  missing    packages to install: python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
+    build-tools        required  missing    packages to install: build-essential cmake libopencv-dev libzstd-dev
     pylon              required  installed  /opt/pylon/bin/pylon-config, version …
     basler-build       required  missing    no /home/observer/workspace/meteorlink/drivers/basler/basler_meteor_night
     fmdt-src           required  missing    no /home/observer/workspace/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
@@ -210,14 +210,6 @@ git pull
 scripts/start_dashboard.sh       # restarts the dashboard; never stops a running night
 install/install.sh --check       # a new version may bring a new step
 ```
-
-From a development copy on another computer, `./deploy.sh` sends the working tree to the machine over SSH, restarts
-the dashboard and checks that it answers; `./deploy.sh -n` lists what it would send. It refuses while a night runs
-(`--force`: a restart never stops a night). The machine (`meteorlink.local` by default), its folder and the address
-of the dashboard are given by `HOST`, `DEST` and `URL`, in the environment or in a file `deploy.local` next to the
-script, which git ignores (`./deploy.sh --help`). Without `URL` the page is checked at the address the SSH
-connection reached, port 8765, whichever network your computer is on; when it does not answer within 40 s the script
-says that the page was not checked (the files are copied and the dashboard restarted all the same).
 
 ## When something goes wrong
 

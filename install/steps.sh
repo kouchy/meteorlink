@@ -14,7 +14,7 @@
 
 # id | title | campaign | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
 STEPS='
-packages|Base packages (python3, numpy, ffmpeg, git, tmux; Campaign: udisks2, usbutils, v4l-utils; Catalog: ldap3, ruamel.yaml)|req|req|root|
+packages|Base packages (python3, numpy, zstandard, lz4, ffmpeg, git; Campaign: udisks2, usbutils, v4l-utils, dnsmasq-base; Catalog: ldap3, ruamel.yaml)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
 pylon|Basler Pylon SDK (checked only, never downloaded)|req|-||
 basler-build|Basler camera driver: build basler_meteor_night (drivers/basler)|req|-||
@@ -106,10 +106,10 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 TMPD=""
 APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
-PKGS_BASE="python3 python3-numpy ffmpeg git tmux"
-PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2"     # iw, ip: the network as the Machine tab reads it (channel, devices, addresses)
+PKGS_BASE="python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git"   # zstandard, lz4: the compressed segments (.binz)
+PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base"   # iw, ip: the network as the Machine tab reads it; dnsmasq: the addresses of a network served
 PKGS_CATALOG="python3-ldap3 python3-ruamel.yaml"           # the accounts: groups from the LDAP, roles.yaml
-PKGS_BUILD="build-essential cmake libopencv-dev"
+PKGS_BUILD="build-essential cmake libopencv-dev libzstd-dev"   # libzstd-dev: the zstd segments of the Basler driver
 
 # ---------------------------------------------------------------------------------------------------------------- #
 # Output, questions
