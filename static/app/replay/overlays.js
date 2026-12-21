@@ -190,9 +190,11 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
   if (f.net) { setNet(true); $('#r_info').textContent = 'no answer from ' + NET.server; } else $('#r_info').textContent = 'error: ' + f.error;
   rPause();
 }
+// one more image shown that is not the one before (the same frame asked twice is no new image): counted for rRate
+export function rNew(meta) { const id = [meta.segment, meta.frame_in_segment, meta.frame, meta.g].join('#'); if (id !== R.shownId) { R.shownId = id; R.nnew = (R.nnew || 0) + 1; } }
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
-  R.img = f.bmp; R.meta = meta; R.g = meta.g; rMeteorNav();
+  R.img = f.bmp; R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
   if (meta.total && meta.total > I.total) { I.total = meta.total; if (R.follow) R.v1 = Math.max(R.v1, I.total); }
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
@@ -202,6 +204,20 @@ function rShow(f) {   // a frame that came: drawn, with its facts
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
     ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB ${packName(meta)} · ${Math.round(f.ms)} ms`;
   if (f.tm) R.tm = {...f.tm, draw: performance.now() - t0, kb: f.kb, srv: meta.srv, pack: packName(meta)};
+}
+// The newest frame of the running night, for the live image: asked at the pace of the refresh whether the one before
+// has come or not (LIVE_PIPE on their way at most: the machine makes one while another travels, the link is not idle
+// while the page decodes), and shown in the order asked: one that comes after a newer one was shown is dropped.
+export const LIVE_PIPE = 3;
+const LIVE = {seq: 0, shown: 0};
+export async function rLive() {
+  const I = R.info; if (!I || !I.total) return;
+  const seq = ++LIVE.seq, req = R.req, set = rKey();
+  const f = await rLoad(-1);
+  if (f.aborted || seq < LIVE.shown || req !== R.req || set !== rKey() || !R.follow || R.playing || R.info !== I) return;   // overtaken: a newer one shown, another frame asked, other settings, another night
+  LIVE.shown = seq;
+  if (!f.bmp) return rFailed(f);
+  rShow(f);
 }
 export async function rFetch(g) {
   const I = R.info; if (!I || !I.total) { $('#r_info').textContent = 'no frame yet'; return; }
@@ -281,16 +297,16 @@ function rPeriodNames() {   // the two native rates say what they are for this c
 // RATE: the last refreshes (c: when each one ended) and the last new images (d: when each one was shown), over a window
 // of 3 s or 6 refreshes. The number shown is the rate of the new images; the refresh is "not held" when the refreshes
 // themselves come slower than asked (an image takes longer to come than the period), said once per choice.
-const RATE = {key: '', c: [], d: [], t: [], id: '', drawn: 0, told: '', txt: null, tm: null, want: 0, shown: 0};
+const RATE = {key: '', c: [], d: [], t: [], n: 0, drawn: 0, told: '', txt: null, tm: null, want: 0, shown: 0};
+const tmTotal = t => t.wait + t.down + (t.unzip || 0) + (t.build || 0) + (t.png || 0) + (t.draw || 0);   // ms of one image, the request to the drawing
 const mean = a => a.length < 2 ? 0 : 1000 * (a.length - 1) / (a[a.length - 1] - a[0]);   // events per second
 export function rRate(on, asked, period, play) {   // play: a playback (period: ms between two frames shown at this speed)
   const el = $('#r_fps'), now = performance.now();
   const key = [period, play ? 'play' : 'live', R.src && R.src.kind, $('#c_cam').value, $('#r_scale').value, packSel()].join('|');
-  if (!on || document.hidden || key !== RATE.key) { RATE.key = key; RATE.late = 0; RATE.c = []; RATE.d = []; RATE.t = []; RATE.id = ''; RATE.drawn = 0; if (!on) { rRateDraw(el, '', '', ''); rRatePop(false); } if (!on || document.hidden) return; }
+  if (!on || document.hidden || key !== RATE.key) { RATE.key = key; RATE.late = 0; RATE.c = []; RATE.d = []; RATE.t = []; RATE.n = R.nnew || 0; RATE.drawn = 0; if (!on) { rRateDraw(el, '', '', ''); rRatePop(false); } if (!on || document.hidden) return; }
   if (!asked) return;
-  const m = R.meta || {}, id = [m.segment, m.frame_in_segment, m.frame, m.g].join('#');
   const win = Math.max(3000, 6 * period);
-  RATE.c.push(now); if (id !== RATE.id) { if (RATE.id) RATE.d.push(now); RATE.id = id; }   // (the first image is not a new one: it may be an old one still there)
+  RATE.c.push(now); for (const n = R.nnew || 0; RATE.n < n; RATE.n++) RATE.d.push(now);   // the new images shown since the last look (rNew)
   if (R.tm && R.tm !== RATE.tm) { RATE.tm = R.tm; RATE.t.push(R.tm); if (RATE.t.length > Math.max(6, RATE.c.length)) RATE.t.shift(); }   // the steps of the same refreshes
   for (const a of [RATE.c, RATE.d]) while (a.length && now - a[0] > win) a.shift();
   if (now - RATE.drawn < 500) return;
@@ -300,11 +316,12 @@ export function rRate(on, asked, period, play) {   // play: a playback (period: 
   const stale = now - d[d.length - 1] > 3 * (d[d.length - 1] - d[0]) / (d.length - 1);   // no new image for a while: counted up to now
   const shown = stale ? 1000 * (d.length - 1) / (now - d[0]) : mean(d), done = mean(RATE.c);
   RATE.want = want; RATE.shown = shown; RATE.done = done; rRateDetail();
-  const full = RATE.c.length >= 5 && now - RATE.c[0] >= 0.6 * win, late = full && done < 0.87 * want;
+  const full = RATE.c.length >= 5 && now - RATE.c[0] >= 0.6 * win, late = RATE.isLate = full && done < 0.87 * want;
+  const took = RATE.t.length ? Math.round(RATE.t.reduce((a, t) => a + tmTotal(t), 0) / RATE.t.length) : 0;
   if (!late) { RATE.late = 0; return rRateDraw(el, fpsTxt(shown), '', `Images shown per second by this page, over the last seconds (${play ? 'the playback' : 'the refresh'} asks ${fpsTxt(want).replace(' fps', '')} per second). Click: where the time of a refresh goes, step by step.`); }
   const tips = ['a slower refresh'].concat(+$('#r_scale').value < 4 ? ['a smaller Resolution (Image ▾)'] : [], packSel() ? [] : ['a Transfer compress (Image ▾)'], play ? ['a slower Speed'] : []);
   const why = (play ? `The playback asks ${fpsTxt(want).replace(' fps', '')} images per second and this page shows ${fpsTxt(shown).replace(' fps', '')}: the images come too slowly, frames are skipped to keep the speed of the night.`
-    : `The refresh asked (${fpsTxt(want).replace(' fps', '')} per second) is not held: an image takes about ${Math.round(1000 / done)} ms to come, this page shows ${fpsTxt(shown).replace(' fps', '')} per second.`) + ` Choose ${tips.join(tips.length > 2 ? ', ' : ' or ').replace(/, ([^,]*)$/, ' or $1')}. Click the number beside the refresh: where the time goes, step by step.`;
+    : `The refresh asked (${fpsTxt(want).replace(' fps', '')} per second) is not held: an image takes about ${took} ms to come (${LIVE_PIPE} on their way at once at most), this page shows ${fpsTxt(shown).replace(' fps', '')} per second.`) + ` Choose ${tips.join(tips.length > 2 ? ', ' : ' or ').replace(/, ([^,]*)$/, ' or $1')}. Click the number beside the refresh: where the time goes, step by step.`;
   rRateDraw(el, `${fpsTxt(shown)} of ${fpsTxt(want).replace(' fps', '')}`, 'warn', why);
   RATE.late = RATE.late || now;
   if (RATE.told !== key && now - RATE.late >= 2000) { RATE.told = key; notify('warn', why, 12000); }   // said once per choice, when it lasts
@@ -343,15 +360,15 @@ function rRateDetail() {
     ['this page', `decompress (${last.pack})`, avg(t => t.unzip)], ['this page', 'image from the bit planes', avg(t => t.build)], ['this page', 'decode the PNG', avg(t => t.png)],
     ['this page', 'draw', avg(t => t.draw)],
   ].filter(r => r[2] != null);
-  const total = rows.reduce((a, r) => a + r[2], 0), ms = v => v < 99.95 ? v.toFixed(1) : String(Math.round(v)), period = RATE.want ? 1000 / RATE.want : 0, slow = !RATE.play && period && total > period;
+  const total = rows.reduce((a, r) => a + r[2], 0), ms = v => v < 99.95 ? v.toFixed(1) : String(Math.round(v)), period = RATE.want ? 1000 / RATE.want : 0, busy = link ? Math.min(100, Math.round(100 * used / link)) : 0;
   let grp = '';
   p.innerHTML = `<table><colgroup><col class="cg"><col><col class="cn"><col class="cb"></colgroup><tr><th colspan="2">one ${RATE.play ? 'image' : 'refresh'}, on average over the last ${T.length}</th><th class="n">ms</th><th></th></tr>` + rows.map(r => {
     const g = r[0] === grp ? '' : r[0]; grp = r[0]; const sh = total ? 100 * r[2] / total : 0;
     return `<tr class="${g ? 'first' : ''}"><td class="g">${g}</td><td>${esc(r[1])}</td><td class="n">${ms(r[2])}</td><td class="b"><i style="width:${sh.toFixed(1)}%"></i></td></tr>`; }).join('') +
     `<tr class="first tot"><td class="g">total</td><td></td><td class="n">${ms(total)}</td><td></td></tr></table>` +
-    `<p class="note">network used: <b>${mbit(used)}</b> (${kB(kb)} an image, ${fpsTxt(RATE.done || 0).replace(' fps', '')} asked per second)${link ? ` · speed of the link while an image comes: ${mbit(link)}` : ''}</p>` +
-    `<p class="note${slow ? ' warn' : ''}">asked: one image every ${ms(period)} ms (${fpsTxt(RATE.want)}) · shown: ${fpsTxt(RATE.shown)}${slow ? ' · one refresh takes longer than that' : ''}` +
-    `${RATE.play ? ' · while playing, the images are asked ahead, several at once: one may take longer than that' : ''}</p>`;
+    `<p class="note">network: <b>${mbit(used)}</b> on average (${kB(kb)} an image, ${fpsTxt(RATE.done || 0).replace(' fps', '')} asked per second)${link ? ` · ${mbit(link)} while an image downloads (link busy ${busy} % of the time)` : ''}</p>` +
+    `<p class="note${RATE.isLate ? ' warn' : ''}">asked: one image every ${ms(period)} ms (${fpsTxt(RATE.want)}) · shown: ${fpsTxt(RATE.shown)}${RATE.isLate ? ' · not held' : ''}` +
+    ` · the images are asked ahead, up to ${RATE.play ? PIPE : LIVE_PIPE} at once: one may take longer than the period</p>`;
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.

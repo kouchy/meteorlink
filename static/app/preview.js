@@ -1,7 +1,7 @@
 import {$, api, busy, esc, notify, placePop, sleep, ST} from './base/core.js';
 import {camBusy, PV_STOPPING, pvOf, updActions} from './availability.js';
 import {poll} from './monitor/status.js';
-import {pack, packName, rBitmap, rFitCanvas} from './replay/overlays.js';
+import {pack, packName, rBitmap, rFitCanvas, rNew} from './replay/overlays.js';
 import {dockAdd} from './replay/panels.js';
 import {R} from './replay/source.js';
 import {camOf, setValues} from './start/drivers.js';
@@ -39,8 +39,9 @@ function camMenu() {
   $('#r_camBtn').classList.toggle('rec', !!camBusy(key));
 }
 function camPop(open) { const p = $('#r_camPop'); p.hidden = !open; $('#r_camBtn').classList.toggle('primary', open); if (open) { camMenu(); placePop(p, $('#r_camBtn')); } }
+const PVQ = {seq: 0, shown: 0};   // several images may be on their way (the live loop asks ahead): shown in the order asked
 export async function rFetchPreview() {
-  const key = $('#c_cam').value;
+  const key = $('#c_cam').value, seq = ++PVQ.seq;
   if (!pvOf(key)) return;   // this camera is not previewed (rPreviewInfo says so)
   const q = new URLSearchParams({camera: key, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0', _: Date.now()});
   if (pack()) q.set('pack', pack());   // Image ▾ Transfer compress: the compact form, as for a night
@@ -52,8 +53,9 @@ export async function rFetchPreview() {
     const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
     if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key) return;   // another camera chosen meanwhile
     const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1}, img = await rBitmap(buf, meta, tm), t3 = performance.now();
-    if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key) return;
-    R.img = img; R.meta = meta; if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
+    if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key || seq < PVQ.shown) return;   // (a newer one is already shown)
+    PVQ.shown = seq;
+    R.img = img; R.meta = meta; rNew(meta); if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
     const c = $('#r_img'), b = R.img;
     if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; rFitCanvas(); }
     const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(b, 0, 0);   // (a night may have left its scale: draw.js)

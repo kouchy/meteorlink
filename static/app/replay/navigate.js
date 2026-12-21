@@ -7,7 +7,7 @@ import {
   gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
-import {keysHelp, ovHide, rFetch, rPause, rPeriod, rRate, rSeek} from './overlays.js';
+import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rPause, rPeriod, rRate, rSeek} from './overlays.js';
 import {R, rDetected, rExpected, rMeteors, rReadOnly, rRowsM, rTotal, tlList} from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
@@ -207,17 +207,20 @@ export function init() {
     else if ($('#tab-replay').classList.contains('active') && R.info && GT.data && !rReadOnly()) gtLoad();   // labels made from another screen (a published one does not change)
   }, 5000);
   (async function rLiveLoop() {   // following the running night or a camera preview: the newest frame every "refresh"
-    let due = 0;   // when the next frame is asked: a fixed pace (the loading time is inside the period, a timer that wakes late is caught up)
+    let due = 0;   // when the next frame is asked: a fixed pace, whether the one before has come or not (a timer that wakes late is caught up)
+    const flying = new Set();   // the images on their way: LIVE_PIPE at most, the next one waits for one of them
+    const fire = p => { p = Promise.resolve(p).catch(() => {}); flying.add(p); p.then(() => flying.delete(p)); };
     for (;;) {
       const period = rPeriod(), tab = $('#tab-replay').classList.contains('active');
       const night = tab && R.info && R.info.live && R.follow && !R.playing;
       const pv = tab && !night && R.src && R.src.kind === 'preview' && ST && ST.preview && ST.preview.running;
       let asked = false;
-      if (night) { if (!R.loading) { await rFetch(-1); asked = true; } }
-      else if (pv) { await up.fetchPreview(); asked = true; }
+      if (night) { if (!R.loading) { fire(rLive()); asked = true; } }
+      else if (pv) { fire(up.fetchPreview()); asked = true; }
+      if (flying.size >= LIVE_PIPE) await Promise.race(flying);   // the images come slower than asked: the pace is theirs
       if (!R.playing) rRate(!!(night || pv), asked, period);   // (a playback counts its own images: overlays.js)
       const now = performance.now();
-      // late (an image longer to come than the period): the next one at once, nothing to catch up; nothing live: looked at again soon
+      // late (the images come slower than asked): the next one at once, nothing to catch up; nothing live: looked at again soon
       due = Math.max(due + (night || pv ? period : Math.min(period, 250)), now);
       await sleep(Math.max(1, due - now));
     }
