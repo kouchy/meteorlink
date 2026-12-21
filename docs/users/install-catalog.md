@@ -33,7 +33,7 @@ Three steps are required, and the installer asks before each:
 
 | Step | What it does |
 |------|--------------|
-| `packages` | Python, numpy, ffmpeg (the videos made on request), git, and the two packages of the accounts: `python3-ldap3` (the groups of a login) and `python3-ruamel.yaml` (`roles.yaml`) |
+| `packages` | Python, numpy, ffmpeg (the videos made on request), git, tmux, and the two packages of the accounts: `python3-ldap3` (the groups of a login) and `python3-ruamel.yaml` (`roles.yaml`) |
 | `linger` | the services of your user start at boot, without anyone logged in |
 | `dashboard-service` | the service `meteorlink-catalog`: `catalog.py serve` on your catalog folder, at every boot |
 
@@ -42,7 +42,8 @@ Three steps are required, and the installer asks before each:
 but not started: it is started at step 5.
 
 The optional steps (FMDT to run detections from the site, SSH, firewall…) are proposed after, and can be added later
-with `--only`.
+with `--only`. The FMDT steps only fetch and build FMDT: the program that runs the requests
+(`catalog.py run-requests`, [The runner](catalog/runner.md)) is started by you, no service is installed for it.
 
 ## 2. Describe your datasets
 
@@ -60,10 +61,14 @@ title = "Camera 1, December 2026"
 format = "meteorlink-segments"      # recordings of MeteorLink Campaign (also: rms-ff, video)
 path = "cam1"                       # relative to data_root
 
-[[sessions]]                        # one continuous recording: a night
+[[sessions]]                        # one continuous recording: a night of one camera
 id = "12"
 path = "12"                         # relative to the path of the dataset
 ```
+
+A session is **one recording of one camera**. For a night recorded by Campaign, which holds a folder per camera
+([The folder of a night](night-layout.md)), `path` is the folder of the camera: `path = "2026-12-12/East"`. The
+night itself (the folder that holds `night.json`) is not a session and is refused as unreadable.
 
 Licence, DOI, sensor, optics, position, events and campaigns can be added now or later, from the files or from the
 page of the dataset: see [The catalog folder](catalog/describe.md#the-catalog-folder).
@@ -80,7 +85,7 @@ page of the dataset: see [The catalog folder](catalog/describe.md#the-catalog-fo
 
 ```text
 1 dataset(s), 0 event(s), 0 campaign(s): the descriptions are valid
-  cam1-2026: fingerprint unknown
+  cam1-2026: fingerprint not known yet (1 piece(s) to read: catalog.py fingerprint)
 ```
 
 A key that is not known is an error, so that a typing mistake cannot silently drop a licence or a visibility.

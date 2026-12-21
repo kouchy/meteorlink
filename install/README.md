@@ -55,7 +55,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 
 | id | campaign | catalog | root | what it does, and why |
 |---|---|---|---|---|
-| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils v4l-utils iw iproute2` for campaign: disks, USB, the controls of a webcam (v4l2-ctl), the network as the Machine tab reads it; `python3-ldap3 python3-ruamel.yaml` for catalog: the accounts). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; nights run in tmux. |
+| `packages` | req | req | yes | `python3 python3-numpy ffmpeg git tmux` (+ `udisks2 usbutils v4l-utils iw iproute2` for campaign: disks, USB, the controls of a webcam (v4l2-ctl), the network as the Machine tab reads it; `python3-ldap3 python3-ruamel.yaml` for catalog: the accounts). numpy is the only non-standard module of the server (sounds); ffmpeg converts the clips; tmux is only what `scripts/start_dashboard.sh` falls back on when the service is not installed. |
 | `build-tools` | req | opt | yes | `build-essential cmake libopencv-dev`, to build the Basler driver and FMDT (OpenCV draws the text in the clips). |
 | `pylon` | req | - | no | **Checks only** that the Basler Pylon SDK is there (`/opt/pylon/bin/pylon-config`, or `pylon-config` in the PATH; `PYLON_ROOT` for another place). It is under a Basler licence and is never downloaded: the step explains how to get it. |
 | `basler-build` | req | - | no | `make basler_meteor_night` in `drivers/basler/` of MeteorLink, where `campaign.py` looks for it (needs Pylon). A machine installed before keeps its clone `../basleracq`: it is no longer used, and never removed by `uninstall.sh`. |
@@ -65,7 +65,7 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `video-group` | req | - | yes | Adds the user to group `video`: the service of the dashboard opens USB webcams (V4L2 driver) even when nobody is logged in to the desktop. Needs a reboot. |
 | `gps` | req | - | yes | `gpsd gpsd-clients`, `/etc/default/gpsd` with the device of the receiver, gpsd enabled. |
 | `chrony-gps` | req | - | yes | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. |
-| `timesource` | req | - | yes | `/usr/local/sbin/meteorlink-timesource` (from `system/`, owned by root) and `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through `pkexec` without a password, as root and as nobody else (the rule checks the target user too). It is how the Machine tab chooses the time source (GPS or NTP servers); the program accepts nothing else. Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. |
+| `timesource` | req | - | yes | `/usr/local/sbin/meteorlink-timesource` (from `system/`, owned by root) and `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through `pkexec` without a password, as root and as nobody else (the rule checks the target user too). It is how the Machine tab chooses the time source (GPS or NTP servers); the program accepts nothing else. Also the package `pkexec`, and `/etc/NetworkManager/dispatcher.d/20-chrony-dhcp` (from `system/`): the NTP servers a network gives through DHCP are written `noselect`, only watched. Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. Removing it offers to put chrony back on the GPS with the servers of Ubuntu. |
 | `linger` | req | req | no | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
 | `dashboard-service` | req | req | no | The service of the profile, a systemd user unit from `system/` with `ExecStart` following where this copy is. Campaign: `meteorlink-campaign.service` (`campaign.py serve`; `meteor-dashboard.service` on a machine installed by the first versions, which keeps its name), enabled and started. Catalog: `meteorlink-catalog.service` (`catalog.py serve` on the catalog folder asked for, `~/catalog` by default), enabled, and started once the folder has its `catalog.toml`. |
 | `polkit-disks` | req | opt | yes | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount any external disk (never an internal one) without a desktop session: at boot, from SSH, from the Machine tab. |
@@ -75,11 +75,11 @@ The profile decides which steps are proposed and which ones are required. It is 
 | `hostname` | req | - | yes | **Dangerous.** The name of the machine (proposed: `meteorlink`; lower case letters, digits, dashes), set with `hostnamectl` and given to `127.0.1.1` in `/etc/hosts`. It is how a computer or a phone on its networks reaches it: `http://NAME.local` for the dashboard, `ssh USER@NAME.local`; the Wi-Fi network of `wifi-ap` takes this name by default. An existing Wi-Fi network is not renamed: the step prints the `nmcli` command that does it. Uninstalling gives the former name back. |
 | `ssh` | req | opt | yes | `openssh-server`, enabled (`deploy.sh` goes through it). |
 | `rdp` | opt | - | yes | GNOME Remote Desktop in system mode (RDP; GNOME is Wayland only, so no VNC / xrdp). Asks for the RDP user name and password. |
-| `wifi-ap` | req | - | no | **Dangerous.** A NetworkManager connection in access point mode, started at boot: the machine is reached in the field through its own Wi-Fi network. Asks for the interface, the SSID, the address and the passphrase. |
+| `wifi-ap` | req | - | no | **Dangerous.** A NetworkManager connection in access point mode, started at boot: the machine is reached in the field through its own Wi-Fi network. Asks for the interface, the name of the connection, the SSID, the address and the passphrase. Through SSH it needs `polkit-net` first. A network served needs `dnsmasq` (`dnsmasq-base`), which no step installs: the step says so when it is missing. |
 | `net-roles` | req | - | no | **Dangerous.** The role of each network interface, and the way back in. Each Ethernet port: `server` (it serves a network: DHCP and NAT, `10.43.0.1/24` proposed for the first port, `10.44.0.1/24` for the second; NetworkManager method `shared`), `client` (address given by the network, or a fixed one with its router and name servers), or `keep`. The Wi-Fi: `ap` (the access point of `wifi-ap`), `client` (a network chosen among those seen, WPA2 / WPA3 passphrase asked twice, never shown nor stored; the access point takes over when that network is out of reach) or `keep`. Every question is asked and checked first (an address has its prefix, is apart from the networks the machine is on, and a network served is private, /16 to /30, as on the Machine tab; `none` drops a router or name servers saved by an earlier run); only then are the connections made, so that an answer refused or a passphrase typed wrong leaves nothing changed, and a command that fails says what is already in place and offers to delete what the run made. The connections are `meteorlink-<interface>`, started at boot before those of the system (priority 100), each started now only after the word `yes`. Through SSH the step needs `polkit-net` first (NetworkManager cannot ask for a password there), and says so before any question. A phone shared by USB is not asked about (always a client). Then **the way back in**: an interface the Machine tab will never change, so that the machine stays reachable whatever is changed there (on a first run the port that serves is proposed, else the access point, else `none`; later the one saved, unless it is not an interface any more); written to `~/.config/meteorlink/network.toml`, without a second question. `--check` says `differs` when the interface saved is gone. Everything can be changed later from the Machine tab. |
 | `mdns` | req | - | yes | `avahi-daemon`, on every network of the machine (the Wi-Fi, the cables, a phone shared by USB), in IPv4 (`use-ipv6=no`, `publish-aaaa-on-ipv4=no` in `/etc/avahi/avahi-daemon.conf`; the file of the package is kept aside). The `allow-interfaces` line of a former version (Wi-Fi only) is removed. |
 | `http-port` | req | - | yes | `/etc/meteorlink/http-redirect.nft` loaded at boot by `meteorlink-http.service`: port 80 of this machine, from every network, is sent to the port of the dashboard (nftables, a table of its own; the web sites the devices of a network it serves open through it are not touched; the dashboard keeps its port and needs no right). `http://NAME.local` then works without `:8765`. |
-| `firewall` | opt | opt | yes | **Dangerous.** Only when `ufw` is active: opens the ports of the dashboard, SSH and RDP. Nothing to do on a default Ubuntu (ufw inactive). |
+| `firewall` | opt | opt | yes | **Dangerous.** Only when `ufw` is active: offers to open, one by one, the ports of the dashboard, SSH and RDP (Catalog: 80 and 443, those of the front server). Nothing to do on a default Ubuntu (ufw inactive). |
 | `rfkill-udev` | opt | - | yes | `/etc/udev/rules.d/71-rfkill-plugdev.rules`: `/dev/rfkill` to group `plugdev`, so that the Bluetooth panel works in a remote session. |
 | `bt-audio-user` | opt | - | no | `~/.config/wireplumber/.../51-bluez-no-seat.conf`: Bluetooth audio for a session without a local seat. |
 | `audio-greeter` | opt | - | yes | WirePlumber of the login screen: no Bluetooth, no sound card, so that the user's remote session gets them. |
@@ -124,7 +124,8 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
 - **Nothing that exists is replaced without a confirmation.** A file that differs from what the script writes is shown
   as a diff, the default answer keeps it, and when it is replaced a backup is made next to it first
   (`<file>.meteorlink-bak-<date>-<time>`). This includes the files that a package brings: on a fresh system
-  `/etc/default/gpsd` exists with no device, so `gps` cannot be completed by `--yes`; run it interactively.
+  `/etc/default/gpsd` exists with no device, so `gps` cannot be completed by `--yes`; run it interactively. The same
+  for `mdns` (`/etc/avahi/avahi-daemon.conf` of the package).
 - **`--yes`** answers every question with its default: installs what is required and missing, keeps whatever exists,
   skips the optional steps (`--optional` installs them too). It never runs a dangerous step and never gives a secret.
 - **Dangerous steps** (`chrony-gps`, `hostname`, `wifi-ap`, `net-roles`, `firewall`) print a warning and want the word `yes`.
@@ -143,7 +144,8 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
   writes it, every character that is not a letter or a digit replaced by `_` (`METEORLINK_NET_ROLE_enp86s0`):
   `METEORLINK_NET_ROLE_<iface>`, `METEORLINK_NET_ADDR_<iface>` (a port that serves), `METEORLINK_NET_CLIENT_<iface>`
   (`dhcp` or a fixed address), `METEORLINK_NET_GW_<iface>`, `METEORLINK_NET_DNS_<iface>`, `METEORLINK_NET_SSID_<iface>`,
-  `METEORLINK_NET_RESCUE`. No machine, user, disk, network or interface name is built in.
+  `METEORLINK_NET_RESCUE`. Also `METEORLINK_PROFILE`, `METEORLINK_MACHINE_NAME` (`hostname`), `METEORLINK_CATALOG_DIR`
+  and `METEORLINK_CATALOG_ARGS` (the service of the Catalog), `METEORLINK_WORKSPACE` (where FMDT is cloned). No machine, user, disk, network or interface name is built in.
 - **What was put in place is recorded** in `~/.local/state/meteorlink/install-manifest` (one line per file,
   enabled unit, package, clone...). Something that was already there is not recorded.
 - The end of a run lists what was done, skipped, failed, left to do by hand, and what to do next (reboot, log out...).
@@ -156,7 +158,7 @@ with 1 when a required step is missing or differs. It is read-only by constructi
 something goes through one function, which refuses to run in this mode; it writes no file, not even a temporary one,
 and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `is-active` (system and `--user`),
 `nmcli ... connection show` and `device` (no secret is asked for), `chronyc -n tracking`, `ss -tln`,
-`git rev-parse` / `git remote get-url` in the two clones, `pylon-config --version`, `python3 -B -c 'import numpy'`
+`git rev-parse` / `git remote get-url` in the clone of FMDT, `pylon-config --version`, `python3 -B -c 'import numpy'`
 (only when the package `python3-numpy` is not installed), `id`, `ls -l /dev/rfkill`, and it reads configuration files.
 
 Two folders cannot be read by a user (`/etc/polkit-1/rules.d`, the configuration of the login screen): their steps
@@ -170,10 +172,11 @@ reference is in the detail); for the login screen the tab looks for the conflict
 ## Uninstalling
 
 `install/uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
-no `--yes`). A file created by `install.sh` is deleted; a file it replaced is put back from its backup; units it
+no `--yes`; `--dry-run` shows what would be asked). A file created by `install.sh` is deleted; a file it replaced is put back from its backup; units it
 enabled are disabled; packages it installed can be removed (their configuration stays); linger, the masked targets,
-the access point, the group membership are undone. Deleting a clone, the access point, a firewall rule or the time
-sources wants the word `yes`.
+the access point, the group membership are undone; the unit of the night runners (`meteorlink-night@.service`,
+written by Campaign) is offered too. Deleting a clone, the access point, a connection of `net-roles`, a firewall
+rule or the time sources, and putting the former name of the machine back, want the word `yes`.
 
 Never removed: anything that is not in the manifest (installed by hand, or already there), the Pylon SDK, the backups,
 `~/workspace/mission`, and the **data**: the nights and their `ground_truth.json` on the disks are never touched by

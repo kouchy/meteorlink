@@ -22,6 +22,11 @@ The machine records the camera all night onto an external disk, detects the mete
 clock on the GPS (no Internet in the field), and serves the dashboard on a Wi-Fi network of its own, so that a phone
 or a laptop next to the telescope can watch and drive it.
 
+Every network interface of the machine gets a role, at the installation (step `net-roles`) and later from the
+Machine tab:
+
+![The roles of the network interfaces: the Wi-Fi access point and an Ethernet port serve a network; an Ethernet port, the Wi-Fi or a phone shared by USB are clients of one and may bring Internet](../assets/diagrams/network-roles.svg){ width="100%" }
+
 ## Before you start
 
 - [ ] A machine with **Ubuntu 26.04** installed (desktop edition), a USB3 port for the camera, and your normal user
@@ -78,11 +83,13 @@ detail. On a fresh machine almost everything is `missing`:
     basler-build       required  missing    no /home/observer/workspace/meteorlink/drivers/basler/basler_meteor_night
     fmdt-src           required  missing    no /home/observer/workspace/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
     gps                required  missing    packages missing: gpsd gpsd-clients
+    ...
     linger             required  missing    linger is off for observer: the service would not start at boot, and logging out of every session could kill a night
+    ...
     wifi-ap            required  missing    no NetworkManager connection in access point mode
     firewall           optional  installed  ufw is not active: no port to open
     ...
-    18 required step(s) missing or different: install/install.sh --profile campaign (interactive; nothing is replaced without a confirmation)
+    N required step(s) missing or different: install/install.sh --profile campaign (interactive; nothing is replaced without a confirmation)
     ```
 
 | State | Means | What the installation will do |
@@ -90,7 +97,7 @@ detail. On a fresh machine almost everything is `missing`:
 | `installed` | the step is in place | ask whether to install it again (default: no) |
 | `missing` | not there yet | ask whether to install it (default: yes if required) |
 | `differs` | something is there, but not what the script would write | show the difference, ask whether to replace it (default: no) |
-| `unknown` | a file only root can read | `--check --sudo` reads it (still read-only) |
+| `unknown` | a file only root can read (the polkit rules of `polkit-disks`, `polkit-net` and `timesource`) | `--check --sudo` reads it (still read-only) |
 
 ## 4. Install
 
@@ -106,19 +113,28 @@ You will be asked:
 | Question | Example answer | Where it comes from |
 |---|---|---|
 | Device of the GPS receiver | `/dev/serial/by-id/usb-…-if00-port0` | proposed from what is plugged in; the `by-id` name stays the same from one boot to the next |
-| Options of gpsd | `-n -s 4800` | the speed of your receiver (4800 baud for most NMEA receivers) |
-| Offset of the GPS time | `-0.25` | the delay of the receiver's serial output, in seconds; keep the default if unsure |
+| Options of gpsd | `-n -s 4800` | the speed of your receiver (the default, 4800 baud, is the one of the receiver of the first machine) |
+| Offset of the GPS time | `-0.25` | the delay of the receiver's serial output, in seconds; the default was measured for that same receiver: another one needs its own value |
 | Name of this machine | `meteorlink` | how phones and laptops will reach it: `http://meteorlink.local` |
-| Wi-Fi interface, network name, passphrase | `wlp2s0`, `meteorlink`, 8 to 63 characters | the Wi-Fi network the machine creates for the field |
+| Extra arguments of `campaign.py serve` | empty | the options of the service ([the list](campaign.md#open-the-page)) |
 | RDP user and password (optional step) | your user | to open the desktop of the machine from a laptop |
+| Wi-Fi interface, network name, address, passphrase | `wlp2s0`, `meteorlink`, `10.42.0.1/24`, 8 to 63 characters | the Wi-Fi network the machine creates for the field |
+| Role of each Ethernet port and of the Wi-Fi | `server`, `client` or `keep`; `ap`, `client` or `keep` | what each interface does (the figure above); a port that serves proposes `10.43.0.1/24` |
+| The way back in | the port that serves, else the access point | one interface the Machine tab will never change, so that the machine stays reachable |
 
 Answers that are not secret are remembered and proposed again next time. Passwords and passphrases are typed twice,
 never shown, never written anywhere.
 
-!!! warning "Four steps want the word `yes`"
+!!! warning "Five steps want the word `yes`"
     `chrony-gps` (the clock will follow the GPS only), `hostname` (the machine is renamed), `wifi-ap` (the Wi-Fi card
-    becomes an access point and **leaves the Wi-Fi network it is on**: an SSH session through Wi-Fi is cut) and
-    `firewall`. Do them from the console or through the cable.
+    becomes an access point and **leaves the Wi-Fi network it is on**: an SSH session through Wi-Fi is cut),
+    `net-roles` (each connection it makes is started only after it) and `firewall`. Do them from the console or
+    through the cable.
+
+!!! note "A network served needs dnsmasq"
+    NetworkManager gives the addresses of a network it serves (the access point, a port that serves) through
+    `dnsmasq`. No step installs it: when it is missing the installer says so, with the command
+    (`sudo apt install dnsmasq-base`).
 
 ??? example "What a step looks like (the GPS)"
 
@@ -151,11 +167,12 @@ log out and in...). Do those, then go on.
 ```bash
 sudo reboot
 # then, back in ~/workspace/meteorlink:
-install/install.sh --check --profile campaign
+install/install.sh --check --sudo --profile campaign
 ```
 
 Every required line should now say `installed`, and the last line *every required step that could be checked is
-installed*. A line still `missing` or `differs`: run `install/install.sh --only THAT-STEP` and read what it says.
+installed*. `--sudo` lets the check read the polkit rules, which a user cannot read: without it their three steps
+stay `unknown`. A line still `missing` or `differs`: run `install/install.sh --only THAT-STEP` and read what it says.
 
 ## 6. Open the dashboard
 
@@ -206,9 +223,9 @@ says that the page was not checked (the files are copied and the dashboard resta
 
 | What you see | Why | What to do |
 |---|---|---|
-| `refuses to run as root` | the script is run with `sudo` | run it as your user: it calls `sudo` itself where needed |
-| `basler-build` fails: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | install the SDK; `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
-| `gps` cannot be completed by `--yes` | `/etc/default/gpsd` exists with no device, and `--yes` never replaces a file | run it interactively: `install/install.sh --only gps` |
+| *run this script as the normal user of the machine, not as root and not with sudo* | the script is run with `sudo` | run it as your user: it calls `sudo` itself where needed |
+| `basler-build` is left to do by hand: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | install the SDK; `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
+| `gps` or `mdns` cannot be completed by `--yes` | the package brought a file (`/etc/default/gpsd`, `/etc/avahi/avahi-daemon.conf`) that differs, and `--yes` never replaces a file | run it interactively: `install/install.sh --only gps` (or `mdns`) |
 | `cgps -s` shows no fix | the receiver needs an open sky, a few minutes the first time | wait outside; `chronyc sources` must then show `#* GPS` |
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |
 | `http://NAME.local` does not open | the device does not resolve `.local` names (some Android versions), or it is not on the machine's Wi-Fi | use `http://10.42.0.1:8765/` |

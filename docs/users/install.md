@@ -78,8 +78,8 @@ On the field machine, `install.sh` installs the packages from Ubuntu (`python3-n
 virtual environment of its own:
 
 ```bash
-python3 -m venv ~/.venv/meteorlink
-~/.venv/meteorlink/bin/pip install -r requirements.txt
+python3 -m venv ~/.venvs/meteorlink
+~/.venvs/meteorlink/bin/pip install -r requirements.txt
 ```
 
 `requirements.txt` says what each package is for: [Cameras and dependencies](cameras.md#python-packages). Python
