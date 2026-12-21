@@ -136,11 +136,14 @@
     </div>
   </div>
   <h2>Files &amp; folders</h2>
-  <h3 class="pathsH">This machine <span class="muted">the same for every acquisition</span></h3>
+  <h3 class="pathsH">This machine <span class="sub">the same for every acquisition</span></h3>
   <table id="pathsFix" class="paths"></table>
-  <h3 class="pathsH"><label for="pathsSel">Acquisition</label>
-    <select id="pathsSel" title="The acquisition whose files are listed below: the night of one camera (of its night runner), the one that records or the last one. It does not change the camera Monitor shows."></select>
-    <span class="muted" id="pathsNote"></span></h3>
+  <h3 class="pathsH">One acquisition <span class="sub">the night of one camera: the one that records, the last one, or one recorded before</span></h3>
+  <div class="acqpick" id="pathsPick">
+    <button type="button" class="acqbtn" id="pathsBtn" aria-haspopup="listbox" aria-expanded="false" title="The acquisition whose files are listed below. It does not change the camera Monitor shows."></button>
+    <div class="pop fplist acqlist" id="pathsList" role="listbox" hidden></div>
+  </div>
+  <p class="note" id="pathsNote"></p>
   <table id="pathsTbl" class="paths"></table>
   <p class="note" id="paths"></p>
 </section>

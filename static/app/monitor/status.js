@@ -267,14 +267,21 @@ function renderPaths(s) {
   const sel = PATHS.sel != null ? PATHS.sel : shown ? shown.paths.folder : '';
   const b = cams.find(c => c.paths.folder === sel) || null, old = b ? null : past.find(x => x.folder === sel) || null;
   const state = c => c.phase === 'running' || c.phase === 'stopping' ? c.phase : c.paths.status || 'not running';
-  const lblNow = c => [c.paths.camera || c.name || camRid(c) || 'camera', c.paths.night ? 'night ' + c.paths.night : '', state(c)].filter(Boolean).join(' · ');
   const day = x => x.start ? new Date(x.start * 1000).toISOString().slice(0, 10) : '';
-  const lblOld = x => { const who = x.camera_folder || (x.night && x.night !== x.name ? x.name : ''), night = x.night || x.name;   // the night, its camera when it has a folder of its own
-    return [`night ${night}`, who, day(x) && !String(night).includes(day(x)) ? 'recorded ' + day(x) : '', `${x.segments} segment${x.segments === 1 ? '' : 's'}, ${num(x.gb, 1)} GB`, x.disk || ''].filter(Boolean).join(' · '); };
-  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
-  put($('#pathsSel'), (cams.length ? `<optgroup label="${cams.some(c => state(c) === 'running') ? 'Recording now' : 'The last night'}">${cams.map(c => opt(c.paths.folder, lblNow(c))).join('')}</optgroup>` : opt('', 'none yet: where the next start would write')) +
-    (past.length ? `<optgroup label="Recorded before">${past.map(x => opt(x.folder, lblOld(x))).join('')}</optgroup>` : ''));
-  $('#pathsSel').value = sel;
+  // an acquisition, as its line says it: {v: its folder, kind: run | stop | done | past, cam, sub, meta}
+  const items = cams.map(c => ({v: c.paths.folder, kind: state(c) === 'running' ? 'run' : state(c) === 'stopping' ? 'stop' : 'done',
+    cam: c.paths.camera || c.name || camRid(c) || 'camera', sub: [c.paths.night ? 'night ' + c.paths.night : '', state(c) === 'running' ? 'recording now' : state(c)].filter(Boolean).join(' · '), meta: ''}))
+    .concat(past.map(x => { const night = x.night || x.name;
+      return {v: x.folder, kind: 'past', cam: x.camera_folder || x.camera || x.name, sub: ['night ' + night, day(x) && !String(night).includes(day(x)) ? 'recorded ' + day(x) : ''].filter(Boolean).join(' · '),
+              meta: [`${x.segments} segment${x.segments === 1 ? '' : 's'}`, `${num(x.gb, 1)} GB`, x.disk || ''].filter(Boolean).join(' · ')}; }));
+  const line = i => `<span class="acqdot ${i.kind}"></span><span class="acqmain"><b>${esc(i.cam)}</b><span class="muted">${esc(i.sub)}</span></span><span class="acqmeta mono muted">${esc(i.meta)}</span>`;
+  const cur = items.find(i => i.v === sel) || null;
+  put($('#pathsBtn'), (cur ? line(cur) : '<span class="acqdot"></span><span class="acqmain"><b>None yet</b><span class="muted">where the next start would write</span></span><span class="acqmeta"></span>') +
+    '<ui-icon name="chevron-down" size="sm"></ui-icon>');
+  $('#pathsBtn').disabled = !items.length;
+  const group = (label, kinds) => { const L = items.filter(i => kinds.includes(i.kind));
+    return L.length ? `<div class="acqgroup">${label}</div>` + L.map(i => `<button type="button" class="fprow acqrow${i.v === sel ? ' on' : ''}" role="option" aria-selected="${i.v === sel}" tabindex="-1" data-v="${esc(i.v)}">${line(i)}</button>`).join('') : ''; };
+  put($('#pathsList'), group('Recording now', ['run', 'stop']) + group(cams.some(c => state(c) === 'running') ? 'Not recording' : 'The last night', ['done']) + group('Recorded before', ['past']));
   let P = (b ? b.paths : s.paths) || {};
   if (old) {
     P = PATHS.past[sel];
@@ -292,13 +299,31 @@ function renderPaths(s) {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  $('#pathsSel').addEventListener('change', () => {
-    PATHS.sel = $('#pathsSel').value || null;
+  // Files & folders: the list of the acquisitions, opened by its button (mouse, or the arrows and Enter)
+  const btn = $('#pathsBtn'), list = $('#pathsList'), rows = () => [...list.querySelectorAll('.acqrow')];
+  const mark = i => { const R = rows(); R.forEach((r, k) => r.classList.toggle('hi', k === i)); if (R[i]) R[i].scrollIntoView({block: 'nearest'}); };
+  const at = () => rows().findIndex(r => r.classList.contains('hi'));
+  const open = on => {
+    list.hidden = !on; btn.setAttribute('aria-expanded', String(on));
+    if (on) { pathsNights(); mark(rows().findIndex(r => r.classList.contains('on'))); }   // the nights recorded, as they are now
+  };
+  const pick = v => {
+    open(false);
+    PATHS.sel = v || null;
     if (PATHS.sel) delete PATHS.past[PATHS.sel];   // an acquisition of before: its folder is read again
     if (MON.raw) try { renderPaths(pickCamera(MON.raw)); } catch (x) { notify('error', 'Cannot show the files: ' + x.message); }
+  };
+  btn.addEventListener('click', () => open(list.hidden));
+  btn.addEventListener('keydown', e => {
+    const n = rows().length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (list.hidden) open(true); else if (n) mark((at() + (e.key === 'ArrowDown' ? 1 : n - 1) + (at() < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n); }
+    else if (e.key === 'Enter' && !list.hidden && at() >= 0) { e.preventDefault(); pick(rows()[at()].dataset.v); }
+    else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); open(false); }
   });
-  $('#pathsSel').addEventListener('mousedown', pathsNights);   // its list opens: the nights recorded, as they are now
-  $('#pathsSel').addEventListener('focus', pathsNights);
+  list.addEventListener('mousedown', e => e.preventDefault());   // the button keeps the focus
+  list.addEventListener('click', e => { const r = e.target.closest('.acqrow'); if (r) pick(r.dataset.v); });
+  document.addEventListener('mousedown', e => { if (!list.hidden && !e.target.closest('#pathsPick')) open(false); });
+  btn.addEventListener('blur', () => open(false));
   $('#monCams').addEventListener('click', e => {
     const b = e.target.closest('button[data-rid]'); if (!b || !MON.raw) return;
     MON.rid = b.dataset.rid;

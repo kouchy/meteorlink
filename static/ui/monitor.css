@@ -34,3 +34,29 @@
 .moncams .seg button .dot.running { background: var(--ok, #2a2); }
 .moncams .seg button .dot.stopping { background: var(--warn, #c80); }
 .moncams .seg button .dot.failed { background: var(--error, #c22); }
+
+/* Files & folders: what does not depend on the acquisition, then one acquisition chosen in a list */
+h3.pathsH { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-md); color: var(--text-strong); }
+h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-muted); }
+.acqpick { position: relative; display: inline-block; min-width: min(34rem, 100%); max-width: 100%; }
+.acqbtn, .acqrow.fprow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--sp-3); text-align: left; font: inherit; }
+.acqbtn { width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); cursor: pointer; }
+.acqbtn:hover:not(:disabled) { border-color: var(--accent-border); }
+.acqbtn:focus-visible, .acqbtn[aria-expanded=true] { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-bg); }
+.acqbtn:disabled { cursor: default; }
+.acqbtn ui-icon { color: var(--text-muted); transition: transform .15s; }
+.acqbtn[aria-expanded=true] ui-icon { transform: rotate(180deg); }
+.acqmain { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.acqmain b { font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acqmain .muted, .acqmeta { font-size: var(--fs-sm); }
+.acqmeta { white-space: nowrap; }
+.acqdot { width: .571rem; height: .571rem; border-radius: 50%; background: var(--border-strong, var(--text-faint)); }
+.acqdot.run { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+.acqdot.stop { background: var(--warn); }
+.acqdot.done { background: var(--text-muted); }
+.acqdot.past { background: transparent; border: 1px solid var(--text-faint); }
+.acqlist { width: 100%; max-height: 24rem; }
+.acqlist .acqrow { padding: var(--sp-2) var(--sp-3); }
+.acqgroup { padding: var(--sp-2) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
+.acqpick + #pathsNote { margin: var(--sp-2) 0; }
+#pathsNote:empty { display: none; }
