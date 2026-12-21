@@ -2723,7 +2723,8 @@ def wifi_over(over, c, dev, act, addrs):
 def net_scan(w, now, q):
     """The networks around, as the demo has them: the access point sees only itself, as on meteor; a client sees more."""
     c = net_cfg(w)["roles"].get("wlp88s0f0") or {"role": "ap", "ssid": "meteor"}
-    nets = [{"ssid": c["ssid"], "signal": 100, "security": "WPA2", "channel": 13, "in_use": True, "kind": "psk"}]
+    kd = c.get("security") or "psk" if c["role"] == "client" else "psk"
+    nets = [{"ssid": c["ssid"], "signal": 100, "security": {"open": "", "sae": "WPA3"}.get(kd, "WPA2"), "channel": 13, "in_use": True, "kind": kd}]
     if c["role"] == "client":
         nets += [n for n in ({"ssid": "meteor-field", "signal": 71, "security": "WPA2", "channel": 1, "in_use": False, "kind": "psk"},
                              {"ssid": "Obs-WPA3", "signal": 55, "security": "WPA3", "channel": 6, "in_use": False, "kind": "sae"},
@@ -2790,8 +2791,14 @@ def net_apply(w, now, p):
     except netconf.NetError as e:
         return e.code, {"error": str(e)}
     name = netconf.PREFIX + "wifi-" + netconf.safe_name(c.get("ssid") or "")
-    if c["kind"] == "wifi" and c["role"] == "client" and not c["psk"] and c.get("security") != "open" and name not in cfg.setdefault("known", {}):
-        return 400, {"error": "%s is not a known network: give its passphrase" % c["ssid"]}
+    kn = cfg.setdefault("known", {}).get(name)
+    if c["kind"] == "wifi" and c["role"] == "client":   # as netconf.commands(): the security not said is that of the known profile
+        sec = c.get("security") or ("psk" if c["psk"] or not kn else kn.get("kind", "psk"))
+        if sec != "open" and not c["psk"] and not kn:
+            return 400, {"error": "%s is not a known network: give its passphrase" % c["ssid"]}
+        if sec != "open" and not c["psk"] and not kn["secured"]:
+            return 400, {"error": "%s is known as an open network: give its passphrase, or choose open" % c["ssid"]}
+        c["security"] = sec
     c = dict(c, psk=None)   # the demo keeps no passphrase
     cfg["pending"] = {"id": "%x" % int(now * 1000), "iface": c["iface"], "what": netconf.describe(c), "clean": c,
                       "through_you": machine.client_iface(rn, net_samples.YOU) == c["iface"], "started": now, "deadline": now + netconf.ROLLBACK_S}
@@ -2808,7 +2815,8 @@ def net_end(w, now, keep):
         cfg["roles"][p["iface"]] = c = p["clean"]
         if c["kind"] == "wifi" and c["role"] == "client":
             name = netconf.PREFIX + "wifi-" + netconf.safe_name(c["ssid"])
-            cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100, "secured": c.get("security") != "open"})
+            k = cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100})
+            k.update(secured=c.get("security") != "open", kind=c.get("security") or "psk")
         if c["kind"] == "wifi" and c["role"] == "ap":
             cfg["ap_set"] = {"connection": "ap-ssh", "ssid": c["ssid"], "channel": c["channel"], "width": c["width"], "band": "bg", "address": c["address"]}
     cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "kept" if keep else "undone from the page", "t_end": now}, None

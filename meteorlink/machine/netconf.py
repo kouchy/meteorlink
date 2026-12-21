@@ -39,6 +39,7 @@ KNOWN_CACHE = {"t": 0, "known": None, "ap": None}
 SCAN_T = {"t": 0}
 STATE = {"pending": None, "last": None}
 UP_TIMEOUT = 60         # more than the 45 s NetworkManager gives DHCP
+TMP = "~new"            # end of the name of a clone while its change waits ('~': in no name made here, unlikely in one made by hand)
 
 
 class NetError(Exception):
@@ -174,8 +175,8 @@ def validate(req, facts, rescue=None):
             out.update(method="manual", address=str(a), gateway=gw[0] if gw else "", dns=",".join(ipv4_list(req.get("dns"), "name servers")))
     elif role == "client":
         out["ssid"] = check_ssid(req.get("ssid"))
-        sec = req.get("security") or "psk"   # as the scan shows it: psk (WPA2, WPA2/3), sae (WPA3 only), open
-        if sec not in ("psk", "sae", "open"):
+        sec = req.get("security") or None   # as the scan shows it: psk (WPA2, WPA2/3), sae (WPA3 only), open; not said: see commands()
+        if sec not in (None, "psk", "sae", "open"):
             raise NetError("security: psk (WPA2), sae (WPA3) or open")
         if not isinstance(req.get("hidden", False), bool):
             raise NetError("hidden: true or false")
@@ -208,7 +209,7 @@ def ap_connection(rn, ifc, names):
     """The NetworkManager connection in access point mode for this interface (that of the install step wifi-ap)."""
     loose = None
     for n, t in names.items():
-        if t != "802-11-wireless" or n.endswith("-new"):
+        if t != "802-11-wireless" or n.endswith(TMP):
             continue
         rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.mode,connection.interface-name", "connection", "show", n])
         p = M.parse_nm_props(o) if rc == 0 else {}
@@ -246,15 +247,16 @@ def ap_settings(rn, ifc=None, names=None):
 
 
 def client_profile(rn, ssid, names):
-    """The connection to use for a network to join: the existing client profile of that name of network (made here,
-    by the installer or by hand), else a new name; two networks never share one (safe_name alike: a short hash)."""
+    """The connection to use for a network to join, and what is known of it: the existing client profile of that name
+    of network (made here, by the installer or by hand), else a new name and None; two networks never share one
+    (safe_name alike: a short hash)."""
     for k in known(rn, names):
         if k["ssid"] == ssid:
-            return k["connection"]
+            return k["connection"], k
     name = PREFIX + "wifi-" + safe_name(ssid)
     if name in names:
         name = name[:33] + "-" + hashlib.sha1(ssid.encode()).hexdigest()[:6]
-    return name
+    return name, None
 
 
 def commands(c, rn, active=None):
@@ -274,11 +276,19 @@ def commands(c, rn, active=None):
         else:
             s = ["ipv4.method", "manual", "ipv4.addresses", c["address"], "ipv4.gateway", c["gateway"], "ipv4.dns", c["dns"], "ipv6.method", "auto"]
     elif c["role"] == "client":
-        name, typ = client_profile(rn, c["ssid"], names), "wifi"
+        (name, kn), typ = client_profile(rn, c["ssid"], names), "wifi"
         s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "infrastructure", "802-11-wireless.hidden",
              "yes" if c.get("hidden") else "no", "ipv4.method", "auto", "ipv6.method", "auto"]
-        if c.get("security", "psk") != "open":   # a known network without a new passphrase keeps its own
-            s += ["wifi-sec.key-mgmt", "sae" if c.get("security") == "sae" else "wpa-psk"] + (["wifi-sec.psk", c["psk"]] if c["psk"] else [])
+        sec = c.get("security")
+        if sec is None and (c["psk"] or not kn):
+            sec = "psk"
+        if sec in ("psk", "sae"):   # not said, for a known network without a new passphrase: its profile keeps its own
+            if not c["psk"] and not kn:
+                raise NetError("%s is not a known network: give its passphrase" % c["ssid"])
+            if not c["psk"] and not kn["secured"]:   # never a profile that asks for a passphrase it does not have
+                raise NetError("%s is known as an open network: give its passphrase, or choose open" % c["ssid"])
+            s += ["wifi-sec.key-mgmt", "sae" if sec == "sae" else "wpa-psk"] + (["wifi-sec.psk", c["psk"]] if c["psk"] else [])
+        drop_sec = sec == "open" and bool(kn and kn["secured"])   # a profile that had a passphrase: its security setting goes
     else:
         cur = ap_settings(rn, ifc, names)
         name, typ = cur["connection"] if cur else PREFIX + ifc + "-ap", "wifi"
@@ -288,22 +298,22 @@ def commands(c, rn, active=None):
              {"auto": "auto", "20": "20mhz", "40": "40mhz"}[c["width"]], "ipv4.method", "shared", "ipv4.addresses", c["address"]]
         if c["psk"]:
             s += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", c["psk"]]
-    if name not in names and c["kind"] == "wifi" and not c.get("psk") and c.get("security") != "open":   # never open by omission
-        raise NetError("passphrase: needed for a new access point" if c["role"] == "ap" else "%s is not a known network: give its passphrase" % c["ssid"])
+    if name not in names and c["role"] == "ap" and not c["psk"]:   # never open by omission
+        raise NetError("passphrase: needed for a new access point")
     s = ["connection.interface-name", ifc] + s   # an existing profile bound to another device is brought here
     swap = None
     if name in names and name == active:
         cmds = [["nmcli", "connection", "modify", name] + s]
     elif name in names:
-        new = name + "-new"
-        if new in names:
-            raise NetError("a profile %s is left from an earlier change: delete it first (nmcli connection delete %s)" % (new, new), 409)
+        new = name + TMP
+        if new in names:   # (finish_swaps() gives a clone left its name: this one could not be)
+            raise NetError("a profile “%s” is left from an earlier change, beside “%s”: delete the one that is not in use (nmcli connection delete NAME)" % (new, name), 409)
         cmds = [["nmcli", "connection", "clone", name, new], ["nmcli", "connection", "modify", new] + s]
         swap, name = (name, new), new
     else:
         cmds = [["nmcli", "connection", "add", "type", typ, "ifname", ifc, "con-name", name, "autoconnect", "yes",
                  "connection.autoconnect-priority", "0" if c.get("role") == "ap" else PRIORITY] + s]   # a known network before the access point
-    if c.get("security") == "open" and (swap or name in names):   # a profile that had a passphrase: its security setting goes
+    if c["kind"] == "wifi" and c["role"] == "client" and drop_sec:
         cmds.append(["nmcli", "connection", "modify", name, "remove", "802-11-wireless-security"])
     return name, cmds + [["nmcli", "connection", "up", name]], swap
 
@@ -341,6 +351,29 @@ def describe(c):
 
 # ---- the change, its confirmation, its undoing ----
 
+def finish_swaps(rn, names=None):
+    """A clone left under its temporary name (its renaming failed when the change was kept, or Campaign stopped in
+    between) takes the name of its profile. Only called while NetworkManager holds no checkpoint: a clone left then
+    is a change that was kept (undone, NetworkManager would have deleted it). -> the names of the connections after."""
+    names = conn_names(rn) if names is None else names
+    left = [n for n in names if n.endswith(TMP)]
+    if not left:
+        return names
+    rc, o = rn(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
+    active = [M.nm_split(l)[0] for l in (o or "").splitlines()] if rc == 0 else None
+    for new in left:
+        old = new[:-len(TMP)]
+        if old in names:   # both left: the clone replaces its profile if it is the one in use, else the operator decides
+            if active is None or new not in active or old in active:
+                continue
+            if rn(["nmcli", "connection", "delete", old], timeout=10)[0]:
+                continue
+        if rn(["nmcli", "connection", "modify", new, "connection.id", old], timeout=10)[0] == 0:
+            M.event("network: the profile %s has its name again" % old)
+    KNOWN_CACHE["t"] = 0
+    return conn_names(rn)
+
+
 def pending_view(rn=None, now=None):
     """The change waiting for its confirmation, or None. Past its deadline, or gone from NetworkManager, it is over."""
     p, now = STATE["pending"], now or time.time()
@@ -372,11 +405,12 @@ def apply_locked(req, client, rn, rescue, now):
     with LOCK:
         if pending_view(rn, now):
             raise NetError("a change waits for its confirmation: keep it or undo it first", 409)
-        facts = M.ifaces_gather(rn)
-        c = validate(req, facts, rescue_iface() if rescue is None else rescue)
         if checkpoints(rn):
             raise NetError("NetworkManager holds a checkpoint already (a change made before Campaign restarted?): it is "
                            "undone by itself within %d s; try again then" % ROLLBACK_S, 409)
+        finish_swaps(rn)   # before the facts are read: the profile in use has its name
+        facts = M.ifaces_gather(rn)
+        c = validate(req, facts, rescue_iface() if rescue is None else rescue)
         rc, o = rn(["nmcli", "-g", "GENERAL.DBUS-PATH", "device", "show", c["iface"]])
         dev = (o or "").strip().splitlines()[0] if rc == 0 and (o or "").strip() else ""
         if not dev.startswith("/org/freedesktop/NetworkManager/Devices/"):
@@ -418,11 +452,13 @@ def confirm(rn=None, now=None):
         note = ""
         if p.get("swap"):   # the clone becomes the profile: the old one deleted, the clone given its name
             old, new = p["swap"]
-            for cmd in (["nmcli", "connection", "delete", old], ["nmcli", "connection", "modify", new, "connection.id", old]):
-                rc, o = rn(cmd, timeout=10)
-                if rc:
-                    note = "; the profiles %s and %s are both left (%s)" % (old, new, M.first_line(o) or "exit status %d" % rc)
+            rc, o = rn(["nmcli", "connection", "delete", old], timeout=10)
+            for _ in range(2):   # a clone that keeps its temporary name is named again later (finish_swaps)
+                rc, o = rn(["nmcli", "connection", "modify", new, "connection.id", old], timeout=10)
+                if rc == 0:
                     break
+            if rc:
+                note = "; its profile is named “%s” for now (%s)" % (new, M.first_line(o) or "exit status %d" % rc)
         STATE["last"], STATE["pending"] = dict(p, outcome="kept" + note, t_end=now or time.time()), None
         M.NET_CACHE["t"] = 0
         M.event("network: %s, kept" % p["what"])
@@ -480,7 +516,7 @@ def known(rn=None, names=None):
     rn = rn or M.net_run
     out = []
     for n, typ in (conn_names(rn) if names is None else names).items():
-        if typ != "802-11-wireless" or n.endswith("-new"):
+        if typ != "802-11-wireless" or n.endswith(TMP):
             continue
         rc, o = rn(["nmcli", "-t", "-f", "802-11-wireless.ssid,802-11-wireless.mode,connection.autoconnect-priority,802-11-wireless-security.key-mgmt", "connection", "show", n])
         p = M.parse_nm_props(o) if rc == 0 else {}
@@ -490,8 +526,9 @@ def known(rn=None, names=None):
             prio = int(p.get("connection.autoconnect-priority") or 0)
         except ValueError:
             prio = 0
-        out.append({"connection": n, "ssid": p.get("802-11-wireless.ssid") or n, "priority": prio,
-                    "secured": bool(p.get("802-11-wireless-security.key-mgmt"))})
+        km = p.get("802-11-wireless-security.key-mgmt")
+        out.append({"connection": n, "ssid": p.get("802-11-wireless.ssid") or n, "priority": prio, "secured": bool(km),
+                    "kind": "open" if not km else "sae" if km == "sae" else "psk" if km == "wpa-psk" else "other"})
     return sorted(out, key=lambda k: (-k["priority"], k["ssid"]))
 
 
@@ -503,6 +540,8 @@ def set_known(p, rn=None):
     if not isinstance(name, str):
         raise NetError("connection: a text")
     with LOCK:
+        if STATE["pending"] is not None:   # a change that waits may hold a clone of this very profile
+            raise NetError("a change waits for its confirmation: keep it or undo it first", 409)
         if name not in {k["connection"] for k in known(rn)}:
             raise NetError("no known network %r" % name, 404)
         if p.get("delete"):
@@ -768,6 +807,7 @@ def enforce_now(rn, order):
     if LOCK.acquire(blocking=False):
         try:
             if quiet(rn):
+                finish_swaps(rn)
                 return enforce_order(rn, order)
         finally:
             LOCK.release()

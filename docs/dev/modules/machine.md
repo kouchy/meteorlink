@@ -132,20 +132,32 @@ The deadline counts from `CheckpointCreate`; a checkpoint gone early (rolled bac
 
 A checkpoint restores only the profile **active** on its device (and deletes the profiles made after it): the
 profile active now is changed in place; another existing one (the access point while the Wi-Fi is a client) is
-**cloned** (`<name>-new`) and the clone changed and started, so that NetworkManager deletes it if the change is
-undone; once kept, the old profile is deleted and the clone takes its name. The connections made are
+**cloned** (`<name>~new`) and the clone changed and started, so that NetworkManager deletes it if the change is
+undone; once kept, the old profile is deleted and the clone takes its name. A clone left under its temporary name
+(the renaming failed, or Campaign stopped between the two) is given its name by `finish_swaps()`, before the next
+change and by the watcher, only while NetworkManager holds no checkpoint: a clone left then is a change that was
+kept. The connections made are
 `meteorlink-<interface>` and `meteorlink-wifi-<network>` (a short hash added when two names of networks give the same
 profile name); a network that already has a client profile (made by the installer or by hand) is joined with that
 one. The known networks are every client Wi-Fi profile (`netconf.known()`, priority and removal through `set_known`,
-POST `/api/machine/net/known`); a client is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open (asked for explicitly), and
-may be hidden. The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
+POST `/api/machine/net/known`, refused while a change waits); a client is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open
+(asked for explicitly), and may be hidden. A known network joined without its security being said keeps the one of
+its profile (the page sends none for a profile of another kind, WPA-Enterprise made by hand); its security setting is
+removed only when open is asked and the profile had one, and a known open network is never turned into one that
+asks for a passphrase it does not have. The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
 channel is auto; `netconf.ap_settings()` fills the form); a new one gets priority 0, the known networks 100: they
 start at boot before it. NetworkManager only chooses among them when it looks for a network (at start-up, or when the
 Wi-Fi is a client and loses its own): while meteor is the access point it does not scan. The networks around:
 `netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan every 30 s at most).
 While `apply` runs (up to a minute), GET `/api/machine/net` answers `pending.busy` instead of waiting. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs, meteor has
 one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
-the install step `polkit-net`, no sudo. Tests: `dev/test_netconf.py` (a fake nmcli and a fake busctl).
+the install step `polkit-net`, no sudo. Tests, on the NetworkManager of `dev/net_fake.py` (profiles, secrets,
+activations, cables and checkpoints kept as the real one keeps them): `dev/test_netconf.py` (each rule) and
+`dev/test_netconf_scenarios.py` (whole role changes, then 3000 random sequences of changes kept, undone, left to
+their deadline or cut by a restart of Campaign, on four machines: an undone, refused or failed change must leave
+NetworkManager exactly as it was, a kept one the role asked and no clone, the way back in is never named by a
+command, an access point never loses its passphrase). What they cannot tell is what the real NetworkManager does
+where `net_fake.py` only supposes it.
 
 **Where Internet comes from.** The order of the sources is a list of interfaces, `usb` standing for any phone shared
 by USB (found by its driver: `rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…, since its interface name changes with

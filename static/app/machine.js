@@ -124,7 +124,7 @@ function netIfaces(n) {
     (x.devices.length ? x.devices.map(d => `<tr${d.you ? ' class="you"' : ''}><td><span class="mono" title="${esc(d.mac)}">…${esc(d.mac.slice(-8))}</span>${d.you ? ' <span class="lvl ok">this device (you)</span>' : ''}</td><td class="mono">${esc(d.ip || '—')}</td></tr>`).join('')
       : '<tr><td colspan="2" class="muted">no device seen on this port</td></tr>') + '</table>').join('');
 }
-// ---- where Internet comes from: the sources in order (the first one that has Internet is used), a phone as "usb" ----
+// ---- the order of the Internet sources (the first one that has Internet is used), a phone as "usb" ----
 function netOrder(n) {
   const ch = NETW.ch || {}, order = ch.order || [], box = $('#netOrder');
   if (!ch.order) { box.innerHTML = ''; return; }
@@ -132,12 +132,14 @@ function netOrder(n) {
   const cand = ['usb'].concat(n.ifaces.filter(x => ['ethernet', 'wifi'].includes(x.kind)).map(x => x.iface));
   const rest = cand.filter(k => !order.includes(k));
   const inet = ch.inet || {};
-  box.innerHTML = `<h3>Where Internet comes from <span class="muted">the first source of the list that is connected is used; the others take over, in this order, when it stops</span></h3>
-    <ol class="netorder">${order.map((k, i) => `<li><span>${esc(lbl(k))}</span>${inet.iface && (k === inet.iface || (k === 'usb' && (n.ifaces.find(x => x.iface === inet.iface) || {}).kind === 'usb')) ? ' <span class="lvl ok">in use</span>' : ''}
+  const serves = k => ['ap', 'server'].includes((n.ifaces.find(x => x.iface === k) || {}).role) ? ' <span class="muted">(serves a network now: no Internet from it)</span>' : '';
+  box.innerHTML = `<h3>Order of the Internet sources</h3>
+    <p class="note">When several interfaces bring Internet, the first one of this order that is connected is used; the next ones take over, in this order, when it stops. An interface left out of the order comes after those in it.</p>
+    <ol class="netorder">${order.map((k, i) => `<li><span>${esc(lbl(k))}${serves(k)}</span>${inet.iface && (k === inet.iface || (k === 'usb' && (n.ifaces.find(x => x.iface === inet.iface) || {}).kind === 'usb')) ? ' <span class="lvl ok">in use</span>' : ''}
       <button class="btn sm" data-op data-ord="${i}" data-mv="-1"${i ? '' : ' disabled'} aria-label="${esc(lbl(k))}: up">↑</button><button class="btn sm" data-op data-ord="${i}" data-mv="1"${i < order.length - 1 ? '' : ' disabled'} aria-label="${esc(lbl(k))}: down">↓</button>
-      <button class="btn sm" data-op data-ord="${i}" data-mv="0" aria-label="${esc(lbl(k))}: out of the list">×</button></li>`).join('')}</ol>
-    ${order.length ? '' : '<p class="note">No order: NetworkManager chooses (Ethernet before Wi-Fi).</p>'}
-    ${rest.length ? `<p class="note">Not in the list (NetworkManager decides for them): ${rest.map(k => `<button class="btn sm" data-op data-add="${esc(k)}">+ ${esc(lbl(k))}</button>`).join(' ')}</p>` : ''}`;
+      <button class="btn sm" data-op data-ord="${i}" data-mv="0" aria-label="${esc(lbl(k))}: out of the order">×</button></li>`).join('')}</ol>
+    ${order.length ? '' : '<p class="note">No order set: NetworkManager chooses (Ethernet before Wi-Fi).</p>'}
+    ${rest.length ? `<p class="note">${order.length ? 'Add to the order' : 'Set an order, starting with'}: ${rest.map(k => `<button class="btn sm" data-op data-add="${esc(k)}">+ ${esc(lbl(k))}${serves(k)}</button>`).join(' ')}</p>` : ''}`;
   const save = o => busy(box, async () => { const r = await api('/api/machine/net/order', {order: o});
     const bad = (r.applied || []).some(s => / failed: /.test(s));
     notify(r.error ? 'error' : bad ? 'warn' : 'ok', 'Internet sources: ' + (r.error || (r.later ? 'saved; applied once no change of the network waits' : r.applied && r.applied.length ? r.applied.join(', ') : 'saved'))); await netLoad(); });
@@ -275,7 +277,8 @@ function wifiForm(x, box) {
       await netLoad(); drawKnown(); sync(); }));
   };
   drawKnown();
-  ['nfRole', 'nfWidth', 'nfSec'].forEach(id => $('#' + id).onchange = sync); $('#nfSsid').oninput = sync; $('#nfAddrAp').oninput = sync; sync();
+  const asKnown = () => { const kd = seen[ssid()] || (kn(ssid()) || {}).kind; if (['open', 'psk', 'sae'].includes(kd)) $('#nfSec').value = kd; };   // a name typed that is seen around or known: its security
+  ['nfRole', 'nfWidth', 'nfSec'].forEach(id => $('#' + id).onchange = sync); $('#nfSsid').oninput = () => { asKnown(); sync(); }; $('#nfAddrAp').oninput = sync; sync();
   api('/api/machine/net/scan?iface=' + encodeURIComponent(x.iface)).then(s => {
     const el = $('#nfSeen'); if (!el) return;
     const ns = (s.networks || []).filter(m => !(ap && m.in_use));
@@ -288,8 +291,10 @@ function wifiForm(x, box) {
   $('#nfCancel').onclick = () => { NETW.edit = null; box.innerHTML = ''; };
   $('#nfApply').onclick = () => busy($('#nfApply'), async () => {
     const r = nfv('nfRole');
+    const k = kn(ssid()), sec = nfv('nfSec'), psk = sec === 'open' ? '' : nfv('nfPsk');
     const body = r === 'ap' ? {iface: x.iface, role: 'ap', ssid: nfv('nfSsidAp').trim(), psk: nfv('nfPskAp'), channel: Number(nfv('nfChan')), width: nfv('nfWidth'), address: nfv('nfAddrAp').trim()}
-      : {iface: x.iface, role: 'client', ssid: ssid(), psk: nfv('nfSec') === 'open' ? '' : nfv('nfPsk'), known: !!kn(ssid()), security: nfv('nfSec'), hidden: $('#nfHidden').checked};
+      : {iface: x.iface, role: 'client', ssid: ssid(), psk, known: !!k, hidden: $('#nfHidden').checked};
+    if (r === 'client' && !(k && k.kind === 'other' && !psk && sec !== 'open')) body.security = sec;   // a known network of another kind (WPA-Enterprise…) keeps its own
     if ((x.you || (x.devices || []).length) && !await ask({title: `Change the Wi-Fi ${x.iface}?`, danger: true, yes: 'Apply',
       html: (x.you ? 'This page comes through it: it may go quiet. ' : '') + 'The change is undone by itself after 2 minutes unless you keep it from this page' + (x.you && r !== x.role ? `, reached on the new network at ${esc(url)}${esc(netRelog())}` : '') + '.'})) return;
     await netSend(box, body);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests of the changes of the network (meteorlink/machine/netconf.py) on a fake nmcli and a fake busctl: what is
-refused, the commands run, the checkpoint around them, its confirmation, its undoing, a failure in the middle.
+"""Tests of the changes of the network (meteorlink/machine/netconf.py) on a fake nmcli and a fake busctl (net_fake.py):
+what is refused, the commands run, the checkpoint around them, its confirmation, its undoing, a failure in the middle.
+Whole role changes and random sequences of them: test_netconf_scenarios.py.
 Plain python3, no dependency:   python3 dev/test_netconf.py"""
 import json
 import os
@@ -12,10 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from meteorlink.machine import machine as M        # noqa: E402
 from meteorlink.machine import netconf as NC       # noqa: E402
-import net_samples as S    # noqa: E402
+from net_fake import NM, PSK, SECRET    # noqa: E402
 
 N = [0, 0]
-PSK = "s3cret pass!"
 
 
 def eq(got, want, what):
@@ -23,111 +23,6 @@ def eq(got, want, what):
     if got != want:
         N[1] += 1
         print("FAIL %s: got %r, want %r" % (what, got, want))
-
-
-class NM:
-    """The recorded outputs of meteor (net_samples), plus a NetworkManager that keeps its connections and checkpoints
-    as the real one does: a checkpoint restores the profile active on its device and deletes the profiles made after
-    it; a profile changed while inactive stays changed. settings: {connection: {property: value}}."""
-    def __init__(self, fail=None, carrier=True, active=None, **over):
-        if not carrier:
-            over["ip_link"] = S.IP_LINK
-        self.base = S.runner(**over)
-        self.conns = {"ap-ssh": "802-11-wireless", "netplan-enp86s0": "802-3-ethernet", "lo": "loopback"}
-        self.settings = {n: {} for n in self.conns}
-        self.settings["ap-ssh"] = {"802-11-wireless.ssid": "meteor", "802-11-wireless.mode": "ap", "connection.interface-name": "wlp88s0f0",
-                                   "802-11-wireless.channel": "13", "802-11-wireless.channel-width": "20mhz", "802-11-wireless.band": "bg",
-                                   "ipv4.addresses": "10.42.0.1/24"}
-        self.active = active or {"wlp88s0f0": "ap-ssh", "enp86s0": "netplan-enp86s0"}
-        self.ck, self.n, self.calls, self.fail = set(), 0, [], fail
-        self.rolled, self.destroyed, self.snap = [], [], {}
-
-    def __call__(self, cmd, timeout=4):
-        self.calls.append(list(cmd))
-        c = " ".join(cmd)
-        if cmd[0] == "busctl":
-            if "get-property" in cmd:
-                return 0, json.dumps({"type": "ao", "data": sorted(self.ck)})
-            m = cmd[cmd.index("call") + 4]
-            if m == "CheckpointCreate":
-                if self.ck:
-                    return 1, "Call failed: device already in a checkpoint"
-                self.n += 1
-                p = "/org/freedesktop/NetworkManager/Checkpoint/%d" % self.n
-                dev = {"/org/freedesktop/NetworkManager/Devices/%d" % v: k for k, v in {"enp86s0": 2, "enp87s0": 3, "wlp88s0f0": 4}.items()}[cmd[-3]]
-                act = self.active.get(dev)
-                self.snap = {"names": set(self.conns), "active": act, "settings": dict(self.settings.get(act, {})), "dev": dev}
-                self.ck = {p}
-                return 0, json.dumps({"type": "o", "data": [p]})
-            p = cmd[-1]
-            if p not in self.ck:
-                return 1, "Call failed: checkpoint does not exist"
-            self.ck.discard(p)
-            if m == "CheckpointRollback":
-                self.rolled.append(p)
-                self.rollback()
-            else:
-                self.destroyed.append(p)
-            return 0, "{}"
-        if c.startswith("nmcli -g GENERAL.DBUS-PATH device show "):
-            return 0, "/org/freedesktop/NetworkManager/Devices/%d\n" % {"enp86s0": 2, "enp87s0": 3, "wlp88s0f0": 4}.get(cmd[-1], 9)
-        if c == "nmcli -t -f NAME,UUID,TYPE,DEVICE connection show --active":   # what is active is what this NetworkManager says
-            return 0, "".join("%s:%s:%s:%s\n" % (n, UUIDS.get(n, n), self.conns[n], d) for d, n in self.active.items() if n in self.conns) + "lo:%s:loopback:lo\n" % UUIDS["lo"]
-        if c.startswith("nmcli -t -f connection.id,connection.type,") and cmd[-1] in self.conns:
-            return 0, "connection.id:%s\nconnection.type:%s\n" % (cmd[-1], self.conns[cmd[-1]]) + "".join("%s:%s\n" % kv for kv in self.settings[cmd[-1]].items() if kv[0].startswith("ipv4."))
-        if c == "nmcli -t -f NAME,TYPE connection show":
-            return 0, "".join("%s:%s\n" % kv for kv in self.conns.items())
-        if cmd[:3] == ["nmcli", "-t", "-f"] and cmd[4:6] == ["connection", "show"] and len(cmd) == 7 and cmd[-1] in self.conns:   # fields of a profile
-            s = self.settings[cmd[-1]]
-            return 0, "".join("%s:%s\n" % (k, s[k].replace(":", "\\:")) for k in cmd[3].split(",") if k in s)
-        if cmd[:3] == ["nmcli", "connection", "add"]:
-            if self.fail == "add":
-                return 4, "Error: failed to add: " + c
-            n = cmd[cmd.index("con-name") + 1]
-            self.conns[n] = {"ethernet": "802-3-ethernet", "wifi": "802-11-wireless"}[cmd[4]]
-            self.settings[n] = dict(zip(cmd[13::2], cmd[14::2]))
-            return 0, "Connection successfully added.\n"
-        if cmd[:3] == ["nmcli", "connection", "modify"]:
-            s = self.settings.setdefault(cmd[3], {})
-            for k, v in zip(cmd[4::2], cmd[5::2]):
-                if k == "connection.id":
-                    self.conns[v] = self.conns.pop(cmd[3])
-                    self.settings[v] = self.settings.pop(cmd[3])
-                else:
-                    s[k] = v
-            return 0, ""
-        if cmd[:3] == ["nmcli", "connection", "clone"]:
-            self.conns[cmd[4]] = self.conns[cmd[3]]
-            self.settings[cmd[4]] = dict(self.settings[cmd[3]])
-            return 0, ""
-        if cmd[:3] == ["nmcli", "connection", "delete"]:
-            self.conns.pop(cmd[3], None)
-            self.settings.pop(cmd[3], None)
-            return 0, ""
-        if cmd[:3] == ["nmcli", "connection", "up"]:
-            if self.fail == "up":
-                return 4, "Error: Connection activation failed: Secrets were required, but not provided (psk %s)\n" % PSK
-            self.active[self.settings.get(cmd[3], {}).get("connection.interface-name") or self.snap.get("dev")] = cmd[3]
-            return 0, "Connection successfully activated\n"
-        if cmd[:4] == ["ip", "-4", "route", "get"]:
-            dev = "enp87s0" if cmd[4].startswith("10.44.") else "enp86s0" if cmd[4].startswith("192.168.12.") else "wlp88s0f0"
-            return 0, "%s dev %s src 10.42.0.1 uid 1000\n    cache\n" % (cmd[4], dev)
-        return self.base(cmd, timeout)
-
-    def rollback(self):
-        s = self.snap
-        for n in set(self.conns) - s["names"]:   # DELETE_NEW_CONNECTIONS
-            del self.conns[n]
-            self.settings.pop(n, None)
-        if s["active"]:
-            self.settings[s["active"]] = dict(s["settings"])
-        self.active[s["dev"]] = s["active"]
-
-    def ran(self, verb):
-        return [c for c in self.calls if c[:3] == ["nmcli", "connection", verb]]
-
-
-UUIDS = {"ap-ssh": "01996a2f-5650-47af-8f2e-6d0909737650", "netplan-enp86s0": "78726eb1-282c-32c9-9ecf-1556ab2dad8d", "lo": "51ed5454-a9ab-413a-95da-15d1b5682065"}
 
 
 def err(fn, *a, **k):
@@ -254,12 +149,12 @@ reset()
 nm = NM(active={"wlp88s0f0": "meteorlink-wifi-Obs", "enp86s0": "netplan-enp86s0"})
 nm.conns["meteorlink-wifi-Obs"] = "802-11-wireless"; nm.settings["meteorlink-wifi-Obs"] = {"802-11-wireless.ssid": "Obs"}
 NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor2", "psk": "n3w passphrase"}, rn=nm, rescue=None, now=7000)
-eq((nm.ran("clone")[0][3:], nm.ran("modify")[0][3], nm.ran("up")[0][3]), (["ap-ssh", "ap-ssh-new"], "ap-ssh-new", "ap-ssh-new"), "the inactive access point cloned, the clone changed and started")
+eq((nm.ran("clone")[0][3:], nm.ran("modify")[0][3], nm.ran("up")[0][3]), (["ap-ssh", "ap-ssh~new"], "ap-ssh~new", "ap-ssh~new"), "the inactive access point cloned, the clone changed and started")
 NC.undo(rn=nm, now=7010)
-eq((nm.settings["ap-ssh"]["802-11-wireless.ssid"], "ap-ssh-new" in nm.conns, nm.active["wlp88s0f0"]), ("meteor", False, "meteorlink-wifi-Obs"), "undone: the access point as it was, the clone gone")
+eq((nm.settings["ap-ssh"]["802-11-wireless.ssid"], "ap-ssh~new" in nm.conns, nm.active["wlp88s0f0"]), ("meteor", False, "meteorlink-wifi-Obs"), "undone: the access point as it was, the clone gone")
 NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor2", "psk": "n3w passphrase"}, rn=nm, rescue=None, now=7100)
 eq(NC.confirm(rn=nm, now=7110)["kept"], "wlp88s0f0 access point “meteor2”", "kept")
-eq((nm.settings.get("ap-ssh", {}).get("802-11-wireless.ssid"), "ap-ssh-new" in nm.conns), ("meteor2", False), "kept: the clone took the name of the old profile")
+eq((nm.settings.get("ap-ssh", {}).get("802-11-wireless.ssid"), "ap-ssh~new" in nm.conns), ("meteor2", False), "kept: the clone took the name of the old profile")
 eq(any(PSK in json.dumps(x, default=str) or "n3w passphrase" in json.dumps(x, default=str) for x in (NC.STATE, EVENTS)), False, "no passphrase kept in the state nor the events")
 
 # ---- a checkpoint left from before (Campaign restarted while a change waited): refused, never made permanent ----
@@ -289,11 +184,11 @@ reset()
 nm = NM()
 nm.conns["netplan-wlp88s0f0-Lab"] = "802-11-wireless"
 nm.settings["netplan-wlp88s0f0-Lab"] = {"802-11-wireless.ssid": "Lab", "802-11-wireless.mode": "infrastructure", "connection.autoconnect-priority": "0",
-                                        "802-11-wireless-security.key-mgmt": "wpa-psk"}
+                                        "802-11-wireless-security.key-mgmt": "wpa-psk", SECRET: "lab passphrase"}
 eq([(k["connection"], k["ssid"]) for k in NC.known(nm)], [("netplan-wlp88s0f0-Lab", "Lab")], "a client profile made elsewhere is known; the access point is not")
 eq(NC.ap_settings(nm), {"connection": "ap-ssh", "ssid": "meteor", "channel": 13, "width": "20", "band": "bg", "address": "10.42.0.1/24"}, "the access point as it is set")
 NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Lab", "known": True}, rn=nm, rescue=None, now=10000)
-eq((nm.ran("add"), nm.ran("clone")[0][3:]), ([], ["netplan-wlp88s0f0-Lab", "netplan-wlp88s0f0-Lab-new"]), "the existing profile of that network is used, not a second one")
+eq((nm.ran("add"), nm.ran("clone")[0][3:]), ([], ["netplan-wlp88s0f0-Lab", "netplan-wlp88s0f0-Lab~new"]), "the existing profile of that network is used, not a second one")
 eq("wifi-sec.psk" in nm.ran("modify")[0], False, "known: its passphrase kept")
 NC.undo(rn=nm, now=10010)
 NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Gare", "security": "open"}, rn=nm, rescue=None, now=10100)
@@ -448,12 +343,35 @@ nm = NM()
 nm.conns["meteorlink-wifi-Cafe"] = "802-11-wireless"
 nm.settings["meteorlink-wifi-Cafe"] = {"802-11-wireless.ssid": "Cafe", "802-11-wireless.mode": "infrastructure", "802-11-wireless-security.key-mgmt": "wpa-psk"}
 NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Cafe", "security": "open"}, rn=nm, rescue=None, now=12000)
-eq(nm.ran("modify")[-1][3:], ["meteorlink-wifi-Cafe-new", "remove", "802-11-wireless-security"], "the security setting removed from the clone")
+eq(nm.ran("modify")[-1][3:], ["meteorlink-wifi-Cafe~new", "remove", "802-11-wireless-security"], "the security setting removed from the clone")
 NC.undo(rn=nm, now=12010)
 # two access point profiles: the one bound to this interface
 nm.conns["Hotspot"] = "802-11-wireless"
 nm.settings["Hotspot"] = {"802-11-wireless.mode": "ap"}
 eq(NC.ap_connection(nm, "wlp88s0f0", dict(sorted(nm.conns.items()))), "ap-ssh", "bound to this interface, before one bound to none")
+reset()
+
+# ---- a known network: the security of its profile, kept when none is said; the known list closed while a change waits ----
+reset()
+nm = NM()
+nm.profile("Gare", "802-11-wireless", **{"802-11-wireless.ssid": "Gare", "802-11-wireless.mode": "infrastructure"})
+nm.profile("Obs3", "802-11-wireless", **{"802-11-wireless.ssid": "Obs3", "802-11-wireless.mode": "infrastructure", "802-11-wireless-security.key-mgmt": "sae", SECRET: "wpa3 passphrase"})
+nm.profile("Univ", "802-11-wireless", **{"802-11-wireless.ssid": "Univ", "802-11-wireless.mode": "infrastructure", "802-11-wireless-security.key-mgmt": "wpa-eap", SECRET: "(its own secrets)"})
+eq({k["ssid"]: k["kind"] for k in NC.known(nm)}, {"Gare": "open", "Obs3": "sae", "Univ": "other"}, "the kind of security of the known networks")
+eq(err(NC.apply, {"iface": "wlp88s0f0", "role": "client", "ssid": "Gare", "known": True, "security": "psk"}, rn=nm, rescue=None, now=13000),
+   (400, "Gare is known as an open network: give its passphrase, or choose open"), "never a profile that asks for a passphrase it does not have")
+eq(nm.ran("clone"), [], "refused before anything is changed")
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Gare", "known": True, "security": "open"}, rn=nm, rescue=None, now=13100)
+eq([m for m in nm.ran("modify") if "remove" in m], [], "an open profile joined as open: no security setting to remove")
+NC.undo(rn=nm, now=13101)
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Univ", "known": True}, rn=nm, rescue=None, now=13200)
+eq(any("wifi-sec.key-mgmt" in m for m in nm.ran("modify")), False, "security not said: the profile keeps its own (WPA-Enterprise made by hand)")
+eq(err(NC.set_known, {"connection": "Gare", "priority": 5}, rn=nm)[0], 409, "the known networks are not changed while a change waits")
+NC.undo(rn=nm, now=13201)
+NC.apply({"iface": "wlp88s0f0", "role": "client", "ssid": "Obs3", "known": True, "security": "psk", "psk": "new passphrase"}, rn=nm, rescue=None, now=13300)
+m = nm.ran("modify")[-1]
+eq((m[m.index("wifi-sec.key-mgmt") + 1], m[m.index("wifi-sec.psk") + 1]), ("wpa-psk", "new passphrase"), "a new passphrase: the security asked")
+NC.undo(rn=nm, now=13301)
 reset()
 
 # ---- the order saved while a change waits: applied later by the watcher ----
