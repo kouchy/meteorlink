@@ -298,9 +298,10 @@
   <div class="row"><button type="button" class="btn" id="stAdd" data-op><ui-icon name="plus" size="sm"></ui-icon>Add a folder…</button>
     <span class="note">Start records <span class="mono">&lt;folder&gt;/&lt;night&gt;</span> in the folder marked ★ unless another one is chosen there.</span></div>
   <h3>Time zone of the site</h3>
-  <div class="row"><label title="A name of the tz database (Europe/Paris, America/Santiago, UTC...); empty: the time zone of this machine. Only the names of the nights use it: the clock of the machine is not changed">Time zone
-    <input id="stTz" class="mono" list="stTzList" placeholder="(this machine)" autocomplete="off" spellcheck="false"></label>
-    <datalist id="stTzList"></datalist>
+  <div class="row fields"><label title="The time zone of the site, chosen in the list (type a part of its name to find it: paris, santiago, utc); the first line: the time zone of this machine. Only the names of the nights use it: the clock of the machine is not changed">Time zone
+    <span class="filepick" id="stTzPick"><input id="stTz" class="mono" size="26" placeholder="(this machine)" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false">
+      <button type="button" class="fpbtn" tabindex="-1" aria-label="The time zones"><ui-icon name="chevron-down" size="sm"></ui-icon></button>
+      <div class="pop fplist" id="stTzList" role="listbox" hidden></div></span></label>
     <button type="button" class="btn" id="stTzSave" data-op>Save</button>
     <span class="note" id="stTzNote"></span></div>
   <p class="note">A night is named after the date of its evening, local time of the site (<span class="mono">2026-12-13</span>): until 08:00 it is still the night of the evening before.</p>

@@ -143,7 +143,7 @@ function field(drv, s, v, files, lim) {
 }
 // a field with a list of files: every file is listed when the field is entered or its arrow clicked; what is typed
 // narrows the list (all of it again when nothing is like it); a click, or the arrows and Enter, choose one
-function filePick(w) {
+export function filePick(w) {   // a field with its list (.filepick: an input, .fpbtn, .fplist of .fprow[data-v]): typed text filters the list
   const el = w.querySelector('input'), pop = w.querySelector('.fplist'), rows = [...pop.querySelectorAll('.fprow')];
   let cur = -1, typed = false;
   const vis = () => rows.filter(r => !r.hidden);

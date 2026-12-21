@@ -1,5 +1,6 @@
 import {$, api, ask, busy, CUR_TAB, esc, notify, num} from './base/core.js';
 import {poll} from './monitor/status.js';
+import {filePick} from './start/drivers.js';
 
 // ---------------- Machine tab: the external disks and the folders of the nights (meteorlink/campaign/disks.py) ----------------
 const STG = {st: null, t: null, key: ''};
@@ -115,10 +116,25 @@ async function stAdd() {
   if (!r.error) notify('ok', 'Folder of the nights added: ' + BR.path);
 }
 
+// The time zones this browser knows (tz database), each with its offset now: the list of the field Time zone
+function tzList() {
+  let zones = [];
+  try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) {}
+  if (!zones.includes('UTC')) zones = ['UTC', ...zones];
+  const now = new Date();
+  const off = z => { try { return new Intl.DateTimeFormat('en', {timeZone: z, timeZoneName: 'shortOffset'}).formatToParts(now).find(p => p.type === 'timeZoneName').value.replace('GMT', 'UTC'); } catch (e) { return ''; } };
+  const clock = z => { try { return new Intl.DateTimeFormat('en-GB', {timeZone: z, hour: '2-digit', minute: '2-digit'}).format(now); } catch (e) { return ''; } };
+  const row = (v, name, info) => `<button type="button" class="fprow" role="option" tabindex="-1" data-v="${esc(v)}"><span class="mono">${esc(name)}</span><span class="muted">${esc(info)}</span></button>`;
+  let here = ''; try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  $('#stTzList').innerHTML = row('', '(this machine)', 'the time zone set on the machine that records' + (here ? `; this computer: ${here}` : '')) +
+    zones.map(z => row(z, z, [off(z), clock(z) && clock(z) + ' now'].filter(Boolean).join(' · '))).join('');
+  filePick($('#stTzPick'));
+}
+
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   $('#stAdd').onclick = stAdd;
-  try { $('#stTzList').innerHTML = Intl.supportedValuesOf('timeZone').map(z => `<option value="${esc(z)}">`).join(''); } catch (e) {}
+  tzList();
   $('#stTzSave').onclick = () => busy($('#stTzSave'), async () => {
     const r = await act('/api/storage/timezone', {tz: $('#stTz').value.trim()}, 'Time zone');
     if (!r.error) notify('ok', 'Time zone of the site saved: tonight is ' + r.night_today);

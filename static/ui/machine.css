@@ -22,6 +22,10 @@
 .msec > .note { max-width: 110ch; margin: 0 0 var(--sp-3); }
 .msec .row { align-items: center; }
 .msec .row .btn { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
+.msec .row.fields { align-items: flex-end; }   /* fields with their label above: the button and the note on the line of the fields */
+.msec .row.fields .btn { height: var(--ctl-h); }
+.msec .row.fields > .note { align-self: flex-end; line-height: var(--ctl-h); }
+#stTzList { max-height: 22rem; min-width: 24rem; }
 .msec table td { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); vertical-align: middle; }
 .msec table .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .msec pre { max-height: 16rem; }
