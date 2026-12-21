@@ -580,7 +580,7 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
         summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
         if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
             with open(summ, errors="replace") as f:
-                b["summary"] = {"path": summ, "text": f.read()}
+                b["summary"] = {"path": summ, "text": f.read().strip("\n")}   # (the file starts with an empty line)
     b["acq"] = acq
     b["paths"] = paths_info(night, procs, b.get("fmdt"))
     if night.get("console_log"):

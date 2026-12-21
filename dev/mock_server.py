@@ -1303,7 +1303,7 @@ def build_status(w, now):
                                     "size": 180000 + int(900000 * hrand(t["tid"], 21))} for ct, t in reversed(mets[-12:])]}
         summ = a.summary() if not running else None
         if summ:
-            r["summary"] = {"path": "%s/summary_%s.txt" % (out, ut(a.end, "%Y%m%d_%H%M%S")), "text": summ}
+            r["summary"] = {"path": "%s/summary_%s.txt" % (out, ut(a.end, "%Y%m%d_%H%M%S")), "text": summ.strip("\n")}
     r["acq"] = acq
     r["paths"] = paths_info(w, n, run, r.get("fmdt"), now)
     r["paths_machine"] = machine_paths(w, now)
