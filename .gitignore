@@ -2,4 +2,5 @@ __pycache__/
 *.pyc
 dev/regress/res/
 site/
+deploy.sh
 deploy.local

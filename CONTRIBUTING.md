@@ -30,8 +30,8 @@ them. Every test suite, what it covers and what it needs:
     $PY -B dev/test_segz.py         # and the test suites of what you changed
     ```
 
-    A new behaviour comes with its checks in the matching `dev/test_*.py`. There is no continuous integration for
-    the tests yet: what you ran is what was checked.
+    A new behaviour comes with its checks in the matching `dev/test_*.py`. A pull request runs every suite on
+    GitHub (`.github/workflows/tests.yml`, Linux); run those of what you changed before you push.
 4. Update the documentation in the same commit: `docs/`, and the docstring of the module (the reference of the
    modules is read from the docstrings).
 5. A change of the interface: look at it in the demo, in every theme (Outdoor and Indoor in Campaign; Light, Dark
@@ -63,5 +63,9 @@ key.
 The diagrams of `docs/assets/diagrams/` are SVG files written by hand: system fonts, a `<title>` and a `<desc>`,
 colours for light and dark (`prefers-color-scheme`). Look at one in both before you commit it.
 
-By contributing, you agree that your contribution is published under the MIT licence of the project (code) and
-CC-BY-4.0 (documentation).
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). A vulnerability is never reported in
+a public issue: see [SECURITY.md](SECURITY.md). Add a line to the "Unreleased" part of
+[CHANGELOG.md](CHANGELOG.md) for a change a user or a driver author would notice.
+
+By contributing, you agree that your contribution is published under the [MIT licence](LICENSE) of the project
+(code) and [CC BY 4.0](LICENSE-docs) (documentation).

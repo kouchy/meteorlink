@@ -37,6 +37,7 @@ camera, FMDT, the disks, NetworkManager and LDAP: none touches a recorded night 
 | `$PY -B dev/test_nightrun.py` | the night runner with fake drivers and a fake FMDT: to its end, stopped, a driver that fails or refuses, the FMDT crash loop given up, live values and pause, a crash of the runner (resumed), a reboot (resumed or not; a disk and a camera that come late, a disk that never comes, a stop while waiting), a shutdown, the per-frame logs packed after each run, the time log, without FMDT (about 3 min) | |
 | `$PY -B dev/test_disks.py` | the disks and folders of the nights (`lsblk` and `udisksctl` simulated) | |
 | `$PY -B dev/test_lock.py` | one Campaign per user: the lock `campaign.py serve` takes | |
+| `$PY -B dev/test_roles.py` | the roles of Campaign (`meteorlink/roles.py`): the operator password and its file, the open mode, who may call a route, logins, wrong passwords counted per address | |
 | `$PY -B dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab, on outputs recorded once (`dev/net_samples.py`) | |
 | `$PY -B dev/test_netconf.py`, `dev/test_netconf_scenarios.py` | the changes of the network of the Machine tab on a simulated NetworkManager (`dev/net_fake.py`): each rule, then whole role changes and 3000 random sequences (kept, undone, left to the deadline, Campaign restarted); `test_netconf_scenarios.py SEED` plays one sequence alone | |
 | `$PY -B dev/test_catalog.py` | the Catalog end to end: descriptions, index, site, downloads, administration, proposals, versions; the data byte-identical after a walk through every address | `ruamel.yaml` (without it the suite stops on an error) |
@@ -52,7 +53,9 @@ for t in dev/test_*.py; do $PY -B "$t" > /tmp/out.txt 2>&1 || { echo "FAILED: $t
 dev/test_install.sh && node dev/test_layer.mjs
 ```
 
-No continuous integration runs these suites yet: run them yourself before a pull request.
+On GitHub, `.github/workflows/tests.yml` runs the two static checks, every `dev/test_*.py`, `dev/test_install.sh`
+and `dev/test_layer.mjs` on each push and pull request (Ubuntu, with ffmpeg and Node.js; the oldest Python the
+code is written for and the one of the field machine). Run those of what you changed before you push.
 
 ## Static checks
 

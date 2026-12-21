@@ -1,0 +1,15 @@
+MeteorLink documentation
+
+Copyright (c) 2026 Adrien Cassagne and the MeteorLink contributors
+
+The documentation of MeteorLink (the docs/ folder, its diagrams and screenshots, README.md and the other Markdown
+files of this repository) is licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0).
+
+SPDX-License-Identifier: CC-BY-4.0
+
+You may share and adapt it, for any purpose, as long as you give appropriate credit, give a link to the licence and
+say whether you changed it. The full text of the licence:
+
+    https://creativecommons.org/licenses/by/4.0/legalcode
+
+The code, and the code examples inside the documentation, are under the MIT licence: see LICENSE.

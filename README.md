@@ -116,8 +116,7 @@ system/          systemd units, the root helper of the time source, the example 
 scripts/         start_dashboard.sh
 dev/             local demos, tests, static checks, the regression bench of the interface
 docs/            the documentation (Zensical)
-deploy.sh        sends a development copy to the field machine (rsync)
-.github/         the workflow that builds and publishes the documentation
+.github/         the workflows (tests, documentation), the issue and pull request templates
 ```
 
 How it is built and why, how to test a change, how to write a camera driver:
@@ -125,8 +124,12 @@ How it is built and why, how to test a change, how to write a camera driver:
 
 ## Contributing and licence
 
-See [CONTRIBUTING.md](CONTRIBUTING.md); coding agents read [AGENTS.md](AGENTS.md) first. Code under the
-[MIT licence](LICENSE); documentation under CC-BY-4.0.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md); coding agents read
+[AGENTS.md](AGENTS.md) first. A vulnerability is reported in private: [SECURITY.md](SECURITY.md). What changed:
+[CHANGELOG.md](CHANGELOG.md). To cite MeteorLink: [CITATION.cff](CITATION.cff).
+
+Code under the [MIT licence](LICENSE); documentation (`docs/`, this file) under
+[CC BY 4.0](LICENSE-docs).
 
 Third-party code kept in the repository, each under its own licence: the zstd decoders of the browser
 (`static/app/vendor/`: fzstd, MIT; a WebAssembly build of zstd, BSD), a subset of the Lucide icons

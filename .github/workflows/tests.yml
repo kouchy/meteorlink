@@ -1,0 +1,53 @@
+# Runs the static checks and every test suite of dev/ (docs/dev/testing.md). No camera, no FMDT, no LDAP server:
+# the suites work in temporary folders, with stand-ins.
+name: Tests
+on:
+  push:
+    paths-ignore: ["docs/**", "**.md", "zensical.toml", "requirements-docs.txt"]
+  pull_request:
+    paths-ignore: ["docs/**", "**.md", "zensical.toml", "requirements-docs.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]   # the oldest the code is written for; the one of the field machine
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: ffmpeg (the videos, the demo and webcam drivers)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install -r requirements.txt
+      - name: Static checks
+        run: |
+          python dev/check_names.py
+          python dev/check_page.py
+      - name: Test suites
+        run: |
+          failed=""
+          for t in dev/test_*.py; do
+            echo "::group::$t"
+            python -B "$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          echo "::group::dev/test_install.sh"
+          bash dev/test_install.sh || failed="$failed dev/test_install.sh"
+          echo "::endgroup::"
+          echo "::group::dev/test_layer.mjs"
+          node dev/test_layer.mjs || failed="$failed dev/test_layer.mjs"
+          echo "::endgroup::"
+          if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
+          echo "every suite passed"

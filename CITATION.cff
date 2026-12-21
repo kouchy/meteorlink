@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use MeteorLink in work you publish, please cite it as below."
+type: software
+title: "MeteorLink"
+abstract: >-
+  Software to record meteor observation nights with one or several cameras (MeteorLink Campaign: acquisition,
+  real-time detection with FMDT, monitoring and review) and to publish the recorded nights (MeteorLink Catalog).
+authors:
+  - family-names: Cassagne
+    given-names: Adrien
+repository-code: "https://github.com/kouchy/meteorlink"
+url: "https://kouchy.github.io/meteorlink/"
+license: MIT
+keywords:
+  - meteors
+  - astronomy
+  - video acquisition
+  - real-time detection

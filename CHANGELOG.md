@@ -1,0 +1,42 @@
+# Changelog
+
+What changed for someone who uses MeteorLink or writes a camera driver for it. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no numbered release yet: everything is under
+"Unreleased", and the history of the repository holds the detail.
+
+## Unreleased
+
+### Added
+
+- **MeteorLink Campaign**: several cameras in one night, each with its own tab in Start (driver, settings,
+  compression, folder of the nights, FMDT preset), one line per acquisition above the Start button.
+- Camera drivers as separate programs with a manifest: `basler` (pylon), `v4l2` (USB webcams on Linux) and `demo`
+  (videos played as a camera, from a list or from a folder). [Writing one](docs/dev/camera-drivers.md).
+- Night layout 3: `<night>/<camera>/`, with `night.py migrate` from layouts 1 and 2, and back.
+- Compressed segments (`.binz`: zstd or lz4, lossless) and compressed FMDT logs (`.logz`); lossless zstd is the
+  compression chosen by default.
+- Time log: the clock of the machine noted through the night, whatever the time source (GPS, Internet, a server of
+  the network).
+- Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,
+  access point, served network), Wi-Fi, the sound mixer.
+- Monitor: "Files & folders" tells the paths of the machine from those of one acquisition, running or past.
+- **MeteorLink Catalog**: the public site of recorded nights (sessions, viewer, extracts, videos made in a queue,
+  proposals of labels, accounts and roles).
+- An installer for Ubuntu 26.04 (`install/install.sh`), with a dry run, a manifest of what it did and its removal.
+- Tests on GitHub for each push and pull request; issue and pull request templates; `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`, `CITATION.cff`.
+
+### Changed
+
+- The pages say "the machine" instead of the name of one machine.
+- The installer also puts `python3-zstandard`, `python3-lz4`, `dnsmasq-base` (addresses of a served network) and
+  `libzstd-dev` (zstd segments of the Basler driver); it no longer installs `tmux`, which nothing uses.
+- `/api/start` accepts `compress_level` (1 to 19).
+- The example of a front server (`system/nginx-catalog.conf`) gives the long, unbuffered answers to
+  `/api/extract` and `/api/video/file`.
+
+### Fixed
+
+- Replay: the "clip" link of a meteor opened a path of layout 1; it now uses the folder of the clips of the night.
+- `night.py migrate` from layout 1 also moves the `chrony_*.csv` of the time log into `time/`.
+- The disk plan uses the frame size and rate a camera says it has.

@@ -31,8 +31,7 @@ meteorlink/                 the repository
   docs/                     this documentation (Zensical); zensical.toml at the root
   install/                  installation of a machine (Ubuntu 26.04), and its removal
   scripts/start_dashboard.sh  Campaign as a service of the user: install, start, stop, status, logs
-  deploy.sh                 copies a clone to another machine with rsync, for those who develop on a laptop
-  .github/workflows/        builds this documentation and publishes it
+  .github/                  the workflows (tests; this documentation, built and published), issue and pull request templates
   system/                   service files, the root helper of the time source, an nginx example
 ```
 
