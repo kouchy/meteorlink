@@ -52,10 +52,11 @@ export function updRec() {   // the note of the segment length, free space and R
   }
   $('#recInfo').innerHTML = parts.join(' · ');
 }
-export function fillCodecs() {   // the codecs the driver of the camera can write; the last choice is kept
+export function fillCodecs() {   // the codecs the driver of the camera can write; the last choice is kept, else lossless zstd when it can
   const d = driverOf(camNow()), have = (d && d.codecs) || ['none'], c = $('#f_cmp');
   const names = {none: 'none (.bin)', zstd: 'lossless zstd (.binz)', lz4: 'lossless lz4, fast (.binz)'};
-  const keep = c.value || localStorage.getItem('compress') || 'none';
+  const def = have.includes('zstd') ? 'zstd' : 'none';   // lossless, and the smallest files: the choice when none was made
+  const keep = c.value || localStorage.getItem('compress') || def;
   c.innerHTML = have.map(k => `<option value="${k}">${names[k] || k}</option>`).join('');
-  c.value = have.includes(keep) ? keep : 'none';
+  c.value = have.includes(keep) ? keep : def;
 }
