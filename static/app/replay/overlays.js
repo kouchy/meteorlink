@@ -299,7 +299,7 @@ export function rRate(on, asked, period, play) {   // play: a playback (period: 
   if (d.length < 2) return rRateDraw(el, '', '', '');
   const stale = now - d[d.length - 1] > 3 * (d[d.length - 1] - d[0]) / (d.length - 1);   // no new image for a while: counted up to now
   const shown = stale ? 1000 * (d.length - 1) / (now - d[0]) : mean(d), done = mean(RATE.c);
-  RATE.want = want; RATE.shown = shown; rRateDetail();
+  RATE.want = want; RATE.shown = shown; RATE.done = done; rRateDetail();
   const full = RATE.c.length >= 5 && now - RATE.c[0] >= 0.6 * win, late = full && done < 0.87 * want;
   if (!late) { RATE.late = 0; return rRateDraw(el, fpsTxt(shown), '', `Images shown per second by this page, over the last seconds (${play ? 'the playback' : 'the refresh'} asks ${fpsTxt(want).replace(' fps', '')} per second). Click: where the time of a refresh goes, step by step.`); }
   const tips = ['a slower refresh'].concat(+$('#r_scale').value < 4 ? ['a smaller Resolution (Image ▾)'] : [], packSel() ? [] : ['a Transfer compress (Image ▾)'], play ? ['a slower Speed'] : []);
@@ -330,12 +330,16 @@ function rRateDetail() {
   const last = T[T.length - 1], srv = k => avg(t => t.srv ? t.srv[k] : null), comp = srv('compress'), packed = srv('pack');
   const zip = last.pack === 'png' ? '' : last.pack.split(' ')[0];   // deflate, zstd
   const onSrv = avg(t => t.srv ? ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0) : null);
+  // the network: the size of an image, the speed it came at (its bytes over the time of its download, when that is long
+  // enough to be measured), and what the images take of the network over time (their size, as often as they are asked)
+  const kb = avg(t => t.kb), down = avg(t => t.down), link = down >= 1 ? 8 * kb / down : 0, used = 8 * kb * (RATE.done || 0) / 1000;   // Mbit/s
+  const kB = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' kB', mbit = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Mbit/s';
   const rows = [
     ['machine', RATE.play ? 'read the frame' : 'read the newest frame', srv('read')], ['machine', 'count its pixels at 0', srv('zero')], ['machine', 'image: pixels, levels, scale', srv('image')],
     ['machine', comp == null ? 'make the PNG (deflate inside)' : 'bit planes', packed == null ? null : packed - (comp || 0)],
     ['machine', `compress (${zip})`, comp],
-    ['network', onSrv == null ? 'request, machine, answer' : 'request and answer, waiting', avg(t => Math.max(0, t.wait - (onSrv == null ? 0 : ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0))))],
-    ['network', `the image comes (${last.kb < 10 ? last.kb.toFixed(1) : Math.round(last.kb)} kB)`, avg(t => t.down)],
+    ['network', onSrv == null ? 'latency and machine (request out, first byte back)' : 'latency (request out, first byte back)', avg(t => Math.max(0, t.wait - (onSrv == null ? 0 : ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0))))],
+    ['network', `download (${kB(kb)}${link ? ' at ' + mbit(link) : ''})`, down],
     ['this page', `decompress (${last.pack})`, avg(t => t.unzip)], ['this page', 'image from the bit planes', avg(t => t.build)], ['this page', 'decode the PNG', avg(t => t.png)],
     ['this page', 'draw', avg(t => t.draw)],
   ].filter(r => r[2] != null);
@@ -345,6 +349,7 @@ function rRateDetail() {
     const g = r[0] === grp ? '' : r[0]; grp = r[0]; const sh = total ? 100 * r[2] / total : 0;
     return `<tr class="${g ? 'first' : ''}"><td class="g">${g}</td><td>${esc(r[1])}</td><td class="n">${ms(r[2])}</td><td class="b"><i style="width:${sh.toFixed(1)}%"></i></td></tr>`; }).join('') +
     `<tr class="first tot"><td class="g">total</td><td></td><td class="n">${ms(total)}</td><td></td></tr></table>` +
+    `<p class="note">network used: <b>${mbit(used)}</b> (${kB(kb)} an image, ${fpsTxt(RATE.done || 0).replace(' fps', '')} asked per second)${link ? ` · speed of the link while an image comes: ${mbit(link)}` : ''}</p>` +
     `<p class="note${slow ? ' warn' : ''}">asked: one image every ${ms(period)} ms (${fpsTxt(RATE.want)}) · shown: ${fpsTxt(RATE.shown)}${slow ? ' · one refresh takes longer than that' : ''}` +
     `${RATE.play ? ' · while playing, the images are asked ahead, several at once: one may take longer than that' : ''}</p>`;
 }

@@ -334,7 +334,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .rfps ui-icon { vertical-align: -.15em; }
 /* its bubble: where the time of one refresh goes, a line per step (machine, network, this page), a bar for its share */
 /* fixed columns: a value that goes from 0.8 to 999.9 ms moves nothing */
-.pop.rfpspop { padding: var(--sp-3); gap: var(--sp-2); font-size: var(--fs-xs); width: 32rem; max-width: calc(100vw - 1rem); box-sizing: border-box; white-space: normal; }
+.pop.rfpspop { padding: var(--sp-3); gap: var(--sp-2); font-size: var(--fs-xs); width: 35rem; max-width: calc(100vw - 1rem); box-sizing: border-box; white-space: normal; }
 .rfpspop table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .rfpspop col.cg { width: 5.5rem; } .rfpspop col.cn { width: 4.5rem; } .rfpspop col.cb { width: 6.5rem; }
 .rfpspop th { text-align: left; font-weight: 600; color: var(--muted); padding: 0 var(--sp-2) var(--sp-1) 0; }
