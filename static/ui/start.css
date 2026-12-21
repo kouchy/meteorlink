@@ -18,6 +18,8 @@
   box-shadow: var(--shadow-pop), var(--glass-hi); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 .launch .srcbar, .launch p { margin: 0; }
 .launch #modeNote:empty, .launch #optIssues:empty { display: none; }
+#modeBar { display: flex; flex-direction: column; gap: var(--sp-1); }   /* one line per acquisition of the start */
+#modeBar:empty { display: none; }
 .launchrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .launch #startBtn { height: 2.857rem; padding: 0 var(--sp-5); font-size: var(--fs-lg); font-weight: 600; background: var(--accent);
   border-color: var(--accent); color: var(--on-accent); }

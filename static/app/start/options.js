@@ -2,7 +2,8 @@ import {$, DEF, esc, setDis} from '../base/core.js';
 import {formData} from '../base/datetime.js';
 import {nightBase} from '../availability.js';
 import {updUntil} from './form.js';
-import {camOf, driverOf} from './drivers.js';
+import {camOf, driverOf, pixOf} from './drivers.js';
+import {TABS} from './tabs.js';
 import {camNow, durTyped, effPix, untilVal} from './kind.js';
 
 export function optRows(list) { return list.map(i => `<div class="lvl ${i.level === 'error' ? 'error' : 'warn'}">${i.level === 'error' ? '✖' : '⚠'} <b>${esc(i.label)}</b>: ${esc(i.msg)}</div>`).join(''); }
@@ -23,20 +24,26 @@ export function updDetection() {   // a driver without FMDT (fmdt = false in its
   setDis('#pe_open', '');
   $('#f_presetNote').style.opacity = $('#f_fmdtOff').checked ? .5 : '';
 }
+// The bar above Start: one line per acquisition the start launches (a tab: a camera, in its own folder of the night),
+// yellow for a real camera, blue for a simulated one
 export function updMode() {
-  const key = camNow(), cam = camOf(key), sim = !!(cam && cam.simulated), b = $('#startBtn'), bar = $('#modeBar');
+  const b = $('#startBtn'), bar = $('#modeBar');
   updAdv(); updUntil(); updDetection();
-  const folder = $('#f_out').value.trim() || (DEF ? `${nightBase()}/${$('#f_night').value}` : '');
+  const out = $('#f_out').value.trim(), night = DEF ? `${nightBase()}/${$('#f_night').value}` : '';
   const when = durTyped() ? 'for ' + durTyped() + ' min' : untilVal() ? 'until ' + untilVal() + ' UTC' : 'until you stop it';
-  if (!cam) {
-    bar.textContent = 'No camera: the drivers see none (Look again once it is plugged in)'; bar.className = 'srcbar'; b.textContent = '▶ Start the night';
-  } else if (sim) {
-    bar.textContent = `Mode: SIMULATED NIGHT · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}`;
-    bar.className = 'srcbar demo'; b.textContent = '▶ Start the SIMULATED night';
-  } else {
-    bar.textContent = `Mode: REAL NIGHT · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${effPix()} raw data into ${folder} ${when}`;
-    bar.className = 'srcbar camera'; b.textContent = '▶ Start the REAL night';
-  }
+  const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? {camera: camNow(), pix: effPix()} : {camera: t.camera, pix: pixOf(t.camera, t.settings || {})})
+    : [{camera: camNow(), pix: effPix()}];
+  const many = tabs.length > 1, lines = tabs.map(t => {
+    const cam = camOf(t.camera);
+    if (!cam) return {cls: '', text: many || t.camera ? 'A camera of this start is not seen by the drivers now (Look again once it is plugged in)' : 'No camera: the drivers see none (Look again once it is plugged in)'};
+    const folder = out || (night ? `${night}/${cam.name || '<camera>'}` : '');   // layout 3: the folder of each camera in the night
+    return cam.simulated ? {cls: 'demo', sim: true, text: `Mode: SIMULATED NIGHT · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}`}
+      : {cls: 'camera', real: true, text: `Mode: REAL NIGHT · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${t.pix} raw data into ${folder} ${when}`};
+  });
+  const html = lines.map(l => `<div class="srcbar ${l.cls}">${esc(l.text)}</div>`).join('');
+  if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
+  const real = lines.filter(l => l.real).length, sim = lines.filter(l => l.sim).length;
+  b.textContent = (real ? '▶ Start the REAL night' : sim ? '▶ Start the SIMULATED night' : '▶ Start the night') + (real + sim > 1 ? ` (${real + sim} cameras)` : '');
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
