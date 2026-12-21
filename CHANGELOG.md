@@ -24,7 +24,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   proposals of labels, accounts and roles).
 - An installer for Ubuntu 26.04 (`install/install.sh`), with a dry run, a manifest of what it did and its removal.
 - Tests on GitHub for each push and pull request; issue and pull request templates; `SECURITY.md`,
-  `CODE_OF_CONDUCT.md`, `CITATION.cff`.
+  `CODE_OF_CONDUCT.md`, `CITATION.cff`. Code and documentation are under the MIT licence.
 
 ### Changed
 

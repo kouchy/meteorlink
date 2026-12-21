@@ -67,5 +67,5 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). A vul
 a public issue: see [SECURITY.md](SECURITY.md). Add a line to the "Unreleased" part of
 [CHANGELOG.md](CHANGELOG.md) for a change a user or a driver author would notice.
 
-By contributing, you agree that your contribution is published under the [MIT licence](LICENSE) of the project
-(code) and [CC BY 4.0](LICENSE-docs) (documentation).
+By contributing, you agree that your contribution is published under the [MIT licence](LICENSE) of the
+project, code and documentation alike.

@@ -128,8 +128,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT
 [AGENTS.md](AGENTS.md) first. A vulnerability is reported in private: [SECURITY.md](SECURITY.md). What changed:
 [CHANGELOG.md](CHANGELOG.md). To cite MeteorLink: [CITATION.cff](CITATION.cff).
 
-Code under the [MIT licence](LICENSE); documentation (`docs/`, this file) under
-[CC BY 4.0](LICENSE-docs).
+Code and documentation under the [MIT licence](LICENSE).
 
 Third-party code kept in the repository, each under its own licence: the zstd decoders of the browser
 (`static/app/vendor/`: fzstd, MIT; a WebAssembly build of zstd, BSD), a subset of the Lucide icons

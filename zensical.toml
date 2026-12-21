@@ -13,7 +13,7 @@ repo_name = "kouchy/meteorlink"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "site"
-copyright = "Code under the MIT licence · documentation under CC-BY-4.0"
+copyright = "Code and documentation under the MIT licence"
 extra_css = ["assets/meteorlink.css"]
 extra_javascript = ["assets/carousel.js"]
 
