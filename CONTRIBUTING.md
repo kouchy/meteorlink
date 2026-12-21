@@ -63,9 +63,9 @@ key.
 The diagrams of `docs/assets/diagrams/` are SVG files written by hand: system fonts, a `<title>` and a `<desc>`,
 colours for light and dark (`prefers-color-scheme`). Look at one in both before you commit it.
 
-Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). A vulnerability is never reported in
-a public issue: see [SECURITY.md](SECURITY.md). Add a line to the "Unreleased" part of
-[CHANGELOG.md](CHANGELOG.md) for a change a user or a driver author would notice.
+Everyone who takes part follows the [code of conduct](https://github.com/kouchy/meteorlink/blob/main/CODE_OF_CONDUCT.md). A vulnerability is never reported in
+a public issue: see [SECURITY.md](https://github.com/kouchy/meteorlink/blob/main/SECURITY.md). Add a line to the "Unreleased" part of
+[CHANGELOG.md](https://github.com/kouchy/meteorlink/blob/main/CHANGELOG.md) for a change a user or a driver author would notice.
 
-By contributing, you agree that your contribution is published under the [MIT licence](LICENSE) of the
+By contributing, you agree that your contribution is published under the [MIT licence](https://github.com/kouchy/meteorlink/blob/main/LICENSE) of the
 project, code and documentation alike.
