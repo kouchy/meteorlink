@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 512" role="img" aria-labelledby="t d">
+  <title id="t">The contract of a camera driver</title>
+  <desc id="d">Campaign reads the manifest driver.toml without running the driver, and calls the driver with the commands probe, check, configure and preview, whose answers are JSON on its standard output. The night runner calls acquire and sends SIGTERM to stop and SIGUSR1 to restart FMDT. The driver reads the camera and writes, in the folder of the camera given by --out, the segments and their csv in recording, the session and summary files in acquisition, the settings in config and fmdt_index.csv in fmdt/live. Its standard error goes to acquisition.log and its 8-bit frames to FMDT through a FIFO.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="511" rx="12"/>
+  <rect class="app" x="20" y="56" width="220" height="124" rx="6"/>
+  <text class="h" x="130" y="89" text-anchor="middle">Campaign</text>
+  <text class="s" x="130" y="107" text-anchor="middle">probe: the cameras seen</text>
+  <text class="s" x="130" y="123" text-anchor="middle">check: pre-flight of the camera</text>
+  <text class="s" x="130" y="139" text-anchor="middle">configure: apply the settings</text>
+  <text class="s" x="130" y="155" text-anchor="middle">preview: frames for the live view</text>
+  <rect class="app" x="20" y="252" width="220" height="108" rx="6"/>
+  <text class="h" x="130" y="285.5" text-anchor="middle">Night runner</text>
+  <text class="s" x="130" y="303.5" text-anchor="middle">acquire: record the night</text>
+  <text class="s" x="130" y="319.5" text-anchor="middle">SIGTERM: stop cleanly</text>
+  <text class="s" x="130" y="335.5" text-anchor="middle">SIGUSR1: restart FMDT</text>
+  <rect class="box" x="310" y="56" width="220" height="52" rx="6"/>
+  <text class="c" x="420" y="78.5" text-anchor="middle">driver.toml</text>
+  <text class="s" x="420" y="96.5" text-anchor="middle">manifest: settings, codecs, rates</text>
+  <rect class="app" x="310" y="176" width="220" height="124" rx="6"/>
+  <text class="h" x="420" y="209" text-anchor="middle">Camera driver</text>
+  <text class="s" x="420" y="227" text-anchor="middle">one program, any language</text>
+  <text class="s" x="420" y="243" text-anchor="middle">JSON answers on stdout</text>
+  <text class="s" x="420" y="259" text-anchor="middle">exit status: 0 done,</text>
+  <text class="s" x="420" y="275" text-anchor="middle">1 refused, 2 failed</text>
+  <rect class="box" x="310" y="372" width="220" height="52" rx="6"/>
+  <text class="h" x="420" y="394.5" text-anchor="middle">Camera</text>
+  <text class="s" x="420" y="412.5" text-anchor="middle">or the videos of the demo</text>
+  <path class="ln" d="M240 82H308" marker-end="url(#a)"/>
+  <path class="ln" d="M240 150H274V208H308" marker-end="url(#a)"/>
+  <path class="ln" d="M240 306H274V262H308" marker-end="url(#a)"/>
+  <path class="ln" d="M420 372V302" marker-end="url(#a)"/>
+  <text class="s" x="274" y="74" text-anchor="middle">reads</text>
+  <rect class="group" x="590" y="20" width="390" height="328" rx="8"/>
+  <text class="s" x="604" y="42">--out: the folder of the camera in the night</text>
+  <rect class="box" x="606" y="56" width="358" height="52" rx="6"/>
+  <text class="c" x="785" y="78.5" text-anchor="middle">recording/seg_*.bin or .binz, seg_*.csv</text>
+  <text class="s" x="785" y="96.5" text-anchor="middle">the frames, and the UTC time of each</text>
+  <rect class="box" x="606" y="124" width="358" height="52" rx="6"/>
+  <text class="c" x="785" y="146.5" text-anchor="middle">acquisition/session_*.json, summary_*.txt</text>
+  <text class="s" x="785" y="164.5" text-anchor="middle">geometry and settings; the summary at the end</text>
+  <rect class="box" x="606" y="192" width="358" height="52" rx="6"/>
+  <text class="c" x="785" y="214.5" text-anchor="middle">config/camera_config*.toml</text>
+  <text class="s" x="785" y="232.5" text-anchor="middle">the settings given, and as the camera took them</text>
+  <rect class="box" x="606" y="260" width="358" height="52" rx="6"/>
+  <text class="c" x="785" y="282.5" text-anchor="middle">fmdt/live/fmdt_index.csv</text>
+  <text class="s" x="785" y="300.5" text-anchor="middle">one row per frame sent to FMDT</text>
+  <rect class="box" x="606" y="372" width="358" height="52" rx="6"/>
+  <text class="c" x="785" y="394.5" text-anchor="middle">acquisition/acquisition.log</text>
+  <text class="s" x="785" y="412.5" text-anchor="middle">stderr: status lines and messages, kept by the runner</text>
+  <rect class="box" x="606" y="440" width="358" height="52" rx="6"/>
+  <text class="h" x="785" y="462.5" text-anchor="middle">FIFO to FMDT</text>
+  <text class="s" x="785" y="480.5" text-anchor="middle">8-bit frames; the runner starts FMDT</text>
+  <path class="ln" d="M530 208H588" marker-end="url(#a)"/>
+  <path class="ln" d="M530 270H560V398H604" marker-end="url(#a)"/>
+  <path class="ln" d="M560 398V466H604" marker-end="url(#a)"/>
+</svg>

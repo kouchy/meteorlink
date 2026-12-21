@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">The roles of the network interfaces</title>
+  <desc id="d">Each network interface of the field machine either serves a network or is a client of one. Serving: the Wi-Fi as an access point for phones and laptops, an Ethernet port that gives addresses to a laptop on a cable. Client: an Ethernet port on a router, the Wi-Fi on a known network in place of the access point, a phone shared by USB; the first client connected, in the order chosen, brings Internet. One interface, the way back in, is never changed from the Machine tab.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <rect class="group" x="280" y="20" width="440" height="320" rx="8"/>
+  <text class="s" x="294" y="42">Field machine</text>
+  <text class="s" x="391" y="70" text-anchor="middle">serves a network</text>
+  <text class="s" x="609" y="70" text-anchor="middle">client of a network</text>
+  <rect class="box" x="296" y="82" width="190" height="56" rx="6"/>
+  <text class="h" x="391" y="106.5" text-anchor="middle">Wi-Fi: access point</text>
+  <text class="s" x="391" y="124.5" text-anchor="middle">10.42.0.1/24 proposed</text>
+  <rect class="box" x="296" y="222" width="190" height="56" rx="6"/>
+  <text class="h" x="391" y="246.5" text-anchor="middle">Ethernet: serves</text>
+  <text class="s" x="391" y="264.5" text-anchor="middle">addresses, Internet shared</text>
+  <rect class="box" x="514" y="82" width="190" height="56" rx="6"/>
+  <text class="h" x="609" y="106.5" text-anchor="middle">Ethernet: client</text>
+  <text class="s" x="609" y="124.5" text-anchor="middle">DHCP or a fixed address</text>
+  <rect class="box" x="514" y="152" width="190" height="56" rx="6"/>
+  <text class="h" x="609" y="176.5" text-anchor="middle">Wi-Fi: client</text>
+  <text class="s" x="609" y="194.5" text-anchor="middle">in place of the access point</text>
+  <rect class="box" x="514" y="222" width="190" height="56" rx="6"/>
+  <text class="h" x="609" y="246.5" text-anchor="middle">USB: a phone shared</text>
+  <text class="s" x="609" y="264.5" text-anchor="middle">always a client</text>
+  <text class="s" x="500" y="316" text-anchor="middle">the first client connected, in the order chosen, brings Internet</text>
+  <rect class="box" x="20" y="82" width="200" height="56" rx="6"/>
+  <text class="h" x="120" y="106.5" text-anchor="middle">Phones, laptops</text>
+  <text class="s" x="120" y="124.5" text-anchor="middle">open the page on the Wi-Fi</text>
+  <rect class="box" x="20" y="222" width="200" height="56" rx="6"/>
+  <text class="h" x="120" y="246.5" text-anchor="middle">A laptop on a cable</text>
+  <text class="s" x="120" y="264.5" text-anchor="middle">gets its address from it</text>
+  <rect class="box" x="780" y="82" width="200" height="56" rx="6"/>
+  <text class="h" x="880" y="115" text-anchor="middle">A router, a box</text>
+  <rect class="box" x="780" y="152" width="200" height="56" rx="6"/>
+  <text class="h" x="880" y="185" text-anchor="middle">A known Wi-Fi network</text>
+  <rect class="box" x="780" y="222" width="200" height="56" rx="6"/>
+  <text class="h" x="880" y="246.5" text-anchor="middle">A phone</text>
+  <text class="s" x="880" y="264.5" text-anchor="middle">its mobile data</text>
+  <path class="ln" d="M222 110H294" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="ln" d="M222 250H294" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="ln" d="M706 110H778" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="ln" d="M706 180H778" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="ln" d="M706 250H778" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="500" y="372" text-anchor="middle">The way back in: one interface, chosen at the installation, that the Machine tab never changes.</text>
+</svg>

@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 548" role="img" aria-labelledby="t d">
+  <title id="t">MeteorLink at a glance</title>
+  <desc id="d">On the field machine, a night runner per camera starts the camera driver, FMDT and the time log. The driver writes raw segments and feeds FMDT through a FIFO; everything lands in the folder of the night. MeteorLink Campaign starts and watches the runners and serves the page to phones and laptops. A copy of the nights is published by MeteorLink Catalog on a server.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="547" rx="12"/>
+
+  <!-- the field machine -->
+  <rect class="zone" x="16" y="16" width="700" height="424" rx="10"/>
+  <text class="h" x="30" y="40">Field machine</text>
+
+  <rect class="box" x="32" y="92" width="112" height="60" rx="6"/>
+  <text class="h" x="88" y="118" text-anchor="middle">Camera</text>
+  <text class="s" x="88" y="137" text-anchor="middle">Basler, webcam</text>
+
+  <rect class="box" x="32" y="272" width="112" height="52" rx="6"/>
+  <text class="h" x="88" y="294" text-anchor="middle">Time source</text>
+  <text class="s" x="88" y="312" text-anchor="middle">GPS or Internet</text>
+
+  <rect class="group" x="176" y="56" width="220" height="284" rx="8"/>
+  <text class="s" x="188" y="77">Night runner, one per camera</text>
+  <rect class="box" x="192" y="92" width="188" height="60" rx="6"/>
+  <text class="h" x="286" y="118" text-anchor="middle">Camera driver</text>
+  <text class="s" x="286" y="137" text-anchor="middle">a separate program</text>
+  <rect class="box" x="192" y="188" width="188" height="60" rx="6"/>
+  <text class="h" x="286" y="214" text-anchor="middle">FMDT</text>
+  <text class="s" x="286" y="233" text-anchor="middle">real-time meteor detection</text>
+  <rect class="box" x="192" y="272" width="188" height="52" rx="6"/>
+  <text class="h" x="286" y="294" text-anchor="middle">Time log</text>
+  <text class="s" x="286" y="312" text-anchor="middle">chrony, gpsd</text>
+
+  <rect class="group" x="436" y="56" width="264" height="284" rx="8"/>
+  <text class="s" x="448" y="77">Folder of the night, per camera</text>
+  <rect class="box" x="452" y="92" width="232" height="60" rx="6"/>
+  <text class="c" x="568" y="118" text-anchor="middle">recording/</text>
+  <text class="s" x="568" y="137" text-anchor="middle">raw segments, frame times</text>
+  <rect class="box" x="452" y="188" width="232" height="60" rx="6"/>
+  <text class="c" x="568" y="214" text-anchor="middle">fmdt/</text>
+  <text class="s" x="568" y="233" text-anchor="middle">tracks, per-frame logs, meteor clips</text>
+  <rect class="box" x="452" y="272" width="232" height="52" rx="6"/>
+  <text class="c" x="568" y="294" text-anchor="middle">time/</text>
+  <text class="s" x="568" y="312" text-anchor="middle">clock and GPS records</text>
+
+  <path class="ln" d="M144 122H190" marker-end="url(#a)"/>
+  <path class="ln" d="M144 298H190" marker-end="url(#a)"/>
+  <path class="ln" d="M286 152V186" marker-end="url(#a)"/>
+  <text class="s" x="296" y="174">FIFO, 8 bits</text>
+  <path class="ln" d="M380 122H450" marker-end="url(#a)"/>
+  <path class="ln" d="M380 218H450" marker-end="url(#a)"/>
+  <path class="ln" d="M380 298H450" marker-end="url(#a)"/>
+
+  <rect class="app" x="32" y="376" width="668" height="52" rx="6"/>
+  <text class="h" x="366" y="398" text-anchor="middle">MeteorLink Campaign</text>
+  <text class="s" x="366" y="416" text-anchor="middle">starts, watches and stops the runners; replays and labels the nights</text>
+  <path class="ln" d="M286 342V374" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="276" y="363" text-anchor="end">plan, signals</text>
+  <text class="s" x="296" y="363">state</text>
+  <path class="ln" d="M568 342V374" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="578" y="363">reads; ground truth</text>
+
+  <rect class="box" x="32" y="472" width="300" height="60" rx="6"/>
+  <text class="h" x="182" y="498" text-anchor="middle">Phones and laptops</text>
+  <text class="s" x="182" y="517" text-anchor="middle">a browser on the Wi-Fi of the machine</text>
+  <path class="ln" d="M182 430V470" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="192" y="455">HTTP</text>
+
+  <!-- a server -->
+  <rect class="zone" x="740" y="16" width="244" height="424" rx="10"/>
+  <text class="h" x="754" y="40">A server</text>
+  <rect class="box" x="756" y="92" width="212" height="60" rx="6"/>
+  <text class="h" x="862" y="118" text-anchor="middle">Copies of the nights</text>
+  <text class="s" x="862" y="137" text-anchor="middle">copied from the field, read only</text>
+  <path class="ln dash" d="M700 122H754" marker-end="url(#a)"/>
+  <rect class="box" x="756" y="188" width="212" height="60" rx="6"/>
+  <text class="h" x="862" y="214" text-anchor="middle">Index</text>
+  <text class="s" x="862" y="233" text-anchor="middle">descriptions, fingerprints</text>
+  <path class="ln" d="M862 152V186" marker-end="url(#a)"/>
+  <rect class="app" x="756" y="376" width="212" height="52" rx="6"/>
+  <text class="h" x="862" y="398" text-anchor="middle">MeteorLink Catalog</text>
+  <text class="s" x="862" y="416" text-anchor="middle">datasets, viewer, downloads</text>
+  <path class="ln" d="M862 248V374" marker-end="url(#a)"/>
+  <rect class="box" x="756" y="472" width="212" height="60" rx="6"/>
+  <text class="h" x="862" y="498" text-anchor="middle">Visitors and the team</text>
+  <text class="s" x="862" y="517" text-anchor="middle">any browser</text>
+  <path class="ln" d="M862 430V470" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="872" y="455">HTTPS</text>
+</svg>

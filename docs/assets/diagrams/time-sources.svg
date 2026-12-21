@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
+  <title id="t">Time sources and what a night keeps of them</title>
+  <desc id="d">A GPS receiver read by gpsd, and NTP servers on the Internet, are the two sources chrony can follow; one is chosen in the Machine tab and sets the clock of the machine. In the folder time of a camera, the night runner writes the state of chrony at the start and at the end of each launch, and with the Time log option one line of chrony a minute and what the GPS says; the Basler driver writes clock_sync.csv. The time of every frame is in the csv file next to each segment.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="423" rx="12"/>
+  <rect class="box" x="20" y="56" width="180" height="52" rx="6"/>
+  <text class="h" x="110" y="78.5" text-anchor="middle">GPS receiver</text>
+  <text class="s" x="110" y="96.5" text-anchor="middle">USB, under the sky</text>
+  <rect class="box" x="240" y="56" width="150" height="52" rx="6"/>
+  <text class="h" x="315" y="87" text-anchor="middle">gpsd</text>
+  <rect class="box" x="20" y="166" width="180" height="52" rx="6"/>
+  <text class="h" x="110" y="188.5" text-anchor="middle">NTP servers</text>
+  <text class="s" x="110" y="206.5" text-anchor="middle">Internet</text>
+  <rect class="app" x="430" y="140" width="190" height="72" rx="6"/>
+  <text class="h" x="525" y="164" text-anchor="middle">chrony</text>
+  <text class="s" x="525" y="182" text-anchor="middle">follows one source, chosen</text>
+  <text class="s" x="525" y="198" text-anchor="middle">in Machine: GPS or Internet</text>
+  <rect class="box" x="430" y="262" width="190" height="52" rx="6"/>
+  <text class="h" x="525" y="284.5" text-anchor="middle">Clock of the machine</text>
+  <text class="s" x="525" y="302.5" text-anchor="middle">UTC</text>
+  <path class="ln" d="M200 82H238" marker-end="url(#a)"/>
+  <path class="ln" d="M315 108V160H428" marker-end="url(#a)"/>
+  <path class="ln" d="M200 192H428" marker-end="url(#a)"/>
+  <path class="ln" d="M525 212V260" marker-end="url(#a)"/>
+  <rect class="group" x="660" y="20" width="320" height="308" rx="8"/>
+  <text class="s" x="674" y="42">time/ in the folder of a camera</text>
+  <rect class="box" x="676" y="56" width="288" height="52" rx="6"/>
+  <text class="c" x="820" y="78.5" text-anchor="middle">gps_&lt;launch&gt;.json, gps.log</text>
+  <text class="s" x="820" y="96.5" text-anchor="middle">Time log: what the GPS says</text>
+  <rect class="box" x="676" y="124" width="288" height="52" rx="6"/>
+  <text class="c" x="820" y="146.5" text-anchor="middle">chrony_&lt;launch&gt;.csv</text>
+  <text class="s" x="820" y="164.5" text-anchor="middle">Time log: the clock, one line a minute</text>
+  <rect class="box" x="676" y="192" width="288" height="52" rx="6"/>
+  <text class="c" x="820" y="214.5" text-anchor="middle">chrony_start_*.txt, chrony_end_*.txt</text>
+  <text class="s" x="820" y="232.5" text-anchor="middle">always: the clock at both ends of a launch</text>
+  <rect class="box" x="676" y="260" width="288" height="52" rx="6"/>
+  <text class="c" x="820" y="282.5" text-anchor="middle">clock_sync.csv</text>
+  <text class="s" x="820" y="300.5" text-anchor="middle">Basler: the clock of the camera against it</text>
+  <rect class="box" x="676" y="352" width="288" height="52" rx="6"/>
+  <text class="c" x="820" y="374.5" text-anchor="middle">recording/seg_*.csv</text>
+  <text class="s" x="820" y="392.5" text-anchor="middle">the UTC time of every frame</text>
+  <path class="ln" d="M390 82H674" marker-end="url(#a)"/>
+  <path class="ln" d="M620 176H648V150H674" marker-end="url(#a)"/>
+  <path class="ln" d="M648 176V218H674" marker-end="url(#a)"/>
+  <path class="ln" d="M620 288H674" marker-end="url(#a)"/>
+  <path class="ln" d="M525 314V378H674" marker-end="url(#a)"/>
+</svg>
