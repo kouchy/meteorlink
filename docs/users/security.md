@@ -61,7 +61,7 @@ The page shows or hides buttons for comfort; the **server** decides.
   secret, the server refuses to start with `[accounts]`, unless `catalog.toml` says in words that any process of
   the machine may say any login (a test machine).
 - **What they may do.** Each route of the team names what it needs: in `Handler.POST_NEEDS`, a key of the one table
-  `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](multi-user.md#who-may-do-what)). The role comes from `roles.yaml` and the
+  `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](catalog/roles.md#who-may-do-what)). The role comes from `roles.yaml` and the
   LDAP groups; a `roles.yaml` that cannot be read is never taken (the last good one stays).
 - **From this site only.** A `POST` that carries the `Origin` of another site is refused (it is compared with the
   `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON (`Content-Type: application/json`) and stay

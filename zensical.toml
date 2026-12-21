@@ -38,6 +38,7 @@ nav = [
       "users/catalog/describe.md",
       "users/catalog/site.md",
       "users/catalog/downloads.md",
+      "users/catalog/roles.md",
       "users/catalog/accounts.md",
       "users/catalog/administration.md",
       "users/catalog/proposals.md",
