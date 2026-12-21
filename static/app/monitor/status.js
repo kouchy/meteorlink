@@ -291,10 +291,17 @@ function renderPaths(s) {
     : P.planned ? `nothing started yet: planned for night ${P.night}`
     : old ? 'recorded before: what it read then (its plan, its settings) is kept in config/ of its folder'
     : cams.length > 1 ? `${cams.length} cameras in this night` : '';
+  if (P.wait) return;   // its folder is being read: the files of the acquisition shown before stay until then
+  // A shorter list must not make the page jump: the box keeps the height the window still needs below it
+  const box = $('#pathsBox'), sc = document.scrollingElement, before = box.offsetHeight;
+  box.style.minHeight = before + 'px';
   put($('#pathsTbl'), '<tr><th colspan="3">' + (P.planned ? 'Will write' : old ? 'Wrote' : 'Writes') + '</th></tr>' + (P.write || []).map(prow).join('') +
     ((P.read || []).length ? '<tr><th colspan="3">Reads</th></tr>' + P.read.map(prow).join('') : ''));
   const a = (b ? b.acq : old ? null : s.acq) || {};
   $('#paths').textContent = a.camera_settings ? `camera: ${a.camera_settings}` : '';
+  const slack = sc.scrollHeight - sc.clientHeight - sc.scrollTop;   // what the page can lose at its end without moving
+  const own = $('#paths').getBoundingClientRect().bottom - box.getBoundingClientRect().top;   // the height of what it holds now
+  box.style.minHeight = before - own > slack ? Math.ceil(before - Math.max(0, slack)) + 'px' : '';   // (given back as the page is scrolled up)
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
