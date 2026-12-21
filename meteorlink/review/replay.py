@@ -17,7 +17,6 @@ Global frame number g: the frames of all segments, end to end, in time order. St
 import array
 import bisect
 import datetime as dt
-import glob
 import hashlib
 import json
 import os

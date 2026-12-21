@@ -118,7 +118,6 @@ def test_levels(night):
     check("a black level is taken within the run of the acquisition only", runner.black_at(lv2, 22.0, 20.0, 30.0) == (90, "first")
           and runner.black_at(lv2, 26.0, 20.0, 30.0) == (90, "before") and runner.black_at(lv2, 12.0, 10.0, 20.0) == (80, "first")
           and runner.black_at(lv2, 32.0, 31.0, 40.0) == (None, None))
-    import array as _a
     mid = runner.gray8(bytes([10, 20, 30, 40]) * (W * H // 4), W, H, "Mono8", None, 0)[1]
     check("the median black level is the upper middle value, as the acquisition takes it", mid == 30, mid)
     b8, used = runner.gray8(f, W, H, "Mono12p", 200)

@@ -16,6 +16,7 @@ is looked up among the files of that session, never joined to a folder.
 
 import csv
 import hashlib
+import importlib
 import io
 import json
 import math
@@ -313,7 +314,7 @@ def prepare(night, a, b, fmt, max_read=None):
         if s0.fmt not in RMS_FORMATS:
             raise DownloadError("frames in %s cannot be written for RMS yet: take the .bin or .binz extract" % s0.fmt)
         try:
-            import numpy  # noqa: F401
+            importlib.import_module("numpy")   # the FF files are summed with it
         except ImportError:
             raise DownloadError("an extract for RMS needs numpy on this server: take another format")
         most = min(RMS_READ_MAX, max_read or RMS_READ_MAX)   # the frames read count, not the small FF files made of them

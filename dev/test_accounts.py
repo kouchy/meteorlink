@@ -6,6 +6,7 @@ roles.yaml, the rescue admin, and the site with them (what each role may see and
     python3 dev/test_accounts.py      # needs ruamel.yaml and ldap3 (requirements.txt); said and skipped without them
 """
 
+import importlib
 import json
 import os
 import shutil
@@ -336,8 +337,8 @@ def test_site(tmp):
 
 def main():
     try:
-        import ldap3  # noqa: F401
-        import ruamel.yaml  # noqa: F401
+        for mod in ("ldap3", "ruamel.yaml"):
+            importlib.import_module(mod)
     except ImportError as e:
         print("skipped: %s (pip install -r requirements.txt)" % e)
         return 0

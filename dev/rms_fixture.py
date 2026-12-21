@@ -17,7 +17,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from meteorlink.review.formats.rms_write import (  # noqa: E402,F401  (the writers of the package: one copy)
-    card, ff_name, header, pad, write_ff_bin, write_ff_fits, write_ftpdetectinfo,
+    ff_name, write_ff_bin, write_ff_fits, write_ftpdetectinfo,
 )
 
 

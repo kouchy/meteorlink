@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the time source: the root helper on a copy of /etc/chrony, and what the server reads.
 python3 dev/test_timesource.py"""
-import json
+import importlib
 import os
 import subprocess
 import sys
@@ -259,7 +259,7 @@ def test_host():
     print("a POST must name this machine (DNS rebinding)")
     import socket
     try:
-        import numpy  # noqa: F401
+        importlib.import_module("numpy")
     except ImportError:   # a development machine without numpy: the sound module (the only user of numpy) is stubbed
         import types
         import meteorlink.machine

@@ -8,6 +8,7 @@ contents) before and after a walk through every address of the site, and it is m
 """
 
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -277,7 +278,7 @@ def test_site(tmp, data, cat):
         check("the index holds what the reader found", s["frames"] == 19 and s["width"] == 64 and s["labels"] == 1 and s["bytes"] > 0, s)
 
         from meteorlink.catalog import web
-        c = web.prepare(cat)
+        web.prepare(cat)
         srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
         srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -602,7 +603,7 @@ def test_composite():
 
     def rgb(png):   # the pixels of a PNG made by png_rgb (filter 0 on every row)
         w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
-        raw, i, out = zl.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8]), 0, []
+        raw = zl.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
         a = np.frombuffer(raw, np.uint8).reshape(h, 1 + 3 * w)[:, 1:].reshape(h, w, 3)
         return a
     a = rgb(composite.compose(Night(), 8, 22, None, "trail")[0])
@@ -1054,7 +1055,6 @@ def test_session_files(tmp):
     check("a session file the reader does not take describes nothing, and breaks nothing",
           download.session_for(two, 1797192000.0 + 7200 + 60).endswith("210000.000000.json") and len(download.files(two)) == 2)
     check("the time of a frame is rounded to the microsecond before its name", download.utc_name(1797192000.9999997) == "20261213_200001.000000")
-    from meteorlink.review.frames import frame_to_hi_lo
     w8 = bytes(range(6)) * 2   # a Mono8 frame of 4 x 3
     rows = download.fits_frame(w8, 4, 3, "Mono8")
     import array as _array
@@ -1240,7 +1240,7 @@ def test_admin(tmp, data, cat):
 
 def test_roles_settings(tmp, data, cat):
     print("roles of the team, settings of the site, the tables of a description, what a proposal may say")
-    from meteorlink.catalog import accounts, admin, proposals, settings, web
+    from meteorlink.catalog import accounts, admin, proposals, web
     before = fingerprint(data)
     chmod_tree(data, False)
     try:
@@ -1326,7 +1326,7 @@ def test_roles_settings(tmp, data, cat):
         check("a validator may not change the settings nor the roles (403)", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": 3}, "validator")[0] == 403
               and P("/api/admin/roles", {"role": "admin", "users": ["x"], "groups": []}, "validator")[0] == 403)
         try:
-            import ruamel.yaml  # noqa: F401
+            importlib.import_module("ruamel.yaml")
             has_yaml = True
         except ImportError:
             has_yaml = False

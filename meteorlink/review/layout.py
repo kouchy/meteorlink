@@ -44,7 +44,6 @@ import datetime as dt
 import json
 import os
 import re
-import sys
 import time
 
 LAYOUT = 2                 # the folder of a camera (and a night of layout 2: the folder of its only camera)

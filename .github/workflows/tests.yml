@@ -30,11 +30,12 @@ jobs:
           node-version: "22"
       - name: ffmpeg (the videos, the demo and webcam drivers)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt pyflakes
       - name: Static checks
         run: |
           python dev/check_names.py
           python dev/check_page.py
+          python -m pyflakes campaign.py catalog.py night.py nightrun.py segz.py logz.py meteorlink drivers dev
       - name: Test suites
         run: |
           failed=""

@@ -45,11 +45,11 @@ from meteorlink.catalog import runner
 from meteorlink.catalog import thumbnail
 from meteorlink.catalog import videojobs
 from meteorlink.core import HERE
+from meteorlink.review import fmdtparams
 from meteorlink.review import formats
 from meteorlink.review import groundtruth
 from meteorlink.review import host
 from meteorlink.review import proposal as compare
-from meteorlink.review import segz
 from meteorlink.review import replay
 from meteorlink.review import review
 from meteorlink.review import overlay
@@ -1110,7 +1110,6 @@ class Handler(BaseHTTPRequestHandler):
         body = self.json_body(1024)
         if body is None:
             return
-        acc = self.accounts or (self.dev_acc[0] if self.dev_acc else None)
         c = self.cat()
         try:
             before, after = people.set_name(c.folder, login, body.get("name"), dev=self.accounts is None, taken=self.taken_names(login))
@@ -1550,7 +1549,7 @@ class Handler(BaseHTTPRequestHandler):
                              "fmdt_more": [{"key": k, "option": o, "min": lo, "max": hi, "integer": i, "help": h} for k, o, (lo, hi), i, h in admin.FMDT_MORE],
                              "requests": [{k: r.get(k) for k in keep} for r in sorted(mine, key=lambda r: str(r.get("id")), reverse=True)][:20],
                              "runner": admin.runner_info(c.folder), "frames": sum(int(s.get("frames") or 0) for s in [ds[1]]),
-                             "extra_max": admin.FMDT_EXTRA_MAX})
+                             "extra_max": fmdtparams.EXTRA_MAX})
 
     def get_admin_runs(self, q):
         """The runs of one session that ended well, for the viewer of an admin (its tracks next to the night's)."""

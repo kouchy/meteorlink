@@ -7,6 +7,7 @@ Everything happens in a temporary folder. A codec whose library is missing is re
 """
 
 import contextlib
+import importlib
 import io
 import json
 import os
@@ -468,7 +469,7 @@ def test_server(tmp):
     night, names, fd, fc = test_night_scan(tmp)
     if "numpy" not in sys.modules:
         try:
-            from meteorlink.machine import sounds   # noqa: F401
+            importlib.import_module("meteorlink.machine.sounds")
         except ImportError:   # sounds.py needs numpy; nothing here uses it
             sys.modules["meteorlink.machine.sounds"] = types.ModuleType("meteorlink.machine.sounds")
     from meteorlink.campaign.status import newest_segment

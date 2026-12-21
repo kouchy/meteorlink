@@ -7,6 +7,8 @@ in time, as the viewer does), its name beside it, and a thin line from where it 
 font of this module (no font file, no library): digits, capitals and a few signs.
 """
 
+import importlib
+
 WHAT = ("gt", "fmdt", "time")   # what may be drawn: the labels, the detections, the time
 
 # the colours of the dark theme of the viewer (static/ui/tokens.css): the sky is dark
@@ -68,7 +70,7 @@ GLYPHS[" "] = [[False] * 5 for _ in range(7)]
 
 def available():
     try:
-        import numpy  # noqa: F401
+        importlib.import_module("numpy")
         return True
     except ImportError:
         return False

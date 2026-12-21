@@ -127,7 +127,7 @@ def _cucaracha():
         _place(out, _trumpet(f2, d, 0.5), at * e)
         at += n
     # bass: root and fifth, alternately, every two beats; C major, then G for "porque no tiene...", back to C at the end
-    C3, G3, D3, G2 = 130.81, 196.0, 146.83, 98.0
+    C3, G3, D3 = 130.81, 196.0, 146.83
     for k, b in enumerate(range(3, total, 4)):   # the first beat is on the 4th eighth (three pickup notes)
         chord_g = 29 <= b < 51
         f = (G3, D3)[k % 2] if chord_g else (C3, G3)[k % 2]

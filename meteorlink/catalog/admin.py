@@ -31,7 +31,7 @@ import tomllib
 
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model
-from meteorlink.review.fmdtparams import EXTRA_MAX as FMDT_EXTRA_MAX, FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options
+from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options
 
 LOCK = threading.Lock()
 # field -> (longest, what it is): a string written by a person; empty removes an optional field

@@ -42,7 +42,6 @@ import bisect
 import contextlib
 import errno
 import fcntl
-import glob
 import hashlib
 import json
 import os

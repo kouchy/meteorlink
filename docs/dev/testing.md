@@ -53,7 +53,7 @@ for t in dev/test_*.py; do $PY -B "$t" > /tmp/out.txt 2>&1 || { echo "FAILED: $t
 dev/test_install.sh && node dev/test_layer.mjs
 ```
 
-On GitHub, `.github/workflows/tests.yml` runs the two static checks, every `dev/test_*.py`, `dev/test_install.sh`
+On GitHub, `.github/workflows/tests.yml` runs the two static checks and pyflakes (no warning is allowed), every `dev/test_*.py`, `dev/test_install.sh`
 and `dev/test_layer.mjs` on each push and pull request (Ubuntu, with ffmpeg and Node.js; the oldest Python the
 code is written for and the one of the field machine). Run those of what you changed before you push.
 

@@ -5,6 +5,7 @@ temporary folder, then read back with ffprobe. Without ffmpeg only the checks of
     python3 dev/test_video.py
 """
 
+import importlib
 import json
 import os
 import shutil
@@ -140,7 +141,7 @@ def test_campaign_route():
     """/api/replay/video.mp4 of MeteorLink Campaign (meteorlink/web.py): the lock released and the file removed on
     every path, another site refused. The server of the field machine imports numpy (its sounds): skipped without."""
     try:
-        import numpy  # noqa: F401
+        importlib.import_module("numpy")
     except ImportError:
         print("  --    the route of MeteorLink Campaign: needs numpy, as its server")
         return
