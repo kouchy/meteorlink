@@ -1,8 +1,8 @@
 # Proposals of labels
 
-The only thing the public writes, and only where admins exist to read it (with `--dev-roles`
-until LDAP; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
-the visitor with a name or pseudonym (1 to 40 characters, one line; an annotator proposes under the login), and
+The only thing the public writes, and only where admins exist to read it (with accounts, or `--dev-roles`
+in development; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
+the visitor with a name or pseudonym (1 to 40 characters, one line; an annotator proposes under the name of the account, else its login), and
 two things the visitor may add: an e-mail address, so that the team can thank them (never shown nor shared: it is
 in the file of the proposal for the team only, never in the audit log nor in the file for Campaign), and a comment,
 what was added or changed and why (1000 characters, 20 lines). The dialog says how many proposals are left today. `meteorlink/catalog/proposals.py` keeps them in

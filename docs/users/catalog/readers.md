@@ -30,7 +30,7 @@ page says "RMS" where it says "FMDT" for the nights of MeteorLink (`detector` of
 has FF files and no session file of MeteorLink. A file being written leaves the night as it was read (tried again
 every 20 s); the tracks are read again when an FTPdetectinfo changes. In MeteorLink Campaign, `review.get_night` reads
 such a folder the same way, but its list of nights shows only those of MeteorLink. The extract for RMS reads at most 8 GB of frames
-(about 2 minutes at 1920×1200): its FF files weigh 1/64 of what is read.
+(about 2 minutes at 1920×1200), and never more than the setting `downloads.extract_max_gb` (2 GB by default): its FF files weigh 1/64 of what is read.
 
 A folder of videos is read the same way (`VideoNight`, on `formats/video.py`): ffprobe says the size, the rate, the
 number of frames of each file and the time written in it (`creation_time`), else a date and time in its name
@@ -60,7 +60,6 @@ when none can be read. The meteors are those of the final FTPdetectinfo of RMS
 (`FTPdetectinfo_<station>_<date>_<time>[_<fraction>].txt`) when the folder has it, not again those of its copies
 (`_uncalibrated`, `_unfiltered`...); without it, those of every one, each meteor once (FF file and number). A value
 that is not finite leaves its point out. An FMDT request is refused for a dataset of another format than MeteorLink's,
-and a session of such a dataset has no page: its address, its fingerprint and its pill on the timeline lead to the
-dataset. `/f/` opens the file it serves without following a link (one put there since the index is not served) and
+and such a session has no extract of raw segments: its files are the data. `/f/` opens the file it serves without following a link (one put there since the index is not served) and
 never waits on a named pipe.
 `dev/rms_fixture.py FOLDER` makes up a small RMS night (for the tests and the demonstration).

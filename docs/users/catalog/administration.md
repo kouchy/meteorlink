@@ -48,7 +48,7 @@ holds, and the page says why. Without `ruamel.yaml` the defaults hold and the pa
 downloads:
   visitor_daily_gb: 20       # what one place (address) may download a day without an account; 0: no limit
   account_daily_gb: 0        # the same for an account; 0: no limit
-  extract_max_gb: 2          # the frames of one extract (or video) at most (10 at most: four are made at once, in the cache)
+  extract_max_gb: 2          # the frames of one extract at most (a video: videos.max_frames) (10 at most: four are made at once, in the cache)
   extracts_per_10min: 20     # extracts per place in ten minutes
   files_per_10min: 600       # files of a session per place in ten minutes
 videos:

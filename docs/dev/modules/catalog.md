@@ -206,7 +206,7 @@ outside the data root, and that the data are never written.
 
 `python3 dev/test_rms.py` checks the reader of RMS on a night made up by `dev/rms_fixture.py` (the FITS and the
 .bin of RMS, the frames rebuilt, the times, FTPdetectinfo, the fingerprint pieces, broken files), then an RMS
-dataset in a catalog: listed, its files served as they are, its thumbnail, and no viewer, extract nor video.
+dataset in a catalog: listed, its files served as they are, its thumbnail, its viewer and a video, and no extract.
 
 `python3 dev/test_video.py` checks the videos (`meteorlink/review/video.py`): the settings refused, the frames, the
 even sizes, a crop reduced, the speed, the levels of the middle frame, the metadata, read back with ffprobe; without

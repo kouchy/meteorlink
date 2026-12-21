@@ -9,7 +9,7 @@ JSON Lines: one JSON object per line, appended, so `tail`, `grep` and `jq` read 
 | `logs/downloads.jsonl` | the site | every download: what, which frames or file, how many bytes | renamed `downloads.jsonl.1` past 10 MB (one old copy kept, about 20 MB in all) |
 | `runs/<request>/stderr.log` | the runner | what FMDT printed during a run of a request | one per run |
 | `runs/<request>/run.json` | the runner | the request, the command, the levels used, frames, times, exit code | one per run |
-| `runs/runner.json` | the runner | the FMDT program it runs: version, commit, SHA-256, options | rewritten at start |
+| `runs/runner.json` | the runner | the FMDT program it runs: version, commit, SHA-256, options, and when it last looked at the queue | rewritten at every look at the queue |
 | `cache/quota.json` | the site | what each place used today (keyed hashes, no address) | forgotten at 00:00 UTC |
 | standard output and error | `catalog.py serve` | start, errors; with `-v`, one line per request | to the terminal, or the journal of systemd |
 
@@ -52,7 +52,7 @@ When the index could not be updated after an edit, the line also says `"index": 
 
 ```json
 {"utc":"2026-12-19T16:10:03Z","what":"file","dataset":"gem26-b12","session":"12","file":"seg_20261213_200000.000000.binz","bytes":1073741824}
-{"utc":"2026-12-19T16:12:45Z","what":"extract","dataset":"gem26-b12","session":"12","first":1200,"last":1450,"fmt":"png","bytes":48213456}
+{"utc":"2026-12-19T16:12:45Z","what":"extract","dataset":"gem26-b12","session":"12","first":1200,"last":1450,"fmt":"binz","bytes":48213456}
 {"utc":"2026-12-19T16:20:00Z","what":"video","fmt":"mp4","bytes":5230112}
 ```
 

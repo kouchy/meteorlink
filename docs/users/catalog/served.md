@@ -21,7 +21,7 @@ Every address the server answers, and what keeps the data and the site safe. Why
 | `/api/event?id=` | one event: description, its public datasets and the times of their sessions, their campaigns |
 | `/api/session?d=&s=` | one session: frames, recording bands, ground truth, FMDT detections |
 | `/api/thumb.png?d=` | the thumbnail of a dataset ([Thumbnails](site.md#thumbnails)), made once, checked again by the browser (`ETag`) |
-| `/api/frame.png?d=&s=&g=` | one frame as a PNG (`gain`, `scale`, `black`, `white`, `auto`, `stretch`) |
+| `/api/frame.png?d=&s=&g=` | one frame as a PNG (`gain`, `scale`, `black`, `white`, `auto`, `stretch`); `pack=deflate` or `zstd`: the same pixels packed, which the viewer decodes itself (400 for another value) |
 | `/api/replay/info?d=&s=&all=` | the viewer: what MeteorLink Campaign's `/api/replay/info` gives for a night, without folder |
 | `/api/replay/frame.png?d=&s=&g=` | the viewer: the same as `/api/frame.png` |
 | `/api/replay/progress?d=&s=` | the viewer: how far the first opening of a session is |
@@ -29,35 +29,47 @@ Every address the server answers, and what keeps the data and the site safe. Why
 | `/api/gt/export?d=&s=` | the published ground truth as an fmdt-check / fmdt-visu `--gt-path` file |
 | `/api/ground_truth.json?d=&s=` | the published ground truth as JSON |
 | `/api/detections.csv?d=&s=` | the FMDT detections of a session as CSV |
-| `/api/extract?d=&s=&a=&b=&fmt=` | an extract: frames `a` to `b`, `fmt` `bin` or `binz`, as a ZIP; `&check=1`: its weight only |
-| `/api/video.mp4?d=&s=&a=&b=` (or `/api/replay/video.mp4`, the address of the page shared with Campaign) | a video of frames `a` to `b`, with `gain`, `stretch`, `auto`, `black`, `white`, `scale`, `x y w h`, `speed`; `&check=1`: its size only; 404 without ffmpeg |
-| `/api/manifest?d=[&s=][&fmt=json]` | the addresses of the files of a session, or of every session of a dataset |
+| `/api/extract?d=&s=&a=&b=&fmt=` | an extract: frames `a` to `b`, `fmt` `bin`, `binz`, `fits` or `rms` ([Downloads](downloads.md)), as a ZIP; `&check=1`: its weight only |
+| `/api/video.mp4?d=&s=&a=&b=&check=1` (or `/api/replay/video.mp4`, the address of the page shared with Campaign) | what a video of frames `a` to `b` would be (frames, width, height, codec) with `gain`, `stretch`, `auto`, `black`, `white`, `scale`, `x y w h`, `speed`, `ov`, and the state of the queue of the videos. Without `check=1`: 400, a video is asked with `POST /api/video/job` |
+| `POST /api/video/job` | the same parameters as JSON: a video is put in the queue and made in turn ([Downloads](downloads.md)); open to visitors, with or without roles |
+| `/api/video/job?id=`, `/api/video/file?id=`, `POST /api/video/job/cancel` | the state of a video asked, its file once made, and its cancellation: for the one who asked it |
+| `/api/video/queue` | how many videos wait |
+| `/api/quota` | what this visitor may still download and propose today |
+| `/api/run/live?d=&s=` | the state of the run of a request on this session, while it runs |
+| `/api/manifest?d=[&s=][&fmt=json\|txt\|curl]` | the addresses of the files of a session, or of every session of a dataset |
 | `/f/<dataset>/<session>/<file>` | one file of a session: a segment, its times, `session_<time>.json` (made, not copied). Byte ranges |
 
-Only `GET` and `HEAD`. A dataset that is not public is in none of these answers and its address answers 404.
+Only `GET` and `HEAD`, except the two `POST` of the videos. A dataset that is not public is in none of these answers and its address answers 404.
 
-With roles (the `[accounts]` of `catalog.toml`, or `--dev-roles` in development), each for the role it needs (`accounts.CAN`, see [Accounts](accounts.md)); without roles none of them exists:
+With roles (the `[accounts]` of `catalog.toml`, or `--dev-roles` in development), each for the role it needs (`accounts.CAN`, see [Accounts](accounts.md): most are for a validator, a few for an admin); without roles none of them exists:
 
 | address | what |
 |---|---|
 | `/api/composite.png?d=&s=&a=&b=&m=` | the preview of a composite: frames `a` to `b`, mode `max`, `trail` or `time`, crop `x y w h` |
 | `POST /api/thumbnail` | JSON `{"d", "session", "first", "last", "crop", "mode"}` keeps a choice; `{"d", "reset": true}` forgets it. JSON only, from the site itself |
-| `/admin` | the page of the admins ([Administration](administration.md)); 404 without roles |
-| `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the downloads, the audit log |
+| `/admin`, `/admin/<tab>` | the page of the team ([Administration](administration.md)); 404 without roles |
+| `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the proposals; for an admin also the downloads, the audit log, the settings, the roles and their members (`fresh=1` asks the directory again) |
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
-| `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`: a request of computation |
+| `POST /api/admin/dataset/table` | `{"d", "table", "key", "value"}`: one key of a table of the description (sensor, optics, position...) |
+| `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`, and `more`, `extra`, `live_tracks` for the other settings of FMDT: a request of computation |
+| `/api/admin/fmdt?d=&s=`, `POST /api/admin/fmdt/preview` | the settings of FMDT a request starts from; what a request would run |
 | `POST /api/admin/request/cancel` | `{"id"}`: a waiting request cancelled |
 | `POST /api/admin/version` | `{"d", "note", "fingerprint"}`: the next version of a dataset declared (admin; see [Fingerprints and versions](describe.md#fingerprints-and-versions)) |
-| `POST /api/proposal` | `{"d", "s", "name", "file"}`: the labels of a visitor (`layer.toFile`) in the queue of the admins; 405 without roles, 429 beyond 30 an hour per address |
+| `POST /api/proposal` | `{"d", "s", "name", "file"}`, and `email`, `comment`: the labels of a visitor (`layer.toFile`) in the queue of the admins; 405 without roles, 429 beyond 30 an hour per address |
 | `/api/admin/proposal?id=` | one proposal and its differences with the published ground truth (`diff`, or `diff_error`) |
 | `/api/admin/proposal/file?id=` | the proposal as a file of labels with `proposed_by`, for *Proposal…* of MeteorLink Campaign |
 | `POST /api/admin/proposal/state` | `{"id", "state"}`: `waiting`, `accepted` or `refused` |
+| `POST /api/admin/proposal/decide` | `{"id", "decisions", "skip"}`: the objects of a proposal accepted or refused one by one |
 | `POST /api/admin/proposal/remove` | `{"ids": [...]}`: proposals taken out of the queue (their files removed) |
 | `/api/admin/run?id=&f=` | one file a run left (`tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json`), as an attachment |
-| `/api/admin/runs?d=&s=` | the runs of a session that ended well, the newest first (the viewer of an admin offers them) |
-| `/api/replay/info?d=&s=&run=` | an admin's: the tracks of that run instead of the night's (404 for a visitor, another session, or tracks changed since the run) |
+| `POST /api/admin/settings`, `POST /api/admin/roles` | `{"key", "value"}`; `{"role", "users", "groups"}`: a setting of the site, the members of a role (admin) |
+| `POST /api/me/name` | `{"name"}`: the name an account shows (any account) |
+| `/api/admin/runs?d=&s=` | the runs of a session that ended well, the newest first (the viewer of a validator offers them) |
+| `/api/replay/info?d=&s=&run=` | a validator's: the tracks of that run instead of the night's (404 for a visitor, another session, or tracks changed since the run) |
 | `/api/dataset?id=` | also gives the choice kept, as `thumbnail` |
-The names of the annotators are sent only with `publish_annotators = true`.
+
+The names of the annotators are sent only when the setting `names.publish_annotators` says so (its default is
+`publish_annotators` of `catalog.toml`; see [Administration](administration.md)).
 
 ## What protects the data and the site
 
@@ -83,7 +95,7 @@ requests. Without a front server, listen on this machine only (the default).
 The limits per address (extracts, files) use the address of the connection. Behind a front server on the same
 machine (a connection from 127.0.0.1 or ::1) they use `X-Real-IP`, which the front server must **set itself**, never
 pass on: with nginx, `proxy_set_header X-Real-IP $remote_addr;`. An extract may take minutes to make before its
-first byte: `proxy_read_timeout 600s;` on `/api/extract`, `/api/video.mp4` and `/api/replay/video.mp4`, and `proxy_max_temp_file_size 0;` so that nginx does not
+first byte, and a video is a large file: `proxy_read_timeout 600s;` on `/api/extract` and `/api/video/file`, and `proxy_max_temp_file_size 0;` so that nginx does not
 copy 2 GB a second time. `system/nginx-catalog.conf` is an example of all this to adapt (not tried here: no nginx
 on this machine). Set `url` in `catalog.toml`: the links of a manifest are then never made from the `Host`
 a visitor sent.

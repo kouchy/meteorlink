@@ -130,7 +130,7 @@ The answers with a body carry these headers (a file sent as a download: the firs
 
 | Header | Value | Why |
 |---|---|---|
-| `Content-Security-Policy` | `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'` (plus the origin of the map tiles, when `[map]` gives one) | only the scripts of this site run: a name or a note written by a visitor cannot run code; the site cannot be framed by another |
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'` (plus the origin of the map tiles, when `[map]` gives one) | only the scripts of this site run (`wasm-unsafe-eval` lets the page compile its own zstd decoder of the frames, a file of this site): a name or a note written by a visitor cannot run code; the site cannot be framed by another |
 | `X-Content-Type-Options` | `nosniff` | a downloaded file is never read by the browser as a page or a script |
 | `Referrer-Policy` | `same-origin` | the address of a page is not sent to other sites |
 

@@ -98,6 +98,6 @@ Composite images need numpy (`requirements.txt`). Without it the site works, eve
 A composite reads at most 1500 frames (one minute at 25 fps); a thumbnail is made once and kept until the recordings
 or the choice change (the default one also until a new index: the labels may have changed).
 
-**Roles.** Choosing is for an admin ([Accounts](accounts.md)). Until the LDAP login exists, `serve --dev-roles` lets the header of the page
-say *Visitor* or *Admin*: anyone may then be admin, for development only, never on an open site (the server says
+**Roles.** Choosing is for an admin ([Accounts](accounts.md)). For development, `serve --dev-roles` lets the header of the page
+choose the role (visitor, annotator, validator, admin): anyone may then be admin, for development only, never on an open site (the server says
 so when it starts). Without `--dev-roles`, no route of an admin exists.

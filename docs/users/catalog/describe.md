@@ -78,7 +78,7 @@ longitude = -0.30
 
 [[sessions]]                         # one continuous recording: a night, a flight
 id = "12"
-path = "12"                          # relative to the path of the dataset
+path = "12"                          # relative to the path of the dataset; a night of Campaign: "2026-12-12/East"
 title = "Night of 12 December"       # optional
 [[sessions]]
 id = "13"
@@ -140,12 +140,12 @@ recordings are no longer served: its page says what changed since.
 ./catalog.py fingerprint CATALOG [--jobs N]   # computes the fingerprints (long), writes CATALOG/cache/fingerprints.json
 ./catalog.py index  CATALOG     # opens every session (read-only), writes CATALOG/cache/index.json
 ./catalog.py serve  CATALOG     # http://127.0.0.1:8080/ ; --bind and --port to change
-./catalog.py serve  CATALOG --dev-roles   # development: the header of the page chooses Visitor or Admin
+./catalog.py serve  CATALOG --dev-roles   # development: the header of the page chooses the role (visitor, annotator, validator, admin)
 ./catalog.py run-requests CATALOG --fmdt /path/to/fmdt-detect-opt-no-fail [--once]   # the runner of the requests
 ```
 
 Run `index` again when data are added or a description changes: the running site takes the new index by itself.
 The site listens on this machine only by default: it is meant to sit behind a front server that carries HTTPS.
 To try it on the field machine next to MeteorLink Campaign: `./catalog.py serve CATALOG --bind 0.0.0.0`, then
-`http://NAME.local:8080/` from its Wi-Fi (Campaign keeps port 80 and 8765). Port 443 stays for the HTTPS of the
-real site, which will ask for LDAP passwords.
+`http://NAME.local:8080/` from its Wi-Fi (Campaign keeps port 80 and 8765); not with `--dev-roles`, which answers
+this machine only. Port 443 stays for the HTTPS of the real site, where the accounts log in.
