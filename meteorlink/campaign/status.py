@@ -93,11 +93,14 @@ def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None):
         w.append(("Folder of the camera%s" % (" %s" % plan["camera_name"] if plan.get("camera_name") else ""), out, ""))
     else:   # a folder of its own, a night of before
         w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
-    w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
+    past = not planned and not plan   # an acquisition of before: what it holds none of is not listed
+    if n or not (nz or past):   # (none, with compressed segments: a night recorded compressed, or compressed since)
+        w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
     if nz:
         w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
     n, size = dir_summary(os.path.join(p.clips, "*.mp4"))
-    w.append(("Meteor clips (mp4)", p.clips, "%d clips, %.1f MB" % (n, size / 1e6)))
+    if n or not past:
+        w.append(("Meteor clips (mp4)", p.clips, "%d clips, %.1f MB" % (n, size / 1e6)))
     if fmdt and fmdt.get("current_dir"):
         w.append(("FMDT tracks (current run)", os.path.join(fmdt["current_dir"], "tracks.txt"), ""))
         try:
@@ -107,13 +110,15 @@ def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None):
             pass
     else:
         nr = len(p.run_dirs()) if not planned else 0
-        w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), "" if planned else "%d run%s" % (nr, "" if nr == 1 else "s")))
+        if nr or not past:
+            w.append(("FMDT tracks", os.path.join(p.runs, "<launch>_run_<N>", "tracks.txt"), "" if planned else "%d run%s" % (nr, "" if nr == 1 else "s")))
         if planned or plan:   # (an acquisition of before: where its logs were is not known any more, they are packed in the night)
             w.append(("FMDT per-frame logs (internal disk)", os.path.join(fm.get("logs_dir") or os.path.join(SHARE_DIR, "fmdt_logs", nightn or "<night>", "<camera>"),
                                                                           "<launch>_run_<N>", "log"), ""))
     npk = len(glob.glob(os.path.join(glob.escape(p.runs), "*_run_*", "frame_logs.logz")))
-    w.append(("FMDT per-frame logs, packed", os.path.join(p.runs, "<launch>_run_<N>", "frame_logs.logz"),
-              "%d run%s packed" % (npk, "" if npk == 1 else "s") if not planned else "once a run has ended"))
+    if npk or not past:
+        w.append(("FMDT per-frame logs, packed", os.path.join(p.runs, "<launch>_run_<N>", "frame_logs.logz"),
+                  "%d run%s packed" % (npk, "" if npk == 1 else "s") if not planned else "once a run has ended"))
     w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
     gtf = p.gt_file
     ngt = "%d labels" % gt_count(gtf)
