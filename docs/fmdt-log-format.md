@@ -11,7 +11,7 @@ of FMDT: about 0.5 GB a night, and any frame is read in about a millisecond.
 It sits in the folder of its run, in the night:
 
 ```
-<night>/fmdt/live/<run>/frame_logs.logz
+<night>/<camera>/fmdt/live/<run>/frame_logs.logz
 ```
 
 This document is the reference. `logz.py` (reader, writer, command line; the code is in
@@ -111,7 +111,7 @@ its `frames` add up to the footer's. Then, to read frame `n`: find by bisection 
 is not above `n`, decode it, check its CRC, look for `n` in its table. A frame that is not there has no log.
 
 **A file without a good footer.** Walk the blocks from offset 32: a block is taken when its magic is right, its
-`frames` is not zero and its payload is whole in the file; the walk stops at the first one that is not. A reader that
+`frames` is not zero, its decoded size is at most 2^30 bytes and its payload is whole in the file; the walk stops at the first one that is not. A reader that
 follows a file being written starts again from where it stopped.
 
 A block whose CRC is wrong is refused; the others are still read.
@@ -167,7 +167,9 @@ run whose log folder is gone, or holds no frame log, is skipped. `--out OTHER_NI
 
 During a night recorded by Campaign this is done by itself: the night runner packs each run once it has ended
 (`--run`, one at a time, at a low priority), and hands the runs left at the end of the night to a process of its own.
-The command is for the nights recorded before, and for a run left unpacked (a shutdown during the night).
+A run left unpacked by a shutdown is packed by the next launch of the same night. The command is for the nights
+recorded before, and for a run still left unpacked. `NIGHT` is the folder of a camera, or a night: every camera of
+it is packed.
 
 **What Campaign reads it for.** The Replay draws the tracks of a finished run from `fmdt/live/<run>/trajectories.json`,
 which it wrote once from the frame logs. When that file is missing and the frame files are not there any more (the
@@ -191,7 +193,7 @@ python3 logz.py info frame_logs.logz
 ```python
 from meteorlink.review import logz
 
-r = logz.Reader("night/fmdt/20261213_174951_run_1/frame_logs.logz")
+r = logz.Reader("night/East/fmdt/live/20261213_174951_run_1/frame_logs.logz")
 print(r.frames, r.complete)          # frames held; False while the file has no footer
 text = r.read(1998)                  # bytes of 01998.txt, or None when this frame has no log
 for frame, text in r:                # every frame, in order

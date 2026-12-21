@@ -3,7 +3,9 @@
 A raw segment `seg_<UTC>.bin` is the frames of the camera back to back, no header, `frame_bytes` each (see
 `session_<UTC>.json`: `width`, `height`, `pixel_format`, `frame_bytes`). A compressed segment `seg_<UTC>.binz` holds
 the same frames, **without any loss**: decoding it gives the `.bin` back byte for byte. It sits next to the same
-`seg_<UTC>.csv` (one row per frame, unchanged).
+`seg_<UTC>.csv` (one row per frame, unchanged). In a night recorded by Campaign the segments are in `recording/` of
+the folder of their camera, and the `session_*.json` in its `acquisition/`
+([The folder of a night](users/night-layout.md)).
 
 This document is the reference. `segz.py` (reader, writer, command line; the code is in `meteorlink/review/segz.py`) is one implementation of it.
 
@@ -111,7 +113,7 @@ after decompression. The transforms are defined on bytes, whatever `pixel_format
 
 (Bit 0 of the id says "split12p first", bit 1 says "bitshuffle last". Ids 4 to 255 are not defined.)
 
-What writers use, and what `segz.py` picks by default:
+What `segz.py compress` and the Basler driver pick by default:
 
 | `pixel_format`                    | zstd (`codec` 1) | lz4 (`codec` 2) |
 |-----------------------------------|------------------|-----------------|
@@ -119,7 +121,8 @@ What writers use, and what `segz.py` picks by default:
 | `Mono8`                           | 0 identity       | 2 bitshuffle |
 | anything else (`Mono12`, `Mono16`, colour...) | 0 identity | 2 bitshuffle |
 
-A reader does not rely on this table: it applies the inverse of whatever `transform` the header says.
+The drivers written in Python (`demo`, `v4l2`) write `Mono8` with transform 0 (identity) whatever the codec. A
+reader does not rely on this table: it applies the inverse of whatever `transform` the header says.
 
 ### 2.1 split12p (transform 1)
 
@@ -312,21 +315,23 @@ The original `.bin` is `read_frame(S, 0) + read_frame(S, 1) + ... + read_frame(S
 - `seg_<UTC>.binz` and `seg_<UTC>.bin` of the same name are the same segment. When both exist (a night being
   converted, before the raw files are removed by hand), readers use the `.bin` and count the frames once.
 - `seg_<UTC>.binz.part` is a conversion in progress (`segz.py` writes under that name and renames at the end):
-  readers ignore it.
+  readers ignore it. A driver writes a `.binz` under its final name from its first frame: the file is valid at
+  every moment, without its footer (section 5).
 - Limits: `frame_bytes` and `payload_size` below 4 GiB; frame count and offsets on 64 bits.
 
 ## 9. Command line
 
 ```
 python3 segz.py info FILE.binz...                         header, frame count, closed or not, ratio
-python3 segz.py compress SRC... [--codec zstd|lz4|none] [--level N] [--out DIR] [--jobs N] [--verify]
+python3 segz.py compress SRC... [--codec zstd|lz4|none] [--level N] [--transform T] [--out DIR] [--jobs N] [--verify]
 python3 segz.py verify SRC... [--against FILE.bin|DIR] [--jobs N] [--allow-unclosed]
 python3 segz.py decompress SRC... [--out DIR] [--jobs N]    gives the original .bin back, byte for byte
 python3 segz.py recover FILE.binz --out DIR                 closed copy of a file cut by a crash
 python3 segz.py bench                                       speed of the Python implementation on this machine
 ```
 
-`SRC` is a list of segment files or night folders. The tool never deletes and never overwrites: a destination that
+`SRC` is a list of segment files, of folders of a camera, or of nights (every camera of the night). `--against DIR`
+and `--out DIR` are flat: the folder that holds, or will hold, the files themselves. The tool never deletes and never overwrites: a destination that
 exists is refused, results are written as `<name>.part` then renamed, and removing the raw files after a successful
 `verify --against` is left to the user. `compress` reads the geometry in the `session_*.json` of the folder
 (`--width --height --pixel-format --frame-bytes` otherwise) and refuses a raw file that ends in the middle of a frame

@@ -1,14 +1,16 @@
 # Recording formats
 
 MeteorLink reads a session through a **reader**, one per format, all with the same interface
-([the Python package](python.md)). A session is one folder; its format is recognised from its files.
+([the Python package](python.md)). A session is one folder; its format is recognised from its files. For a night
+recorded by Campaign, the session is **the folder of a camera** (`<night>/<camera>/`), not the night itself
+([The folder of a night](night-layout.md)).
 
 | Format | Name | Written by | Reader |
 |---|---|---|---|
 | Raw segments (`seg_*.bin`, `seg_*.binz` + `.csv`) | `meteorlink-segments` | MeteorLink Campaign | `meteorlink.review.formats.segments`, [specification](../segment-format.md) |
 | FF files of the RMS network | `rms-ff` | RMS stations; the extract for RMS of the Catalog | `meteorlink.review.formats.rms` |
 | Videos (mp4, mkv, avi, ts, ...) | `video` | any camera; ffmpeg reads it | `meteorlink.review.formats.video` |
-| FMDT per-frame logs (`frame_logs.logz`) | | `logz.py pack` / `pack-night`, from the per-frame logs of FMDT | `meteorlink.review.logz`, [specification](../fmdt-log-format.md) |
+| FMDT per-frame logs (`frame_logs.logz`) | | the night runner once a run has ended (`logz.py pack-night`), or `logz.py pack` by hand, from the per-frame logs of FMDT | `meteorlink.review.logz`, [specification](../fmdt-log-format.md) |
 
 The FMDT per-frame logs are not a session: they sit next to one, in the folder of an FMDT run. They are read with
 `logz` ([the Python package](python.md#fmdt-per-frame-logs)).
@@ -19,7 +21,7 @@ The FMDT per-frame logs are not a session: they sit next to one, in the folder o
 
 | Order | Reader | Says yes when the folder holds |
 |---|---|---|
-| 1 | `meteorlink-segments` | a `seg_*.bin` or `seg_*.binz` **and** a `session_*.json` |
+| 1 | `meteorlink-segments` | a `seg_*.bin` or `seg_*.binz` **and** a `session_*.json`: in `recording/` and `acquisition/` when the folder has a `recording/` (the folder of a camera), else at its root |
 | 2 | `rms-ff` | a file named as an FF file: `FF_<station>_<YYYYMMDD>_<HHMMSS>_<fraction>_<counter>.fits` (or `.bin`) |
 | 3 | `video` | a file with a video extension (`.mp4 .m4v .mov .mkv .avi .mpg .mpeg .mts .m2ts .ts .webm .h264 .264 .h265 .265 .hevc .mjpeg .mjpg .wmv .flv`, any case; hidden files are left out) |
 
@@ -47,7 +49,7 @@ The format MeteorLink Campaign records. The full specification of the compressed
 
 ### Files of a session
 
-In a night of layout 2 ([The folder of a night](night-layout.md)) the segments are in `recording/`, the session files
+In the folder of a camera ([The folder of a night](night-layout.md)) the segments are in `recording/`, the session files
 in `acquisition/`, the FMDT runs and their index in `fmdt/live/`, the labels in `ground_truth/`; in a flat folder (an
 extract of the Catalog) they are all at its root.
 
@@ -55,7 +57,7 @@ extract of the Catalog) they are all at its root.
 |---|---|
 | `seg_<UTC>.bin` | the frames as the camera gave them, back to back, `frame_bytes` each, no header |
 | `seg_<UTC>.binz` | the same frames, compressed without loss: decoding gives the `.bin` back byte for byte |
-| `seg_<UTC>.csv` | one row per frame; the reader uses the first column, `Local_UT` (UTC, `YYYYMMDD_HHMMSS.ffffff`), and the fourth, `Frame_Index` |
+| `seg_<UTC>.csv` | a header line, then one row per frame (`Local_UT`, `Hardware_BlockID`, `Status`, `Frame_Index`, `Camera_Timestamp`); the reader uses the first column, `Local_UT` (UTC, `YYYYMMDD_HHMMSS.ffffff`), and the fourth, `Frame_Index` |
 | `session_<UTC>.json` | one per start of the acquisition: `width`, `height`, `pixel_format`, `frame_bytes`, `resulting_frame_rate` |
 | `fmdt/live/<launch>_run_<N>/tracks.txt`, `fmdt/live/fmdt_index.csv` | what FMDT detected, and the frames it got: read by `tracks()` |
 | `ground_truth/ground_truth.json` | the labels made by hand: read by `ground_truth()` |
@@ -64,9 +66,9 @@ When `seg_X.bin` and `seg_X.binz` both exist, the `.bin` is read and the frames 
 `seg_X.binz.part` (a compression in progress) is not a segment. Each segment takes the geometry of the last
 `session_*.json` that started before it (5 s of margin).
 
-!!! info "Layout of a night"
-    This is the folder the reader reads today: segments, `.csv` and `session_*.json` side by side. The layout of a
-    night that MeteorLink keeps from now on is described in [The folder of a night](night-layout.md).
+!!! info "A night with several cameras"
+    `formats.open_session` on the folder of a night (the one that holds `night.json`) finds no session: open the
+    folder of one camera. `meteorlink.review.layout.cameras_of(night)` lists them.
 
 ### Frames
 
@@ -104,6 +106,7 @@ nearest.
 `tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the session),
 `xbeg`, `ybeg`, `xend`, `yend`, `launch`, `run`, `approx`. `pts` (one `[frame, x, y]` per frame) is there only when
 the trajectories of the run were saved (`trajectories.json` in the run folder); otherwise a track is its two ends.
+The package never writes that file by itself: Campaign does, from the per-frame logs or from `frame_logs.logz`.
 For a run without tracks (still running, or crashed), the meteors of its clips are added with `approx: True`, placed
 from the time of the clip file: they have `tid`, `type`, `gbeg`, `gend`, `launch`, `run`, `clip`, but no positions
 nor FMDT frames.

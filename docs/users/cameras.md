@@ -5,6 +5,9 @@
 A camera is driven through a **camera driver**: a separate program that follows one contract (probe the cameras,
 apply settings, preview, acquire a night into raw segments, feed FMDT), described in
 [Camera drivers](../dev/camera-drivers.md). Each driver is a folder of `drivers/` with a manifest (`driver.toml`).
+Campaign lists the cameras every driver sees; several can record the same night, each in its own folder, named
+after the camera (the name you give it in Camera / Replay). Another kind of camera is added by
+[writing a driver](../dev/camera-drivers.md#writing-a-driver), without changing Campaign.
 
 | Driver | Cameras | Pixel formats | Platforms | Status |
 |---|---|---|---|---|
@@ -14,8 +17,14 @@ apply settings, preview, acquire a night into raw segments, feed FMDT), describe
 
 The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`; its direct reader needs
 no ffmpeg); `v4l2` needs `v4l2-ctl` (package `v4l-utils`) to set exposure, gain or other controls. Every driver feeds
-FMDT in real time, and writes raw segments (`.bin`) or compressed ones (`.binz`, zstd or lz4) as chosen. A night
+FMDT in real time, and writes raw segments (`.bin`) or compressed ones (`.binz`, zstd or lz4) as chosen in Start,
+where lossless zstd is the default when the driver can write it on this machine. A night
 recorded by the demo driver is marked `simulated` in its `session_*.json`.
+
+The cameras of the demo driver are **playlists**: TOML files that list videos, or a folder of videos
+(`folder`, `pattern`), in `~/.config/meteorlink/drivers/demo/` or the folder given to
+`campaign.py serve --demo-playlists`. `drivers/demo/example-playlist.toml` is a commented example; see
+[Without a camera](campaign.md#without-a-camera).
 
 ## Basler cameras
 
@@ -29,14 +38,16 @@ in [raw segments](../segment-format.md), with its hardware time stamp.
 | Basler ace acA2040-55um (USB 3, 2048 × 1536) | settings written, not tried at night | `configs/acA2040-55um_meteor.pfs` |
 | Other Basler monochrome cameras (pylon) | should work: to be tried | a `.pfs` of your own |
 
-Pixel formats offered by the Start tab:
+Pixel formats offered by the Start tab (those the camera has among them):
 
 | Format | Bits | Raw data rate (acA1920-40um, 1920 × 1200 at 25 frames/s) |
 |---|---|---|
-| `Mono12p` | 12, packed | about 311 GB per hour |
+| `Mono12p` | 12, packed (two pixels in three bytes) | about 311 GB per hour |
 | `Mono8` | 8 | about 207 GB per hour |
+| `Mono12`, `Mono16` | 12 or 16, in two bytes | about 415 GB per hour |
 
-The acquisition program also accepts `Mono10`, `Mono10p`, `Mono12` and `Mono16` on its command line; FMDT always
+These are rates before compression; the Start tab measures what lossless compression saves on the sky of the
+moment. The acquisition program also accepts `Mono10` and `Mono10p` on its command line; FMDT always
 reads 8 bits, the right shift (`--fmdt-shift`) is chosen from the format.
 
 !!! info "Other kinds of sensors"
@@ -53,7 +64,8 @@ reads 8 bits, the right shift (`--fmdt-shift`) is chosen from the format.
 | `basler_meteor_night` (`drivers/basler/` of this repository, built by the installer) | Campaign | `basler_meteor_night`: the acquisition |
 | ffmpeg (5.1+), v4l-utils | drivers `demo`, `v4l2` | decode the videos, read the webcam; set its controls (`v4l2-ctl`) |
 | FMDT | Campaign, Catalog (runner) | meteor detection in real time, and again later on request |
-| chrony, gpsd | Campaign | the GPS clock: the time of every frame |
+| chrony, gpsd (`gpspipe`) | Campaign | the clock, following a GPS receiver or Internet servers: the time of every frame, and the time log of a night |
+| systemd (user units) | Campaign | the night runner of each camera, apart from the page; without it the runner still starts, but is not restarted after a crash or a reboot |
 | ffmpeg, ffprobe | optional | the videos of the Catalog (mp4 of an extract) and the video reader |
 | nginx (or Apache) | Catalog in production | HTTPS, login (LDAP), limits per address: [Security](security.md) |
 

@@ -9,8 +9,37 @@ The words these pages use, in a sentence each, with where to read more.
 ## Recording
 
 Night
-:   One continuous acquisition of a camera, from Start to Stop, and the folder that holds it. The folder is named by
-    its date; its identity is in `night.json`. See [The folder of a night](night-layout.md).
+:   What one or several cameras record from an evening to the morning, and the folder that holds it, named after the
+    date of its evening (`2026-12-13`). The folder holds `night.json` and one folder per camera. See
+    [The folder of a night](night-layout.md).
+
+Camera folder
+:   The folder of one camera in a night (`<night>/<camera name>/`): its segments, its logs, its time records, what
+    FMDT found, its labels. It is what the replay, the readers and the Catalog open.
+
+Acquisition
+:   One camera recording: started in the Start tab, alone or with others, each with its own settings. Monitor shows
+    one line per acquisition.
+
+Night runner
+:   The program that records the night of one camera, apart from the page of Campaign: it starts the camera driver
+    and FMDT, restarts FMDT when it ends, and keeps the time log. Campaign can be closed or restarted meanwhile.
+
+Launch
+:   One start of the night runner, named by its time (`20261213_173002`). A night resumed after a power cut has
+    two launches in the same folder; many file names carry the launch.
+
+Camera driver
+:   The program through which Campaign talks to one kind of camera: `basler`, `v4l2` (webcams), `demo` (videos).
+    See [Cameras and dependencies](cameras.md).
+
+Camera preset, FMDT preset
+:   A named set of settings: of a camera (exposure, gain, format…), or of the detection for one sensor and one
+    lens. Chosen in the Start tab.
+
+Preview
+:   The live view of a camera before a night, to focus and frame. It records nothing in a night. See
+    [the camera preview](campaign.md#focus-and-frame-the-camera-preview).
 
 Frame
 :   One image of the camera, with its UTC time. A night at 25 frames a second holds about a million frames.
@@ -25,6 +54,11 @@ Pixel format (Mono8, Mono12, Mono12p)
 
 Black level
 :   The value of a pixel that saw no light. Subtracted before the frames are reduced to 8 bits for FMDT.
+
+Time source, time log
+:   The time source is what the clock of the machine follows, chosen in the Machine tab: a GPS receiver or
+    Internet servers. The time log is what a night keeps of it in `time/`: the state of the clock every minute and
+    what the GPS said. See [the time log](night-layout.md#the-time-log).
 
 Shift
 :   How many bits a 12-bit value is shifted right to make the 8-bit frame FMDT reads. Written in the session file
@@ -54,7 +88,8 @@ Per-frame log (`.logz`)
     See [FMDT per-frame logs](../fmdt-log-format.md).
 
 Clip
-:   A short video of a meteor, written by FMDT during the night. The Monitor tab plays them.
+:   A short video of a meteor, written by FMDT during the night. The Monitor tab plays them, and so does the list of
+    objects of Camera / Replay.
 
 Label
 :   An object marked by a person: a first and a last frame, two points, and a class (`meteor`, `false positive`,
@@ -69,6 +104,10 @@ Proposal
     by itself. See [Proposals of labels](catalog/proposals.md).
 
 ## People
+
+Way back in
+:   The one network interface, chosen at the installation, that the Machine tab never changes: whatever is tried on
+    the others, the machine can still be reached through it. See [Install the field machine](install-campaign.md).
 
 Operator, observer
 :   In MeteorLink Campaign, an operator may start and stop a night, change the settings and save labels; an
