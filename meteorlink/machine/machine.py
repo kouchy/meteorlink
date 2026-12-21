@@ -5,8 +5,8 @@
   with automatic fallback; Bluetooth speakers: scan, pair, connect, disconnect, forget, preferred speaker with
   automatic reconnection (a closed RDP session restarts PipeWire and drops the speaker).
 - Configuration checklist: the settings the install steps put in place (install/install.sh: sleep-off, linger,
-  polkit-disks, bt-audio-user...), checked read-only; what needs sudo is shown as a command for the operator, never
-  run.
+  polkit-disks, bt-audio-user...), checked read-only; what is not as expected is shown as the command of the install
+  step that does it (install_step), for the operator to run, never run from here.
 - Network: the Wi-Fi access point (NetworkManager + iw) and the RDP server (GNOME Remote Desktop), read-only. No
   password or credential is ever read: nmcli is asked for named fields only, grdctl never gets --show-credentials.
 
@@ -28,7 +28,7 @@ import threading
 import time
 import wave
 
-from meteorlink.core import STATE_DIR
+from meteorlink.core import HERE, STATE_DIR
 from meteorlink.machine import timesource
 
 PREFS_FILE = os.path.join(STATE_DIR, "machine.json")
@@ -461,6 +461,20 @@ def watcher():
 # Configuration checklist (read-only)
 # ------------------------------------------------------------------------------------------------------------------ #
 
+def install_step(*steps, here=None, home=None):
+    """The command that puts a setting in place: the step(s) of the installer of this very copy of MeteorLink, to
+    run in a terminal on the machine (it asks before each change, and calls sudo itself when a step needs it)."""
+    here, home = here or HERE, home or HOME
+    script = os.path.join(here, "install", "install.sh")
+    if not os.path.exists(script):   # a copy without its installer: the command as the documentation gives it
+        return "install/install.sh --profile campaign --only %s (from the folder of MeteorLink)" % ",".join(steps)
+    if script.startswith(home + os.sep) and re.fullmatch(r"[A-Za-z0-9_./+-]+", script[len(home):]):
+        script = "~" + script[len(home):]
+    else:
+        script = shlex.quote(script)
+    return "%s --profile campaign --only %s" % (script, ",".join(steps))
+
+
 def checks():
     c = []
     def add(name, ok, detail, fix=None):
@@ -469,23 +483,23 @@ def checks():
     rc, o = run(["systemctl", "is-enabled", "sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target"])
     st = o.split()
     add("Sleep disabled", st == ["masked"] * 4, "sleep/suspend/hibernate targets: " + " ".join(st),
-        "sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target")
+        install_step("sleep-off"))
     add("Linger (user services at boot)", os.path.exists("/var/lib/systemd/linger/" + USER),
-        "/var/lib/systemd/linger/" + USER, "sudo loginctl enable-linger " + USER)
+        "/var/lib/systemd/linger/" + USER, install_step("linger"))
     # meteorlink-campaign, or meteor-dashboard on a machine installed by the first versions (2026)
     units = ["meteorlink-campaign", "meteor-dashboard"]
     rc, o = run(["systemctl", "--user", "is-enabled"] + units)
     st = dict(zip(units, o.split()))
     unit = next((u for u in units if st.get(u) == "enabled"), units[0])
     add("Dashboard service enabled", st.get(unit) == "enabled", "%s: %s" % (unit, st.get(unit, o.strip())),
-        "systemctl --user enable " + unit)
+        install_step("dashboard-service"))
     rc, o = run(["chronyc", "-n", "tracking"], timeout=5)
     ref = (re.search(r"Reference ID\s*:\s*(.*)", o) or [None, o.strip()[:60]])[1]
     chosen = timesource.config()["mode"]
     on_gps = "(GPS)" in (ref or "")
     ok = on_gps if chosen == "gps" else (rc == 0 and not on_gps and "0.0.0.0" not in (ref or "")) if chosen == "internet" else False
     add("Clock on the chosen source", ok, "chosen: %s; chrony reference: %s" % ({"gps": "GPS", "internet": "Internet"}.get(chosen, chosen), ref),
-        "choose the source in the section Chrony of this tab (install step timesource for the button to work)")
+        "choose the source in the section Chrony of this tab; if its buttons are refused: " + install_step("timesource"))
     if os.access("/etc/polkit-1/rules.d", os.R_OK):
         rules = [r for r in glob.glob("/etc/polkit-1/rules.d/*meteor*") if "timesource" not in r]   # disks only
         ok, det = bool(rules), ", ".join(rules) or "no polkit rule"
@@ -497,32 +511,29 @@ def checks():
             media = []
         ok, det = None, "rule not readable without sudo; mounted now: " + (", ".join(media) or "none")
     add("Disk mounting without a desktop session", ok, det,
-        "install/install.sh --only polkit-disks (from the folder of MeteorLink)")
+        install_step("polkit-disks"))
     try:
         import grp
         g = grp.getgrgid(os.stat("/dev/rfkill").st_gid).gr_name
     except (OSError, KeyError):
         g = "?"
     add("Bluetooth panel in remote sessions (rfkill)", g == "plugdev", "/dev/rfkill group: " + g,
-        "echo 'KERNEL==\"rfkill\", SUBSYSTEM==\"misc\", GROUP=\"plugdev\", MODE=\"0664\"' | sudo tee "
-        "/etc/udev/rules.d/71-rfkill-plugdev.rules && sudo udevadm control --reload && "
-        "sudo udevadm trigger --action=change /sys/class/misc/rfkill")
+        install_step("rfkill-udev"))
     add("Bluetooth audio without a local seat", os.path.exists(WP_USER_CONF), WP_USER_CONF,
-        "install/install.sh --only bt-audio-user (from the folder of MeteorLink)")
+        install_step("bt-audio-user"))
     rc, o = run(["journalctl", "--user", "-b", "-u", "wireplumber", "--no-pager", "-n", "300"], timeout=8)
     tail = o[o.rfind("Started wireplumber"):] if "Started wireplumber" in o else o
     grab = "RegisterProfile() failed" in tail
     add("Bluetooth audio not held by the login screen", not grab,
         "the login screen's WirePlumber holds the Bluetooth audio" if grab else "no profile conflict since WirePlumber started",
-        "install/install.sh --only audio-greeter (from the folder of MeteorLink)")
+        install_step("audio-greeter"))
     rc, o = run(["id", "-nG"])
     aud = "audio" in o.split()
     add("Jack / HDMI usable (group audio)", aud, "groups: " + o.strip(),
-        "sudo usermod -aG audio %s ; then add 'monitor.alsa = disabled' to "
-        "/var/lib/gdm3/seat0/config/wireplumber/wireplumber.conf.d/51-no-bluez.conf and reboot the machine (not during a night)"
-        % USER)
+        install_step("audio-group", "audio-greeter") + " ; then reboot the machine (not during a night)")
     idx = indexer_status()
-    add("File indexer disabled", not idx["enabled"], "localsearch-3: " + idx["unit_state"], "Indexer section above")
+    add("File indexer disabled", not idx["enabled"], "localsearch-3: " + idx["unit_state"],
+        install_step("indexer-off") + " (or the switch of the Indexer section above)")
     return c
 
 
@@ -1101,11 +1112,11 @@ def net_view(facts, client=None, host=None, client_dev=None):
         add("nmcli", "NetworkManager", "warn", "nmcli does not answer", nm.get("msg"), "systemctl status NetworkManager")
     iwt = t.get("iw") or {}
     if iwt.get("missing"):
-        add("iw", "iw", "warn", "iw is not installed", "the actual channel and the connected devices cannot be read", "sudo apt install iw")
+        add("iw", "iw", "warn", "iw is not installed", "the actual channel and the connected devices cannot be read", install_step("packages"))
     elif iwt and not iwt.get("ok"):
         add("iw", "iw", "warn", "iw does not answer", iwt.get("msg"))
     if (t.get("ip") or {}).get("missing"):
-        add("ip", "ip", "warn", "ip is not installed", "the address of the machine on this network cannot be read", "sudo apt install iproute2")
+        add("ip", "ip", "warn", "ip is not installed", "the address of the machine on this network cannot be read", install_step("packages"))
     mode_lbl = {"ap": "access point", "client": "client of another network", "off": "off", "adhoc": "ad hoc", "mesh": "mesh"}
     if not w["iface"]:
         if nm.get("ok") or iwt.get("ok"):
@@ -1168,7 +1179,7 @@ def net_view(facts, client=None, host=None, client_dev=None):
     set_cred = "grdctl rdp set-credentials <username> <password>"
     if not r["installed"]:
         summary = {"level": "info", "text": "GNOME Remote Desktop is not installed: no RDP server on this machine."}
-        add("installed", "GNOME Remote Desktop", "info", "GNOME Remote Desktop is not installed", "package " + RDP_PKG, "sudo apt install " + RDP_PKG)
+        add("installed", "GNOME Remote Desktop", "info", "GNOME Remote Desktop is not installed", "package " + RDP_PKG, install_step("rdp"))
         if listening:
             add("port", "Port %d" % port, "info", "listening", "another RDP server answers on this port")
     else:

@@ -72,7 +72,7 @@ detail. On a fresh machine almost everything is `missing`:
     ```text
     MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/workspace/meteorlink
     STEP               REQUIRED  STATE      DETAIL
-    packages           required  missing    packages to install: python3 python3-numpy ffmpeg git tmux udisks2 usbutils v4l-utils
+    packages           required  missing    packages to install: python3 python3-numpy ffmpeg git tmux udisks2 usbutils v4l-utils iw iproute2
     build-tools        required  missing    packages to install: build-essential cmake libopencv-dev
     pylon              required  installed  /opt/pylon/bin/pylon-config, version …
     basler-build       required  missing    no /home/observer/workspace/meteorlink/drivers/basler/basler_meteor_night

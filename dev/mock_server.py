@@ -2618,26 +2618,26 @@ def machine_status(w, now):
 def machine_checks(w):
     c = []
     add = lambda name, ok, detail, fix=None: c.append({"name": name, "ok": ok, "detail": detail, "fix": fix})
-    add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked",
-        "sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target")
-    add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", "sudo loginctl enable-linger user")
-    add("Dashboard service enabled", True, "meteorlink-campaign: enabled", "systemctl --user enable meteorlink-campaign")
+    step = lambda *st: "~/meteorlink/install/install.sh --profile campaign --only " + ",".join(st)   # as machine.install_step()
+    add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked", step("sleep-off"))
+    add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", step("linger"))
+    add("Dashboard service enabled", True, "meteorlink-campaign: enabled", step("dashboard-service"))
     gps = not w.problems
-    add("Clock on the GPS", gps, "chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
-        "see config_machine_meteor.md 7.14 (chrony GPS only)")
+    add("Clock on the chosen source", gps, "chosen: GPS; chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
+        "choose the source in the section Chrony of this tab; if its buttons are refused: " + step("timesource"))
     add("Disk mounting without a desktop session", None, "rule not readable without sudo; mounted now: %s, %s" % (DISK, DISK2),
-        "install/install.sh --only polkit-disks (from the folder of MeteorLink)")
+        step("polkit-disks"))
     add("Bluetooth panel in remote sessions (rfkill)", True, "/dev/rfkill group: plugdev",
-        "echo 'KERNEL==\"rfkill\", SUBSYSTEM==\"misc\", GROUP=\"plugdev\", MODE=\"0664\"' | sudo tee /etc/udev/rules.d/71-rfkill-plugdev.rules")
+        step("rfkill-udev"))
     add("Bluetooth audio without a local seat", True, HOME + "/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf",
-        "see config_machine_meteor.md 7.16 (user WirePlumber config)")
+        step("bt-audio-user"))
     add("Bluetooth audio not held by the login screen", True, "no profile conflict since WirePlumber started",
-        "see config_machine_meteor.md 7.16 (greeter WirePlumber: monitor.bluez = disabled)")
+        step("audio-greeter"))
     add("Jack / HDMI usable (group audio)", False, "groups: user sudo plugdev dialout",
-        "sudo usermod -aG audio user ; then add 'monitor.alsa = disabled' to /var/lib/gdm3/seat0/config/wireplumber/"
-        "wireplumber.conf.d/51-no-bluez.conf and reboot meteor (not during a night)")
+        step("audio-group", "audio-greeter") + " ; then reboot the machine (not during a night)")
     ix = w.machine["indexer"]
-    add("File indexer disabled", not ix["enabled"], "localsearch-3: " + ix["unit_state"], "Indexer section above")
+    add("File indexer disabled", not ix["enabled"], "localsearch-3: " + ix["unit_state"],
+        step("indexer-off") + " (or the switch of the Indexer section above)")
     return c
 
 

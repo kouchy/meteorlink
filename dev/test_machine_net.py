@@ -124,7 +124,7 @@ eq((v["wifi"]["iface"], v["wifi"]["mode"], v["wifi"]["ssid"], v["wifi"]["channel
 v = view(nm_device=(8, "Error: NetworkManager is not running.\n"))
 eq(row(v, "wifi", "nmcli")["detail"], "Error: NetworkManager is not running.", "NetworkManager stopped")
 v = view(iw=S.MISSING)
-eq((row(v, "wifi", "iw")["cmd"], v["wifi"]["channel"], v["wifi"]["stations"], v["wifi"]["band"], v["wifi"]["mode"]), ("sudo apt install iw", None, None, "2.4 GHz", "ap"), "iw missing")
+eq((row(v, "wifi", "iw")["cmd"], v["wifi"]["channel"], v["wifi"]["stations"], v["wifi"]["band"], v["wifi"]["mode"]), (M.install_step("packages"), None, None, "2.4 GHz", "ap"), "iw missing")
 v = view(nmcli=S.MISSING, iw=S.MISSING, ip=S.MISSING)
 eq((v["wifi"]["iface"], sorted(x["key"] for x in v["wifi"]["rows"])), (None, ["iw", "nmcli"]), "nothing installed: one line per missing tool")
 v = view(ip=S.MISSING)
@@ -151,7 +151,16 @@ eq(row(v, "wifi", "security")["level"], "warn", "open network")
 
 v = view(grdctl_bin=S.MISSING)
 r = v["rdp"]
-eq((r["installed"], row(v, "rdp", "installed")["value"], row(v, "rdp", "installed")["cmd"]), (False, "GNOME Remote Desktop is not installed", "sudo apt install gnome-remote-desktop"), "grdctl not installed")
+eq((r["installed"], row(v, "rdp", "installed")["value"], row(v, "rdp", "installed")["cmd"]), (False, "GNOME Remote Desktop is not installed", M.install_step("rdp")), "grdctl not installed")
+# the command of a step of the installer: the installer of this copy, ~ for the home, quoted when it must be
+import tempfile                                    # noqa: E402
+d = tempfile.mkdtemp()
+os.makedirs(os.path.join(d, "my link", "install")); open(os.path.join(d, "my link", "install", "install.sh"), "w").close()
+os.makedirs(os.path.join(d, "meteorlink", "install")); open(os.path.join(d, "meteorlink", "install", "install.sh"), "w").close()
+eq(M.install_step("sleep-off", here=os.path.join(d, "meteorlink"), home=d), "~/meteorlink/install/install.sh --profile campaign --only sleep-off", "installer under the home: ~")
+eq(M.install_step("audio-group", "audio-greeter", here=os.path.join(d, "my link"), home="/nowhere"),
+   "'%s/my link/install/install.sh' --profile campaign --only audio-group,audio-greeter" % d, "a path with a space is quoted, several steps in one command")
+eq(M.install_step("rdp", here=os.path.join(d, "none"), home=d), "install/install.sh --profile campaign --only rdp (from the folder of MeteorLink)", "no installer beside the code: as the documentation gives it")
 v = view(grdctl=S.GRDCTL.replace("Status: enabled", "Status: disabled"), system_unit=(3, "inactive\n"), system_enabled=(1, "disabled\n"),
          ss=S.SS.replace("LISTEN 0      5                  *:3389             *:*", ""))
 r = v["rdp"]

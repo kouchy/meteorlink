@@ -107,7 +107,7 @@ TMPD=""
 APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
 PKGS_BASE="python3 python3-numpy ffmpeg git tmux"
-PKGS_CAMPAIGN="udisks2 usbutils v4l-utils"
+PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2"     # iw, ip: the network as the Machine tab reads it (channel, devices, addresses)
 PKGS_CATALOG="python3-ldap3 python3-ruamel.yaml"           # the accounts: groups from the LDAP, roles.yaml
 PKGS_BUILD="build-essential cmake libopencv-dev"
 
