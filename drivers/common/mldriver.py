@@ -23,7 +23,7 @@ A driver gives a Driver object (probe, check, configure, camera) to main():
     sys.exit(mldriver.main(os.path.join(HERE, "driver.toml"), MyDriver()))
 
 This module never writes outside the --out folder of the command (and the FIFO it is given), and only Mono8 frames
-can be sent to FMDT. Standard library only (Python 3.11 or newer: tomllib); compressed segments need segz.py of this
+can be sent to FMDT. Standard library only (Python 3.11 or newer: tomllib); compressed segments need tools/segz.py of this
 repository and zstd (Python 3.14, or the zstandard package) or the lz4 package.
 """
 
@@ -56,7 +56,7 @@ BYTES_PER_PIXEL = {"Mono8": 1.0, "Mono10": 2.0, "Mono10p": 1.25, "Mono12": 2.0, 
 SETTING_TYPES = ("int", "float", "enum", "bool", "string")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 TIMEOUT = object()   # what Camera.read() gives when no frame came within its timeout
-REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")   # segz.py is read from here
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")   # the package meteorlink (review/segz.py) is read from here
 
 # where acquire and preview write, inside --out: the folders of a night, layout 2 (docs/users/night-layout.md)
 RECORDING = "recording"                        # seg_<UTC>.bin / .binz + seg_<UTC>.csv
@@ -354,7 +354,7 @@ class Driver:
         raise NotImplementedError
 
     def codecs(self, manifest):
-        """The codecs of the manifest this machine can write now. Default: those of segz.py (this library)."""
+        """The codecs of the manifest this machine can write now. Default: those of tools/segz.py (this library)."""
         return available_codecs(manifest)
 
     def acquire(self, args, manifest, preview):
@@ -471,7 +471,7 @@ def segz_module():
 
 
 def available_codecs(manifest):
-    """The codecs of the manifest this machine can write now: 'none', and 'zstd' / 'lz4' when segz.py and their
+    """The codecs of the manifest this machine can write now: 'none', and 'zstd' / 'lz4' when tools/segz.py and their
     library are there."""
     segz = segz_module()
     return [c for c in manifest["codecs"] if c == "none" or (segz and segz.codec_available(c)[0])]
@@ -532,7 +532,7 @@ class RawFile:
 
 
 class ZFile:
-    """seg_<UTC>.binz: every frame compressed on its own (docs/segment-format.md), by the writer of segz.py. Mono8 is
+    """seg_<UTC>.binz: every frame compressed on its own (docs/segment-format.md), by the writer of tools/segz.py. Mono8 is
     written with the identity transform: no pass of Python over the pixels, the codec does all the work."""
 
     ext = ".binz"

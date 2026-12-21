@@ -104,8 +104,7 @@ t = s.time_of(1000)                  # UTC time of frame 1000, in seconds since 
 ```
 campaign.py      MeteorLink Campaign: the dashboard (serve) and its operator password
 catalog.py       MeteorLink Catalog: check, fingerprint, index, serve, run-requests
-segz.py logz.py  the command lines of the compressed segments and of the FMDT per-frame logs
-night.py         the folder of a night: night.py migrate moves a night of an older layout into the current one
+tools/           command line tools: segz.py (compressed segments), logz.py (FMDT per-frame logs), night.py (the folder of a night)
 nightrun.py      the night runner: records a night (driver, FMDT, GPS), started by Campaign in its own systemd unit
 meteorlink/      the Python package: campaign/, review/ (reads recorded nights), catalog/, machine/
 static/          the pages: HTML, styles, ES modules

@@ -138,7 +138,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         root = night_dir(n, chosen["path"]) if chosen else None
         cname = next((c["name"] for c in drivers.cameras() if c.get("key") == camera), None) if camera else None
         if root and layout.is_layout2(root):
-            add("Night folder %s" % n, "error", "%s is in layout 2 (the files of one camera at its root): night.py "
+            add("Night folder %s" % n, "error", "%s is in layout 2 (the files of one camera at its root): tools/night.py "
                 "migrate --camera NAME puts them in the folder of their camera first" % root)
             continue
         nd = os.path.join(root, cname) if root and cname else None

@@ -27,7 +27,7 @@ camera, FMDT, the disks, NetworkManager and LDAP: none touches a recorded night 
 |---|---|---|
 | `$PY -B dev/test_segz.py` | the `.binz` format: write, read, verify, recover, damaged files, the command line | |
 | `$PY -B dev/test_logz.py` | the `.logz` format: the same, and `pack-night` | |
-| `$PY -B dev/test_night.py` | `night.py migrate`: the skeleton of a night of layout 1 (4 sessions, 154 FMDT runs) moved into layout 2 then 3 and back, byte for byte; a migration interrupted then finished or undone; the refusals (name taken, files still written, a process holding the night); the name of a night by the time zone of the site | |
+| `$PY -B dev/test_night.py` | `tools/night.py migrate`: the skeleton of a night of layout 1 (4 sessions, 154 FMDT runs) moved into layout 2 then 3 and back, byte for byte; a migration interrupted then finished or undone; the refusals (name taken, files still written, a process holding the night); the name of a night by the time zone of the site | |
 | `$PY -B dev/test_live_tail.py` | the newest frame of a night being written (`replay.Night.refresh_tail`): a frame that comes is seen at once, a new segment within a tenth of a second | |
 | `$PY -B dev/test_trajectories.py` | the trajectories of a finished FMDT run built again from `frame_logs.logz` when `trajectories.json` is missing; nothing saved from a cut or damaged file | |
 | `$PY -B dev/test_display.py` | the image of a frame in the pages: with numpy, the same bytes as the pure Python way; the packed transfer (`pack=deflate`) gives the same pixels as the PNG | numpy (without it: nothing to compare, exit 0) |

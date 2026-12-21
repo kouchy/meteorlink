@@ -8,11 +8,11 @@ a night names a path outside of it.
     This page describes **layout 3**, the one MeteorLink writes: a night holds **one folder per camera**, named
     after the camera (its name in Campaign, Camera / Replay), so that several cameras can record the same night. The
     folder of a camera holds what the whole night held in layout 2. Campaign (its night runner and the camera
-    drivers) records every new night in it; every reader of MeteorLink (Replay, the Catalog, `segz.py`, `logz.py`)
+    drivers) records every new night in it; every reader of MeteorLink (Replay, the Catalog, `tools/segz.py`, `tools/logz.py`)
     reads the folder of a camera, and Replay lists each camera of a night as a source (`2026-12-20/East`).
 
     Older nights: layout 1 (every file at the root, the nights of December 2026 before their migration) and
-    layout 2 (the folders below at the root of the night, one camera). `night.py migrate` moves them into layout 3
+    layout 2 (the folders below at the root of the night, one camera). `tools/night.py migrate` moves them into layout 3
     (below). A night of layout 2 is still read as it is; Campaign refuses to record into one (it would mix two
     layouts): migrate it first. A folder in no layout (an extract downloaded from the Catalog) is read as one flat
     folder.
@@ -75,7 +75,7 @@ One run of FMDT, `fmdt/live/<launch>_run_<n>/`:
 | `tracks.txt`, `stderr.log` | FMDT | the tracks (its standard output); its progress and errors |
 | `tracks_2_rois.txt` | FMDT | the regions of each track |
 | `log_path.txt` | the night runner | where the per-frame logs of the run are on the internal disk, during the night |
-| `frame_logs.logz` | `logz.py`, started by the night runner once the run has ended | the per-frame logs, packed ([format](../fmdt-log-format.md)) |
+| `frame_logs.logz` | `tools/logz.py`, started by the night runner once the run has ended | the per-frame logs, packed ([format](../fmdt-log-format.md)) |
 | `trajectories.json` | Replay of Campaign | the positions of each track, frame by frame, read from the per-frame logs; built again from `frame_logs.logz` when it is missing |
 
 - **`recording/`**, not `frames/`: an event camera produces a stream of events, not frames.
@@ -93,7 +93,7 @@ One run of FMDT, `fmdt/live/<launch>_run_<n>/`:
 - **Per-frame logs**: FMDT writes one small file per frame, too many for the data disk: during the night they go to
   the internal disk, and `log_path.txt` says where. Once a run has ended, the night runner packs them in
   `frame_logs.logz` and verifies it (the folder on the internal disk is left as it is). A shutdown of the machine
-  leaves the last runs unpacked: the next launch of the same night packs them, and `logz.py pack-night` does it by
+  leaves the last runs unpacked: the next launch of the same night packs them, and `tools/logz.py pack-night` does it by
   hand.
 
 ### The time log
@@ -122,36 +122,36 @@ is a minute when chrony did not answer. The file and the GPS files are written w
 | anything else | one flat folder (an extract downloaded from the Catalog) |
 
 A reader of frames (`formats.open_session`, Replay, the Catalog) opens **the folder of a camera**, not the night:
-`2026-12-20/East`. `segz.py` and `logz.py pack-night` also take the night and go through its cameras.
+`2026-12-20/East`. `tools/segz.py` and `tools/logz.py pack-night` also take the night and go through its cameras.
 
 ## `night.json`
 
-Written by the night runner of the first camera that starts in a night (and by `night.py migrate`), never rewritten
+Written by the night runner of the first camera that starts in a night (and by `tools/night.py migrate`), never rewritten
 after that: `layout` (`3`), `night` (the name of the folder) and `about` (one sentence that says what the folder is).
 A camera started with a custom output folder records the folder of a camera alone, without `night.json`.
 
 !!! todo "Planned, not written yet"
     A fuller manifest (the sessions, the sensor, the format, the size and SHA-256 of every file) with two commands,
-    `night.py describe` to write it and `night.py check` to compare a copy with it; and two more folders,
+    `tools/night.py describe` to write it and `tools/night.py check` to compare a copy with it; and two more folders,
     `calibration/` (dark frames, later astrometry and flats) and `fmdt/offline/` (FMDT run again later with other
-    settings). None of them exists today: `night.py` has one command, `migrate`.
+    settings). None of them exists today: `tools/night.py` has one command, `migrate`.
 
 ## Moving an older night into layout 3
 
-`night.py migrate` moves a night of layout 2 into the folder of its camera, and a night of layout 1 (every file at
+`tools/night.py migrate` moves a night of layout 2 into the folder of its camera, and a night of layout 1 (every file at
 the root: `13/`, `12/`) first into the folders of layout 2, renaming it after its date, then into the folder of its
 camera. It only **renames, on the same disk**: nothing is copied and the segments are not read, so it takes seconds.
 
 ```bash
-python3 night.py migrate --dry-run --camera NAME NIGHT   # what would be done
-python3 night.py migrate --camera NAME NIGHT             # does it
-python3 night.py migrate --undo NIGHT                    # layout 3 back to 2; once more: 2 back to 1, byte for byte
+python3 tools/night.py migrate --dry-run --camera NAME NIGHT   # what would be done
+python3 tools/night.py migrate --camera NAME NIGHT             # does it
+python3 tools/night.py migrate --undo NIGHT                    # layout 3 back to 2; once more: 2 back to 1, byte for byte
 ```
 
 - **`--camera NAME`**: the camera that recorded the night, the name of its folder: the name the camera has in
   Campaign (Camera / Replay), so that its next nights go in a folder of the same name. A night of layout 2 recorded
   by Campaign names it in `config/camera.json`: `--camera` is then not needed. Several nights of one camera:
-  `night.py migrate --camera NAME NIGHT1 NIGHT2`.
+  `tools/night.py migrate --camera NAME NIGHT1 NIGHT2`.
 - **Layout 2 to 3**: every entry of the night moves into `<camera>/`, `night.json` is written; the journal
   `layout3_migration.json` at the root of the night lets `--undo` put it back (refused once another camera has
   recorded into the night, or once anything was written in the folder of the camera since, a label for instance).

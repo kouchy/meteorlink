@@ -96,7 +96,7 @@ def plan_of(p):
                           "the chosen folder of the nights cannot be written now (Machine > Disks and folders)")
         night_root = night_dir(nightn, fold["path"])
         if layout.is_layout2(night_root):
-            return None, ("the night %s is in layout 2 (the files of one camera at its root): night.py migrate --camera "
+            return None, ("the night %s is in layout 2 (the files of one camera at its root): tools/night.py migrate --camera "
                           "NAME %s puts them in the folder of their camera first (docs/users/night-layout.md)"
                           % (nightn, night_root))
         out = night_root   # its camera below

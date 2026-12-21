@@ -51,7 +51,7 @@ def fingerprint(folder):
 
 
 def cli(*args):
-    return subprocess.run([sys.executable, "-B", os.path.join(ROOT, "logz.py")] + list(args), capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools/logz.py")] + list(args), capture_output=True, text=True)
 
 
 def test_roundtrip(tmp):
@@ -176,7 +176,7 @@ def test_cli(tmp):
     check("verify", r.returncode == 0 and "identical" in r.stdout, r.stderr)
     r = cli("info", dst)
     check("info", r.returncode == 0 and "520 frames in 3 blocks" in r.stdout and "closed" in r.stdout, r.stdout + r.stderr)
-    r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "logz.py"), "cat", dst, "77"], capture_output=True)
+    r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools/logz.py"), "cat", dst, "77"], capture_output=True)
     check("cat prints the file of the frame", r.stdout == open(os.path.join(src, "00077.txt"), "rb").read())
     check("cat of a frame without log: exit 1", cli("cat", dst, "9999").returncode == 1)
     out = os.path.join(tmp, "out")

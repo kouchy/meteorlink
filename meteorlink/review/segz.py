@@ -7,12 +7,12 @@ frame compressed on its own so that any frame is read in O(1)), then an index (o
 32-byte footer written when the file is closed. A file without footer (acquisition running, or crashed) is read by
 scanning its records.
 
-    python3 segz.py info FILE.binz
-    python3 segz.py compress NIGHT_FOLDER --codec zstd --jobs 8
-    python3 segz.py verify NIGHT_FOLDER --against NIGHT_FOLDER
-    python3 segz.py decompress FILE.binz --out DIR
-    python3 segz.py recover FILE.binz --out DIR     (a segment left without index and footer by a crash)
-    python3 segz.py bench                           (speed of this implementation on synthetic frames)
+    python3 tools/segz.py info FILE.binz
+    python3 tools/segz.py compress NIGHT_FOLDER --codec zstd --jobs 8
+    python3 tools/segz.py verify NIGHT_FOLDER --against NIGHT_FOLDER
+    python3 tools/segz.py decompress FILE.binz --out DIR
+    python3 tools/segz.py recover FILE.binz --out DIR     (a segment left without index and footer by a crash)
+    python3 tools/segz.py bench                           (speed of this implementation on synthetic frames)
 
 Nothing is ever deleted or overwritten by this tool: an existing destination is refused, the result is written under
 a temporary name and renamed at the end. Standard library only (zstd: compression.zstd of Python >= 3.14, else the
@@ -965,7 +965,7 @@ def cmd_compress(a):
         return 0 if skipped else 1
     t0 = time.time()
     rc = _total("compressed (%s)" % a.codec, _run(compress_file, jobs, a.jobs, _line), t0)
-    print("The raw files are untouched. Check with: python3 segz.py verify <.binz or folder> --against <.bin or folder>")
+    print("The raw files are untouched. Check with: python3 tools/segz.py verify <.binz or folder> --against <.bin or folder>")
     return rc
 
 

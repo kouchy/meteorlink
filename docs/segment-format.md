@@ -7,7 +7,7 @@ the same frames, **without any loss**: decoding it gives the `.bin` back byte fo
 the folder of their camera, and the `session_*.json` in its `acquisition/`
 ([The folder of a night](users/night-layout.md)).
 
-This document is the reference. `segz.py` (reader, writer, command line; the code is in `meteorlink/review/segz.py`) is one implementation of it.
+This document is the reference. `tools/segz.py` (reader, writer, command line; the code is in `meteorlink/review/segz.py`) is one implementation of it.
 
 Design in one paragraph: every frame is compressed **on its own** (any frame is read in O(1), a damaged frame costs
 that frame only), in a self-describing **record**; records are appended one after the other, which is all a writer
@@ -113,7 +113,7 @@ after decompression. The transforms are defined on bytes, whatever `pixel_format
 
 (Bit 0 of the id says "split12p first", bit 1 says "bitshuffle last". Ids 4 to 255 are not defined.)
 
-What `segz.py compress` and the Basler driver pick by default:
+What `tools/segz.py compress` and the Basler driver pick by default:
 
 | `pixel_format`                    | zstd (`codec` 1) | lz4 (`codec` 2) |
 |-----------------------------------|------------------|-----------------|
@@ -256,7 +256,7 @@ frame `k-1`; a careful reader decodes it and checks its CRC, and falls back on `
 
 The same walk is the recovery when the index or the footer of a closed file is damaged (`index_crc` wrong, index
 magic wrong). To repair a file that was not closed, copy its bytes `0 .. pos-1` to a new file and append the index
-block and the footer (`segz.py recover`); the damaged file is never modified in place.
+block and the footer (`tools/segz.py recover`); the damaged file is never modified in place.
 
 Integrity, from the cheapest to the strongest: structure (magics, `frame_number`, sizes), `header_crc`, `index_crc`,
 then `frame_crc` after decoding, which proves that the frame is bit for bit what the camera delivered.
@@ -314,7 +314,7 @@ The original `.bin` is `read_frame(S, 0) + read_frame(S, 1) + ... + read_frame(S
 
 - `seg_<UTC>.binz` and `seg_<UTC>.bin` of the same name are the same segment. When both exist (a night being
   converted, before the raw files are removed by hand), readers use the `.bin` and count the frames once.
-- `seg_<UTC>.binz.part` is a conversion in progress (`segz.py` writes under that name and renames at the end):
+- `seg_<UTC>.binz.part` is a conversion in progress (`tools/segz.py` writes under that name and renames at the end):
   readers ignore it. A driver writes a `.binz` under its final name from its first frame: the file is valid at
   every moment, without its footer (section 5).
 - Limits: `frame_bytes` and `payload_size` below 4 GiB; frame count and offsets on 64 bits.
@@ -322,12 +322,12 @@ The original `.bin` is `read_frame(S, 0) + read_frame(S, 1) + ... + read_frame(S
 ## 9. Command line
 
 ```
-python3 segz.py info FILE.binz...                         header, frame count, closed or not, ratio
-python3 segz.py compress SRC... [--codec zstd|lz4|none] [--level N] [--transform T] [--out DIR] [--jobs N] [--verify]
-python3 segz.py verify SRC... [--against FILE.bin|DIR] [--jobs N] [--allow-unclosed]
-python3 segz.py decompress SRC... [--out DIR] [--jobs N]    gives the original .bin back, byte for byte
-python3 segz.py recover FILE.binz --out DIR                 closed copy of a file cut by a crash
-python3 segz.py bench                                       speed of the Python implementation on this machine
+python3 tools/segz.py info FILE.binz...                         header, frame count, closed or not, ratio
+python3 tools/segz.py compress SRC... [--codec zstd|lz4|none] [--level N] [--transform T] [--out DIR] [--jobs N] [--verify]
+python3 tools/segz.py verify SRC... [--against FILE.bin|DIR] [--jobs N] [--allow-unclosed]
+python3 tools/segz.py decompress SRC... [--out DIR] [--jobs N]    gives the original .bin back, byte for byte
+python3 tools/segz.py recover FILE.binz --out DIR                 closed copy of a file cut by a crash
+python3 tools/segz.py bench                                       speed of the Python implementation on this machine
 ```
 
 `SRC` is a list of segment files, of folders of a camera, or of nights (every camera of the night). `--against DIR`

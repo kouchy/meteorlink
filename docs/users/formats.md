@@ -10,7 +10,7 @@ recorded by Campaign, the session is **the folder of a camera** (`<night>/<camer
 | Raw segments (`seg_*.bin`, `seg_*.binz` + `.csv`) | `meteorlink-segments` | MeteorLink Campaign | `meteorlink.review.formats.segments`, [specification](../segment-format.md) |
 | FF files of the RMS network | `rms-ff` | RMS stations; the extract for RMS of the Catalog | `meteorlink.review.formats.rms` |
 | Videos (mp4, mkv, avi, ts, ...) | `video` | any camera; ffmpeg reads it | `meteorlink.review.formats.video` |
-| FMDT per-frame logs (`frame_logs.logz`) | | the night runner once a run has ended (`logz.py pack-night`), or `logz.py pack` by hand, from the per-frame logs of FMDT | `meteorlink.review.logz`, [specification](../fmdt-log-format.md) |
+| FMDT per-frame logs (`frame_logs.logz`) | | the night runner once a run has ended (`tools/logz.py pack-night`), or `tools/logz.py pack` by hand, from the per-frame logs of FMDT | `meteorlink.review.logz`, [specification](../fmdt-log-format.md) |
 
 The FMDT per-frame logs are not a session: they sit next to one, in the folder of an FMDT run. They are read with
 `logz` ([the Python package](python.md#fmdt-per-frame-logs)).

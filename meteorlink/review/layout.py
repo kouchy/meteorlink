@@ -1,10 +1,10 @@
 """The folder of a night: its layout 3 (docs/users/night-layout.md), its name, and the migrations of a night recorded
-in layout 1 (every file at the root) or 2 (the folders of one camera at the root) to layout 3. night.py at the root of
+in layout 1 (every file at the root) or 2 (the folders of one camera at the root) to layout 3. tools/night.py of
 MeteorLink is its command line:
 
-    night.py migrate --dry-run NIGHT    what would be done: moves, files rewritten, the new name, what is left
-    night.py migrate NIGHT              does it
-    night.py migrate --undo NIGHT       puts the night back as it was, from its journal
+    tools/night.py migrate --dry-run NIGHT    what would be done: moves, files rewritten, the new name, what is left
+    tools/night.py migrate NIGHT              does it
+    tools/night.py migrate --undo NIGHT       puts the night back as it was, from its journal
 
 Layout 3: a night (the folder named after the date of its evening) holds night.json and one folder per camera, named
 after the camera (its name in Campaign); the folder of a camera holds recording/, acquisition/, config/, time/, fmdt/,
@@ -543,7 +543,7 @@ def undo(night, say=print):
     """Puts back the night as it was before the migration, from its journal; the journal is removed last."""
     j = load_journal(night)
     if j is None:
-        raise LayoutError("no %s: this night was not migrated by night.py (nothing to undo)" % JOURNAL)
+        raise LayoutError("no %s: this night was not migrated by tools/night.py (nothing to undo)" % JOURNAL)
     night = rename_folder(night, j["folder_before"], say)
     for rel, text in j["removed"].items():
         p = os.path.join(night, rel)
@@ -645,7 +645,7 @@ def undo3(night, say=print):
     """Puts a night migrated to layout 3 back in layout 2, from its journal; the journal is removed last."""
     j = load_journal3(night)
     if j is None:
-        raise LayoutError("no %s: this night was not migrated to layout 3 by night.py (nothing to undo)" % JOURNAL3)
+        raise LayoutError("no %s: this night was not migrated to layout 3 by tools/night.py (nothing to undo)" % JOURNAL3)
     others = [n for n in os.listdir(night) if n not in (j["camera"], MANIFEST, JOURNAL3)]
     if others:
         raise LayoutError("the night holds more than its camera %s now (%s): put them elsewhere first"
@@ -677,7 +677,7 @@ def undo3(night, say=print):
 
 
 # ---------------------------------------------------------------------------------------------------------------- #
-# night.py migrate
+# tools/night.py migrate
 # ---------------------------------------------------------------------------------------------------------------- #
 
 def describe_plan(night, p, verbose, say=print):
@@ -770,7 +770,7 @@ def migrate_one2(night, a, say=print):
         if not a.dry_run:
             check_free(night, a.force, j)
         if j is None:
-            raise LayoutError("no %s: this night was not migrated by night.py (nothing to undo)" % JOURNAL)
+            raise LayoutError("no %s: this night was not migrated by tools/night.py (nothing to undo)" % JOURNAL)
         if a.dry_run:
             say("  would undo the migration of %s (%d moves): %s -> %s" % (j.get("finished") or j.get("started"),
                 len(j["moves"]), j["folder_after"], j["folder_before"]))
@@ -799,7 +799,7 @@ def migrate_one2(night, a, say=print):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="night.py", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="tools/night.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("migrate", help="layout 1 or 2 to layout 3 (renames only, on the same disk); --undo goes back",
                        description="Moves the files of a night of layout 1 into the folders of layout 2 and renames the "

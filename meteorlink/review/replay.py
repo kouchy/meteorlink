@@ -5,7 +5,7 @@ A night folder (layout 2: docs/users/night-layout.md; layout.Paths says where ea
   recording/seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame, with the columns
                             Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp; only Local_UT (column 0)
                             and Frame_Index (column 3) are read, a row without its fifth column is not complete yet
-  recording/seg_<UTC>.binz  the same frames compressed without loss (segz.py, docs/segment-format.md), read the same way
+  recording/seg_<UTC>.binz  the same frames compressed without loss (tools/segz.py, docs/segment-format.md), read the same way
   acquisition/session_<UTC>.json  width, height, pixel format, frame_bytes (one per acquisition start)
   fmdt/live/<launch>_run_<N>/  tracks.txt (written when the FMDT run ends), fmdt_params.txt
   fmdt/live/fmdt_index.csv  FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
@@ -443,7 +443,7 @@ class FrameLogReader:
     (written only when the run ends).
 
     Once the run has ended, the same frames are read from its packed logs (frame_logs.logz in the run folder,
-    logz.py) when the frame files are not there any more: the night went to another disk or machine. The packed
+    tools/logz.py) when the frame files are not there any more: the night went to another disk or machine. The packed
     file holds the same bytes, so the trajectories are the same."""
 
     def __init__(self, run_dir):

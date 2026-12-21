@@ -5,7 +5,10 @@ Run with --help for the commands.
 The code is in meteorlink/review/layout.py (standard library only).
 """
 
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink, above tools/
 
 from meteorlink.review.layout import main
 

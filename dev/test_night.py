@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of night.py migrate (meteorlink/review/layout.py): a night of layout 1 moved into layout 2 then 3, and back. Plain
+"""Tests of tools/night.py migrate (meteorlink/review/layout.py): a night of layout 1 moved into layout 2 then 3, and back. Plain
 python3, no pytest:
 
     python3 dev/test_night.py
@@ -334,9 +334,9 @@ def test_layout3(tmp):
 
 
 def test_cli(tmp):
-    """night.py as it is run on the field machine."""
+    """tools/night.py as it is run on the field machine."""
     n, _runs, _ = make_night(tmp)
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "night.py"), "migrate", "-n", "--tz", "UTC", n],
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools/night.py"), "migrate", "-n", "--tz", "UTC", n],
                        capture_output=True, text=True)
     assert r.returncode == 0 and "folder: 13 -> 2026-12-13" in r.stdout, r.stdout + r.stderr
 

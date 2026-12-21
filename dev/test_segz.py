@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the compressed segments (segz.py) and of their reading by the dashboard. Plain python3, no pytest:
+"""Tests of the compressed segments (tools/segz.py) and of their reading by the dashboard. Plain python3, no pytest:
 
     python3 dev/test_segz.py
 
@@ -198,7 +198,7 @@ def test_roundtrip_lz4_real(tmp):
 
 
 def test_lz4_builtin_decoder(tmp):
-    """Codec 2 end to end with the encoder of this file, read back with the decoder of segz.py (no lz4 package)."""
+    """Codec 2 end to end with the encoder of this file, read back with the decoder of tools/segz.py (no lz4 package)."""
     rnd = random.Random(3)
     for d in (b"", b"a", b"abc" * 5, bytes(1000), rnd.randbytes(300), b"0123456789abcdef" * 400, bytes(70000) + b"x" * 13,
               segz.forward(3, segz.dark_frame(W, H, 1))):

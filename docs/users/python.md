@@ -195,37 +195,37 @@ logz.verify("frame_logs.logz", "/path/to/log_folder")
 
 ## Command line tools
 
-Two scripts at the root of the repository; they never delete nor overwrite a file. Both take the folder of a
-camera or a whole night (every camera of it). A third one, `night.py migrate`, moves a night of an older layout
+Two scripts of the folder `tools/` of the repository ([tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md));
+they never delete nor overwrite a file. Both take the folder of a camera or a whole night (every camera of it). A third one, `tools/night.py migrate`, moves a night of an older layout
 into the current one: [The folder of a night](night-layout.md#moving-an-older-night-into-layout-3).
 
-`segz.py`, the compressed segments:
+`tools/segz.py`, the compressed segments:
 
 | Command | What |
 |---|---|
-| `segz.py info FILE.binz...` | header, frame count, closed or not, ratio |
-| `segz.py compress SRC... [--codec CODEC] [--level N] [--transform T] [--out DIR] [--jobs N] [--verify]` | `seg_*.bin` to `seg_*.binz` (`zstd` by default, `lz4` or `none`), next to the source or in `--out` |
-| `segz.py decompress SRC... [--out DIR]` | `seg_*.binz` to `seg_*.bin`, byte for byte the original |
-| `segz.py verify SRC... [--against RAW]` | decode every frame and check its CRC; `--against`: compare with the raw segment, or the folder that holds the raw segments of the same names (the `recording/` folder itself) |
-| `segz.py recover FILE.binz --out DIR` | a closed copy of a segment that was not closed (crash) |
-| `segz.py bench` | speed of this Python implementation on synthetic dark frames |
+| `tools/segz.py info FILE.binz...` | header, frame count, closed or not, ratio |
+| `tools/segz.py compress SRC... [--codec CODEC] [--level N] [--transform T] [--out DIR] [--jobs N] [--verify]` | `seg_*.bin` to `seg_*.binz` (`zstd` by default, `lz4` or `none`), next to the source or in `--out` |
+| `tools/segz.py decompress SRC... [--out DIR]` | `seg_*.binz` to `seg_*.bin`, byte for byte the original |
+| `tools/segz.py verify SRC... [--against RAW]` | decode every frame and check its CRC; `--against`: compare with the raw segment, or the folder that holds the raw segments of the same names (the `recording/` folder itself) |
+| `tools/segz.py recover FILE.binz --out DIR` | a closed copy of a segment that was not closed (crash) |
+| `tools/segz.py bench` | speed of this Python implementation on synthetic dark frames |
 
-`logz.py`, the FMDT per-frame logs:
+`tools/logz.py`, the FMDT per-frame logs:
 
 | Command | What |
 |---|---|
-| `logz.py info FILE.logz...` | what a `.logz` holds |
-| `logz.py pack LOG_FOLDER --out FILE.logz [--frames N] [--level N]` | a folder of `NNNNN.txt` to one `.logz` |
-| `logz.py pack-night NIGHT [--jobs N] [--dry-run] [--run NAME] [--out OTHER_NIGHT]` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified |
-| `logz.py verify FILE.logz --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
-| `logz.py unpack FILE.logz --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
-| `logz.py cat FILE.logz FRAME` | print the log of one frame |
+| `tools/logz.py info FILE.logz...` | what a `.logz` holds |
+| `tools/logz.py pack LOG_FOLDER --out FILE.logz [--frames N] [--level N]` | a folder of `NNNNN.txt` to one `.logz` |
+| `tools/logz.py pack-night NIGHT [--jobs N] [--dry-run] [--run NAME] [--out OTHER_NIGHT]` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified |
+| `tools/logz.py verify FILE.logz --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
+| `tools/logz.py unpack FILE.logz --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
+| `tools/logz.py cat FILE.logz FRAME` | print the log of one frame |
 
 ```bash
-python3 segz.py info seg_20261213_200000.000000.binz      # what a segment holds
-python3 segz.py verify NIGHT/East --against RAW/East/recording   # the .binz hold the frames of the .bin of that folder
-python3 logz.py cat frame_logs.logz 1200                  # the log of FMDT for frame 1200
-python3 logz.py info frame_logs.logz
+python3 tools/segz.py info seg_20261213_200000.000000.binz      # what a segment holds
+python3 tools/segz.py verify NIGHT/East --against RAW/East/recording   # the .binz hold the frames of the .bin of that folder
+python3 tools/logz.py cat frame_logs.logz 1200                  # the log of FMDT for frame 1200
+python3 tools/logz.py info frame_logs.logz
 ```
 
 ## Reference

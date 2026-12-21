@@ -705,7 +705,7 @@ D=drivers/noise/meteorlink-noise
 $D probe                                    # the JSON of the cameras; a bad manifest is said here, status 1
 $D check                                    # the checks and the codecs this machine can write
 $D acquire --out /tmp/night/Noise --duration-min 0.1 --segment-s 2 --status-s 2
-python3 segz.py info /tmp/night/Noise/recording/*.bin 2>/dev/null; ls -R /tmp/night/Noise
+python3 tools/segz.py info /tmp/night/Noise/recording/*.bin 2>/dev/null; ls -R /tmp/night/Noise
 ```
 
 `acquire` prints its status lines and, at the end, its summary (150 frames at 25 frames/s for 6 s); the folder
@@ -822,7 +822,7 @@ then `running`: a driver that refuses at once makes the start fail in the page. 
   `<driver> probe` (up to 5 min: USB after a reboot), then for the clock (up to 10 min, then records anyway). The
   disk or the camera not there in time, or the end of the night first: `failed`, with why. A stop meanwhile ends it.
 - **The per-frame logs of FMDT** of a run that has ended are packed into `fmdt/live/<run>/frame_logs.logz`
-  (`logz.py pack-night --run`, verified, the folder of the internal disk left as it is), one run at a time at a low
+  (`tools/logz.py pack-night --run`, verified, the folder of the internal disk left as it is), one run at a time at a low
   priority. At the end of the night the runs left go to a process of their own (a transient systemd unit
   `meteorlink-pack-<launch>`), so that the runner ends at once; on a resume, the runs of the launches before that are
   not packed yet are packed first.

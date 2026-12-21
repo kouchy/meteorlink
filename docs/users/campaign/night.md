@@ -446,7 +446,7 @@ Other buttons of the Ground truth panel:
   down (×½, ×¼); at most a minute. To look at, not to measure.
 
 Where the files of a night are: [The folder of a night](../night-layout.md). The compressed segments, and how to make
-them after a night with `segz.py compress`: [Raw segments](../../segment-format.md) and
+them after a night with `tools/segz.py compress`: [Raw segments](../../segment-format.md) and
 [Command line tools](../python.md#command-line-tools).
 
 ## Without a camera

@@ -4,7 +4,10 @@
 The code is in meteorlink/review/logz.py; the format is in docs/fmdt-log-format.md.
 """
 
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink, above tools/
 
 from meteorlink.review.logz import main
 

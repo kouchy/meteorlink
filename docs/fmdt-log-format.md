@@ -14,7 +14,7 @@ It sits in the folder of its run, in the night:
 <night>/<camera>/fmdt/live/<run>/frame_logs.logz
 ```
 
-This document is the reference. `logz.py` (reader, writer, command line; the code is in
+This document is the reference. `tools/logz.py` (reader, writer, command line; the code is in
 `meteorlink/review/logz.py`) is one implementation of it. The compressed segments of frames (`.binz`) are described
 the same way in [segment-format.md](segment-format.md).
 
@@ -138,15 +138,15 @@ second.
 
 ## 4. The command line
 
-`logz.py` needs Python 3.14 (module `compression.zstd`), or an older Python with the `zstandard` package. It never
+`tools/logz.py` needs Python 3.14 (module `compression.zstd`), or an older Python with the `zstandard` package. It never
 deletes nor overwrites anything: an existing destination is refused, the result is written as `<name>.part` and
 renamed at the end. The folders of logs are only read.
 
 **One folder of logs into one file, and the proof that nothing was lost:**
 
 ```bash
-python3 logz.py pack /path/to/run/log --out /path/to/night/fmdt/live/<run>/frame_logs.logz
-python3 logz.py verify /path/to/night/fmdt/live/<run>/frame_logs.logz --against /path/to/run/log
+python3 tools/logz.py pack /path/to/run/log --out /path/to/night/fmdt/live/<run>/frame_logs.logz
+python3 tools/logz.py verify /path/to/night/fmdt/live/<run>/frame_logs.logz --against /path/to/run/log
 ```
 
 `pack` refuses a folder that holds anything but `NNNNN.txt` files (it could not give it back). `verify` reads every
@@ -156,8 +156,8 @@ difference, on a file that is missing on either side, and on a file without foot
 **A whole night** whose runs name their log folder in `fmdt/live/<run>/log_path.txt`:
 
 ```bash
-python3 logz.py pack-night /path/to/night --dry-run
-python3 logz.py pack-night /path/to/night --jobs 8
+python3 tools/logz.py pack-night /path/to/night --dry-run
+python3 tools/logz.py pack-night /path/to/night --jobs 8
 ```
 
 Every run gets its `fmdt/live/<run>/frame_logs.logz`, verified against its folder right after it is written. A run whose
@@ -181,9 +181,9 @@ that is cut or damaged is left alone and nothing is written. Catalog computes no
 **Getting the text files back, or one frame:**
 
 ```bash
-python3 logz.py unpack frame_logs.logz --out /path/to/new_folder
-python3 logz.py cat frame_logs.logz 1998
-python3 logz.py info frame_logs.logz
+python3 tools/logz.py unpack frame_logs.logz --out /path/to/new_folder
+python3 tools/logz.py cat frame_logs.logz 1998
+python3 tools/logz.py info frame_logs.logz
 ```
 
 `unpack` creates the folder (refused when it exists) and writes `NNNNN.txt` exactly as FMDT did.

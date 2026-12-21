@@ -14,7 +14,7 @@ may be a button nobody presses before the night. This reads the files without ru
     without the rest, so it imports only itself and `meteorlink.core` (what it needs from the application comes
     through `review/host.py`); `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`.
 
-    python3 dev/check_names.py            campaign.py, catalog.py, segz.py..., the meteorlink package, drivers/
+    python3 dev/check_names.py            campaign.py, catalog.py, tools/*.py, the meteorlink package, drivers/
     python3 dev/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
 
 Exit status 0 when nothing is reported, 1 otherwise.
@@ -95,11 +95,12 @@ def is_python_program(path):
 
 
 def sources():
-    """The Python files of the dashboard itself: the ones next to campaign.py, the meteorlink package, and the camera
+    """The Python files of the dashboard itself: the ones next to campaign.py, tools/, the meteorlink package, and the camera
     drivers (drivers/*/: their .py files and their Python executables)."""
     drivers = [p for p in glob.glob(os.path.join(ROOT, "drivers", "**", "*"), recursive=True)
                if os.path.isfile(p) and (p.endswith(".py") or ("." not in os.path.basename(p) and is_python_program(p)))]
-    return sorted(glob.glob(os.path.join(ROOT, "*.py")) + glob.glob(os.path.join(ROOT, "meteorlink", "**", "*.py"), recursive=True)
+    return sorted(glob.glob(os.path.join(ROOT, "*.py")) + glob.glob(os.path.join(ROOT, "tools", "*.py"))
+                  + glob.glob(os.path.join(ROOT, "meteorlink", "**", "*.py"), recursive=True)
                   + drivers)
 
 

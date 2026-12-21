@@ -487,7 +487,7 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
             const int zfd = -1;
 #endif
             if (!zw.close()) logmsg("(WW) index of " + seg_name + ".binz not written: " + zw.error() +
-                                    " (the frames are readable, 'segz.py recover' rebuilds it)");
+                                    " (the frames are readable, 'tools/segz.py recover' rebuilds it)");
             if (zfd >= 0) {
 #ifdef __linux__
                 fdatasync(zfd);

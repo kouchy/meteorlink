@@ -1,5 +1,5 @@
 // Writer of compressed raw segments, the `.binz` format version 1 of MeteorLink (lossless, one record per frame).
-// The reference of the format is docs/segment-format.md of the dashboard; segz.py there reads, checks and converts
+// The reference of the format is docs/segment-format.md of the dashboard; tools/segz.py there reads, checks and converts
 // these files. Header only, no dependency on Pylon: basler_meteor_night.cpp and bin2binz.cpp include it.
 //
 // A file is: header (64 bytes) | one record per frame (16 bytes + payload) | index + footer, written by close().
@@ -89,7 +89,7 @@ inline void bitshuffle(const uint8_t* in, size_t n, uint8_t* out) {
     memcpy(out + 8 * q, in + 8 * q, n - 8 * q);
 }
 
-// What a writer picks when nothing is asked (as segz.py): the split of Mono12p for zstd, the bit planes on top for
+// What a writer picks when nothing is asked (as tools/segz.py): the split of Mono12p for zstd, the bit planes on top for
 // lz4, which has no entropy coder.
 inline uint8_t default_transform(Codec c, const std::string& pixel_format, size_t frame_bytes) {
     const uint8_t t = (pixel_format == "Mono12p" && frame_bytes % 3 == 0) ? T_SPLIT12P : T_IDENTITY;

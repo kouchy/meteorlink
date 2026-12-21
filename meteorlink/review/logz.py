@@ -10,12 +10,12 @@ own so that any frame is read by decoding one block), then an index (offset and 
 32-byte footer written when the file is closed. A file without footer (run in progress, or crashed) is read by
 walking its blocks.
 
-    python3 logz.py info FILE.logz
-    python3 logz.py pack LOG_FOLDER --out FILE.logz
-    python3 logz.py verify FILE.logz --against LOG_FOLDER
-    python3 logz.py unpack FILE.logz --out NEW_FOLDER
-    python3 logz.py cat FILE.logz FRAME
-    python3 logz.py pack-night NIGHT_FOLDER --jobs 8
+    python3 tools/logz.py info FILE.logz
+    python3 tools/logz.py pack LOG_FOLDER --out FILE.logz
+    python3 tools/logz.py verify FILE.logz --against LOG_FOLDER
+    python3 tools/logz.py unpack FILE.logz --out NEW_FOLDER
+    python3 tools/logz.py cat FILE.logz FRAME
+    python3 tools/logz.py pack-night NIGHT_FOLDER --jobs 8
 
 Nothing is ever deleted or overwritten by this tool: an existing destination is refused, the result is written under
 a temporary name and renamed at the end. Standard library only (zstd: compression.zstd of Python >= 3.14, else the
@@ -376,7 +376,7 @@ def cmd_pack(a):
     t = time.time()
     frames, raw, size = pack(a.folder, a.out, a.frames, a.level)
     print("%s: %d frames, %.1f MB -> %.1f MB, ratio %.1f, %.0f s" % (a.out, frames, raw / 1e6, size / 1e6, raw / max(1, size), time.time() - t))
-    print("The log folder is untouched. Check with: python3 logz.py verify %s --against %s" % (a.out, a.folder))
+    print("The log folder is untouched. Check with: python3 tools/logz.py verify %s --against %s" % (a.out, a.folder))
     return 0
 
 

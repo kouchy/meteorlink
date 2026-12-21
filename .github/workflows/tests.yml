@@ -35,7 +35,7 @@ jobs:
         run: |
           python dev/check_names.py
           python dev/check_page.py
-          python -m pyflakes campaign.py catalog.py night.py nightrun.py segz.py logz.py meteorlink drivers dev
+          python -m pyflakes campaign.py catalog.py nightrun.py tools meteorlink drivers dev
       - name: Test suites
         run: |
           failed=""

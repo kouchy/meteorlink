@@ -9,7 +9,7 @@ Everything that reads a recorded night, shared by Campaign and the Catalog: the 
 | [`meteorlink.review.frames`](#meteorlink.review.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.review.groundtruth`](#meteorlink.review.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
 | [`meteorlink.review.host`](#meteorlink.review.host) | What review/ asks of the application that embeds it. |
-| [`meteorlink.review.layout`](#meteorlink.review.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`night.py migrate`). |
+| [`meteorlink.review.layout`](#meteorlink.review.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`tools/night.py migrate`). |
 | [`meteorlink.review.logz`](#meteorlink.review.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
 | [`meteorlink.review.overlay`](#meteorlink.review.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
 | [`meteorlink.review.proposal`](#meteorlink.review.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
@@ -61,7 +61,7 @@ Catalog.
 
 **What the package must never do.** Import anything but itself and `meteorlink.core` (`dev/check_names.py` refuses
 it): what it needs from an application comes through `host`. Read a folder the host did not give
-(`review.night_allowed`, `clip_allowed`). Write in a recording (apart from the command line tools `segz.py` / `logz.py`, run by a user), with two exceptions decided by the application: the
+(`review.night_allowed`, `clip_allowed`). Write in a recording (apart from the command line tools `tools/segz.py` / `tools/logz.py`, run by a user), with two exceptions decided by the application: the
 ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in the folder of the camera, saved by Campaign only), and
 `trajectories.json` next to an FMDT run when the application calls `replay.set_traj_dir(replay.TRAJ_IN_RUN)`
 (Campaign does, the Catalog never). A reader of `formats` writes nothing, ever.
@@ -137,7 +137,7 @@ Nothing else in the package builds a path inside a night: `layout.Paths(folder)`
 `fmdt/meteor_clips`, `p.ground_truth`) and two files (`p.fmdt_index`, `p.gt_file`); a flat folder (a night of
 layout 1, an extract of the Catalog) is read as it is, everything at its root. `layout.cameras_of(night)` lists the folders of the cameras of a night of layout 3,
 `layout.night_name(start_utc, tz)` names a night after the date of its evening. The module is also the code of
-`night.py migrate` ([Night layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
+`tools/night.py migrate` ([Night layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
 
 ```python
 from meteorlink.review import layout
@@ -149,7 +149,7 @@ for cam in layout.cameras_of("/data/nights/2026-12-13"):     # [] for a night of
 ### segz and logz: the reference implementations of the formats
 
 `segz` reads and writes the compressed segments (`.binz`), `logz` the packed FMDT per-frame logs (`.logz`); both are
-also command line tools (`segz.py`, `logz.py` at the root). The specifications, not the code, are the reference:
+also command line tools (`tools/segz.py`, `tools/logz.py`: [tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md)). The specifications, not the code, are the reference:
 [raw segments](../../segment-format.md), [per-frame logs](../../fmdt-log-format.md). A file without its footer (being
 written, or cut by a crash) stays readable: its records are scanned.
 
@@ -213,7 +213,7 @@ writes FF and FTPdetectinfo files.
 | Change | Files to touch | Tests and docs |
 |---|---|---|
 | A new format reader | `formats/<name>.py` (`Reader` with `name`, `description`, `probe`, `open`; a `Session`); `NAMES` and `_MODULES` in `formats/__init__.py`; for the viewer, a `PiecesNight` in `rmsnight.py` and `night_of`; in the Catalog, `VIEWER_FORMATS` / `EXTRACT_FORMATS` of `catalog/web.py` | a `dev/test_<name>.py` with a fixture made on the fly (as `dev/rms_fixture.py`); [Formats](../../users/formats.md), [The Python package](../../users/python.md) |
-| A change of the segment or log format | the specification first, then `segz.py` / `logz.py` (and the acquisition, which writes them) | `dev/test_segz.py`, `dev/test_logz.py` (damaged files too); `docs/segment-format.md`, `docs/fmdt-log-format.md` |
+| A change of the segment or log format | the specification first, then `tools/segz.py` / `tools/logz.py` (and the acquisition, which writes them) | `dev/test_segz.py`, `dev/test_logz.py` (damaged files too); `docs/segment-format.md`, `docs/fmdt-log-format.md` |
 | Something the viewer needs from the application | a method of `host.Host` with an answer for "nothing", then `campaign/reviewhost.py` and `CatalogHost` in `catalog/web.py` | `python3 dev/check_names.py` (the layers) |
 | A new field of a label | `review.gt_save` (checked and copied field by field), `groundtruth.Store`; `proposal.FIELDS` if a proposal may carry it | `dev/test_proposal.py`; the page `static/app/replay/groundtruth.js` |
 | A new class of label | `groundtruth.CLASSES` (keys 1-6 follow its order), the colours of `overlay.CLASS_RGB` and of the page | [Keyboard shortcuts](../../users/shortcuts.md) |

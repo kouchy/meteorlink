@@ -1,5 +1,5 @@
 // Compress a raw segment (seg_*.bin) into the .binz format with the writer of the acquisition program (segz.hpp).
-// A test tool: the files are meant to be checked with `segz.py verify --against` of the dashboard.
+// A test tool: the files are meant to be checked with `tools/segz.py verify --against` of the dashboard.
 // Usage: bin2binz <in.bin> <out.binz> <width> <height> <pixel_format> <frame_bytes> <none|zstd|lz4> [level]
 #include <chrono>
 #include <cstdio>

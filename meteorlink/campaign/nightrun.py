@@ -63,7 +63,7 @@ SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this lon
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
 END_GRACE_S = 300          # a driver still there this long after the end of the night is stopped
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
-LOGZ = os.path.join(ROOT, "logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
+LOGZ = os.path.join(ROOT, "tools/logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
 TICK_S = 0.5
 EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2   # of a driver (contract 1)
 
@@ -602,9 +602,9 @@ class Runner:
 
     # --- the per-frame logs of FMDT: packed after each run ---------------------------------------------------------
     # FMDT writes one file per frame on the internal disk (fmdt/live/<run>/log_path.txt says where). Once a run has
-    # ended, `logz.py pack-night --run` packs them into fmdt/live/<run>/frame_logs.logz and verifies it, at a low
+    # ended, `tools/logz.py pack-night --run` packs them into fmdt/live/<run>/frame_logs.logz and verifies it, at a low
     # priority; the log folder is left as it is. What is not packed at the end of the night is handed to a unit of its
-    # own (the runner ends, the packing goes on); a run left unpacked is packed later by hand: logz.py pack-night.
+    # own (the runner ends, the packing goes on); a run left unpacked is packed later by hand: tools/logz.py pack-night.
     def pack_cmd(self, out, runs):
         cmd = [sys.executable, "-B", LOGZ, "pack-night", out, "--jobs", "1"]
         for r in runs:
@@ -616,7 +616,7 @@ class Runner:
             if self.packer.poll() is None:
                 return
             if self.packer.returncode:
-                self.say("(WW) per-frame logs of FMDT run %s not packed (exit code %s): logz.py pack-night later"
+                self.say("(WW) per-frame logs of FMDT run %s not packed (exit code %s): tools/logz.py pack-night later"
                          % (self.packing, self.packer.returncode))
             self.packer = self.packing = None
         if not self.pack_queue or not os.path.isfile(LOGZ):
@@ -656,7 +656,7 @@ class Runner:
             if r.returncode == 0:
                 self.say("(II) per-frame logs of FMDT: %d run(s) packed by the unit %s" % (len(runs), unit))
             else:   # a process started here would be killed with this unit when the runner ends: left to the hand
-                self.say("(WW) per-frame logs of FMDT of %d run(s) not packed (systemd-run: %s): python3 logz.py "
+                self.say("(WW) per-frame logs of FMDT of %d run(s) not packed (systemd-run: %s): python3 tools/logz.py "
                          "pack-night '%s'" % (len(runs), r.stderr.strip()[-200:] or r.returncode, out))
             return
         try:
@@ -665,7 +665,7 @@ class Runner:
                                  stdout=lf, stderr=subprocess.STDOUT, cwd=ROOT, start_new_session=True)
             self.say("(II) per-frame logs of FMDT: %d run(s) packed by a process of its own" % len(runs))
         except OSError as e:
-            self.say("(WW) per-frame logs of FMDT not packed (%s): logz.py pack-night %s" % (e, out))
+            self.say("(WW) per-frame logs of FMDT not packed (%s): tools/logz.py pack-night %s" % (e, out))
 
     # --- the night ---------------------------------------------------------------------------------------------------
     def main(self):
@@ -932,10 +932,10 @@ class Runner:
                     self.pack_queue.insert(0, self.packing)
                 left = [r for r in self.pack_queue if r]
                 if left:
-                    self.say("(WW) per-frame logs of FMDT of %d run(s) not packed (shutdown): python3 logz.py pack-night '%s'"
+                    self.say("(WW) per-frame logs of FMDT of %d run(s) not packed (shutdown): python3 tools/logz.py pack-night '%s'"
                              % (len(left), out))
         except Exception as e:   # noqa: BLE001 (a timeout of systemd-run, anything)
-            self.say("(WW) per-frame logs of FMDT not handed over (%s): python3 logz.py pack-night '%s'" % (e, out))
+            self.say("(WW) per-frame logs of FMDT not handed over (%s): python3 tools/logz.py pack-night '%s'" % (e, out))
         fm = dict(self.run.get("fmdt") or {}, state="ended" if self.run.get("fmdt", {}).get("state") != "off" else "off")
         overdue = getattr(self, "overdue", False)
         if by_us and not stop_asked and not overdue:

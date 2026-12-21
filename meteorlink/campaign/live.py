@@ -107,7 +107,7 @@ def black_measure(camera=None):
 
 
 def compress_estimate(camera=None):
-    """What the lossless codecs of segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
+    """What the lossless codecs of tools/segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
     on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
     than a native writer's: they bound from below what the machine can do."""
     if camera is None:
