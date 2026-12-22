@@ -83,7 +83,7 @@ night runs. Write in a night folder: the driver, FMDT and the runner do (the gro
 (`start_several`: one entry per camera with its own settings, codec, FMDT preset and folder of the nights, on top
 of the choices common to all; one start after the other, each with its own result). For each camera `plan_of`
 builds the plan: the folder of the nights (the one sent, else the default one of `disks`), the night and, in it,
-the folder of the camera (its name, `camnames`: layout 3), or a custom output folder; `--until` or a duration; the
+the folder of the camera (its name, `camnames`: layout 3), or a custom output folder; the end or a duration; the
 camera (`drivers.camera`, seen now by its driver), its settings (`drivers.check_settings`), the checks of the
 driver (`drivers.check`: an error refuses the start), the codec (one of those the driver writes), the FMDT preset
 (or no detection: asked, or a driver with `fmdt = false`). Then `nightctl.start(plan, rid)` writes `plan.json` and
@@ -92,8 +92,8 @@ refused).
 
 `stop_night(p)` stops the night of one camera (`runner`), of several (`runners`) or of all (`all`):
 `nightctl.stop(rid)` writes `stop.json` and sends SIGTERM to the runner, which stops the driver cleanly.
-`set_night_end(p)` moves the end of one runner earlier (`end_override.json`); the thread `end_watch()`, started by
-`campaign.py`, stops the night at that time.
+`set_night_end(p)` moves the end of one runner, earlier or later (`end_override.json`): the runner reads it all along and stops
+the driver itself at the end of the night, so that the end holds even while the dashboard is down.
 
 ### night and procs: the state, read again every time
 

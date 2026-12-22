@@ -6,7 +6,7 @@ import {MON, poll} from './status.js';
 import {optRows} from '../start/options.js';
 import {FP_KEYS, fpValues, mInit, setMInit} from '../start/presets.js';
 
-// ---- Monitor: end of the night, always shown in UTC AND local time; it can be moved earlier during the night ----
+// ---- Monitor: end of the night, always shown in UTC AND local time; it can be moved, both ways, during the night ----
 const tzName = t => tzLabel(t);
 const p2 = n => String(n).padStart(2, '0');
 const fmtUtc = t => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
@@ -25,14 +25,14 @@ export function renderEnd(s) {
   const end = n.end_iso ? Date.parse(n.end_iso) : null, planned = n.end_planned_iso ? Date.parse(n.end_planned_iso) : null;
   $('#m_endNow').innerHTML = end
     ? `Ends at <b>${fmtUtc(end).slice(11)} UTC</b> · <b>${fmtLoc(end).slice(11)} ${esc(tzName(end))}</b> (${fmtUtc(end).slice(0, 10)} UTC)` +
-      ` | in ${fmtDur(n.remaining_s)} | ` + (n.end_override ? `<span class="lvl warn">moved earlier here</span> (planned: ${fmtUtc(planned).slice(11)} UTC · ${fmtLoc(planned).slice(11)} ${esc(tzName(planned))})` : 'planned at the start (--until)')
+      ` | in ${fmtDur(n.remaining_s)} | ` + (n.end_override ? `<span class="lvl warn">moved ${n.end_override === 'later' ? 'later' : 'earlier'} here</span> (planned: ${planned ? `${fmtUtc(planned).slice(11)} UTC · ${fmtLoc(planned).slice(11)} ${esc(tzName(planned))}` : 'none'})` : 'planned at the start')
     : 'No end time: the night runs until it is stopped (Stop night).';
   const key = (n.started || '') + '|' + (n.end_iso || '');
   if (end && mEndInit !== key && document.activeElement !== $('#m_endT')) { mEndInit = key; mEndField(end); }
-  setDis('#m_endReset', n.end_override ? '' : 'the end is already the planned one');
+  setDis('#m_endReset', n.stopping ? 'the night is stopping' : !n.end_override ? 'the end is already the planned one'
+    : planned && planned <= Date.now() + 30000 ? 'the planned end is over (Stop night stops now)' : '');
   const t = mEndParsed();
-  setDis('#m_endApply', isNaN(t) ? 'type a date and time' : t <= Date.now() + 30000 ? 'this time is in the past (Stop night stops now)'
-    : planned && t > planned + 500 ? `later than the planned end (${fmtUtc(planned).slice(11)} UTC): the acquisition stops itself then` : '');
+  setDis('#m_endApply', n.stopping ? 'the night is stopping' : isNaN(t) ? 'type a date and time' : t <= Date.now() + 30000 ? 'this time is in the past (Stop night stops now)' : '');
 }
 export function renderLive(s) {   // Monitor: change the 4 FMDT settings of the running night
   const n = s.night || {}, f = s.fmdt || {};
@@ -74,8 +74,10 @@ export function init() {
   $('#m_endT').addEventListener('input', () => ST && renderEnd(ST));
   $('#m_endApply').onclick = () => busy($('#m_endApply'), async () => {
     const t = mEndParsed(); if (isNaN(t)) return;
+    const left = ST && ST.disk && ST.disk.hours_left, full = left != null && (t - Date.now()) / 3.6e6 > left;   // more night than disk
     if (!await ask({title: 'Change the end of the night?', yes: 'Set the end', html:
-      `The night will stop cleanly at <b>${fmtUtc(t).slice(11)} UTC</b> · <b>${fmtLoc(t).slice(11)} ${esc(tzName(t))}</b> (${fmtUtc(t).slice(0, 10)} UTC), in ${fmtDur((t - Date.now()) / 1000)}.`})) return;
+      `The night will stop cleanly at <b>${fmtUtc(t).slice(11)} UTC</b> · <b>${fmtLoc(t).slice(11)} ${esc(tzName(t))}</b> (${fmtUtc(t).slice(0, 10)} UTC), in ${fmtDur((t - Date.now()) / 1000)}.`
+      + (full ? `<br><span class="lvl warn">The disk is full before that: about ${fmtDur(left * 3600)} of recording left.</span>` : '')})) return;
     const r = await api('/api/night/end', {until: fmtUtc(t).replace(' ', 'T'), runner: MON.rid});
     if (r.error) notify('error', 'End not changed: ' + r.error); else notify('ok', `The night will stop at ${fmtUtc(t).slice(11)} UTC · ${fmtLoc(t).slice(11)} ${tzName(t)}`);
     mEndInit = null; await poll();

@@ -339,7 +339,7 @@ While a night runs, Monitor also offers:
 
 | Block | What |
 |---|---|
-| End of the night | moves the stop time **earlier** (typed in UTC or local time); *Back to the planned end* undoes it |
+| End of the night | moves the stop time, **earlier or later** (typed in UTC or local time), as many times as needed while the night runs; *Back to the planned end* undoes it. The page warns when the disk would be full before |
 | FMDT detection settings · live | the 4 preset settings and other FMDT options, **Take the values of** fills them from a preset; **Apply now**: FMDT alone restarts with them (about 3 s not analysed); the raw recording goes on. **Stop FMDT** ends FMDT cleanly (its tracks are written), or starts it again |
 | Meteor clips | the clips of the night; a click opens the player |
 
@@ -347,7 +347,7 @@ While a night runs, Monitor also offers:
 appears in Monitor. When several cameras record, **Stop nights…** asks which ones (the one shown in Monitor is
 ticked), or all of them; the others go on. While it stops, the button becomes **■ Stopping… (force)**; clicking it offers to **force the stop**: the camera driver is killed at once (the
 segment being written may be cut). A driver that has not ended 4 min after the stop is killed by the night runner
-anyway; one still running 5 min after the planned end of the night is stopped.
+anyway. The end of the night works in the same way: the runner stops the driver cleanly at the time set.
 
 **Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
 H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not

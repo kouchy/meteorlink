@@ -33,7 +33,7 @@ reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteo
 | `POST /api/start` | see [below](#post-apistart) | start the night of one or several cameras |
 | `POST /api/start/check` | `options` or `fmdt_live`, `more` | check FMDT options typed by hand; changes nothing (open to observers) |
 | `POST /api/stop` | `runner`, or `runners: [...]`, or `all: true`; `escalate` | stop a night; `escalate`: **Force the stop** of a night that is stopping |
-| `POST /api/night/end` | `runner`; `until` (UTC) or `reset: true` | move the end of a night earlier, or back to the planned end |
+| `POST /api/night/end` | `runner`; `until` (UTC) or `reset: true` | move the end of a night, earlier or later, or back to the planned end |
 | `GET /api/paths` | `folder` (a folder that Replay may read) | the rows of **Files & folders** for an acquisition recorded before: `{"write": [{"what", "path", "info"}], "read": [], "past": true, "planned": false, "folder", "night"}`; 400 for a folder that is not one of the nights |
 | `GET /api/log` | `which=acq\|console\|preview\|fmdt\|fmdt_err\|fmdt_out`, `n` (lines, 5000 at most), `run` (an FMDT run), `runner`, `camera` (of a preview) | the Logs tab |
 | `POST /api/sounds/ack` | | acknowledge the alerts (a night that stopped by itself) |

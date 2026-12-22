@@ -20,6 +20,7 @@ from meteorlink.campaign.nightname import default_day
 from meteorlink.review import layout
 
 START_LOCK = threading.Lock()
+END_MAX_H = 48      # an end moved further away than this is a mistake of date
 START_GRACE_S = 30  # a night started less than this ago may not show its runner yet
 NO_FOLDER = "no folder of the nights yet: choose one in Machine > Disks and folders"
 
@@ -278,15 +279,23 @@ def _start_night(p):
 
 
 def set_night_end(p):
-    """Monitor: new end of the night of a camera (UTC). Earlier than its planned end: the dashboard stops the night
-    itself at that time (end_watch). Later: impossible, the driver stops itself at its --until."""
+    """Monitor: new end of the night of a camera (UTC), earlier or later than the planned one, or reset: back to the
+    planned one. Written in end_override.json, which the runner of the night reads and applies by itself."""
     rid, err = runner_of(p)
     if err:
         return 400, {"error": err}
     night, procs, state = current_night(rid)
     if not night["running"]:
         return 409, {"error": "no night running"}
+    if night.get("stopping"):
+        return 409, {"error": "the night is stopping: its end cannot be moved any more"}
+    if not (state.get("run") or {}).get("runner_ends"):
+        return 409, {"error": "the night is not started yet, or an earlier version of MeteorLink started it: its end "
+                              "cannot be moved (Stop night stops it)"}
     if p.get("reset"):
+        planned = night.get("end_planned")
+        if planned and planned < time.time() + 30:
+            return 400, {"error": "the planned end is over: use Stop night to stop now"}
         set_end_override(rid, None)
         return 200, {"ok": True, "end": iso(night.get("end_planned"))}
     try:
@@ -296,27 +305,10 @@ def set_night_end(p):
         return 400, {"error": "the end time must be YYYY-mm-ddTHH:MM:SS (UTC)"}
     if t < time.time() + 30:
         return 400, {"error": "the end time is in the past (or less than 30 s away): use Stop night to stop now"}
-    planned = night.get("end_planned")
-    if planned and t > planned:
-        return 400, {"error": "the night was started to end at %s UTC and the driver stops itself then: a later end "
-                              "cannot be set while it runs" % iso(planned)[:19].replace("T", " ")}
+    if t > time.time() + END_MAX_H * 3600:
+        return 400, {"error": "the end time is more than %d h away: is the date right?" % END_MAX_H}
     set_end_override(rid, t)
     return 200, {"ok": True, "end": iso(t)}
-
-
-def end_watch():
-    """Stops the running night at the end set from Monitor (earlier than its planned end)."""
-    while True:
-        try:
-            for night, _, _ in current_nights():
-                if (night["running"] and night.get("end_override") and night.get("end")
-                        and time.time() >= night["end"] and not night.get("stopping")):
-                    print("end of the night of %s set from the dashboard reached: stopping" % night.get("camera_name"),
-                          flush=True)
-                    stop_night({"runner": night.get("runner") or ""})
-        except Exception as e:  # keep watching whatever happens
-            print("end_watch:", e, flush=True)
-        time.sleep(2)
 
 
 def stop_night(p):

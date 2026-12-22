@@ -15,6 +15,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - Night layout 3: `<night>/<camera>/`, with `night.py migrate` from layouts 1 and 2, and back.
 - Compressed segments (`.binz`: zstd or lz4, lossless) and compressed FMDT logs (`.logz`); lossless zstd is the
   compression chosen by default.
+- The end of a night can be moved later as well as earlier while it runs (Monitor); the night runner applies it, even
+  when the dashboard is down.
 - Time log: the clock of the machine noted through the night, whatever the time source (GPS, Internet, a server of
   the network).
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,

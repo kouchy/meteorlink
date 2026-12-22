@@ -7,6 +7,7 @@ depend on Campaign: a crash, a stop or an update of the dashboard leaves the cam
 Campaign only reads run.json, which this program keeps up to date, and asks for things by files and signals:
 
     stop.json + SIGTERM   stop the night (the driver closes its segments, FMDT writes its tracks)
+    end_override.json     another end, earlier or later than the one of the plan (read all along: no signal)
     SIGUSR1               restart FMDT (new values in fmdt_live.json, or fmdt_paused created / removed)
     SIGUSR2               FMDT given up after a crash loop: try it again
 
@@ -61,7 +62,6 @@ WAIT_STEP_S = 5
 DRIVER_UP_S = 8            # the driver has lived this long: the night is "running" (a refusal comes before)
 SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this long (its handlers installed)
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
-END_GRACE_S = 300          # a driver still there this long after the end of the night is stopped
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
 LOGZ = os.path.join(ROOT, "tools/logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
 TICK_S = 0.5
@@ -84,7 +84,7 @@ def files(state_dir, rid=None):
     return {"dir": d, "plan": os.path.join(d, "plan.json"), "run": os.path.join(d, "run.json"),
             "stop": os.path.join(d, "stop.json"), "live": os.path.join(d, "fmdt_live.json"),
             "paused": os.path.join(d, "fmdt_paused"), "settings": os.path.join(d, "camera_settings.toml"),
-            "ack": os.path.join(d, "acknowledged.json")}
+            "ack": os.path.join(d, "acknowledged.json"), "end": os.path.join(d, "end_override.json")}
 
 
 def read_json(path, default=None):
@@ -221,6 +221,14 @@ def plan_end(plan):
     return None
 
 
+def night_end(plan, path):
+    """(the end of the night now, whether it was moved from Monitor): the one of end_override.json (path) when it is
+    about this plan, else the planned one."""
+    ov = read_json(path, {})
+    t = ov.get("t") if isinstance(ov, dict) and ov.get("plan_id") == plan.get("plan_id") else None
+    return (float(t), True) if isinstance(t, (int, float)) else (plan_end(plan), False)
+
+
 def fmdt_args(preset, live):
     """The options of FMDT from the preset of the night, the values applied live first (FMDT keeps the first
     occurrence of an option): the 4 detection settings, the live options, then the other settings and options of the
@@ -259,6 +267,7 @@ class Runner:
         self.gps_next = 0.0
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
+        self.ended = False         # the end of the night came: the driver was asked to stop by this runner
         self.usr1 = self.usr2 = False
         self.force = False         # a second SIGTERM while stopping: the driver is killed at once
         self.log_f = None
@@ -289,6 +298,10 @@ class Runner:
         except OSError as e:
             print("run.json not written: %s" % e, flush=True)
 
+    def end(self):
+        """The end of the night, as it is now: Monitor may move it, both ways, while the night runs."""
+        return night_end(self.plan, self.f["end"])[0]
+
     # --- deciding what to do -------------------------------------------------------------------------------------
     def decide(self):
         """'fresh', 'resume' or None (nothing to do), from the plan and what the last runner of this plan wrote."""
@@ -306,7 +319,7 @@ class Runner:
         self.run = prev
         if prev.get("status") in STATUS_FINAL:
             return None
-        end = plan_end(plan)
+        end = self.end()
         stop = read_json(self.f["stop"], {}) or {}
         why = None
         if stop.get("plan_id") == plan["plan_id"]:
@@ -331,8 +344,8 @@ class Runner:
     def wait_for(self, what, ready, limit_s, launch):
         """Waits until ready() gives None (ready) or limit_s, the end of the night or a stop: None, or why not."""
         t0, said = time.time(), False
-        end = plan_end(self.plan)
         while not self.term:
+            end = self.end()
             why = ready()
             if why is None:
                 if said:
@@ -509,9 +522,7 @@ class Runner:
         cmd = [p["driver"]["binary"], "acquire", "--out", out, "--settings", self.f["settings"]]
         if p.get("camera"):
             cmd += ["--camera", p["camera"]]
-        end = plan_end(p)
-        if end is not None:
-            cmd += ["--until", dt.datetime.fromtimestamp(end, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")]
+        # no --until: this runner stops the driver at the end of the night, which Monitor may move
         for opt, key in (("--segment-s", "segment_s"), ("--compress", "compress"), ("--compress-level", "compress_level"),
                          ("--min-free-gb", "min_free_gb"), ("--ram-mb", "ram_mb")):
             if p.get(key) not in (None, ""):
@@ -687,7 +698,7 @@ class Runner:
         self.run.pop("waiting", None)   # of a launch that ended while it waited
         self.run["launches"] = self.run.get("launches", []) + [launch]
         self.run.pop("fmdt", None)
-        self.save(status="starting")
+        self.save(status="starting", runner_ends=True)   # the end is applied here, not by the driver: it may be moved
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, self._on_term)
         signal.signal(signal.SIGUSR1, self._on_usr1)
@@ -782,14 +793,18 @@ class Runner:
         self.start_gps(out, launch)
         self.usr1 = False   # asked while the runner waited: FMDT starts with the values of now anyway
         self.start_driver(out, fifo)
-        self.save(fifo=fifo, end=iso(plan_end(p)),   # "starting" until the driver has lived DRIVER_UP_S
+        end = self.end()
+        self.save(fifo=fifo, end=iso(end),   # "starting" until the driver has lived DRIVER_UP_S
                   fmdt={"state": "waiting" if fifo else "off", "why_off": p["fmdt"].get("why_off")})
         last_save = 0.0
         stop_sent = None
         up = False
-        end = plan_end(p)
         while self.driver.poll() is None:
             now = time.monotonic()
+            if stop_sent is None and self.end() != end:
+                end = self.end()
+                self.say("(II) end of the night set from Campaign: %s" % (iso(end) or "none, until it is stopped"))
+                self.save(end=iso(end))
             if not up and stop_sent is None and now - self.driver_t0 >= DRIVER_UP_S:
                 up = self.up = True
                 self.save(status="running")
@@ -798,9 +813,9 @@ class Runner:
                 self.stopping = True
                 self.driver.send_signal(signal.SIGTERM)
                 self.save(status="stopping")
-            if stop_sent is None and end is not None and time.time() > end + END_GRACE_S:
-                self.overdue = True
-                self.say("(WW) the camera driver still runs %d s after the end of the night: stopped" % END_GRACE_S)
+            if stop_sent is None and end is not None and time.time() >= end and now - self.driver_t0 >= 1.0:
+                self.ended = True
+                self.say("(II) end of the night: the camera driver is stopped")
                 stop_sent = now
                 self.stopping = True
                 self.driver.send_signal(signal.SIGTERM)
@@ -937,15 +952,15 @@ class Runner:
         except Exception as e:   # noqa: BLE001 (a timeout of systemd-run, anything)
             self.say("(WW) per-frame logs of FMDT not handed over (%s): python3 tools/logz.py pack-night '%s'" % (e, out))
         fm = dict(self.run.get("fmdt") or {}, state="ended" if self.run.get("fmdt", {}).get("state") != "off" else "off")
-        overdue = getattr(self, "overdue", False)
-        if by_us and not stop_asked and not overdue:
+        ended = self.ended
+        if by_us and not stop_asked and not ended:
             # SIGTERM that Campaign did not ask for: the machine shuts down, or systemd stops the unit
             self.say("(WW) stopped by the system (shutdown?): the night may be resumed at the next start")
             self.save(status="interrupted", fmdt=fm)
             return 0
-        if rc in (EXIT_OK,) or asked or overdue:
-            why = ("stopped from Campaign" if asked else "the camera driver did not end at the end of the night: stopped"
-                   if overdue else "its end time, or the end of its input")
+        if rc in (EXIT_OK,) or asked or ended:
+            why = ("stopped from Campaign" if asked else "its end time" + ("" if rc == EXIT_OK else
+                   " (the camera driver did not end cleanly: exit code %s)" % rc) if ended else "the end of the input of the camera")
             self.say("(II) night finished: %s" % why)
             self.save(status="finished", ended=iso(time.time()), outcome=why, rc=rc, fmdt=fm)
             return 0
@@ -961,7 +976,10 @@ class Runner:
         return 0
 
     def _on_term(self, signum, frame):
-        if self.term or getattr(self, "stopping", False):   # a stop already sent (by Campaign, or at the end overdue)
+        stop = read_json(self.f["stop"], {}) if self.ended and not self.term else None
+        if stop is not None and not (isinstance(stop, dict) and stop.get("force")):
+            pass   # already stopping at the end of the night: a Stop or a shutdown meanwhile must not cut it short
+        elif self.term or getattr(self, "stopping", False):   # a stop already sent
             self.force = True   # asked again while stopping: Campaign's "Force the stop"
         self.term = True
 

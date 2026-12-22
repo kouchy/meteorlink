@@ -23,10 +23,6 @@ def tag_time(tag):
         return None
 
 
-def end_override_file(rid):
-    return os.path.join(nightctl.files(rid)["dir"], "end_override.json")
-
-
 CAMPAIGN_START = time.time()
 
 
@@ -111,10 +107,10 @@ def night_of(rid, plan, run):
         night["stopping"] = False
     end = nightrun.plan_end(plan) if plan else None
     night["end_planned"] = end
-    ov = read_json(end_override_file(rid), {}) or {} if plan else {}
-    if running and ov.get("plan_id") == plan.get("plan_id") and ov.get("t") and (end is None or ov["t"] < end):
-        end = ov["t"]
-        night["end_override"] = True
+    if plan:
+        end, moved = nightrun.night_end(plan, nightctl.files(rid)["end"])
+        if moved:
+            night["end_override"] = "later" if night["end_planned"] is not None and end > night["end_planned"] else "earlier"
     night["end"] = end
     return night, procs, {"plan": plan, "run": run}
 
@@ -134,15 +130,16 @@ def runner_of(p):
 
 
 def set_end_override(rid, t):
-    """The end of the night of the runner rid moved earlier from Monitor (None: back to the planned end)."""
+    """The end of the night of the runner rid set from Monitor, earlier or later (None: back to the planned end);
+    the runner reads it."""
     plan = nightctl.plan(rid)
     if t is None:
         try:
-            os.remove(end_override_file(rid))
+            os.remove(nightctl.files(rid)["end"])
         except FileNotFoundError:
             pass
     else:
-        write_json(end_override_file(rid), {"plan_id": plan.get("plan_id"), "t": t, "set": iso(time.time())})
+        write_json(nightctl.files(rid)["end"], {"plan_id": plan.get("plan_id"), "t": t, "set": iso(time.time())})
 
 
 def meteors_info(out, launch, n=12):

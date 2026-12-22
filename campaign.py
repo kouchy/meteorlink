@@ -31,7 +31,6 @@ from meteorlink import roles
 
 from meteorlink.core import CFG, HERE, STATE_DIR, hold_lock
 from meteorlink.campaign.disks import automount_loop, load as config_error, night_bases
-from meteorlink.campaign.launch import end_watch
 from meteorlink.campaign.status import SYSMON, build_status
 from meteorlink.web import Handler, ROLES
 
@@ -68,7 +67,6 @@ def main(argv=None):
     lock = hold_lock(os.path.join(STATE_DIR, "campaign.lock"))   # one Campaign per user, held until the process ends
     reviewhost.install()   # review/ asks the campaign where the nights are and which one is running
     threading.Thread(target=SYSMON.loop, daemon=True).start()
-    threading.Thread(target=end_watch, daemon=True).start()
     machine.night_running = lambda: nightctl.running()
     machine.start()
     netconf.start()   # the order of the Internet sources, the watch on the one in use

@@ -1211,7 +1211,7 @@ def night_dict(w, now):
              error=None, error_id=None, waiting=None, runner_lost=False)
     d.update(console_log=r["console_log"], out=n.folder, stopping=bool(running and r.get("stop_at")), end_planned=r["end_planned"])
     if running and r.get("end_override"):
-        d["end_override"] = True
+        d["end_override"] = "later" if r["end_planned"] is not None and r["end"] > r["end_planned"] else "earlier"
     d["end"] = r["end"]
     return d
 
@@ -1379,7 +1379,7 @@ def build_status(w, now):
             if step is not None:
                 alert("warn", "the night stops in %s, at %s UTC (%s)"
                       % (fmt_left(rem / 3600) if rem >= 60 else "%d s" % rem, ut(night["end"], "%H:%M"),
-                         "moved earlier from the dashboard" if night.get("end_override") else "--until given at the start"),
+                         "moved %s from the dashboard" % night["end_override"] if night.get("end_override") else "end set at the start"),
                       key="end-soon|%d" % step)
     if clock["follows_choice"] is False:
         alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
@@ -1934,9 +1934,6 @@ def set_night_end(w, now, p):
         return 400, {"error": "the end time must be YYYY-mm-ddTHH:MM:SS (UTC)"}
     if t < now + 30:
         return 400, {"error": "the end time is in the past (or less than 30 s away): use Stop night to stop now"}
-    if r["end_planned"] is not None and t > r["end_planned"]:
-        return 400, {"error": "the acquisition was started with --until %s UTC and stops itself then: a later end is not possible "
-                              "(stop the night and start it again)" % ut(r["end_planned"], "%H:%M:%S")}
     r["end"], r["end_override"] = t, True
     return 200, {"ok": True, "end": iso(t)}
 

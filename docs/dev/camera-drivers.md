@@ -27,7 +27,7 @@ holds. Some names on this page (`run_night`, `acq`) come from there.
 | Check the camera before a night | `<driver> check --camera ID --settings F` (at most 60 s): its checks become lines of the pre-flight checks | `campaign/drivers.py`, `campaign/checks.py` |
 | Apply the camera settings, without recording | `<driver> configure --camera ID --settings F [--reset] [--save FILE]` (at most 120 s) | `campaign/camera.py` |
 | Show the camera before a night (live view) | `<driver> preview --out <RAM folder> --duration-min M`; Campaign reads the newest frame | `campaign/camera.py`, `campaign/live.py` |
-| Record a night | the night runner runs `<driver> acquire --out <night>/<camera> --settings F --until ... --fmdt-fifo ...` | `campaign/nightrun.py` |
+| Record a night | the night runner runs `<driver> acquire --out <night>/<camera> --settings F --fmdt-fifo ...`, without an end: it stops the driver (SIGTERM) at the end of the night, which Monitor may move | `campaign/nightrun.py` |
 | Follow the night | the pids of `run.json` (the night runner); the status lines of `acquisition.log`; `session_*.json`; `summary_*.txt` | `campaign/procs.py`, `campaign/night.py`, `campaign/acqlog.py`, `campaign/status.py` |
 | Stop the night | `stop.json` and SIGTERM to the night runner, which passes SIGTERM to the driver | `campaign/nightctl.py`, `campaign/nightrun.py` |
 | Restart FMDT with new settings | SIGUSR1 to the night runner, which sends SIGUSR1 to the driver: it closes the FIFO, FMDT ends, the runner starts it again | `campaign/fmdt.py`, `campaign/nightrun.py` |
@@ -244,7 +244,7 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 | Option | Default | |
 |---|---|---|
 | `--out DIR` | required | the folder of the camera (`<night>/<camera>/`, created when missing): the driver writes in its sub-folders (below) |
-| `--until YYYY-mm-ddTHH:MM:SS` | | UTC end time; or `--duration-min M`; neither: until SIGTERM |
+| `--until YYYY-mm-ddTHH:MM:SS` | | UTC end time; or `--duration-min M`; neither: until SIGTERM, as the night runner does |
 | `--segment-s S` | 120 | seconds of frames per segment (Start: **Segment length**, 10 to 3600 s) |
 | `--status-s S` | 10 | seconds between two status lines |
 | `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) (Start: **Keep free on the disk**) |
@@ -775,7 +775,7 @@ atomically (`<state>/night/`: the one runner of before, still read):
 | `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch`, the `pids` (runner, driver, FMDT, GPS), `error` and `error_id`, `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
 | `stop.json` | Campaign (Stop) | the night is to end; with SIGTERM to the runner |
 | `fmdt_live.json`, `fmdt_paused` | Campaign (Monitor) | new FMDT values, FMDT stopped; with SIGUSR1 to the runner |
-| `end_override.json` | Campaign (Monitor) | an earlier end, which Campaign itself reaches with a stop |
+| `end_override.json` | Campaign (Monitor) | another end of the night, earlier or later: the runner reads it all along |
 | `acknowledged.json` | Campaign (the bell) | the failures the operator has seen |
 | `camera_settings.toml` | the runner | the settings file given to the driver |
 

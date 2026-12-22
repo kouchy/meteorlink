@@ -147,7 +147,7 @@ def test_to_its_end(tmp):
     pr = start(state)
     assert pr.wait(30) == 0
     r = run_of(state)
-    assert r["status"] == "finished", r
+    assert r["status"] == "finished" and r["outcome"] == "its end time", r
     cj = json.load(open(os.path.join(out, "config", "camera.json")))   # the camera by its name; no path of the machine
     assert cj["name"] == "East" and cj["camera_id"] == "demo.toml#East" and cj["driver"] == "fake", cj
     assert os.path.isdir(os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")), os.listdir(os.path.join(out, "fmdt", "live"))
@@ -155,7 +155,7 @@ def test_to_its_end(tmp):
         assert os.path.isdir(os.path.join(out, d)), d
     assert json.load(open(os.path.join(out, "config", "fmdt_preset.json")))["name"] == "test"
     args = open(os.path.join(out, "args.txt")).read()
-    assert "--settings" in args and "--fmdt-fifo" in args and "--until" in args and "--fmdt-black auto" in args, args
+    assert "--settings" in args and "--fmdt-fifo" in args and "--until" not in args and "--fmdt-black auto" in args, args
     run1 = os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")
     cmd = open(os.path.join(run1, "command.txt")).read()
     assert "--ccl-hyst-lo 12" in cmd and "--trk-angle 10" in cmd and "--mtn-no-reg" in cmd, cmd
@@ -465,6 +465,101 @@ def test_end_passed_while_down(tmp):
     assert r["status"] == "finished" and "end came" in r["outcome"], r
 
 
+def move_end(state, t):
+    nightrun.write_json(nightrun.files(state)["end"], {"plan_id": "p1", "t": t})
+
+
+def test_end_moved(tmp):
+    """The end moved from Monitor while the night runs: later (the night goes on past its planned end), then earlier."""
+    t0 = time.time()
+    state, out, _ = setup(tmp, until=until_in(12))   # "running" after DRIVER_UP_S, 8 s
+    pr = start(state)
+    wait_for(lambda: run_of(state).get("status") == "running", what="running")
+    move_end(state, t0 + 60)
+    time.sleep(max(0, t0 + 15 - time.time()))
+    assert pr.poll() is None and run_of(state)["status"] == "running", run_of(state)   # past the planned end
+    move_end(state, time.time() + 2)
+    assert pr.wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and r["outcome"] == "its end time" and time.time() - t0 < 50, r
+    assert open(os.path.join(out, "acquisition", "night_runner.log")).read().count("end of the night set from Campaign") == 2
+
+
+def test_stop_during_the_end(tmp):
+    """While the driver stops at the end of the night, a SIGTERM (a shutdown) does not kill it; Force the stop does."""
+    state, out, _ = setup(tmp, until=until_in(3), fmdt={"enabled": False})
+    pr = start(state, {"FAKE_DRIVER": "ignore-term"})
+    wait_for(lambda: run_of(state).get("status") == "stopping", what="stopping")
+    pr.send_signal(signal.SIGTERM)
+    time.sleep(2)
+    log = os.path.join(out, "acquisition", "night_runner.log")
+    assert pr.poll() is None and "killed" not in open(log).read()
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time(), "force": True})
+    pr.send_signal(signal.SIGTERM)
+    assert pr.wait(30) == 0 and "stopped by force" in open(log).read()
+    assert run_of(state)["status"] == "finished", run_of(state)
+
+
+def test_end_moved_while_down(tmp):
+    """The end moved later holds for a night resumed after its planned end; an end about another plan does not."""
+    for plan_id, status in (("p1", "running"), ("other", "finished")):
+        d = os.path.join(tmp, plan_id)
+        state, out, _ = setup(d, until=until_in(-60), restart_after_reboot=True, fmdt={"enabled": False})
+        os.makedirs(out)   # the disk of the night is there
+        nightrun.write_json(nightrun.files(state)["run"], {"plan_id": "p1", "status": "running", "boot_id": "x", "launch": "a"})
+        nightrun.write_json(nightrun.files(state)["end"], {"plan_id": plan_id, "t": time.time() + 600})
+        pr = start(state)
+        r = wait_for(lambda: run_of(state).get("status") == status and (status != "running" or run_of(state)["launch"] != "a")
+                     and run_of(state), timeout=30, what=status)
+        if status == "running":
+            ask_stop(state, pr)
+        else:
+            assert "end came" in r["outcome"], r
+        assert pr.wait(30) == 0
+
+
+def test_end_from_monitor(tmp):
+    """POST /api/night/end: later, earlier, back to the planned end, and what is refused."""
+    from meteorlink.campaign import launch, nightctl
+    f = {k: os.path.join(tmp, os.path.basename(v)) for k, v in nightrun.files(tmp).items() if k != "dir"}
+    f["dir"] = tmp
+    now = time.time()
+    plan = {"plan_id": "p1", "created": now, "until": until_in(3600), "out": tmp}
+    run = {"plan_id": "p1", "status": "running", "runner_ends": True, "pids": {"runner": os.getpid()}}
+    nightrun.write_json(f["plan"], plan)
+    def night():   # what current_night reads of the end
+        end, moved = nightrun.night_end(plan, f["end"])
+        return {"running": True, "end": end, "end_planned": nightrun.plan_end(plan), "stopping": run["status"] == "stopping"}, {}, {"plan": plan, "run": run}
+    keep = launch.current_night, launch.runner_of, nightctl.files, nightctl.plan
+    launch.current_night, launch.runner_of = lambda rid: night(), lambda p: ("east", None)
+    nightctl.files, nightctl.plan = lambda rid: f, lambda rid: plan
+    try:
+        assert launch.set_night_end({"until": until_in(7200)})[0] == 200 and night()[0]["end"] > now + 7000
+        assert launch.set_night_end({"until": until_in(600)})[0] == 200 and night()[0]["end"] < now + 700
+        assert launch.set_night_end({"until": until_in(5)})[0] == 400 and launch.set_night_end({"until": until_in(1e6)})[0] == 400
+        assert launch.set_night_end({"until": "tomorrow"})[0] == 400
+        assert launch.set_night_end({"reset": True})[0] == 200 and night()[0]["end"] == nightrun.plan_end(plan)
+        plan["until"] = until_in(-10)   # moved later, its planned end over: no way back to it
+        assert launch.set_night_end({"until": until_in(900)})[0] == 200 and launch.set_night_end({"reset": True})[0] == 400
+        assert night()[0]["end"] > now + 800
+        run["status"] = "stopping"
+        assert launch.set_night_end({"until": until_in(900)})[0] == 409
+        nightrun.write_json(f["run"], run)   # Stop night while it stops at its end: no signal (it would kill the driver)
+        got = []
+        old = signal.signal(signal.SIGTERM, lambda *a: got.append(1))
+        state_of = nightctl.state
+        nightctl.state = lambda rid: run
+        try:
+            assert nightctl.stop("east") == os.getpid() and not got
+        finally:
+            nightctl.state = state_of
+            signal.signal(signal.SIGTERM, old)
+        run.update(status="running", runner_ends=None)
+        assert launch.set_night_end({"until": until_in(900)})[0] == 409
+    finally:
+        launch.current_night, launch.runner_of, nightctl.files, nightctl.plan = keep
+
+
 def test_without_fmdt(tmp):
     state, out, _ = setup(tmp, until=until_in(3), fmdt={"enabled": False, "why_off": "the driver does not feed FMDT (fmdt = false)"})
     assert start(state).wait(30) == 0
@@ -644,7 +739,8 @@ def test_time_log_off(tmp):
 TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
-         test_end_passed_while_down, test_without_fmdt, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
+         test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
+         test_stop_during_the_end, test_without_fmdt, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
          test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
          test_time_log, test_time_log_without_gps, test_time_log_off]
 

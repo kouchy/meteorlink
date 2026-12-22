@@ -162,15 +162,11 @@ def start(new_plan, rid):
     new_plan = dict(new_plan, plan_id=uuid.uuid4().hex[:12], created=time.time(), created_iso=iso(time.time()),
                     boot_id=nightrun.boot_id(), runner=rid)   # a plan of another boot never starts a night by itself
     os.makedirs(f["dir"], exist_ok=True)
-    for k in ("stop", "live", "paused"):   # nothing of the night before
+    for k in ("stop", "live", "paused", "end"):   # nothing of the night before
         try:
             os.remove(f[k])
         except FileNotFoundError:
             pass
-    try:
-        os.remove(os.path.join(f["dir"], "end_override.json"))
-    except FileNotFoundError:
-        pass
     nightrun.write_json(f["plan"], new_plan)
     if has_systemd():
         retire_legacy()
@@ -217,9 +213,12 @@ def stop(rid, force=False):
     if not p:
         return None
     if not force and ((nightrun.read_json(files(rid)["stop"], {}) or {}).get("plan_id") == p.get("plan_id")):
-        return (r.get("pids") or {}).get("runner")   # asked already (another page, end_watch): nothing more
+        return (r.get("pids") or {}).get("runner")   # asked already (another page): nothing more
+    if not force and r.get("status") == "stopping":   # at its end, by the runner itself: a SIGTERM now would kill the driver
+        return (r.get("pids") or {}).get("runner")
     try:
-        nightrun.write_json(files(rid)["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time())})
+        nightrun.write_json(files(rid)["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time()),
+                                                 "force": bool(force)})
     except OSError:   # the internal disk full: the night is stopped anyway (marked interrupted, not stopped from here)
         pass
     pid = (r.get("pids") or {}).get("runner")

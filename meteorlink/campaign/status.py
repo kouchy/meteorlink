@@ -728,7 +728,7 @@ def camera_alerts(now, b, many, alert0):
             if step is not None:
                 alert("warn", "the night stops in %s, at %s UTC (%s)"
                       % (fmt_left(rem / 3600) if rem >= 60 else "%d s" % rem, time.strftime("%H:%M", time.gmtime(night["end"])),
-                         "moved earlier from the dashboard" if night.get("end_override") else "end set at the start"),
+                         "moved %s from the dashboard" % night["end_override"] if night.get("end_override") else "end set at the start"),
                       key="end-soon|%d" % step)
         if not night.get("simulated") and seen is False and not night.get("waiting"):   # waiting: said above
             alert("error", "camera %s no longer seen by its driver (unplugged?)" % night.get("camera"), key="camera-gone")
