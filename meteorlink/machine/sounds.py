@@ -141,7 +141,7 @@ def _cucaracha():
 
 
 def _duck():   # "single quack from a duck" by Mikes-MultiMedia (freesound 418509, CC0), played twice: "coin coin"
-    with open(os.path.join(HERE, "static", "index.html")) as f:
+    with open(os.path.join(HERE, "static", "app", "sounds.js")) as f:
         m = re.search(r"DUCK_MP3 = 'data:audio/mpeg;base64,([A-Za-z0-9+/=]+)'", f.read())
     p = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(SR), "pipe:1"],
                        input=base64.b64decode(m.group(1)), stdout=subprocess.PIPE, timeout=20, check=True)

@@ -147,14 +147,16 @@ export function render(s) {
   // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level)
   const intLow = d.int_free_gb != null && d.int_free_gb < 10;   // the internal disk holds the FMDT per-frame logs and the dashboard files
   const DL = [...(d.disks || [])].filter(x => x.mounted || x.current).sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0));
-  const main = DL[0] || {name: d.name || 'EXT', mounted: d.mounted, free_gb: d.free_gb, hours_left: d.hours_left, current: true};
-  const dlvl = !main.mounted ? 'error' : (main.hours_left != null && main.hours_left < 1 ? 'error' : (d.enough_until_end === false || intLow ? 'warn' : 'ok'));
-  const drow = (mark, name, free, hrs, cls, title) => `<tr class="${cls || ''}" title="${esc(title)}"><td>${esc(name)}</td><td>${free}</td><td>${hrs}</td></tr>`;
-  const rows = [drow(main.current ? '●' : '', main.name, main.mounted ? num(main.free_gb) : '—', main.mounted ? (main.hours_left != null ? num(main.hours_left, 1) : '') : 'not mounted',
-      'lvl ' + dlvl, `${main.mount || ''}: disk of the night (raw segments, clips, ground truth)`)]
-    .concat(DL.slice(1).map(x => drow('', x.name, x.mounted ? num(x.free_gb) : '—', x.mounted ? (x.hours_left != null ? num(x.hours_left, 1) : '') : (x.state || 'not mounted'),
+  const noDisk = !DL.length && !d.mount && !(d.folders || []).length;   // a new machine: nowhere to record yet
+  const main = DL[0] || {name: noDisk ? 'Nights' : d.name || 'Disk of the nights', mounted: d.mounted, free_gb: d.free_gb, hours_left: d.hours_left, current: true};
+  const dlvl = noDisk ? 'warn' : !main.mounted ? 'error' : (main.hours_left != null && main.hours_left < 1 ? 'error' : (d.enough_until_end === false || intLow ? 'warn' : 'ok'));
+  // state: why a disk has no numbers, next to its name (the columns of the numbers are too narrow for words)
+  const drow = (name, state, free, hrs, cls, title) => `<tr class="${cls || ''}" title="${esc(title)}"><td${state ? ' class="st"' : ''}>${esc(name)}${state ? ': ' + esc(state) : ''}</td><td>${free}</td><td>${hrs}</td></tr>`;
+  const rows = [drow(main.name, main.mounted ? '' : noDisk ? 'no folder chosen' : main.state || 'not mounted', main.mounted ? num(main.free_gb) : '—', main.mounted && main.hours_left != null ? num(main.hours_left, 1) : '',
+      'lvl ' + dlvl, noDisk ? 'Choose the folder of the nights in Machine > Disks and folders' : `${main.mount ? main.mount + ': ' : ''}disk of the night (raw segments, clips, ground truth)`)]
+    .concat(DL.slice(1).map(x => drow(x.name, x.mounted ? '' : x.state || 'not mounted', x.mounted ? num(x.free_gb) : '—', x.mounted && x.hours_left != null ? num(x.hours_left, 1) : '',
       x.mounted ? '' : 'lvl error', `${x.mount}: another disk with a folder of the nights (Machine > Disks and folders)`)))
-    .concat(drow('', 'Internal', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', 'Internal disk of the machine: FMDT per-frame logs, console logs, dashboard files'));
+    .concat(drow('Internal', '', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', 'Internal disk of the machine: FMDT per-frame logs, console logs, dashboard files'));
   const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : ''].filter(Boolean).join(' · ');
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab"><colgroup><col><col style="width:3.4em"><col style="width:3em"></colgroup><tr><th>disk</th><th>GB</th><th title="hours of recording left at the current rate">h</th></tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');

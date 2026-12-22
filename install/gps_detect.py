@@ -45,8 +45,20 @@ def ubx(data):
     return False
 
 
+def sirf(data):
+    """True when data holds a SiRF binary message, its checksum right."""
+    i = data.find(b"\xa0\xa2")
+    while i >= 0:
+        n = int.from_bytes(data[i + 2:i + 4], "big")
+        body, end = data[i + 4:i + 4 + n], data[i + 4 + n:i + 8 + n]
+        if 0 < n < 1024 and len(end) == 4 and end == (sum(body) & 0x7fff).to_bytes(2, "big") + b"\xb0\xb3":
+            return True
+        i = data.find(b"\xa0\xa2", i + 1)
+    return False
+
+
 def listen(fd, speed, seconds):
-    """What the device says at that speed: "NMEA", "UBX" or None."""
+    """What the device says at that speed: "NMEA", "UBX", "SiRF" or None."""
     tty.setraw(fd)
     at = termios.tcgetattr(fd)
     at[2] |= termios.CLOCAL | termios.CREAD
@@ -63,6 +75,8 @@ def listen(fd, speed, seconds):
                 return "NMEA"
             if ubx(data):
                 return "UBX"
+            if sirf(data):
+                return "SiRF"
     return None
 
 

@@ -6,7 +6,9 @@ on pseudo terminals). Nothing of the machine is used.
     python3 -B dev/test_units.py
 """
 
+import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -137,12 +139,24 @@ class GpsDetect(unittest.TestCase):
     def test_receivers(self):
         self.assertEqual(self.listen(b"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n"), (4800, "NMEA"))
         self.assertEqual(self.listen(b"\xb5\x62\x05\x01\x02\x00\x06\x01\x0f\x38"), (4800, "UBX"))
+        self.assertEqual(self.listen(b"\xa0\xa2\x00\x03\x02\x81\xff\x01\x82\xb0\xb3"), (4800, "SiRF"))
 
     def test_not_a_receiver(self):
         t = time.monotonic()
         self.assertIsNone(self.listen(b"$GPGGA,wrong checksum,*00\r\nhello\r\n"))
         self.assertLess(time.monotonic() - t, 5)
+        self.assertIsNone(self.listen(b"\xa0\xa2\x00\x03\x02\x81\xff\x01\x83\xb0\xb3"))   # SiRF, wrong checksum
         self.assertIsNone(gps_detect.detect("/nonexistent"))
+
+
+@unittest.skipUnless(importlib.util.find_spec("numpy") and shutil.which("ffmpeg"), "needs numpy and ffmpeg")
+class Sounds(unittest.TestCase):
+    def test_every_sound_is_rendered(self):
+        """On a new machine no sound is there yet: each of them is made from the files of the repository."""
+        from meteorlink.machine import sounds
+        for sid, _, render, _ in sounds.CATALOG:
+            with self.subTest(sid):
+                self.assertGreater(abs(render()).max(), 0)
 
 
 if __name__ == "__main__":

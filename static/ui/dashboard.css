@@ -131,6 +131,7 @@ html.nocursor, html.nocursor * { cursor: none !important; }   /* while a point o
 .dktab th { font-size: 0.786rem; font-weight: 400; color: var(--muted); }
 .dktab td:nth-child(1), .dktab th:nth-child(1) { padding-left: 0; }
 .dktab td:nth-child(1) { overflow: hidden; text-overflow: ellipsis; }
+.dktab td.st { white-space: normal; overflow-wrap: anywhere; }   /* the reason is read whole, on two lines if needed */
 .dktab th:nth-child(n+2), .dktab td:nth-child(n+2) { padding-left: 0.429rem; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .dktab tr:last-child td { border-bottom: none; }
 .dktab tr.lvl { font-weight: 600; }

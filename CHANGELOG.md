@@ -72,3 +72,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - Replay: the "clip" link of a meteor opened a path of layout 1; it now uses the folder of the clips of the night.
 - `night.py migrate` from layout 1 also moves the `chrony_*.csv` of the time log into `time/`.
 - The disk plan uses the frame size and rate a camera says it has.
+- Installer: a GPS receiver that talks in SiRF binary is recognized, with its speed.
+- The "duck" sound is made again on a new machine.
+- Monitor: the state of a disk ("not mounted") no longer runs over the next tile, and a machine where no folder of the
+  nights is chosen yet says so.
