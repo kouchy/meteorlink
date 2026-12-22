@@ -79,22 +79,27 @@ def status(d):
     return "%s: the recordings changed since version %d: add the block below to declare version %d" % (fp, len(vs), len(vs) + 1)
 
 
+def open_sessions(oid, d, fcache, say=lambda msg: None):
+    """Open every session of one dataset of model.load and write in it what the readers find."""
+    if d["format"] not in formats.NAMES:
+        raise model.DescriptionError("datasets/%s.toml: no reader for the format %r (readers: %s)"
+                                     % (oid, d["format"], ", ".join(formats.NAMES)))
+    for s in d["sessions"]:
+        t = time.time()
+        s.update(measure(s["folder"], d["format"], fcache))
+        say("%s/%s: %s (%.1f s)" % (oid, s["id"], s.get("error") or "%d frames" % s["frames"], time.time() - t))
+        for x in s.get("skipped") or []:
+            say("    %s set aside: %s" % (x["file"], x["why"]))
+    versions(d)
+    say("%s: %s" % (oid, status(d)))
+
+
 def build(catalog, say=lambda msg: None):
     """Read the descriptions, open every session, return the index (not written). Raises model.DescriptionError."""
     m = model.load(catalog)
     fcache = fingerprint.load_cache(m["catalog"]["cache"])
     for oid, d in m["datasets"].items():
-        if d["format"] not in formats.NAMES:
-            raise model.DescriptionError("datasets/%s.toml: no reader for the format %r (readers: %s)"
-                                         % (oid, d["format"], ", ".join(formats.NAMES)))
-        for s in d["sessions"]:
-            t = time.time()
-            s.update(measure(s["folder"], d["format"], fcache))
-            say("%s/%s: %s (%.1f s)" % (oid, s["id"], s.get("error") or "%d frames" % s["frames"], time.time() - t))
-            for x in s.get("skipped") or []:
-                say("    %s set aside: %s" % (x["file"], x["why"]))
-        versions(d)
-        say("%s: %s" % (oid, status(d)))
+        open_sessions(oid, d, fcache, say)
     m.update(version=VERSION, built_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     return m
 

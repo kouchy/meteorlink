@@ -18,6 +18,22 @@ The server refuses to start when the catalog folder or the cache is inside one o
 **Why.** A recorded night cannot be made again. Whatever happens to the site (a bug, a site taken over), the
 recordings stay as the camera wrote them, and their fingerprints stay true.
 
+### The first visitor does not become the admin
+
+While there is no `catalog.toml`, `catalog.py serve` shows the page of the first installation (`setup.py`), a server apart
+that knows nothing else. It accepts nothing, and says nothing of the machine, without a code of 60 bits made at each start
+and printed on the machine only. It checks everything before it writes, never replaces a file, and is never started again
+once `catalog.toml` exists.
+
+### Datasets added from the site stay inside the data folders
+
+Only an admin adds or removes a dataset (`manage.py`). The page lists the sub-folders of `data_roots`, no link followed,
+nothing above; this is the only answer that names folders of the machine. A new description goes through the same checks as
+one written by hand, with the whole catalog (a recording that belongs to another dataset, perhaps under embargo, is
+refused), and who sees it must be said: nothing becomes public by omission. Removing moves the description to
+`removed/`: no route deletes a description, and none touches a recording. With `--dev-roles`, where anyone may say admin,
+these routes answer the machine itself only.
+
 ### A request names ids, never a path
 
 A dataset and a session are asked by their **ids**, looked up in the index. Every path of the index was checked by

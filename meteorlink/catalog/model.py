@@ -244,16 +244,11 @@ def _versions(d, where):
                 raise DescriptionError('%s: sessions: %s = "sha256:<64 hex>" expected (catalog.py check prints them)' % (w, sid))
 
 
-def load(catalog):
-    """Read and check every description of the catalog folder.
-    Returns {'catalog': ..., 'datasets': {id: ...}, 'events': {id: ...}, 'campaigns': {id: ...}}; each session of a
-    dataset has 'folder', its real path on this machine (never sent to a visitor). Raises DescriptionError."""
-    cpath = os.path.join(catalog, "catalog.toml")
-    cat = _load(cpath)
+def check_catalog(catalog, cat, cpath):
+    """The content of catalog.toml, checked; returns it with its real data roots and cache."""
     _check(cat, CATALOG_KEYS, cpath)
     roots = data_roots(catalog, cat, cpath)
-    here = os.path.realpath(catalog)
-    if under(here, roots):   # the site writes in the catalog folder (thumbnails, logs...)
+    if under(os.path.realpath(catalog), roots):   # the site writes in the catalog folder (thumbnails, logs...)
         raise DescriptionError("%s: the catalog folder is inside data_roots: the site writes in it, and nothing is ever written in the data" % cpath)
     cat = dict(_plain(cat), data_roots=roots,
                cache=os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache")))))
@@ -261,10 +256,27 @@ def load(catalog):
         raise DescriptionError("%s: the cache %s is inside the data: nothing is ever written there" % (cpath, cat["cache"]))
     if "map" in cat:
         check_map(cat["map"], cpath)
+    return cat
+
+
+def load(catalog, extra=None):
+    """Read and check every description of the catalog folder. extra: {id: content of a description} not written yet,
+    checked with the others (manage.py).
+    Returns {'catalog': ..., 'datasets': {id: ...}, 'events': {id: ...}, 'campaigns': {id: ...}}; each session of a
+    dataset has 'folder', its real path on this machine (never sent to a visitor). Raises DescriptionError."""
+    cpath = os.path.join(catalog, "catalog.toml")
+    cat = check_catalog(catalog, _load(cpath), cpath)
+    roots = cat["data_roots"]
     events, campaigns = _folder(catalog, "events", EVENT_KEYS), _folder(catalog, "campaigns", CAMPAIGN_KEYS)
     for oid, c in campaigns.items():
         coordinates(c, os.path.join(catalog, "campaigns", oid + ".toml"))
     datasets = _folder(catalog, "datasets", DATASET_KEYS)
+    for oid, doc in (extra or {}).items():
+        where = os.path.join(catalog, "datasets", oid + ".toml")
+        if oid in datasets or not ID_RE.fullmatch(oid):
+            raise DescriptionError("the id %r is taken, or is not lower-case letters, digits and '-' (64 at most)" % oid)
+        _check(doc, DATASET_KEYS, where)
+        datasets[oid] = dict(_plain(doc), id=oid)
     for oid, d in datasets.items():
         where = os.path.join(catalog, "datasets", oid + ".toml")
         for key, known in (("event", events), ("campaign", campaigns)):

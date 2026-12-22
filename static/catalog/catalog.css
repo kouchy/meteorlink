@@ -529,3 +529,14 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 :root[data-theme="light"] .modalBox #askYes.btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 :root[data-theme="light"] .modalBox #askYes.btn.danger { box-shadow: 0 .2rem .6rem #c8322b33; }
 :root[data-theme="light"] .modalBox #askNo { background: #ffffffcc; }
+/* the first installation (setup.html) */
+.setup { max-width: 46rem; margin: 0 auto; display: grid; gap: var(--sp-4); }
+.setup .adminform { gap: var(--sp-3); }
+.setup label.ck { display: flex; flex-direction: row; align-items: center; gap: var(--sp-2); }
+/* the recordings of a new dataset, chosen in the data folders (Administration > Add and remove) */
+.fold { max-height: 24rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.fold > div { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--border); }
+.fold > div:last-child { border-bottom: 0; }
+.fold label { display: inline-flex; flex-direction: row; align-items: center; gap: var(--sp-1); overflow-wrap: anywhere; }
+.sessrow { display: grid; grid-template-columns: minmax(6rem, 2fr) minmax(0, 3fr) auto; gap: var(--sp-2); align-items: center; }
+.sessrow input { min-width: 0; width: 100%; box-sizing: border-box; }

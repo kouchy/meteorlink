@@ -43,6 +43,7 @@ camera, FMDT, the disks, NetworkManager and LDAP: none touches a recorded night 
 | `$PY -B dev/test_netconf.py`, `dev/test_netconf_scenarios.py` | the changes of the network of the Machine tab on a simulated NetworkManager (`dev/net_fake.py`): each rule, then whole role changes and 3000 random sequences (kept, undone, left to the deadline, Campaign restarted); `test_netconf_scenarios.py SEED` plays one sequence alone | |
 | `$PY -B dev/test_catalog.py` | the Catalog end to end: descriptions, index, site, downloads, administration, proposals, versions; the data byte-identical after a walk through every address | |
 | `$PY -B dev/test_accounts.py` | accounts on a mock LDAP directory: roles, groups, what each role may see and do | `ldap3` (without it: skipped, exit 0) |
+| `$PY -B dev/test_manage.py` | the first installation of a Catalog from the web, the datasets added, removed and put back | |
 | `$PY -B dev/test_runner.py` | the runner of requests with a fake FMDT (`dev/fake_fmdt.py`) | |
 | `dev/test_install.sh` | the installation scripts, in a fake root with stub commands (about 30 s) | bash |
 | `node dev/test_layer.mjs` | the visitor's own labels in the Catalog (IndexedDB in memory) | Node.js |

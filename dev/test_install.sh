@@ -293,7 +293,7 @@ no_f "catalog: not the one of Campaign" "$S/home/.config/systemd/user/meteorlink
 is "catalog: the unit serves the catalog folder" "$(grep -c '^ExecStart=/usr/bin/python3 .*/catalog.py serve %h/catalog$' "$S/home/.config/systemd/user/meteorlink-catalog.service")" 1
 yes_f "catalog: linger is on" "$S/root/var/lib/systemd/linger/$(id -un)"
 is "catalog: the service is enabled" "$(cat "$S/stub/systemd/user/meteorlink-catalog.service")" enabled
-has "catalog: no catalog.toml yet, so enabled but not started" 'no .*/catalog/catalog.toml yet: the service is enabled, not started'
+has "catalog: no catalog.toml yet: the code of the first installation is in the journal" 'finish its installation there.*journalctl --user -u meteorlink-catalog'
 yes_f "catalog: the packages of the accounts are installed (LDAP)" "$S/stub/dpkg/python3-ldap3"
 yes_f "catalog: the packages of the accounts are installed (the groups of the LDAP)" "$S/stub/dpkg/python3-ldap3"
 no_f "catalog: none of Campaign (udisks2)" "$S/stub/dpkg/udisks2"

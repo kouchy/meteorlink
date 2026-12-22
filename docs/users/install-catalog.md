@@ -39,16 +39,43 @@ Three steps are required, and the installer asks before each:
 | `service` | the service `meteorlink-catalog`: `catalog.py serve` on your catalog folder, at every boot |
 
 `service` asks for the catalog folder (`~/catalog` by default) and for extra arguments of `catalog.py serve`
-(empty is fine: it listens on `127.0.0.1:8080`). While that folder has no `catalog.toml`, the service is enabled
-but not started: it is started at step 5.
+(empty is fine: it listens on `127.0.0.1:8080`). The service starts at once: while that folder has no `catalog.toml`,
+it shows the page of step 2.
 
 The optional steps ([FMDT](https://github.com/alsoc/fmdt) to run detections from the site, SSH, firewall…) are proposed after, and can be added later
 with `--only`. The FMDT steps only fetch and build FMDT: the program that runs the requests
 (`catalog.py run-requests`, [The runner](catalog/runner.md)) is started by you, no service is installed for it.
 
-## 2. Describe your datasets
+## 2. Set up the catalog from your browser
 
-The catalog folder holds the descriptions, apart from the data. Two files are enough to begin:
+The site listens on the server only. From your computer, through SSH:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 you@server    # then open http://localhost:8080/ on your computer
+```
+
+The page asks for a **code**, printed on the server only, so that nobody else can set up your site:
+
+```bash
+journalctl --user -u meteorlink-catalog -n 20
+```
+
+Then it asks for:
+
+- the title of the site, and its public address if it has one;
+- the **folders of the recordings**: the site reads nothing outside them;
+- if people are to sign in: the login of the first admin, and the directory of your organisation. The
+  [front server](catalog/accounts.md#3-set-up-the-front-server) has to be set up on the machine afterwards.
+
+It writes `catalog.toml` in the catalog folder and the site starts. The code is another one at each start, and this page
+never comes back once `catalog.toml` is there.
+
+**Your first dataset**: with accounts, sign in and open **Administration → Add and remove**
+([how](catalog/administration.md#add-and-remove-datasets)), and go to step 5. Without accounts, describe it by hand: step 3.
+
+## 3. Or write the files by hand
+
+The catalog folder holds the descriptions, apart from the data. Two files are enough (the first one is written by step 2):
 
 `~/catalog/catalog.toml`
 ```toml
@@ -74,7 +101,7 @@ night itself (the folder that holds `night.json`) is not a session and is refuse
 Licence, DOI, sensor, optics, position, events and campaigns can be added now or later, from the files or from the
 page of the dataset: see [The catalog folder](catalog/describe.md#the-catalog-folder).
 
-## 3. Check and index
+## 4. Check and index
 
 ```bash
 ./catalog.py check ~/catalog         # reads the descriptions, says what is wrong; writes nothing
@@ -93,29 +120,17 @@ A key that is not known is an error, so that a typing mistake cannot silently dr
 Run `index` again whenever recordings are added or a description changes: the running site takes the new index by
 itself.
 
-## 4. Open it
+## 5. The service
+
+After a change of `catalog.toml`, start it again:
 
 ```bash
-./catalog.py serve ~/catalog          # http://127.0.0.1:8080/
-```
-
-It listens on the server only. From your computer, through SSH:
-
-```bash
-ssh -L 8080:127.0.0.1:8080 you@server    # then open http://localhost:8080/ on your computer
-```
-
-## 5. Start the service
-
-The installer of step 1 set up the service: start it, now that the catalog is described.
-
-```bash
-systemctl --user start meteorlink-catalog
+systemctl --user restart meteorlink-catalog
 systemctl --user status meteorlink-catalog       # active (running)
 journalctl --user -u meteorlink-catalog -f      # what it prints
 ```
 
-From now on it starts at boot and comes back after a crash. It does not need a restart when the index changes.
+It starts at boot and comes back after a crash. It does not need a restart when the index changes.
 To change its folder or its port, run `install.sh --profile catalog --only service` again: it
 shows the difference and asks before writing.
 
@@ -139,6 +154,6 @@ folder: [The logs of the Catalog](catalog-logs.md).
 | `check`: *cannot be read: no segment with a session_*.json* | `path` of the dataset or of the session does not lead to a recorded night | check `data_roots`, `path` and the session `path`; `ls` the folder |
 | `check`: *unknown key* | a typing mistake in a description | the message names the file and the key |
 | the site shows nothing new | the index was made before the change | `./catalog.py index ~/catalog` |
-| the service is *inactive (dead)* after the installation | there was no `catalog.toml` yet | describe the catalog (step 2), then `systemctl --user start meteorlink-catalog` |
+| the page asks for a code | there is no `catalog.toml` yet in the folder of the service | step 2; if you have a catalog elsewhere, give its folder: `install.sh --profile catalog --only service` |
 | *Address already in use* | something else listens on 8080 | `install.sh --profile catalog --only service`, extra arguments `--port 8081`; the same port in the front server |
 | the members of a group are readers | `python3-ldap3` is missing | `install.sh --profile catalog --only packages`; the server says why when it starts |

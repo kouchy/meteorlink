@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler
 from meteorlink.catalog import accounts
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index as cindex
+from meteorlink.catalog import manage
 from meteorlink.catalog import admin
 from meteorlink.catalog import composite
 from meteorlink.catalog import download
@@ -111,7 +112,7 @@ EXTRACT_FORMATS = ("meteorlink-segments",)   # what the extracts and the runner 
 JOBS_LOCK = threading.Lock()
 FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([^/]{1,765})")   # names compared, never joined
 NUM_RE = re.compile(r"-?\d{1,6}(\.\d{1,6})?")
-ADMIN_TAB_RE = re.compile(r"/admin/(datasets|proposals|computations|downloads|settings|roles|audit)/?")   # the tabs of the page
+ADMIN_TAB_RE = re.compile(r"/admin/(datasets|manage|proposals|computations|downloads|settings|roles|audit)/?")   # the tabs of the page
 
 
 _REQ = {"at": 0.0, "folder": None, "list": []}
@@ -1478,6 +1479,7 @@ class Handler(BaseHTTPRequestHandler):
         for r in reqs:   # what the runner left (runs/<id>/): the files the page can show
             r["files"] = runner.results(c.folder, r.get("id", "")) if admin.RID_RE.fullmatch(str(r.get("id", ""))) else {}
         top = self.may("admin")
+        removed = manage.removed(c.folder) if self.may("datasets") else []
         out = {"requests": reqs, "proposals": [p for p in proposals.listing(c.folder) if not self.hidden(p.get("dataset"), c)],
                "proposals_max": min(proposals.QUEUE_MAX, self.settings.get("proposals.waiting_max")), "proposals_files_max": proposals.FILES_MAX,
                "queue_max": admin.QUEUE_MAX,
@@ -1490,7 +1492,7 @@ class Handler(BaseHTTPRequestHandler):
         if top:
             rpath = accounts.roles_file(c.folder, self.accounts)
             roles, err = accounts.read_roles(rpath)
-            out.update(audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
+            out.update(removed=removed, audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
                        accounts=self.accounts.status() if self.accounts is not None else None,
                        members=self.members_seen(q),
                        directory="simulated: " + accounts.SIM_FILE if self.accounts is None and self.dev_acc else
@@ -1533,6 +1535,26 @@ class Handler(BaseHTTPRequestHandler):
                               "tracks": [t for t in tracks if all(num(t[k]) is not None for k in ("id", "fbeg", "fend", "xbeg", "ybeg", "xend", "yend"))
                                          and t.get("type") == "meteor"]}
         self.send_json(200, out)
+
+    def not_local(self):
+        """--dev-roles, where anyone may say admin: the folders of the data are shown, and datasets added or removed,
+        to this machine only. True when refused (answered)."""
+        if not self.dev_roles or self.client_address[0] in ("127.0.0.1", "::1"):
+            return False
+        self.send_json(403, {"error": "a demonstration does this from its own machine only"})
+        return True
+
+    def get_admin_folders(self, q):
+        """/api/admin/folders?root=&path=: the sub-folders of one folder of the data and what they hold, to choose the
+        recordings of a new dataset (admin). The only answer that names folders of the machine."""
+        if not self.roles_on() or not self.may("datasets"):
+            return self.not_found()
+        if self.not_local():
+            return
+        try:
+            self.send_json(200, manage.browse(self.cat().folder, q.get("root", [""])[0], q.get("path", [""])[0]))
+        except (ValueError, OSError) as e:
+            self.send_json(400, {"error": str(e) if isinstance(e, ValueError) else "this folder cannot be read"})
 
     def get_admin_fmdt(self, q):
         """/api/admin/fmdt?d=&s=: what the panel FMDT of the viewer needs (validator and admin): the settings and their
@@ -1683,12 +1705,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # what each route that writes needs (accounts.CAN): the server checks it, whatever the page shows
     POST_NEEDS = {"/api/admin/dataset": "describe", "/api/admin/dataset/table": "describe", "/api/admin/version": "version", "/api/admin/request": "fmdt",
+                  "/api/admin/dataset/add": "datasets", "/api/admin/dataset/remove": "datasets", "/api/admin/dataset/restore": "datasets",
                   "/api/admin/request/cancel": "fmdt", "/api/admin/fmdt/preview": "fmdt", "/api/admin/proposal/state": "review", "/api/admin/proposal/remove": "review",
                   "/api/admin/proposal/decide": "review",
                   "/api/admin/settings": "admin", "/api/admin/roles": "admin"}
 
     def post_admin(self, path):
-        body = self.admin_body(64 * 1024 if path == "/api/admin/roles" else 512 * 1024 if path == "/api/admin/proposal/decide" else 4096,   # the roles: up to 500 logins and 500 groups; the decisions of 10 000 objects
+        body = self.admin_body(64 * 1024 if path in ("/api/admin/roles", "/api/admin/dataset/add") else 512 * 1024 if path == "/api/admin/proposal/decide" else 4096,   # the roles: up to 500 logins and 500 groups; the decisions of 10 000 objects
                                need=accounts.CAN[self.POST_NEEDS[path]][0])
         if body is None:
             return
@@ -1712,6 +1735,20 @@ class Handler(BaseHTTPRequestHandler):
                                           body.get("fingerprint") if isinstance(body.get("fingerprint"), str) else None)
                 c.load()
                 return self.send_json(200, {"ok": True, "version": v})
+            if path in ("/api/admin/dataset/add", "/api/admin/dataset/remove", "/api/admin/dataset/restore"):
+                if self.not_local():
+                    return
+                if path == "/api/admin/dataset/remove":
+                    d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
+                    if not d:
+                        return self.not_found()
+                    out = {"kept": manage.remove(c.folder, d["id"], body.get("confirm"), self.who())}
+                elif path == "/api/admin/dataset/restore":
+                    out = {"id": manage.restore(c.folder, body.get("name"), self.who())}
+                else:
+                    out = {"id": manage.add(c.folder, body, self.who())}
+                c.load()
+                return self.send_json(200, dict(out, ok=True))
             if path == "/api/admin/settings":
                 key = body.get("key")
                 before, after = self.settings.set(key, body.get("value"))
@@ -1771,7 +1808,7 @@ class Handler(BaseHTTPRequestHandler):
            "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
-           "/api/admin/runs": get_admin_runs, "/api/admin/fmdt": get_admin_fmdt, "/api/video.mp4": get_video,
+           "/api/admin/runs": get_admin_runs, "/api/admin/fmdt": get_admin_fmdt, "/api/admin/folders": get_admin_folders, "/api/video.mp4": get_video,
            "/api/video/job": get_video_job, "/api/video/queue": get_video_queue, "/api/video/file": get_video_file,
            "/api/admin/proposal": get_admin_proposal, "/api/admin/proposal/file": get_admin_proposal_file,
            "/api/replay/video.mp4": get_video, "/api/quota": get_quota, "/api/run/live": get_run_live}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign

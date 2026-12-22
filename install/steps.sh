@@ -799,7 +799,7 @@ check_service() {
 }
 preview_service() { show_diff "$(dash_unit_file)" "$(gen_dashboard_unit)"; }
 apply_service() {
-    local src rc=0 was u uf now=--now dir
+    local src rc=0 was u uf dir
     u="$(dash_unit)"; uf="$(dash_unit_file)"
     was="$(unit_state --user is-active "$u")"
     case "$HERE" in *[[:space:]]*) info "the path of MeteorLink contains a space: the unit cannot be written for it"; return 1 ;; esac
@@ -809,9 +809,8 @@ apply_service() {
         case "$dir" in *[[:space:]]*) info "the catalog folder cannot contain a space: the unit cannot be written for it"; return 1 ;; esac
         ask_value CATALOG_ARGS "Extra arguments of catalog.py serve (e.g. --port 8080; empty: none)" ""
         if [ ! -f "$dir/catalog.toml" ]; then
-            now=""   # enabled for the next boot, not started: it would stop at once without its catalog.toml
-            info "no $dir/catalog.toml yet: the service is enabled, not started"
-            next "Catalog: describe the datasets in $dir (catalog.toml, datasets/: see 'Install a Catalog server'), then: systemctl --user start $u"
+            info "no $dir/catalog.toml yet: the service shows the page of the first installation"
+            next "Catalog: open the site and finish its installation there, with the code this machine prints: journalctl --user -u $u -n 20"
         fi
     else
         ask_value SERVER_ARGS "Extra arguments of campaign.py serve (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
@@ -824,9 +823,9 @@ apply_service() {
         if probe tmux -L meteorlink has-session -t dashboard 2> /dev/null; then run tmux -L meteorlink kill-session -t dashboard || true; fi
     fi
     run systemctl --user daemon-reload || return 1
-    enable_units service user $now "$u" || return 1
+    enable_units service user --now "$u" || return 1
     # KillMode=process (Campaign): restarting the web server never stops a running night
-    if [ -n "$now" ] && [ "$WF" = written ] && [ "$was" = active ]; then run systemctl --user restart "$u" || return 1; fi
+    if [ "$WF" = written ] && [ "$was" = active ]; then run systemctl --user restart "$u" || return 1; fi
 }
 remove_service() {
     rm_units service; rm_files service

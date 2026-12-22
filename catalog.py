@@ -6,7 +6,9 @@
     catalog.py fingerprint  CATALOG    compute the fingerprint of every recording (long: it reads every frame once;
                                        what is done is kept in the cache, an interrupted run goes on where it stopped)
     catalog.py index        CATALOG    open every session, write the index in the cache folder of the catalog
-    catalog.py serve        CATALOG    serve the site (run `index` first, and again when data are added)
+    catalog.py serve        CATALOG    serve the site (run `index` first, and again when data are added); with no
+                                       catalog.toml yet: the page of the first installation, opened with a code
+                                       printed here
     catalog.py run-requests CATALOG --fmdt FMDT-DETECT
                                        run the requests of computation an admin put in the queue, one at a time:
                                        FMDT again on a session (meteorlink/catalog/runner.py). A program apart from
@@ -27,6 +29,7 @@ from meteorlink.catalog import fingerprint
 from meteorlink.catalog import index
 from meteorlink.catalog import model
 from meteorlink.catalog import runner
+from meteorlink.catalog import setup
 from meteorlink.catalog import web
 
 
@@ -57,6 +60,8 @@ def main():
                            "header (visitor or admin), so anyone may be admin. Never on a public site: the accounts are "
                            "the [accounts] of catalog.toml (the front server and the LDAP, docs/users/catalog/accounts.md)")
     a = ap.parse_args()
+    if a.cmd == "serve":   # each line at once in the journal of the service, the code of the first installation too
+        sys.stdout.reconfigure(line_buffering=True)
     try:
         if a.cmd == "check":
             m = index.build(a.catalog)   # reads only: the index is not written
@@ -97,6 +102,9 @@ def main():
                              data_roots=a.data_root)
             print("%d request(s) run" % n)
             return 0
+        if not a.dev_roles and setup.needed(a.catalog):   # the first installation, from the web, with a code printed here
+            if not setup.run(a.catalog, a.bind, a.port):
+                return 0
         acc = accounts.from_catalog(a.catalog)
         c = web.prepare(a.catalog, dev_roles=a.dev_roles, accounts_=acc)
     except (model.DescriptionError, runner.RunError, accounts.AccountsError) as e:

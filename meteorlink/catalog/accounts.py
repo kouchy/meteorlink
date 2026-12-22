@@ -83,6 +83,7 @@ CAN = {
     "describe": ("validator", "change the descriptions of the datasets (text, sensor, event, campaign) and their thumbnails"),
     "fmdt": ("validator", "ask FMDT again on a session, with other settings"),
     "version": ("admin", "declare a version of a dataset: its recordings as they are, to be cited"),
+    "datasets": ("admin", "add a dataset from the data folders, remove one from the site (its recordings are never touched)"),
     "admin": ("admin", "the settings of the site, the roles, the downloads and the audit log"),
 }
 ALL_ROLES = ("visitor",) + ROLES   # for the page: every role, lowest first

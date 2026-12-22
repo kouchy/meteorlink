@@ -278,7 +278,8 @@ function cards() {
   const table = localStorage.getItem('catalog_list') === 'table';
   for (const b of document.querySelectorAll('[data-lview]')) b.setAttribute('aria-pressed', String((b.dataset.lview === 'table') === table));
   $('#cards').className = table ? 'scroll' : 'cards';
-  $('#cards').innerHTML = !ds.length ? `<div class="empty">${icon('search')}<b>No dataset matches.</b><span>Try fewer words, or all the events and campaigns.</span></div>`
+  $('#cards').innerHTML = !CAT.datasets.length ? `<div class="empty">${icon('database')}<b>No dataset yet.</b>${can('datasets') && admin() ? '<a class="btn" href="/admin/manage">Add a dataset</a>' : ''}</div>`
+    : !ds.length ? `<div class="empty">${icon('search')}<b>No dataset matches.</b><span>Try fewer words, or all the events and campaigns.</span></div>`
     : table ? listTable(ds) : ds.map(card).join('');
   for (const b of document.querySelectorAll('[data-sort]')) b.onclick = () => {
     const S = listView.sort;
@@ -808,7 +809,7 @@ function propWire() {
 
 // The administration: one tab per subject, each for the roles that may (the server checks it again). A validator: the
 // datasets, the proposals, the computations; an admin also the downloads, the settings, the roles, the audit log.
-const TABS = [['datasets', 'database', 'Datasets', 'describe'], ['proposals', 'upload', 'Proposals', 'review'], ['computations', 'cpu', 'Computations', 'fmdt'],
+const TABS = [['datasets', 'database', 'Datasets', 'describe'], ['manage', 'plus', 'Add and remove', 'datasets'], ['proposals', 'upload', 'Proposals', 'review'], ['computations', 'cpu', 'Computations', 'fmdt'],
   ['downloads', 'download', 'Downloads', 'admin'], ['settings', 'sliders-horizontal', 'Settings', 'admin'], ['roles', 'users', 'Accounts and roles', 'admin'],
   ['audit', 'history', 'Audit log', 'admin']];
 
@@ -833,7 +834,7 @@ async function adminView(tab) {
     <div id="a_tab"></div>`;
   const box = $('#a_tab');
   chrome();   // the dialog and the toasts of the shared page (app/base/core.js)
-  ({datasets: aDatasets, proposals: aProposals, computations: aComputations, downloads: aDownloads, settings: aSettings, roles: aRoles, audit: aAudit})[T[0]](box, A);
+  ({datasets: aDatasets, manage: aManage, proposals: aProposals, computations: aComputations, downloads: aDownloads, settings: aSettings, roles: aRoles, audit: aAudit})[T[0]](box, A);
 }
 
 const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
@@ -882,6 +883,112 @@ function aDatasets(box, A) {
   };
   $('#a_ds').onchange = () => { history.replaceState(null, '', '/admin/datasets?d=' + encodeURIComponent($('#a_ds').value)); show(); };
   show();
+}
+
+// Add a dataset from the recordings of the data folders, remove one, put back one that was removed (manage.py). The
+// recordings are never touched. What is chosen is kept while one walks through the folders of one data root.
+function aManage(box, A) {
+  const N = {root: '', here: null, chosen: new Map(), id: false};   // chosen: path from the root -> {id, title}
+  box.innerHTML = `<div class="two"><div><div class="panel adminform rolep r-${need('datasets')}"><h3>${icon('plus')}Add a dataset ${roleBadge(need('datasets'))}</h3>
+      <p class="note">One camera, one format, one licence. Tick its recordings in the data folders: the site reads them where they are and never writes in them.</p>
+      <label class="wide">Data folder <select id="n_root"></select></label>
+      <div class="dlrow"><button class="btn small" type="button" id="n_up">${icon('arrow-left', 'sm')}Up</button><span class="mono" id="n_at"></span></div>
+      <div class="fold" id="n_fold" aria-label="Folders"></div><p class="err" id="n_foldErr" role="alert"></p>
+      <div class="adminform" id="n_sess"></div>
+      <label class="wide">Title *<input type="text" id="n_title" maxlength="200"></label>
+      <label class="wide">Its address on the site *<input type="text" id="n_id" class="mono" maxlength="64" placeholder="lower-case letters, digits and -"></label>
+      <p class="note">Publications cite <span class="mono">${esc(location.origin)}/d/<b id="n_idv">…</b></span>: choose it short, it does not change.</p>
+      <label class="wide">Who sees it *<select id="n_vis"><option value="">Choose…</option><option value="public">Everyone</option><option value="groups">The members of some groups only</option></select></label>
+      <label class="wide" id="n_grpL" hidden>Groups, one a line<textarea id="n_grp" rows="2" class="mono"></textarea></label>
+      <div class="actions"><button class="btn primary" type="button" id="n_add">${icon('check', 'sm')}Add the dataset</button></div>
+      <p class="note">The licence, the sensor, the position and the rest are completed on its page.</p><p class="err" id="n_err" role="alert"></p></div></div>
+    <div><div class="panel adminform rolep r-${need('datasets')}"><h3>${icon('trash-2')}Remove a dataset ${roleBadge(need('datasets'))}</h3>
+      <p class="note">It leaves the site at once. Its recordings stay on the disk, and its description is kept: it can be put back.</p>
+      <label class="wide">Dataset <select id="x_ds">${A.datasets.map(d => opt(d.id, d.title + ' · ' + d.id)).join('')}</select></label>
+      <div class="actions"><button class="btn danger" type="button" id="x_go"${A.datasets.length ? '' : ' disabled'}>${icon('trash-2', 'sm')}Remove…</button></div></div>
+      <div class="panel"><h3>${icon('history')}Removed datasets</h3>${(A.removed || []).length ? `<div class="scroll"><table class="data"><tbody>${A.removed.map(r => `<tr><td class="wrap">${esc(r.title)}<br><span class="mono muted">${esc(r.id)}</span></td>
+        <td class="mono">${esc(r.utc.slice(0, 16).replace('T', ' '))}</td><td><button class="btn small" type="button" data-back="${esc(r.name)}">${icon('rotate-ccw', 'sm')}Put back</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="note">None.</p>'}</div></div></div>`;
+  const slug = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  const sessId = p => { let i = slug(p.split('/').slice(-2).join('-')) || 'recording'; if (/^v\d+$/.test(i)) i = 's-' + i; return i; };
+  const tick = e => e.dataset ? `<span class="note">${icon('database', 'sm')} in <a href="/d/${esc(e.dataset)}">${esc(e.dataset)}</a></span>`
+    : `<label><input type="checkbox" data-rec="${esc(e.path)}"${N.chosen.has(e.path) ? ' checked' : ''}> ${esc(e.name)} <span class="note">${esc(e.format)}</span></label>`;
+  const sessions = () => {
+    $('#n_sess').innerHTML = N.chosen.size ? `<b>${plural(N.chosen.size, 'recording')} chosen</b><span class="note">Each is a session: its id is in its address, its title is optional.</span>`
+      + [...N.chosen].map(([p, s]) => `<div class="sessrow" data-sess="${esc(p)}"><input type="text" class="mono" data-k="id" maxlength="64" value="${esc(s.id)}" aria-label="Id of ${esc(p)}">
+        <input type="text" data-k="title" maxlength="200" value="${esc(s.title)}" placeholder="${esc(p)}" aria-label="Title of ${esc(p)}"><button class="btn hicon small" type="button" data-un title="Leave out">${icon('x', 'sm')}</button></div>`).join('') : '';
+  };
+  const folders = async path => {
+    $('#n_foldErr').textContent = '';
+    try {
+      const F = await api('api/admin/folders?root=' + encodeURIComponent(N.root) + '&path=' + encodeURIComponent(path));
+      if (!N.root) {
+        $('#n_root').innerHTML = F.roots.map(r => `<option value="${esc(r.path)}"${r.there ? '' : ' disabled'}>${esc(r.path)}${r.there ? '' : ' (not there now)'}</option>`).join('');
+        N.root = (F.roots.find(r => r.there) || {}).path || '';
+        if (N.root) return folders('');
+        $('#n_foldErr').textContent = 'None of the data folders is there: is a disk not mounted?';
+        return;
+      }
+      N.here = F;
+      $('#n_at').textContent = F.path || '/';
+      $('#n_up').disabled = !F.path;
+      $('#n_fold').innerHTML = (F.itself.format ? `<div>${tick(Object.assign({}, F.itself, {name: 'this folder'}))}</div>` : '') + F.folders.map(e => e.format ? `<div>${tick(e)}</div>`
+        : `<div><button class="btn small" type="button" data-cd="${esc(e.path)}"${e.folders ? '' : ' disabled'}>${icon('folder', 'sm')}${esc(e.name)}</button>${e.below.map(tick).join('')}</div>`).join('')
+        + (F.more ? `<div class="note">${num(F.more)} more folders are not shown.</div>` : '') || '<div class="note">No folder here.</div>';
+    } catch (e) { $('#n_foldErr').textContent = e.message; }
+  };
+  $('#n_root').onchange = () => { N.root = $('#n_root').value; N.chosen.clear(); sessions(); folders(''); };
+  $('#n_up').onclick = () => folders(N.here.path.split('/').slice(0, -1).join('/'));
+  $('#n_fold').onclick = e => { const b = e.target.closest('[data-cd]'); if (b) folders(b.dataset.cd); };
+  $('#n_fold').onchange = e => {
+    const p = e.target.dataset.rec;
+    if (p === undefined) return;
+    if (e.target.checked) N.chosen.set(p, {id: sessId(p), title: ''}); else N.chosen.delete(p);
+    sessions();
+  };
+  $('#n_sess').oninput = e => { N.chosen.get(e.target.closest('[data-sess]').dataset.sess)[e.target.dataset.k] = e.target.value; };
+  $('#n_sess').onclick = e => {
+    if (!e.target.closest('[data-un]')) return;
+    const p = e.target.closest('[data-sess]').dataset.sess;
+    N.chosen.delete(p); sessions();
+    for (const c of $('#n_fold').querySelectorAll('[data-rec]')) if (c.dataset.rec === p) c.checked = false;
+  };
+  const idv = () => { $('#n_idv').textContent = $('#n_id').value || '…'; };
+  $('#n_title').oninput = () => { if (!N.id) { $('#n_id').value = slug($('#n_title').value); idv(); } };   // proposed until one is typed
+  $('#n_id').oninput = () => { N.id = !!$('#n_id').value; idv(); };
+  $('#n_vis').onchange = () => { $('#n_grpL').hidden = $('#n_vis').value !== 'groups'; };
+  const refresh = async () => { CAT = await api('api/catalog'); };
+  $('#n_add').onclick = async () => {
+    const b = $('#n_add'), v = $('#n_vis').value;
+    $('#n_err').textContent = '';
+    if (!v) { $('#n_err').textContent = 'Choose who sees it.'; return; }
+    b.disabled = true; b.classList.add('busy');
+    try {
+      const r = await post('api/admin/dataset/add', {id: $('#n_id').value.trim(), title: $('#n_title').value, root: N.root,
+        visibility: v === 'public' ? v : $('#n_grp').value.split('\n').map(x => x.trim()).filter(Boolean), sessions: [...N.chosen].map(([path, s]) => ({path, id: s.id.trim(), title: s.title.trim()}))});
+      await refresh();
+      notify('ok', 'The dataset is on the site', 3000);
+      history.pushState(null, '', '/d/' + r.id); route();
+    } catch (e) { $('#n_err').textContent = e.message; } finally { b.disabled = false; b.classList.remove('busy'); }
+  };
+  $('#x_go').onclick = async () => {
+    const d = A.datasets.find(x => x.id === $('#x_ds').value), pub = CAT.datasets.find(x => x.id === d.id) || {};
+    const yes = ask({title: 'Remove ' + d.id + ' from the site?', yes: 'Remove', danger: true, html: `<p><b>${esc(d.title)}</b>, ${plural(d.sessions.length, 'session')}.</p>
+      <p>Its address <span class="mono">/d/${esc(d.id)}</span> will answer “does not exist”.${pub.doi || pub.version_now ? ' <b>It has a DOI or a declared version: publications may cite this address.</b>' : ''} The recordings stay on the disk.</p>
+      <label class="wide">Write its id to confirm <input type="text" id="x_id" class="mono" autocomplete="off"></label>`});
+    $('#askYes').disabled = true;
+    $('#x_id').oninput = () => { $('#askYes').disabled = $('#x_id').value.trim() !== d.id; };
+    $('#x_id').focus();
+    if (!await yes) return;
+    try { await post('api/admin/dataset/remove', {d: d.id, confirm: d.id}); await refresh(); notify('ok', d.id + ' is removed from the site', 3000); route(); }
+    catch (e) { notify('error', 'Not removed: ' + e.message, 6000); }
+  };
+  for (const b of box.querySelectorAll('[data-back]')) b.onclick = async () => {
+    b.disabled = true;
+    try { await post('api/admin/dataset/restore', {name: b.dataset.back}); await refresh(); notify('ok', 'The dataset is back on the site', 3000); route(); }
+    catch (e) { b.disabled = false; notify('error', 'Not put back: ' + e.message, 6000); }
+  };
+  folders('');
 }
 
 function aProposals(box, A) {

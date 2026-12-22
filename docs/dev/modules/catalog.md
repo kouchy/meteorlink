@@ -10,12 +10,14 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 | [`meteorlink.catalog.download`](#meteorlink.catalog.download) | What a visitor of the catalog takes away (docs/dev/catalog-internals.md). |
 | [`meteorlink.catalog.fingerprint`](#meteorlink.catalog.fingerprint) | The fingerprint of a recording: a SHA-256 of every frame as the camera gave it and of its UTC time, not of the files that hold it (.bin and .binz give the same). |
 | [`meteorlink.catalog.index`](#meteorlink.catalog.index) | The index of a catalog: the descriptions, plus what the readers find in the files (frames, times, sizes). |
+| [`meteorlink.catalog.manage`](#meteorlink.catalog.manage) | Datasets added to the site and removed from it by an admin. |
 | [`meteorlink.catalog.model`](#meteorlink.catalog.model) | The description files of a catalog: what they may hold, and how they are checked. |
 | [`meteorlink.catalog.people`](#meteorlink.catalog.people) | The names the accounts give themselves (first and last name, or a pseudonym), written with the labels they propose instead of their login; kept in people.json of the catalog folder. |
 | [`meteorlink.catalog.proposals`](#meteorlink.catalog.proposals) | Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/dev/catalog-internals.md). |
 | [`meteorlink.catalog.quota`](#meteorlink.catalog.quota) | What one place has used today (a UTC day): bytes downloaded, proposals of labels sent. The limits are the settings of the catalog (settings.py); here only the counting. |
 | [`meteorlink.catalog.runner`](#meteorlink.catalog.runner) | The runner of the requests of computation: FMDT again on a session with the settings a validator chose. A program apart from the site (`catalog.py run-requests`), one request at a time. |
 | [`meteorlink.catalog.settings`](#meteorlink.catalog.settings) | The settings the admins change from the site (Administration > Settings): limits of the downloads, of the proposals and of the videos, the names shown. Kept in settings.toml of the catalog folder. |
+| [`meteorlink.catalog.setup`](#meteorlink.catalog.setup) | First installation of a Catalog from the web: `catalog.py serve FOLDER` while FOLDER has no catalog.toml. |
 | [`meteorlink.catalog.thumbnail`](#meteorlink.catalog.thumbnail) | The thumbnail of a dataset, shown on its card and its page. |
 | [`meteorlink.catalog.tomledit`](#meteorlink.catalog.tomledit) | Change one value of a TOML file and leave the rest as a person wrote it: comments, order of the keys, blank lines. |
 | [`meteorlink.catalog.videojobs`](#meteorlink.catalog.videojobs) | The videos of the catalog, made one after the other in a bounded queue (workers, waiting videos, per visitor and per account), counted per day. |
@@ -42,6 +44,7 @@ flowchart LR
   web --> videojobs["videojobs"] --> rvideo["recording.video"]
   web --> thumbnail["thumbnail"] --> composite["composite"]
   web --> admin["admin: descriptions, versions, requests, audit"]
+  web --> manage["manage: datasets added, removed"]
   web --> others["settings, quota, people"]
   admin -- "requests/" --> runner["runner"]
   runner -- "runs/" --> web
@@ -250,6 +253,11 @@ control of Viewer, and by `dev/check_page.py`, which knows the modules the Catal
       show_root_heading: true
       heading_level: 3
 
+::: meteorlink.catalog.manage
+    options:
+      show_root_heading: true
+      heading_level: 3
+
 ::: meteorlink.catalog.model
     options:
       show_root_heading: true
@@ -276,6 +284,11 @@ control of Viewer, and by `dev/check_page.py`, which knows the modules the Catal
       heading_level: 3
 
 ::: meteorlink.catalog.settings
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.catalog.setup
     options:
       show_root_heading: true
       heading_level: 3

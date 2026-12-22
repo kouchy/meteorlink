@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-theme="indoor">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeteorLink Catalog · installation</title>
+<link rel="icon" type="image/svg+xml" href="/catalog/favicon.svg">
+<link rel="stylesheet" href="/ui/tokens.css">
+<link rel="stylesheet" href="/ui/dashboard.css">
+<link rel="stylesheet" href="/ui/base.css">
+<link rel="stylesheet" href="/catalog/catalog.css">
+<script src="/catalog/theme.js"></script>
+<script type="module" src="/ui/icons.js"></script>
+<script type="module" src="/ui/glyphs.js"></script>
+<script type="module" src="/catalog/setup.js"></script>
+</head>
+<body>
+<header><h1><ui-icon name="meteor"></ui-icon><span>MeteorLink Catalog</span></h1><span class="crumbs">First installation</span></header>
+<main id="view" class="setup">
+  <form class="panel adminform" id="s_code" autocomplete="off">
+    <h3><ui-icon name="shield-check"></ui-icon>The code of this machine</h3>
+    <p class="note">This catalog is not set up yet. Whoever sets it up chooses the folders it publishes and its admin, so the
+      code is printed on the machine only: in the terminal of <span class="mono">catalog.py serve</span>, or in the journal of
+      the service:<br><span class="mono">journalctl --user -u meteorlink-catalog -n 20</span></p>
+    <label class="wide">Code<input type="text" id="code" class="mono" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" autofocus></label>
+    <div class="actions"><button class="btn primary" type="submit">Continue</button></div>
+    <p class="err" id="codeErr" role="alert"></p>
+  </form>
+  <form class="panel adminform" id="s_form" hidden>
+    <h3><ui-icon name="settings"></ui-icon>The catalog</h3>
+    <p class="note">Written in <span class="mono" id="folder"></span>. The recordings are only ever read, by the user
+      <span class="mono" id="user"></span>.</p>
+    <label class="wide">Title *<input type="text" id="title" maxlength="200" required placeholder="Meteor datasets"></label>
+    <label class="wide">One line shown above the list<input type="text" id="summary" maxlength="500"></label>
+    <label class="wide">Folders of the recordings, one a line *<textarea id="data_roots" rows="3" class="mono" required placeholder="/srv/meteors"></textarea></label>
+    <p class="note">The site reads nothing outside them. Later, they are changed on the machine only (<span class="mono">data_roots</span> of
+      <span class="mono">catalog.toml</span>).</p>
+    <label class="wide">Public address of the site, if it has one<input type="url" id="url" maxlength="300" placeholder="https://meteors.example.org"></label>
+    <h3><ui-icon name="users"></ui-icon>The accounts</h3>
+    <label class="ck"><input type="checkbox" id="acc"> People sign in, through the front server (nginx, Apache)</label>
+    <p class="note">Without accounts, the site is read only and its datasets are described on the machine. Accounts can be added later.</p>
+    <div class="adminform" id="accBox" hidden>
+      <label class="wide">Login of the first admin (you) *<input type="text" id="rescue_admin" maxlength="64" placeholder="jdoe"></label>
+      <p class="note">Always an admin, whatever is said of the roles later.</p>
+      <label class="wide">Header in which the front server gives the login *<input type="text" id="header" class="mono" maxlength="64" value="X-Remote-User"></label>
+      <label class="wide">Directory of the groups (LDAP), if any<input type="text" id="ldap" class="mono" maxlength="300" placeholder="ldaps://ldap.example.org"></label>
+      <label class="wide">Where its groups are<input type="text" id="groups_base" class="mono" maxlength="300" placeholder="ou=Groups,dc=example,dc=org"></label>
+      <label class="wide">Address where one signs in<input type="text" id="login_url" class="mono" maxlength="200" value="/login"></label>
+      <label class="wide">Address where one signs out<input type="text" id="logout_url" class="mono" maxlength="200" value="/logout"></label>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit" id="go">Set up the catalog</button></div>
+    <p class="err" id="formErr" role="alert"></p>
+  </form>
+  <div class="panel adminform" id="s_done" hidden>
+    <h3><ui-icon name="circle-check"></ui-icon>The catalog is set up</h3>
+    <div id="next"></div>
+    <div class="actions"><a class="btn primary" href="/" id="open" hidden>Open the site</a><span class="note" id="wait">The site is starting…</span></div>
+  </div>
+</main>
+<noscript><p class="note">This page needs JavaScript.</p></noscript>
+</body>
+</html>

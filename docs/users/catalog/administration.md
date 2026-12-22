@@ -6,12 +6,30 @@ panel in the viewer. The rest is on **Administration**, in the header once you a
 | Tab | For | Who |
 |---|---|---|
 | Datasets | find a dataset and its description | validator, admin |
+| Add and remove | [put a dataset on the site, or take it off](#add-and-remove-datasets) | admin |
 | Proposals | [decide the labels proposed](roles.md#decide-the-proposals) | validator, admin |
 | Computations | follow the [detections run again](runner.md) | validator, admin |
 | Downloads | what is used, dataset by dataset | admin |
 | Settings | the limits below | admin |
 | Accounts and roles | [who may do what](roles.md#give-a-role) | admin |
 | Audit log | who changed what, and when | admin |
+
+## Add and remove datasets
+
+**Add.** Open the folders and tick the recordings, one camera per dataset (`2026-12-12/East`, not the night itself). Give
+a title, the address of the dataset, the id of each session, and say who sees it: everyone, or the members of some
+groups. The site opens every recording before it accepts, then shows the dataset at once. Complete it
+[on its page](describe.md#4-complete-it-on-the-page).
+
+A dataset added this way has no fingerprint yet. To be able to [declare a version](versions.md), run on the machine
+`./catalog.py fingerprint CATALOG`, then `./catalog.py index CATALOG`.
+
+**Remove.** The dataset leaves the site at once and its address answers "does not exist". **The recordings are never
+touched**, and the description is kept in `removed/` of the catalog folder: *Put back* restores it as it was. Its id
+is not given to another dataset. Avoid it for a dataset that publications cite.
+
+**On the machine only**: the data folders (`data_roots`) and the way people sign in (`[accounts]`), in `catalog.toml`.
+Someone who takes over an admin account cannot make the site read another folder.
 
 ## Settings
 

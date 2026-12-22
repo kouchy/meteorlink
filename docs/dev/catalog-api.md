@@ -51,6 +51,10 @@ With roles (the `[accounts]` of `catalog.toml`, or `--dev-roles` in development)
 | `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the proposals; for an admin also the downloads, the audit log, the settings, the roles and their members (`fresh=1` asks the directory again) |
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
 | `POST /api/admin/dataset/table` | `{"d", "table", "key", "value"}`: one key of a table of the description (sensor, optics, position...) |
+| `/api/admin/folders?root=&path=` | the sub-folders of a data folder and the recordings they hold (admin); without `root`, the data folders |
+| `POST /api/admin/dataset/add` | `{"id", "title", "root", "visibility", "sessions": [{"path", "id", "title"}]}`, and `summary`, `license`: a new dataset (admin); `visibility`: `"public"` or a list of groups; the paths are relative to `root` |
+| `POST /api/admin/dataset/remove` | `{"d", "confirm"}`, twice the id: the dataset leaves the site, its description goes to `removed/` (admin) |
+| `POST /api/admin/dataset/restore` | `{"name"}`, one of `removed` of `/api/admin`: put back (admin) |
 | `POST /api/admin/request` | `{"d", "session", "fmdt": {"hyst_lo", "hyst_hi", "knn_d", "trk_ddev"}, "note"}`, and `more`, `extra`, `live_tracks` for the other settings of FMDT: a request of computation |
 | `/api/admin/fmdt?d=&s=`, `POST /api/admin/fmdt/preview` | the settings of FMDT a request starts from; what a request would run |
 | `POST /api/admin/request/cancel` | `{"id"}`: a waiting request cancelled |

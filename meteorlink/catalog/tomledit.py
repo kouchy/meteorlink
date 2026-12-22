@@ -120,6 +120,17 @@ def write(path, text, mode=0o644):
         raise
 
 
+def create(path, text, mode=0o644):
+    """A new file; FileExistsError when there is one already: what a person wrote is never replaced."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+    except BaseException:
+        os.remove(path)   # the one just made
+        raise
+
+
 def yaml_left(path):
     """The roles and the settings were in YAML before: said when that file is there and the new one is not (what it says
     would be dropped in silence), None otherwise."""

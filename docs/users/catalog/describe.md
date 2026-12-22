@@ -4,6 +4,9 @@ From a folder of recordings to a page anyone can cite, in four steps. You need t
 ([Install a Catalog server](../install-catalog.md)) and a terminal on it. The recordings are only read: you write
 descriptions, in the **catalog folder**, apart from them.
 
+!!! tip "Without a terminal"
+    An admin can do steps 2 and 3 on the site: [Add and remove datasets](administration.md#add-and-remove-datasets).
+
 ## 1. Say where the recordings are
 
 `catalog.toml`, at the root of the catalog folder, once for the whole site:
