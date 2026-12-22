@@ -133,7 +133,8 @@ def replay_info(q):
 def display_png(data, meta, q):
     """The image of a raw frame with the display settings of the page (gain, levels, curve, scale): a PNG, or with
     pack=deflate or pack=zstd the compact form of frames.planes_of (meta "pack", and the size of the image in "dw" x "dh").
-    meta "srv": the ms each step took on this machine ("image", "pack"; "read" when the caller measured it)."""
+    meta "srv": the ms each step took on this machine ("image", "pack"; "read" when the caller measured it, and "disk", its part
+    spent on the disk, for a compressed segment)."""
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
     pack = q.get("pack", [""])[0]
@@ -157,6 +158,8 @@ def replay_frame(q):
         g = n.total - 1
     data, meta = n.frame(g)
     meta.update(total=n.total, srv={"read": ms_since(t0)})
+    if getattr(data, "disk_ms", None) is not None:
+        meta["srv"]["disk"] = data.disk_ms   # the part of "read" spent on the disk; the rest: the decoding
     return display_png(data, meta, q)
 
 

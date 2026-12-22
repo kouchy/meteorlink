@@ -153,8 +153,14 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
             times.update(image=round(1000 * (t1 - t0), 2), pack=ms_since(t1))
         return body, stats, w2, h2, "png"
     u8 = np.uint8
+    planes = getattr(data, "planes", None) if fmt == "Mono12p" else None
     if fmt == "Mono8":
         hi, lo = np.frombuffer(data, u8, n), None
+    elif planes is not None and len(planes) == need:   # segz.Frame: hi as it is stored, then the low bits, p0 in the low nibble
+        hi, lo = np.frombuffer(planes, u8, n), None
+        if gain_pow:
+            b, lo = np.frombuffer(planes, u8, n // 2, n), np.empty(n, u8)
+            lo[0::2], lo[1::2] = b & 0x0F, b >> 4
     elif fmt == "Mono12p":   # as frame_to_hi_lo: p0 = b0 | (b1 & 0x0F) << 8, p1 = b1 >> 4 | b2 << 4
         t = np.frombuffer(data, u8, need).reshape(-1, 3)
         b0, b1 = t[:, 0], t[:, 1]

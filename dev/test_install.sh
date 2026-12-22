@@ -215,6 +215,12 @@ stub hostnamectl << 'EOF'
 echo "hostnamectl $*" >> "$STUB_LOG"
 [ "$1" = set-hostname ] && echo "$2" > "$METEORLINK_ROOT/etc/hostname"
 EOF
+stub cc << 'EOF'
+#!/bin/bash
+echo "cc $*" >> "$STUB_LOG"
+while [ $# -gt 0 ]; do [ "$1" != -o ] || { echo built > "$2"; exit 0; }; shift; done
+exit 1
+EOF
 stub chronyc << 'EOF'
 #!/bin/bash
 echo "Reference ID    : 47505300 (GPS)"
@@ -230,7 +236,8 @@ printf '#!/bin/bash\nexit 1\n' | stub python3          # "import numpy" fails: t
 # A scenario = its own fake root, home, workspace and stub state
 # ------------------------------------------------------------------------------------------------------------------ #
 new_scn() {
-    S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub" "$S/basler"
+    S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub" "$S/basler" "$S/decoder"
+    echo source > "$S/decoder/fastpix.c"                  # meteorlink/recording
     touch "$S/basler/Makefile" "$S/basler/basler_meteor_night.cpp" "$S/basler/segz.hpp"   # drivers/basler
     printf 'PRETTY_NAME="Ubuntu 26.04 LTS"\n' > "$S/root/etc/os-release"
     echo testhost > "$S/root/etc/hostname"
@@ -242,7 +249,7 @@ go() {
     local input="${1:-}"; shift; [ "$1" != -- ] || shift
     local script="${FROM:-$HERE}/$1"; shift
     printf '%s\n' "$input" | env -i PATH="$STUBS:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$S/home" METEORLINK_ROOT="$S/root" \
-        METEORLINK_WORKSPACE="${WS:-$S/ws}" METEORLINK_BASLER_DIR="${BASLER:-$S/basler}" STUB="$S/stub" STUB_LOG="$LOG" STUB_T="$T" STUB_BIN="$STUBS" TMPDIR="$T" ${EXTRA_ENV:-} \
+        METEORLINK_WORKSPACE="${WS:-$S/ws}" METEORLINK_BASLER_DIR="${BASLER:-$S/basler}" METEORLINK_DECODER_DIR="$S/decoder" STUB="$S/stub" STUB_LOG="$LOG" STUB_T="$T" STUB_BIN="$STUBS" TMPDIR="$T" ${EXTRA_ENV:-} \
         /bin/bash "$script" "$@" > "$OUT" 2>&1
     RC=$?
     { echo "=== $script $* (exit $RC)"; cat "$OUT"; } >> "$T/all.out"                # every output, for KEEP=1
@@ -300,7 +307,10 @@ no_f "catalog: none of Campaign (udisks2)" "$S/stub/dpkg/udisks2"
 no_f "catalog: FMDT is optional and was not cloned" "$S/ws/fmdt"
 no_f "catalog: no sleep masking, no polkit rule (optional)" "$S/stub/systemd/system/sleep.target"
 hasnt "catalog: no Pylon, camera, GPS or access point step at all" '^\[(pylon|basler-build|usbfs|gps|chrony-gps|wifi-ap|rdp)\]'
+yes_f "catalog: the C module of the decoding is built (there is a compiler)" "$S/decoder/fastpix.so"
+no_f "catalog: nothing half built is left" "$S/decoder/fastpix.so.new"
 go "" -- install/install.sh --check --profile catalog
+has "catalog: the decoder is reported installed" '^decoder +optional +installed'
 is "catalog: --check is now clean" "$RC" 0
 before="$(snap)"; : > "$LOG"
 go "" -- install/install.sh --yes --profile catalog
@@ -308,6 +318,14 @@ is "catalog, second run: exit code 0" "$RC" 0
 is "catalog, second run: no command at all" "$(cmds)" 0
 is "catalog, second run: byte-identical" "$(snap)" "$before"
 is "catalog, second run: nothing run by the stubs" "$(mutations)" 0
+touch -t 203001010000 "$S/decoder/fastpix.c"
+go "" -- install/install.sh --check --only decoder --profile catalog
+has "decoder: a source newer than the library is said" '^decoder +optional +differs .*older than its source'
+go "" -- install/install.sh --yes --profile catalog --only decoder
+touch -t 203101010000 "$S/decoder/fastpix.so"
+go "y" -- install/uninstall.sh --only decoder
+no_f "decoder: uninstall removes the library it built" "$S/decoder/fastpix.so"
+yes_f "decoder: not its source" "$S/decoder/fastpix.c"
 
 echo "3. campaign profile: --yes, the steps --yes never does, then a second run"
 new_scn campaign
@@ -556,7 +574,7 @@ echo enabled > "$S/stub/systemd/user/meteorlink-catalog.service"
 go "" -- install/install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
 MF="$S/home/.local/state/meteorlink/install-manifest"
-is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|python3-zstandard packages|pkg|python3-lz4 packages|pkg|ffmpeg packages|pkg|python3-ldap3 '
+is "by hand first: only the packages that were missing are recorded" "$(grep '|pkg|' "$MF" | cut -d'|' -f1-3 | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|python3-zstandard packages|pkg|python3-lz4 packages|pkg|ffmpeg packages|pkg|python3-ldap3 '
 go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteorlink-catalog.service"
 yes_f "by hand first: linger that was on before stays" "$S/root/var/lib/systemd/linger/$(id -un)"

@@ -344,7 +344,7 @@ function rRateDetail() {
   const p = $('#r_fpsPop'), T = RATE.t; if (p.hidden) return;
   if (!T.length) { p.innerHTML = '<p class="note">no image yet</p>'; return; }
   const avg = f => { const v = T.map(f).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const last = T[T.length - 1], srv = k => avg(t => t.srv ? t.srv[k] : null), comp = srv('compress'), packed = srv('pack');
+  const last = T[T.length - 1], srv = k => avg(t => t.srv ? t.srv[k] : null), comp = srv('compress'), packed = srv('pack'), read = srv('read'), disk = srv('disk'), which = RATE.play ? 'frame' : 'newest frame';
   const zip = last.pack === 'png' ? '' : last.pack.split(' ')[0];   // deflate, zstd
   const onSrv = avg(t => t.srv ? ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0) : null);
   // the network: the size of an image, the speed it came at (its bytes over the time of its download, when that is long
@@ -352,7 +352,8 @@ function rRateDetail() {
   const kb = avg(t => t.kb), down = avg(t => t.down), link = down >= 1 ? 8 * kb / down : 0, used = 8 * kb * (RATE.done || 0) / 1000;   // Mbit/s
   const kB = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' kB', mbit = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' Mbit/s';
   const rows = [
-    ['machine', RATE.play ? 'read the frame' : 'read the newest frame', srv('read')], ['machine', 'count its pixels at 0', srv('zero')], ['machine', 'image: pixels, levels, scale', srv('image')],
+    ['machine', disk == null ? 'read the ' + which : `read the ${which} on the disk`, disk == null ? read : disk],
+    ['machine', 'decompress it, check it (CRC)', disk == null ? null : Math.max(0, read - disk)], ['machine', 'count its pixels at 0', srv('zero')], ['machine', 'image: pixels, levels, scale', srv('image')],
     ['machine', comp == null ? 'make the PNG (deflate inside)' : 'bit planes', packed == null ? null : packed - (comp || 0)],
     ['machine', `compress (${zip})`, comp],
     ['network', onSrv == null ? 'latency and machine (request out, first byte back)' : 'latency (request out, first byte back)', avg(t => Math.max(0, t.wait - (onSrv == null ? 0 : ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0))))],

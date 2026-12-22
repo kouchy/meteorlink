@@ -169,6 +169,8 @@ def roundtrip(tmp, codec, tag):
             assert r.refresh() == len(frames) and r.complete and (r.w, r.h, r.fmt, r.fb) == (W, H, fmt, fb)
             for k in (3, 0, 4, 1, 2, 4, 0):   # random access, in any order
                 assert r.read(k) == frames[k], (codec, fmt, tr, k)
+            planes = segz.split12p(frames[1]) if r.transform & segz.T_SPLIT12P else None
+            assert r.read(1).planes == planes and r.read(1).disk_ms >= 0, (codec, fmt, tr)
             assert segz.frame_count(p) == len(frames) and segz.raw_size(p) == len(frames) * fb
             assert segz.read_frame(p, 2) == frames[2] and segz.latest_frame(p) == (4, frames[4])
             raises(lambda: r.read(5), "out of range")

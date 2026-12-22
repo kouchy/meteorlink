@@ -32,7 +32,7 @@ import threading
 import time
 import zlib
 
-from meteorlink.recording import layout
+from meteorlink.recording import layout, native
 
 try:
     import numpy as np
@@ -103,13 +103,17 @@ def unsplit12p(data):
     t = len(data) // 3
     if t * 3 != len(data):
         raise SegzError("split12p needs a multiple of 3 bytes, got %d" % len(data))
-    if np is not None and t:   # the same bytes, several times faster
-        h = np.frombuffer(data, np.uint8, 2 * t)
-        hp0, low = h[0::2], np.frombuffer(data, np.uint8, t, 2 * t)
-        out = np.empty((t, 3), np.uint8)
-        out[:, 0] = ((hp0 & 0x0F) << 4) | (low & 0x0F)
-        out[:, 1] = (low & 0xF0) | (hp0 >> 4)
-        out[:, 2] = h[1::2]
+    if native.unsplit12p and isinstance(data, bytes):   # the same bytes, in C
+        return bytes(native.unsplit12p(data))
+    if np is not None and t:   # the same bytes, several times faster than below; by blocks that stay in the cache
+        a, out, block = np.frombuffer(data, np.uint8), np.empty(3 * t, np.uint8), 65536
+        for i in range(0, t, block):
+            n = min(block, t - i)
+            h, low, o = a[2 * i:2 * (i + n)], a[2 * t + i:2 * t + i + n], out[3 * i:3 * (i + n)]
+            hp0 = h[0::2]
+            o[0::3] = (hp0 << 4) | (low & 0x0F)
+            o[1::3] = (low & 0xF0) | (hp0 >> 4)
+            o[2::3] = h[1::2]
         return out.tobytes()
     f = _mask(t, b"\x0f")
     h, l = int.from_bytes(data[0:2 * t:2], "little"), int.from_bytes(data[2 * t:], "little")
@@ -427,6 +431,15 @@ def parse_header(head, path="?"):
             "h": height, "fb": fb, "fmt": fmt.split(b"\0")[0].decode("ascii", "replace")}
 
 
+class Frame(bytes):
+    """The original bytes of a frame read from a compressed segment, and what its reading leaves at hand:
+    planes: the split12p form of a Mono12p frame (split12p below), whose first bytes are the 8 high bits of every pixel,
+    the ones a page shows: frames.display_image takes them there. None: not stored that way.
+    disk_ms: the part of the reading spent on the disk, the rest being the decoding."""
+    planes = None
+    disk_ms = None
+
+
 class Reader:
     """One compressed segment. Holds no open file. refresh() follows a file that grows: with a footer the frame count
     comes from it and the index is loaded at the first read; without, the records are scanned, from where the last
@@ -524,14 +537,22 @@ class Reader:
         return payload, crc
 
     def read(self, k, check=True):
-        """Original bytes of frame k."""
+        """Original bytes of frame k (a Frame)."""
+        t0 = time.perf_counter()
         payload, crc = self.read_record(k)
+        disk_ms = 1000 * (time.perf_counter() - t0)
         try:
-            data = inverse(self.transform, decompress(self.codec, payload, self.fb))
+            planes = decompress(self.codec, payload, self.fb)
+            if self.transform & T_BITSHUFFLE:
+                planes = inverse(T_BITSHUFFLE, planes)
+            data = Frame(inverse(self.transform & T_SPLIT12P, planes))
         except SegzError as e:
             raise SegzError("%s: frame %d: %s" % (os.path.basename(self.path), k, e))
         if check and zlib.crc32(data) != crc:
             raise SegzError("%s: frame %d: CRC mismatch (file damaged)" % (os.path.basename(self.path), k))
+        data.disk_ms = round(disk_ms, 2)
+        if self.transform & T_SPLIT12P:
+            data.planes = planes
         return data
 
     def latest(self):

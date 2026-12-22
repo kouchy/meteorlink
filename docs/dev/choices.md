@@ -10,6 +10,7 @@ without the Internet**, and **it must stay small enough for one person, or one a
 |---|---|
 | Python 3.11+, servers on `http.server` (`ThreadingHTTPServer`) | in every Ubuntu; no framework to install, upgrade or learn; a route is a method that reads a request and writes an answer |
 | numpy as the only required package | fast frame reading and images; packaged by Ubuntu (`python3-numpy`), so the field machine needs no `pip` |
+| one optional C file (`recording/fastpix.c`), called through ctypes | the bytes of a `Mono12p` frame are put back in order about nine times faster than with numpy on a Raspberry Pi 5, and the other threads run meanwhile. Plain C, vectorized by the compiler; built by the installer, tried when it is loaded, and numpy does the same work without it |
 | Every other package optional, and said in `requirements.txt` | `zstandard` before Python 3.14 (zstd is in the standard library from 3.14), `lz4`, `ldap3` for the accounts of the Catalog: a feature that lacks its package says so, the rest works |
 | Processes and files, not a database | a night is a folder that can be copied and read without MeteorLink; the state of a server is in JSON files written atomically (temporary file, then rename) |
 | TOML for every file a person edits | the standard library reads it (`tomllib`); what the site changes is changed in the text of the file (`catalog/tomledit.py`), so that the comments an admin wrote stay |

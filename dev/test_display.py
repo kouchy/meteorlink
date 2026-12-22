@@ -9,13 +9,16 @@ scale, on random frames of a few sizes (odd ones included) and on a dark sky wit
 
 import os
 import random
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from meteorlink.recording import frames, segz  # noqa: E402
+from meteorlink.recording import frames, native, segz  # noqa: E402
 
 FAIL = 0
 
@@ -176,9 +179,25 @@ for gain in (0, 1):
     check("gain x%d on a dark sky: the compact form is smaller than the PNG (%d < %d bytes)" % (1 << gain, len(cmp_), len(png)),
           len(cmp_) < len(png))
 
-# segz: the inverse of split12p, with and without numpy
-for size in (0, 3, 3 * 7, 3 * 1000):
-    d = bytes(rnd.randrange(256) for _ in range(size))
+# segz: the inverse of split12p in pure Python, with numpy (by blocks) and with the C module, built here when there is a compiler
+native.unsplit12p = None
+tmp, C = tempfile.mkdtemp(), None
+try:
+    if shutil.which("cc"):
+        so = os.path.join(tmp, "fastpix.so")
+        subprocess.run(["cc", "-O3", "-shared", "-fPIC", "-o", so, os.path.join(os.path.dirname(native.LIBRARY), "fastpix.c")], check=True)
+        C = native.load(so)
+        check("the C module is built and accepted", C is not None)
+        native.ABI += 1
+        check("the C module of another version is refused", native.load(so) is None)
+        native.ABI -= 1
+    else:
+        print("no C compiler: the C module is not compared")
+    check("no C module: nothing is loaded, no error", native.load(os.path.join(tmp, "none.so")) is None)
+finally:
+    shutil.rmtree(tmp)
+for size in (0, 3, 3 * 7, 3 * 1000, 3 * 65536, 3 * 65537, 3 * 200001):
+    d = rnd.randbytes(size)
     s = segz.split12p(d)
     fast = segz.unsplit12p(s)
     segz.np = None
@@ -187,6 +206,20 @@ for size in (0, 3, 3 * 7, 3 * 1000):
     finally:
         segz.np = NP
     check("segz.unsplit12p of %d bytes: same bytes with numpy, and the frame comes back" % size, fast == ref == d)
+    if C:
+        native.unsplit12p = C
+        got = segz.unsplit12p(s)
+        native.unsplit12p = None
+        check("segz.unsplit12p of %d bytes: same bytes with the C module" % size, got == d and type(got) is bytes)
+
+# a Frame of segz brings its planes: display_image takes the high bits there, and gives the same image
+w, h = 64, 50
+for name, d in (("random", rnd.randbytes(w * h * 3 // 2)), ("dark", dark[:w * h * 3 // 2])):
+    fr = segz.Frame(d)
+    fr.planes = segz.split12p(d)
+    check("display of a %s frame from its planes: the same as from its bytes, every gain, scale and form" % name,
+          all(frames.display_image(fr, w, h, "Mono12p", g, 0, 255, a, "linear", f, p) == frames.display_image(d, w, h, "Mono12p", g, 0, 255, a, "linear", f, p)
+              for g in range(5) for f in (1, 2, 3) for a in (True, False) for p in (None, "deflate")))
 
 print("%d failure(s)" % FAIL)
 sys.exit(1 if FAIL else 0)

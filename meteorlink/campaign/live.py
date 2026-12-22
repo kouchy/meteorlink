@@ -198,6 +198,8 @@ def live_frame(q):
     t1 = time.perf_counter()
     meta["zero_pct"] = round(frame_zero_pct(data, meta["w"], meta["h"], meta["fmt"]), 2)
     srv = {"read": round(1000 * (t1 - t0), 2), "zero": ms_since(t1)}   # the ms of each step, said with the image
+    if getattr(data, "disk_ms", None) is not None:
+        srv["disk"] = data.disk_ms   # the part of "read" spent on the disk, for a compressed segment
     gain = max(0, min(4, int(q.get("gain", ["0"])[0])))
     f = max(1, min(8, int(q.get("scale", ["2"])[0])))
     pack = q.get("pack", [""])[0]

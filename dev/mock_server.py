@@ -542,7 +542,7 @@ def render(seed, w, h, objs, g, q, meta):
     img, stats, lut = to_display(bytes(buf), q)
     meta.update(stats, scale=f)
     t1 = time.perf_counter()
-    srv = meta.setdefault("srv", {"read": 0.3})   # the time of each step, as the real server says it (read: made up, nothing is read)
+    srv = meta.setdefault("srv", {"read": 0.3, "disk": 0.1})   # the time of each step, as the real server says it (read: made up, nothing is read)
     srv["image"] = round(1000 * (t1 - t0), 2)
     pk = q.get("pack", [""])[0]
     if pk in frames.PACKS and frames.np is not None:   # the compact form (deflate, zstd), made by the real planes_of

@@ -15,6 +15,7 @@ meteorlink/                 the repository
     core.py                   shared state and helpers: configuration, JSON files written atomically, commands
     roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes (docs/dev/api.md)
     recording/                reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
+      fastpix.c                 the slow step of the decoding, in C (optional: built by install.sh, loaded by native.py)
     campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
     machine/                  the computer itself: network and its roles, audio, sounds, time source
     catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner

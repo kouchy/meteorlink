@@ -16,6 +16,7 @@
 STEPS='
 packages|Base packages (python3, numpy, zstandard, lz4, ffmpeg, git; Campaign: udisks2, usbutils, v4l-utils, dnsmasq-base; Catalog: ldap3)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
+decoder|Fast decoding of the recorded images (a small C module: meteorlink/recording/fastpix.c)|opt|opt||
 pylon|Basler Pylon SDK (Basler cameras only; checked, never downloaded)|opt|-||
 basler-build|Basler camera driver: build basler_meteor_night (Basler cameras only; drivers/basler)|opt|-||
 fmdt-src|Detection software FMDT: sources (git clone)|req|opt||
@@ -60,6 +61,7 @@ ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (de
 WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../fmdt by default
 # the Basler driver, in this folder; METEORLINK_BASLER_DIR: tests only
 ACQ_DIR="${METEORLINK_BASLER_DIR:-$HERE/drivers/basler}"
+DECODER_DIR="${METEORLINK_DECODER_DIR:-$HERE/meteorlink/recording}"   # METEORLINK_DECODER_DIR: tests only
 FMDT_DIR="$WORKSPACE/fmdt"
 FMDT_REPO="${FMDT_REPO:-https://github.com/alsoc/fmdt.git}"
 FMDT_REF="${FMDT_REF-develop}"                   # the branch that builds fmdt-detect-opt-no-fail; empty = default branch
@@ -348,6 +350,25 @@ remove_packages() { rm_pkgs packages; }
 check_build_tools() { pkgs_state $PKGS_BUILD; }
 apply_build_tools() { apt_install build-tools $PKGS_BUILD; }
 remove_build_tools() { rm_pkgs build-tools; }
+
+# decoder: the C module of the decoding; without it the pages show the same images, more slowly
+check_decoder() {
+    if [ ! -e "$DECODER_DIR/fastpix.so" ]; then st missing "no $DECODER_DIR/fastpix.so: the frames are decoded by Python, more slowly"
+    elif [ "$DECODER_DIR/fastpix.so" -ot "$DECODER_DIR/fastpix.c" ]; then st differs "$DECODER_DIR/fastpix.so is older than its source: rebuild"
+    else st installed "$DECODER_DIR/fastpix.so"; fi
+}
+apply_decoder() {
+    local so="$DECODER_DIR/fastpix.so" had=0
+    if [ "$DRY" = 0 ] && ! have cc; then info "no C compiler (cc): the step build-tools comes first"; return 11; fi
+    [ ! -e "$so" ] || had=1
+    # built apart, then moved: a server that runs keeps the file it has open
+    run cc -O3 -shared -fPIC -o "$so.new" "$DECODER_DIR/fastpix.c" || return 1
+    run mv -f "$so.new" "$so" || return 1
+    [ "$had" = 1 ] || mf_add decoder build "$so"
+    [ "$(unit_state --user is-active "$(dash_unit)")" != active ] || next "Decoding: restart the service to use it: systemctl --user restart $(dash_unit)"
+}
+remove_decoder() { rm_builds decoder; }
+wanted_decoder() { have cc; }
 
 # ================================================================================================================ #
 # pylon: the SDK is under a Basler licence, it is only looked for
@@ -2071,7 +2092,7 @@ rm_builds() {                                           # rm_builds STEP : a bin
     while IFS= read -r l <&3; do
         [ -n "$l" ] || continue
         p="${l##*|}"
-        case "$p" in */build|*/basler_meteor_night) ;; *) warn "unexpected build path in the manifest, left alone: $p"; continue ;; esac
+        case "$p" in */build|*/basler_meteor_night|*/fastpix.so) ;; *) warn "unexpected build path in the manifest, left alone: $p"; continue ;; esac
         if [ ! -e "$p" ]; then mf_del "$l"; continue; fi
         if confirm "    Delete the build $p (the sources stay)?" n; then run rm -rf "$p" && mf_del "$l" && did "removed $p"; else kept "$p"; fi
     done 3<< EOF

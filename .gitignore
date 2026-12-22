@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 dev/regress/res/
 site/
+meteorlink/recording/fastpix.so
 deploy.sh
 deploy.local
