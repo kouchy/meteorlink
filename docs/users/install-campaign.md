@@ -73,8 +73,9 @@ Check: `/opt/pylon/bin/pylon-config --version` prints a version. Installed elsew
 installer: `PYLON_ROOT=/path`, before the command.
 
 !!! note "No Basler camera?"
-    The steps `pylon` and `basler-build` are for Basler cameras only. The installer still counts them as required:
-    answer *no* to them. `--check` then goes on showing them as `missing`, and everything else works.
+    The steps `pylon` and `basler-build` are for Basler cameras only, and optional. The installer proposes them by
+    default only when a Basler camera is plugged in (`pylon`) or its SDK is installed (`basler-build`): otherwise
+    press ++enter++, the answer is *no*.
 
 ## 3. See where the machine stands
 
@@ -92,8 +93,8 @@ detail. On a fresh machine almost everything is `missing`:
     STEP               REQUIRED  STATE      DETAIL
     packages           required  missing    packages to install: python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
     build-tools        required  missing    packages to install: build-essential cmake libopencv-dev libzstd-dev
-    pylon              required  installed  /opt/pylon/bin/pylon-config, version …
-    basler-build       required  missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
+    pylon              optional  installed  /opt/pylon/bin/pylon-config, version …
+    basler-build       optional  missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
     fmdt-src           required  missing    no /home/observer/software/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
     gps                required  missing    packages missing: gpsd gpsd-clients
     ...
@@ -125,12 +126,12 @@ You will be asked:
 
 | Question | Example answer | Where it comes from |
 |---|---|---|
-| Device of the GPS receiver | `/dev/serial/by-id/usb-…-if00-port0` | proposed from what is plugged in; the `by-id` name stays the same from one boot to the next |
-| Options of gpsd | `-n -s 4800` | the speed of your receiver (the default, 4800 baud, is the one of the receiver of the first machine) |
-| Offset of the GPS time | `-0.25` | the delay of the receiver's serial output, in seconds; the default was measured for that same receiver: another one needs its own value |
+| Device of the GPS receiver | `/dev/serial/by-id/usb-…-if00-port0` | found by listening to the serial devices plugged in; the `by-id` name stays the same from one boot to the next |
+| Options of gpsd | `-n -s 9600` | `-s` is the speed found on the receiver; when it was not found, `-n` alone: gpsd looks for the speed itself |
+| Offset of the GPS time | `0.0` | the constant error of the receiver, in seconds, a few tenths at most: `0.0` until it is [measured](#measure-the-offset-of-the-gps) |
 | Name of this machine | `meteorlink` | how phones and laptops will reach it: `http://meteorlink.local` |
 | Extra arguments of `campaign.py serve` | empty | the options of the service ([the list](campaign/night.md#open-the-page)) |
-| RDP user and password (optional step) | your user | to open the desktop of the machine from a laptop |
+| RDP user and password (optional step, only with a graphical interface) | your user | to open the desktop of the machine from a laptop |
 | Wi-Fi interface, network name, address, passphrase | `wlp2s0`, `meteorlink`, `10.42.0.1/24`, 8 to 63 characters | the Wi-Fi network the machine creates for the field |
 | Role of each Ethernet port and of the Wi-Fi | `server`, `client` or `keep`; `ap`, `client` or `keep` | what each interface does (the figure above); a port that serves proposes `10.43.0.1/24` |
 | The way back in | the port that serves, else the access point | one interface the Machine tab will never change, so that the machine stays reachable |
@@ -150,12 +151,16 @@ never shown, never written anywhere.
     [gps] GPS receiver served by gpsd (required)
         missing: /etc/default/gpsd names no device (DEVICES is empty)
         Install it? [Y/n]
+        looking for a GPS receiver on the 1 serial device(s), up to 15 s each (nothing is sent to them)
+      # sudo systemctl stop gpsd.socket gpsd.service
+        GPS receiver(s) found (device, speed, protocol):
+          /dev/serial/by-id/usb-Some_GPS-if00-port0 9600 NMEA
         Device of the GPS receiver (a /dev/serial/by-id/ name stays the same from one boot to the next) [/dev/serial/by-id/usb-Some_GPS-if00-port0]:
-        Options of gpsd (-n is needed by chrony; -s 4800 = fixed speed of a 4800 baud NMEA receiver) [-n -s 4800]:
+        Options of gpsd (-n is needed by chrony; -s SPEED = fixed speed of the receiver, without it gpsd looks for it) [-n -s 9600]:
         /etc/default/gpsd exists and differs from what this script writes (- existing, + new):
           -DEVICES=""
           +DEVICES="/dev/serial/by-id/usb-Some_GPS-if00-port0"
-          +GPSD_OPTIONS="-n -s 4800"
+          +GPSD_OPTIONS="-n -s 9600"
         Replace it (a backup is made next to it first)? [y/N] y
       # sudo cp -p /etc/default/gpsd /etc/default/gpsd.meteorlink-bak-20261219-173522
       # sudo install -m 644 /tmp/meteorlink.vsl4FD/gpsd /etc/default/gpsd
@@ -179,9 +184,20 @@ install/install.sh --check --sudo --profile campaign
 ```
 
 Every required line should now say `installed`, and the last line *every required step that could be checked is
-installed*. Without a Basler camera, `pylon` and `basler-build` stay `missing`, and the last line counts them.
+installed*. Without a Basler camera, `pylon` and `basler-build` stay `missing`: they are optional, and not counted.
 `--sudo` lets the check read the polkit rules, which a user cannot read: without it their three steps stay
 `unknown`. Another line still `missing` or `differs`: run `install.sh --only THAT-STEP` and read what it says.
+
+### Measure the offset of the GPS
+
+A receiver without a pulse per second gives the time with a constant error of its own (its serial output comes late,
+and gpsd corrects some models). It is measured once per receiver, with Internet:
+
+1. In **Machine → Chrony**, choose **Internet** as the time source, and wait 10 minutes with a GPS fix.
+2. Read the line `GPS` of `chronyc sources`: the number before the brackets is the error left, for example `+142ms`.
+3. Add it, with its sign, to the present offset (here `0.0` + `0.142` = `0.142`): `install/install.sh --only
+   chrony-gps`, then type the sum.
+4. Choose **GPS** again as the time source.
 
 ## 6. Open the dashboard
 
@@ -205,8 +221,7 @@ See [operators and observers](multi-user.md#meteorlink-campaign-operators-and-ob
 In the dashboard, tab **Machine**:
 
 1. **[Disks and folders](campaign/night.md#disks-and-folders)**: choose the folder where the nights will be recorded, on an
-   internal or an external disk (plug an external one in and mount it first). For an internal disk, also tick **Allow
-   the internal disk** in the advanced settings of **Start**.
+   internal or an external disk (plug an external one in and mount it first).
 2. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera
    seen, free space for the night).
 
@@ -226,7 +241,7 @@ install/install.sh --check       # a new version may bring a new step
 | What you see | Why | What to do |
 |---|---|---|
 | *run this script as the normal user of the machine, not as root and not with sudo* | the script is run with `sudo` | run it as your user: it calls `sudo` itself where needed |
-| `basler-build` is left to do by hand: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | nothing without a Basler camera; else install the SDK, `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
+| `basler-build` is left to do by hand: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | install the SDK, `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
 | `gps` or `mdns` cannot be completed by `--yes` | the package brought a file (`/etc/default/gpsd`, `/etc/avahi/avahi-daemon.conf`) that differs, and `--yes` never replaces a file | run it interactively: `install.sh --only gps` (or `mdns`) |
 | `cgps -s` shows no fix | the receiver needs an open sky, a few minutes the first time | wait outside; `chronyc sources` must then show `#* GPS` |
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |

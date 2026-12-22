@@ -16,8 +16,8 @@
 STEPS='
 packages|Base packages (python3, numpy, zstandard, lz4, ffmpeg, git; Campaign: udisks2, usbutils, v4l-utils, dnsmasq-base; Catalog: ldap3, ruamel.yaml)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
-pylon|Basler Pylon SDK (checked only, never downloaded)|req|-||
-basler-build|Basler camera driver: build basler_meteor_night (drivers/basler)|req|-||
+pylon|Basler Pylon SDK (Basler cameras only; checked, never downloaded)|opt|-||
+basler-build|Basler camera driver: build basler_meteor_night (Basler cameras only; drivers/basler)|opt|-||
 fmdt-src|Detection software FMDT: sources (git clone)|req|opt||
 fmdt-build|Detection software FMDT: build (cmake)|req|opt||
 usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|req|-|root|
@@ -33,7 +33,7 @@ sleep-off|Sleep and hibernation disabled|req|opt|root|
 power-key|A short press of the power button does nothing (system, login screen, desktop)|req|-|root|
 hostname|Name of the machine: how a computer or a phone on its networks reaches it (NAME.local)|req|-|root|danger
 ssh|SSH server|req|opt|root|
-rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode)|opt|-|root|
+rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode; only with a graphical interface)|opt|-|root|
 wifi-ap|Wi-Fi access point (NetworkManager)|req|-||danger
 net-roles|Role of each network interface (serves a network or is a client of one) and the way back in|req|-||danger
 mdns|The name of the machine published on every network of the machine (Avahi, mDNS)|req|-|root|
@@ -376,6 +376,8 @@ apply_pylon() {
     return 11
 }
 remove_pylon() { :; }
+wanted_pylon() { basler_seen; }                         # wanted_<id>: an optional step proposed as a required one here
+basler_seen() { cat "$R"/sys/bus/usb/devices/*/idVendor 2> /dev/null | grep -qx 2676; }   # a Basler USB camera is plugged in
 
 # ================================================================================================================ #
 # FMDT: cloned, never re-cloned or reset; an existing folder is kept, pulled (fast-forward) or skipped
@@ -446,6 +448,7 @@ apply_basler_build() {
     [ "$had" = 1 ] || mf_add basler-build build "$ACQ_DIR/basler_meteor_night"
 }
 remove_basler_build() { rm_builds basler-build; }
+wanted_basler_build() { [ -n "$(pylon_config)" ]; }     # whoever installed the SDK has such a camera
 
 check_fmdt_src() {
     clone_state "$FMDT_DIR" CMakeLists.txt "$FMDT_REPO${FMDT_REF:+, branch $FMDT_REF}"
@@ -539,25 +542,43 @@ check_gps() {
     elif [ ! -e "$R$dev" ]; then st installed "device $dev (NOT plugged in now), gpsd enabled"
     else st installed "device $dev, options $(gps_conf_value GPSD_OPTIONS || true), gpsd enabled"; fi
 }
+# the receivers found by listening to the serial devices: lines "DEVICE SPEED PROTOCOL" (install/gps_detect.py)
+gps_detect() {
+    local f; set --
+    for f in "$R"/dev/serial/by-id/*; do [ ! -e "$f" ] || set -- "$@" "$f"; done
+    [ $# -gt 0 ] && [ "$DRY" = 0 ] || return 0
+    sudo_probe python3 "$HERE/install/gps_detect.py" "$@" | sed "s|^$R/|/|"
+}
 apply_gps() {
-    local def n src dev opts
+    local def n src dev opts found="" speed="" rc=0
     apt_install gps gpsd gpsd-clients || return 1
     def="$(gps_conf_value DEVICES || true)"
     if [ -z "$def" ]; then
         n="$(ls "$R/dev/serial/by-id/" 2> /dev/null | wc -l | tr -d ' ')"
-        if [ "$n" = 1 ]; then def="/dev/serial/by-id/$(ls "$R/dev/serial/by-id/")"
-        elif [ "$n" != 0 ]; then info "serial devices seen:"; ls "$R/dev/serial/by-id/" | sed 's|^|      /dev/serial/by-id/|'; fi
+        if [ "$n" != 0 ]; then
+            info "looking for a GPS receiver on the $n serial device(s), up to 15 s each (nothing is sent to them)"
+            run --root systemctl stop gpsd.socket gpsd.service || true   # it would read the device at the same time
+            found="$(gps_detect)" || found=""
+        fi
+        if [ -n "$found" ]; then
+            info "GPS receiver(s) found (device, speed, protocol):"; printf '%s\n' "$found" | sed 's/^/      /'
+            def="$(printf '%s\n' "$found" | head -1 | cut -d' ' -f1)"
+        elif [ "$n" = 1 ]; then def="/dev/serial/by-id/$(ls "$R/dev/serial/by-id/")"; info "nothing recognized on the only serial device: check that it is the receiver"
+        elif [ "$n" != 0 ]; then info "no receiver recognized; serial devices seen:"; ls "$R/dev/serial/by-id/" | sed 's|^|      /dev/serial/by-id/|'; fi
     fi
     ask_value GPS_DEVICE "Device of the GPS receiver (a /dev/serial/by-id/ name stays the same from one boot to the next)" "$def"
     dev="$VALUE"
-    [ -n "$dev" ] || { info "no device given: plug the GPS in and run the step again (or METEORLINK_GPS_DEVICE=...)"; return 1; }
+    [ -n "$dev" ] || { info "no device given: plug the GPS in and run the step again (or METEORLINK_GPS_DEVICE=...)"; run --root systemctl start gpsd.socket || true; return 1; }
+    speed="$(printf '%s\n' "$found" | awk -v d="$dev" '$1 == d { print $2; exit }')"
+    case "$(readlink "$R$dev" 2> /dev/null || true)" in *ttyACM*) speed="" ;; esac   # a USB device with no serial line: no speed
     def="$(gps_conf_value GPSD_OPTIONS || true)"
-    # -n: gpsd reads the receiver without waiting for a client (chrony needs it); -s 4800: the speed of the NMEA
-    # receiver (PL2303) of the first machine, to be removed for a receiver whose speed gpsd finds by itself
-    ask_value GPS_OPTIONS "Options of gpsd (-n is needed by chrony; -s 4800 = fixed speed of a 4800 baud NMEA receiver)" "${def:--n -s 4800}"
+    # -n: gpsd reads the receiver without waiting for a client (chrony needs it); -s: the speed found above, else gpsd
+    # looks for it by itself at each start
+    ask_value GPS_OPTIONS "Options of gpsd (-n is needed by chrony; -s SPEED = fixed speed of the receiver, without it gpsd looks for it)" "${def:--n${speed:+ -s $speed}}"
     opts="$VALUE"
     src="$(tmpf gpsd)"; gen_gpsd "$dev" "$opts" > "$src"
-    write_file --root gps "$src" "$GPSD_FILE" 644 || return $?
+    write_file --root gps "$src" "$GPSD_FILE" 644 || rc=$?
+    if [ "$rc" != 0 ]; then [ "$rc" != 10 ] || run --root systemctl start gpsd.socket || true; return "$rc"; fi
     enable_units gps system gpsd.socket gpsd.service || return 1
     run --root systemctl restart gpsd || return 1
     next "GPS: check the fix with 'cgps -s' (or gpsmon) under an open sky."
@@ -598,9 +619,10 @@ apply_chrony_gps() {
     local def src rc=0 changed=0
     apt_install chrony-gps chrony || return 1
     def="$(read_file "$CHRONY_GPS" 2> /dev/null | sed -n 's/^refclock SHM 0 .*offset \([^ ]*\).*/\1/p' | head -1 || true)"
-    # -0.25 s was calibrated against NTP for the SiRF NMEA receiver of the first machine (gpsd already removes a
-    # fixed 0.570 s for it): another receiver needs its own value (compare with 'chronyc sources' while on Internet)
-    ask_value GPS_OFFSET "Offset of the GPS time, in seconds (-0.25: calibrated for the SiRF receiver of the first machine)" "${def:--0.25}"
+    # the delay of the serial output, which depends on the receiver (and on what gpsd already removes for its model)
+    info "Without a pulse per second, the time of a receiver is off by a constant of its own, up to some tenths of a second."
+    info "0.0 = not measured yet: see 'What to do next' at the end to measure it."
+    ask_value GPS_OFFSET "Offset of the GPS time, in seconds, measured for this receiver" "${def:-0.0}"
     src="$(tmpf chrony_gps)"; gen_chrony_gps "$VALUE" > "$src"
     write_file --root chrony-gps "$src" "$CHRONY_GPS" 644 || rc=$?
     case "$rc" in 0) [ "$WF" != written ] || changed=1 ;; 10) ;; *) return 1 ;; esac
@@ -615,6 +637,8 @@ apply_chrony_gps() {
         fi
     fi
     if [ "$changed" = 1 ]; then run --root systemctl restart chrony || return 1; else info "nothing changed: chrony is not restarted"; return "$rc"; fi
+    next "GPS offset ($(answer_get GPS_OFFSET || true) s now): with Internet, choose Internet as the time source (Machine > Chrony), wait 10 minutes, and read\
+ the line GPS of 'chronyc sources': add the number before the brackets, with its sign, to the offset (step chrony-gps again), then go back to GPS."
     next "Clock: 'chronyc sources' must show '#* GPS' once the GPS has a fix (a few minutes). A later update of the chrony\
  package may offer to replace ubuntu-ntp-pools.sources: keep the local version."
 }
@@ -1005,8 +1029,11 @@ remove_ssh() {
 
 # GNOME on Ubuntu 26.04 is Wayland only: no x11vnc, no xrdp. GNOME Remote Desktop in system mode ("remote login")
 # shows the login screen, then opens a new session.
+has_desktop() { pkg_installed gnome-shell || pkg_installed gdm3; }
+offered_rdp() { has_desktop; }                          # offered_<id>: false = the step is left out of a run of all the steps
 check_rdp() {
     local en port
+    has_desktop || { st missing "no graphical interface (GNOME) on this machine: nothing to show remotely, use SSH"; return; }
     pkg_installed gnome-remote-desktop || { st missing "package gnome-remote-desktop missing"; return; }
     en="$(unit_state is-enabled gnome-remote-desktop.service)"
     port="$(probe ss -tln 2> /dev/null | grep -c ':3389 ' || true)"
@@ -1016,6 +1043,7 @@ check_rdp() {
 }
 apply_rdp() {
     local user
+    has_desktop || { info "this step needs the GNOME desktop: on a machine without one, use SSH"; return 10; }
     apt_install rdp gnome-remote-desktop || return 1
     run --root grdctl --system rdp enable || return 1
     info "RDP has its own user name and password, asked by the client before the Ubuntu login screen."

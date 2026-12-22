@@ -17,6 +17,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   compression chosen by default.
 - The end of a night can be moved later as well as earlier while it runs (Monitor); the night runner applies it, even
   when the dashboard is down.
+- Start: the stop time typed in UTC or in local time. Refresh period of the page (1, 2, 5 or 10 s) in ⚙. Logs: the
+  state of the systemd services of the campaign.
+- Stopping several cameras: a night already stopping is listed apart, and forced only when it is ticked there.
+- A night is refused when the disk of its folder is not mounted; the option "Allow the internal disk" is gone, an
+  internal folder is accepted as any other.
 - Time log: the clock of the machine noted through the night, whatever the time source (GPS, Internet, a server of
   the network).
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,
@@ -25,6 +30,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **MeteorLink Catalog**: the public site of recorded nights (sessions, viewer, extracts, videos made in a queue,
   proposals of labels, accounts and roles).
 - An installer for Ubuntu 26.04 (`install/install.sh`), with a dry run, a manifest of what it did and its removal.
+  It finds the GPS receiver and its speed, proposes the Basler steps only with such a camera or its SDK, and the remote
+  desktop only on a machine with a graphical interface.
 - Tests on GitHub for each push and pull request; issue and pull request templates; `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `CITATION.cff`. Code and documentation are under the MIT licence.
 

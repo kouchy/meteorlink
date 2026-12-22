@@ -33,6 +33,7 @@ echo "sudo $*" >> "$STUB_LOG"
 [ "$1" != -v ] || exit 0
 cmd="$1"; shift
 case "$cmd" in
+    python3) cat "$STUB/gps_detect" 2> /dev/null; exit 0 ;;   # install/gps_detect.py: the receivers of the scenario
     install|cp|rm|cat|test|ls|chmod|rmdir)   # real commands: only inside the test folder, and without the owner (no such user here)
         args=(); skip=0
         for a in "$@"; do
@@ -251,7 +252,9 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 23 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 23
+is "--check campaign: the 21 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 21
+is "--check campaign: the two Basler steps are optional" "$(grep -cE '^(pylon|basler-build) +optional +missing' "$OUT")" 2
+hasnt "--check campaign: no remote desktop step without a graphical interface" '^rdp '
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
@@ -303,6 +306,10 @@ echo "3. campaign profile: --yes, the steps --yes never does, then a second run"
 new_scn campaign
 mkdir -p "$S/root/dev/serial/by-id" "$S/root/sys/module/usbcore/parameters" "$S/root/usr/share/gdm/dconf"
 touch "$S/root/dev/serial/by-id/usb-Some_GPS-if00-port0"; echo 16 > "$S/root/sys/module/usbcore/parameters/usbfs_memory_mb"
+go "" -- install/install.sh --yes --profile campaign --only pylon,basler-build
+is "no Basler camera: the Basler steps are skipped by --yes, nothing is left to do" "$RC/$(grep -c 'to do by hand' "$OUT")" 0/0
+mkdir -p "$S/root/sys/bus/usb/devices/2-1"; echo 2676 > "$S/root/sys/bus/usb/devices/2-1/idVendor"   # a Basler camera is plugged in
+printf '%s\n' "$S/root/dev/serial/by-id/usb-Some_GPS-if00-port0 9600 NMEA" > "$S/stub/gps_detect"
 go "" -- install/install.sh --yes --profile campaign
 is "campaign --yes without Pylon: exit code 3 (required steps left)" "$RC" 3
 has "campaign: Pylon is reported as to do by hand" 'to do by hand'
@@ -330,13 +337,14 @@ grep -q -- "--fmdt-bin $S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail" "$S/home/.c
 mkdir -p "$S/root/opt/pylon/bin"; printf '#!/bin/sh\necho 9.9.9\n' > "$S/root/opt/pylon/bin/pylon-config"; chmod +x "$S/root/opt/pylon/bin/pylon-config"
 go "$(printf 'y\n\n\ny\n')" -- install/install.sh --profile campaign --only gps
 is "gps, interactive, replacement confirmed: exit code 0" "$RC" 0
+is "gps: the options have the speed found on the receiver" "$(grep -c '^GPSD_OPTIONS="-n -s 9600"$' "$S/root/etc/default/gpsd")" 1
 is "gps: device written" "$(grep -c '^DEVICES="/dev/serial/by-id/usb-Some_GPS-if00-port0"' "$S/root/etc/default/gpsd")" 1
 is "gps: the file of the package was backed up next to it" "$(cat "$S"/root/etc/default/gpsd.meteorlink-bak-* | head -1)" 'DEVICES=""'
 go "$(printf 'y\n\ny\n')" -- install/install.sh --profile campaign --only chrony-gps
 no_f "chrony-gps: 'y' is not enough for a dangerous step" "$S/root/etc/chrony/conf.d/gps.conf"
 go "$(printf 'yes\n\ny\n')" -- install/install.sh --profile campaign --only chrony-gps
 is "chrony-gps with the word yes: exit code 0" "$RC" 0
-is "chrony-gps: GPS refclock with the default offset" "$(head -1 "$S/root/etc/chrony/conf.d/gps.conf")" 'refclock SHM 0 refid GPS precision 1e-1 offset -0.25 delay 0.2'
+is "chrony-gps: GPS refclock with the default offset" "$(head -1 "$S/root/etc/chrony/conf.d/gps.conf")" 'refclock SHM 0 refid GPS precision 1e-1 offset 0.0 delay 0.2'
 is "chrony-gps: the two pools are noselect, as done by hand" "$(grep -c -e 'nts noselect$' -e 'certset 1 noselect$' "$S/root/etc/chrony/sources.d/ubuntu-ntp-pools.sources")" 2
 is "chrony-gps: the original pools file was backed up" "$(grep -c ' prefer$' "$S"/root/etc/chrony/sources.d/ubuntu-ntp-pools.sources.meteorlink-bak-*)" 1
 TS="$S/root/usr/local/sbin/meteorlink-timesource"; TSR="$S/root/etc/polkit-1/rules.d/50-meteorlink-timesource.rules"
@@ -438,6 +446,10 @@ go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http
 is "hostname, mdns, http-port: installed again (the name chosen before is proposed)" "$(grep -cE '^(hostname|mdns|http-port) +required +installed' "$OUT")" 3
 go "$(printf 'yes\n\n\n\n\n')" -- install/install.sh --profile campaign --only net-roles
 is "net-roles: every interface kept as it is, the way back in proposed is none: nothing made" "$RC/$(grep -c '^nmcli connection' "$LOG")/$(grep -c '^rescue = "none"$' "$S/home/.config/meteorlink/network.toml")" 0/1/1
+go "$(printf 'y\n')" -- install/install.sh --profile campaign --only rdp
+has "rdp: refused on a machine without a graphical interface" 'needs the GNOME desktop'
+no_f "rdp: nothing installed there" "$S/stub/dpkg/gnome-remote-desktop"
+touch "$S/stub/dpkg/gnome-shell"
 go "$(printf 'y\n\nrdp-pass\nrdp-pass\n')" -- install/install.sh --profile campaign --only rdp
 is "rdp: exit code 0" "$RC" 0
 hasnt "rdp: the password is not in the output" 'rdp-pass'

@@ -66,7 +66,10 @@ if [ "$MODE" = check ]; then SUDO_READ="$WANT_SUDO"; elif [ "$DRY" = 0 ]; then S
 SELECTED=""
 for id in $(step_ids); do
     if [ -n "$ONLY" ]; then case ",$ONLY," in *",$id,"*) SELECTED="$SELECTED $id" ;; esac
-    elif [ "$(step_req "$id")" != "-" ]; then SELECTED="$SELECTED $id"; fi
+    elif [ "$(step_req "$id")" != "-" ]; then
+        if [ "$(type -t "$(step_fn offered "$id")")" = function ] && ! "$(step_fn offered "$id")"; then continue; fi
+        SELECTED="$SELECTED $id"
+    fi
 done
 if [ -n "$ONLY" ]; then
     for id in $(printf '%s' "$ONLY" | tr ',' ' '); do
@@ -119,7 +122,8 @@ for id in $SELECTED; do
     say "[$id] $title ($(req_word "$id")$([ -z "$danger" ] || echo ', dangerous'))"
     info "$ST: $DETAIL"
     go=0; def=n
-    if [ "$req" = req ] || [ "$OPTIONAL" = 1 ]; then def=y; fi
+    if [ "$req" = req ] || [ "$OPTIONAL" = 1 ]; then def=y
+    elif [ "$(type -t "$(step_fn wanted "$id")")" = function ] && "$(step_fn wanted "$id")"; then def=y; fi
     case "$ST" in
         installed)
             if [ "$(type -t "$(step_fn installed "$id")")" = function ]; then
