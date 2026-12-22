@@ -69,8 +69,14 @@ flowchart LR
 - **Everything can be undone.** What the script put in place is listed in a manifest; `uninstall.sh` follows
   it, asks before each removal, and never touches the recorded nights.
 
+## Desktop or Server edition
+
+Both editions of Ubuntu 26.04 are supported, on a PC (x86 64 bit) or an ARM 64 bit machine. The installer sees which one it is on and leaves out
+what only a desktop needs (remote desktop, its sound and Bluetooth, the GNOME indexer). On a server, the network has to be
+handed over to NetworkManager first: [On Ubuntu Server](install-campaign.md#on-ubuntu-server-raspberry-pi-5).
+
 !!! info "Raspberry Pi 5"
-    An installation on a Raspberry Pi 5 is planned and will be described here once it has been tried.
+    The installation on a Raspberry Pi 5 with Ubuntu Server is ready to be tried, not yet proven on the machine itself.
 
 ## Python packages only
 

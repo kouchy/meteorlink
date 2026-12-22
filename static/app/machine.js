@@ -16,6 +16,9 @@ export async function mcLoad() {
   const r = await api('/api/machine');
   if (!r.error) {   // redraw only on a change (the buttons stay clickable) and never while a volume slider is held
     MC.st = r;
+    // Ubuntu Server: no desktop, no PipeWire: the sections that need them are not shown, nor their buttons
+    for (const [id, on] of [['mc-audio', r.audio], ['mc-bt', r.audio && r.bluetooth], ['mc-indexer', r.desktop], ['mc-rdp', r.desktop]])
+      if (on != null) for (const e of document.querySelectorAll(`#${id}, [data-goto="${id}"]`)) e.style.display = on ? '' : 'none';
     const key = JSON.stringify([r.sinks, r.devices, r.prefs, r.indexer, r.events, r.reconnect, r.adapter, r.job && r.job.busy, r.job && r.job.last]);
     if (key !== MC.key && !(document.activeElement && document.activeElement.type === 'range')) { MC.key = key; mcRender(); }
     else mcJobText();

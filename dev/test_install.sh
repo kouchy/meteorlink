@@ -158,6 +158,8 @@ case "$*" in
     "-g connection.type,ipv4.method,ipv4.addresses connection show "*)
         if [ -e "$d/$last" ]; then f 5; f 6; f 4; else printf '802-3-ethernet\nauto\n\n'; fi; exit 0 ;;
     "-t -f DEVICE,TYPE device") printf 'eth0:ethernet\neth1:ethernet\nwlan7:wifi\n'; exit 0 ;;
+    "-t -f DEVICE,TYPE,STATE device")   # Ubuntu Server until its reboot: what systemd-networkd holds
+        for i in eth0:ethernet eth1:ethernet wlan7:wifi; do echo "$i:$(grep -qx "${i%%:*}" "$STUB/unmanaged" 2> /dev/null && echo unmanaged || echo connected)"; done; exit 0 ;;
     "-t general permissions") echo "org.freedesktop.NetworkManager.settings.modify.system:$(cat "$STUB/nm-perm" 2> /dev/null || echo yes)"; exit 0 ;;
     "-t -f DEVICE,STATE,CONNECTION device") printf 'eth0:connected:Wired connection 1\neth1:unavailable:\nwlan7:disconnected:\n'; exit 0 ;;
     "-t -f SSID,SIGNAL,SECURITY device wifi list "*) printf 'Observatory:78:WPA2\nObservatory:40:WPA2\n:30:WPA2\nNeighbour:22:WPA3\n'; exit 0 ;;
@@ -189,6 +191,11 @@ stub id << 'EOF'
 if [ "$1" = -u ] && [ -n "${STUB_UID:-}" ]; then echo "$STUB_UID"; exit 0; fi
 if [ "$1" = -nG ]; then echo "$(/usr/bin/id -nG) $(cat "$STUB/groups" 2> /dev/null)"; exit 0; fi
 exec /usr/bin/id "$@"
+EOF
+stub netplan << 'EOF'
+#!/bin/bash
+echo "netplan $*" >> "$STUB_LOG"
+if grep -qx yes "$STUB/netplan-bad" 2> /dev/null; then echo "Invalid YAML" >&2; exit 78; fi
 EOF
 stub usermod << 'EOF'
 #!/bin/bash
@@ -662,6 +669,53 @@ go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only net
 has "uninstall net-roles: a connection deleted meanwhile is forgotten, not asked about for ever" "the connection 'meteorlink-wlan7' is gone already"
 is "uninstall net-roles: the connections made are deleted, the way back in forgotten" "$(ls "$S/stub/nm" | tr '\n' ' ')/$(ls "$S/home/.config/meteorlink" 2> /dev/null | wc -l | tr -d ' ')" '/0'
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
+
+echo "7c. Ubuntu Server (a Raspberry Pi 5): no desktop, the network held by systemd-networkd"
+new_scn server
+mkdir -p "$S/root/etc/netplan" "$S/root/etc/cloud" "$S/root/proc"
+printf 'network:\n  version: 2\n  wifis:\n    wlan7:\n      dhcp4: true\n' > "$S/root/etc/netplan/50-cloud-init.yaml"
+printf 'MemTotal:        4007812 kB\n' > "$S/root/proc/meminfo"
+printf 'eth0\nwlan7\n' > "$S/stub/unmanaged"
+go "" -- install/install.sh --check --profile campaign
+has "server: the step network-manager says what it does not hold" '^network-manager +required +missing +not managed by NetworkManager: eth0 wlan7'
+hasnt "server: no step of a desktop" '^(rdp|rfkill-udev|bt-audio-user|audio-greeter|audio-group|indexer-off) '
+go "" -- install/install.sh --yes --profile campaign
+no_f "server: --yes does not touch the network" "$S/root/etc/netplan/90-meteorlink.yaml"
+yes_f "server: the power button through logind" "$S/root/etc/systemd/logind.conf.d/50-meteorlink-power-key.conf"
+no_f "server: ... and nothing for a desktop" "$S/root/etc/dconf/db/local.d/50-meteorlink-power-key"
+is "server: ... dconf is never called" "$(grep -c 'dconf' "$LOG")" 0
+is "server: FMDT built by 2 compilers at most with 4 GB of memory" "$(grep -c '^make -C .*fmdt.* -j [12]$' "$LOG")" 1
+go "" -- install/install.sh --check --profile campaign
+has "server: the power button seen as done" '^power-key +required +installed +.*\(logind\)'
+go "yes
+" -- install/install.sh --only wifi-ap --profile campaign
+has "server: no access point before NetworkManager is in charge" 'install the step network-manager first'
+echo yes > "$S/stub/netplan-bad"
+go "yes
+" -- install/install.sh --only network-manager --profile campaign
+is "server: a netplan configuration that is refused: exit code 1" "$RC" 1
+no_f "server: ... and the file is taken out again" "$S/root/etc/netplan/90-meteorlink.yaml"
+echo no > "$S/stub/netplan-bad"
+go "yes
+" -- install/install.sh --only network-manager --profile campaign
+is "server: NetworkManager for every interface, a file only root reads" "$(grep -c '^  renderer: NetworkManager$' "$S/root/etc/netplan/90-meteorlink.yaml") $(ls -l "$S/root/etc/netplan/90-meteorlink.yaml" | cut -c1-10)" "1 -rw-------"
+yes_f "server: the file of cloud-init is left alone" "$S/root/etc/netplan/50-cloud-init.yaml"
+is "server: never applied at once" "$(grep -cE 'netplan (apply|try)' "$LOG")" 0
+has "server: a reboot is asked for" 'reboot the machine \(sudo reboot\)'
+is "server: not done before the reboot: exit code 3" "$RC" 3
+echo none > "$S/stub/unmanaged"   # the reboot: NetworkManager holds every interface
+go "" -- install/install.sh --check --only network-manager --profile campaign
+is "server: after the reboot, installed" "$RC" 0
+go "yes
+meteor-pi
+y
+" -- install/install.sh --only hostname --profile campaign
+yes_f "server: cloud-init does not give the former name back" "$S/root/etc/cloud/cloud-init.disabled"
+go "yes
+" -- install/uninstall.sh --only network-manager
+no_f "server: uninstall takes the netplan file out" "$S/root/etc/netplan/90-meteorlink.yaml"
+is "server: ... never a package that may hold the network" "$(grep -c 'apt-get remove' "$LOG")" 0
+is "server: nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 
 echo "8. optional steps of the campaign profile (Bluetooth, audio, indexer, firewall), then their removal"
 new_scn optional

@@ -101,6 +101,11 @@ def dir_size(path):
     return total
 
 
+def has(*programs):
+    """One of these programs is installed. Ubuntu Server has neither GNOME nor PipeWire: what they need is not shown."""
+    return any(shutil.which(p, path=NET_PATH) for p in programs)
+
+
 def indexer_status():
     rc, out = run(["systemctl", "--user", "is-enabled", IDX_UNITS[0]])
     masked = out.strip() == "masked"
@@ -512,6 +517,8 @@ def checks():
         ok, det = None, "rule not readable without sudo; mounted now: " + (", ".join(media) or "none")
     add("Disk mounting without a desktop session", ok, det,
         install_step("polkit-disks"))
+    if not has("gnome-shell"):   # Ubuntu Server: the rest is about the sound, the Bluetooth and the indexer of a desktop
+        return c
     try:
         import grp
         g = grp.getgrgid(os.stat("/dev/rfkill").st_gid).gr_name
@@ -1272,7 +1279,7 @@ def status():
         ev = list(RECON["events"])
         rec = {"fails": RECON["fails"], "last_msg": RECON["last_msg"],
                "paused": RECON.get("paused_until", 0) > time.time()}
-    return {"indexer": indexer_status(), "sinks": lst, "default_sink": default, "adapter": bt_adapter(),
+    return {"desktop": has("gnome-shell"), "audio": has("pw-dump"), "bluetooth": has("bluetoothctl"), "indexer": indexer_status(), "sinks": lst, "default_sink": default, "adapter": bt_adapter(),
             "devices": bt_devices(), "prefs": load_prefs(), "job": jb, "events": ev, "reconnect": rec,
             "night_running": night_running(), "keep_awake": keep_awake_state()}
 

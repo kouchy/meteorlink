@@ -28,6 +28,7 @@ timesource|Time source chosen from the Machine tab (a root program run through p
 linger|Linger: user services start at boot and survive log out|req|req||
 service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
+network-manager|NetworkManager in charge of the network (Ubuntu Server comes with systemd-networkd)|req|-|root|danger
 polkit-net|Change the network from the Machine tab without a password (polkit, NetworkManager)|req|-|root|
 sleep-off|Sleep and hibernation disabled|req|opt|root|
 power-key|A short press of the power button does nothing (system, login screen, desktop)|req|-|root|
@@ -75,6 +76,8 @@ dash_template() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.serv
 dash_unit_file() { printf '%s' "$HOME/.config/systemd/user/$(dash_unit)"; }
 POLKIT_FILE="$ETC/polkit-1/rules.d/50-meteor-disks.rules"
 NET_RULE="$ETC/polkit-1/rules.d/50-meteorlink-network.rules"
+NETPLAN_FILE="$ETC/netplan/90-meteorlink.yaml"           # NetworkManager in charge of every interface (Ubuntu Server)
+CLOUD_OFF="$ETC/cloud/cloud-init.disabled"             # cloud-init does nothing at boot when this file exists
 NET_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/meteorlink/network.toml"   # the way back in, read by Campaign
 USBFS_UNIT="$ETC/systemd/system/usbfs-memory.service"
 USBFS_PARAM="$R/sys/module/usbcore/parameters/usbfs_memory_mb"
@@ -368,7 +371,7 @@ check_pylon() {
 }
 apply_pylon() {
     info "The Pylon SDK is distributed by Basler under its own licence: this script does not download it."
-    info "  1. download the 'pylon Software Suite' for Linux x86 64 bit (Debian package) from the Basler web site;"
+    info "  1. download the 'pylon Software Suite' for Linux $(case "$(probe uname -m)" in aarch64|arm64) echo 'ARM 64 bit' ;; *) echo 'x86 64 bit' ;; esac) (Debian package) from the Basler web site;"
     info "  2. install it as its INSTALL file says (it goes to /opt/pylon); log out and in again, or replug the"
     info "     camera, so that the udev rule that gives the camera to the user applies;"
     info "  3. run this script again: /opt/pylon/bin/pylon-config must exist (or pylon-config be in the PATH;"
@@ -463,6 +466,13 @@ apply_fmdt_src() {
 installed_fmdt_src() { clone_installed "$FMDT_DIR"; }
 remove_fmdt_src() { clone_remove fmdt-src; }
 
+build_jobs() {                                          # as many compilers as cores, and 1.5 GB of memory for each (Raspberry Pi)
+    local n m
+    n="$(probe getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)"
+    m="$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1/p' "$R/proc/meminfo" 2> /dev/null || true)"
+    [ -z "$m" ] || { m=$((m / 1500000)); [ "$m" -ge 1 ] || m=1; [ "$n" -le "$m" ] || n="$m"; }
+    printf '%s' "$n"
+}
 FMDT_BIN_REL=build/bin/fmdt-detect-opt-no-fail          # what campaign.py starts by default (--fmdt-bin)
 check_fmdt_build() {
     if [ -x "$FMDT_DIR/$FMDT_BIN_REL" ]; then st installed "$FMDT_DIR/$FMDT_BIN_REL"
@@ -473,7 +483,7 @@ apply_fmdt_build() {
     local jobs had=0 opt="-O3 -g" warn_flags="-Wall -funroll-loops -fstrict-aliasing -march=native"
     [ ! -e "$FMDT_DIR/build" ] || had=1
     if [ "$DRY" = 0 ] && [ ! -f "$FMDT_DIR/CMakeLists.txt" ]; then info "no $FMDT_DIR/CMakeLists.txt: the step fmdt-src comes first"; return 1; fi
-    jobs="$(probe getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)"
+    jobs="$(build_jobs)"
     # the options of the README of FMDT (OpenCV for the text drawn in the clips, StreamPU runtime)
     run cmake -S "$FMDT_DIR" -B "$FMDT_DIR/build" -DFMDT_OPENCV_LINK=ON -DFMDT_SPU_RUNTIME=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=$opt" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=$opt" \
@@ -873,6 +883,65 @@ preview_polkit_disks() { show_diff "$POLKIT_FILE" "$(gen_polkit_rule)"; }
 remove_polkit_disks() { rm_files polkit-disks; }
 
 # ================================================================================================================ #
+# network-manager: the access point, the roles of the interfaces and the Machine tab all go through NetworkManager.
+# Ubuntu Server gives the network to systemd-networkd instead. One file of netplan hands every interface over; the
+# networks already described there (cable, Wi-Fi and its passphrase) are kept: netplan writes them for NetworkManager.
+# Never applied at once: a session through SSH would be cut half-way. The machine changes over at its next boot.
+# ================================================================================================================ #
+gen_netplan() {
+    printf '%s\n' "# MeteorLink (install.sh, step network-manager): NetworkManager in charge of every interface." \
+        "network:" "  version: 2" "  renderer: NetworkManager"
+}
+nm_unmanaged() {                                        # the Ethernet and Wi-Fi interfaces NetworkManager leaves to another program
+    probe nmcli -t -f DEVICE,TYPE,STATE device 2> /dev/null | sed -n 's/^\(.*\):ethernet:unmanaged$/\1/p;s/^\(.*\):wifi:unmanaged$/\1/p' | tr '\n' ' '
+}
+check_network_manager() {
+    local un
+    have nmcli || { st missing "package network-manager missing (Ubuntu Server: the network is in the hands of systemd-networkd)"; return; }
+    if ! probe nmcli -t -f DEVICE,TYPE,STATE device > /dev/null 2>&1; then st missing "NetworkManager does not answer (systemctl status NetworkManager)"; return; fi
+    un="$(nm_unmanaged)"
+    if [ -z "$un" ]; then st installed "NetworkManager is in charge of the Ethernet and Wi-Fi interfaces"
+    elif [ "$(path_state "$NETPLAN_FILE")" = yes ]; then st differs "$NETPLAN_FILE is there, NetworkManager takes ${un% } over at the next boot: reboot the machine"
+    else st missing "not managed by NetworkManager: ${un% }"; fi
+}
+danger_network_manager() {
+    info "DANGER: at the next boot the network of this machine is run by NetworkManager instead of systemd-networkd. Nothing"
+    info "changes before. The networks known now (cable, Wi-Fi) are kept, but a box may give this machine ANOTHER ADDRESS:"
+    info "keep a way to find it (the page of the box, a screen and a keyboard)."
+}
+apply_network_manager() {
+    local src
+    apt_install network-manager network-manager wpasupplicant wireless-regdb || return 1
+    src="$(tmpf netplan)"; gen_netplan > "$src"
+    write_file --root network-manager "$src" "$NETPLAN_FILE" 600 || return $?
+    if [ "$DRY" = 0 ] && ! sudo_probe netplan get > /dev/null; then   # reads the whole configuration, applies nothing
+        info "netplan refuses the configuration (the reason is above): $NETPLAN_FILE is taken out again"
+        run --root rm -f "$NETPLAN_FILE" || true
+        mf_del "$(mf_lines network-manager file | tail -1)"
+        return 1
+    fi
+    next "Network: reboot the machine (sudo reboot), find it again (its address may have changed), then run install/install.sh\
+ again: the steps wifi-ap and net-roles need NetworkManager in charge."
+}
+preview_network_manager() { show_diff "$NETPLAN_FILE" "$(gen_netplan)"; }
+remove_network_manager() {
+    local before l
+    before="$(mf_lines network-manager file)"
+    if [ -n "$before" ]; then
+        info "DANGER: at the next boot the network goes back to systemd-networkd; the access point and the roles of the"
+        info "interfaces made by MeteorLink no longer exist for it."
+        rm_files network-manager danger
+        [ -n "$(mf_lines network-manager file)" ] || info "reboot the machine for it to apply"
+    fi
+    while IFS= read -r l <&3; do                        # never removed here: the network of this very session may be its work
+        [ -n "$l" ] || continue
+        kept "package ${l##*|} (once the machine has rebooted without it: sudo apt remove ${l##*|})"; mf_del "$l"
+    done 3<< EOF
+$(mf_lines network-manager pkg)
+EOF
+}
+
+# ================================================================================================================ #
 # polkit-net: NetworkManager asks a password for a change of the network unless the user sits at the machine; the
 # Machine tab changes it from a service, without a desktop session
 # ================================================================================================================ #
@@ -952,23 +1021,29 @@ gen_pk_dconf() {
 gen_pk_profile() { printf '%s\n' "user-db:user" "system-db:local"; }
 pk_profile_ok() { read_file "$PK_PROFILE" 2> /dev/null | grep -qx 'system-db:local'; }   # this profile reads db/local
 pk_gdm() { [ -d "$PK_GDM_DIR" ]; }                         # no gdm3: no login screen to tell
+pk_desktop() { pk_gdm || has_desktop; }                    # Ubuntu Server: logind alone answers the button
 check_power_key() {
     local a=0 b=0 c=0 miss="" diff=""
     file_cmp "$PK_LOGIND" "$(gen_pk_logind)" || a=$?
-    file_cmp "$PK_LOCAL" "$(gen_pk_dconf)" || b=$?
+    if pk_desktop; then file_cmp "$PK_LOCAL" "$(gen_pk_dconf)" || b=$?; fi
     if pk_gdm; then file_cmp "$PK_GDM" "$(gen_pk_dconf)" || c=$?; fi
     case "$a$b$c" in *3*) st unknown "the files of this step cannot be read without root"; return ;; esac
     [ "$a" = 0 ] || { [ "$a" = 2 ] && miss="$miss logind"; } || diff="$diff logind"
     [ "$b" = 0 ] || { [ "$b" = 2 ] && miss="$miss desktop"; } || diff="$diff desktop"
     [ "$c" = 0 ] || { [ "$c" = 2 ] && miss="$miss login-screen"; } || diff="$diff login-screen"
-    if [ -z "$miss$diff" ] && ! pk_profile_ok; then diff=" $PK_PROFILE does not read system-db:local"; fi
-    if [ -z "$miss$diff" ]; then st installed "the power button does nothing on a short press (logind, desktop$(pk_gdm && echo ', login screen'))"
-    elif [ -z "$diff" ] && [ "$a$b$c" = 22"$(pk_gdm && echo 2 || echo 0)" ]; then st missing "a short press of the power button switches the machine off (after 60 s)"
+    if [ -z "$miss$diff" ] && pk_desktop && ! pk_profile_ok; then diff=" $PK_PROFILE does not read system-db:local"; fi
+    if [ -z "$miss$diff" ]; then st installed "the power button does nothing on a short press (logind$(pk_desktop && echo ', desktop')$(pk_gdm && echo ', login screen'))"
+    elif [ -z "$diff" ] && [ "$a$b$c" = 2"$(pk_desktop && echo 2 || echo 0)$(pk_gdm && echo 2 || echo 0)" ]; then st missing "a short press of the power button switches the machine off"
     else st differs "${miss:+missing:$miss}${miss:+${diff:+; }}${diff:+differs:$diff}"; fi
 }
 apply_power_key() {
     local src
     src="$(tmpf pk-logind)"; gen_pk_logind > "$src"; write_file --root power-key "$src" "$PK_LOGIND" 644 || return $?
+    if ! pk_desktop; then
+        run --root systemctl reload systemd-logind || info "logind reads it at the next boot"
+        next "Power button: a short press does nothing any more. Switch the machine off with: sudo systemctl poweroff. Holding the button about 5 s still cuts the power: only for a machine that hangs."
+        return 0
+    fi
     src="$(tmpf pk-dconf)"; gen_pk_dconf > "$src"
     write_file --root power-key "$src" "$PK_LOCAL" 644 || return $?
     if ! pk_profile_ok; then
@@ -985,14 +1060,14 @@ apply_power_key() {
     next "Power button: reboot the machine (not during a night) before trying it: the login screen that runs since the boot keeps its settings, and it is the one that answers the button even while a desktop session is open (it switched the machine off 60 s after a press, without a window, on the 20th of December). Then a short press does nothing. Switch the machine off from the menu of the desktop or with: systemctl poweroff. Holding the button about 5 s still cuts the power: only for a machine that hangs."
 }
 preview_power_key() {
-    show_diff "$PK_LOGIND" "$(gen_pk_logind)"; show_diff "$PK_LOCAL" "$(gen_pk_dconf)"
+    show_diff "$PK_LOGIND" "$(gen_pk_logind)"; if pk_desktop; then show_diff "$PK_LOCAL" "$(gen_pk_dconf)"; fi
     if pk_gdm; then show_diff "$PK_GDM" "$(gen_pk_dconf)"; fi
 }
 remove_power_key() {
     local before; before="$(mf_lines power-key file)"
     rm_files power-key
     [ "$before" != "$(mf_lines power-key file)" ] || return 0
-    run --root dconf update || true
+    if pk_desktop; then run --root dconf update || true; fi
     if pk_gdm; then run --root systemctl reload gdm.service || true; fi
     run --root systemctl reload systemd-logind || true
 }
@@ -1031,6 +1106,12 @@ remove_ssh() {
 # shows the login screen, then opens a new session.
 has_desktop() { pkg_installed gnome-shell || pkg_installed gdm3; }
 offered_rdp() { has_desktop; }                          # offered_<id>: false = the step is left out of a run of all the steps
+# the sound and Bluetooth of a remote desktop session, the indexer of GNOME: nothing to set on Ubuntu Server
+offered_rfkill_udev() { has_desktop; }
+offered_bt_audio_user() { has_desktop; }
+offered_audio_greeter() { has_desktop; }
+offered_audio_group() { has_desktop; }
+offered_indexer_off() { has_desktop; }
 check_rdp() {
     local en port
     has_desktop || { st missing "no graphical interface (GNOME) on this machine: nothing to show remotely, use SSH"; return; }
@@ -1246,6 +1327,11 @@ ask_ips() {
 # nm_allowed : 0 unless NetworkManager says this session may not change the connections of the system (through SSH
 # no question can be asked: the step polkit-net gives the right)
 nm_allowed() {
+    local un; un="$(nm_unmanaged)"
+    if [ -n "$un" ]; then
+        info "NetworkManager is not in charge of ${un% } yet: install the step network-manager first, then reboot the machine"
+        next "NetworkManager in charge of the network: install/install.sh --only network-manager, then reboot"; return 1
+    fi
     case "$(probe nmcli -t general permissions 2> /dev/null | sed -n 's/^org\.freedesktop\.NetworkManager\.settings\.modify\.system://p' | head -1 || true)" in
         no|auth) info "NetworkManager does not let $ME change the connections of the system from this session (through SSH it"
                  info "cannot ask for a password): install the step polkit-net first, or run this step at the console."
@@ -1550,6 +1636,13 @@ apply_hostname() {
     if [ "$rc" = 10 ]; then info "/etc/hosts kept: the name of the machine is not changed"; return 10; fi
     [ "$rc" = 0 ] || return "$rc"
     answer_set MACHINE_NAME "$name"
+    # Ubuntu Server: cloud-init sets the machine up at its first boot, and may write /etc/hosts again at every boot
+    # with the name of the SD card (manage_etc_hosts, as Raspberry Pi Imager asks). Its work is done: switched off.
+    if [ -d "$ETC/cloud" ] && [ ! -e "$CLOUD_OFF" ]; then
+        info "cloud-init could give its former name back to this machine at a next boot: it is switched off (it has done its work)"
+        src="$(tmpf cloud)"; echo "MeteorLink (install.sh, step hostname): the name and the network of this machine are set by hand." > "$src"
+        write_file --root hostname "$src" "$CLOUD_OFF" 644 || return $?
+    fi
     if [ "$cur" != "$name" ]; then
         [ -n "$(mf_lines hostname name)" ] || mf_add hostname name "${cur:-localhost}"   # the name before the FIRST change
         run --root hostnamectl set-hostname "$name" || return 1

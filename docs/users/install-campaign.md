@@ -30,7 +30,7 @@ Machine tab:
 
 ## Before you start
 
-- [ ] A machine with **Ubuntu 26.04** installed (desktop edition), a port for each camera (USB 3 for a
+- [ ] A machine with **Ubuntu 26.04** installed (desktop or [server](#on-ubuntu-server-raspberry-pi-5) edition), a port for each camera (USB 3 for a
       Basler), and a user account with `sudo` rights.
 - [ ] **Internet through a cable** for the installation: packages, the two source repositories, the SDK of the
       camera if it needs one.
@@ -46,6 +46,32 @@ Machine tab:
 !!! tip "Not sure? Nothing below changes anything until you answer *yes*"
     `--check` and `--dry-run` are read-only. Every change asks first, and the default answer is always the one that
     keeps what is there.
+
+## On Ubuntu Server (Raspberry Pi 5)
+
+Skip this on the desktop edition. Ubuntu Server gives the network to `systemd-networkd`; the access point, the roles of the
+interfaces and the Machine tab need NetworkManager. So the installation is done in **two runs with a reboot between
+them**:
+
+1. Do steps 1 to 3 below, then hand the network over:
+
+    ```bash
+    install/install.sh --profile campaign --only network-manager
+    sudo reboot
+    ```
+
+    Nothing changes before the reboot. The networks set when the SD card was written (cable, Wi-Fi and its
+    passphrase) are kept, but the box may give the machine **another address**: look it up on the page of the box, or
+    with a screen and a keyboard (`ip -br addr`).
+
+2. Go on with step 4: `install/install.sh --profile campaign`. The step `network-manager` must now say `installed`.
+
+What is different from a desktop:
+
+- no remote desktop, and no sound or Bluetooth speaker on the machine: the alerts are played by your browser;
+- a short press of the power button does nothing; switch the machine off with `sudo systemctl poweroff`;
+- the step `hostname` switches off `cloud-init`, which could give the machine its first name back at a next boot;
+- FMDT is built by as many compilers as the memory allows (1.5 GB each): count on a longer build.
 
 ## 1. Get MeteorLink
 
@@ -65,7 +91,8 @@ A webcam (V4L2) and the demo camera need none: go to step 3.
 
 **Basler cameras.** The pylon SDK cannot be downloaded by a script (its licence asks you to accept it):
 
-1. On the Basler web site, download the **pylon Software Suite for Linux x86 64 bit** (the Debian package).
+1. On the Basler web site, download the **pylon Software Suite for Linux x86 64 bit** (the Debian package), or **ARM 64 bit** for a
+   Raspberry Pi.
 2. Install it as its `INSTALL` file says. It goes to `/opt/pylon`.
 3. Log out and in again (or unplug and replug the camera) so that the rule that gives the camera to your user applies.
 

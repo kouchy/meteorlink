@@ -2652,7 +2652,7 @@ def sounds_ack(w, now, p):
 def machine_status(w, now):
     m = w.machine
     default = next((s["name"] for s in m["sinks"] if s["default"]), None)
-    return {"indexer": dict(m["indexer"]), "sinks": [dict(s) for s in m["sinks"]], "default_sink": default,
+    return {"desktop": True, "audio": True, "bluetooth": True, "indexer": dict(m["indexer"]), "sinks": [dict(s) for s in m["sinks"]], "default_sink": default,
             "adapter": {"present": True, "address": "AA:BB:CC:00:00:01", "powered": True, "discovering": m["job"]["busy"] == "scan"},
             "devices": [dict(d) for d in m["devices"]], "prefs": dict(m["prefs"]), "job": dict(m["job"]), "events": list(m["events"]),
             "reconnect": {"fails": 0, "last_msg": None, "paused": m["paused_until"] > now}, "night_running": bool(w.run),
