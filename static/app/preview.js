@@ -6,7 +6,7 @@ import {dockAdd} from './replay/panels.js';
 import {R} from './replay/source.js';
 import {camOf, setValues} from './start/drivers.js';
 
-// What the Camera / Replay tab shows of the campaign itself, on top of the recorded nights that replay/ displays:
+// What the Viewer tab shows of the campaign itself, on top of the recorded nights that replay/ displays:
 // the camera preview: a preview per camera, several at once; the image is the one of the camera chosen in the Camera
 // panel (c_cam), the buttons above it show each camera previewed now.
 // ---- camera preview source: the camera itself when no night runs (nothing kept, so no timeline)

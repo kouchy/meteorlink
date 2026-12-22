@@ -8,7 +8,7 @@ the same from one start of `campaign.py serve` to the next (`--config`; default 
     [[folders]]                 # a folder that holds night folders: <folder>/<night>
     disk = "5E2C-91A0"          # on this external disk (UUID of its file system): path is inside it, so that the
     path = "meteors/2026/cam1"  #   folder is found again wherever the disk is mounted next time; no disk: absolute
-    write = true                # Start may record a night in it (else Replay only reads it)
+    write = true                # Start may record a night in it (else the Viewer only reads it)
     default = true              # the one Start offers first
 
     [[disks]]
@@ -318,7 +318,7 @@ def write_folder(path):
 
 
 def night_bases():
-    """Folders holding the night folders, for Replay: every folder that can be read now (the default one first)."""
+    """Folders holding the night folders, for the Viewer: every folder that can be read now (the default one first)."""
     fl = [f for f in folders() if f["state"] in ("ok", "read-only")]
     return [f["path"] for f in sorted(fl, key=lambda f: not f["default"])]
 

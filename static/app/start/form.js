@@ -32,13 +32,13 @@ export async function loadDefaults() {
   $('#tmuxCmd').textContent = DEF.systemd ? `systemctl --user status 'meteorlink-night@*' · journalctl --user -u 'meteorlink-night@*' -f` : `their logs: ${DEF.state_dir}/nights/<camera>/runner_console.log`;
   updUntil();
 }
-export function camsChanged(want) {   // the camera lists of Start and of Camera / Replay, after a new look at the drivers
+export function camsChanged(want) {   // the camera lists of Start and of the Viewer, after a new look at the drivers
   camFill($('#f_cam'), want || $('#f_cam').value);
   camFill($('#c_cam'), $('#c_cam').value || $('#f_cam').value);
   refreshTab();
   cCamChanged();
 }
-function cCamChanged() {   // the camera of Camera / Replay: its driver's settings, its name, saving its file when it has one
+function cCamChanged() {   // the camera of the Viewer: its driver's settings, its name, saving its file when it has one
   setFields($('#c_set'), $('#c_cam').value, updActions);
   campreFill($('#c_campre'), $('#c_cam').value, $('#c_set'));
   const d = driverOf($('#c_cam').value), c = camOf($('#c_cam').value);
@@ -237,7 +237,7 @@ export function init() {
     await poll();
     document.querySelector('nav button[data-tab=mon]').click();
   }
-  // ---------------- camera config (Camera / Replay) ----------------
+  // ---------------- camera config (the Viewer) ----------------
   $('#camBtn').onclick = () => busy($('#camBtn'), async () => {
     $('#camOut').textContent = 'configuring the camera…';
     const r = await api('/api/configure', {camera: $('#c_cam').value, settings: setValues($('#c_set'))});

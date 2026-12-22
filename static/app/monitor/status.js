@@ -108,10 +108,10 @@ function camPhases(s) {   // what changed since the last refresh, camera by came
   });
   MON.phases = now;
 }
-function sourcesFollow(s) {   // a night started or ended: the Source list of Camera / Replay says it too (the source and the frame shown stay)
+function sourcesFollow(s) {   // a night started or ended: the Source list of the Viewer says it too (the source and the frame shown stay)
   const now = recordingCams(s).map(b => b.night.out).sort().join('\n'), was = MON.recording;
   MON.recording = now;
-  // on another tab nothing to do: the list is read again when Camera / Replay opens; from a preview, see render()
+  // on another tab nothing to do: the list is read again when the Viewer opens; from a preview, see render()
   if (was !== undefined && was !== now && R.src && R.src.kind === 'night' && $('#tab-replay').classList.contains('active')) rLoadSources(rSrcValue());
 }
 

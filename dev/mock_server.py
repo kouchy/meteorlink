@@ -1432,7 +1432,7 @@ def paths_info(w, n, run, fmdt, now):
     wr.append(("FMDT per-frame logs, packed", out + "/fmdt/live/<launch>_run_<N>/frame_logs.logz", "1 run packed" if n and not n.live else "once a run has ended" if planned else "0 runs packed"))
     wr.append(("FMDT frame -> UTC index", out + "/fmdt/live/fmdt_index.csv", ""))
     ngt = gt_count_folder(out) if n else 0
-    wr.append(("Ground truth (labels made by hand in Camera / Replay)", out + "/ground_truth/ground_truth.json",
+    wr.append(("Ground truth (labels made by hand in the Viewer)", out + "/ground_truth/ground_truth.json",
                "%d labels" % ngt if ngt else "created with the first label"))
     wr.append(("Acquisition log", out + "/acquisition/acquisition.log", ""))
     wr.append(("Final summaries", out + "/acquisition/summary_<UTC>.txt", ""))

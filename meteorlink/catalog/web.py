@@ -1671,7 +1671,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"proposal": r, "diff": diff, "diff_error": why})
 
     def get_admin_proposal_file(self, q):
-        """The proposal as a file of labels, for Proposal... of the Replay of MeteorLink Campaign."""
+        """The proposal as a file of labels, for Proposal... of the Viewer of MeteorLink Campaign."""
         got = self._proposal(q)
         if got is None:
             return

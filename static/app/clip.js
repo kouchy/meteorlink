@@ -53,7 +53,7 @@ export function init() {
       ' ': () => { const v = $('#clipVideo'); v.paused ? v.play() : v.pause(); }}[e.key];
     if (k) { e.preventDefault(); e.stopImmediatePropagation(); k(); }
   }, true);
-  document.addEventListener('click', e => {   // clip links of Monitor and Replay
+  document.addEventListener('click', e => {   // clip links of Monitor and of the Viewer
     const a = e.target.closest('a.cliplink'); if (!a) return;
     e.preventDefault(); e.stopPropagation();
     if (a.dataset.list === 'monitor') {

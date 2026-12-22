@@ -720,7 +720,7 @@ async function runFile(b) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 // the proposals of labels of the visitors (proposals.py): seen by the admins only; their differences with the
-// published ground truth (the comparison of MeteorLink Campaign), the file for Proposal... of its Replay, a decision
+// published ground truth (the comparison of MeteorLink Campaign), the file for Proposal... of its Viewer, a decision
 const PROP_TONE = {waiting: 'warn', accepted: 'ok', refused: 'err', unreadable: 'err'};
 const DECIDED = p => p.state === 'accepted' || p.state === 'refused';   // an unreadable file counts as waiting, as the server counts it
 function propSection(A) {
@@ -729,7 +729,7 @@ function propSection(A) {
   return `<h2>${icon('upload', 'sm')}Proposals of labels ${roleBadge(need('review'))} <span class="note">${num(P.length - decided)} waiting, at most ${num(A.proposals_max)} · ${num(P.length)} kept, at most ${num(A.proposals_files_max || 0)}</span></h2>
     ${full ? `<p class="note err">The queue keeps as many files as it can: visitors cannot propose any more until decided proposals are removed.</p>` : ''}
     ${bad ? `<p class="note err">${num(bad)} file${bad === 1 ? '' : 's'} of the queue cannot be read (damaged, or written by hand): only removing ${bad === 1 ? 'it' : 'them'} is possible.</p>` : ''}
-    <p class="note">Labels that visitors made in the viewer and sent, with their comment and, when they gave one, an e-mail address to thank them (never published, gone with the proposal). Nobody else sees them. Accept them where the ground truth is written: download the file and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign (a new object accepted there keeps the name of who proposed it), then mark it here.</p>
+    <p class="note">Labels that visitors made in the viewer and sent, with their comment and, when they gave one, an e-mail address to thank them (never published, gone with the proposal). Nobody else sees them. Accept them where the ground truth is written: download the file and open it with <b>Proposal…</b> in the Viewer of MeteorLink Campaign (a new object accepted there keeps the name of who proposed it), then mark it here.</p>
     <div class="scroll"><table class="data"><thead><tr><th>sent (UTC)</th><th>session</th><th>by</th><th class="num">labels</th><th>state</th><th></th></tr></thead><tbody>
     ${P.map(p => `<tr><td class="mono">${esc(String(p.utc || '').slice(0, 10))}<br>${esc(String(p.utc || '').slice(11, 16))}</td>
         <td>${p.dataset ? `<a href="/d/${esc(p.dataset)}/${esc(p.session)}">${esc(p.dataset)} / ${esc(p.session)}</a>` : `<span class="mono muted">${esc(p.id)}.json</span>`}</td>

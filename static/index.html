@@ -89,7 +89,7 @@
   <button data-tab="mon" class="active"><ui-icon name="activity"></ui-icon>Monitor</button>
   <button data-tab="start"><ui-icon name="rocket"></ui-icon>Start</button>
   <button data-tab="pre"><ui-icon name="server"></ui-icon>Machine</button>
-  <button data-tab="replay"><ui-icon name="film"></ui-icon>Camera / Replay</button>
+  <button data-tab="replay"><ui-icon name="film"></ui-icon>Viewer</button>
   <button data-tab="logs"><ui-icon name="scroll-text"></ui-icon>Logs</button>
 </nav>
 <main>
@@ -188,7 +188,7 @@
     </div>
     <p class="note" id="f_camDesc"></p>
     <div class="row" id="f_nameRow">
-      <label title="A name of your own for this camera on this machine (East, Zenith, Roof webcam…): the name of its folder in every night (<night>/<name>), shown in Start and Monitor. Give it before its first night: a new name is a new folder. Unique on the machine; letters, digits, space _ . - . Empty: the camera's own name, else its model and serial number. The same as Name of this camera in Camera / Replay">Name (its folder in the night)<input id="f_name" size="28" maxlength="40" autocomplete="off"></label>
+      <label title="A name of your own for this camera on this machine (East, Zenith, Roof webcam…): the name of its folder in every night (<night>/<name>), shown in Start and Monitor. Give it before its first night: a new name is a new folder. Unique on the machine; letters, digits, space _ . - . Empty: the camera's own name, else its model and serial number. The same as Name of this camera in the Viewer">Name (its folder in the night)<input id="f_name" size="28" maxlength="40" autocomplete="off"></label>
       <button class="btn" type="button" id="f_nameSave" data-op>Save the name</button>
       <span class="note" id="f_nameInfo"></span>
     </div>
@@ -295,7 +295,7 @@
   </div>
   <div class="msec" id="mc-storage">
   <h2><ui-icon name="hard-drive"></ui-icon>Disks and folders</h2>
-  <p class="note">Where the nights are recorded (Start) and read (Replay), and the external disks Campaign mounts: kept in
+  <p class="note">Where the nights are recorded (Start) and read (Viewer), and the external disks Campaign mounts: kept in
     <span class="mono" id="stConf">—</span>, the same at the next start. A folder on an external disk is found again wherever
     the disk is mounted next time; a disk is known by the UUID of its file system, not by its label. Only external disks
     (USB...) are offered, never an internal one.</p>

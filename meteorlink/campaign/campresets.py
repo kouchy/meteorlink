@@ -1,10 +1,10 @@
 """Camera presets: a named set of settings of a camera driver, for any driver (the fields of its manifest), made in
-Start or in Camera / Replay and offered in both.
+Start or in the Viewer and offered in both.
 
     <config folder>/camera_presets/<driver>/<name>.json     (~/.config/meteorlink/camera_presets)
 
 A preset holds the settings typed (those left empty keep the default of the manifest), the driver, and the camera
-model it was made for (Start and Camera / Replay offer the presets of the driver of the camera, those of its model
+model it was made for (Start and the Viewer offer the presets of the driver of the camera, those of its model
 first). A setting a newer manifest no longer knows is dropped when the preset is loaded (and said).
 """
 

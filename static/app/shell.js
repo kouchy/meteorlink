@@ -15,18 +15,17 @@ import {R} from './replay/source.js';
 import {preflight} from './start/form.js';
 import {updMode} from './start/options.js';
 
-const TAB_NAMES = {mon: 'monitor', start: 'start', pre: 'machine', replay: 'camera', logs: 'logs'};
+const TAB_NAMES = {mon: 'monitor', start: 'start', pre: 'machine', replay: 'viewer', logs: 'logs'};
 export function tabFromHash() {
   let h = location.hash.slice(1).toLowerCase();
-  if (h === 'demo') { h = 'camera'; history.replaceState(null, '', '#camera'); }   // old Demo tab
-  if (h === 'replay') { h = 'camera'; history.replaceState(null, '', '#camera'); }   // old Replay tab
+  if (['demo', 'replay', 'camera'].includes(h)) { h = 'viewer'; history.replaceState(null, '', '#viewer'); }   // the former names of the Viewer tab
   const id = Object.keys(TAB_NAMES).find(k => TAB_NAMES[k] === h || k === h);
   const b = id && document.querySelector(`nav button[data-tab=${id}]`);
   if (b && !b.classList.contains('active')) b.click();
 }
 let palTheme, palScale;   // set in init()
 // ---------------- introductions of the tabs ----------------
-// The few lines at the top of a tab that say what it is for (in Camera / Replay: how to use it). Shown by default,
+// The few lines at the top of a tab that say what it is for (in the Viewer: how to use it). Shown by default,
 // hidden with the ? button of the header, next to the notifications: one state for the whole application, kept in
 // localStorage ui_intro. The button is lit while they are shown.
 function introSet(on) {

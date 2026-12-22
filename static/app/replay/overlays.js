@@ -35,7 +35,7 @@ export function keysHelp() {
   // a ground truth read only (MeteorLink Catalog): no key that changes it
   const keys = !rReadOnly() ? KEYS : KEYS.map(([g, L]) => g !== 'Objects and ground truth' ? [g, L] : ['Objects', [['u', 'next FMDT meteor without a label'],
     ['left\u00a0click', 'on an object of the image: select it (what it is: the ground truth panel)', 'm'], ['q / Esc', 'unselect (Esc leaves the full screen first)']]]);
-  return ask({title: rReadOnly() ? 'Shortcuts · viewer' : 'Shortcuts · Camera / Replay', yes: 'Close', no: '', html: '<div class="keys">' + keys.map(([g, L]) =>
+  return ask({title: 'Shortcuts · Viewer', yes: 'Close', no: '', html: '<div class="keys">' + keys.map(([g, L]) =>
     `<section><h3>${g}</h3><table>${L.map(([k, t, d]) => `<tr><td class="dev">${dv(d)}</td><td>${kb(k)}</td><td>${esc(t)}</td></tr>`).join('')}</table></section>`).join('') + '</div>' +
     '<p class="keysnote">On a Mac, <kbd>Ctrl</kbd> is the <kbd>⌘</kbd> Command key (Ctrl works too).</p>'});
 }

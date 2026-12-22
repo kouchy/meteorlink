@@ -1,4 +1,4 @@
-// The markup of the viewer of a recorded night (Camera / Replay of MeteorLink Campaign, the viewer of MeteorLink
+// The markup of the viewer of a recorded night (the Viewer tab of MeteorLink Campaign, the viewer of MeteorLink
 // Catalog): one copy for both pages. mountReplay() puts it in place of an element, before the init() of the replay
 // modules run (they look their elements up by id). What only a page has goes in its slots: an element of that page
 // with the id of a slot (r_right: the camera settings) takes the place of the empty one.

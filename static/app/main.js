@@ -93,5 +93,5 @@ clip();
 proposal();
 videoButton();
 
-// For the console of the browser and the regression bench (dev/regress): the state of the Replay, the values of a form.
+// For the console of the browser and the regression bench (dev/regress): the state of the viewer, the values of a form.
 window.__meteorlink = {R, formData};

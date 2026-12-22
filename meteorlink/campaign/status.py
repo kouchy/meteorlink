@@ -123,7 +123,7 @@ def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None, live=False
     w.append(("FMDT frame -> UTC index", p.fmdt_index, ""))
     gtf = p.gt_file
     ngt = "%d labels" % gt_count(gtf)
-    w.append(("Ground truth (labels made by hand in Camera / Replay)", gtf,
+    w.append(("Ground truth (labels made by hand in the Viewer)", gtf,
               ngt if os.path.exists(gtf) else "created with the first label"))
     w.append(("Acquisition log", os.path.join(p.acquisition, "acquisition.log"), ""))
     w.append(("Final summaries", os.path.join(p.acquisition, "summary_<UTC>.txt"), ""))

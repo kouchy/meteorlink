@@ -131,7 +131,7 @@ export async function roleDenied(quiet) {
   if (ROLE.asking || ASK) return;   // a dialog is already open
   ROLE.asking = true;
   let go = false;
-  try { go = await ask({title: 'Reserved to the operators', html: 'You are connected as an <b>observer</b>: you can watch everything (Monitor, Camera / Replay, logs, downloads) but not change anything.<br>With the operator password you can act, and your annotations are signed with your name.', yes: 'Log in as operator', no: 'Close'}); }
+  try { go = await ask({title: 'Reserved to the operators', html: 'You are connected as an <b>observer</b>: you can watch everything (Monitor, Viewer, logs, downloads) but not change anything.<br>With the operator password you can act, and your annotations are signed with your name.', yes: 'Log in as operator', no: 'Close'}); }
   finally { ROLE.asking = false; }
   if (go) roleLogin();
 }

@@ -2,7 +2,7 @@ import {$, api, ask, DEF, esc, notify} from '../base/core.js';
 import {store} from '../base/theme.js';
 
 // ---------------- the cameras of the drivers and their settings (docs/dev/camera-drivers.md) ----------------
-// One list of cameras for Start and for the camera settings of Camera / Replay: "driver:id", as the drivers say
+// One list of cameras for Start and for the camera settings of the Viewer: "driver:id", as the drivers say
 // (probe). The settings of a driver come from its manifest (driver.toml): one field each, built here; what is typed
 // is kept in this browser per driver (empty: the default of the manifest) and shared by the two forms.
 export const CAMS = {list: [], drivers: {}, broken: {}};
@@ -70,7 +70,7 @@ export function setEffective(key, values) {   // what the camera will get: the v
   ((d || {}).settings || []).forEach(s => o[s.name] = values[s.name] !== undefined ? values[s.name] : s.default);
   return o;
 }
-   // ids of the lists of files (one per field: the same setting is in Start and in Camera / Replay)
+   // ids of the lists of files (one per field: the same setting is in Start and in the Viewer)
 // What this camera takes of a setting (probe, "limits" of the camera: docs/dev/camera-drivers.md): off (the field is
 // greyed, its value not sent: the camera keeps its own), or a range in the unit of the setting (the default of the
 // manifest, "as the camera has it", stays allowed), the choices it has, or the names of its controls. A range that
@@ -136,7 +136,7 @@ function field(drv, s, v, files, lim) {
   const inp = `<input ${data}${dl ? ' class="fpin" autocomplete="off" role="combobox" aria-expanded="false"' : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(ph)}" value="${v !== undefined ? esc(String(v)) : ''}">`;
   if (!dl) return `<label${lclass} title="${t}">${lab}${inp}</label>`;
   // our own list, not a <datalist>: a browser shows a datalist only when it likes, and only the files like the text
-  return `<label${lclass} title="${t}\nThe list: the files of the driver, and those saved from Camera / Replay; any path may be typed.">${lab}<span class="filepick">${inp}` +
+  return `<label${lclass} title="${t}\nThe list: the files of the driver, and those saved from the Viewer; any path may be typed.">${lab}<span class="filepick">${inp}` +
     `<button type="button" class="fpbtn" tabindex="-1" aria-label="The files"${off ? ' disabled' : ''}><ui-icon name="chevron-down" size="sm"></ui-icon></button>` +
     `<div class="pop fplist" role="listbox" hidden>${files.map(f => `<button type="button" class="fprow" role="option" tabindex="-1" data-v="${esc(f.value)}">` +
       `<span class="mono">${esc(f.value)}</span>${f.label && f.label !== f.value && !f.value.endsWith('/' + f.label) ? `<span class="muted">${esc(f.label)}</span>` : ''}</button>`).join('')}</div></span></label>`;
@@ -215,7 +215,7 @@ export function rateOf(key, values) {
 }
 export const pixOf = (key, values) => setEffective(key, values).pixel_format || ((driverOf(key) || {}).pixel_formats || [])[0] || '?';
 
-// ---------------- camera presets: a named set of settings of a driver (campresets.py), in Start and Camera / Replay ----------------
+// ---------------- camera presets: a named set of settings of a driver (campresets.py), in Start and the Viewer ----------------
 export const CP = {presets: {}, loaded: false};
 export async function loadCamPresets() {
   const r = await api('/api/camera/presets');
@@ -240,7 +240,7 @@ export function campreFill(row, key, box) {
   row.style.display = '';
   const L = (CP.presets[d.name] || []).slice(), model = (c.model || '').toLowerCase();
   L.sort((a, b) => ((b.model || '').toLowerCase() === model) - ((a.model || '').toLowerCase() === model) || a.name.localeCompare(b.name));
-  row.innerHTML = `<label title="A named set of settings of the ${esc(d.label || d.name)} driver, saved on this machine (shared by Start and Camera / Replay). Choose one: its values fill the fields (those it does not set take their default)">Camera preset
+  row.innerHTML = `<label title="A named set of settings of the ${esc(d.label || d.name)} driver, saved on this machine (shared by Start and the Viewer). Choose one: its values fill the fields (those it does not set take their default)">Camera preset
       <select><option value="">${L.length ? '— none (the fields as they are) —' : '— no preset of this driver yet —'}</option>${L.map(p => p.error
         ? `<option disabled>${esc(p.name)}: ${esc(p.error)}</option>`
         : `<option value="${esc(p.name)}">${esc(p.name)}${p.model ? ' · ' + esc(p.model) : ''}</option>`).join('')}</select></label>

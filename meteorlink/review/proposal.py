@@ -13,7 +13,7 @@ of this night (UTC_TOL): the times of another recording do not, and a file most 
 is refused. An object whose first or last frame is not in this night is left out (and counted), as is the second of
 two identical objects of the file.
 
-Pairing, one to one, the surest pairs first (as the statistics of the Replay pair a detection with a label):
+Pairing, one to one, the surest pairs first (as the statistics of the viewer pair a detection with a label):
   1. both have their two points: their windows overlap (FRAME_TOL frames of margin) and they are less than SAME_PX
      apart at the same frames; the closest first;
   2. then, either one without its points: at least half of the frames of either window must be in both; the most in

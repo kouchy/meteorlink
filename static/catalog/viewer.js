@@ -812,7 +812,7 @@ function propBar(go) {
       <button class="btn small" type="button" data-pobj="accepted"${r.decision === 'accepted' ? ' disabled' : ''} title="Accept this object, then the next one (y)">${icon('check', 'sm')}Accept</button>
       <button class="btn small" type="button" data-pobj="refused"${r.decision === 'refused' ? ' disabled' : ''} title="Refuse this object, then the next one (x)">${icon('x', 'sm')}Refuse</button>
       ${r.decision ? `<button class="btn small" type="button" data-pobj="" title="To decide again">${icon('undo-2', 'sm')}</button>` : ''}</div>` : ''}
-    <p class="note">To accept objects into the ground truth: download the file from the queue and open it with <b>Proposal…</b> in the Replay of MeteorLink Campaign; then mark it here.</p>`;
+    <p class="note">To accept objects into the ground truth: download the file from the queue and open it with <b>Proposal…</b> in the Viewer of MeteorLink Campaign; then mark it here.</p>`;
   for (const b of bar.querySelectorAll('[data-pv]')) b.onclick = () => { PROP.i = (PROP.i + +b.dataset.pv + rows.length) % rows.length; propBar(true); };
   for (const b of bar.querySelectorAll('[data-pst]')) b.onclick = async () => {
     try {

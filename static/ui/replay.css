@@ -1,4 +1,4 @@
-/* Camera / Replay page: the viewer (image, its tools, playback), the timeline and its panels.
+/* The Viewer page: the viewer (image, its tools, playback), the timeline and its panels.
    Tokens only (ui/tokens.css). Laid out like a player: what changes the display is above the image, what moves in
    time is under it, next to the timeline it drives. */
 

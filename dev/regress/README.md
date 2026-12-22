@@ -37,7 +37,7 @@ afresh before a run, so that the two pages see the same state.
 
 | part | what |
 |---|---|
-| 1 | every control with an id: header and the five tabs, the ground truth panel with a label then a detection selected, the keys of Camera / Replay; the list of the ids of the page |
+| 1 | every control with an id: header and the five tabs, the ground truth panel with a label then a detection selected, the keys of the Viewer; the list of the ids of the page |
 | 2 | the controls without an id (generated rows, menus, column headers), the timeline and the image, previous / next meteor with and without the false positives, the date and time picker |
 | 3 | a night started through its confirmation box and stopped, in the three modes (emulator, demo, real) |
 

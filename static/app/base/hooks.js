@@ -11,7 +11,7 @@ export const up = {
   fetchPreview() {},      // preview.js: fetch and draw the latest frame of the camera preview
   imageOver() {},         // a page draws its own marks over the image (ctx, canvas in camera pixels): Catalog, the crop of a thumbnail
   timelineOver() {},      // ... and over the timeline (ctx, X: frame -> x, height): Catalog, the frames of a thumbnail
-  srcChanged() {},       // proposal.js: another source is shown in the Replay (its proposal of labels goes away)
+  srcChanged() {},       // proposal.js: another source is shown in the Viewer (its proposal of labels goes away)
   gtApi() { return null; },     // a page keeps the ground truth itself (path, body) -> Promise of the server's answer; null: the server. Catalog: the visitor's own labels
   gtExport() { return false; }, // ... and downloads it itself (true: done). Catalog: the visitor's own labels
   headers() { return {}; },     // headers of every request of api() (Catalog: the role the page says, with --dev-roles)

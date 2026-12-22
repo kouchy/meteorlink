@@ -43,14 +43,14 @@ function stRender() {
       <td><b>${esc(f.name)}</b>${f.path && f.path !== f.name ? `<div class="note mono">${esc(f.path)}</div>` : ''}${cli ? '<div class="note">from --base: for this run only, not saved</div>' : ''}</td>
       <td class="lvl ${STATE_LVL[f.state] || ''}">${esc(f.state)}</td>
       <td>${gb(f.free_gb)}</td><td>${f.state === 'ok' || f.state === 'read-only' ? f.nights : '—'}</td>
-      <td><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${cli ? '' : `<label class="cb" title="Start may record a night in it (else Replay only reads it)"><input type="checkbox" data-w="${esc(f.key)}" data-op ${f.write ? 'checked' : ''}> write</label>
+      <td><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${cli ? '' : `<label class="cb" title="Start may record a night in it (else the Viewer only reads it)"><input type="checkbox" data-w="${esc(f.key)}" data-op ${f.write ? 'checked' : ''}> write</label>
         <button type="button" class="btn danger" data-rm="${esc(f.key)}" data-op title="Take it out of the list (nothing is deleted on the disk)">${I('x')}</button>`}</div></td></tr>`;
-    }).join('') : '<tr><td colspan="6" class="muted">No folder of the nights yet: Start cannot record and Replay shows no night. Add one (on an external disk, preferably).</td></tr>');
+    }).join('') : '<tr><td colspan="6" class="muted">No folder of the nights yet: Start cannot record and the Viewer shows no night. Add one, on an internal or an external disk.</td></tr>');
   $('#stFolders').querySelectorAll('[data-def]').forEach(b => b.onclick = () => act('/api/storage/folder', {action: 'default', key: b.dataset.def}, 'Folder'));
   $('#stFolders').querySelectorAll('[data-w]').forEach(b => b.onchange = () => act('/api/storage/folder', {action: 'write', key: b.dataset.w, value: b.checked}, 'Folder'));
   $('#stFolders').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
     const f = F.find(x => x.key === b.dataset.rm);
-    if (!await ask({title: 'Take this folder out of the list?', yes: 'Take it out', html: `<b>${esc(f.name)}</b> is no longer offered by Start nor read by Replay. <b>Nothing is deleted</b>: its nights stay on the disk, and adding it again shows them again.`})) return;
+    if (!await ask({title: 'Take this folder out of the list?', yes: 'Take it out', html: `<b>${esc(f.name)}</b> is no longer offered by Start nor read by the Viewer. <b>Nothing is deleted</b>: its nights stay on the disk, and adding it again shows them again.`})) return;
     act('/api/storage/folder', {action: 'remove', key: b.dataset.rm}, 'Folder');
   });
   // the external disks: those plugged in, and the known ones that are not

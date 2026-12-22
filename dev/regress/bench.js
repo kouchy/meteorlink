@@ -113,7 +113,7 @@
     const ev = (el, t, fx, fy, extra = {}) => { const r = el.getBoundingClientRect();
       el.dispatchEvent(new (t === 'wheel' ? WheelEvent : MouseEvent)(t, Object.assign({clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, bubbles: true, cancelable: true}, extra))); };
     const tl = q('#r_tl'), im = q('#r_img'); res.canvas = {};
-    // the state of the Replay: a global of the page before it was made of modules, given by app/main.js since
+    // the state of the viewer: a global of the page before it was made of modules, given by app/main.js since
     const RS = () => typeof R !== 'undefined' ? R : (window.__meteorlink || {}).R;
     const view = () => !RS() ? [] : ['span=' + Math.round(RS().v1 - RS().v0), 'g=' + RS().g];
     const step = async (name, f) => { const n0 = H.log.length, e0 = H.err.length; f(); await W(900);

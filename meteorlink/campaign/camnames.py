@@ -1,4 +1,4 @@
-"""The names the operator gives to the cameras of this machine (Camera / Replay): <config folder>/camera_names.json,
+"""The names the operator gives to the cameras of this machine (the Viewer): <config folder>/camera_names.json,
 {"driver:id": "name"}. A name is shown in Start and Monitor and written in the night (config/camera.json); it is unique
 on the machine, case ignored, and made of letters, digits, space _ . - so that it can name a folder (the cameras of a
 night side by side, layout 3). A camera without one is named by its driver when the driver gives a name (a demo camera

@@ -134,7 +134,7 @@ def plan_of(p):
     other = other_camera(out, key, d["manifest"]["name"], cam["id"])
     if other:
         return None, ("%s holds the recording of another camera (%s): two cameras never share a folder; give this "
-                      "camera another name (Camera / Replay), or choose another night" % (out, other))
+                      "camera another name (in the Viewer), or choose another night" % (out, other))
     settings, err = drivers.check_settings(d, p.get("settings") or {})
     if err:
         return None, err
