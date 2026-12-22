@@ -32,7 +32,7 @@ notifications), then give the **operator password** and a **name**.
 - *Log out* in the same bubble makes the browser an observer again.
 
 The header also shows **how many people are connected**: a page counts while it was seen in the last 15 seconds
-(the page asks the status every 5 seconds). Its bubble lists the operators by name, with the time they logged in, and
+(the page asks the status every 5 seconds, or at the period chosen in ⚙). Its bubble lists the operators by name, with the time they logged in, and
 counts the observers.
 
 ### Open mode

@@ -173,7 +173,7 @@ def plan_of(p):
             "camera_name": cam_name, "camera_key": key,
             "camera_model": cam.get("model"), "camera_serial": cam.get("serial"),
             "settings": settings, "compress": comp, "time_log": p.get("time_log", p.get("gps_log", True)) is not False,   # (gps_log: its name before)
-            "force": bool(p.get("force")), "allow_internal": bool(p.get("allow_internal")),
+            "force": bool(p.get("force")), "mount": nightrun.mount_of(out),
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
     plan.update(rec)

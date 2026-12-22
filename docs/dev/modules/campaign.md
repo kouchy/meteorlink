@@ -173,6 +173,7 @@ raises an unacknowledged one again when Campaign starts.
 | A new file written in the night | `nightrun.py`; its row in `status.night_rows` (Files & folders); `review/layout.py` if a reader needs its path | `dev/test_nightrun.py`; [Night layout](../../users/night-layout.md) |
 | A new route | `meteorlink/web.py`, `roles.OPEN_POST` if an observer may post it | [the HTTP API](../api.md); `dev/mock_server.py` |
 | A new value of `/api/status` | `status.build_status`; its reader in `static/app/monitor/status.js` | `dev/mock_server.py`; `dev/snapshot_api.py` compares it before and after |
+| The systemd services shown in Logs | `units.py`, `static/app/logs.js` (`loadUnits`) | `dev/test_units.py`; `units_view` of `dev/mock_server.py` |
 | Disks and night folders | `disks.py` (the configuration `campaign.toml`, `lsblk` for the external disks, `udisksctl` to mount), `static/app/storage.js` (Machine → Disks and folders); the install step `polkit-disks` (`install/steps.sh`); `dev/test_disks.py` | [Installation](../../users/install.md), [Night layout](../../users/night-layout.md) |
 | What `review` asks of Campaign | `reviewhost.py` | `python3 dev/check_names.py` |
 

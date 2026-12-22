@@ -1,4 +1,5 @@
 import {$, api, ask, busy, CUR_TAB, esc, fmtDur, notify, ST} from './base/core.js';
+import {every} from './base/refresh.js';
 import {store} from './base/theme.js';
 import {mixRender} from './machine.js';
 import {camRid, MON, poll, recordingCams} from './monitor/status.js';
@@ -79,19 +80,26 @@ export function sndCheck(s) {   // the new clips of every camera that records
   });
   if (n > 0 && SND.on) meteorBurst(n);
 }
+const FORCE_TXT = 'Forcing kills the camera driver at once (and its acquisition program): the segment being written may be cut. Without it, the night runner kills it by itself 4 min after the stop.';
 async function stopSeveral(rec) {   // several cameras record: which nights to stop (the one shown in Monitor ticked)
-  const row = b => `<label class="cb"><input type="checkbox" class="stopcam" value="${esc(camRid(b))}" ${camRid(b) === MON.rid ? 'checked' : ''}> <b>${esc(b.name || camRid(b))}</b> ` +
-    `<span class="muted">${b.night.stopping ? 'stopping…' : b.night.remaining_s > 60 ? fmtDur(b.night.remaining_s) + ' left' : ''} · <span class="mono">${esc(b.night.out || '')}</span></span></label>`;
-  if (!await ask({title: 'Stop which nights?', danger: true, yes: '■ Stop', no: 'Keep recording',
-      html: `${rec.length} cameras record. Each night ticked ends now, cleanly (its last segment closed, its summary written); the others go on.<br>` +
-        rec.map(row).join('<br>') + `<br><label class="cb"><input type="checkbox" id="stopAll"> <b>All of them</b></label>`})) return;
-  const all = $('#stopAll').checked, ids = [...document.querySelectorAll('#askBody .stopcam:checked')].map(x => x.value);
-  if (!all && !ids.length) { notify('warn', 'No camera ticked: nothing stopped'); return; }
-  const chosen = all ? rec : rec.filter(b => ids.includes(camRid(b)));
-  const force = chosen.every(b => b.night.stopping);   // asked again while they stop: forced
-  const r = await api('/api/stop', all ? {all: true, escalate: force} : {runners: ids, escalate: force});
-  if (r.error) notify('error', 'Stop refused: ' + r.error);
-  else notify('info', `${force ? 'Stop forced' : 'Stop requested'}: ${chosen.map(b => b.name).join(', ')}`);
+  // the nights already stopping apart: ticking one forces it, which is never done by "All of them"
+  const on = rec.filter(b => !b.night.stopping), ending = rec.filter(b => b.night.stopping);
+  const row = (b, cls, tick) => `<label class="cb"><input type="checkbox" class="${cls}" value="${esc(camRid(b))}" ${tick ? 'checked' : ''}> <b>${esc(b.name || camRid(b))}</b> ` +
+    `<span class="muted">${!b.night.stopping && b.night.remaining_s > 60 ? fmtDur(b.night.remaining_s) + ' left · ' : ''}<span class="mono">${esc(b.night.out || '')}</span></span></label>`;
+  if (!await ask({title: on.length ? 'Stop which nights?' : 'Force the stop?', danger: true, yes: on.length ? '■ Stop' : 'Force the stop', no: on.length ? 'Keep recording' : 'Keep waiting',
+      html: (on.length ? `${on.length} camera${on.length > 1 ? 's record' : ' records'}. Each night ticked ends now, cleanly (its last segment closed, its summary written); the others go on.<br>` +
+          on.map(b => row(b, 'stopcam', camRid(b) === MON.rid)).join('<br>') + (on.length > 1 ? '<br><label class="cb"><input type="checkbox" id="stopAll"> <b>All of them</b></label>' : '') : '') +
+        (ending.length ? `<p><b>Already stopping</b> (the last segment is being closed, FMDT finishes its tracks). <span class="lvl warn">Tick one only to FORCE it.</span> ${FORCE_TXT}</p>` +
+          ending.map(b => row(b, 'forcecam', false)).join('<br>') : '')})) return;
+  const ticked = c => [...document.querySelectorAll(`#askBody .${c}:checked`)].map(x => x.value), all = $('#stopAll') && $('#stopAll').checked;
+  const stop = all ? on.map(camRid) : ticked('stopcam'), force = ticked('forcecam');
+  if (!stop.length && !force.length) { notify('warn', 'No camera ticked: nothing stopped'); return; }
+  const names = ids => rec.filter(b => ids.includes(camRid(b))).map(b => b.name || camRid(b)).join(', ');
+  for (const [ids, escalate] of [[stop, false], [force, true]]) {
+    if (!ids.length) continue;
+    const r = await api('/api/stop', {runners: ids, escalate});
+    if (r.error) notify('error', 'Stop refused: ' + r.error); else notify('info', `${escalate ? 'Stop forced' : 'Stop requested'}: ${names(ids)}`);
+  }
   poll();
 }
 // the notification center was opened: the errors that sound on the server are acknowledged
@@ -122,14 +130,14 @@ export function init() {
   // the sound was left on: the browser only lets audio start after a click or a key on the page
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (SND.on) sndCtx(); }, {capture: true}));
   sndShow();
-  setInterval(poll, 5000);
+  every(poll);
   poll();
   $('#stopBtn').onclick = () => busy($('#stopBtn'), async () => {
     const rec = recordingCams(ST);
     if (rec.length > 1) return stopSeveral(rec);
     const b = rec[0] || (ST && ST.cam) || null, n = (b && b.night) || (ST && ST.night) || {}, esc2 = !!n.stopping;
     if (!await ask(esc2 ? {title: 'Force the stop?', danger: true, yes: 'Force the stop', no: 'Keep waiting',
-        html: 'The stop is in progress (the last segment is being closed, FMDT finishes its tracks).<br>Forcing kills the camera driver at once (and its acquisition program): the segment being written may be cut. Without it, the night runner kills it by itself 4 min after the stop.'}
+        html: 'The stop is in progress (the last segment is being closed, FMDT finishes its tracks).<br>' + FORCE_TXT}
       : {title: n.simulated ? 'Stop the simulated night?' : 'Stop the night?', danger: true, yes: '■ Stop the night', no: 'Keep recording',
         html: `The acquisition ends now, cleanly: the last segment is closed and the final summary is written.<br>` +
           (n.remaining_s > 60 ? `<b>${fmtDur(n.remaining_s)}</b> were left before the planned end.<br>` : '') + `Folder: <span class="mono">${esc(n.out || '')}</span>`})) return;

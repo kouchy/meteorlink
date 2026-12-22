@@ -11,7 +11,6 @@ function updAdv() {   // the advanced settings that differ from the defaults are
   if (!DEF) return;
   const fd = formData($('#startForm')), ch = [];
   if (fd.force) ch.push('clock not checked');
-  if (fd.allow_internal) ch.push('internal disk allowed');
   $('#advNote').innerHTML = ch.length ? `· <span class="lvl warn">changed: ${esc(ch.join(', '))}</span>` : '· all at their defaults';
   $('#runnerInfo').textContent = !DEF.systemd ? 'No systemd user session here: the night runner runs in a session of its own (it outlives the dashboard, but nothing restarts it after a crash or a reboot).'
     : `The night runner runs in the systemd user unit ${DEF.unit} (journalctl --user -u ${DEF.unit}); its state is in ${DEF.state_dir}/night.`;

@@ -25,7 +25,7 @@ import time
 COOKIE = "meteorlink_sid"
 COOKIE_RE = re.compile(r"(?:^|;\s*)%s=([A-Za-z0-9_-]{20,64})(?:;|$)" % COOKIE)
 COOKIE_MAX_AGE = 30 * 86400
-PRESENCE_S = 15            # connected = seen in the last 15 s (the page asks the status every 5 s)
+PRESENCE_S = 25            # connected = seen in the last 25 s (the page asks the status every 1 to 10 s, ⚙ > Refresh)
 SESSION_IDLE_S = 24 * 3600  # an operator that was not seen for a day logs in again
 NAME_HOLD_S = 120          # a name stays taken that long after its operator was last seen (a page in a background tab
 #                            is slowed down by the browser); after that, somebody else can take it (the old session ends)

@@ -61,6 +61,11 @@
           <input type="range" data-ui-scale aria-label="Interface size"><span class="v" data-ui-scale-value></span>
           <button class="btn hicon" type="button" data-ui-scale-reset title="Back to 100 %" style="height:var(--ctl-h-sm);width:var(--ctl-h-sm);min-width:0"><ui-icon name="rotate-ccw" size="sm"></ui-icon></button></div>
       </div>
+      <div class="setgrp">
+        <span class="t">Data</span>
+        <div class="setrow" title="How often every tab asks the machine for news (kept in this browser). Shorter: more work for the machine, and for each page open"><span class="l"><ui-icon name="rotate-ccw"></ui-icon>Refresh every</span>
+          <select id="refreshSel" aria-label="Refresh period"></select></div>
+      </div>
       <div class="setgrp" id="setNight">
         <span class="t">Night vision <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· Outdoor theme only</span></span>
         <div class="setrow" title="Screen brightness (stored in this browser)"><span class="l"><ui-icon name="sun"></ui-icon>Brightness</span>
@@ -90,7 +95,7 @@
 <main>
 <!-- ============================== MONITOR ============================== -->
 <section class="tab active" id="tab-mon">
-  <p class="intro">Live state of the night, refreshed every 5 s: camera and disk rates, losses, black level, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop night</b> (header) to end the acquisition cleanly.</p>
+  <p class="intro">Live state of the night, refreshed every <span data-refresh-s>5 s</span> (⚙): camera and disk rates, losses, black level, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop night</b> (header) to end the acquisition cleanly.</p>
   <div id="monCamsBox" class="moncams" hidden><span class="muted">Camera</span><span class="seg" id="monCams" role="group" aria-label="The camera Monitor shows"></span><span class="muted" id="monCamsNote"></span></div>
   <div id="tiles"></div>
   <h2 id="chartsH">Last hours</h2>
@@ -150,7 +155,7 @@
 
 <!-- ============================== START ============================== -->
 <section class="tab" id="tab-start">
-  <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time (UTC), the camera and the FMDT preset; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed, and if the dashboard itself stops.</p>
+  <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time, the camera and the FMDT preset; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed, and if the dashboard itself stops.</p>
   <form id="startForm" onsubmit="return false">
     <div class="fsec"><div class="fsk"><span class="n">1</span>Destination<span class="sub">the night; each camera chooses its folder of the nights in its tab</span></div>
     <div class="row">
@@ -165,8 +170,9 @@
     </div>
     <div class="fsec"><div class="fsk"><span class="n">2</span>Duration<span class="sub">when the night stops by itself</span></div>
     <div class="row">
-      <label>Stop at (UTC, --until)
-        <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS" autocomplete="off" title="Date and time of the end of the night, in UTC: typed, or picked with the calendar button. Not used when a duration is typed."></label>
+      <label>Stop at
+        <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS" autocomplete="off" title="Date and time of the end of the night, in the time zone chosen beside: typed, or picked with the calendar button. Not used when a duration is typed."></label>
+      <label title="How the stop time is read (kept in this browser)">in<select id="f_untilTz"><option value="utc">UTC</option><option value="local">local time</option></select></label>
       <label title="Minutes after the start. Typed, it takes the place of the stop time (greyed): empty it to stop at a time.">or duration (min, in place of the stop time)
         <input name="duration_min" size="8" inputmode="decimal" autocomplete="off"></label>
       <span class="note" id="untilInfo"></span>
@@ -261,7 +267,6 @@
     <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>
     <div class="row">
       <label class="cb" title="Starts even if chrony does not say the clock is synchronized (the times of the frames may be wrong)"><input type="checkbox" name="force" id="f_force"> Start even if the clock is not synchronized</label>
-      <label class="cb" title="Accepts a folder on the internal disk of the machine (it fills in a few hours)"><input type="checkbox" name="allow_internal" id="f_internal"> Allow the internal disk</label>
     </div>
     <p class="note" id="runnerInfo"></p>
     </details>
@@ -415,9 +420,11 @@
     <label id="logRunL" style="display:none">FMDT run<select id="logRun"></select></label>
     <label>Lines<input id="logN" type="number" value="2000" size="5"></label>
     <button class="btn" id="logBtn">Refresh</button>
-    <label class="cb" title="The FMDT views are refreshed every second, the others every 5 s"><input type="checkbox" id="logAuto" checked> live</label>
+    <label class="cb" title="The FMDT views are refreshed every second, the others at the period chosen in ⚙ > Refresh"><input type="checkbox" id="logAuto" checked> live</label>
     <span class="note" id="logState"></span>
   </div>
+  <details class="adv" id="logUnitsBox" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
+    <table id="logUnits"></table></details>
   <p class="note mono" id="logPath"></p>
   <pre id="logOut">—</pre>
 </section>

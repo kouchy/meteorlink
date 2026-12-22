@@ -1,5 +1,6 @@
 import {$, api, OV, setDis, sleep, ST} from '../base/core.js';
 import {up} from '../base/hooks.js';
+import {every} from '../base/refresh.js';
 import {store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline, rOthers, tlGeo} from './draw.js';
 import {
@@ -198,14 +199,14 @@ export function init() {
     if (k) { e.preventDefault(); const sel = KEY_BTN[e.key] || (/^[1-9]$/.test(e.key) ? `#gt_edit .gtclasses .gtcls:nth-child(${e.key})` : ''), was = keyFlash(sel, true);
       k(); if (was) keyFlash(sel); }
   });
-  setInterval(() => {   // running night: the timeline grows, new detections appear
+  every(() => {   // running night: the timeline grows, new detections appear
     if ($('#tab-replay').classList.contains('active') && R.info && R.info.live) {
       // one request at a time: a slow answer must not pile up requests and take all the browser connections
       // (6 per host), which would leave none for the frames (Play stuck)
       if (!R.infoBusy) { R.infoBusy = true; rLoadInfo(false).finally(() => { R.infoBusy = false; }); }
     }
     else if ($('#tab-replay').classList.contains('active') && R.info && GT.data && !rReadOnly()) gtLoad();   // labels made from another screen (a published one does not change)
-  }, 5000);
+  });
   (async function rLiveLoop() {   // following the running night or a camera preview: the newest frame every "refresh"
     let due = 0;   // when the next frame is asked: a fixed pace, whether the one before has come or not (a timer that wakes late is caught up)
     const flying = new Set();   // the images on their way: LIVE_PIPE at most, the next one waits for one of them

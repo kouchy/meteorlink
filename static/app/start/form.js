@@ -6,7 +6,7 @@ import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
 import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
-import {durMin, durTyped, effPix, fillCodecs, rateNow, untilVal, updPix} from './kind.js';
+import {durMin, durTyped, effPix, fillCodecs, rateNow, untilNow, untilSet, untilUtc, untilVal, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
 import {TABS, applyTab, camPicked, initTabs, readDom, refreshTab, renderTabs, saveCur} from './tabs.js';
@@ -19,7 +19,7 @@ export async function loadDefaults() {
   setCams(r.cameras, r.drivers, {});
   fillFolders();
   $('#f_night').innerHTML = [...new Set([...DEF.nights, DEF.night])].map(x => `<option ${x === DEF.night ? 'selected' : ''}>${x}</option>`).join('');
-  if (!$('#f_until').value) $('#f_until').value = DEF.until;
+  if (!$('#f_until').value) untilSet(DEF.until);
   if (!$('#f_cam').dataset.init && DEF.last) {   // the first time: the options of the last night
     if (DEF.last.restart_after_reboot != null) $('#f_reboot').checked = !!DEF.last.restart_after_reboot;
     if (DEF.last.time_log != null) $('#f_timelog').checked = DEF.last.time_log !== false;
@@ -76,7 +76,7 @@ export function untilErr() {   // why the stop time, or the duration typed in it
   if (durTyped()) return durMin() ? '' : 'the duration must be a positive number of minutes';
   const v = untilVal();
   if (!v) return '';
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v) || isNaN(Date.parse(v + 'Z'))) return 'the stop time must be YYYY-mm-ddTHH:MM:SS (UTC)';
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v) || isNaN(Date.parse(v + 'Z'))) return 'the stop time must be YYYY-mm-ddTHH:MM:SS';
   if (Date.parse(v + 'Z') <= Date.now()) return 'the stop time is in the past';
   return '';
 }
@@ -95,6 +95,7 @@ export function updUntil() {
   u.disabled = !!dur;   // a duration typed: the stop time is not used
   if (dur) u.dataset.unused = '1'; else delete u.dataset.unused;
   if (btn) btn.disabled = !!dur;
+  $('#f_untilTz').disabled = !!dur;
   u.classList.toggle('bad', !dur && !!untilErr());
   $('#startForm').elements.duration_min.classList.toggle('bad', !!dur && !!untilErr());
   untilDraw();
@@ -118,6 +119,7 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
   if (!fd.out && (tab.folder || fd.folder)) q.set('folder', tab.folder || fd.folder);   // the folder of the nights of this camera
   if (!fd.out && fd.night) q.set('night', fd.night);
+  if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
   const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
@@ -154,13 +156,21 @@ export async function preflight() {   // Pre-flight tab
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   $('#f_until').oninput = $('#f_until').onchange = updUntil;
-  dtAttach($('#f_until'));
+  dtAttach($('#f_until'), untilNow); $('#f_until')._dtUtc = untilUtc;
+  $('#f_untilTz').options[1].textContent = tzLabel(Date.now());
+  if (store('until_tz') === 'local') $('#f_untilTz').value = 'local';
+  let tz = $('#f_untilTz').value;
+  $('#f_untilTz').onchange = () => {   // the same instant, written in the other time zone
+    const to = $('#f_untilTz').value; $('#f_untilTz').value = tz; const utc = untilUtc(); $('#f_untilTz').value = tz = to;
+    if (utc) untilSet(utc);
+    store('until_tz', to); updUntil(); updMode(); updPix();
+  };
   $('#startForm').elements.duration_min.oninput = () => { updUntil(); updPix(); updMode(); };
   setInterval(() => { if ($('#tab-start').classList.contains('active')) untilDraw(); }, 20000);   // the times it gives move with the clock
   $('#f_out').oninput = () => { updDest(); updActions(); };
   $('#f_night').onchange = () => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#f_night').value);   // the night: the date of its evening
-    if (m) $('#f_until').value = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString().slice(0, 10) + 'T05:45:00';   // the morning after
+    if (m) untilSet(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString().slice(0, 10) + 'T05:45:00');   // the morning after
     updUntil(); updDest(); updMode();
   };
   $('#f_cam').addEventListener('change', camPicked);
@@ -211,7 +221,7 @@ export function init() {
       (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
       (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
       '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
-      row('Stops', fd.until ? fd.until + ' UTC (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
+      row('Stops', fd.until ? fd.until + ' UTC · ' + hm(Date.parse(fd.until + 'Z')) + ' ' + tzLabel(Date.parse(fd.until + 'Z')) + ' (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
       row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
       blocks.map(b => b.html).join('');

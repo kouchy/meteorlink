@@ -1,4 +1,5 @@
 import {$, api, ask, ASK, busy, CUR_TAB, esc, fmtDur, notify, num, ROLE} from './base/core.js';
+import {refreshS} from './base/refresh.js';
 import {MIX, MIX_ROWS, MIXB, mixSaveB, playSound, SB, sndCtx, sndShow} from './sounds.js';
 
 // ---------------- Machine tab: audio output, Bluetooth, file indexer, configuration checks ----------------
@@ -19,7 +20,7 @@ export async function mcLoad() {
     if (key !== MC.key && !(document.activeElement && document.activeElement.type === 'range')) { MC.key = key; mcRender(); }
     else mcJobText();
   }
-  if (CUR_TAB === 'pre') MC.t = setTimeout(mcLoad, MC.st && MC.st.job && MC.st.job.busy ? 1000 : 4000);
+  if (CUR_TAB === 'pre') MC.t = setTimeout(mcLoad, MC.st && MC.st.job && MC.st.job.busy ? 1000 : refreshS() * 1000);
 }
 function mcJobText() {
   const s = MC.st, ad = s.adapter, j = s.job || {}, ka = s.keep_awake || {};
@@ -431,7 +432,7 @@ export async function mixLoad() {
     if (key !== MIX.key && !(document.activeElement && ['range', 'number'].includes(document.activeElement.type) && document.activeElement.closest('#tab-pre'))) { MIX.key = key; mixRender(); }
     else mixStateText();
   }
-  if (CUR_TAB === 'pre') MIX.t = setTimeout(mixLoad, 4000);
+  if (CUR_TAB === 'pre') MIX.t = setTimeout(mixLoad, refreshS() * 1000);
 }
 const mixPc = v => Math.round((v || 0) * 100);
 function mixStateText() {

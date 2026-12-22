@@ -1,5 +1,5 @@
 import {$, DEF, esc, num} from '../base/core.js';
-import {dtVal, formData} from '../base/datetime.js';
+import {dtParse, dtVal, formData} from '../base/datetime.js';
 import {selFolder} from '../availability.js';
 import {cmpRatio} from './camera.js';
 import {camOf, driverOf, pixOf, rateOf, setValues} from './drivers.js';
@@ -7,7 +7,17 @@ import {camOf, driverOf, pixOf, rateOf, setValues} from './drivers.js';
 // When the night stops by itself: a duration typed takes the place of the stop time (its field is greyed, not sent)
 export const durTyped = () => $('#startForm').elements.duration_min.value.trim();
 export const durMin = () => { const v = durTyped(), x = Number(v); return v !== '' && isFinite(x) && x > 0 ? x : null; };
-export const untilVal = () => durTyped() ? '' : dtVal($('#f_until'));
+// The stop time: typed in UTC or in the local time of this computer (#f_untilTz), always handled and sent in UTC
+const untilLocal = () => $('#f_untilTz').value === 'local';
+const p2 = n => String(n).padStart(2, '0');
+const localText = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+export function untilUtc() {   // the field in UTC; as typed when it is not a date (untilErr says so)
+  const v = dtVal($('#f_until')), t = untilLocal() && dtParse(v) ? new Date(v).getTime() : NaN;
+  return isNaN(t) ? v : new Date(t).toISOString().slice(0, 19);
+}
+export function untilSet(utc) { const t = Date.parse(utc + 'Z'); $('#f_until').value = untilLocal() && !isNaN(t) ? localText(new Date(t)) : utc; }
+export const untilNow = () => dtParse(untilLocal() ? localText(new Date()) : new Date().toISOString().slice(0, 19));
+export const untilVal = () => durTyped() ? '' : untilUtc();
 
 // ---------------- what Start will record: the camera, its raw format and data rate ----------------
 export const camNow = () => $('#f_cam').value;

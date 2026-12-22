@@ -7,7 +7,8 @@ import re
 from meteorlink.review import layout, segz
 from meteorlink.machine import timesource
 
-from meteorlink.core import CFG, Cached, GB_PER_HOUR, STATE_DIR, run
+from meteorlink.core import CFG, Cached, GB_PER_HOUR, STATE_DIR, disk_free_gb, run
+from meteorlink.campaign import nightrun
 from meteorlink.campaign.disks import default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.procs import scan_procs
 from meteorlink.campaign.nightname import default_night
@@ -101,7 +102,7 @@ def camera_seen(key):
     return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])
 
 
-def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None):
+def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None):
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
     free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd."""
     from meteorlink.campaign import drivers
@@ -116,21 +117,34 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     vals, err = drivers.check_settings(d, settings or {}) if d else ({}, None)
     rate = (drivers.rate_gb_h(d, vals or {}, cam) if d else None) or GB_PER_HOUR["Mono12p"]
     what = (vals or {}).get("pixel_format") or "raw"
-    fl = [f for f in folders() if f["write"]]
-    chosen = write_folder(folder) if folder else default_folder()
+    keep = 20.0 if keep_gb is None else keep_gb   # --min-free-gb: no segment is written below it
+
+    def room(free_gb):   # (level, hours of recording) of a disk
+        h = max(0.0, free_gb - keep) / rate if free_gb is not None else 0.0
+        return ("ok" if (hours is None or h >= hours) and h > 2 else "warn" if h > 1 else "error"), h
+
+    if out:   # a folder of its own, instead of a folder of the nights
+        out = os.path.abspath(os.path.expanduser(out))
+        why = nightrun.disk_missing(out)
+        free, total = disk_free_gb(out)
+        lvl, h = room(free)
+        add("Output folder", "error" if why else lvl, why or "%s, on the disk mounted at %s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
+            % (out, nightrun.mount_of(out) or "?", free or 0, total or 0, h, what, rate, "" if hours is None else " (needed: %.1f h)" % hours))
+    fl = [] if out else [f for f in folders() if f["write"]]
+    chosen = None if out else write_folder(folder) if folder else default_folder()
     for f in fl:   # the chosen folder of the nights (checked), the others for information
         is_chosen = bool(chosen) and f["key"] == chosen["key"]
         name = "Folder %s%s" % (f["name"], " (chosen)" if is_chosen else "")
         if f["state"] == "ok":
-            keep = 20.0 if keep_gb is None else keep_gb   # --min-free-gb: no segment is written below it
-            h = max(0.0, f["free_gb"] - keep) / rate if f["free_gb"] is not None else 0.0
-            lvl = "ok" if (hours is None or h >= hours) and h > 2 else ("warn" if h > 1 else "error")
-            add(name, lvl if is_chosen else "ok", "%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
-                % (f["path"], f["free_gb"] or 0, f["total_gb"] or 0, h, what, rate,
+            lvl, h = room(f["free_gb"])
+            add(name, lvl if is_chosen else "ok", "%s%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
+                % (f["path"], "" if f["disk"] else " (internal disk, shared with the system)", f["free_gb"] or 0, f["total_gb"] or 0, h, what, rate,
                    "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
         elif f["default"] or (folder and f["path"] == folder):
             add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
-    if not fl:
+    if out:
+        pass
+    elif not fl:
         add("Folder of the nights", "error", "none can be written: choose one in Machine > Disks and folders")
     elif not chosen:
         add("Folder of the nights", "error", "%s cannot be written now" % (folder or "the default folder"))

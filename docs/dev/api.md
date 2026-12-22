@@ -36,6 +36,7 @@ reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteo
 | `POST /api/night/end` | `runner`; `until` (UTC) or `reset: true` | move the end of a night, earlier or later, or back to the planned end |
 | `GET /api/paths` | `folder` (a folder that Replay may read) | the rows of **Files & folders** for an acquisition recorded before: `{"write": [{"what", "path", "info"}], "read": [], "past": true, "planned": false, "folder", "night"}`; 400 for a folder that is not one of the nights |
 | `GET /api/log` | `which=acq\|console\|preview\|fmdt\|fmdt_err\|fmdt_out`, `n` (lines, 5000 at most), `run` (an FMDT run), `runner`, `camera` (of a preview) | the Logs tab |
+| `GET /api/units` | | the systemd units of the campaign (`systemd`: false without systemd; `units`: `unit`, `user`, `what`, `active`, `sub`, `result`, `enabled`, `restarts`, `since`, `level`): the dashboard, the night of each camera, gpsd, chrony, NetworkManager |
 | `POST /api/sounds/ack` | | acknowledge the alerts (a night that stopped by itself) |
 
 ### `POST /api/start`
@@ -60,7 +61,7 @@ reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteo
 | `night` | the name of the night (`YYYY-MM-DD`); or `out`, a folder of its own for one camera (refused with `cameras`) |
 | `until` or `duration_min` | when the night stops (UTC), or how long it lasts |
 | `time_log` | the clock every minute and the GPS in `time/` (default: true; `gps_log`, its name before, is still read) |
-| `restart_after_reboot`, `force`, `allow_internal` | the options of section 5 of Start |
+| `restart_after_reboot`, `force` | the options of section 5 of Start |
 | `camera`, `settings`, `compress`, `folder`, `segment_s`, `ram_mb`, `fmdt_preset` or `fmdt_off` | the choices of one camera: its key `driver:id`, the settings of its driver, the codec, its folder of the nights, the length of a segment, the RAM frame pool, its FMDT preset or no detection |
 | `min_free_gb` | the free space to keep on the disk |
 | `compress_level` | optional, 1 to 19: the level of zstd or the acceleration of lz4, given to the driver (`--compress-level`); 1 when absent. No field of Start sets it |

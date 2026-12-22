@@ -367,13 +367,11 @@ class Runner:
         return "stopped while waiting for %s" % what
 
     def disk_ready(self):
-        """None when the folder of the night is there, on an external disk (or allowed elsewhere), else why not."""
+        """None when the folder of the night is there, on its disk, else why not."""
         out = self.plan["out"]
         if not os.path.isdir(out):
             return "%s is not there (disk not mounted yet?)" % out
-        if not self.plan.get("allow_internal") and not self.plan.get("simulated"):
-            return internal_disk(out)
-        return None
+        return disk_missing(out, self.plan.get("mount"))
 
     def camera_ready(self):
         """None when the driver sees the camera of the night (probe), else why not."""
@@ -405,11 +403,7 @@ class Runner:
         if p["fmdt"].get("enabled"):
             if not os.access(p["fmdt"].get("bin") or "", os.X_OK):
                 return "the FMDT program %s is missing or not executable (build FMDT, or start without detection)" % p["fmdt"].get("bin")
-        if not p.get("allow_internal") and not p.get("simulated"):
-            why = internal_disk(p["out"])
-            if why:
-                return why
-        return None
+        return disk_missing(p["out"], p.get("mount"))
 
     def clock(self, out, launch, resume):
         """chronyc tracking in time/; refused when the clock is not synchronized (unless forced or simulated); after a
@@ -1013,20 +1007,50 @@ def last_errors(path, n=2):
 SYSTEM_MOUNTS = ("/", "/home", "/run", "/run/media", "/tmp", "/var", "/dev/shm", "/boot")
 
 
-def internal_disk(path):
-    """Why the night folder is not on an external disk (the raw data, ~300 GB/h, go to an external one), else None."""
-    p = path
+def mount_of(path):
+    """The mount point of the file system that holds path (or would: its nearest folder that exists), None when it
+    cannot be told (no findmnt: macOS)."""
+    p = os.path.realpath(path)
     while p and not os.path.exists(p):
         p = os.path.dirname(p)
     try:
-        out = subprocess.run(["findmnt", "-n", "-o", "TARGET", "-T", p or "/"], capture_output=True, text=True,
-                             timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None   # no findmnt (macOS): not checked
-    if not out or out in SYSTEM_MOUNTS or out.startswith(("/boot", "/run/user/")) or \
-            (out.startswith("/run/media/") and out.count("/") == 3):
-        return ("%s is not on an external disk (file system %s): is the disk mounted? (a night on the internal disk is "
-                "allowed with the option of the Start tab)" % (path, out or "?"))
+        return subprocess.run(["findmnt", "-n", "-o", "TARGET", "-T", p or "/"], capture_output=True, text=True,
+                              timeout=5).stdout.strip().splitlines()[-1]   # (the last one: mounted over the others)
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def fstab_mount(path, fstab="/etc/fstab"):
+    """The mount point /etc/fstab gives for this path ("/" when none is closer)."""
+    best = "/"
+    try:
+        with open(fstab) as f:
+            rows = [line.split() for line in f if line.strip() and not line.lstrip().startswith("#")]
+    except OSError:
+        return best
+    for r in rows:
+        at = r[1].replace("\\040", " ").rstrip("/") if len(r) > 1 else ""
+        if at.startswith("/") and (path + "/").startswith(at + "/") and len(at) > len(best):
+            best = at
+    return best
+
+
+def disk_missing(path, mount=None):
+    """Why the disk of this folder is not the one expected, else None. An internal or an external disk may hold a
+    night; what is refused is a folder of a disk that is not mounted (external, or declared in /etc/fstab), whose path
+    would fill the disk of the system. mount: where the disk of the night was mounted at its start."""
+    at = mount_of(path)
+    if at is None:
+        return None
+    if mount and at != mount:
+        return "%s: its disk is not mounted (the night was started on %s, this path is now on %s)" % (path, mount, at)
+    real = os.path.realpath(path)
+    want = fstab_mount(real)
+    if len(want) > len(at) and want.startswith(at):
+        return "%s: its disk is not mounted (%s in /etc/fstab, this path is now on %s)" % (path, want, at)
+    if real.startswith(("/media/", "/run/media/")) and \
+            (at in SYSTEM_MOUNTS or (at.startswith("/run/media/") and at.count("/") == 3)):
+        return "%s: its disk is not mounted (this path is now on %s, the disk of the system)" % (path, at)
     return None
 
 

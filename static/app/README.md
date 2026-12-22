@@ -51,6 +51,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 |---|---|
 | `base/core.js` | `$`, `esc`, `api`, state of the page (`ST`, `DEF`, tab shown...), notifications, confirmation dialog, disabled buttons, bubbles |
 | `base/theme.js` | `store`, colours and sizes read from the theme |
+| `base/refresh.js` | `every`, `refreshS`: the refresh period of the page (⚙) |
 | `base/datetime.js` | date and time picker drawn by the page |
 | `base/hooks.js` | what the lower layers ask of the campaign |
 | `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js`, `video.js` | a recorded night: frames, timeline, list of objects, ground truth; the HTML of the viewer (one copy for both applications); the video of an extract |

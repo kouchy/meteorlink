@@ -1,6 +1,6 @@
 import {$, CUR_TAB, setCUR_TAB, ST} from './base/core.js';
 import {palLoad, store, US} from './base/theme.js';
-import {loadLog} from './logs.js';
+import {loadLog, loadUnits} from './logs.js';
 import {mcChecks, mcLoad, mixLoad, netLoad} from './machine.js';
 import {stLoad} from './storage.js';
 import {tsLoad} from './timesource.js';
@@ -42,7 +42,7 @@ export function init() {
     document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
     if (b.dataset.tab === 'pre') { preflight(); stLoad(); mcLoad(); mcChecks(); mixLoad(); netLoad(); tsLoad(); }
     if (b.dataset.tab === 'mon') drawCharts(ST);
-    if (b.dataset.tab === 'logs') loadLog();
+    if (b.dataset.tab === 'logs') { loadLog(); loadUnits(); }
     if (b.dataset.tab === 'replay') rOnEnter();
     setCUR_TAB(b.dataset.tab);
     if (b.dataset.tab === 'start') updMode();

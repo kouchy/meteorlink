@@ -95,7 +95,7 @@ def setup(tmp, **plan):
     out = os.path.join(tmp, "nights", "2026-12-20")
     p = {"plan_id": "p1", "created": time.time(), "out": out, "duration_min": None, "until": None,
          "driver": {"name": "fake", "binary": drv}, "camera": "cam0", "settings": {"pixel_format": "Mono8", "fps": 10.0},
-         "segment_s": 2, "compress": "none", "gps_log": False, "allow_internal": True, "simulated": True,
+         "segment_s": 2, "compress": "none", "gps_log": False, "simulated": True,
          "restart_after_reboot": False,
          "fmdt": {"enabled": True, "bin": FAKE_FMDT, "logs_dir": os.path.join(tmp, "fmdt_logs"),
                   "preset": {"name": "test", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"},

@@ -137,8 +137,9 @@ The nights can be recorded on an internal or an external disk. The folders and t
   opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
   made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
   wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
-  the list deletes nothing; it is refused while the night records in it. To record on the disk of the system, also
-  tick **Allow the internal disk** in the advanced settings of Start.
+  the list deletes nothing; it is refused while the night records in it. A folder on the disk of the system is
+  accepted as any other (the check says *internal disk, shared with the system*); a folder whose own disk is not
+  mounted is refused, so that a night never fills the disk of the system by mistake.
 - **Time zone of the site.** The nights are named after the date of their evening, local time of the site: until
   08:00 a night is still the one of the evening before. It is chosen in a list of the time zones, each with its
   offset, filtered by what is typed, then **Save**; the note says the zone used and the name tonight's night would
@@ -218,10 +219,10 @@ The form has five sections. Sections 3 and 4 are inside a bar of tabs, **a tab p
 | Section | Fields |
 |---|---|
 | 1 Destination | night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (one camera; the resulting paths are shown); **Keep free on the disk**, shared by the cameras that write on it. The folder of the nights is chosen per camera, in section 3 |
-| 2 Duration | **Stop at**, in UTC (default: the next morning, 05:45 UTC), or a duration in minutes. A duration typed takes the place of the stop time, whose field is greyed. The note gives when the night stops, in UTC and in local time; both empty, the night runs until it is stopped |
+| 2 Duration | **Stop at**, in UTC or in local time, chosen beside (default: the next morning, 05:45 UTC), or a duration in minutes. A duration typed takes the place of the stop time, whose field is greyed. The note gives when the night stops, in UTC and in local time; both empty, the night runs until it is stopped |
 | 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), its **Name** (the name of its folder in the night, as in Camera / Replay), a **camera preset**, the settings of its driver, its **folder of the nights**, the compression and its measure, the segment length, the RAM frame pool, the black level calibration |
 | 4 Detection | the FMDT preset (**See / edit** shows all of it), or **No detection** |
-| 5 Options | **Time log** (the clock of the machine every minute in `time/chrony_<launch>.csv`, whatever the time source, and the GPS when there is one), **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized, allow the internal disk) |
+| 5 Options | **Time log** (the clock of the machine every minute in `time/chrony_<launch>.csv`, whatever the time source, and the GPS when there is one), **Restart acquisition automatically after reboot**, and the closed **Advanced settings** box (start even if the clock is not synchronized) |
 
 **Camera and its settings.** The list holds the cameras the drivers see now, as `driver:camera`
 ([Cameras and dependencies](../cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked
@@ -298,7 +299,7 @@ the warnings. Once started, the page goes to Monitor.
 
 ### Monitor
 
-Refreshed every 5 s. When several cameras record (or recorded the last night), a row of buttons above the tiles
+Refreshed every 5 s (1, 2, 5 or 10 s: ⚙ → **Refresh every**, for all the tabs of this browser). When several cameras record (or recorded the last night), a row of buttons above the tiles
 chooses the camera shown, with its state; everything below (tiles, charts, messages, summary, the blocks of the
 night, the Logs tab) is about that camera. The free space of a disk is shared: its hours left count every camera
 that writes on it. An alert says its camera when several are shown.
@@ -360,7 +361,12 @@ opening it.
 
 `acquisition.log`, the log of the night runner (`night_runner.log`), the log of the preview, and for FMDT (the run is chosen, the newest
 by default) the console as in a terminal, stderr alone (the progress line) or stdout alone (`tracks.txt`). The preview log is the one of the camera chosen in Camera / Replay. With
-*live* ticked, the FMDT views are refreshed every second and the others every 5 s.
+*live* ticked, the FMDT views are refreshed every second and the others at the period chosen in ⚙.
+
+**systemd services**, above the text, gives the state of what the campaign relies on: the dashboard, the night runner
+of each camera, gpsd, chrony and NetworkManager: running or not, since when, restarted how many times, started at boot
+or not. A night that is over is *inactive*, which is normal; *failed* is not. The command that reads the journal of a
+unit shows when the mouse is on its name.
 
 ## After the night: replay and labelling
 

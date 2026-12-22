@@ -75,7 +75,7 @@ flowchart BT
 
 | Layer | What it holds | May import |
 |---|---|---|
-| `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `datetime.js` (a date picker drawn by the page) | `base/` |
+| `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `refresh.js` (`every(fn)`, `refreshS()`: the refresh period chosen in ⚙, 5 s in the Catalog), `datetime.js` (a date picker drawn by the page) | `base/` |
 | `replay/` | the viewer of a recorded night: `source.js` (state `R`), `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js` (the HTML of the viewer, one copy for both pages), `video.js` | `base/`, `replay/` |
 | the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/` (`status.js`, `end.js`), `start/` (`form.js`, `tabs.js`: a tab per camera, `drivers.js`: the settings a driver declares, `camera.js`, `kind.js`, `presets.js`, `options.js`), `machine.js`, `storage.js` (disks and folders), `timesource.js`, `logs.js`, `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `video.js` | everything |
 | `vendor/` | third-party code, as published: `fzstd.js` and `zstd.wasm`, the two zstd decoders of the frames ([Technical choices](../choices.md)); loaded by `replay/overlays.js` only when a frame comes packed with zstd | nothing |
@@ -105,7 +105,7 @@ under `static/` is a 404 (the modules that drive a campaign are not a visitor's 
 | From | Files |
 |---|---|
 | `static/ui` | `tokens.css`, `dashboard.css`, `base.css`, `replay.css`, `icons.js`, `glyphs.js`, `settings.js` |
-| `static/app/base` | `core.js`, `hooks.js`, `theme.js` |
+| `static/app/base` | `core.js`, `hooks.js`, `refresh.js`, `theme.js` |
 | `static/app/replay` | `source`, `load`, `list`, `draw`, `overlays`, `navigate`, `groundtruth`, `panels`, `markup`, `video` |
 | `static/app/vendor` | `fzstd.js`, `zstd.wasm` (the policy of the Catalog allows `'wasm-unsafe-eval'` for the second) |
 

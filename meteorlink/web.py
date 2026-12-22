@@ -36,6 +36,7 @@ from meteorlink.review.review import (
 )
 from meteorlink.review import video
 from meteorlink.campaign.status import build_status, past_paths
+from meteorlink.campaign.units import UNITS
 
 def acknowledge(p):
     """POST /api/sounds/ack: the operator has seen the errors (bell opened, or the mixer button): no repeat of their
@@ -187,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "broken": {n: d["error"] for n, d in drivers.manifests().items() if not d["manifest"]}})
 
     def get_preflight(self, q):
-        """/api/preflight?camera=&settings=<JSON>&hours=&folder=&night=&keep_gb=: the checks before a night (checks.preflight:
+        """/api/preflight?camera=&settings=<JSON>&hours=&folder=&night=&keep_gb=&out=: the checks before a night (checks.preflight:
         folders of the nights and free space at the rate of that camera, the checks of its driver, clock and GPS,
         night folder). A bad hours or settings is ignored, not refused."""
         hours = q.get("hours", [None])[0]
@@ -208,7 +209,8 @@ class Handler(BaseHTTPRequestHandler):
                                                         settings if isinstance(settings, dict) else {},
                                                         float(hours) if hours else None,
                                                         q.get("folder", [None])[0] or None,
-                                                        q.get("night", [None])[0] or None, keep)})
+                                                        q.get("night", [None])[0] or None, keep,
+                                                        q.get("out", [None])[0] or None)})
 
     def get_storage(self, q):
         """/api/storage: the external disks and the folders of the nights (disks.storage), for Machine."""
@@ -270,6 +272,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
                                             q.get("run", [""])[0], (q.get("runner") or [None])[0],
                                             (q.get("camera") or [None])[0] or None))
+
+    def get_units(self, q):
+        """/api/units: the systemd units of the campaign and their state (units.UNITS)."""
+        return self.send_json(200, UNITS.get())
 
     def get_camera_presets(self, q):
         """/api/camera/presets: the presets of settings of every camera driver (campresets.listing)."""
@@ -390,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
         "/api/machine/timesource": get_timesource,
-        "/api/sounds": get_sounds, "/api/log": get_log, "/api/fmdt/presets": get_fmdt_presets,
+        "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,

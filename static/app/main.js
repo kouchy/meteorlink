@@ -13,6 +13,7 @@
 import {up} from './base/hooks.js';
 import './base/theme.js';
 import {init as core} from './base/core.js';
+import {init as refresh} from './base/refresh.js';
 import {formData, init as datetime} from './base/datetime.js';
 
 // ---- replay ----
@@ -65,6 +66,7 @@ up.timelineOver = propTimeline;
 
 replayMarkup();   // first: the other init() look up its elements
 core();
+refresh();
 datetime();
 machine();
 storage();

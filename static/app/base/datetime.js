@@ -83,7 +83,7 @@ export function formData(f) {
   const o = {};
   for (const el of f.elements) {
     if (!el.name) continue;
-    o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.nopfs || el.dataset.unused ? '' : el._dtNow ? dtVal(el) : el.value;   // nopfs: a black level kept for the other form, not sent with this one; unused: a field another one takes the place of (the stop time when a duration is typed)
+    o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.nopfs || el.dataset.unused ? '' : el._dtUtc ? el._dtUtc() : el._dtNow ? dtVal(el) : el.value;   // nopfs: a black level kept for the other form, not sent with this one; unused: a field another one takes the place of (the stop time when a duration is typed)
   }
   return o;
 }

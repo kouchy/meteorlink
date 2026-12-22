@@ -1547,6 +1547,18 @@ def tracks_table(tracks, n):
                           % (c["meteor"], c["star"], c["noise"], sum(c.values())), "# End of the program, exiting."]
 
 
+def units_view(w, now):
+    u = lambda unit, what, active, sub, since, user=True, enabled="enabled": {
+        "unit": unit, "user": user, "what": what, "active": active, "sub": sub, "result": "success", "enabled": enabled,
+        "restarts": 0, "level": "ok" if active == "active" else "", "since": now - since}
+    on = bool(w.run)
+    return {"systemd": True, "units": [
+        u("meteorlink-campaign.service", "dashboard", "active", "running", 86400),
+        u("meteorlink-night@demo.service", "night of the demo camera", *(("active", "running", 8000) if on else ("inactive", "dead", 30000))),
+        u("gpsd.service", "GPS receiver", "active", "running", 90000, False), u("chrony.service", "clock", "active", "running", 90000, False),
+        u("NetworkManager.service", "network", "active", "running", 90000, False)]}
+
+
 def log_view(w, now, which, n_lines, run_name=""):
     res = {"path": None, "lines": [], "runs": []}
     n, run = w.last if w.last else (None, None)
@@ -1781,8 +1793,11 @@ def preflight(w, now, q):
     sim = bool(cam and cam["simulated"])
     rate = rate_of(key, settings if isinstance(settings, dict) else {}) or 308
     a = Acq(w.live, w.run, now, w.psince) if w.run else None
-    fl = [f for f in stor_folders(w, now, a) if f["write"]]
-    chosen = next((f for f in fl if f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)
+    out = q.get("out", [""])[0]
+    if out:
+        add("Output folder", "ok", "%s, on the disk mounted at /, 400 GB free of 900 GB -> %.1f h of raw at ~%d GB/h" % (out, 380 / rate, rate))
+    fl = [] if out else [f for f in stor_folders(w, now, a) if f["write"]]
+    chosen = None if out else next((f for f in fl if f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)
     for f in fl:
         is_chosen = bool(chosen) and f["key"] == chosen["key"]
         name = "Folder %s%s" % (f["name"], " (chosen)" if is_chosen else "")
@@ -1793,7 +1808,9 @@ def preflight(w, now, q):
                 % (f["path"], f["free_gb"], f["total_gb"], h, rate, "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
         elif f["default"] or f["path"] == want:
             add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
-    if not fl:
+    if out:
+        pass
+    elif not fl:
         add("Folder of the nights", "error", "none can be written: choose one in Machine > Disks and folders")
     elif not chosen:
         add("Folder of the nights", "error", "%s cannot be written now" % (want or "the default folder"))
@@ -3194,6 +3211,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, timesource_state(w, now))
                 if path == "/api/clock":
                     return self.send_json(200, clock_state(w))
+                if path == "/api/units":
+                    return self.send_json(200, units_view(w, now))
                 if path == "/api/log":
                     return self.send_json(200, log_view(w, now, q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
                                                         q.get("run", [""])[0]))
