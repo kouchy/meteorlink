@@ -145,6 +145,51 @@ def check_field(key, value):
     return value
 
 
+# what an admin changes of catalog.toml from the site; data_roots and [accounts] on the machine only
+SITE = {"title": (200, "the name of the site, above the list"), "summary": (500, "one line under it"),
+        "url": (300, "the public address of the site, https://...")}
+URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?")
+
+
+def set_site(folder, key, value, who):
+    """Change the title, the summary or the address of the site in catalog.toml and in the index, the rest of the file
+    as it was. Returns (before, after)."""
+    if key not in SITE:
+        raise ValueError("this is changed on the machine only, in catalog.toml")
+    if not isinstance(value, str) or len(value.strip()) > SITE[key][0] or any(ord(c) < 32 for c in value.strip()):
+        raise ValueError("%s: one line of %d characters at most" % (key, SITE[key][0]))
+    value = (value.strip().rstrip("/") if key == "url" else value.strip()) or None
+    if key == "title" and value is None:
+        raise ValueError("title cannot be empty")
+    if key == "url" and value is not None and not URL_RE.fullmatch(value):
+        raise ValueError("url: the address of the site alone, https://meteors.example.org")
+    path = os.path.join(folder, "catalog.toml")
+    with LOCK:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        want = tomllib.loads(text)
+        before = want.pop(key, None)
+        if value is not None:
+            want[key] = value
+        try:
+            new_text = tomledit.set_key(text, key, value)
+            same = tomllib.loads(new_text) == want
+        except ValueError:   # TOMLDecodeError too
+            same = False
+        if not same:   # anything else changed: nothing is written
+            raise ValueError("the file could not be changed safely: edit catalog.toml by hand")
+        if before == value:
+            return before, value
+        idx, _ = cindex.read(folder)   # cannot be read: nothing is written
+        tomledit.write(path, new_text)
+        idx["catalog"].pop(key, None)
+        if value is not None:
+            idx["catalog"][key] = value
+        cindex.write(idx)
+    audit(folder, who, "site.%s" % key, before=before, after=value)
+    return before, value
+
+
 def set_field(folder, did, key, value, who):
     """Change one field of datasets/<did>.toml and of the index. Returns (before, after)."""
     if not model.ID_RE.match(did or ""):

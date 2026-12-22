@@ -1043,8 +1043,12 @@ function aSettings(box, A) {
   for (const x of S.settings) (groups[x.key.split('.')[0]] = groups[x.key.split('.')[0]] || []).push(x);
   const errs = Object.entries(S.errors || {});
   box.innerHTML = `<p class="note">Kept in <span class="mono">${esc(S.file)}</span> of the catalog folder (its comments too): changed here one at a time, or by hand. A value
-      missing or not valid takes its default. What is written at the installation (title, folders, address of the site, accounts) stays in
-      <span class="mono">catalog.toml</span>.</p>
+      missing or not valid takes its default. The data folders and the accounts are changed on the machine
+      only, in <span class="mono">catalog.toml</span>.</p>
+    <div class="panel rolep r-admin setpanel"><h3>${icon('file-text')}The site ${roleBadge('admin')}</h3>
+      <div class="setlist">${(A.site || []).map(x => `<div class="setline wide"><label for="c_${esc(x.key)}"><b>${esc(x.help)}</b><span class="mono muted">${esc(x.key)} · in catalog.toml</span></label>
+        <span class="setin"><input type="text" id="c_${esc(x.key)}" maxlength="${x.max}" value="${esc(x.value)}"></span>
+        <span class="setact"><button class="btn small" type="button" data-site="${esc(x.key)}">${icon('check', 'sm')}Save</button><span class="note" data-csaid="${esc(x.key)}"></span></span></div>`).join('')}</div></div>
     ${errs.length ? `<div class="note err">${errs.map(([k, e]) => `<div><span class="mono">${esc(k)}</span>: ${esc(e)}</div>`).join('')}</div>` : ''}
     ${Object.entries(groups).map(([g, xs]) => `<div class="panel rolep r-admin setpanel"><h3>${icon({downloads: 'download', proposals: 'upload', names: 'user'}[g] || 'settings')}${esc(S.groups[g] || g)} ${roleBadge('admin')}</h3>
       <div class="setlist">${xs.map(x => `<div class="setline${x.type === 'names' ? ' wide' : ''}"><label for="s_${esc(x.key)}"><b>${esc(x.help)}</b><span class="mono muted">${esc(x.key)} · default ${
@@ -1064,6 +1068,12 @@ function aSettings(box, A) {
   for (const b of document.querySelectorAll('[data-sset]')) b.onclick = () => {
     const i = document.querySelector(`[data-set="${CSS.escape(b.dataset.sset)}"]`);
     save(b.dataset.sset, i.type === 'checkbox' ? i.checked : i.tagName === 'TEXTAREA' ? i.value.split('\n') : i.value, b);
+  };
+  for (const b of document.querySelectorAll('[data-site]')) b.onclick = async () => {
+    const k = b.dataset.site, said = document.querySelector(`[data-csaid="${k}"]`);
+    b.classList.add('busy');
+    try { await post('api/admin/site', {key: k, value: $('#c_' + k).value}); CAT = await api('api/catalog'); notify('ok', 'Saved', 2500); route(); }
+    catch (e) { said.textContent = e.message; said.classList.add('err'); } finally { b.classList.remove('busy'); }
   };
   for (const b of document.querySelectorAll('[data-sdef]')) b.onclick = () => save(b.dataset.sdef, null, b);
 }

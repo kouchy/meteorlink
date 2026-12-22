@@ -51,6 +51,7 @@ With roles (the `[accounts]` of `catalog.toml`, or `--dev-roles` in development)
 | `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the proposals; for an admin also the downloads, the audit log, the settings, the roles and their members (`fresh=1` asks the directory again) |
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
 | `POST /api/admin/dataset/table` | `{"d", "table", "key", "value"}`: one key of a table of the description (sensor, optics, position...) |
+| `POST /api/admin/site` | `{"key", "value"}`: `title`, `summary` or `url` of `catalog.toml` (admin); no other key is changed from the site |
 | `/api/admin/folders?root=&path=` | the sub-folders of a data folder and the recordings they hold (admin); without `root`, the data folders |
 | `POST /api/admin/dataset/add` | `{"id", "title", "root", "visibility", "sessions": [{"path", "id", "title"}]}`, and `summary`, `license`: a new dataset (admin); `visibility`: `"public"` or a list of groups; the paths are relative to `root` |
 | `POST /api/admin/dataset/remove` | `{"d", "confirm"}`, twice the id: the dataset leaves the site, its description goes to `removed/` (admin) |

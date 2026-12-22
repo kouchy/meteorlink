@@ -200,6 +200,21 @@ def test_manage(tmp, data, cat):
           and ask(srv, "GET", "/api/dataset?id=new-one")[0] == 200 and manage.removed(cat) == [], (st, r))
     check("all of it is in the audit log", [x["action"] for x in admin.read_log(cat, "audit")][:3] == ["dataset.restore", "dataset.remove", "dataset.add"])
 
+    p = os.path.join(cat, "catalog.toml")
+    was = open(p).read()
+    open(p, "w").write("# a comment\n" + was)
+    site = lambda k, v, h=boss: ask(srv, "POST", "/api/admin/site", {"key": k, "value": v}, **h)
+    check("the title, the summary and the address of the site: an admin only", site("title", "X", {"X_U": "val"})[0] == 403 and site("title", "X", {})[0] == 403)
+    check("... changed, seen at once", site("title", 'My "site"')[0] == 200 and site("summary", "")[0] == 200 and site("url", "https://m.example.org/")[0] == 200
+          and ask(srv, "GET", "/api/catalog")[1]["title"] == 'My "site"')
+    now = tomllib.load(open(p, "rb"))
+    check("... in catalog.toml, the rest as it was", now == {"title": 'My "site"', "data_roots": ["../data"], "url": "https://m.example.org"} and open(p).read().startswith("# a comment\n"), now)
+    check("... the index is the one catalog.py index makes", {k: v for k, v in index.read(cat)[0]["catalog"].items()} == index.build(cat)["catalog"])
+    check("... the data folders and the accounts: never from the site", all(site(k, v)[0] == 400 for k, v in
+          (("data_roots", ["/"]), ("accounts", {}), ("cache", "/tmp"), ("title", ""), ("title", "a\nb"), ("url", "javascript:x"), ("url", 3), (None, "x"))) and tomllib.load(open(p, "rb")) == now)
+    open(p, "w").write(was)
+    index.write(index.build(cat))
+
     real = index.write
     index.write = lambda idx: (_ for _ in ()).throw(OSError(28, "full"))
     try:

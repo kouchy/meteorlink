@@ -487,6 +487,7 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 .setline.wide { grid-template-columns: minmax(0, 1fr) auto; }
 .setline.wide .setin { grid-column: 1; }
 .setline.wide .setin textarea { width: 100%; min-width: 16rem; box-sizing: border-box; }
+.setline.wide .setin input { width: 100%; box-sizing: border-box; }
 .rolelist.acclist { max-height: 15rem; overflow: auto; }
 .members .member { display: inline-flex; align-items: center; gap: .3rem; margin: .1rem .5rem .1rem 0; color: var(--rc, var(--text)); }
 .members .member b { color: var(--text-strong); }

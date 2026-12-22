@@ -31,7 +31,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   proposals of labels, accounts and roles).
 - Catalog: the first installation is done from the browser, with a code printed on the machine; an admin adds datasets from
   the data folders, removes them from the site and puts them back (Administration, *Add and remove*). The recordings are
-  never touched.
+  never touched. The title, the summary and the address of the site are changed in *Settings*.
 - Catalog: `data_roots`, a list, takes the place of `data_root`: the recordings may be on several disks.
 - An installer for Ubuntu 26.04 (`install/install.sh`), with a dry run, a manifest of what it did and its removal.
   It finds the GPS receiver and its speed, proposes the Basler steps only with such a camera or its SDK, and the remote

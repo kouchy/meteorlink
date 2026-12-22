@@ -33,6 +33,8 @@ Someone who takes over an admin account cannot make the site read another folder
 
 ## Settings
 
+The title, the summary and the address of the site are at the top of the page; they are written in `catalog.toml`.
+
 Change them on the page, or in `settings.toml` by hand; either way they are taken within seconds. A value that is not valid
 is ignored: its default is used, and the page says why.
 

@@ -1492,7 +1492,7 @@ class Handler(BaseHTTPRequestHandler):
         if top:
             rpath = accounts.roles_file(c.folder, self.accounts)
             roles, err = accounts.read_roles(rpath)
-            out.update(removed=removed, audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
+            out.update(removed=removed, site=[{"key": k, "max": m, "help": h, "value": c.url if k == "url" else c.info.get(k) or ""} for k, (m, h) in admin.SITE.items()], audit=admin.read_log(c.folder, "audit"), downloads=admin.downloads(c.folder), settings=self.settings.listing(),
                        accounts=self.accounts.status() if self.accounts is not None else None,
                        members=self.members_seen(q),
                        directory="simulated: " + accounts.SIM_FILE if self.accounts is None and self.dev_acc else
@@ -1708,7 +1708,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/admin/dataset/add": "datasets", "/api/admin/dataset/remove": "datasets", "/api/admin/dataset/restore": "datasets",
                   "/api/admin/request/cancel": "fmdt", "/api/admin/fmdt/preview": "fmdt", "/api/admin/proposal/state": "review", "/api/admin/proposal/remove": "review",
                   "/api/admin/proposal/decide": "review",
-                  "/api/admin/settings": "admin", "/api/admin/roles": "admin"}
+                  "/api/admin/settings": "admin", "/api/admin/site": "admin", "/api/admin/roles": "admin"}
 
     def post_admin(self, path):
         body = self.admin_body(64 * 1024 if path in ("/api/admin/roles", "/api/admin/dataset/add") else 512 * 1024 if path == "/api/admin/proposal/decide" else 4096,   # the roles: up to 500 logins and 500 groups; the decisions of 10 000 objects
@@ -1749,6 +1749,12 @@ class Handler(BaseHTTPRequestHandler):
                     out = {"id": manage.add(c.folder, body, self.who())}
                 c.load()
                 return self.send_json(200, dict(out, ok=True))
+            if path == "/api/admin/site":
+                if self.not_local():
+                    return
+                before, after = admin.set_site(c.folder, body.get("key"), body.get("value"), self.who())
+                c.load()
+                return self.send_json(200, {"ok": True, "before": before, "after": after})
             if path == "/api/admin/settings":
                 key = body.get("key")
                 before, after = self.settings.set(key, body.get("value"))

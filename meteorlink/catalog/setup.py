@@ -20,13 +20,12 @@ import tomllib
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from meteorlink.catalog import accounts
+from meteorlink.catalog import accounts, admin
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model, tomledit, web
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # nothing that reads as something else (I L O 0 1)
 BODY_MAX = 32 * 1024
-URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?")
 CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 STATIC_FILES = {k: v for k, v in web.STATIC_FILES.items() if k.startswith("/ui/") or k in ("/catalog/theme.js", "/catalog/favicon.svg", "/catalog/catalog.css")}
 STATIC_FILES["/catalog/setup.js"] = web.JS
@@ -88,7 +87,7 @@ def write(folder, body):
     cpath = os.path.join(folder, "catalog.toml")
     keys = [("title", _text(body, "title", 200, True)), ("summary", _text(body, "summary", 500)), ("url", _text(body, "url", 300).rstrip("/")),
             ("data_roots", _roots(body.get("data_roots")))]
-    if keys[2][1] and not URL_RE.fullmatch(keys[2][1]):
+    if keys[2][1] and not admin.URL_RE.fullmatch(keys[2][1]):
         raise ValueError("url: the address of the site, https://meteors.example.org")
     acc = body.get("accounts")
     lines = ["# Written by the first installation of MeteorLink Catalog; changed by hand from now on, then the site is started again."]
