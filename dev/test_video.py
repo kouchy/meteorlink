@@ -179,6 +179,9 @@ def test_campaign_route():
 
     try:
         code, body = get("folder=/n&a=0&b=2")
+        end = time.time() + 5   # the server removes the file just after its last byte: the answer may be read before
+        while os.path.exists(seen["path"]) and time.time() < end:
+            time.sleep(0.01)
         check("campaign: the video sent, its file removed, the lock released", code == 200 and body.startswith(b"\0\0\0\x18ftyp")
               and not os.path.exists(seen["path"]) and not web.VIDEO_LOCK.locked(), (code, body[:20]))
         check("campaign: what it would be (check)", get("folder=/n&a=0&b=2&check=1") == (200, b'{"frames":3}'))
