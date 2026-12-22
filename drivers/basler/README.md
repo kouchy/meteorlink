@@ -28,8 +28,8 @@ them.
 
 ## Authors
 
-Jérémie Vaubaillon wrote the first version of the acquisition program (`basler_meteor_night`). It has since been
-extended in basleracq, then in MeteorLink.
+Jérémie Vaubaillon wrote the first version of the acquisition program (`basler_meteor_night`), in
+[basleracq](https://gitlab.com/vaubaill/basleracq). It has since been extended there, then in MeteorLink.
 
 ## Licence
 
