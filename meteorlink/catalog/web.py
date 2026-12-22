@@ -254,7 +254,7 @@ class Catalog:
         used_e = {d.get("event") for d in ds.values()}
         used_c = {d.get("campaign") for d in ds.values()}
         with self.lock:
-            self.data_root = idx["catalog"]["data_root"]
+            self.data_roots = idx["catalog"]["data_roots"]
             self.url = (idx["catalog"].get("url") or "").rstrip("/")
             self.datasets, self.former, self.prints = ds, former, prints
             self.events = {i: e for i, e in idx["events"].items() if i in used_e}
@@ -1453,10 +1453,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         try:
             if body.get("reset"):
-                thumbnail.forget(c.folder, c.data_root, d)
+                thumbnail.forget(c.folder, c.data_roots, d)
                 kept = None
             else:
-                kept = thumbnail.write(c.folder, c.data_root, d, {k: body.get(k) for k in thumbnail.KEYS}, by=self.who())
+                kept = thumbnail.write(c.folder, c.data_roots, d, {k: body.get(k) for k in thumbnail.KEYS}, by=self.who())
             admin.audit(c.folder, self.who(), "thumbnail.reset" if kept is None else "thumbnail.choose", dataset=d["id"],
                         **({"choice": {k: kept.get(k) for k in thumbnail.KEYS}} if kept else {}))
         except ValueError as e:

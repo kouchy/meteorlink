@@ -74,7 +74,7 @@ def make(tmp):
     for d in ("datasets", "events", "campaigns"):
         os.makedirs(os.path.join(cat, d))
     w = lambda rel, text: open(os.path.join(cat, rel), "w").write(text)
-    w("catalog.toml", 'title = "Test catalog"\ndata_root = "../data"\nsummary = "For the tests."\n')
+    w("catalog.toml", 'title = "Test catalog"\ndata_roots = ["../data"]\nsummary = "For the tests."\n')
     w("events/geminids-2026.toml", 'title = "Geminids 2026"\nkind = "shower"\nstart = 2026-12-12\n')
     w("campaigns/ground-2026.toml", 'title = "Ground campaign 2026"\nplace = "Somewhere dark"\nteam = ["A", "B"]\nstart = 2026-12-12\nend = 2026-12-14\n')
     w("campaigns/secret-2026.toml", 'title = "A campaign under embargo"\n')   # its only dataset is not public
@@ -119,6 +119,28 @@ def test_descriptions(tmp, data, cat):
             check(what, word in str(e), e)
         os.remove(p)
 
+    from meteorlink.catalog import model as cmodel
+    two = os.path.join(tmp, "two_roots")
+    for sub in ("a/x", "a/both", "b/y", "b/both", "out"):
+        os.makedirs(os.path.join(two, sub))
+    ra, rb = (os.path.realpath(os.path.join(two, k)) for k in "ab")
+    os.symlink(os.path.join(two, "out"), os.path.join(two, "a", "link"))
+    says = _says
+    check("two data roots: a relative path is found in the one that has it", cmodel.in_roots([ra, rb], "x", "t") == os.path.join(ra, "x")
+          and cmodel.in_roots([ra, rb], "y", "t") == os.path.join(rb, "y"))
+    check("... a whole path inside one of them too", cmodel.in_roots([ra, rb], os.path.join(rb, "both"), "t") == os.path.join(rb, "both"))
+    check("... in both: refused, the whole path asked", says(lambda: cmodel.in_roots([ra, rb], "both", "t"), "several"))
+    check("... never outside: a whole path elsewhere, .., a link that leads out", says(lambda: cmodel.in_roots([ra, rb], os.path.join(two, "out"), "t"), "none of")
+          and says(lambda: cmodel.in_roots([ra, rb], "../out", "t"), "leaves") and says(lambda: cmodel.in_roots([ra, rb], "link", "t"), "leaves"))
+    for what, v, w in (("a text", "a", "must be a list"), ("an empty list", [], "one at least"), ("the whole machine", ["/"], "whole machine"),
+                       ("one inside another", [ra, os.path.join(ra, "x")], "inside another"), ("the same twice", [ra, ra], "twice"),
+                       ("a folder that is not there", [ra, two + "/none"], "not a folder")):
+        def f(v=v):
+            cat_ = {"title": "t", "data_roots": v}
+            cmodel._check(cat_, cmodel.CATALOG_KEYS, "catalog.toml")
+            cmodel.data_roots(two, cat_, "catalog.toml")
+        check("data_roots refused: " + what, says(f, w))
+    check("data_root, the key of before: said", says(lambda: cmodel._check({"title": "t", "data_root": "x"}, cmodel.CATALOG_KEYS, "catalog.toml"), "data_roots = ["))
     refused("owner, the key of before", base.replace('title = ', 'owner = "x"\ntitle = '), word="owners = [")
     refused("owners that are not names", base.replace('title = ', 'owners = [1]\ntitle = '), word="list of names")
     refused("unknown key", base.replace('title = ', 'licence = "x"\ntitle = '), word="unknown key 'licence'")
@@ -126,7 +148,7 @@ def test_descriptions(tmp, data, cat):
     refused("an event ending before it starts", 'title = "E"\nstart = 2026-12-14\nend = 2026-12-12\n', name="events/zz.toml", word="end comes before start")
     refused("missing title", base.replace('title = "Isolated meteors"\n', ""), word="'title' is required")
     refused("path leaving the data with ..", base.replace('path = "isolated/cam_c"', 'path = "../catalog"'), word="leaves")
-    refused("absolute path", base.replace('path = "isolated/cam_c"', 'path = "/etc"'), word="must be relative")
+    refused("absolute path", base.replace('path = "isolated/cam_c"', 'path = "/etc"'), word="none of data_roots")
     refused("session path leaving its dataset", base.replace('path = "n1"', 'path = "../../2026_gem"'), word="leaves")
     refused("unknown event", base.replace('format', 'event = "nope"\nformat'), word="event 'nope'")
     refused("session id used twice", base + '[[sessions]]\nid = "n1"\npath = "n1"\n', word="used twice")
@@ -181,15 +203,15 @@ def test_descriptions(tmp, data, cat):
         check("a cache inside the data is refused", False)
     except model.DescriptionError as e:
         check("a cache inside the data is refused", "inside the data" in str(e), e)
-    with open(os.path.join(cat, "catalog.toml"), "w") as f:   # data_root above the catalog folder: the site would write in the data
-        f.write('title = "Test catalog"\ndata_root = ".."\n')
+    with open(os.path.join(cat, "catalog.toml"), "w") as f:   # data_roots above the catalog folder: the site would write in the data
+        f.write('title = "Test catalog"\ndata_roots = [".."]\n')
     try:
         model.load(cat)
         check("a catalog folder inside the data is refused", False)
     except model.DescriptionError as e:
-        check("a catalog folder inside the data is refused", "inside data_root" in str(e), e)
+        check("a catalog folder inside the data is refused", "inside data_roots" in str(e), e)
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "Test catalog"\ndata_root = "../data"\nsummary = "For the tests."\n')
+        f.write('title = "Test catalog"\ndata_roots = ["../data"]\nsummary = "For the tests."\n')
 
 
 def test_fingerprint(tmp, data):
@@ -687,7 +709,7 @@ def test_thumbnails(tmp, data, cat):
         def save(k):
             try:
                 for i in range(40):
-                    thumbnail.write(cat, web.Handler.catalog.fresh().data_root, dd, dict(json.loads(choice), first=k), by="t")
+                    thumbnail.write(cat, web.Handler.catalog.fresh().data_roots, dd, dict(json.loads(choice), first=k), by="t")
             except Exception as e:
                 errs.append(repr(e))
         ts = [threading.Thread(target=save, args=(k,)) for k in (1, 2, 3)]
@@ -1337,7 +1359,7 @@ def test_roles_settings(tmp, data, cat):
               and "visitor_daily = 4" in open(os.path.join(cat, "settings.dev.toml")).read(), b)
         check("a setting out of its bounds or not a number is refused (400)", P("/api/admin/settings", {"key": "proposals.max_objects", "value": 10001}, "admin")[0] == 400
               and P("/api/admin/settings", {"key": "proposals.max_objects", "value": True}, "admin")[0] == 400
-              and P("/api/admin/settings", {"key": "data_root", "value": 1}, "admin")[0] == 400)
+              and P("/api/admin/settings", {"key": "data_roots", "value": 1}, "admin")[0] == 400)
         check("back to its default (null): the key goes", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": None}, "admin")[0] == 200
               and web.Handler.settings.get("proposals.visitor_daily") == 10)
         with open(os.path.join(cat, "settings.dev.toml"), "a") as f:
@@ -1428,6 +1450,15 @@ def test_roles_settings(tmp, data, cat):
     finally:
         chmod_tree(data, True)
     check("roles, settings and descriptions wrote nothing in the data", before == fingerprint(data))
+
+
+def _says(fn, word):
+    """fn is refused, and the message holds this word."""
+    try:
+        fn()
+    except ValueError as e:
+        return word in str(e)
+    return False
 
 
 def _refused(fn):

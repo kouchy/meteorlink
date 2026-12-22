@@ -124,8 +124,8 @@ Catalog folder
     from the data. See [Describe the datasets](catalog/describe.md#the-catalog-folder).
 
 Data root
-:   The folder of the recordings the Catalog serves (`data_root`). Every path of a description is relative to it and
-    cannot leave it.
+:   A folder of the recordings the Catalog serves (`data_roots`, one or several). Every path of a description is under
+    one of them and cannot leave it.
 
 Dataset
 :   The recordings of one camera published together, with one format, one licence and one address

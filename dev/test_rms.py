@@ -57,7 +57,7 @@ def site(tmp, folder, made, before):
     cat = os.path.join(tmp, "catalog")
     os.makedirs(os.path.join(cat, "datasets"))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "RMS test"\ndata_root = "%s"\nsummary = "x"\n' % os.path.join(tmp, "data"))
+        f.write('title = "RMS test"\ndata_roots = ["%s"]\nsummary = "x"\n' % os.path.join(tmp, "data"))
     with open(os.path.join(cat, "datasets", "rms-a.toml"), "w") as f:
         f.write('title = "An RMS station"\nformat = "rms-ff"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowners = ["tests"]\n'
                 '[[sessions]]\nid = "n13"\npath = "%s"\n' % os.path.basename(folder))

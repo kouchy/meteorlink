@@ -23,7 +23,7 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 
 ## How it fits together
 
-Three folders, three rules. The **data** (`data_root` of `catalog.toml`) are only read. The **catalog folder** holds
+Three folders, three rules. The **data** (`data_roots` of `catalog.toml`) are only read. The **catalog folder** holds
 what people write: the descriptions (`catalog.toml`, `datasets/`, `events/`, `campaigns/`), and what the site keeps
 (`roles.toml`, `settings.toml`, `people.json`, `proposals/`, `requests/`, `runs/`, `logs/`, the thumbnails). The
 **cache** holds what is computed: `index.json`, the fingerprints of the pieces, the videos being made.
@@ -31,7 +31,7 @@ what people write: the descriptions (`catalog.toml`, `datasets/`, `events/`, `ca
 ```mermaid
 flowchart LR
   desc[("catalog folder: descriptions")] --> model["model: load, check"]
-  data[("data_root, read only")] --> formats["review.formats"]
+  data[("data_roots, read only")] --> formats["recording.formats"]
   model --> index["index: build, write, read"]
   formats --> index
   fp["fingerprint: compute"] -- "cache" --> index
@@ -39,7 +39,7 @@ flowchart LR
   web --> accounts["accounts: login, roles, CAN"]
   web --> download["download: extracts, files, manifest"]
   web --> proposals["proposals: queue of labels"]
-  web --> videojobs["videojobs"] --> rvideo["review.video"]
+  web --> videojobs["videojobs"] --> rvideo["recording.video"]
   web --> thumbnail["thumbnail"] --> composite["composite"]
   web --> admin["admin: descriptions, versions, requests, audit"]
   web --> others["settings, quota, people"]
@@ -55,7 +55,7 @@ builds and writes the index; `serve` loads it (`web.prepare`) and serves the sit
 
 **What the package must never do.** Import `meteorlink.campaign` or `meteorlink.machine` (the Catalog runs on a
 server with no camera; `dev/check_names.py` refuses it). Write in the data: `model.load` refuses a catalog folder or a
-cache inside `data_root`, `recording` is told to write no trajectories (`replay.set_traj_dir(None)`), and
+cache inside one of `data_roots`, `recording` is told to write no trajectories (`replay.set_traj_dir(None)`), and
 `dev/test_catalog.py` checks that the data are byte-identical after a walk through every address. Walk the data
 while answering a visitor (the site reads the index). Send a path of the server (a visitor names a dataset and a
 session by their ids; an error says no path). Show a dataset that is not public, anywhere, to an account outside
@@ -203,7 +203,7 @@ fixed, the header taken from this machine only, and what each role may see and d
 `python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the
 queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings
 changed by hand in the queue, malformed entries of the queue, an FMDT that stops reading, a second runner, a session
-outside the data root, and that the data are never written.
+outside the data roots, and that the data are never written.
 
 `python3 dev/test_rms.py` checks the reader of RMS on a night made up by `dev/rms_fixture.py` (the FITS and the
 .bin of RMS, the frames rebuilt, the times, FTPdetectinfo, the fingerprint pieces, broken files), then an RMS

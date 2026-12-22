@@ -351,8 +351,8 @@ on the whole session:
   left running by a runner that stopped otherwise is failed ("interrupted") when it starts again, never run twice
   without somebody asking.
 
-What the runner trusts. It reads only the sessions under its data root (`--data-root`, by default the `data_root`
-of `catalog.toml`): the index and the descriptions are written by the site, so on a public site give it on the
+What the runner trusts. It reads only the sessions under its data roots (`--data-root`, repeated for several, by default the
+`data_roots` of `catalog.toml`): the index and the descriptions are written by the site, so on a public site give it on the
 command line. An entry of the queue that cannot be run as written (its id is not its file name, a dataset or a
 session that is not a name, settings out of bounds) fails at once; a file of the queue that is not a plain file (a
 link, a named pipe), larger than 64 KB or too deep to read is left aside, by the site too; only the fifty oldest waiting entries are looked

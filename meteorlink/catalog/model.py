@@ -23,11 +23,12 @@ import tomllib
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 FP_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-RENAMED = {"owner": 'owner is now owners, a list: owners = ["..."]'}   # a key of before -> what to write
+RENAMED = {"owner": 'owner is now owners, a list: owners = ["..."]',
+           "data_root": 'data_root is now data_roots, a list: data_roots = ["..."]'}   # a key of before -> what to write
 PLATFORMS = ("ground", "aircraft", "balloon", "satellite")
 
 # key -> (type, required); a table is free: its content is shown as written
-CATALOG_KEYS = {"title": (str, True), "data_root": (str, True), "cache": (str, False), "summary": (str, False), "url": (str, False),
+CATALOG_KEYS = {"title": (str, True), "data_roots": (list, True), "cache": (str, False), "summary": (str, False), "url": (str, False),
                 "publish_annotators": (bool, False), "accounts": (dict, False),   # accounts: catalog/accounts.py
                 "map": (dict, False)}   # the tiles of the map of the places (check_map)
 DATASET_KEYS = {"title": (str, True), "format": (str, True), "path": (str, True), "summary": (str, False),
@@ -129,6 +130,48 @@ def inside(root, rel, where):
     return p
 
 
+def under(path, roots):
+    """The real path given is one of these folders, or inside one."""
+    return any(path == r or path.startswith(r + os.sep) for r in roots)
+
+
+def named_roots(catalog, cat, where):
+    """The folders data_roots names, there or not (a disk that is not mounted now)."""
+    given = cat.get("data_roots")
+    if not isinstance(given, list) or not given or not all(isinstance(r, str) and r.strip() for r in given):
+        raise DescriptionError("%s: %s" % (where, RENAMED["data_root"] if "data_root" in cat else "data_roots is a list of folders, one at least"))
+    return [os.path.realpath(os.path.join(catalog, os.path.expanduser(r))) for r in given]
+
+
+def data_roots(catalog, cat, where):
+    """The real folders of data_roots, checked: each a folder, none the whole machine nor inside another one."""
+    roots = named_roots(catalog, cat, where)
+    for i, r in enumerate(roots):
+        if not os.path.isdir(r):
+            raise DescriptionError("%s: data_roots: %s is not a folder" % (where, r))
+        if r == os.sep:
+            raise DescriptionError("%s: data_roots cannot hold the whole machine" % where)
+        if under(r, roots[:i] + roots[i + 1:]):
+            raise DescriptionError("%s: data_roots: %s is given twice, or is inside another one" % (where, r))
+    return roots
+
+
+def in_roots(roots, path, where):
+    """The folder a dataset names: relative to one of the data roots, or absolute and inside one. A relative path
+    that exists under several is refused: nobody could say which recordings are published."""
+    if os.path.isabs(path):
+        p = os.path.realpath(path)
+        for r in roots:
+            if under(p, [r]):
+                return inside(r, os.path.relpath(p, r), where)
+        raise DescriptionError("%s: path %r is in none of data_roots" % (where, path))
+    all_ = [inside(r, path, where) for r in roots]
+    found = [p for p in all_ if os.path.isdir(p)]
+    if len(found) > 1:
+        raise DescriptionError("%s: path %r exists in several of data_roots (%s): write the whole path" % (where, path, ", ".join(found)))
+    return found[0] if found else all_[0]
+
+
 def strangers(folder, depth=2):
     """Links found in a session folder (its files, and those of its sub-folders down to depth) that lead outside it:
     such a file would be served as if it were part of the session. [] when there is none."""
@@ -208,17 +251,13 @@ def load(catalog):
     cpath = os.path.join(catalog, "catalog.toml")
     cat = _load(cpath)
     _check(cat, CATALOG_KEYS, cpath)
-    data_root = os.path.realpath(os.path.join(catalog, os.path.expanduser(cat["data_root"])))
-    if not os.path.isdir(data_root):
-        raise DescriptionError("%s: data_root %s is not a folder" % (cpath, data_root))
-    if data_root == os.sep:
-        raise DescriptionError("%s: data_root cannot be the whole machine" % cpath)
+    roots = data_roots(catalog, cat, cpath)
     here = os.path.realpath(catalog)
-    if here == data_root or here.startswith(data_root + os.sep):   # the site writes in the catalog folder (thumbnails, logs...)
-        raise DescriptionError("%s: the catalog folder is inside data_root: the site writes in it, and nothing is ever written in the data" % cpath)
-    cat = dict(_plain(cat), data_root=data_root,
+    if under(here, roots):   # the site writes in the catalog folder (thumbnails, logs...)
+        raise DescriptionError("%s: the catalog folder is inside data_roots: the site writes in it, and nothing is ever written in the data" % cpath)
+    cat = dict(_plain(cat), data_roots=roots,
                cache=os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache")))))
-    if cat["cache"] == data_root or cat["cache"].startswith(data_root + os.sep):
+    if under(cat["cache"], roots):
         raise DescriptionError("%s: the cache %s is inside the data: nothing is ever written there" % (cpath, cat["cache"]))
     if "map" in cat:
         check_map(cat["map"], cpath)
@@ -238,7 +277,7 @@ def load(catalog):
         vis = d.setdefault("visibility", "public")
         if not (vis == "public" or (isinstance(vis, list) and vis and all(isinstance(g, str) and g for g in vis))):
             raise DescriptionError('%s: visibility is "public" or a list of groups' % where)
-        base = inside(data_root, d["path"], where)
+        base = in_roots(roots, d["path"], where)
         seen = set()
         if not d["sessions"]:
             raise DescriptionError("%s: at least one [[sessions]] is required" % where)

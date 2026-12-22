@@ -16,7 +16,7 @@ from meteorlink.catalog import model
 from meteorlink.recording import formats
 
 INDEX_FILE = "index.json"
-VERSION = 4   # 3: the labelled objects of every session (search); 4: owners, a list
+VERSION = 5   # 3: the labelled objects of every session (search); 4: owners, a list; 5: data_roots, a list
 
 
 def measure(folder, fmt, fcache=None):
@@ -113,8 +113,7 @@ def write(index):
 def cache_of(catalog, cat):
     """The cache folder of the catalog as catalog.toml says it now; refused inside the data."""
     cache = os.path.realpath(os.path.join(catalog, os.path.expanduser(cat.get("cache", "cache"))))
-    root = os.path.realpath(os.path.join(catalog, os.path.expanduser(str(cat.get("data_root", "")))))
-    if cache == root or cache.startswith(root + os.sep):
+    if model.under(cache, model.named_roots(catalog, cat, os.path.join(catalog, "catalog.toml"))):
         raise model.DescriptionError("the cache %s is inside the data: nothing is ever written there" % cache)
     return cache
 

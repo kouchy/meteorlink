@@ -53,14 +53,14 @@ The catalog folder holds the descriptions, apart from the data. Two files are en
 `~/catalog/catalog.toml`
 ```toml
 title = "Meteor datasets"
-data_root = "/srv/meteors"          # where the recordings are; every path below is relative to it
+data_roots = ["/srv/meteors"]       # where the recordings are (one folder or several); the paths below are relative to it
 ```
 
 `~/catalog/datasets/cam1-2026.toml` (its name is its address on the site: `/d/cam1-2026`)
 ```toml
 title = "Camera 1, December 2026"
 format = "meteorlink-segments"      # recordings of MeteorLink Campaign (also: rms-ff, video)
-path = "cam1"                       # relative to data_root
+path = "cam1"                       # relative to one of data_roots
 
 [[sessions]]                        # one continuous recording: a night of one camera
 id = "12"
@@ -136,7 +136,7 @@ folder: [The logs of the Catalog](catalog-logs.md).
 
 | What you see | Why | What to do |
 |---|---|---|
-| `check`: *cannot be read: no segment with a session_*.json* | `path` of the dataset or of the session does not lead to a recorded night | check `data_root`, `path` and the session `path`; `ls` the folder |
+| `check`: *cannot be read: no segment with a session_*.json* | `path` of the dataset or of the session does not lead to a recorded night | check `data_roots`, `path` and the session `path`; `ls` the folder |
 | `check`: *unknown key* | a typing mistake in a description | the message names the file and the key |
 | the site shows nothing new | the index was made before the change | `./catalog.py index ~/catalog` |
 | the service is *inactive (dead)* after the installation | there was no `catalog.toml` yet | describe the catalog (step 2), then `systemctl --user start meteorlink-catalog` |

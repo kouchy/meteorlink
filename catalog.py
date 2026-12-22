@@ -45,8 +45,8 @@ def main():
             p.add_argument("--once", action="store_true", help="run the requests waiting now, then stop (default: wait for more)")
             p.add_argument("--max-hours", type=float, default=None, help="a run that takes longer is stopped and failed "
                            "(default: twice the duration of the session, and an hour)")
-            p.add_argument("--data-root", default=None, help="the only folder whose sessions it reads (default: data_root "
-                           "of catalog.toml; on a public site, give it: the site can write in the catalog folder)")
+            p.add_argument("--data-root", action="append", default=None, help="the only folder whose sessions it reads, repeated for several "
+                           "(default: data_roots of catalog.toml; on a public site, give it: the site can write in the catalog folder)")
             p.add_argument("--poll", type=float, default=30.0, help="seconds between two looks at the queue [30]")
         if name == "serve":
             p.add_argument("--port", type=int, default=8080)
@@ -94,7 +94,7 @@ def main():
         if a.cmd == "run-requests":
             index.read(a.catalog)   # an index is there: the requests name sessions through it
             n = runner.serve(os.path.realpath(a.catalog), os.path.realpath(a.fmdt), a.opts, a.once, a.max_hours, a.poll,
-                             data_root=a.data_root)
+                             data_roots=a.data_root)
             print("%d request(s) run" % n)
             return 0
         acc = accounts.from_catalog(a.catalog)

@@ -11,9 +11,12 @@ descriptions, in the **catalog folder**, apart from them.
 ```toml
 title = "Meteor datasets"
 summary = "One line shown above the list."
-data_root = "/mnt/raid1/meteors"     # every path below is relative to it
+data_roots = ["/mnt/raid1/meteors"]   # one folder or several; every path below is relative to one of them
 url = "https://meteors.example.org"  # the public address of the site
 ```
+
+The site reads nothing outside `data_roots`. With several disks, name them all: `["/mnt/raid1/meteors", "/mnt/usb2/nights"]`.
+A path is looked for under each; if it exists under several, the check refuses it: write the whole path of the one you mean.
 
 ## 2. Describe the dataset
 

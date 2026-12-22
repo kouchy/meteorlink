@@ -248,7 +248,7 @@ def test_site(tmp):
             f.write('title = "Dataset %s"\nformat = "rms-ff"\npath = "."\nvisibility = %s\nlicense = "CC-BY-4.0"\nowners = ["tests"]\n'
                     '[[sessions]]\nid = "n1"\npath = "%s"\n' % (oid, vis, st))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://ldap.example.org"\n'
+        f.write('title = "Accounts test"\ndata_roots = ["%s"]\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://ldap.example.org"\n'
                 'groups_base = "ou=Groups,dc=example,dc=org"\nrescue_admin = "rescue"\nlogin_url = "/login"\nlogout_url = "/logout"\n'
                 'no_proxy_secret = "%s"\n' % (data, accounts.NO_SECRET))
     with open(os.path.join(cat, "catalog.toml")) as f:

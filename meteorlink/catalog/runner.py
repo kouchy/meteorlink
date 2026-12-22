@@ -327,8 +327,8 @@ def queue_beyond(folder):
 
 
 # ---- one run ----
-def session_folder(catalog, r, data_root):
-    """The folder of the session a request names, from the index (a request never carries a path), under the data
+def session_folder(catalog, r, data_roots):
+    """The folder of the session a request names, from the index (a request never carries a path), under a data
     root of the runner (the index is written by the site: it is not trusted to name any folder)."""
     idx, _ = cindex.read(catalog)
     d = idx["datasets"].get(r["dataset"])
@@ -340,8 +340,8 @@ def session_folder(catalog, r, data_root):
     real = os.path.realpath(s["folder"])
     if real != s["folder"]:
         raise RunError("the folder of this session was replaced by a link since the index: not read")
-    if not real.startswith(data_root + os.sep):
-        raise RunError("the folder of this session is not under the data root of the runner: not read")
+    if real in data_roots or not model.under(real, data_roots):
+        raise RunError("the folder of this session is under no data root of the runner: not read")
     return real
 
 
@@ -506,7 +506,7 @@ def _kill(proc):
             os.killpg(proc.pid, signal.SIGKILL)
 
 
-def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None, known=None):
+def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_roots=None, known=None):
     """Run one claimed request. Returns the changes of the request (state done or failed, and what to say).
     max_s None: twice the duration of the session, and an hour."""
     out = os.path.join(catalog, "runs", r["id"])
@@ -533,7 +533,7 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None, known
     if more_opts:
         info["fmdt_extra"] = " ".join(more_opts)
     try:
-        folder = session_folder(catalog, r, data_root or model_root(catalog))
+        folder = session_folder(catalog, r, data_roots or model_roots(catalog))
         night = replay.Night(folder)
         night.refresh(max_age=0)
         if not night.segs:
@@ -652,9 +652,9 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_root=None, known
                     os.chmod(os.path.join(out, n), 0o644)
 
 
-def model_root(catalog):
-    """The data root catalog.toml names (when the runner is given none)."""
-    return model.load(catalog)["catalog"]["data_root"]
+def model_roots(catalog):
+    """The data roots catalog.toml names (when the runner is given none)."""
+    return model.load(catalog)["catalog"]["data_roots"]
 
 
 @contextlib.contextmanager
@@ -675,15 +675,16 @@ def only_runner(catalog):
         os.close(fd)
 
 
-def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=print, data_root=None):
+def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=print, data_roots=None):
     """Run the requests as they come (once: those waiting now, then stop). Returns the number run.
     max_hours None: twice the duration of each session, and an hour."""
     opts = shlex.split(DEFAULT_OPTS if opts is None else opts)
     if not (os.path.isfile(fmdt) and os.access(fmdt, os.X_OK)):
         raise RunError("FMDT not found or not executable: %s" % fmdt)
-    root = os.path.realpath(data_root) if data_root else model_root(catalog)
-    if not os.path.isdir(root) or root == os.sep:
-        raise RunError("data root %s: not a folder of data" % root)
+    roots = [os.path.realpath(r) for r in data_roots] if data_roots else model_roots(catalog)
+    for r in roots:
+        if not os.path.isdir(r) or r == os.sep:
+            raise RunError("data root %s: not a folder of data" % r)
     with only_runner(catalog):
         for rid in interrupted(catalog):
             say("%s: was running when the runner stopped: failed (interrupted)" % rid)
@@ -709,7 +710,7 @@ def serve(catalog, fmdt, opts=None, once=False, max_hours=None, poll=30.0, say=p
                     time.sleep(poll)
                     continue
                 try:
-                    ch = run(catalog, r, fmdt, opts, None if max_hours is None else max_hours * 3600, say, root, me["options"])
+                    ch = run(catalog, r, fmdt, opts, None if max_hours is None else max_hours * 3600, say, roots, me["options"])
                 except KeyboardInterrupt:
                     update(catalog, r["id"], state="failed", ended_utc=admin._now(), error="interrupted: the runner was stopped")
                     raise

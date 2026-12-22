@@ -13,7 +13,7 @@ the recording left. The site writes in two places only:
   (`requests/`), proposals (`proposals/`), settings, roles, logs;
 - the **cache**: the index, the extracts and videos waiting to be sent, the daily counts.
 
-The server refuses to start when the catalog folder or the cache is inside `data_root`.
+The server refuses to start when the catalog folder or the cache is inside one of the `data_roots`.
 
 **Why.** A recorded night cannot be made again. Whatever happens to the site (a bug, a site taken over), the
 recordings stay as the camera wrote them, and their fingerprints stay true.
@@ -21,8 +21,9 @@ recordings stay as the camera wrote them, and their fingerprints stay true.
 ### A request names ids, never a path
 
 A dataset and a session are asked by their **ids**, looked up in the index. Every path of the index was checked by
-`catalog.py index`: it stays under `data_root` (no `..`, no absolute path, no link that leads out), and one folder
-belongs to one session. A session whose folder was replaced by a link since the index was built is not served.
+`catalog.py index`: it stays under one of the `data_roots` (no `..`, no link that leads out, no whole path elsewhere), and one folder
+belongs to one session. A relative path that exists under several of them is refused, so that the recordings published
+are never a matter of order. `data_roots` can be changed on the machine only: no route writes it. A session whose folder was replaced by a link since the index was built is not served.
 
 The files follow the same rule:
 

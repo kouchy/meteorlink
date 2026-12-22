@@ -77,7 +77,7 @@ def site(tmp, folder, before):
     cat = os.path.join(tmp, "catalog")
     os.makedirs(os.path.join(cat, "datasets"))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "Video test"\ndata_root = "%s"\nsummary = "x"\n' % os.path.join(tmp, "data"))
+        f.write('title = "Video test"\ndata_roots = ["%s"]\nsummary = "x"\n' % os.path.join(tmp, "data"))
     with open(os.path.join(cat, "datasets", "cam-v.toml"), "w") as f:
         f.write('title = "A camera of videos"\nformat = "video"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowners = ["tests"]\n'
                 '[[sessions]]\nid = "n1"\npath = "%s"\n' % os.path.basename(folder))

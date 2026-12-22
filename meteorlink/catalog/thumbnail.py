@@ -74,18 +74,18 @@ def read(catalog_dir, d):
         return None
 
 
-def _folder(catalog_dir, data_root):
+def _folder(catalog_dir, data_roots):
     folder = os.path.realpath(os.path.join(catalog_dir, FOLDER))
-    if folder == data_root or folder.startswith(data_root + os.sep):
+    if model.under(folder, data_roots):
         raise ValueError("the thumbnails folder is inside the data: nothing is written there")
     return folder
 
 
-def write(catalog_dir, data_root, d, choice, by):
+def write(catalog_dir, data_roots, d, choice, by):
     """Keep a choice (checked) for good: a file of the catalog folder, written whole or not at all."""
     c = dict(check(choice, d), by=by, utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     with WRITING:
-        folder = _folder(catalog_dir, data_root)
+        folder = _folder(catalog_dir, data_roots)
         os.makedirs(folder, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=folder, prefix="." + d["id"] + ".", suffix=".tmp")
         try:
@@ -102,11 +102,11 @@ def write(catalog_dir, data_root, d, choice, by):
     return c
 
 
-def forget(catalog_dir, data_root, d):
+def forget(catalog_dir, data_roots, d):
     """Back to the default thumbnail."""
     with WRITING:
         try:
-            os.remove(os.path.join(_folder(catalog_dir, data_root), os.path.basename(_file(catalog_dir, d["id"]))))
+            os.remove(os.path.join(_folder(catalog_dir, data_roots), os.path.basename(_file(catalog_dir, d["id"]))))
         except FileNotFoundError:
             pass
 

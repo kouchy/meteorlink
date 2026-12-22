@@ -81,7 +81,7 @@ def make(tmp):
     for d in ("datasets", "events", "campaigns"):
         os.makedirs(os.path.join(cat, d))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
-        f.write('title = "Runner test"\ndata_root = "../data"\n')
+        f.write('title = "Runner test"\ndata_roots = ["../data"]\n')
     with open(os.path.join(cat, "datasets", "ds.toml"), "w") as f:
         f.write('title = "A camera"\nformat = "meteorlink-segments"\npath = "ds"\n[[sessions]]\nid = "n1"\npath = "n1"\n')
     index.write(index.build(cat))
@@ -261,7 +261,7 @@ def test_runs(cat, data, fm):
     out_req = admin.add_request(cat, d, "n1", fm, "elsewhere", "admin")
     other = os.path.join(os.path.dirname(data), "other_root")
     os.makedirs(other, exist_ok=True)
-    runner.serve(cat, FAKE, None, once=True, say=said.append, data_root=other)
+    runner.serve(cat, FAKE, None, once=True, say=said.append, data_roots=[other])
     r = next(x for x in admin.requests(cat) if x["id"] == out_req["id"])
     check("a session outside the data root of the runner is not read", r["state"] == "failed" and "data root" in r["error"], r)
     check("the data are never written", tree_sum(data) == before)
