@@ -182,7 +182,7 @@ def gzip_bytes(body):
 
 
 def _visible(d, groups):
-    """THE rule of what is seen (docs/users/security.md, "What is not public does not exist"): a public dataset by
+    """THE rule of what is seen (docs/dev/catalog-security.md, "What is not public does not exist"): a public dataset by
     everyone; one with a list of groups by the accounts of one of them (groups: their set, "all" for an admin, None
     for a visitor). What is not seen does not exist."""
     vis = d.get("visibility", "public")

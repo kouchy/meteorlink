@@ -466,7 +466,7 @@ def queue_lock(folder):
     """The queue is changed by the site (add, cancel) and by the runner (claim, progress, end), two programs: one
     change at a time, through a lock file, and between the threads of the site."""
     q = _qdir(folder)
-    if not os.path.isdir(q):   # shared by two accounts on a public site: writable by their group (docs/users/catalog/runner.md, "The two accounts")
+    if not os.path.isdir(q):   # shared by two accounts on a public site: writable by their group (docs/dev/catalog-internals.md, "The two accounts")
         os.makedirs(q, exist_ok=True)
         with contextlib.suppress(OSError):
             os.chmod(q, 0o2775)

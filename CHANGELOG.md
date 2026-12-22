@@ -37,6 +37,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- The tab Camera / Replay of Campaign is called **Viewer**; the old addresses (`#camera`, `#replay`) still lead to it.
+- Start: a camera records in the folder marked with a star, unless another one was chosen for it on that page.
+- The user documentation follows the steps of a night (prepare, start, watch, review) and, for the Catalog, what you come
+  to do (visit, publish, administer); the viewer and time each have a page. How things work inside, the HTTP API of the
+  Catalog and its security are in the developer guide.
 - The pages say "the machine" instead of the name of one machine.
 - The installer also puts `python3-zstandard`, `python3-lz4`, `dnsmasq-base` (addresses of a served network) and
   `libzstd-dev` (zstd segments of the Basler driver); it no longer installs `tmux`, which nothing uses.
@@ -46,6 +51,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Monitor: a last night whose folder was deleted is not shown any more.
 - Replay: the "clip" link of a meteor opened a path of layout 1; it now uses the folder of the clips of the night.
 - `night.py migrate` from layout 1 also moves the `chrony_*.csv` of the time log into `time/`.
 - The disk plan uses the frame size and rate a camera says it has.

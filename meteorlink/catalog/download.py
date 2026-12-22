@@ -1,4 +1,4 @@
-"""What a visitor of the catalog takes away (docs/users/catalog/downloads.md).
+"""What a visitor of the catalog takes away (docs/dev/catalog-internals.md).
 
 A night weighs terabytes: it is never made into an archive on demand. Instead:
 

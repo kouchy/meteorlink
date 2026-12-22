@@ -7,12 +7,12 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 | [`meteorlink.catalog.accounts`](#meteorlink.catalog.accounts) | Who asks, and what they may do: the login given by the front server, the groups of the LDAP, the roles of roles.yaml, and the table CAN of what each role may do. |
 | [`meteorlink.catalog.admin`](#meteorlink.catalog.admin) | What the validators and the admins do from the site: the audit log, the descriptions of the datasets (their TOML files changed field by field), the versions, the queue of the requests of computation. |
 | [`meteorlink.catalog.composite`](#meteorlink.catalog.composite) | Composite images of a session: what a stretch of frames shows at once (a meteor and its whole trail), for the thumbnail of a dataset. Reads only. Needs numpy (see requirements.txt): without it, available() is False. |
-| [`meteorlink.catalog.download`](#meteorlink.catalog.download) | What a visitor of the catalog takes away (docs/users/catalog/downloads.md). |
+| [`meteorlink.catalog.download`](#meteorlink.catalog.download) | What a visitor of the catalog takes away (docs/dev/catalog-internals.md). |
 | [`meteorlink.catalog.fingerprint`](#meteorlink.catalog.fingerprint) | The fingerprint of a recording: a SHA-256 of every frame as the camera gave it and of its UTC time, not of the files that hold it (.bin and .binz give the same). |
 | [`meteorlink.catalog.index`](#meteorlink.catalog.index) | The index of a catalog: the descriptions, plus what the readers find in the files (frames, times, sizes). |
 | [`meteorlink.catalog.model`](#meteorlink.catalog.model) | The description files of a catalog: what they may hold, and how they are checked. |
 | [`meteorlink.catalog.people`](#meteorlink.catalog.people) | The names the accounts give themselves (first and last name, or a pseudonym), written with the labels they propose instead of their login; kept in people.json of the catalog folder. |
-| [`meteorlink.catalog.proposals`](#meteorlink.catalog.proposals) | Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/users/catalog/proposals.md). |
+| [`meteorlink.catalog.proposals`](#meteorlink.catalog.proposals) | Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/dev/catalog-internals.md). |
 | [`meteorlink.catalog.quota`](#meteorlink.catalog.quota) | What one place has used today (a UTC day): bytes downloaded, proposals of labels sent. The limits are the settings of the catalog (settings.py); here only the counting. |
 | [`meteorlink.catalog.runner`](#meteorlink.catalog.runner) | The runner of the requests of computation: FMDT again on a session with the settings a validator chose. A program apart from the site (`catalog.py run-requests`), one request at a time. |
 | [`meteorlink.catalog.settings`](#meteorlink.catalog.settings) | The settings the admins change from the site (Administration > Settings): limits of the downloads, of the proposals and of the videos, the names shown. Kept in settings.yaml of the catalog folder. |
@@ -147,7 +147,7 @@ machine. The groups of a login come from the LDAP (`ldap3`), the roles from `rol
 kept): `visitor` < `reader` < `annotator` < `validator` < `admin`, an account taking the highest of its login and its
 groups. `rescue_admin` in `catalog.toml` is always an admin. With `serve --dev-roles`, a simulated directory
 (`directory.dev.yaml`, `roles.dev.yaml`) stands for the LDAP: for development only. See
-[Accounts](../../users/catalog/accounts.md) and [Security](../../users/security.md).
+[Accounts](../catalog-internals.md#accounts-and-trust) and [Security](../catalog-security.md).
 
 ```python
 from meteorlink.catalog import accounts
@@ -171,13 +171,13 @@ changed, else nothing is written), declares versions, and puts FMDT requests in 
 command: `runner` (`catalog.py run-requests`), under an account that reads the data and writes only in `runs/` and
 `requests/`, takes them one at a time, sends the frames of the session to FMDT as the acquisition did during the
 night, and writes `tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json` in `runs/<request id>/`. See
-[The runner of the requests](../../users/catalog/runner.md).
+[The runner of the requests](../catalog-internals.md#the-runner-of-the-requests).
 
 ## Where to change what
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
-| A new public route (GET) | `get_*` and its line in `Handler.GET` (`web.py`), through `self.cat()`; the page in `static/catalog/` | `test_site` / `test_addresses` of `dev/test_catalog.py` (and a dataset that is not public must answer 404); [What is served](../../users/catalog/served.md#what-is-served) |
+| A new public route (GET) | `get_*` and its line in `Handler.GET` (`web.py`), through `self.cat()`; the page in `static/catalog/` | `test_site` / `test_addresses` of `dev/test_catalog.py` (and a dataset that is not public must answer 404); [What is served](../catalog-api.md#what-is-served) |
 | A new route for authenticated users that writes | a right in `accounts.CAN` (or an existing one), the path in `POST_NEEDS`, its branch in `post_admin` with `admin.audit` | `test_admin`, `test_roles_settings` of `dev/test_catalog.py`; `dev/test_accounts.py` for the roles; [Administration](../../users/catalog/administration.md) |
 | A new setting | `settings.SPEC` (default, type, bounds, unit, what it is), read with `self.settings.get("group.key")` | `test_roles_settings` of `dev/test_catalog.py`; [Settings](../../users/catalog/administration.md#settings) |
 | A new field of a dataset | `model.DATASET_KEYS`; `web.PUBLIC_DATASET` if visitors see it; `admin.FIELDS` (or `TABLE_KEYS`) if a validator edits it from the site | `test_descriptions` of `dev/test_catalog.py`; [The catalog folder](../../users/catalog/describe.md#the-catalog-folder) |
@@ -215,7 +215,7 @@ ffmpeg only the settings are checked.
 `node dev/test_layer.mjs` checks the visitor's own labels (`static/catalog/layer.js`): its answers must be those the
 viewer expects from the server (save, delete, undo, redo), and an imported file keeps only what fits the session.
 The viewer itself is checked by the regression bench of MeteorLink Campaign (`dev/regress/`), which operates every
-control of Camera / Replay, and by `dev/check_page.py`, which knows the modules the Catalog shares.
+control of Viewer, and by `dev/check_page.py`, which knows the modules the Catalog shares.
 
 ## Reference
 

@@ -15,7 +15,8 @@ Campaign and in the viewer of the Catalog.
 ## Where to start
 
 - To set up a machine: [Installation](install.md), then [Cameras and dependencies](cameras.md).
-- To observe: [MeteorLink Campaign](campaign/index.md), [a night with it](campaign/night.md), [several people at once](multi-user.md), [keyboard shortcuts](shortcuts.md).
-- To publish: the [Catalog reference](catalog/index.md), its [logs](catalog-logs.md) and [why it is safe to open](security.md).
+- To observe: [MeteorLink Campaign](campaign/index.md), the four steps of a night ([prepare](campaign/prepare.md), [start](campaign/start.md), [watch](campaign/watch.md), [review](campaign/review.md)), [several people at once](multi-user.md).
+- To visit, publish or administer a site: [MeteorLink Catalog](catalog/index.md).
+- For both: [the viewer](viewer.md), its [keyboard shortcuts](shortcuts.md), and [time in MeteorLink](time.md).
 - To read the data yourself: [the folder of a night](night-layout.md), [the formats](formats.md), [the Python package](python.md).
 - A word you do not know: the [Glossary](glossary.md).

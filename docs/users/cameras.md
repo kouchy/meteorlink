@@ -6,7 +6,7 @@ A camera is driven through a **camera driver**: a separate program that follows 
 apply settings, preview, acquire a night into raw segments, feed [FMDT](https://github.com/alsoc/fmdt)), described in
 [Camera drivers](../dev/camera-drivers.md). Each driver is a folder of `drivers/` with a manifest (`driver.toml`).
 Campaign lists the cameras every driver sees; several can record the same night, each in its own folder, named
-after the camera (the name you give it in Camera / Replay). Another kind of camera is added by
+after the camera (the name you give it in Viewer). Another kind of camera is added by
 [writing a driver](../dev/camera-drivers.md#writing-a-driver), without changing Campaign.
 
 | Driver | Cameras | Pixel formats | Platforms | Status |
@@ -29,7 +29,7 @@ the first rate of the manifest: set the size and the rate to get the real one.
 The cameras of the demo driver are **playlists**: TOML files that list videos, or a folder of videos
 (`folder`, `pattern`), in `~/.config/meteorlink/drivers/demo/` or the folder given to
 `campaign.py serve --demo-playlists`. `drivers/demo/example-playlist.toml` is a commented example; see
-[Without a camera](campaign/night.md#without-a-camera).
+[Without a camera](campaign/start.md#without-a-camera).
 
 ## Basler cameras
 

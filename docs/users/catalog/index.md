@@ -1,23 +1,54 @@
 # MeteorLink Catalog
 
-A site to browse, replay and download recorded datasets. It never writes in the data: what the site writes (the
-labels proposed, the descriptions, the thumbnails, the settings, the videos made on request) goes in the catalog
-folder or its cache, a request never carries a path, and the data folders can be mounted read-only.
+A web site where recorded nights are browsed, replayed, downloaded and cited. Anyone may visit it; the people of your
+organisation sign in to describe the data and to decide what visitors propose.
 
-To set up a server from nothing, follow [Install a Catalog server](../install-catalog.md) first. These pages are the
-reference:
+![The home page of the Catalog](../../assets/screens/catalog-home-light.webp#only-light){ width="100%" }
+![The home page of the Catalog](../../assets/screens/catalog-home-dark.webp#only-dark){ width="100%" }
 
-| To | Read |
-|---|---|
-| write the descriptions of the datasets, declare a version, check and index | [Describe the datasets](describe.md) |
-| know what the pages show: timelines, map, viewer, search, thumbnails | [What visitors see](site.md) |
-| know what a visitor can take away, and the limits | [Downloads](downloads.md) |
-| know what each role may do, what a visitor may do, how proposals of labels reach the validators | [Roles](roles.md) |
-| sign people in through the LDAP, give roles, set up the front server | [Accounts and the front server](accounts.md) |
-| edit descriptions on the pages, change the limits of the site | [Administration](administration.md) |
-| receive the labels of the visitors and decide them | [Proposals of labels](proposals.md) |
-| run FMDT again on a session, with other settings | [The runner of the requests](runner.md) |
-| look up an address of the site, or what protects the data | [Addresses and protections](served.md) |
-| open RMS nights or video files as datasets, or read the files in Python | [Formats it reads](readers.md) |
-| follow what the site does | [The logs of the Catalog](../catalog-logs.md) |
-| decide whether it is safe to open to the Internet | [Security](../security.md) |
+## You are…
+
+=== "A visitor"
+
+    You want to see meteors, or to use the data.
+
+    - [Visit the site](visit.md): find a dataset, a meteor, and look at it.
+    - [Download](downloads.md): one meteor, a video, or a whole night.
+    - [Propose labels](proposals.md): mark what you see and send it to the team.
+
+=== "The person who publishes"
+
+    You have recordings and want others to use them.
+
+    - [Publish a dataset](describe.md): describe it, check it, put it online.
+    - [Versions](versions.md): make it citable for good.
+    - [Run the detection again](runner.md), with other settings.
+
+=== "The administrator"
+
+    You run the server.
+
+    - [Install a Catalog server](../install-catalog.md), first.
+    - [Roles](roles.md): who may do what.
+    - [Accounts](accounts.md): sign people in with your directory.
+    - [Settings and administration pages](administration.md).
+    - [Logs](../catalog-logs.md) and [security](../security.md).
+
+## Four words to know
+
+```mermaid
+flowchart LR
+  C["Campaign<br/><i>who observed, where, when</i>"] --> D["Dataset<br/><i>one camera, one licence, one address</i>"]
+  E["Event<br/><i>a shower, a fireball</i>"] --> D
+  D --> S1["Session<br/><i>one night</i>"]
+  D --> S2["Session<br/><i>another night</i>"]
+```
+
+A **dataset** is what a publication cites. It holds **sessions**, one per continuous recording. A **campaign** and an
+**event** gather datasets, by who made them and by what they saw.
+
+!!! success "The recordings are never modified"
+    The site only reads them. Everything it writes goes to a folder of its own.
+
+How it works inside is for developers: [Inside the Catalog](../../dev/catalog-internals.md),
+[its HTTP API](../../dev/catalog-api.md).

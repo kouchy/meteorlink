@@ -126,7 +126,7 @@ folder: [The logs of the Catalog](catalog-logs.md).
 
 - **HTTPS and limits**: put nginx or Apache in front. `system/nginx-catalog.conf` is an example to adapt (the
   name of the site, the certificates); set `url` in `catalog.toml` to the public address of the site. Why each line
-  is there: [What protects the data and the site](catalog/served.md#what-protects-the-data-and-the-site).
+  is there: [Security of a public site](security.md#what-you-must-do).
 - **Accounts**: the front server signs people in (LDAP) and passes the login; `roles.yaml` gives them
   their rights. See [Accounts](catalog/accounts.md).
 - **What stays private**: a dataset with `visibility = ["group"]` exists only for the accounts of that group. See

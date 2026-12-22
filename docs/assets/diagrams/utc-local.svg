@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 372" role="img" aria-labelledby="t d">
+  <title id="t">UTC, local time and the name of a night</title>
+  <desc id="d">A night observed in France in winter, local time being UTC plus one hour. Two rulers show the same hours, local above and UTC below. The recording runs from 18:30 local, 17:30 UTC, to 06:45 local, 05:45 UTC. The folder is named 2026-12-13 for everything recorded until 08:00 local on 14 December. A meteor at 01:12 local is written 2026-12-14 00:12 UTC in the files.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="371" rx="12"/>
+  <text class="h" x="40" y="30">Local time (France, winter)</text>
+  <path class="ln" d="M40 56H955"/>
+  <path class="ln" d="M92 51V61"/>
+  <text class="s" x="92" y="76" text-anchor="middle">18:00</text>
+  <path class="ln" d="M196 51V61"/>
+  <text class="s" x="196" y="76" text-anchor="middle">20:00</text>
+  <path class="ln" d="M300 51V61"/>
+  <text class="s" x="300" y="76" text-anchor="middle">22:00</text>
+  <path class="ln" d="M404 51V61"/>
+  <text class="s" x="404" y="76" text-anchor="middle">00:00</text>
+  <path class="ln" d="M508 51V61"/>
+  <text class="s" x="508" y="76" text-anchor="middle">02:00</text>
+  <path class="ln" d="M612 51V61"/>
+  <text class="s" x="612" y="76" text-anchor="middle">04:00</text>
+  <path class="ln" d="M716 51V61"/>
+  <text class="s" x="716" y="76" text-anchor="middle">06:00</text>
+  <path class="ln" d="M820 51V61"/>
+  <text class="s" x="820" y="76" text-anchor="middle">08:00</text>
+  <path class="ln" d="M924 51V61"/>
+  <text class="s" x="924" y="76" text-anchor="middle">10:00</text>
+  <path class="ln dash" d="M404 26V61"/>
+  <text class="s" x="396" y="42" text-anchor="end">13 December</text><text class="s" x="412" y="42">14 December</text>
+  <rect class="app" x="118" y="96" width="637" height="44" rx="6"/><text class="h" x="346" y="123" text-anchor="middle">the night records</text>
+  <circle class="ah" cx="466" cy="118" r="5"/><text class="s" x="478" y="122">a meteor</text>
+  <text class="h" x="40" y="170">UTC</text>
+  <path class="ln" d="M40 196H955"/>
+  <path class="ln" d="M92 191V201"/>
+  <text class="s" x="92" y="216" text-anchor="middle">17:00</text>
+  <path class="ln" d="M196 191V201"/>
+  <text class="s" x="196" y="216" text-anchor="middle">19:00</text>
+  <path class="ln" d="M300 191V201"/>
+  <text class="s" x="300" y="216" text-anchor="middle">21:00</text>
+  <path class="ln" d="M404 191V201"/>
+  <text class="s" x="404" y="216" text-anchor="middle">23:00</text>
+  <path class="ln" d="M508 191V201"/>
+  <text class="s" x="508" y="216" text-anchor="middle">01:00</text>
+  <path class="ln" d="M612 191V201"/>
+  <text class="s" x="612" y="216" text-anchor="middle">03:00</text>
+  <path class="ln" d="M716 191V201"/>
+  <text class="s" x="716" y="216" text-anchor="middle">05:00</text>
+  <path class="ln" d="M820 191V201"/>
+  <text class="s" x="820" y="216" text-anchor="middle">07:00</text>
+  <path class="ln" d="M924 191V201"/>
+  <text class="s" x="924" y="216" text-anchor="middle">09:00</text>
+  <path class="ln dash" d="M456 166V201"/>
+  <text class="s" x="448" y="182" text-anchor="end">13 December</text><text class="s" x="476" y="182">14 December</text>
+  <path class="ln dash" d="M820 82V178M820 210V292"/><text class="s" x="830" y="122">08:00 local: next folder</text>
+  <rect class="ok" x="40" y="244" width="772" height="44" rx="6"/><text class="c" x="370" y="271" text-anchor="middle">folder 2026-12-13/</text>
+  <rect class="group" x="828" y="244" width="152" height="44" rx="6"/><text class="c" x="904" y="271" text-anchor="middle">2026-12-14/</text>
+  <path class="ln" d="M466 124V322" marker-end="url(#a)"/>
+  <text class="s" x="466" y="342" text-anchor="middle">written in the files: <tspan class="c">20261214_001200.000000</tspan> (UTC), in the folder of 13 December</text>
+</svg>

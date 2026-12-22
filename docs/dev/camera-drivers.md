@@ -23,7 +23,7 @@ holds. Some names on this page (`run_night`, `acq`) come from there.
 
 | Campaign does | With | Where |
 |---|---|---|
-| List the cameras (Start, Camera / Replay) | `<driver> probe` of every driver of `drivers/` (at most 20 s, its answer kept 10 s); a camera is `driver:id` | `campaign/drivers.py` |
+| List the cameras (Start, Viewer) | `<driver> probe` of every driver of `drivers/` (at most 20 s, its answer kept 10 s); a camera is `driver:id` | `campaign/drivers.py` |
 | Check the camera before a night | `<driver> check --camera ID --settings F` (at most 60 s): its checks become lines of the pre-flight checks | `campaign/drivers.py`, `campaign/checks.py` |
 | Apply the camera settings, without recording | `<driver> configure --camera ID --settings F [--reset] [--save FILE]` (at most 120 s) | `campaign/camera.py` |
 | Show the camera before a night (live view) | `<driver> preview --out <RAM folder> --duration-min M`; Campaign reads the newest frame | `campaign/camera.py`, `campaign/live.py` |
@@ -724,7 +724,7 @@ status 0 within a few seconds and that the last segment is whole.
 ### 4. See it in Campaign
 
 Campaign lists every folder of `drivers/` that has a valid `driver.toml` (or of the folder given to
-`campaign.py serve --drivers-dir`): restart it, and the camera is in Start and in Camera / Replay, its settings
+`campaign.py serve --drivers-dir`): restart it, and the camera is in Start and in Viewer, its settings
 built from the manifest. Preview it, then record a short night with it. A driver whose manifest has an error is
 never used: Start lists it with its error instead of its cameras.
 

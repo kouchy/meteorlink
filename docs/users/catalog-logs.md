@@ -35,7 +35,7 @@ written, the action reports an error to the admin. Every line has `utc` (the tim
 | Action | When |
 |---|---|
 | `dataset.<field>`, `dataset.<table>.<field>` | a description edited on the site (title, licence, DOI, sensor model, ...) |
-| `dataset.version` | a [version declared](catalog/describe.md#fingerprints-and-versions) |
+| `dataset.version` | a [version declared](catalog/versions.md) |
 | `thumbnail.choose`, `thumbnail.reset` | the thumbnail of a dataset chosen, or back to the default |
 | `request.add`, `request.cancel` | a computation (FMDT again) asked or cancelled |
 | `proposal.add` | a visitor or a member proposed labels (`place`: a keyed hash of the address, never the address) |

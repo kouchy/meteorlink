@@ -138,7 +138,7 @@ def _q(s):
 
 def dumps(conf):
     out = ["# MeteorLink Campaign: the folders of the nights and the disks it mounts (Machine tab, Disks and folders).",
-           "# Written by Campaign; edit it by hand only while Campaign is stopped. Documented in docs/users/campaign.md.", ""]
+           "# Written by Campaign; edit it by hand only while Campaign is stopped. Documented in docs/users/campaign/prepare.md.", ""]
     if conf.get("site_time_zone"):
         out += ["site_time_zone = %s" % _q(conf["site_time_zone"]), ""]
     for f in conf["folders"]:

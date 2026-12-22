@@ -1,0 +1,386 @@
+# Inside Campaign
+
+What keeps a night running when the page is closed, where Campaign keeps its files, and how several people share the
+labels: for whoever changes it, or looks for the cause of a problem. How to use it is in the
+[user guide](../users/campaign/index.md); the modules are in [meteorlink.campaign](modules/campaign.md), the routes in
+[the HTTP API](api.md).
+
+## The service and the options of `campaign.py serve`
+
+On the field machine the dashboard is a systemd **user** service, started at boot:
+
+```bash
+install/install.sh --only dashboard-service   # once: writes and enables meteorlink-campaign.service
+scripts/start_dashboard.sh             # restarts it (after an update); never stops a running night
+scripts/start_dashboard.sh stop        # stops the dashboard only
+scripts/start_dashboard.sh status      # or: journalctl --user -u meteorlink-campaign -f
+```
+
+Anywhere else, start it by hand: `python3 campaign.py serve`. One runs per user: a second one is refused, and names
+the process of the first (stop the service first, `systemctl --user stop meteorlink-campaign`).
+
+| Option of `campaign.py serve` | What | Default |
+|---|---|---|
+| `--port` | port of the page | `8765` |
+| `--bind` | address listened on (`127.0.0.1`: the machine itself only) | `0.0.0.0` |
+| `--config` | the folders of the nights and the disks, chosen in **Machine → Disks and folders** | `~/.config/meteorlink/campaign.toml` |
+| `--base` | one more folder of the nights, for this run only (written first by Start, never saved) | none |
+| `--drivers-dir` | the camera drivers, one folder each with its `driver.toml` | `drivers/` of MeteorLink |
+| `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the folder of MeteorLink |
+| `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
+| `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | the folder named by the environment variable `METEORLINK_DEMO_DIR` when it is set, else `drivers/demo/playlists` |
+| `-v` | one line per request | off |
+
+## A night does not depend on the page
+
+A start writes the plan of the night of a camera (`~/.local/state/meteorlink/nights/<runner>/plan.json`, the
+runner being named after the camera: `east`, `geminids-west`) and starts its **night runner** (`nightrun.py`) in
+its own systemd user unit, `meteorlink-night@<runner>.service` (the template `meteorlink-night@.service` is
+written by Campaign). **One runner per camera**: several cameras record at the same time, each in its folder of
+the night, and each can be stopped alone. A runner starts the camera driver, FMDT, the time log (the clock every minute, the GPS) and the clock
+records, restarts FMDT when it ends, and writes what it does in `nights/<runner>/run.json` and in
+`acquisition/night_runner.log` of the folder of its camera. Closing the browser, restarting or a crash of
+the dashboard, or losing the RDP / SSH link does not stop it: the dashboard only reads `run.json`. A crash of the
+runner itself is restarted by systemd and the night goes on in the same folder. Linger keeps the services of the
+user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is off). Their console:
+`journalctl --user -u 'meteorlink-night@*' -f`. The unit of before (`meteorlink-night.service`, one camera) is
+disabled at the first start of a runner.
+
+![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted](../assets/diagrams/night-cycle.svg){ width="100%" }
+
+The state of a night is the one its runner writes: *starting*, *running*, *stopping*, then *finished* (its end, or
+stopped), *refused* (a check or the driver refused to start: nothing recorded), *failed* (the driver stopped while
+recording, or the machine restarted and the night was not to be resumed) or *interrupted* (a shutdown: resumed at
+the next start when the night is to be resumed).
+
+## The folders and the disks: `campaign.toml`
+
+**Machine → Disks and folders** writes this file. A folder on an external disk is kept as the UUID of the disk and the
+path inside it.
+
+```toml
+# ~/.config/meteorlink/campaign.toml (written by the page; edit it by hand only while Campaign is stopped)
+[[folders]]
+disk = "5E2C-91A0"                # on this external disk (UUID); path is inside it ("" for its root)
+path = "meteors/2026/cam1"
+write = true                      # Start may record in it
+default = true                    # the one Start offers first
+
+[[folders]]
+path = "/data/archive/nights"     # no disk: an absolute path
+write = false                     # Replay only
+
+[[disks]]
+uuid = "5E2C-91A0"
+label = "FIELD-SSD"               # as it was when added
+automount = true
+```
+
+## Where detections are read from during a night
+
+During a night, a meteor is placed on the timeline once its track is finished (from the per-frame logs of FMDT,
+4 to 8 s after the meteor); before that it is outlined, from the time of its clip. When the run ends, `tracks.txt`
+is used. The positions of each track are kept in `trajectories.json` of the run; when that file is missing for a
+finished run (a night copied without it), Replay builds it again from the packed per-frame logs
+(`frame_logs.logz`).
+
+## What each control does exactly
+
+The user guide says how to use the page; here are the exact rules, limits and files.
+
+### After a reboot
+
+- Back by themselves: the dashboard, gpsd, chrony, the USB memory setting. Wait for the GPS fix and the clock sync.
+- A night that was running comes back only if it was started with **Restart acquisition automatically after
+  reboot** (Start, section 5): the night runner starts again at boot, in the same night folder (a new launch). It
+  waits for the disk of the night to be mounted (up to 15 min: the dashboard mounts it when it starts), then for the
+  camera to be seen by its driver (up to 5 min), then for the clock (up to 10 min), and goes on until the planned end;
+  Monitor says what it waits for. If the disk or the camera does not come, the night stops with an error in the
+  notification centre. Without the option the night ends, with an error in the notification centre: start it again
+  from Start.
+- An external disk is mounted by GNOME only when a desktop session is open. The dashboard mounts the known disks
+  marked *automatic* at start and whenever they are plugged in (**Machine → Disks and folders**); without a desktop
+  session this needs the polkit rule of the install step `polkit-disks`.
+
+### The blocks of the Machine tab
+
+| Block | What |
+|---|---|
+| Disks and folders | where the nights are recorded and read, and the external disks; see below |
+| Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
+| Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker |
+| Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
+| File indexer | GNOME localsearch: costly, keep it off during a night |
+| Network | every interface (Ethernet, Wi-Fi, a phone by USB) and its role (serves a network or is a client of one), its address and link, the devices it serves, which one brings Internet, which one this page comes through, where the name of the machine (`NAME.local`) answers. **Change…** sets the role of an Ethernet port (serves a network: DHCP and Internet shared; or client: DHCP or a fixed address) or of the Wi-Fi (access point: name, passphrase, channel, width; or client of a network seen or typed, the known networks with their priority). Every change is **undone by itself after 2 minutes** unless it is kept from the page (NetworkManager does it, even if Campaign stops); the way back in chosen at the installation (step `net-roles`) is never changed. The changes need the install step `polkit-net`. While the machine is the access point its card does not look around: type the name of the network to join. The access point and a client connection at once are not offered: a known network in reach wins, the access point comes back when none is. **Where Internet comes from**: the sources in order (Ethernet ports, the Wi-Fi as client, a phone shared by USB); the first one connected is used, the next ones take over in that order; an alert when Internet is lost, and for 10 minutes when a source further in the list takes over. |
+| Remote desktop | read only: how the machine is reached; what needs rights is shown as a command to type. The Wi-Fi in detail (its settings, the devices connected) is under **Details**, on the line of the Wi-Fi in Network |
+| Configuration | the settings of the machine, checked read only |
+
+### Folders, disks and time zone
+
+- **Folders of the nights.** Each one holds night folders (`<folder>/<night>/<camera>`, a night being named after the
+  date of its evening, `2026-12-13`, and holding a folder per camera, named after it: [The folder of a
+  night](../users/night-layout.md)). Replay reads them all; Start records
+  in the one marked ★ unless another one is chosen in its list, and only in those ticked *write*. **Add a folder…**
+  opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
+  made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
+  wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
+  the list deletes nothing; it is refused while the night records in it. A folder on the disk of the system is
+  accepted as any other (the check says *internal disk, shared with the system*); a folder whose own disk is not
+  mounted is refused, so that a night never fills the disk of the system by mistake.
+- **Time zone of the site.** The nights are named after the date of their evening, local time of the site: until
+  08:00 a night is still the one of the evening before. It is chosen in a list of the time zones, each with its
+  offset, filtered by what is typed, then **Save**; the note says the zone used and the name tonight's night would
+  take. Only the name of the folder follows the local time: every time recorded in it is in UTC, the names of the files
+  included. *(this machine)*, the first line: the time zone of the machine. It is kept in
+  `campaign.toml` (`site_time_zone`); the clock and the time zone of the system are not changed.
+- **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one),
+  and the known ones that are not. **Mount** / **Unmount** (before unplugging; refused while the night records on
+  it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
+  again until it is unplugged. A disk is known by the UUID of its file system, not by its label; **Forget** takes a
+  known disk that is not plugged in out of the list.
+- Without a desktop session (at boot, over SSH) udisks needs the polkit rule of the install step `polkit-disks`,
+  which lets the user of the dashboard mount any external disk.
+
+### The camera preview, the presets and the names
+
+- **A preview per camera, several at once.** The **Camera ▾** menu of the toolbar, next to **Image ▾**, lists the
+  cameras with what each one does (recording a night, preview, idle) and whether it is simulated; the one chosen is
+  the camera of the **Camera settings** panel, and its image is the one shown.
+- **The commands are in the playback bar**, in the place of Play: **▶ Start preview**, **■ Stop preview**,
+  **■ Stop all** (when two or more run), and how many minutes a preview lasts. Like the playback bar of a night, its
+  grip ⠿ moves it above the image or back under it.
+- **A camera that records a night has no preview**: watch it in **Source: Current night**, with **● Live**. Starting
+  the night of a camera stops its preview only.
+- **The Camera settings panel** shows the settings of the driver of the camera chosen, with the values of Start for
+  that camera. **↻ Restart the preview** opens the camera again with them. **Apply & read back** writes them into
+  the camera (the `configure` command of the driver) and shows the values it took. **↺ Reset** puts them back to
+  their defaults and applies them (a webcam also gets its factory controls back). The panel docks at the left, under
+  or at the right of the image (◧ ⬓ ◨).
+- **A driver that keeps its settings in a file of its own** (a `.pfs` for a Basler camera): **Apply & save** also
+  saves the configuration the camera took in a new file, in `~/.config/meteorlink/drivers/<driver>/`. The field of
+  that file (**Camera file (.pfs)**) then lists it, with the files of the driver, here and in Start; any path can
+  still be typed.
+
+**Camera preset** (same panel, and in each tab of Start): a named set of settings of a driver, saved on this machine
+in `~/.config/meteorlink/camera_presets/<driver>/`, for every driver (a Basler camera, a webcam, a demo camera). Choose
+one: its values fill the fields (a setting it does not hold takes its default). **Save the preset** saves the fields
+as they are under the name typed (a preset of that name is overwritten after a question); **Delete** removes the
+one chosen. The list shows the preset whose values are those of the fields, and none as soon as a field differs.
+For a Basler camera, a `.pfs` (Apply & save) is the configuration written into the camera; a camera preset is the
+fields of the page, the `.pfs` among them.
+
+**Name of this camera** (same panel): a name of your own for the camera chosen, on this machine (East, Zenith, Roof
+webcam…), saved in `~/.config/meteorlink/camera_names.json`. It is shown in the camera lists and in Monitor and written
+in the night (`config/camera.json`). It names the folder of the camera in each night (`<night>/<name>/`): give it
+before the first night of the camera, so that all its nights use the same folder. Unique on the machine (case
+ignored); letters, digits, space `_ . -`, 40 at most. Empty: the camera's own name (a demo camera of a playlist, the
+user-defined name of a Basler camera, set in pylon Viewer), else a name made of its model and serial number.
+
+### The Start tab
+
+**Camera and its settings.** The list holds the cameras the drivers see now, as `driver:camera`
+([Cameras and dependencies](../users/cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked
+*SIMULATED*: it records a night like a camera, without a sky. The fields under it come from the manifest of its
+driver (`driver.toml`: for a Basler, the `.pfs`, the pixel format, the frame rate, the exposure, the gain, the gamma
+and the black level); a field left empty keeps the default shown in grey, and a range is the one the camera
+itself gives. The values are kept in the browser, **per camera**: a black level or a camera file does not go to
+another camera of the same driver. Viewer shows the same values for the same camera. The line under them gives the raw data rate of these
+settings (from the manifest), how many hours the chosen folder holds and how much the night needs until its stop
+time.
+
+**Compression.** `none` writes `seg_*.bin`; `zstd` or `lz4` ask the driver to write lossless `seg_*.binz`
+([format](../segment-format.md)); the list holds the codecs the driver can write, and starts on `zstd` when the
+driver has it and no choice was made in this browser. **Measure the compression** reads
+the frames of the camera of the tab and reports the ratio, the GB per hour, the hours the disk would hold and the
+speed of this machine; nothing is written, and the result stays in the tab of that camera. The frames: those of its night when it records (the camera is not
+disturbed), else of its preview when it runs (with the settings of that preview), else of a preview of about 20 s
+opened for the measure with the settings of the tab, then closed. That last one asks first when the camera is real, or
+when other cameras record or are previewed (the preview and the measure may slow them down).
+
+**Segment length, RAM frame pool** (under the compression) and **Keep free on the disk** (section 1); empty: the
+driver's, kept from one night to the next. The segment length is the time of one raw file (120 s; 10 to 3600). Below the free space to keep
+(20 GB) the driver stops writing segments, FMDT goes on. The RAM frame pool holds the frames while the disk is slow
+for a moment (Basler: 4096 MB, about 50 s at 311 GB/h); the note says how many seconds it holds and how much of the
+memory of the machine it takes: on a small machine (a Raspberry Pi) take less. Start refuses a pool above 80 % of the
+memory or that leaves less than 1.5 GB to the rest, the driver's included.
+
+**A camera on USB 2** (a Basler camera on a USB 2 port, or a USB 3 camera that came back at USB 2 speed after a bad
+contact) cannot carry its frames: Start refuses it, even forced, and the notification center shows an error that
+says to plug it into a USB 3 port (blue inside), on a USB 3 cable. During a night, the same error for its camera:
+frames may be lost.
+
+**Black level** (a driver with a `black_level` setting: Basler). At 0 the camera cuts the dark half of the sky noise.
+Start a camera preview and raise the value until the Monitor tile *Pixels at 0* reads 0 %; aim for 5 to 8 times the
+noise. **Calibrate the black level** finds it by itself, in the dark only (night sky or cap on), in about 30 s, and
+writes it in the setting. -1: the value of the `.pfs`. The original `.pfs` is never changed. One calibration is
+kept per camera: the note next to the button says whether the level of the field is the calibrated one, and the
+confirmation of Start warns when a real camera starts with another one.
+
+**FMDT presets.** A preset is a file that holds every setting of FMDT for a camera and a lens: the 4 detection
+settings (`--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`), the other numeric ones (`--trk-angle`,
+`--mrp-s-min`, ...), any other option of `fmdt-detect`, the frames kept around a meteor in its clip, the conversion
+to 8 bits (shift, black level: `auto` or a value) and the noise margin of the automatic black level. Its name says
+what it is for, e.g. `fmdt_sen_acA1920-40um_lens_12_5mm_1_4f` (sensor, lens). The list offers first the presets
+made for the model of the camera. Those shipped with MeteorLink are in `presets/fmdt/`; **See / edit** shows every
+value of the one chosen and saves the values changed as a preset of yours, in `~/.config/meteorlink/fmdt_presets/`
+(a shipped preset keeps its values: save it under another name). The other options are checked while typing against
+the `--help` of FMDT: an unknown option, a missing value, or one the night sets itself (input, output, logs) refuses
+the save. The preset used is copied into the night (`config/fmdt_preset.json`). A camera whose driver cannot feed
+FMDT (`fmdt = false` in its manifest) records without detection: Start says so, and a warning stays in the
+notification centre during the night.
+
+**Several cameras.** Each camera records its own night, in its folder
+`<night>/<its name>/`, with its own runner. Above the sections Camera and Detection, a tab per camera to start, and
+**+ Add a camera** last: it adds a tab with the first camera that is free (in no other tab, not recording). Each tab
+holds the choices of its camera: the camera, the settings of its driver, its **folder of the nights** (two cameras
+may record on two disks: each then has its own `<folder>/<night>/`), the compression, the segment length, the RAM
+pool, the black level, the FMDT preset or **No detection**; **×** removes a tab. A camera in a tab cannot be chosen in
+another one. A custom output folder is for one tab only. The tabs and their choices are kept in the browser. **Start** launches every tab at once, after the
+pre-flight checks of each camera: the confirmation says once what is common to all (the disk, the GPS, the clock, the
+stop time) and then each camera with its own checks and choices; each one then says whether it started. To add a
+camera to the ones that record, start it alone later (a tab with it only): Start refuses only a camera that records
+already, and names the tab that does. A camera preview or configuration is refused only on a camera that records.
+
+Above the button, one line per camera of the tabs says what will start and in which folder: **REAL NIGHT** (a real
+camera) or **SIMULATED NIGHT** (no real camera). The button says the same, and how many cameras: **▶ Start the
+REAL night (2 cameras)**. Clicking it runs the pre-flight checks; the confirmation lists the failed checks and
+the warnings. Once started, the page goes to Monitor.
+
+### Alerts, failures and stops
+
+Alerts (gaps, FMDT off or dropping frames, disk full before the planned end, clock not locked on the GPS, GPS without
+fix, camera missing, memory short, ...) go to the notification center: the bell flashes and the alert shows a few
+seconds. The load of the machine raises one when less than 2 GB of memory is available (an error under 1 GB), when
+memory is under pressure (pages read back from the swap, more than 100 a second for 30 s, or programs stalled
+by the kernel for memory), when the CPU stays above 90 % for a minute, or above 90 °C.
+
+**When the night stops by itself.** If the camera driver fails (camera unplugged, program crash, disk error), the
+night runner stops the night, without starting it again: **THE NIGHT STOPPED** is raised as an error in the
+notification centre, with what the driver said, and its sound repeats until someone acknowledges it (opening the
+bell, or the button of the mixer). Not acknowledged, it is raised again when Campaign starts again; acknowledged, it
+stays as a warning until the next night. FMDT is restarted when it ends; when it ends after less than a minute five
+times in a row (a crash loop), the runner gives it up (the same error) and the raw recording goes on:
+**↻ Try FMDT again** in Monitor tries again.
+
+**Stop night** (header) ends the night cleanly: the driver closes its segments, FMDT writes its tracks and the summary
+appears in Monitor. When several cameras record, **Stop nights…** asks which ones (the one shown in Monitor is
+ticked), or all of them; the others go on. While it stops, the button becomes **■ Stopping… (force)**; clicking it offers to **force the stop**: the camera driver is killed at once (the
+segment being written may be cut). A driver that has not ended 4 min after the stop is killed by the night runner
+anyway. The end of the night works in the same way: the runner stops the driver cleanly at the time set.
+
+**Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
+H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not
+changed. Keys: [shortcuts](../users/shortcuts.md#meteor-clip-player).
+
+## Operators and sessions
+
+Module `meteorlink/roles.py` (server), `static/app/roles.js` (page).
+
+- A browser is known by a random token in a cookie (`HttpOnly`: the page script never sees it; `SameSite=Strict`:
+  another site cannot make the browser act with it).
+- Each login and each logout gives a **new token**: the token used before the login is never promoted.
+- The sessions live in the **memory** of the dashboard. After a restart, the operators are observers again and the
+  page says so. An operator not seen for 24 hours logs in again.
+- The password is stored as a salted hash (scrypt, else PBKDF2) in
+  `~/.local/state/meteorlink/operator_password.json`, mode `0600`. It is never logged nor returned.
+- Five wrong passwords from one address within a minute, sent one after the other or all at once: that address is
+  refused until a minute has passed since the first of them. Each wrong password also waits half a second.
+
+### What the server enforces
+
+The page dims the main action buttons for an observer, but the **server** decides:
+
+- every `POST` is for operators. An observer gets `403 {"error": "operator only", "need": "operator"}`, and the page
+  shows one dialog that offers to log in;
+- the exceptions are a short list, `roles.OPEN_POST`: `/api/auth/login`, `/api/auth/logout`, and
+  `/api/start/check` (it only checks the options of the Start form);
+- a `POST` route added later is protected without anything to remember;
+- the `GET` routes only read, and stay open to observers;
+- the name that signs a label is set by the server: the operator's login name, never a name sent by the page. In
+  open mode only, the server takes the name the page sends.
+
+The local demo (`dev/mock_server.py`) uses the same module, with the password kept in memory
+(`dev/run.sh --operator-password secret`, see [Tests and local demos](testing.md)).
+
+## Labels saved by several people
+
+The server side is `meteorlink/review/groundtruth.py` (class `Store`) and `meteorlink/review/review.py` (routes
+`/api/gt/*`); the page side is `static/app/replay/groundtruth.js`.
+
+### Where the labels are
+
+| File | What |
+|---|---|
+| `<night>/<camera>/ground_truth/ground_truth.json` | the labels of the camera for that night (one entry per object) |
+| `<night>/<camera>/ground_truth/ground_truth.history.jsonl` | every change, one JSON line each, never rewritten |
+| `~/.local/state/meteorlink/ground_truth/night_<name>.json` | a copy on the internal disk, with its own history |
+
+A label carries `author` (who saved it last) and `created_by` (who made it). Every history line carries `seq` (its
+number), `time_utc`, `action` (`add`, `update`, `delete`, `undo`, `redo`); an add, update or delete carries the label
+`before` and `after`, an undo or redo the `seq` it reverses (`of`) and what it was (`undone` / `redone`); and
+`author` (who made that change, an undo included) when the name is known. Labels written before the names existed have no author: they
+stay valid.
+
+### One change at a time
+
+Each save, delete, undo or redo is **one change** of the store:
+
+1. the server takes the lock of the store: two requests at the same moment are done one after the other, none is
+   lost;
+2. it reads the file again if it changed on disk since its last reading (another dashboard, a copy, an edit by hand);
+3. it writes the whole file atomically (temporary file, `fsync`, rename), then the copy;
+4. it appends the line of the history.
+
+If the file cannot be written, the change is forgotten and the page gets an error. A damaged file is never replaced
+by an empty one: reading it fails, and nothing is written over it.
+
+### When you see the labels of the others
+
+There is no push from the server. The page **asks** for the labels:
+
+- after each of its own changes (the answer carries the whole list);
+- every **5 seconds** while the *Viewer* tab is shown (during a running night, with the refresh of the
+  timeline), unless a save of this page is under way.
+
+So a label saved by somebody else appears on your screen within about 5 seconds. While another tab of the dashboard
+is shown, nothing is asked; back on *Viewer*, the labels are asked again within 5 seconds.
+
+### Two people on the same label
+
+There is **no lock on a label and no version check**. A save replaces the whole label (class, frames, points,
+note, links): **the last save wins**. The version it replaced is not lost: it is the `before` of that line of the
+history, with the name of who saved it.
+
+If the label you are editing was deleted by somebody else meanwhile, your save is refused ("this ground truth entry
+does not exist any more"), and the page loads the labels again.
+
+### Undo and redo
+
+The history of the file is one list for everybody. `Ctrl+Z` (`Cmd+Z` on macOS; `Ctrl+Shift+Z` or `Ctrl+Y` to redo)
+works on it with two rules:
+
+- the page undoes **only its own changes**, the last 10 made since it was opened: a `Ctrl+Z` too many never undoes
+  older work;
+- the server undoes only the **most recent change of the file** that is not undone yet. The page sends the number
+  (`seq`) of the change it means. If somebody else changed the ground truth since, the server refuses: "the ground
+  truth was changed elsewhere meanwhile: nothing was undone". The page then forgets its undo and redo steps and loads
+  the labels again. It never undoes the change of somebody else by mistake.
+
+Any new change, by anybody, empties the redo list. An undo puts the label back as it was, with the author it had; the
+history line of the undo names who undid.
+
+With no change made in the page yet, the *Undo* button offers (after a question) to undo the last change recorded
+in the file, whoever made it.
+
+### What is guaranteed, and what is not
+
+| Guaranteed | Not guaranteed |
+|---|---|
+| two changes at the same moment are both kept, one after the other | two edits of the same label are not merged: the last save wins |
+| every change is in the history, with who made it and when | the labels of the others appear only when the page asks (about 5 s) |
+| an undo never undoes another change than the one the page meant | |
+| the numbers G1, G2... are given once and never reused, even after a delete | |
+| the file is never half-written, and never replaced by an empty one | |
+| the labels are signed by the server, not by the page | |
+| a note being typed stays as it is (text and caret) when the labels of the others arrive, and goes into any save of its label made before it is saved | |
+| one MeteorLink Campaign per user: a second `campaign.py serve` is refused (it would write the same nights, and the lock of the labels holds inside one process) | two machines writing the same night folder (a shared network disk) are not supported |

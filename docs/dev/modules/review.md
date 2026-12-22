@@ -208,6 +208,14 @@ The other modules: `frames` unpacks the pixel formats (Mono8, Mono12p, Mono12, M
 and its PNG; `video` and `overlay` make the MP4 extracts of the viewer (ffmpeg, never through a shell); `rms_write`
 writes FF and FTPdetectinfo files.
 
+## How detections and labels are paired
+
+The statistics and the colours of the list rest on it. One to one, the closest pair
+first, so that two objects seen at once (two meteors, a meteor and a plane) stay apart. A label made from a
+detection stays tied to it; otherwise both must overlap in time (5 frames of margin) and be less than 100 px apart
+at the same frames. Tracks linked by hand (**Link tracks**) always win over this pairing, and the pieces of one
+meteor that FMDT cut count as one true positive. `fmdt-check` does its own matching and ignores the links.
+
 ## Where to change what
 
 | Change | Files to touch | Tests and docs |

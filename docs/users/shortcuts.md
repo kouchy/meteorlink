@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-The viewer of a night is the same code in MeteorLink Campaign (tab **Camera / Replay**) and in MeteorLink Catalog
+The viewer of a night is the same code in MeteorLink Campaign (tab **Viewer**) and in MeteorLink Catalog
 (the viewer of a session), so its keys are the same in both. The page lists them itself: the key ++question++, or
 the keyboard button next to the **Source** list, opens the sheet. The tables below follow that sheet
 (`static/app/replay/overlays.js`, list `KEYS`) and the key handler (`static/app/replay/navigate.js`).
@@ -106,7 +106,7 @@ Keys of the Catalog viewer only, for authenticated users:
 
 ## Meteor clip player
 
-The player of the meteor clips of MeteorLink Campaign (lists of Monitor and of Camera / Replay). While it is open its
+The player of the meteor clips of MeteorLink Campaign (lists of Monitor and of Viewer). While it is open its
 keys win over those of the tab.
 
 | Keys or mouse | What |

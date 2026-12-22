@@ -8,7 +8,7 @@ drivers, the night runner, [FMDT](https://github.com/alsoc/fmdt) and its presets
 | [`meteorlink.campaign.acqlog`](#meteorlink.campaign.acqlog) | Incremental reading of acquisition.log: status lines and messages of the camera driver. |
 | [`meteorlink.campaign.camera`](#meteorlink.campaign.camera) | The camera outside a night, through its driver: apply its settings (configure), and the preview of the live view. |
 | [`meteorlink.campaign.camnames`](#meteorlink.campaign.camnames) | The names the operator gives to the cameras: a name is shown in the pages and is the folder of the camera in a night. |
-| [`meteorlink.campaign.campresets`](#meteorlink.campaign.campresets) | Camera presets: a named set of settings of a camera driver, for any driver, made in Start or in Camera / Replay. |
+| [`meteorlink.campaign.campresets`](#meteorlink.campaign.campresets) | Camera presets: a named set of settings of a camera driver, for any driver, made in Start or in Viewer. |
 | [`meteorlink.campaign.checks`](#meteorlink.campaign.checks) | Checks of the machine before a night: clock, GPS, the camera through its driver, and the pre-flight list. |
 | [`meteorlink.campaign.disks`](#meteorlink.campaign.disks) | External disks and night folders: where the nights are recorded, on whichever disk is mounted. |
 | [`meteorlink.campaign.drivers`](#meteorlink.campaign.drivers) | The camera drivers of this machine: their manifests, the cameras they see, their checks and settings. |
@@ -165,8 +165,8 @@ raises an unacknowledged one again when Campaign starts.
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
-| A new check before the start | `preflight()` in `checks.py` (`add(name, level, detail)`) | the same check, simulated, in `preflight()` of `dev/mock_server.py`; [Campaign](../../users/campaign/night.md) |
-| A new alert of the Monitor tab | `build_status()` in `status.py` (`alert(level, msg, key)`) | the `problems` scenario of `dev/mock_server.py`; [Campaign](../../users/campaign/night.md) |
+| A new check before the start | `preflight()` in `checks.py` (`add(name, level, detail)`) | the same check, simulated, in `preflight()` of `dev/mock_server.py`; [Campaign](../campaign-internals.md) |
+| A new alert of the Monitor tab | `build_status()` in `status.py` (`alert(level, msg, key)`) | the `problems` scenario of `dev/mock_server.py`; [Campaign](../campaign-internals.md) |
 | A new field of the Start form | `launch.plan_of` (check it, put it in the plan), `nightrun.py` (use it), `launch.defaults()`; `static/app/start/form.js`, and `static/app/start/tabs.js` when each camera has its own value | `start_night` and `defaults` of `dev/mock_server.py`; `dev/test_nightrun.py` |
 | A new camera | a driver in `drivers/` ([Camera drivers](../camera-drivers.md)): nothing in Campaign | `dev/test_drivers.py` |
 | A new setting of FMDT in the presets | `presets.check`, `nightrun.start_fmdt`, the editor of `static/app/start/presets.js` | `dev/test_nightrun.py` |

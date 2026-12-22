@@ -1,7 +1,7 @@
 # The HTTP API of Campaign
 
 The page of MeteorLink Campaign talks to `campaign.py serve` in JSON over HTTP. This page lists every route of
-`meteorlink/web.py`; the routes of the Catalog are in [What is served](../users/catalog/served.md).
+`meteorlink/web.py`; the routes of the Catalog are in [The HTTP API of the Catalog](catalog-api.md).
 
 The API is the one the page uses: it has no version number and may change with the page. The code is the
 reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteorlink/web.py`.

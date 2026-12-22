@@ -14,7 +14,7 @@ static/
 
 ## The two pages
 
-**Campaign** (`static/index.html`) holds the markup of its five tabs (Monitor, Start, Machine, Camera / Replay,
+**Campaign** (`static/index.html`) holds the markup of its five tabs (Monitor, Start, Machine, Viewer,
 Logs). A short inline script sets the theme and the interface size before the first paint, then the page loads its
 style sheets and four modules:
 

@@ -130,7 +130,7 @@ You will be asked:
 | Options of gpsd | `-n -s 9600` | `-s` is the speed found on the receiver; when it was not found, `-n` alone: gpsd looks for the speed itself |
 | Offset of the GPS time | `0.0` | the constant error of the receiver, in seconds, a few tenths at most: `0.0` until it is [measured](#measure-the-offset-of-the-gps) |
 | Name of this machine | `meteorlink` | how phones and laptops will reach it: `http://meteorlink.local` |
-| Extra arguments of `campaign.py serve` | empty | the options of the service ([the list](campaign/night.md#open-the-page)) |
+| Extra arguments of `campaign.py serve` | empty | the options of the service ([the list](campaign/index.md#open-the-page)) |
 | RDP user and password (optional step, only with a graphical interface) | your user | to open the desktop of the machine from a laptop |
 | Wi-Fi interface, network name, address, passphrase | `wlp2s0`, `meteorlink`, `10.42.0.1/24`, 8 to 63 characters | the Wi-Fi network the machine creates for the field |
 | Role of each Ethernet port and of the Wi-Fi | `server`, `client` or `keep`; `ap`, `client` or `keep` | what each interface does (the figure above); a port that serves proposes `10.43.0.1/24` |
@@ -214,18 +214,18 @@ set, everyone who opens the page can start and stop a night.
 python3 campaign.py set-operator-password
 ```
 
-See [operators and observers](multi-user.md#meteorlink-campaign-operators-and-observers).
+See [operators and observers](multi-user.md#operators-and-observers).
 
 ## 7. Prepare the first night
 
 In the dashboard, tab **Machine**:
 
-1. **[Disks and folders](campaign/night.md#disks-and-folders)**: choose the folder where the nights will be recorded, on an
+1. **[Disks and folders](campaign/prepare.md#disks-and-folders)**: choose the folder where the nights will be recorded, on an
    internal or an external disk (plug an external one in and mount it first).
 2. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera
    seen, free space for the night).
 
-Then tab **Start**: [the night itself](campaign/night.md).
+Then tab **Start**: [the night itself](campaign/index.md).
 
 ## Update
 

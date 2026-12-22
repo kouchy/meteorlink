@@ -17,7 +17,10 @@ Then what you need:
 
 - [Modules](modules/index.md): each package, its role, an example, where to change what, and its reference read
   from the docstrings.
-- [The HTTP API of Campaign](api.md): every route, its parameters, who may call it.
+- [Inside Campaign](campaign-internals.md) and [Inside the Catalog](catalog-internals.md): how each part works, with its
+  exact limits, files and rules, beyond what the user guide says.
+- [The HTTP API of Campaign](api.md) and [of the Catalog](catalog-api.md): every route, its parameters, who may call it.
+- [Security of the Catalog](catalog-security.md): how each protection is made, and how a new route gets them.
 - [Camera drivers](camera-drivers.md): the contract a camera follows to be driven by Campaign, the three drivers
   shipped (Basler, V4L2 webcams, demo), and how to write one.
 - The formats, which are specifications of their own: [raw segments](../segment-format.md),

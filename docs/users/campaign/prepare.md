@@ -1,0 +1,73 @@
+# Prepare the machine
+
+Before the night, in the light: where to record, what the clock follows, and a camera in focus.
+
+## Check the machine
+
+Open **Machine → Pre-flight checks**. Each line says what was looked at: the folder of the nights and the hours it
+holds, the clock and the GPS, each camera, the detection program. ✔ is good, ⚠ is worth a look, ✖ must be mended. The
+same checks run again when you click Start.
+
+The rest of the tab, from top to bottom:
+
+| Block | Use it to |
+|---|---|
+| Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
+| Chrony | choose what the clock follows: **GPS** in the field, or **Internet** ([Time in MeteorLink](../time.md#the-clock-of-the-machine)) |
+| Audio output, Bluetooth, Sounds | hear a sound at each meteor, error or warning, from the machine or from your browser |
+| File indexer | keep it off during a night: it is costly |
+| Network | see and change what each interface does ([below](#the-network)) |
+| Remote desktop, Configuration | read how the machine is set; nothing is changed there |
+
+## Disks and folders
+
+A night is recorded in a **folder of the nights**, on an internal or an external disk. In **Machine → Disks and
+folders**:
+
+1. Plug the disk in, and **Mount** it if it is not. Tick *automatic* to have it mounted by itself from now on.
+2. **Add a folder…** and choose (or make) the folder.
+3. Click ☆ on the one Start should use. It becomes **★**, and every camera records there unless you chose another folder
+   for it in Start.
+
+The Viewer reads the nights of every folder of the list; Start writes only in those ticked *write*. Taking a folder out
+of the list deletes nothing.
+
+Before unplugging a disk, click **Unmount**. A disk is recognised by its identity, not by its name or the port: you may
+plug it in elsewhere. When the disk of a folder is not there, Start refuses the night rather than fill the disk of the
+system.
+
+**Time zone of the site.** A night is named after the date of its evening where you observe. Choose the time zone there
+if it is not the one of the machine ([The name of a night](../time.md#the-name-of-a-night)).
+
+## Focus and frame: the camera preview
+
+In the **Viewer** tab, set **Source** to *Camera preview*, choose the camera in **Camera ▾**, then **▶ Start preview**.
+Nothing is recorded, and the preview stops by itself after the minutes chosen (10 by default).
+
+1. **Focus** on a bright star or a far light, at resolution 1/1 (**Image ▾**).
+2. **Set the exposure and the gain** in the *Camera settings* panel, then **↻ Restart the preview** to see them.
+   **Apply & read back** writes them into the camera and shows the values it took.
+3. **Name the camera** (*Name of this camera*): East, Zenith, Roof webcam… The name is that of its folder in every
+   night, so give it before its first night.
+4. **Save the preset** to find these settings again in Start.
+
+Several cameras can be previewed at once. A camera that records a night has no preview: watch it in *Current night*,
+with **● Live**.
+
+??? note "A Basler camera and its `.pfs`"
+    **Apply & save** also saves the whole configuration of the camera in a new `.pfs` file. The field **Camera file
+    (.pfs)** then offers it, here and in Start. A camera preset holds the fields of the page, the `.pfs` among them.
+
+## The network
+
+**Machine → Network** shows each interface, what it is for (it serves a network, or joins one), the devices connected
+and which one brings Internet. **Change…** lets you make the Wi-Fi an access point or join a network, and choose the
+role of an Ethernet port. **Where Internet comes from** sets the order of the sources: when one is lost, the next one
+takes over.
+
+!!! tip "You cannot lock yourself out"
+    A change is undone by itself after 2 minutes unless you click to keep it. And the *way back in* chosen at the
+    installation is never changed.
+
+The machine cannot be an access point and join a Wi-Fi at the same time: when a known network is in reach it is joined,
+else the access point comes back.

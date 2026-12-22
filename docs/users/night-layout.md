@@ -6,7 +6,7 @@ a night names a path outside of it.
 
 !!! note "Layout 3"
     This page describes **layout 3**, the one MeteorLink writes: a night holds **one folder per camera**, named
-    after the camera (its name in Campaign, Camera / Replay), so that several cameras can record the same night. The
+    after the camera (its name in Campaign, Viewer), so that several cameras can record the same night. The
     folder of a camera holds what the whole night held in layout 2. Campaign (its night runner and the camera
     drivers) records every new night in it; every reader of MeteorLink (Replay, the Catalog, `tools/segz.py`, `tools/logz.py`)
     reads the folder of a camera, and Replay lists each camera of a night as a source (`2026-12-20/East`).
@@ -87,7 +87,7 @@ One run of FMDT, `fmdt/live/<launch>_run_<n>/`:
 - **Name of the night**: the date of its evening, local time of the site (`2026-12-13`): until 08:00 a night is
   still the one of the evening before. The time zone of the site is chosen in **Machine → Disks and folders**
   (empty: the one of the machine); only the names of the nights use it.
-- **Name of the folder of a camera**: the name of the camera in Campaign (Camera / Replay, **Name of this
+- **Name of the folder of a camera**: the name of the camera in Campaign (Viewer, **Name of this
   camera**): 1 to 40 letters, digits, spaces, `_`, `.` or `-`, beginning with a letter or a digit, and not a name of
   this layout (`recording`, `fmdt`, `night.json`...).
 - **Per-frame logs**: FMDT writes one small file per frame, too many for the data disk: during the night they go to
@@ -149,7 +149,7 @@ python3 tools/night.py migrate --undo NIGHT                    # layout 3 back t
 ```
 
 - **`--camera NAME`**: the camera that recorded the night, the name of its folder: the name the camera has in
-  Campaign (Camera / Replay), so that its next nights go in a folder of the same name. A night of layout 2 recorded
+  Campaign (Viewer), so that its next nights go in a folder of the same name. A night of layout 2 recorded
   by Campaign names it in `config/camera.json`: `--camera` is then not needed. Several nights of one camera:
   `tools/night.py migrate --camera NAME NIGHT1 NIGHT2`.
 - **Layout 2 to 3**: every entry of the night moves into `<camera>/`, `night.json` is written; the journal

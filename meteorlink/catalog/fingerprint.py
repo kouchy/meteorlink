@@ -3,7 +3,7 @@ time), not of the files that hold it. Raw segments (.bin) and the same compresse
 fingerprint; a recompression does not change it; a frame or a time that changes does. Metadata, ground truth and the
 results of FMDT are not part of it.
 
-Format, version 1 (docs/users/catalog/describe.md says the same):
+Format, version 1 (docs/dev/catalog-internals.md says the same):
 
     piece    SHA-256 over every frame of the piece, in order: 8 bytes = round(UTC * 1e6) as a little-endian signed
              integer, then the bytes of the frame. A piece is what the reader gives as one (a segment).

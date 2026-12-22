@@ -39,7 +39,7 @@ Camera preset, FMDT preset
 
 Preview
 :   The live view of a camera before a night, to focus and frame. It records nothing in a night. See
-    [the camera preview](campaign/night.md#focus-and-frame-the-camera-preview).
+    [the camera preview](campaign/prepare.md#focus-and-frame-the-camera-preview).
 
 Frame
 :   One image of the camera, with its UTC time. A night at 25 frames a second holds about a million frames.
@@ -67,11 +67,11 @@ Shift
 Simulated night
 :   A night recorded by a simulated camera, without a real sky: the demo camera (videos played as a camera) or the
     pylon camera emulator. It goes through the whole chain like any night, marked `simulated`. See
-    [Without a camera](campaign/night.md#without-a-camera).
+    [Without a camera](campaign/start.md#without-a-camera).
 
 Pre-flight checks
 :   What MeteorLink Campaign checks before a night starts: the folders of the nights and the hours they hold,
-    the camera, the clock and the GPS, the programs. In the Machine tab, and again when Start is clicked. See [Check the machine](campaign/night.md#check-the-machine).
+    the camera, the clock and the GPS, the programs. In the Machine tab, and again when Start is clicked. See [Check the machine](campaign/prepare.md#check-the-machine).
 
 ## Detection and labels
 
@@ -89,7 +89,7 @@ Per-frame log (`.logz`)
 
 Clip
 :   A short video of a meteor, written by FMDT during the night. The Monitor tab plays them, and so does the list of
-    objects of Camera / Replay.
+    objects of Viewer.
 
 Label
 :   An object marked by a person: a first and a last frame, two points, and a class (`meteor`, `false positive`,
@@ -97,7 +97,7 @@ Label
 
 Ground truth
 :   The labels of a night, as reviewed by people: what FMDT is compared with. Never changed by FMDT. See
-    [Label the ground truth](campaign/night.md#label-the-ground-truth).
+    [Label the ground truth](campaign/review.md#label-the-ground-truth).
 
 Proposal
 :   Labels a visitor of the Catalog sends to its validators. They accept or refuse each object; nothing is published
@@ -111,11 +111,11 @@ Way back in
 
 Operator, observer
 :   In MeteorLink Campaign, an operator may start and stop a night, change the settings and save labels; an
-    observer may look at everything but modify nothing. See [Several people at once](multi-user.md#meteorlink-campaign-operators-and-observers).
+    observer may look at everything but modify nothing. See [Several people at once](multi-user.md#operators-and-observers).
 
 Visitor, annotator, validator, admin
 :   The roles of the Catalog, from the least to the most rights: read and download; propose under one's login; edit
-    descriptions and decide proposals; settings, roles and versions. See [Accounts](catalog/accounts.md).
+    descriptions and decide proposals; settings, roles and versions. See [Roles](catalog/roles.md).
 
 ## Publishing
 
@@ -143,7 +143,7 @@ Event
 
 Fingerprint
 :   A SHA-256 of the frames of a session and of their times. It does not change when the files are copied or
-    compressed, only when the recordings change. See [Fingerprints and versions](catalog/describe.md#fingerprints-and-versions).
+    compressed, only when the recordings change. See [Fingerprints and versions](catalog/versions.md).
 
 Version
 :   A state of a dataset declared to be cited: a number, a date, a note and the fingerprint of each session.
