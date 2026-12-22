@@ -30,7 +30,6 @@ export async function loadDefaults() {
   $('#f_cam').dataset.init = '1';
   initTabs();
   $('#tmuxCmd').textContent = DEF.systemd ? `systemctl --user status 'meteorlink-night@*' · journalctl --user -u 'meteorlink-night@*' -f` : `their logs: ${DEF.state_dir}/nights/<camera>/runner_console.log`;
-  updDest();
   updUntil();
 }
 export function camsChanged(want) {   // the camera lists of Start and of Camera / Replay, after a new look at the drivers
@@ -62,7 +61,6 @@ async function cSaveName(key = $('#c_cam').value, name = $('#c_name').value.trim
 }
 export function camChanged() {   // another camera in Start: its driver's settings, codecs, presets
   const key = $('#f_cam').value, d = driverOf(key), c = camOf(key);
-  updDest();
   if (key) store('camera', key);
   setFields($('#f_set'), key, () => { updPix(); updBlack(); updMode(); });
   campreFill($('#f_campre'), key, $('#f_set'));
@@ -100,14 +98,6 @@ export function updUntil() {
   $('#startForm').elements.duration_min.classList.toggle('bad', !!dur && !!untilErr());
   untilDraw();
   updActions();
-}
-
-export function updDest() {
-  if (!DEF) return;
-  const cn = (camOf($('#f_cam').value) || {}).name || '<camera>';
-  const out = $('#f_out').value.trim() || `${nightBase()}/${$('#f_night').value}/${cn}`;
-  $('#destInfo').innerHTML = `Writes the raw segments to <b>${esc(out)}/recording</b>, the logs to <b>${esc(out)}/acquisition</b>, the FMDT runs and meteor clips to <b>${esc(out)}/fmdt</b>,` +
-    ` the FMDT per-frame logs to <b>${esc(DEF.logs_base || '')}</b> (internal disk).`;
 }
 
 const pfRows = checks => '<tr><th>check</th><th></th><th>detail</th></tr>' + checks.map(c =>
@@ -167,11 +157,11 @@ export function init() {
   };
   $('#startForm').elements.duration_min.oninput = () => { updUntil(); updPix(); updMode(); };
   setInterval(() => { if ($('#tab-start').classList.contains('active')) untilDraw(); }, 20000);   // the times it gives move with the clock
-  $('#f_out').oninput = () => { updDest(); updActions(); };
+  $('#f_out').oninput = () => { updActions(); };
   $('#f_night').onchange = () => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#f_night').value);   // the night: the date of its evening
     if (m) untilSet(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString().slice(0, 10) + 'T05:45:00');   // the morning after
-    updUntil(); updDest(); updMode();
+    updUntil(); updMode();
   };
   $('#f_cam').addEventListener('change', camPicked);
   $('#f_cmp').addEventListener('change', () => { localStorage.setItem('compress', $('#f_cmp').value); updPix(); });
@@ -182,7 +172,7 @@ export function init() {
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
   $('#c_cam').addEventListener('change', () => { cCamChanged(); updActions(); });
   $('#camName').onclick = () => busy($('#camName'), () => cSaveName());
-  $('#f_nameSave').onclick = () => busy($('#f_nameSave'), async () => { await cSaveName($('#f_cam').value, $('#f_name').value.trim()); renderTabs(); updDest(); });
+  $('#f_nameSave').onclick = () => busy($('#f_nameSave'), async () => { await cSaveName($('#f_cam').value, $('#f_name').value.trim()); renderTabs(); updMode(); });
   $('#f_name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#f_nameSave').click(); } });
   $('#c_name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#camName').click(); } });
   $('#cmpBtn').onclick = cmpMeasure;

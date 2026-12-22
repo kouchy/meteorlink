@@ -218,7 +218,7 @@ The form has five sections. Sections 3 and 4 are inside a bar of tabs, **a tab p
 
 | Section | Fields |
 |---|---|
-| 1 Destination | night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (one camera; the resulting paths are shown); **Keep free on the disk**, shared by the cameras that write on it. The folder of the nights is chosen per camera, in section 3 |
+| 1 Destination | night folder (`YYYY-MM-DD`, the date of its evening), or a custom output folder (one camera); the line above the Start button gives the folder of each camera; **Keep free on the disk**, shared by the cameras that write on it. The folder of the nights is chosen per camera, in section 3 |
 | 2 Duration | **Stop at**, in UTC or in local time, chosen beside (default: the next morning, 05:45 UTC), or a duration in minutes. A duration typed takes the place of the stop time, whose field is greyed. The note gives when the night stops, in UTC and in local time; both empty, the night runs until it is stopped |
 | 3 Camera | the camera (every camera a driver of `drivers/` sees: for Basler, the cameras pylon lists, by their serial number, then the pylon camera emulator for a try without a camera; **Look again** asks them again), its **Name** (the name of its folder in the night, as in Camera / Replay), a **camera preset**, the settings of its driver, its **folder of the nights**, the compression and its measure, the segment length, the RAM frame pool, the black level calibration |
 | 4 Detection | the FMDT preset (**See / edit** shows all of it), or **No detection** |

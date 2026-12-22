@@ -1761,7 +1761,7 @@ def defaults(w, now):
             "preset_for": {c["key"]: preset_for(c.get("model")) for c in cams},
             "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "time_log": True},
             "last_preset": SHIPPED_BASLER, "mem_mb": 8064, "fmdt_bin": FMDT_BIN, "fmdt_built": True, "systemd": True, "unit": NIGHT_UNIT,
-            "state_dir": STATE_DIR, "logs_base": HOME + "/.local/share/meteorlink/fmdt_logs", "folders": stor_folders(w, now)}
+            "state_dir": STATE_DIR, "folders": stor_folders(w, now)}
 
 
 def rate_of(key, settings):

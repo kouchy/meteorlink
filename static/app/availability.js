@@ -2,7 +2,7 @@ import {$, DEF, esc, NET, num, setDis, ST} from './base/core.js';
 import {store} from './base/theme.js';
 import {M_OPTI, mSame} from './monitor/end.js';
 import {rActions} from './replay/groundtruth.js';
-import {untilErr, updDest} from './start/form.js';
+import {untilErr} from './start/form.js';
 import {renderTabs, tabsIssue} from './start/tabs.js';
 import {camOf} from './start/drivers.js';
 import {effPix, rateNow, recIssue, updPix} from './start/kind.js';
@@ -72,5 +72,5 @@ export function fillFolders() {   // the list follows the disks plugged in; the 
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  $('#f_folder').addEventListener('change', () => { store('f_folder', $('#f_folder').value); updDest(); updPix(); updMode(); });
+  $('#f_folder').addEventListener('change', () => { store('f_folder', $('#f_folder').value); updPix(); updMode(); });
 }

@@ -358,4 +358,4 @@ def defaults():
             "last_preset": ((plan.get("fmdt") or {}).get("preset") or {}).get("name") if plan else None,
             "mem_mb": mem_mb(), "fmdt_bin": CFG.get("fmdt_bin"), "fmdt_built": os.access(CFG.get("fmdt_bin") or "", os.X_OK),
             "systemd": nightctl.has_systemd(), "unit": nightctl.UNIT, "state_dir": STATE_DIR,
-            "logs_base": os.path.join(SHARE_DIR, "fmdt_logs"), "folders": folders()}
+            "folders": folders()}

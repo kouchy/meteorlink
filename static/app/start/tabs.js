@@ -1,7 +1,7 @@
 import {$, esc, notify} from '../base/core.js';
 import {store} from '../base/theme.js';
 import {camBusy, folderOf, updActions} from '../availability.js';
-import {camChanged, updDest} from './form.js';
+import {camChanged} from './form.js';
 import {updBlack} from './camera.js';
 import {CAMS, camOf, setValues} from './drivers.js';
 import {updPix} from './kind.js';
@@ -57,7 +57,7 @@ function applyNow(t) {
   if ('fmdt_off' in t && !$('#f_fmdtOff').disabled) $('#f_fmdtOff').checked = !!t.fmdt_off;
   ['#f_cmp', '#f_preset', '#f_fmdtOff'].forEach(s => $(s).dispatchEvent(new Event('change')));
   $('#f_set').dispatchEvent(new Event('change'));   // the camera preset of these values (its row says it)
-  updPix(); updBlack(); updMode(); updDest();
+  updPix(); updBlack(); updMode();
 }
 // A value given for a camera (the black level calibrated): kept in every tab of that camera, the one shown by its field
 export function setTabValue(key, name, value) {
