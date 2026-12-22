@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the small parts that read the machine: the state of the systemd units (campaign/units.py), the disk of a
-night that is not mounted (campaign/nightrun.py) and the GPS receiver found by the installer (install/gps_detect.py,
+night that is not mounted (campaign/nightrun.py), a last night deleted since (campaign/night.py) and the GPS receiver found by the installer (install/gps_detect.py,
 on pseudo terminals). Nothing of the machine is used.
 
     python3 -B dev/test_units.py
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [HERE, os.path.join(HERE, "install")]
 
 import gps_detect  # noqa: E402
-from meteorlink.campaign import nightrun, units  # noqa: E402
+from meteorlink.campaign import night, nightrun, units  # noqa: E402
 
 SHOW = """Id=meteorlink-campaign.service
 LoadState=loaded
@@ -44,6 +44,30 @@ LoadState=not-found
 ActiveState=inactive
 SubState=dead
 """
+
+
+class LastNight(unittest.TestCase):
+    """What Monitor shows of the last night when its folder is not there any more."""
+
+    def shown(self, status, exists=False, missing=None, alive=False):
+        with tempfile.TemporaryDirectory() as d:
+            out = d if exists else os.path.join(d, "2026-12-22", "east")
+            with mock.patch.object(night.nightctl, "runner_ids", return_value=["east"]), \
+                    mock.patch.object(night.nightctl, "plan", return_value={"night": "2026-12-22", "out": out, "created": 1, "mount": d}), \
+                    mock.patch.object(night.nightctl, "state", return_value={"status": status}), \
+                    mock.patch.object(night.nightctl, "runner_alive", return_value=alive), \
+                    mock.patch.object(night.nightrun, "disk_missing", return_value=missing):
+                return [x[0] for x in night.nights_shown()]
+
+    def test_deleted(self):
+        self.assertEqual(self.shown("finished"), [])
+
+    def test_kept(self):
+        self.assertEqual(self.shown("finished", exists=True), ["east"])
+        self.assertEqual(self.shown("finished", missing="its disk is not mounted"), ["east"])   # unplugged, not deleted
+        self.assertEqual(self.shown("failed"), ["east"])       # its error is still to be seen
+        self.assertEqual(self.shown("refused"), ["east"])
+        self.assertEqual(self.shown("running", alive=True), ["east"])
 
 
 class Units(unittest.TestCase):

@@ -47,9 +47,18 @@ def error_id(rid, e):
     return "%s/%s" % (rid, e) if rid and e else e
 
 
+def deleted(plan, run):
+    """The recording of a night that finished well was deleted since: its folder is gone while its disk is there. Not
+    for a night that failed or was refused (its error is still to be seen), nor for a disk that is unplugged."""
+    out = plan.get("out")
+    return bool(out) and run.get("status") == "finished" and not os.path.isdir(out) and \
+        not nightrun.disk_missing(out, plan.get("mount"))
+
+
 def nights_shown():
     """The runners Monitor shows: those that record, else that are stopping or waiting, and those of the last night
-    (the name of the night of the newest plan) that have ended. Recording first, then the newest."""
+    (the name of the night of the newest plan) that have ended and whose recording was not deleted since. Recording
+    first, then the newest."""
     out = []
     for rid in nightctl.runner_ids():
         plan = nightctl.plan(rid)
@@ -57,7 +66,8 @@ def nights_shown():
     if not out:
         return []
     last = max(out, key=lambda x: x[1].get("created") or 0)[1].get("night")
-    keep = [x for x in out if nightctl.running(x[2]) or nightctl.runner_alive(x[2]) or x[1].get("night") == last]
+    keep = [x for x in out if nightctl.running(x[2]) or nightctl.runner_alive(x[2])
+            or (x[1].get("night") == last and not deleted(x[1], x[2]))]
     keep.sort(key=lambda x: (not nightctl.running(x[2]), -(x[1].get("created") or 0)))
     return keep
 
