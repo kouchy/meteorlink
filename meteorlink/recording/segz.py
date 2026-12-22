@@ -440,6 +440,17 @@ class Frame(bytes):
     disk_ms = None
 
 
+class View:
+    """A frame read for display only (Reader.view): its planes and disk_ms, as in Frame, without the original bytes, which
+    were checked and not kept. Its length is that of the frame."""
+
+    def __init__(self, planes, disk_ms):
+        self.planes, self.disk_ms = planes, disk_ms
+
+    def __len__(self):
+        return len(self.planes)
+
+
 class Reader:
     """One compressed segment. Holds no open file. refresh() follows a file that grows: with a footer the frame count
     comes from it and the index is loaded at the first read; without, the records are scanned, from where the last
@@ -554,6 +565,18 @@ class Reader:
         if self.transform & T_SPLIT12P:
             data.planes = planes
         return data
+
+    def view(self, k):
+        """Frame k for display: a View when the C module can make one (zstd, split12p; checked as read() does), else what
+        read() gives. A damaged frame goes through read(), which says what is wrong."""
+        if native.planes and np is not None and self.codec == CODEC_ZSTD and self.transform == T_SPLIT12P:
+            t0 = time.perf_counter()
+            payload, crc = self.read_record(k)
+            disk_ms = round(1000 * (time.perf_counter() - t0), 2)
+            planes = native.planes(payload, self.fb, crc)
+            if planes is not None:
+                return View(planes, disk_ms)
+        return self.read(k)
 
     def latest(self):
         """(k, data) of the newest frame that reads back right: the live view of a file being written."""
@@ -672,6 +695,10 @@ def raw_size(path):
 
 def read_frame(path, k):
     return reader(path).read(k)
+
+
+def view_frame(path, k):
+    return reader(path).view(k)
 
 
 def latest_frame(path):

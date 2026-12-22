@@ -156,7 +156,7 @@ def replay_frame(q):
         tail = getattr(n, "refresh_tail", None)   # (a night of our files; the other kinds are not written while read)
         tail() if tail else n.refresh(max_age=0.3)
         g = n.total - 1
-    data, meta = n.frame(g)
+    data, meta = n.view(g)
     meta.update(total=n.total, srv={"read": ms_since(t0)})
     if getattr(data, "disk_ms", None) is not None:
         meta["srv"]["disk"] = data.disk_ms   # the part of "read" spent on the disk; the rest: the decoding

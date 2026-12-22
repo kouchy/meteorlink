@@ -119,7 +119,7 @@ detail. On a fresh machine almost everything is `missing`:
     MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/software/meteorlink
     STEP               REQUIRED  STATE      DETAIL
     packages           required  missing    packages to install: python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
-    build-tools        required  missing    packages to install: build-essential cmake libopencv-dev libzstd-dev
+    build-tools        required  missing    packages to install: build-essential cmake libopencv-dev libzstd-dev zlib1g-dev
     pylon              optional  installed  /opt/pylon/bin/pylon-config, version …
     basler-build       optional  missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
     fmdt-src           required  missing    no /home/observer/software/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)

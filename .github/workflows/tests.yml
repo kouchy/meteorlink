@@ -28,12 +28,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - name: ffmpeg (the videos, the demo and webcam drivers)
+      - name: ffmpeg (the videos, the demo and webcam drivers), libzstd (the C module of the decoding)
         timeout-minutes: 16
         run: |   # a mirror that hangs: stopped after 3 min, then tried again
           for i in 1 2 3; do
             sudo timeout -k 10 60 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update &&
-              sudo timeout -k 10 180 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y --no-install-recommends ffmpeg && exit 0
+              sudo timeout -k 10 180 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y --no-install-recommends ffmpeg libzstd-dev zlib1g-dev && exit 0
             echo "attempt $i failed"
             sudo timeout 60 dpkg --configure -a || true
           done

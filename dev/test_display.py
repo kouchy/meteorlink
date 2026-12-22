@@ -180,20 +180,28 @@ for gain in (0, 1):
           len(cmp_) < len(png))
 
 # segz: the inverse of split12p in pure Python, with numpy (by blocks) and with the C module, built here when there is a compiler
-native.unsplit12p = None
-tmp, C = tempfile.mkdtemp(), None
+native.unsplit12p = native.planes = None
+tmp, C, V, HOME = tempfile.mkdtemp(), None, None, os.path.dirname(native.LIBRARY)
 try:
     if shutil.which("cc"):
         so = os.path.join(tmp, "fastpix.so")
-        subprocess.run(["cc", "-O3", "-shared", "-fPIC", "-o", so, os.path.join(os.path.dirname(native.LIBRARY), "fastpix.c")], check=True)
-        C = native.load(so)
-        check("the C module is built and accepted", C is not None)
+        cc = ["cc", "-O3", "-shared", "-fPIC", "-o"]
+        subprocess.run(cc + [so, os.path.join(HOME, "fastpix.c")], check=True)
+        C, none = native.load(so)
+        check("the C module is built and accepted, without zstd: only the order of the bytes", C is not None and none is None)
         native.ABI += 1
-        check("the C module of another version is refused", native.load(so) is None)
+        check("the C module of another version is refused", native.load(so) == (None, None))
         native.ABI -= 1
+        so = os.path.join(tmp, "fastpix_zstd.so")
+        r = subprocess.run(cc + [so, "-DFASTPIX_ZSTD", os.path.join(HOME, "fastpix.c"), "-lzstd", "-lz"], capture_output=True, text=True)
+        if r.returncode == 0:
+            C, V = native.load(so)
+            check("the C module with zstd is built and accepted", C is not None and V is not None)
+        else:
+            print("no zstd library to build with: the decoding in one pass is not compared")
     else:
         print("no C compiler: the C module is not compared")
-    check("no C module: nothing is loaded, no error", native.load(os.path.join(tmp, "none.so")) is None)
+    check("no C module: nothing is loaded, no error", native.load(os.path.join(tmp, "none.so")) == (None, None))
 finally:
     shutil.rmtree(tmp)
 for size in (0, 3, 3 * 7, 3 * 1000, 3 * 65536, 3 * 65537, 3 * 200001):
@@ -220,6 +228,47 @@ for name, d in (("random", rnd.randbytes(w * h * 3 // 2)), ("dark", dark[:w * h 
     check("display of a %s frame from its planes: the same as from its bytes, every gain, scale and form" % name,
           all(frames.display_image(fr, w, h, "Mono12p", g, 0, 255, a, "linear", f, p) == frames.display_image(d, w, h, "Mono12p", g, 0, 255, a, "linear", f, p)
               for g in range(5) for f in (1, 2, 3) for a in (True, False) for p in (None, "deflate")))
+
+# a compressed segment read for display (Reader.view): the images of read(), the damage refused, what is not zstd left to read()
+if V and segz.codec_available(segz.CODEC_ZSTD)[0]:
+    tmp = tempfile.mkdtemp()
+    try:
+        w, h = 240, 150
+        fb = w * h * 3 // 2
+        raw = [rnd.randbytes(fb), dark, bytes(fb)]
+        paths = {}
+        for codec, tr in (("zstd", None), ("zstd", "identity"), ("none", "split12p")):
+            p = paths[codec, tr] = os.path.join(tmp, "%s_%s.binz" % (codec, tr))
+            wr = segz.Writer(p, w, h, "Mono12p", fb, codec, transform=tr)
+            for d in raw:
+                wr.write(d)
+            wr.close()
+        native.planes = V
+        for (codec, tr), p in paths.items():
+            r = segz.Reader(p)
+            one = (codec, tr) == ("zstd", None)
+            check("view of a segment %s, %s: %s, the same images as its bytes" % (codec, tr or "split12p", "in one pass" if one else "as read()"),
+                  all(isinstance(r.view(k), segz.View if one else segz.Frame) and
+                      frames.display_image(r.view(k), w, h, "Mono12p", g, 0, 255, True, "linear", f, "deflate") ==
+                      frames.display_image(d, w, h, "Mono12p", g, 0, 255, True, "linear", f, "deflate")
+                      for k, d in enumerate(raw) for g in (0, 1, 4) for f in (1, 2)))
+        p = paths["zstd", None]
+        at = segz.Reader(p).all_offsets()[1]
+        with open(p, "r+b") as f:   # the CRC of the record of frame 1: 8 bytes after its start
+            f.seek(at + 8)
+            b = f.read(1)
+            f.seek(at + 8)
+            f.write(bytes([b[0] ^ 1]))
+        r, said = segz.Reader(p), ""
+        try:
+            r.view(1)
+        except segz.SegzError as e:
+            said = str(e)
+        check("view of a damaged frame: refused, and why is said; the others are shown", "CRC mismatch" in said and isinstance(r.view(2), segz.View))
+        native.planes = None
+        check("without the C module, view() is read()", isinstance(r.view(0), segz.Frame) and r.view(0) == raw[0])
+    finally:
+        shutil.rmtree(tmp)
 
 print("%d failure(s)" % FAIL)
 sys.exit(1 if FAIL else 0)

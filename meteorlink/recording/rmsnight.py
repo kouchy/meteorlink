@@ -116,6 +116,9 @@ class PiecesNight(replay.Night):
         return sess.frame(g), {"g": g, "w": x.w, "h": x.h, "fmt": "Mono8", "segment": x.name, "frame": k, "frames": x.frames,
                                 "utc": x.start + k / x.fps}
 
+    def view(self, g):   # nothing faster for the display: these are not our segments
+        return self.frame(g)
+
     def _load_csv(self, s):
         return   # no per-frame times: an FF file starts at the time of its name, its frames follow at its rate
 

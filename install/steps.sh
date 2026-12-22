@@ -107,7 +107,7 @@ NEXT=""                                                 # what the operator has 
 PKGS_BASE="python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git"   # zstandard, lz4: the compressed segments (.binz)
 PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base"   # iw, ip: the network as the Machine tab reads it; dnsmasq: the addresses of a network served
 PKGS_CATALOG="python3-ldap3"                               # the accounts: groups from the LDAP
-PKGS_BUILD="build-essential cmake libopencv-dev libzstd-dev"   # libzstd-dev: the zstd segments of the Basler driver
+PKGS_BUILD="build-essential cmake libopencv-dev libzstd-dev zlib1g-dev"   # libzstd-dev: the zstd segments (Basler driver, decoder); zlib1g-dev: their CRC
 
 # ---------------------------------------------------------------------------------------------------------------- #
 # Output, questions
@@ -362,7 +362,10 @@ apply_decoder() {
     if [ "$DRY" = 0 ] && ! have cc; then info "no C compiler (cc): the step build-tools comes first"; return 11; fi
     [ ! -e "$so" ] || had=1
     # built apart, then moved: a server that runs keeps the file it has open
-    run cc -O3 -shared -fPIC -o "$so.new" "$DECODER_DIR/fastpix.c" || return 1
+    if ! run cc -O3 -shared -fPIC -DFASTPIX_ZSTD -o "$so.new" "$DECODER_DIR/fastpix.c" -lzstd -lz; then
+        info "without the zstd library (step build-tools: libzstd-dev): the part that does not need it is built"
+        run cc -O3 -shared -fPIC -o "$so.new" "$DECODER_DIR/fastpix.c" || return 1
+    fi
     run mv -f "$so.new" "$so" || return 1
     [ "$had" = 1 ] || mf_add decoder build "$so"
     [ "$(unit_state --user is-active "$(dash_unit)")" != active ] || next "Decoding: restart the service to use it: systemctl --user restart $(dash_unit)"

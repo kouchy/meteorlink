@@ -179,9 +179,17 @@ class Night:
         return i, self.segs[i], g - self.starts[i]
 
     def frame(self, g):
+        """(bytes, meta) of frame g."""
+        return self._frame(g, segz.read_frame)
+
+    def view(self, g):
+        """As frame(), for display_image only: the bytes may be a segz.View, faster to make."""
+        return self._frame(g, segz.view_frame)
+
+    def _frame(self, g, read):
         i, s, k = self.locate(g)
         if segz.is_compressed(s.path):
-            data = segz.read_frame(s.path, k)
+            data = read(s.path, k)
         else:
             with open(s.path, "rb") as f:
                 f.seek(k * s.fb)
