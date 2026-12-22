@@ -13,7 +13,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from meteorlink.review import logz, replay  # noqa: E402
+from meteorlink.recording import logz, replay  # noqa: E402
 
 CHECKS = [0, 0]
 RUN = "20261213_174951_run_1"

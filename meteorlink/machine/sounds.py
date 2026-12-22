@@ -25,7 +25,7 @@ import wave
 
 import numpy as np
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 from meteorlink.core import STATE_DIR
 
 SR = 48000

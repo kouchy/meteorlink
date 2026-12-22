@@ -4,12 +4,12 @@ import os
 import threading
 import time
 
-from meteorlink.review import layout, segz
+from meteorlink.recording import layout, segz
 
 from meteorlink.campaign.camera import night_source_label, preview_kind
 from meteorlink.campaign import nightctl
 from meteorlink.campaign.night import current_night
-from meteorlink.review.frames import (
+from meteorlink.recording.frames import (
     PACKS, display_image, frame_to_hi_lo, frame_zero_pct, latest_frame, ms_since, session_info,
 )
 

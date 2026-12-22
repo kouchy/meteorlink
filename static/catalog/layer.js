@@ -1,7 +1,7 @@
 // MeteorLink Catalog: the visitor's own labels of a session ("my labels"), kept in this browser (IndexedDB), never
 // sent to the server. The viewer of MeteorLink Campaign edits them as it edits a ground truth: its requests of the
 // ground truth (/api/gt, /api/gt/save, /delete, /undo, /redo) are answered here, in the same form as the server of
-// MeteorLink Campaign answers them (meteorlink/review/review.py), through the hook up.gtApi. The visitor exports them as
+// MeteorLink Campaign answers them (meteorlink/recording/review.py), through the hook up.gtApi. The visitor exports them as
 // a file, imports one back, starts from a copy of the published labels or from nothing.
 
 const DB = 'meteorlink-catalog', STORE = 'layers', CLASSES = ['meteor', 'false positive', 'plane', 'satellite', 'star', 'other'];

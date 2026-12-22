@@ -37,8 +37,8 @@ const rank = r => ['visitor', 'reader', 'annotator', 'validator', 'admin'].index
 let ROLE = ROLES.includes(localStorage.getItem('catalog_role')) ? localStorage.getItem('catalog_role') : 'visitor';
 // the role of who looks: with accounts (the front server and the LDAP: CAT.account) the one of the account; with
 // --dev-roles (development only) the one chosen in the header, sent with every request
-// --dev-roles also offers the accounts of a simulated LDAP directory (directory.dev.yaml): one taken (LOGIN), its role
-// is the one the real site would give it (roles.dev.yaml and its groups), said by the server (CAT.dev_account)
+// --dev-roles also offers the accounts of a simulated LDAP directory (directory.dev.toml): one taken (LOGIN), its role
+// is the one the real site would give it (roles.dev.toml and its groups), said by the server (CAT.dev_account)
 let LOGIN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(localStorage.getItem('catalog_login') || '') ? localStorage.getItem('catalog_login') : '';
 const devAcc = () => CAT && CAT.dev_account && CAT.dev_account.login ? CAT.dev_account : null;
 // the account signed in (the front server's, or one of the simulated directory): {login, role, name}, else null
@@ -359,7 +359,7 @@ const fpLink = fp => fp ? `<a class="mono" href="/h/${esc(fpShort(fp))}" title="
 function citation(d) {   // the one written by the owner of the dataset, else one made from its description
   if (d.cite) return d.cite;
   const ts = d.sessions.map(s => s.start_utc).filter(x => x != null), year = ts.length ? day(Math.min(...ts)).slice(0, 4) : '';
-  return [d.owner, `${d.title}${year ? ' (' + year + ')' : ''}`, `${CAT.title}, ${location.origin}/d/${d.id}${d.version_now ? ', version ' + d.version_now : ''}`,
+  return [(d.owners || []).join(', '), `${d.title}${year ? ' (' + year + ')' : ''}`, `${CAT.title}, ${location.origin}/d/${d.id}${d.version_now ? ', version ' + d.version_now : ''}`,
           d.doi ? 'doi:' + d.doi : ''].filter(Boolean).join('. ') + '.';
 }
 
@@ -369,8 +369,8 @@ function citation(d) {   // the one written by the owner of the dataset, else on
 // file as it was, and in the audit log; the page is drawn again where it was.
 const pencil = (f, title) => `<button class="btn hicon small edbtn r-${esc(need('describe'))}" type="button" data-edf="${esc(f)}" title="${esc(title)}" aria-label="${esc(title)}">${icon('pencil', 'sm')}</button>`;
 const FIELD_HELP = {title: 'The title, on the cards and the page', summary: 'A paragraph that says what these recordings are', license: 'The licence, e.g. CC-BY-4.0',
-  doi: 'The DOI once one is given (10.xxxx/..., without https://doi.org/)', cite: 'How to cite, as the owner writes it (empty: one is made from the description)',
-  owner: 'Who answers for these recordings'};
+  doi: 'The DOI once one is given (10.xxxx/..., without https://doi.org/)', cite: 'How to cite, as its owners write it (empty: one is made from the description)',
+  owners: 'Who answers for these recordings: a name a line'};
 // The usual licences of open data (SPDX identifiers), what each lets others do; another may be written
 const LICENCES = [
   ['CC-BY-4.0', 'Creative Commons Attribution 4.0', 'Anyone may copy, share and adapt them, commercial uses included, crediting the authors. The usual one for open science data.', 'https://creativecommons.org/licenses/by/4.0/'],
@@ -420,9 +420,10 @@ async function edited(did, fn) {   // a change, then the page again at the same 
   catch (e) { notify('error', 'Not saved: ' + e.message); return; }
   await datasetView(did); scrollTo(0, y);
 }
+const LONG = ['summary', 'cite', 'owners'];   // edited over several lines (owners: a name a line)
 function editWire(d) {
   for (const b of document.querySelectorAll('[data-edf]')) b.onclick = async () => {
-    const f = b.dataset.edf, long = f === 'summary' || f === 'cite', v = d[f] || '';
+    const f = b.dataset.edf, long = LONG.includes(f), v = Array.isArray(d[f]) ? d[f].join('\n') : d[f] || '';
     if (f === 'license') return editLicence(d);
     const yes = await ask({title: 'Edit the ' + (f === 'cite' ? 'citation' : f === 'doi' ? 'DOI' : f), yes: 'Save', html: `<p class="note">${esc(FIELD_HELP[f] || '')}</p>
       ${long ? `<textarea id="ef_v" rows="6" style="width:100%">${esc(v)}</textarea>` : `<input type="text" id="ef_v" style="width:100%" value="${esc(v)}">`}`});
@@ -545,7 +546,7 @@ async function datasetView(id) {
           <dt>${icon('shield-check', 'sm')}fingerprint</dt><dd>${fpLink(d.fingerprint)} <span class="muted">· ${esc(vnow)}</span></dd><dd>${d.fingerprint ? copyBtn(d.fingerprint) : ''}</dd>
           <dt>${icon('external-link', 'sm')}DOI</dt><dd>${doi}</dd><dd>${d.doi ? copyBtn(d.doi) : ''}${ED ? pencil('doi', 'Edit the DOI') : ''}</dd>
           <dt>${icon('file-text', 'sm')}licence</dt><dd class="wrap">${licenceText(d.license)}</dd><dd>${ED ? pencil('license', 'Edit the licence') : ''}</dd>
-          ${d.owner || ED ? `<dt>${icon('user', 'sm')}owner</dt><dd class="wrap">${esc(d.owner || '—')}</dd><dd>${ED ? pencil('owner', 'Edit the owner') : ''}</dd>` : ''}
+          ${(d.owners || []).length || ED ? `<dt>${icon('user', 'sm')}${(d.owners || []).length > 1 ? 'owners' : 'owner'}</dt><dd class="wrap">${esc((d.owners || []).join(', ') || '—')}</dd><dd>${ED ? pencil('owners', 'Edit the owners') : ''}</dd>` : ''}
         </dl></div>
       <h2>${icon('download', 'sm')}Download</h2><div class="panel">
         <p class="note">${esc(size(d.sessions.reduce((a, s) => a + s.bytes, 0)))} in ${plural(d.sessions.reduce((a, s) => a + s.files, 0), 'file')}: too heavy for one
@@ -747,7 +748,7 @@ function propSection(A) {
       || '<tr><td colspan="6" class="note">No proposal yet.</td></tr>'}</tbody></table></div>
     ${decided ? `<div class="actions"><button class="btn small" type="button" id="p_clean">${icon('trash-2', 'sm')}Remove the ${num(decided)} decided</button></div>` : ''}`;
 }
-function propDiff(j) {   // what the comparison of review/proposal.py found, the objects to decide first
+function propDiff(j) {   // what the comparison of recording/proposal.py found, the objects to decide first
   if (!j.diff) return `<span class="note err">${esc(j.diff_error || 'cannot be compared now')}</span>`;
   const D = j.diff, p = j.proposal, c = D.count, at = g => `/d/${esc(p.dataset)}/${esc(p.session)}?g=${+g || 0}&proposal=${encodeURIComponent(p.id)}`;
   const rows = D.rows.filter(r => r.status !== 'same').slice(0, 200).map(r => `<li>${chip(r.status, r.status === 'new' ? 'ok' : 'warn')}
@@ -816,7 +817,7 @@ async function adminView(tab) {
   if (!admin()) {
     const A = CAT.account;
     view().innerHTML = `<div class="empty">${icon('shield-check')}<b>For the team only.</b><span>${CAT.dev_roles ? 'Choose <b>Validator</b> or <b>Admin</b> in the header (development roles).'
-      : A && A.login ? `Signed in as <b>${esc(A.login)}</b>, ${esc(A.role)}: the administration is for a validator or an admin (roles.yaml).`
+      : A && A.login ? `Signed in as <b>${esc(A.login)}</b>, ${esc(A.role)}: the administration is for a validator or an admin (roles.toml).`
       : `Sign in with the account of the laboratory${A && A.login_url ? ` (<a href="${esc(A.login_url)}">sign in</a>)` : ''}.`}</span>
       <a class="btn" href="/">${icon('arrow-left')}Back to the datasets</a></div>`;
     return;
@@ -859,7 +860,7 @@ function aDatasets(box, A) {
         <span class="licnow" data-licnow>${licenceText(d.license)}</span></span><span class="note">${esc(f.help)}</span>
         <button class="btn small" type="button" data-lic>${icon('list', 'sm')}Choose…</button><span class="note" data-said="license"></span></div>`
       : `<div class="afield"><label class="wide">${esc(k)}${f.required ? ' *' : ''}
-        ${k === 'summary' || k === 'cite' ? `<textarea data-field="${k}" maxlength="${f.max}" rows="3">${esc(d[k])}</textarea>` : `<input type="text" data-field="${k}" maxlength="${f.max}" value="${esc(d[k])}">`}</label>
+        ${LONG.includes(k) ? `<textarea data-field="${k}" maxlength="${f.max}" rows="3">${esc(Array.isArray(d[k]) ? d[k].join('\n') : d[k])}</textarea>` : `<input type="text" data-field="${k}" maxlength="${f.max}" value="${esc(d[k])}">`}</label>
         <span class="note">${esc(f.help)}</span><button class="btn small" type="button" data-save="${k}">${icon('check', 'sm')}Save</button><span class="note" data-said="${k}"></span></div>`).join('');
     const save = async (b, k, v) => {
       const said = document.querySelector(`[data-said="${k}"]`);
@@ -929,7 +930,7 @@ function aDownloads(box, A) {
         || '<tr><td colspan="5" class="note">Nothing downloaded yet.</td></tr>'}</tbody></table></div>`;
 }
 
-// the settings of the site (settings.yaml in the catalog folder): one row each, saved one by one
+// the settings of the site (settings.toml in the catalog folder): one row each, saved one by one
 function aSettings(box, A) {
   const S = A.settings, groups = {};
   for (const x of S.settings) (groups[x.key.split('.')[0]] = groups[x.key.split('.')[0]] || []).push(x);
@@ -937,15 +938,14 @@ function aSettings(box, A) {
   box.innerHTML = `<p class="note">Kept in <span class="mono">${esc(S.file)}</span> of the catalog folder (its comments too): changed here one at a time, or by hand. A value
       missing or not valid takes its default. What is written at the installation (title, folders, address of the site, accounts) stays in
       <span class="mono">catalog.toml</span>.</p>
-    ${S.writable ? '' : `<p class="note err">ruamel.yaml is not installed on the server (python3-ruamel.yaml): the defaults hold and cannot be changed here.</p>`}
     ${errs.length ? `<div class="note err">${errs.map(([k, e]) => `<div><span class="mono">${esc(k)}</span>: ${esc(e)}</div>`).join('')}</div>` : ''}
     ${Object.entries(groups).map(([g, xs]) => `<div class="panel rolep r-admin setpanel"><h3>${icon({downloads: 'download', proposals: 'upload', names: 'user'}[g] || 'settings')}${esc(S.groups[g] || g)} ${roleBadge('admin')}</h3>
       <div class="setlist">${xs.map(x => `<div class="setline${x.type === 'names' ? ' wide' : ''}"><label for="s_${esc(x.key)}"><b>${esc(x.help)}</b><span class="mono muted">${esc(x.key)} · default ${
           x.type === 'bool' ? (x.default ? 'yes' : 'no') : x.type === 'names' ? 'none' : esc(x.default) + (x.unit ? ' ' + esc(x.unit) : '') + ` · from ${esc(x.min)} to ${esc(x.max)}`}</span></label>
-        <span class="setin">${x.type === 'bool' ? `<input type="checkbox" id="s_${esc(x.key)}" data-set="${esc(x.key)}"${x.value ? ' checked' : ''}${S.writable ? '' : ' disabled'}>`
-          : x.type === 'names' ? `<textarea id="s_${esc(x.key)}" data-set="${esc(x.key)}" rows="3" placeholder="a name a line"${S.writable ? '' : ' disabled'}>${esc((x.value || []).join('\n'))}</textarea>`
-          : `<input type="number" id="s_${esc(x.key)}" data-set="${esc(x.key)}" value="${esc(x.value)}" min="${x.min}" max="${x.max}" step="${x.integer ? 1 : 'any'}"${S.writable ? '' : ' disabled'}>`}${x.unit ? `<span class="muted">${esc(x.unit)}</span>` : ''}</span>
-        <span class="setact"><button class="btn small" type="button" data-sset="${esc(x.key)}"${S.writable ? '' : ' disabled'}>${icon('check', 'sm')}Save</button>
+        <span class="setin">${x.type === 'bool' ? `<input type="checkbox" id="s_${esc(x.key)}" data-set="${esc(x.key)}"${x.value ? ' checked' : ''}>`
+          : x.type === 'names' ? `<textarea id="s_${esc(x.key)}" data-set="${esc(x.key)}" rows="3" placeholder="a name a line">${esc((x.value || []).join('\n'))}</textarea>`
+          : `<input type="number" id="s_${esc(x.key)}" data-set="${esc(x.key)}" value="${esc(x.value)}" min="${x.min}" max="${x.max}" step="${x.integer ? 1 : 'any'}">`}${x.unit ? `<span class="muted">${esc(x.unit)}</span>` : ''}</span>
+        <span class="setact"><button class="btn small" type="button" data-sset="${esc(x.key)}">${icon('check', 'sm')}Save</button>
           ${x.set ? `<button class="btn small" type="button" data-sdef="${esc(x.key)}" title="Back to the default (${esc(x.default)})">${icon('rotate-ccw', 'sm')}</button>` : ''}
           <span class="note" data-ssaid="${esc(x.key)}"></span></span></div>`).join('')}</div></div>`).join('')}`;
   const save = async (key, value, b) => {
@@ -961,13 +961,13 @@ function aSettings(box, A) {
   for (const b of document.querySelectorAll('[data-sdef]')) b.onclick = () => save(b.dataset.sdef, null, b);
 }
 
-// the roles: who has which (roles.yaml: logins and groups of the LDAP), what each may do, in its colour
+// the roles: who has which (roles.toml: logins and groups of the LDAP), what each may do, in its colour
 function aRoles(box, A) {
   const R = A.roles, S = A.accounts;
   const list = v => (v || []).join(', ');
   box.innerHTML = `<p class="note">An account takes the highest role among those of its login and of its groups. An account in none is a reader, as a visitor.
       ${R.live ? 'Signed in by the front server (the LDAP of the laboratory).' : A.directory && A.directory.startsWith('simulated')
-        ? 'The LDAP is not connected yet (development roles): a simulated directory (<span class="mono">directory.dev.yaml</span>) gives the accounts of the menu of the role and their groups, searched as the real one will be.'
+        ? 'The LDAP is not connected yet (development roles): a simulated directory (<span class="mono">directory.dev.toml</span>) gives the accounts of the menu of the role and their groups, searched as the real one will be.'
         : 'The LDAP is not connected yet (development roles): the roles are ready for when it is.'}
       Kept in <span class="mono">${esc(R.file)}</span> of the catalog folder, read again when it changes; the file before a change is kept as <span class="mono">${esc(R.file)}.bak</span>.</p>
     ${R.error ? `<p class="note err">${esc(R.error)}</p>` : ''}${S && S.ldap_error ? `<p class="note err">The directory did not answer the last time: ${esc(S.ldap_error)}.</p>` : ''}
@@ -1003,7 +1003,7 @@ function aRoles(box, A) {
 }
 
 // who is in the groups of the roles, as the directory says (the real LDAP, or the simulated one of --dev-roles): each
-// login with its name and the role it gets; the groups of roles.yaml and those of DEFAULT_GROUPS (meteorlink_*)
+// login with its name and the role it gets; the groups of roles.toml and those of DEFAULT_GROUPS (meteorlink_*)
 function membersSection(A) {
   const M = A.members;
   if (!M) return '';

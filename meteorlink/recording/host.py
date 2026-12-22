@@ -1,9 +1,9 @@
-"""What review/ asks of the application that embeds it.
+"""What recording/ asks of the application that embeds it.
 
-review/ reads recorded nights: segments, frames, detections, ground truth. It does not know where the nights are,
+recording/ reads recorded nights: segments, frames, detections, ground truth. It does not know where the nights are,
 nor whether one is being written: the application says so by giving a Host. MeteorLink
-Campaign gives one that looks at the disks and at the running acquisition (campaign/reviewhost.py); a catalog
-gives one that reads its index. Without a host, review/ sees no night at all.
+Campaign gives one that looks at the disks and at the running acquisition (campaign/recordinghost.py); a catalog
+gives one that reads its index. Without a host, recording/ sees no night at all.
 """
 
 
@@ -28,7 +28,7 @@ class Host:
         return 15
 
 
-HOST = [Host()]   # one place, so that every module of review/ sees the host given later
+HOST = [Host()]   # one place, so that every module of recording/ sees the host given later
 
 
 def host():

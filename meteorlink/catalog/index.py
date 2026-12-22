@@ -13,10 +13,10 @@ import datetime as dt
 
 from meteorlink.catalog import fingerprint
 from meteorlink.catalog import model
-from meteorlink.review import formats
+from meteorlink.recording import formats
 
 INDEX_FILE = "index.json"
-VERSION = 3   # 3: the labelled objects of every session (search)
+VERSION = 4   # 3: the labelled objects of every session (search); 4: owners, a list
 
 
 def measure(folder, fmt, fcache=None):

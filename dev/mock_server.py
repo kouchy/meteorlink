@@ -43,10 +43,10 @@ ROOT = os.path.dirname(HERE)
 STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, ROOT)
 from meteorlink import roles  # noqa: E402  (the real roles: operator / observer, login, people connected)
-from meteorlink.review import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
-from meteorlink.review import proposal     # noqa: E402  (the real comparison of a proposal of labels with the ground truth)
-from meteorlink.review import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
-from meteorlink.review import frames       # noqa: E402  (the real compact form of a frame, planes_of, with numpy)
+from meteorlink.recording import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
+from meteorlink.recording import proposal     # noqa: E402  (the real comparison of a proposal of labels with the ground truth)
+from meteorlink.recording import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
+from meteorlink.recording import frames       # noqa: E402  (the real compact form of a frame, planes_of, with numpy)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import netconf      # noqa: E402  (the real checks of a change of the network)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
@@ -1714,7 +1714,7 @@ def all_presets(w):
 
 
 def presets_api(w):
-    from meteorlink.review.fmdtparams import FMDT_MORE
+    from meteorlink.recording.fmdtparams import FMDT_MORE
     return {"presets": list(all_presets(w).values()), "shipped_dir": HOME + "/workspace/meteorlink/presets/fmdt", "user_dir": USER_PRESETS,
             "params": [{"key": k, "opt": o, "min": r[0], "max": r[1], "int": i} for k, _, o, r, i in FMDT_PARAMS],
             "more": [{"key": k, "opt": o, "min": r[0], "max": r[1], "int": i, "help": h} for k, o, r, i, h in FMDT_MORE]}
@@ -2225,7 +2225,7 @@ VIDEO_LOCK = threading.Lock()
 
 
 def replay_video(w, now, q, out=None):
-    """The real video of meteorlink/review/video.py, of the frames of a demo night (as review.replay_video)."""
+    """The real video of meteorlink/recording/video.py, of the frames of a demo night (as review.replay_video)."""
     codec = video.available()
     if not codec:
         raise video.VideoError("no video on this machine: ffmpeg is not installed")
@@ -2665,7 +2665,7 @@ def machine_checks(w):
     step = lambda *st: "~/meteorlink/install/install.sh --profile campaign --only " + ",".join(st)   # as machine.install_step()
     add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked", step("sleep-off"))
     add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", step("linger"))
-    add("Dashboard service enabled", True, "meteorlink-campaign: enabled", step("dashboard-service"))
+    add("Dashboard service enabled", True, "meteorlink-campaign: enabled", step("service"))
     gps = not w.problems
     add("Clock on the chosen source", gps, "chosen: GPS; chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
         "choose the source in the section Chrony of this tab; if its buttons are refused: " + step("timesource"))

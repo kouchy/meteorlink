@@ -48,7 +48,7 @@ Every change is saved at once. Several people may label the same night:
 
 **Stats ▾**, above the list of the objects, gives the precision and the recall of the detection. A detection and a label
 are the same object when they overlap in time and are close in the image. Where one meteor was cut in several tracks,
-link them (++k++): they then count as one. The exact rule: [how detections and labels are paired](../../dev/modules/review.md#how-detections-and-labels-are-paired).
+link them (++k++): they then count as one. The exact rule: [how detections and labels are paired](../../dev/modules/recording.md#how-detections-and-labels-are-paired).
 
 **⤓ fmdt-check file** saves the labels for the tools of FMDT.
 

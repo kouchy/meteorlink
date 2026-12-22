@@ -5,7 +5,7 @@ import glob
 import os
 import time
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 from meteorlink.core import iso, read_json, write_json
 from meteorlink.campaign import nightctl, nightrun
 from meteorlink.campaign.procs import scan_procs

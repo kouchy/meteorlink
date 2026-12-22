@@ -6,4 +6,3 @@ numpy>=1.24                                 # sounds of the dashboard, composite
 zstandard>=0.22; python_version < "3.14"    # zstd segments (.binz): built in from Python 3.14 (compression.zstd)
 lz4>=4.0                                    # optional: write lz4 segments (reading them works without it, slowly)
 ldap3>=2.9                                  # Catalog with [accounts]: the groups of a login in the LDAP (python3-ldap3)
-ruamel.yaml>=0.17                           # Catalog with [accounts]: roles.yaml, comments kept (python3-ruamel.yaml)

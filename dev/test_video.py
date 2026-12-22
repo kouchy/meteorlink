@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the videos of frames (meteorlink/review/video.py). Plain python3, no pytest; the videos are written in a
+"""Tests of the videos of frames (meteorlink/recording/video.py). Plain python3, no pytest; the videos are written in a
 temporary folder, then read back with ffprobe. Without ffmpeg only the checks of the settings run.
 
     python3 dev/test_video.py
@@ -16,7 +16,7 @@ import time
 import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from meteorlink.review import video   # noqa: E402
+from meteorlink.recording import video   # noqa: E402
 
 FAILS = []
 N = [0]

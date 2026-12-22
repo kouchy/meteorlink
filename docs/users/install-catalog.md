@@ -34,11 +34,11 @@ Three steps are required, and the installer asks before each:
 
 | Step | What it does |
 |------|--------------|
-| `packages` | Python, numpy, zstandard and lz4 (the compressed segments), ffmpeg (the videos made on request), git, and the two packages of the accounts: `python3-ldap3` (the groups of a login) and `python3-ruamel.yaml` (`roles.yaml`) |
+| `packages` | Python, numpy, zstandard and lz4 (the compressed segments), ffmpeg (the videos made on request), git, and `python3-ldap3` (accounts: the groups of a login) |
 | `linger` | the services of your user start at boot, without anyone logged in |
-| `dashboard-service` | the service `meteorlink-catalog`: `catalog.py serve` on your catalog folder, at every boot |
+| `service` | the service `meteorlink-catalog`: `catalog.py serve` on your catalog folder, at every boot |
 
-`dashboard-service` asks for the catalog folder (`~/catalog` by default) and for extra arguments of `catalog.py serve`
+`service` asks for the catalog folder (`~/catalog` by default) and for extra arguments of `catalog.py serve`
 (empty is fine: it listens on `127.0.0.1:8080`). While that folder has no `catalog.toml`, the service is enabled
 but not started: it is started at step 5.
 
@@ -116,7 +116,7 @@ journalctl --user -u meteorlink-catalog -f      # what it prints
 ```
 
 From now on it starts at boot and comes back after a crash. It does not need a restart when the index changes.
-To change its folder or its port, run `install.sh --profile catalog --only dashboard-service` again: it
+To change its folder or its port, run `install.sh --profile catalog --only service` again: it
 shows the difference and asks before writing.
 
 What the site itself records (actions of the signed-in users, downloads, runs of FMDT) goes to plain files of the catalog
@@ -127,7 +127,7 @@ folder: [The logs of the Catalog](catalog-logs.md).
 - **HTTPS and limits**: put nginx or Apache in front. `system/nginx-catalog.conf` is an example to adapt (the
   name of the site, the certificates); set `url` in `catalog.toml` to the public address of the site. Why each line
   is there: [Security of a public site](security.md#what-you-must-do).
-- **Accounts**: the front server signs people in (LDAP) and passes the login; `roles.yaml` gives them
+- **Accounts**: the front server signs people in (LDAP) and passes the login; `roles.toml` gives them
   their rights. See [Accounts](catalog/accounts.md).
 - **What stays private**: a dataset with `visibility = ["group"]` exists only for the accounts of that group. See
   [Security](security.md).
@@ -140,5 +140,5 @@ folder: [The logs of the Catalog](catalog-logs.md).
 | `check`: *unknown key* | a typing mistake in a description | the message names the file and the key |
 | the site shows nothing new | the index was made before the change | `./catalog.py index ~/catalog` |
 | the service is *inactive (dead)* after the installation | there was no `catalog.toml` yet | describe the catalog (step 2), then `systemctl --user start meteorlink-catalog` |
-| *Address already in use* | something else listens on 8080 | `install.sh --profile catalog --only dashboard-service`, extra arguments `--port 8081`; the same port in the front server |
-| every account is a reader | `python3-ldap3` or `python3-ruamel.yaml` is missing | `install.sh --profile catalog --only packages`; the server says why when it starts |
+| *Address already in use* | something else listens on 8080 | `install.sh --profile catalog --only service`, extra arguments `--port 8081`; the same port in the front server |
+| the members of a group are readers | `python3-ldap3` is missing | `install.sh --profile catalog --only packages`; the server says why when it starts |

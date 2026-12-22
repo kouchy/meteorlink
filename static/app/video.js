@@ -1,6 +1,6 @@
 // MeteorLink Campaign: a video (MP4) of frames of a recorded night, from a button of the ground truth bar. What it
 // asks and how is shared with MeteorLink Catalog (replay/video.js); the server makes it with ffmpeg
-// (meteorlink/review/video.py). To look at and to show: the frames themselves are those of the night.
+// (meteorlink/recording/video.py). To look at and to show: the frames themselves are those of the night.
 
 import {$, ask, notify} from './base/core.js';
 import {R, rRecorded} from './replay/source.js';

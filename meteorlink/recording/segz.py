@@ -32,7 +32,7 @@ import threading
 import time
 import zlib
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
 try:
     import numpy as np

@@ -19,7 +19,7 @@ says how to read it, its licence and how to cite it. Each choice shows its weigh
 
 !!! tip "Read an extract in Python"
     ```python
-    from meteorlink.review import formats
+    from meteorlink.recording import formats
     s = formats.open_session("the_unzipped_folder")
     print(s.frames, s.width, s.height)
     pixels = s.pixels(0)      # the first frame

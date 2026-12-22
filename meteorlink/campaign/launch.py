@@ -17,7 +17,7 @@ from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
 START_LOCK = threading.Lock()
 END_MAX_H = 48      # an end moved further away than this is a mistake of date

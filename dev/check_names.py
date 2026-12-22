@@ -10,9 +10,9 @@ may be a button nobody presses before the night. This reads the files without ru
   - a function that rebinds, with `global`, a name the file got with `from module import name` (the other files would
     keep the old value);
   - an import cycle between the files of the dashboard;
-  - an import that goes against the layers of the package: `meteorlink.review` reads recorded nights and must work
+  - an import that goes against the layers of the package: `meteorlink.recording` reads recorded nights and must work
     without the rest, so it imports only itself and `meteorlink.core` (what it needs from the application comes
-    through `review/host.py`); `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`.
+    through `recording/host.py`); `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`.
 
     python3 dev/check_names.py            campaign.py, catalog.py, tools/*.py, the meteorlink package, drivers/
     python3 dev/check_names.py a.py b.py  these files only (the others are still read to resolve `module.name`)
@@ -75,7 +75,7 @@ class File:
 
 
 def module_name(path):
-    """Dotted name of a file of the dashboard: campaign.py -> campaign, meteorlink/review/segz.py -> meteorlink.review.segz."""
+    """Dotted name of a file of the dashboard: campaign.py -> campaign, meteorlink/recording/segz.py -> meteorlink.recording.segz."""
     rel = os.path.splitext(os.path.relpath(path, ROOT))[0].split(os.sep)
     if rel[:2] == ["drivers", "common"]:   # the drivers put drivers/common on their path: imported as mldriver
         return rel[-1]
@@ -163,8 +163,8 @@ def cycles(files):
 
 
 # package -> the packages of the dashboard it may import (itself is always allowed); a package not listed may import all
-LAYERS = {"meteorlink.review": {"meteorlink.core"},
-          "meteorlink.catalog": {"meteorlink.core", "meteorlink.review"}}
+LAYERS = {"meteorlink.recording": {"meteorlink.core"},
+          "meteorlink.catalog": {"meteorlink.core", "meteorlink.recording"}}
 
 
 def layer_breaks(files):

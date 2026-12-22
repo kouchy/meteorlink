@@ -18,7 +18,7 @@ from meteorlink.machine import machine
 from meteorlink.machine import netconf
 from meteorlink.machine import sounds
 from meteorlink.machine import timesource
-from meteorlink.review import replay
+from meteorlink.recording import replay
 from meteorlink import roles
 
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
@@ -30,11 +30,11 @@ from meteorlink.campaign.live import black_measure, compress_estimate, live_fram
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
 from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
-from meteorlink.review.review import (
+from meteorlink.recording.review import (
     clip_allowed, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
     replay_sources, replay_video, web_clip,
 )
-from meteorlink.review import video
+from meteorlink.recording import video
 from meteorlink.campaign.status import build_status, past_paths
 from meteorlink.campaign.units import UNITS
 

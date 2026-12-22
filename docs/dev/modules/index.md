@@ -3,7 +3,7 @@
 | Package | Role | Page |
 |---|---|---|
 | `meteorlink.core`, `roles`, `web` | shared helpers; the roles and the routes of Campaign | [Core](core.md), [the HTTP API](../api.md) |
-| `meteorlink.review` | reads a recorded night: formats, frames, replay, tracks, ground truth (shared) | [Review](review.md) |
+| `meteorlink.recording` | reads a recorded night: formats, frames, replay, tracks, ground truth (shared) | [Recording](recording.md) |
 | `meteorlink.campaign` | drives a night: the camera drivers, the night runner, FMDT and its presets, disks, checks, status | [Campaign](campaign.md) |
 | `meteorlink.catalog` | MeteorLink Catalog | [Catalog](catalog.md) |
 | `meteorlink.machine` | the computer: network and the roles of its interfaces, audio, sounds, time source | [Machine](machine.md) |

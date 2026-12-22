@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 from meteorlink.campaign import nightrun  # noqa: E402
-from meteorlink.review import logz  # noqa: E402
+from meteorlink.recording import logz  # noqa: E402
 
 FAKE_FMDT = os.path.join(HERE, "fake_fmdt.py")
 VERBOSE = "-v" in sys.argv
@@ -581,7 +581,7 @@ def test_two_cameras(tmp):
     """Two cameras at once: a runner each (STATE_DIR/nights/<id>), its folder <night>/<camera> of a night of layout 3,
     its FIFO; what Campaign reads of them (nightctl, night.current_nights)."""
     from meteorlink.campaign import nightctl, night as nightmod
-    from meteorlink.review import layout
+    from meteorlink.recording import layout
     state = os.path.join(tmp, "state")
     root = os.path.join(tmp, "nights", "2026-12-20")
     procs = {}

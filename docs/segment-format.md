@@ -7,7 +7,7 @@ the same frames, **without any loss**: decoding it gives the `.bin` back byte fo
 the folder of their camera, and the `session_*.json` in its `acquisition/`
 ([The folder of a night](users/night-layout.md)).
 
-This document is the reference. `tools/segz.py` (reader, writer, command line; the code is in `meteorlink/review/segz.py`) is one implementation of it.
+This document is the reference. `tools/segz.py` (reader, writer, command line; the code is in `meteorlink/recording/segz.py`) is one implementation of it.
 
 Design in one paragraph: every frame is compressed **on its own** (any frame is read in O(1), a damaged frame costs
 that frame only), in a self-describing **record**; records are appended one after the other, which is all a writer

@@ -31,13 +31,13 @@ import time
 import zipfile
 
 from meteorlink.catalog import runner   # the 8-bit frames as FMDT got them (black level, shift): the RMS extract
-from meteorlink.review import layout
-from meteorlink.review import replay
-from meteorlink.review.formats import rms
-from meteorlink.review.formats import rms_write
-from meteorlink.review.formats import video
-from meteorlink.review import segz
-from meteorlink.review.frames import frame_to_hi_lo
+from meteorlink.recording import layout
+from meteorlink.recording import replay
+from meteorlink.recording.formats import rms
+from meteorlink.recording.formats import rms_write
+from meteorlink.recording.formats import video
+from meteorlink.recording import segz
+from meteorlink.recording.frames import frame_to_hi_lo
 
 EXTRACT_MAX_BYTES = 2 * 10 ** 9      # frames of one extract, as the camera gave them
 EXTRACTS = threading.BoundedSemaphore(2)   # extracts being made at the same time: each one reads and writes as fast as it can
@@ -529,7 +529,7 @@ truth that overlap these frames. SHA256SUMS lets you check every file (sha256sum
 
 To read it with the MeteorLink Python package:
 
-    from meteorlink.review import formats
+    from meteorlink.recording import formats
     s = formats.open_session("<this folder>", "meteorlink-segments")
     pixels = s.pixels(0)        # first frame of the extract, one value per pixel
     utc = s.time_of(0)          # its UTC time, seconds since 1970
@@ -545,7 +545,7 @@ class). SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
 
 To read it with the MeteorLink Python package:
 
-    from meteorlink.review import formats
+    from meteorlink.recording import formats
     s = formats.open_session("<this folder>", "rms-ff")
     s.frame(0), s.tracks()
 """

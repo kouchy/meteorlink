@@ -7,14 +7,14 @@ meteorlink/                 the repository
   campaign.py               MeteorLink Campaign: serve (the dashboard of the night), set-operator-password
   catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
   tools/                    command line tools, each a thin entry point into the package (tools/README.md)
-    segz.py                 the compressed raw segments (.binz); the code is review/segz.py
-    logz.py                 the FMDT per-frame logs (.logz); the code is review/logz.py
-    night.py                the folder of a night: migrate (layout 1 or 2 to layout 3); the code is review/layout.py
+    segz.py                 the compressed raw segments (.binz); the code is recording/segz.py
+    logz.py                 the FMDT per-frame logs (.logz); the code is recording/logz.py
+    night.py                the folder of a night: migrate (layout 1 or 2 to layout 3); the code is recording/layout.py
   nightrun.py               the night runner, started by Campaign in its own systemd unit; the code is campaign/nightrun.py
   meteorlink/               the Python package
     core.py                   shared state and helpers: configuration, JSON files written atomically, commands
     roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes (docs/dev/api.md)
-    review/                   reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
+    recording/                reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
     campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
     machine/                  the computer itself: network and its roles, audio, sounds, time source
     catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner
@@ -44,24 +44,24 @@ The package is in layers, and **an import never goes up**:
 
 ```mermaid
 flowchart BT
-  core[meteorlink.core] --> review[meteorlink.review]
+  core[meteorlink.core] --> recording[meteorlink.recording]
   core --> machine[meteorlink.machine]
-  review --> machine
-  review --> campaign[meteorlink.campaign]
+  recording --> machine
+  recording --> campaign[meteorlink.campaign]
   machine --> campaign
-  review --> catalog[meteorlink.catalog]
+  recording --> catalog[meteorlink.catalog]
   campaign --> web[meteorlink.web, meteorlink.roles]
   machine --> web
-  review --> web
+  recording --> web
 ```
 
 An arrow goes from a module to one that may import it.
 
-- `meteorlink.review` reads recorded nights and must work without the rest: it imports only itself and
-  `meteorlink.core`. What it needs from an application comes through `review/host.py`.
+- `meteorlink.recording` reads recorded nights and must work without the rest: it imports only itself and
+  `meteorlink.core`. What it needs from an application comes through `recording/host.py`.
 - `meteorlink.catalog` never imports `meteorlink.campaign` nor `meteorlink.machine`: the Catalog runs on a server
   with no camera. Its routes are in `meteorlink/catalog/web.py`.
-- `meteorlink.machine` imports `meteorlink.core` and one module of the review, `review.layout` (the sounds need
+- `meteorlink.machine` imports `meteorlink.core` and one module of the recordings, `recording.layout` (the sounds need
   the folder of a night). What it needs from the campaign (is a night running?) is handed to it by `campaign.py`.
 - `meteorlink.web` and `meteorlink.roles` are Campaign's HTTP side, above everything else; nothing imports them
   but `campaign.py`.
@@ -71,8 +71,8 @@ An arrow goes from a module to one that may import it.
   `replay/` (shows and labels a night), the rest (drives the campaign). A lower layer reaches a higher one only
   through a hook of `base/hooks.js`.
 
-`dev/check_names.py` refuses the two imports that matter most (`meteorlink.review` may import only itself and
-`meteorlink.core`; `meteorlink.catalog` only itself, `meteorlink.core` and `meteorlink.review`), any relative import
+`dev/check_names.py` refuses the two imports that matter most (`meteorlink.recording` may import only itself and
+`meteorlink.core`; `meteorlink.catalog` only itself, `meteorlink.core` and `meteorlink.recording`), any relative import
 in these two packages and any cycle of imports at load time. The other rules above are kept by review, not by a
 tool. `dev/check_page.py` checks the layers of the browser side. Run both before every commit
 ([tests and checks](testing.md)).

@@ -1,5 +1,5 @@
 // Tests of static/catalog/layer.js, the visitor's own labels of MeteorLink Catalog: its answers must be those the
-// viewer of MeteorLink Campaign expects from the server (meteorlink/review/review.py: gt_list, gt_save, gt_delete,
+// viewer of MeteorLink Campaign expects from the server (meteorlink/recording/review.py: gt_list, gt_save, gt_delete,
 // gt_undo, gt_redo). Run: node dev/test_layer.mjs (a small IndexedDB in memory stands for the browser's).
 
 // ---- a small IndexedDB: one database, one store, get / put / delete, transactions that complete at once ----

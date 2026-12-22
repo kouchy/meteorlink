@@ -89,7 +89,7 @@ nav = [
     { "Modules" = [
       "dev/modules/index.md",
       "dev/modules/core.md",
-      "dev/modules/review.md",
+      "dev/modules/recording.md",
       "dev/modules/campaign.md",
       "dev/modules/catalog.md",
       "dev/modules/machine.md",

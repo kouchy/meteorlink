@@ -20,8 +20,8 @@ import types
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from meteorlink.review import segz      # noqa: E402
-from meteorlink.review import replay    # noqa: E402
+from meteorlink.recording import segz      # noqa: E402
+from meteorlink.recording import replay    # noqa: E402
 
 W, H = 64, 48
 FB12, FB8 = W * H * 3 // 2, W * H
@@ -473,8 +473,8 @@ def test_server(tmp):
         except ImportError:   # sounds.py needs numpy; nothing here uses it
             sys.modules["meteorlink.machine.sounds"] = types.ModuleType("meteorlink.machine.sounds")
     from meteorlink.campaign.status import newest_segment
-    from meteorlink.review.frames import frame_to_hi_lo, latest_frame
-    from meteorlink.review.review import GtContext
+    from meteorlink.recording.frames import frame_to_hi_lo, latest_frame
+    from meteorlink.recording.review import GtContext
     data, meta = latest_frame(night)
     assert data == fd[-1] and meta["segment"] == names[3] + ".binz" and meta["frame_in_segment"] == 6, meta
     hi, lo = frame_to_hi_lo(data, W, H, "Mono12p")
@@ -494,12 +494,12 @@ def test_server(tmp):
 
 
 def test_review_alone(tmp):
-    """review/ works without the rest: it loads no module of the campaign, sees no night without a host, and reads
+    """recording/ works without the rest: it loads no module of the campaign, sees no night without a host, and reads
     the nights a host gives."""
     night = test_night_scan(tmp)[0]
     code = r"""
 import os, sys
-from meteorlink.review import host, review
+from meteorlink.recording import host, review
 loaded = sorted(m for m in sys.modules if m.startswith(("meteorlink.campaign", "meteorlink.machine", "meteorlink.web")))
 assert not loaded, loaded
 night = sys.argv[1]

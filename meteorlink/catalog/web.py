@@ -45,15 +45,15 @@ from meteorlink.catalog import runner
 from meteorlink.catalog import thumbnail
 from meteorlink.catalog import videojobs
 from meteorlink.core import HERE
-from meteorlink.review import fmdtparams
-from meteorlink.review import formats
-from meteorlink.review import groundtruth
-from meteorlink.review import host
-from meteorlink.review import proposal as compare
-from meteorlink.review import replay
-from meteorlink.review import review
-from meteorlink.review import overlay
-from meteorlink.review import video
+from meteorlink.recording import fmdtparams
+from meteorlink.recording import formats
+from meteorlink.recording import groundtruth
+from meteorlink.recording import host
+from meteorlink.recording import proposal as compare
+from meteorlink.recording import replay
+from meteorlink.recording import review
+from meteorlink.recording import overlay
+from meteorlink.recording import video
 
 STATIC = os.path.join(HERE, "static")
 # What is served besides the page: its own files, and what it shares with MeteorLink Campaign: the style sheets, the
@@ -95,7 +95,7 @@ BODIES_LOCK = threading.Lock()
 READ = {}                                  # (dataset, session, index time) -> what the reader found: (tracks..., labels)
 READ_MAX = 6
 TRACK_HIDE = ("clip",)                     # what a track does not tell a visitor: the clip is a file of the night, not served
-PUBLIC_DATASET = ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "cite", "owner",
+PUBLIC_DATASET = ("id", "title", "summary", "event", "campaign", "platform", "format", "license", "doi", "cite", "owners",
                   "sensor", "optics", "settings", "position", "former_ids", "fingerprint", "version_now")
 PUBLIC_SESSION = ("id", "title", "frames", "width", "height", "pixel_format", "bit_depth", "fps", "start_utc", "end_utc",
                   "files", "bytes", "labels", "kind", "fingerprint")
@@ -106,7 +106,7 @@ CAMPAIGN_RE = re.compile(r"/c/([a-z0-9][a-z0-9-]{0,63})/?")
 EVENT_RE = re.compile(r"/e/([a-z0-9][a-z0-9-]{0,63})/?")
 HASH_RE = re.compile(r"/h/(?:sha256:)?([0-9a-f]{%d,64})/?" % fingerprint.SHORT)
 INT_RE = re.compile(r"-?\d{1,12}")
-VIEWER_FORMATS = ("meteorlink-segments", "rms-ff", "video")   # what the viewer and the videos read (review/rmsnight.py for RMS and videos); the others: their files
+VIEWER_FORMATS = ("meteorlink-segments", "rms-ff", "video")   # what the viewer and the videos read (recording/rmsnight.py for RMS and videos); the others: their files
 EXTRACT_FORMATS = ("meteorlink-segments",)   # what the extracts and the runner read (the frames as the camera gave them)
 JOBS_LOCK = threading.Lock()
 FILE_PATH_RE = re.compile(r"/f/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})/([^/]{1,765})")   # names compared, never joined
@@ -302,7 +302,7 @@ class Catalog:
 
 
 class CatalogHost(host.Host):
-    """What the catalog answers to review/: the nights are the sessions of its index, none is being written."""
+    """What the catalog answers to recording/: the nights are the sessions of its index, none is being written."""
 
     def __init__(self, catalog):
         self.catalog = catalog
@@ -331,7 +331,7 @@ def _summary(d):
     return out
 
 
-READ_EXAMPLE = '''from meteorlink.review import formats
+READ_EXAMPLE = '''from meteorlink.recording import formats
 
 s = formats.open_session("<folder of the session>", "%s")
 print(s.frames, s.width, s.height, s.fps)
@@ -351,7 +351,7 @@ class Handler(BaseHTTPRequestHandler):
     jobs = None             # the queue of the videos (videojobs.Jobs)
     dev_acc = None          # with it: (accounts.Accounts, accounts.SimDirectory): the accounts of the simulated directory
     accounts = None         # accounts.Accounts of [accounts] in catalog.toml: the login from the front server, its role
-    settings = None         # settings.Settings of the catalog folder (settings.yaml): the limits an admin changes
+    settings = None         # settings.Settings of the catalog folder (settings.toml): the limits an admin changes
     quota = None            # quota.Daily: what each place used today (bytes downloaded, proposals sent)
 
     def log_message(self, fmt, *args):
@@ -415,7 +415,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.accounts is not None:
             return self.accounts.role_of(self.login())
         dl = self.dev_login()
-        if dl:   # an account of the simulated directory: its role as the real site would give it (roles.dev.yaml + groups)
+        if dl:   # an account of the simulated directory: its role as the real site would give it (roles.dev.toml + groups)
             return self.dev_acc[0].role_of(dl)
         r = self.headers.get("X-Catalog-Role")
         if self.dev_roles and r in accounts.ROLES and r != "reader":
@@ -1050,7 +1050,7 @@ class Handler(BaseHTTPRequestHandler):
         about = {"title": "%s, %s: frames %d to %d" % (d["title"], s.get("title") or s["id"], a0 + 1, b0 + 1),
                  "comment": "%s. First frame %s UTC. Shown as the viewer showed it (8 bits, display settings%s), not the data: "
                             "the frames themselves are in the extracts." % (url, video.utc_text(u0), ", " + ", ".join(sorted(ov)) if ov else ""),
-                 "copyright": d.get("license") or "not stated", "artist": d.get("owner") or ""}
+                 "copyright": d.get("license") or "not stated", "artist": ", ".join(d.get("owners") or [])}
         what = {"d": d["id"], "s": s["id"], "folder": s["folder"], "a": a0, "b": b0, "st": st, "objs": objs, "time": "time" in ov,
                 "about": about, "name": "%s_%s_%d-%d.mp4" % (d["id"], s["id"], a0 + 1, b0 + 1), "catalog": self.cat().folder}
         try:
@@ -1648,7 +1648,7 @@ class Handler(BaseHTTPRequestHandler):
         return c, r, c.session({"d": [r.get("dataset", "")], "s": [r.get("session", "")]})
 
     def get_admin_proposal(self, q):
-        """One proposal and its differences with the published ground truth (review/proposal.py, as Campaign shows them)."""
+        """One proposal and its differences with the published ground truth (recording/proposal.py, as Campaign shows them)."""
         got = self._proposal(q)
         if got is None:
             return
@@ -1879,12 +1879,12 @@ def make_video(job, say):
 
 
 def prepare(folder, dev_roles=False, accounts_=None):
-    """Load the index of the catalog folder and tell review/ where the nights are. Returns the Catalog. accounts_:
+    """Load the index of the catalog folder and tell recording/ where the nights are. Returns the Catalog. accounts_:
     the accounts.Accounts of the site (never with dev_roles)."""
     if dev_roles and accounts_ is not None:
         raise accounts.AccountsError("--dev-roles and [accounts]: one or the other")
     c = Catalog(folder)
-    Handler.settings = csettings.Settings(folder, "settings.dev.yaml" if dev_roles else None,
+    Handler.settings = csettings.Settings(folder, "settings.dev.toml" if dev_roles else None,
                                           {"names.publish_annotators": bool(c.info["publish_annotators"])})
     Handler.quota = quota.Daily(folder, c.cache)
     Handler.dev_roles = bool(dev_roles)

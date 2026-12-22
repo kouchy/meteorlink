@@ -23,6 +23,7 @@ import tomllib
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 FP_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+RENAMED = {"owner": 'owner is now owners, a list: owners = ["..."]'}   # a key of before -> what to write
 PLATFORMS = ("ground", "aircraft", "balloon", "satellite")
 
 # key -> (type, required); a table is free: its content is shown as written
@@ -31,7 +32,7 @@ CATALOG_KEYS = {"title": (str, True), "data_root": (str, True), "cache": (str, F
                 "map": (dict, False)}   # the tiles of the map of the places (check_map)
 DATASET_KEYS = {"title": (str, True), "format": (str, True), "path": (str, True), "summary": (str, False),
                 "event": (str, False), "campaign": (str, False), "platform": (str, False), "license": (str, False),
-                "doi": (str, False), "cite": (str, False), "owner": (str, False), "visibility": ((str, list), False),
+                "doi": (str, False), "cite": (str, False), "owners": (list, False), "visibility": ((str, list), False),
                 "sensor": (dict, False), "optics": (dict, False), "settings": (dict, False), "position": (dict, False),
                 "sessions": (list, True), "former_ids": (list, False), "versions": (list, False)}
 VERSION_KEYS = {"version": (int, True), "date": ((dt.date, str), True), "note": (str, False), "sessions": (dict, True)}
@@ -89,7 +90,7 @@ def _load(path):
 def _check(doc, keys, where):
     for k in doc:
         if k not in keys:
-            raise DescriptionError("%s: unknown key %r (known: %s)" % (where, k, ", ".join(sorted(keys))))
+            raise DescriptionError("%s: unknown key %r (%s)" % (where, k, RENAMED.get(k) or "known: " + ", ".join(sorted(keys))))
     for k, (typ, required) in keys.items():
         if k not in doc:
             if required:
@@ -232,6 +233,8 @@ def load(catalog):
                 raise DescriptionError("%s: %s %r has no file %ss/%s.toml" % (where, key, d[key], key, d[key]))
         if "platform" in d and d["platform"] not in PLATFORMS:
             raise DescriptionError("%s: platform must be one of: %s" % (where, ", ".join(PLATFORMS)))
+        if not all(isinstance(x, str) and x.strip() for x in d.get("owners", [])):
+            raise DescriptionError("%s: owners is a list of names" % where)
         vis = d.setdefault("visibility", "public")
         if not (vis == "public" or (isinstance(vis, list) and vis and all(isinstance(g, str) and g for g in vis))):
             raise DescriptionError('%s: visibility is "public" or a list of groups' % where)

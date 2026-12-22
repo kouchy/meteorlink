@@ -318,7 +318,7 @@ class Session:
         return self.ffs[b], i - self.starts[b]
 
     @property
-    def pieces(self):   # the files of the session, in order (review/rmsnight.py)
+    def pieces(self):   # the files of the session, in order (recording/rmsnight.py)
         return self.ffs
 
     piece_of = locate

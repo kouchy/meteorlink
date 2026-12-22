@@ -5,8 +5,8 @@ import os
 import threading
 import time
 
-from meteorlink.review import layout
-from meteorlink.review import segz
+from meteorlink.recording import layout
+from meteorlink.recording import segz
 
 from meteorlink.campaign import camnames, campresets, drivers, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
@@ -15,13 +15,13 @@ from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
 from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir
 from meteorlink.campaign.fmdt import fmdt_info
-from meteorlink.review.fmdtparams import FMDT_PARAMS
+from meteorlink.recording.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
-from meteorlink.review.frames import recent_ratio, session_info
+from meteorlink.recording.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
 from meteorlink.machine import netconf, timesource
-from meteorlink.review.review import gt_count
+from meteorlink.recording.review import gt_count
 from meteorlink.campaign.nightname import default_night
 
 
@@ -187,7 +187,7 @@ def past_paths(folder):
     """/api/paths?folder=: the rows of Files & folders for an acquisition of before (a folder of the nights that can
     be replayed). What it read then (its plan, its settings) was the state of its night runner, used again since:
     what is kept of it is in config/ of its folder."""
-    from meteorlink.review.review import night_allowed   # (review.py is heavy: only here)
+    from meteorlink.recording.review import night_allowed   # (review.py is heavy: only here)
     if not folder or not night_allowed(folder):
         return 400, {"error": "folder not allowed: %s" % folder}
     fmt = lambda rows: [{"what": a, "path": b, "info": c} for a, b, c in rows]

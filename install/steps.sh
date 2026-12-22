@@ -14,7 +14,7 @@
 
 # id | title | campaign | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
 STEPS='
-packages|Base packages (python3, numpy, zstandard, lz4, ffmpeg, git; Campaign: udisks2, usbutils, v4l-utils, dnsmasq-base; Catalog: ldap3, ruamel.yaml)|req|req|root|
+packages|Base packages (python3, numpy, zstandard, lz4, ffmpeg, git; Campaign: udisks2, usbutils, v4l-utils, dnsmasq-base; Catalog: ldap3)|req|req|root|
 build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
 pylon|Basler Pylon SDK (Basler cameras only; checked, never downloaded)|opt|-||
 basler-build|Basler camera driver: build basler_meteor_night (Basler cameras only; drivers/basler)|opt|-||
@@ -26,7 +26,7 @@ gps|GPS receiver served by gpsd|req|-|root|
 chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
 timesource|Time source chosen from the Machine tab (a root program run through pkexec)|req|-|root|
 linger|Linger: user services start at boot and survive log out|req|req||
-dashboard-service|MeteorLink service (systemd user unit)|req|req||
+service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
 polkit-net|Change the network from the Machine tab without a password (polkit, NetworkManager)|req|-|root|
 sleep-off|Sleep and hibernation disabled|req|opt|root|
@@ -66,7 +66,7 @@ FMDT_DIR="$WORKSPACE/fmdt"
 FMDT_REPO="${FMDT_REPO:-https://github.com/alsoc/fmdt.git}"
 FMDT_REF="${FMDT_REF-develop}"                   # the branch that builds fmdt-detect-opt-no-fail; empty = default branch
 PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of drivers/basler
-# the service of the profile (step dashboard-service): known once the profile is, so asked through functions
+# the service of the profile (step service): known once the profile is, so asked through functions
 dash_unit() {
     if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service
     else basename "$(first_install "$HOME/.config/systemd/user/meteorlink-campaign.service" "$HOME/.config/systemd/user/meteor-dashboard.service")"; fi
@@ -108,7 +108,7 @@ APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
 PKGS_BASE="python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git"   # zstandard, lz4: the compressed segments (.binz)
 PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base"   # iw, ip: the network as the Machine tab reads it; dnsmasq: the addresses of a network served
-PKGS_CATALOG="python3-ldap3 python3-ruamel.yaml"           # the accounts: groups from the LDAP, roles.yaml
+PKGS_CATALOG="python3-ldap3"                               # the accounts: groups from the LDAP
 PKGS_BUILD="build-essential cmake libopencv-dev libzstd-dev"   # libzstd-dev: the zstd segments of the Basler driver
 
 # ---------------------------------------------------------------------------------------------------------------- #
@@ -775,7 +775,7 @@ gen_dashboard_unit() {
     if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--fmdt-bin $FMDT_DIR/$FMDT_BIN_REL${args:+ $args}"; fi
     sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_template)"
 }
-check_dashboard_service() {
+check_service() {
     local rc=0 en u uf
     u="$(dash_unit)"; uf="$(dash_unit_file)"
     en="$(unit_state --user is-enabled "$u")"
@@ -787,8 +787,8 @@ check_dashboard_service() {
         *) st missing "no $uf" ;;
     esac
 }
-preview_dashboard_service() { show_diff "$(dash_unit_file)" "$(gen_dashboard_unit)"; }
-apply_dashboard_service() {
+preview_service() { show_diff "$(dash_unit_file)" "$(gen_dashboard_unit)"; }
+apply_service() {
     local src rc=0 was u uf now=--now dir
     u="$(dash_unit)"; uf="$(dash_unit_file)"
     was="$(unit_state --user is-active "$u")"
@@ -807,19 +807,19 @@ apply_dashboard_service() {
         ask_value SERVER_ARGS "Extra arguments of campaign.py serve (e.g. --base /data/nights, --bind 127.0.0.1, --port 8765; empty: none)" ""
     fi
     src="$(tmpf unit)"; gen_dashboard_unit > "$src"
-    write_file dashboard-service "$src" "$uf" 644 || rc=$?
+    write_file service "$src" "$uf" 644 || rc=$?
     [ "$rc" = 0 ] || return "$rc"
     # a dashboard started by hand in tmux (start_dashboard.sh without the service) holds the port: stop that one only
     if [ "$PROFILE" != catalog ]; then
         if probe tmux -L meteorlink has-session -t dashboard 2> /dev/null; then run tmux -L meteorlink kill-session -t dashboard || true; fi
     fi
     run systemctl --user daemon-reload || return 1
-    enable_units dashboard-service user $now "$u" || return 1
+    enable_units service user $now "$u" || return 1
     # KillMode=process (Campaign): restarting the web server never stops a running night
     if [ -n "$now" ] && [ "$WF" = written ] && [ "$was" = active ]; then run systemctl --user restart "$u" || return 1; fi
 }
-remove_dashboard_service() {
-    rm_units dashboard-service; rm_files dashboard-service
+remove_service() {
+    rm_units service; rm_files service
     if [ "$RELOAD_USER" = 1 ]; then run systemctl --user daemon-reload || true; fi
 }
 

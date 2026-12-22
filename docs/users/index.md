@@ -9,8 +9,8 @@ MeteorLink is two applications, served by one small Python server each and used 
 | Who uses it | the observers on site (operators and observers) | authenticated users (LDAP accounts) and the public |
 | Started by | `campaign.py serve` | `catalog.py serve` |
 
-Both read the same files with the same code (`meteorlink.review`), so a night looks the same in the replay of
-Campaign and in the viewer of the Catalog.
+Both read the same files with the same code ([`meteorlink.recording`](../dev/modules/recording.md)), so a night looks
+the same in the viewer of Campaign and in that of the Catalog.
 
 ## Where to start
 

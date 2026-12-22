@@ -32,9 +32,9 @@ import sys
 import time
 import zlib
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
-from meteorlink.review import segz
+from meteorlink.recording import segz
 
 EXT = ".logz"
 NAME = "frame_logs" + EXT          # in the folder of a run: fmdt/live/<run>/frame_logs.logz

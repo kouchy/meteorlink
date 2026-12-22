@@ -3,7 +3,7 @@ folder, never in the data (docs/users/catalog/administration.md):
 
 - the **audit log**: who did what and when, one JSON line per action, appended only (logs/audit.jsonl in the catalog
   folder). The admin pages read it; nothing rewrites it;
-- the **description of a dataset**: the fields a person writes (title, summary, licence, DOI, citation, owner),
+- the **description of a dataset**: the fields a person writes (title, summary, licence, DOI, citation, owners),
   changed in its datasets/<id>.toml without touching the rest of the file (its comments, its tables, the order of
   its keys). The file read back must be the old one with that field only changed, else nothing is written. The
   index is changed the same way at once (`catalog.py index` would give the same). The free tables (sensor,
@@ -30,16 +30,18 @@ import time
 import tomllib
 
 from meteorlink.catalog import index as cindex
-from meteorlink.catalog import model
-from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options
+from meteorlink.catalog import model, tomledit
+from meteorlink.recording.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options
 
 LOCK = threading.Lock()
 # field -> (longest, what it is): a string written by a person; empty removes an optional field
 FIELDS = {"title": (200, "the title, on the cards and the page"), "summary": (2000, "a paragraph that says what these recordings are"),
           "license": (100, "the licence, e.g. CC-BY-4.0"), "doi": (250, "the DOI, once one is given (10.xxxx/...)"),
-          "cite": (1000, "how to cite, as the owner writes it (else one is made from the description)"),
-          "owner": (200, "who answers for these recordings")}
+          "cite": (1000, "how to cite, as its owners write it (else one is made from the description)"),
+          "owners": (1000, "who answers for these recordings: a name a line")}
+OWNERS_MAX = 50
 REQUIRED = ("title",)
+LONG = ("summary", "cite", "owners")   # over several lines
 # field -> the table of the index whose id it names ("" removes it): the event and the campaign of a dataset
 CHOICES = {"event": "events", "campaign": "campaigns"}
 # the free tables of a dataset (sensor, optics, settings, position): one key at a time, a text, a number or yes/no
@@ -108,39 +110,6 @@ def read_log(folder, name, n=AUDIT_READ, ext=".jsonl"):
 
 
 # ---- a field of a description file, changed in place ----
-def _toml_string(v):
-    """A TOML basic string: JSON's escapes are TOML's (\\n, \\", \\\\, \\uXXXX)."""
-    return json.dumps(v, ensure_ascii=False)
-
-
-def toml_set(text, key, value):
-    """The text of a TOML file with the top-level key set to the string value (None: removed), the rest as it was.
-    Raises ValueError when the key cannot be found or changed safely (a value over several lines that is not a
-    plain multi-line string)."""
-    lines = text.split("\n")
-    first_table = next((i for i, x in enumerate(lines) if re.match(r"\s*\[", x)), len(lines))
-    at = next((i for i in range(first_table) if re.match(r"\s*%s\s*=" % re.escape(key), lines[i])), None)
-    new = None if value is None else "%s = %s" % (key, _toml_string(value))
-    if at is None:
-        if new is None:
-            return text
-        # after the last top-level line that is not blank (before the first table and its blank lines)
-        j = first_table
-        while j > 0 and not lines[j - 1].strip():
-            j -= 1
-        lines.insert(j, new)
-        return "\n".join(lines)
-    end = at
-    rest = lines[at].split("=", 1)[1].lstrip()
-    for q in ('"""', "'''"):
-        if rest.startswith(q) and rest.count(q) < 2:   # a multi-line string: up to its closing quotes
-            end = next((i for i in range(at + 1, first_table) if q in lines[i]), None)
-            if end is None:
-                raise ValueError("%s: a multi-line value without its end" % key)
-    lines[at:end + 1] = [] if new is None else [new]
-    return "\n".join(lines)
-
-
 def check_field(key, value):
     """The value to write (None: remove), or ValueError."""
     if key in CHOICES:
@@ -151,12 +120,14 @@ def check_field(key, value):
         return value
     if key not in FIELDS:
         raise ValueError("this field cannot be changed here: %s" % key)
+    if key == "owners" and isinstance(value, list) and all(isinstance(x, str) and "\n" not in x for x in value):
+        value = "\n".join(value)
     if not isinstance(value, str):
         raise ValueError("%s: text expected" % key)
     value = value.strip().replace("\r\n", "\n")
     if len(value) > FIELDS[key][0]:
         raise ValueError("%s: %d characters at most" % (key, FIELDS[key][0]))
-    if key != "summary" and key != "cite" and "\n" in value:
+    if key not in LONG and "\n" in value:
         raise ValueError("%s: one line only" % key)
     if any(ord(c) < 32 and c != "\n" for c in value):
         raise ValueError("%s: no control character" % key)
@@ -166,6 +137,11 @@ def check_field(key, value):
         return None
     if key == "doi" and not DOI_RE.fullmatch(value):
         raise ValueError("doi: a DOI looks like 10.1234/abc (without https://doi.org/)")
+    if key == "owners":   # a name a line: "Dupont, Jean" is one name
+        names = list(dict.fromkeys(x for x in (" ".join(ln.split()) for ln in value.split("\n")) if x))
+        if len(names) > OWNERS_MAX:
+            raise ValueError("owners: %d names at most" % OWNERS_MAX)
+        return names
     return value
 
 
@@ -186,7 +162,7 @@ def set_field(folder, did, key, value, who):
         with open(path, encoding="utf-8") as f:
             text = f.read()
         old = tomllib.loads(text)
-        new_text = toml_set(text, key, value)
+        new_text = tomledit.set_key(text, key, value)
         try:
             new = tomllib.loads(new_text)
         except tomllib.TOMLDecodeError as e:
@@ -205,18 +181,7 @@ def set_field(folder, did, key, value, who):
             idx, _ = cindex.read(folder)
         except (model.DescriptionError, OSError, ValueError):
             raise ValueError("the index of the catalog cannot be read: run catalog.py index, then try again")
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + did + ".", suffix=".toml")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(new_text)
-            os.chmod(tmp, os.stat(path).st_mode & 0o777)
-            os.replace(tmp, path)
-        except BaseException:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            raise
+        tomledit.write(path, new_text)
         stale = False
         try:   # the index again, as it is now (a catalog.py index may have written it since), changed the same way
             idx, _ = cindex.read(folder)
@@ -233,16 +198,6 @@ def set_field(folder, did, key, value, who):
     if stale:
         raise ValueError("the description is changed, not the index: run catalog.py index to show it")
     return before, value
-
-
-def _toml_value(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, int):
-        return str(v)
-    if isinstance(v, float):
-        return repr(v)
-    return _toml_string(v)
 
 
 def check_table_value(value):
@@ -263,51 +218,6 @@ def check_table_value(value):
     return value or None
 
 
-def _comment_of(line):
-    """The comment at the end of a line "key = value  # ..." (with the spaces before it), "" when none: the first #
-    after which the line before it is still valid TOML (a # inside a text is not one)."""
-    for m in re.finditer("#", line):
-        try:
-            tomllib.loads(line[:m.start()])
-        except tomllib.TOMLDecodeError:
-            continue
-        head = line[:m.start()]
-        return line[len(head.rstrip()):]
-    return ""
-
-
-def toml_table_set(text, table, key, value):
-    """The text with key of the top-level table [table] set to value (None: removed), the rest as it was. A table
-    written another way (dotted keys, inline) or a value over several lines: ValueError (edit the file by hand)."""
-    lines = text.split("\n")
-    heads = [i for i, x in enumerate(lines) if re.match(r"\s*\[", x)]
-    at = next((i for i in heads if re.fullmatch(r"\s*\[\s*%s\s*\]\s*(#.*)?" % re.escape(table), lines[i])), None)
-    new = None if value is None else "%s = %s" % (key, _toml_value(value))
-    if at is None:
-        if re.search(r"(?m)^\s*%s\s*[.=]" % re.escape(table), text):
-            raise ValueError("[%s] is written another way in this file: edit it by hand" % table)
-        if new is None:
-            return text
-        while lines and not lines[-1].strip():
-            lines.pop()
-        return "\n".join(lines + ["", "[%s]" % table, new, ""])
-    end = next((i for i in heads if i > at), len(lines))
-    row = next((i for i in range(at + 1, end) if re.match(r"\s*%s\s*=" % re.escape(key), lines[i])), None)
-    if row is not None:
-        rest = lines[row].split("=", 1)[1].lstrip()
-        if rest.startswith(('"""', "'''", "[", "{")):
-            raise ValueError("%s.%s is written over several lines or as a list: edit it by hand" % (table, key))
-        lines[row:row + 1] = [] if new is None else [new + _comment_of(lines[row])]   # its comment stays
-        return "\n".join(lines)
-    if new is None:
-        return text
-    j = end
-    while j > at + 1 and not lines[j - 1].strip():
-        j -= 1
-    lines.insert(j, new)
-    return "\n".join(lines)
-
-
 def set_table_key(folder, did, table, key, value, who):
     """Change one key of a free table of datasets/<did>.toml (sensor, optics, settings, position) and of the index,
     as set_field does for a field. Returns (before, after)."""
@@ -323,7 +233,7 @@ def set_table_key(folder, did, table, key, value, who):
         with open(path, encoding="utf-8") as f:
             text = f.read()
         old = tomllib.loads(text)
-        new_text = toml_table_set(text, table, key, value)
+        new_text = tomledit.set_table_key(text, table, key, value)
         try:
             new = tomllib.loads(new_text)
         except tomllib.TOMLDecodeError as e:
@@ -345,7 +255,7 @@ def set_table_key(folder, did, table, key, value, who):
             cindex.read(folder)
         except (model.DescriptionError, OSError, ValueError):
             raise ValueError("the index of the catalog cannot be read: run catalog.py index, then try again")
-        _replace(path, did, new_text)
+        tomledit.write(path, new_text)
         stale = False
         try:
             idx, _ = cindex.read(folder)
@@ -408,8 +318,8 @@ def declare_version(folder, did, note, who, expect=None):
             raise ValueError("the last version is dated after today")
         sessions = {s["id"]: s["fingerprint"] for s in d["sessions"]}
         block = ("\n[[versions]]   # declared from the site by %s\nversion = %d\ndate = %s\nnote = %s\nsessions = { %s }\n"
-                 % (re.sub(r"[^A-Za-z0-9_.@-]", "?", str(who))[:64], n, today, _toml_string(note),
-                    ", ".join("%s = %s" % (_toml_string(k), _toml_string(v)) for k, v in sessions.items())))
+                 % (re.sub(r"[^A-Za-z0-9_.@-]", "?", str(who))[:64], n, today, tomledit.string(note),
+                    ", ".join("%s = %s" % (tomledit.string(k), tomledit.string(v)) for k, v in sessions.items())))
         new_text = text + ("" if text.endswith("\n") else "\n") + block
         try:
             new = tomllib.loads(new_text)
@@ -419,7 +329,7 @@ def declare_version(folder, did, note, who, expect=None):
         want["versions"] = list(vs) + [{"version": n, "date": dt.date.fromisoformat(today), "note": note, "sessions": sessions}]
         if new != want:
             raise ValueError("the file could not be changed safely: add the version by hand in datasets/%s.toml" % did)
-        _replace(path, did, new_text)
+        tomledit.write(path, new_text)
         stale = False
         try:   # the index, as it is now, with this version
             idx, _ = cindex.read(folder)
@@ -435,22 +345,6 @@ def declare_version(folder, did, note, who, expect=None):
     if stale:
         raise ValueError("version %d is declared in the description, not in the index: run catalog.py index to show it" % n)
     return {"version": n, "date": today, "note": note, "fingerprint": d["fingerprint"]}
-
-
-def _replace(path, did, text):
-    """The file written at once (a reader never sees half of it), with the mode it had."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + did + ".", suffix=".toml")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.chmod(tmp, os.stat(path).st_mode & 0o777)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
 
 
 # ---- the requests of computation ----

@@ -90,7 +90,7 @@ function placeDraw() {
 }
 function imgPop(open) { const p = $('#r_imgPop'); p.hidden = !open; $('#r_imgSetBtn').classList.toggle('primary', open); if (open) placePop(p, $('#r_imgSetBtn')); }
 function drawPop(open) { const p = $('#r_drawPop'); p.hidden = !open; $('#r_drawBtn').classList.toggle('primary', open); if (open) { ovRows(); ovAlphaLbl(); placeDraw(); } }
-// The compact form of a frame (meteorlink/review/frames.py planes_of), asked when "Transfer compress" is not none: the
+// The compact form of a frame (meteorlink/recording/frames.py planes_of), asked when "Transfer compress" is not none: the
 // browser inflates it (DecompressionStream, native; zstd: fzstd in JavaScript or zstd.wasm, app/vendor, loaded the first time), puts the bit
 // planes back into the values, then the values through the LUT into grey pixels. The same image as the PNG, smaller
 // on the Wi-Fi of a field machine. Image > Transfer compress: none (PNG), deflate, zstd (js) or zstd (wasm), remembered by this browser.

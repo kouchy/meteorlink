@@ -89,4 +89,3 @@ Beyond the standard library, from `requirements.txt`:
 | `zstandard` | compressed segments (`.binz`) before Python 3.14 |
 | `lz4` | optional: write lz4 segments (they are read without it, slowly) |
 | `ldap3` | Catalog with accounts: the groups of a login |
-| `ruamel.yaml` | Catalog with accounts: `roles.yaml`, comments kept |

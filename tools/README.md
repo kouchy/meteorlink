@@ -9,9 +9,9 @@ undoes what they did. They take the folder of a camera (`2026-12-13/East`) or a 
 
 | Tool | What | Code | Reference |
 |---|---|---|---|
-| `segz.py` | compressed raw segments (`.binz`): compress, decompress, verify, recover a file cut by a crash, measure | `meteorlink/review/segz.py` | [Raw segments](https://kouchy.github.io/meteorlink/segment-format/) |
-| `logz.py` | FMDT per-frame logs in one file (`.logz`): pack a run or a whole night, unpack, verify, print one frame | `meteorlink/review/logz.py` | [FMDT logs](https://kouchy.github.io/meteorlink/fmdt-log-format/) |
-| `night.py` | the folder of a night: `migrate` moves a night of layout 1 or 2 into layout 3, and back with `--undo` | `meteorlink/review/layout.py` | [The folder of a night](https://kouchy.github.io/meteorlink/users/night-layout/) |
+| `segz.py` | compressed raw segments (`.binz`): compress, decompress, verify, recover a file cut by a crash, measure | `meteorlink/recording/segz.py` | [Raw segments](https://kouchy.github.io/meteorlink/segment-format/) |
+| `logz.py` | FMDT per-frame logs in one file (`.logz`): pack a run or a whole night, unpack, verify, print one frame | `meteorlink/recording/logz.py` | [FMDT logs](https://kouchy.github.io/meteorlink/fmdt-log-format/) |
+| `night.py` | the folder of a night: `migrate` moves a night of layout 1 or 2 into layout 3, and back with `--undo` | `meteorlink/recording/layout.py` | [The folder of a night](https://kouchy.github.io/meteorlink/users/night-layout/) |
 
 Every tool prints its commands with `--help`. The ones used most:
 

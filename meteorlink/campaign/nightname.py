@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 from meteorlink.core import utc_now
 
 

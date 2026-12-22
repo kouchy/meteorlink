@@ -7,10 +7,10 @@ recorded by Campaign, the session is **the folder of a camera** (`<night>/<camer
 
 | Format | Name | Written by | Reader |
 |---|---|---|---|
-| Raw segments (`seg_*.bin`, `seg_*.binz` + `.csv`) | `meteorlink-segments` | MeteorLink Campaign | `meteorlink.review.formats.segments`, [specification](../segment-format.md) |
-| FF files of the RMS network | `rms-ff` | RMS stations; the extract for RMS of the Catalog | `meteorlink.review.formats.rms` |
-| Videos (mp4, mkv, avi, ts, ...) | `video` | any camera; ffmpeg reads it | `meteorlink.review.formats.video` |
-| FMDT per-frame logs (`frame_logs.logz`) | | the night runner once a run has ended (`tools/logz.py pack-night`), or `tools/logz.py pack` by hand, from the per-frame logs of FMDT | `meteorlink.review.logz`, [specification](../fmdt-log-format.md) |
+| Raw segments (`seg_*.bin`, `seg_*.binz` + `.csv`) | `meteorlink-segments` | MeteorLink Campaign | `meteorlink.recording.formats.segments`, [specification](../segment-format.md) |
+| FF files of the RMS network | `rms-ff` | RMS stations; the extract for RMS of the Catalog | `meteorlink.recording.formats.rms` |
+| Videos (mp4, mkv, avi, ts, ...) | `video` | any camera; ffmpeg reads it | `meteorlink.recording.formats.video` |
+| FMDT per-frame logs (`frame_logs.logz`) | | the night runner once a run has ended (`tools/logz.py pack-night`), or `tools/logz.py pack` by hand, from the per-frame logs of FMDT | `meteorlink.recording.logz`, [specification](../fmdt-log-format.md) |
 
 The [FMDT](https://github.com/alsoc/fmdt) per-frame logs are not a session: they sit next to one, in the folder of an FMDT run. They are read with
 `logz` ([the Python package](python.md#fmdt-per-frame-logs)).
@@ -68,7 +68,7 @@ When `seg_X.bin` and `seg_X.binz` both exist, the `.bin` is read and the frames 
 
 !!! info "A night with several cameras"
     `formats.open_session` on the folder of a night (the one that holds `night.json`) finds no session: open the
-    folder of one camera. `meteorlink.review.layout.cameras_of(night)` lists them.
+    folder of one camera. `meteorlink.recording.layout.cameras_of(night)` lists them.
 
 ### Frames
 
@@ -184,7 +184,7 @@ are part of the fingerprint of the session.
 
 ### Writing the RMS format
 
-`meteorlink/review/formats/rms_write.py` writes this format, so that the tools of RMS open frames and labels of
+`meteorlink/recording/formats/rms_write.py` writes this format, so that the tools of RMS open frames and labels of
 MeteorLink without a conversion. The Catalog uses it for the *extract for RMS* ([Downloads](catalog/downloads.md)).
 
 | Function | Writes |
@@ -253,9 +253,9 @@ from Python is in [the Python package](python.md#fmdt-per-frame-logs).
 
 ## Adding a reader
 
-A reader is a module of `meteorlink/review/formats/` with a `Reader` class (`name`, `description`, `probe(path)`,
+A reader is a module of `meteorlink/recording/formats/` with a `Reader` class (`name`, `description`, `probe(path)`,
 `open(path)`) and the `Session` it opens. The interface is in the docstring of
-`meteorlink/review/formats/__init__.py`; the reader is then added to `NAMES` (the order in which a folder is tried)
+`meteorlink/recording/formats/__init__.py`; the reader is then added to `NAMES` (the order in which a folder is tried)
 and to `_MODULES`. What a reader does not have (tracks, ground truth) is an empty list. The three readers of this
 page are the examples to follow.
 

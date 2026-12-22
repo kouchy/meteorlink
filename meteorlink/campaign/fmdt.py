@@ -5,11 +5,11 @@ import os
 import re
 import time
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 from meteorlink.campaign import nightctl, presets
 from meteorlink.core import iso, tail_lines, write_json
 from meteorlink.campaign.night import current_night, runner_of
-from meteorlink.review.fmdtparams import check_fmdt_params  # shared with MeteorLink Catalog (its requests of computation)
+from meteorlink.recording.fmdtparams import check_fmdt_params  # shared with MeteorLink Catalog (its requests of computation)
 
 
 def parse_fmdt_params(path):

@@ -15,7 +15,7 @@ import re
 import time
 
 from meteorlink.core import CFG, HERE, iso
-from meteorlink.review.fmdtparams import check_fmdt_more, check_fmdt_params, field_options
+from meteorlink.recording.fmdtparams import check_fmdt_more, check_fmdt_params, field_options
 
 NAME_RE = re.compile(r"fmdt_[A-Za-z0-9_.-]{1,80}")
 FORMAT = 1
@@ -223,7 +223,7 @@ def delete(p):
 
 def listing():
     """What the page shows: every preset (the broken ones with their error), the folders, the bounds of the fields."""
-    from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS
+    from meteorlink.recording.fmdtparams import FMDT_MORE, FMDT_PARAMS
     return {"presets": list(all_presets().values()), "shipped_dir": shipped_dir(), "user_dir": user_dir(),
             "params": [{"key": k, "opt": o, "min": r[0], "max": r[1], "int": i} for k, _, o, r, i in FMDT_PARAMS],
             "more": [{"key": k, "opt": o, "min": r[0], "max": r[1], "int": i, "help": h} for k, o, r, i, h in FMDT_MORE]}

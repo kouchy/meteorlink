@@ -89,7 +89,7 @@ def check_name(name):
         return "a name of 1 to 40 letters, digits, space _ . -, beginning with a letter or a digit"
     if name.strip() != name or name.endswith("."):
         return "no space at its end, no dot at its end"
-    from meteorlink.review import layout
+    from meteorlink.recording import layout
     return layout.camera_name_error(name)   # not a name of the folders of a night
 
 

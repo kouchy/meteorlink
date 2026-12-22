@@ -1,7 +1,7 @@
-"""What MeteorLink Campaign answers to review/ (see review/host.py): the nights are on the disks, one may be running."""
+"""What MeteorLink Campaign answers to recording/ (see recording/host.py): the nights are on the disks, one may be running."""
 
-from meteorlink.review import host
-from meteorlink.review import replay
+from meteorlink.recording import host
+from meteorlink.recording import replay
 
 from meteorlink.campaign.disks import disk_of, night_bases
 from meteorlink.campaign.night import current_nights

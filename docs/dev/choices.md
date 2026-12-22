@@ -10,9 +10,9 @@ without the Internet**, and **it must stay small enough for one person, or one a
 |---|---|
 | Python 3.11+, servers on `http.server` (`ThreadingHTTPServer`) | in every Ubuntu; no framework to install, upgrade or learn; a route is a method that reads a request and writes an answer |
 | numpy as the only required package | fast frame reading and images; packaged by Ubuntu (`python3-numpy`), so the field machine needs no `pip` |
-| Every other package optional, and said in `requirements.txt` | `zstandard` before Python 3.14 (zstd is in the standard library from 3.14), `lz4`, `ldap3` and `ruamel.yaml` for the accounts of the Catalog: a feature that lacks its package says so, the rest works |
+| Every other package optional, and said in `requirements.txt` | `zstandard` before Python 3.14 (zstd is in the standard library from 3.14), `lz4`, `ldap3` for the accounts of the Catalog: a feature that lacks its package says so, the rest works |
 | Processes and files, not a database | a night is a folder that can be copied and read without MeteorLink; the state of a server is in JSON files written atomically (temporary file, then rename) |
-| `tomllib` for the descriptions, YAML for the roles | TOML is read by the standard library and edited by hand; `ruamel.yaml` keeps the comments an admin wrote |
+| TOML for every file a person edits | the standard library reads it (`tomllib`); what the site changes is changed in the text of the file (`catalog/tomledit.py`), so that the comments an admin wrote stay |
 
 ## The browser side: no build step
 
@@ -51,7 +51,7 @@ command line tool and tests; the specification, not the code, is the reference.
 
 ## Two applications, one package
 
-Campaign and the Catalog share the readers of the formats, the replay and the labelling (`meteorlink.review`),
+Campaign and the Catalog share the readers of the formats, the replay and the labelling (`meteorlink.recording`),
 and the interface (`static/ui`, `static/app/base`, `static/app/replay`). A night is therefore shown the same way in
 both, and a fix to a reader fixes both. The layers are checked: see [Structure](structure.md#layers).
 

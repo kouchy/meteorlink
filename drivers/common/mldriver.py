@@ -7,7 +7,7 @@ cameras, how to apply its settings and how to read one frame:
   - the command line of the contract, its exit codes and its JSON answers;
   - the manifest (driver.toml) and the settings file, checked against it;
   - the files of the night, in the folders of layout 2 (docs/users/night-layout.md): recording/seg_<UTC>.bin (or
-    .binz, compressed by meteorlink/review/segz.py) + .csv, acquisition/session_<UTC>.json and summary_<UTC>.txt,
+    .binz, compressed by meteorlink/recording/segz.py) + .csv, acquisition/session_<UTC>.json and summary_<UTC>.txt,
     config/camera_config*.toml;
   - the status lines and messages that Campaign reads from acquisition.log (written on stderr);
   - the FMDT feed: 8-bit frames on a FIFO in the RAW-STREAM format of FMDT, with fmdt/live/fmdt_index.csv;
@@ -56,7 +56,7 @@ BYTES_PER_PIXEL = {"Mono8": 1.0, "Mono10": 2.0, "Mono10p": 1.25, "Mono12": 2.0, 
 SETTING_TYPES = ("int", "float", "enum", "bool", "string")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 TIMEOUT = object()   # what Camera.read() gives when no frame came within its timeout
-REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")   # the package meteorlink (review/segz.py) is read from here
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")   # the package meteorlink (recording/segz.py) is read from here
 
 # where acquire and preview write, inside --out: the folders of a night, layout 2 (docs/users/night-layout.md)
 RECORDING = "recording"                        # seg_<UTC>.bin / .binz + seg_<UTC>.csv
@@ -456,15 +456,15 @@ def ffmpeg_bin():
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
-# Compressed segments (.binz): the writer of meteorlink/review/segz.py
+# Compressed segments (.binz): the writer of meteorlink/recording/segz.py
 # ------------------------------------------------------------------------------------------------------------------ #
 
 def segz_module():
-    """meteorlink.review.segz of this repository, None when the driver runs without it."""
+    """meteorlink.recording.segz of this repository, None when the driver runs without it."""
     if REPO not in sys.path:
         sys.path.append(REPO)
     try:
-        from meteorlink.review import segz
+        from meteorlink.recording import segz
     except ImportError:
         return None
     return segz

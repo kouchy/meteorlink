@@ -1,5 +1,5 @@
 """The videos of the catalog, made one after the other: a queue (videos.py makes each with ffmpeg, the overlays
-drawn by review/overlay.py). Transcoding costs: the server makes `videos.workers` at a time (Administration >
+drawn by recording/overlay.py). Transcoding costs: the server makes `videos.workers` at a time (Administration >
 Settings), keeps `videos.queue_max` waiting at most, and one place (address, IPv6 /56) or account has at most
 `videos.per_visitor` / `videos.per_account` asked and not taken yet; the videos of a day are counted
 (quota.py, kind "videos").

@@ -10,7 +10,7 @@ labels: for whoever changes it, or looks for the cause of a problem. How to use 
 On the field machine the dashboard is a systemd **user** service, started at boot:
 
 ```bash
-install/install.sh --only dashboard-service   # once: writes and enables meteorlink-campaign.service
+install/install.sh --only service   # once: writes and enables meteorlink-campaign.service
 scripts/start_dashboard.sh             # restarts it (after an update); never stops a running night
 scripts/start_dashboard.sh stop        # stops the dashboard only
 scripts/start_dashboard.sh status      # or: journalctl --user -u meteorlink-campaign -f
@@ -304,7 +304,7 @@ The local demo (`dev/mock_server.py`) uses the same module, with the password ke
 
 ## Labels saved by several people
 
-The server side is `meteorlink/review/groundtruth.py` (class `Store`) and `meteorlink/review/review.py` (routes
+The server side is `meteorlink/recording/groundtruth.py` (class `Store`) and `meteorlink/recording/review.py` (routes
 `/api/gt/*`); the page side is `static/app/replay/groundtruth.js`.
 
 ### Where the labels are

@@ -8,7 +8,6 @@ contents) before and after a walk through every address of the site, and it is m
 """
 
 import hashlib
-import importlib
 import json
 import os
 import re
@@ -120,6 +119,8 @@ def test_descriptions(tmp, data, cat):
             check(what, word in str(e), e)
         os.remove(p)
 
+    refused("owner, the key of before", base.replace('title = ', 'owner = "x"\ntitle = '), word="owners = [")
+    refused("owners that are not names", base.replace('title = ', 'owners = [1]\ntitle = '), word="list of names")
     refused("unknown key", base.replace('title = ', 'licence = "x"\ntitle = '), word="unknown key 'licence'")
     refused("a campaign date in free text", 'title = "C"\nstart = "Dec 2026"\n', name="campaigns/zz.toml", word="start: a date")
     refused("an event ending before it starts", 'title = "E"\nstart = 2026-12-14\nend = 2026-12-12\n', name="events/zz.toml", word="end comes before start")
@@ -194,7 +195,7 @@ def test_descriptions(tmp, data, cat):
 def test_fingerprint(tmp, data):
     print("fingerprint of the recordings")
     from meteorlink.catalog import fingerprint as fpm
-    from meteorlink.review import formats, segz
+    from meteorlink.recording import formats, segz
     fmt, src = "meteorlink-segments", os.path.join(data, "2026_gem/ground/cam_a/12")
     before = fingerprint(data)
     comp = os.path.join(tmp, "compressed_12")   # the same night with every raw segment compressed without loss
@@ -263,7 +264,7 @@ def get(base, path, method="GET", data=None, headers=None):
 
 def test_site(tmp, data, cat):
     print("index")
-    r = subprocess.run([sys.executable, "-c", "from meteorlink.review import replay as r; print(r.TRAJ_DIR[0], r.FOLLOW[0])"],
+    r = subprocess.run([sys.executable, "-c", "from meteorlink.recording import replay as r; print(r.TRAJ_DIR[0], r.FOLLOW[0])"],
                        capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=ROOT, PYTHONDONTWRITEBYTECODE="1"))
     check("the readers write nothing and follow no log unless an application asks", r.stdout.split() == ["None", "False"], r.stdout + r.stderr)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "catalog.py"), "check", cat], capture_output=True, text=True)
@@ -435,7 +436,7 @@ def test_site(tmp, data, cat):
             check("thumbnail 404: " + what, get(base, path)[0] == 404)
         a, b = get(base, "/api/session?d=cam-a&s=12"), get(base, "/api/session?d=cam-a&s=12")
         check("a session is answered the same twice (made once, kept)", a[2] == b[2] and a[0] == 200)
-        from meteorlink.review import replay as rp
+        from meteorlink.recording import replay as rp
         check("the site computes nothing into the nights and follows no log", rp.TRAJ_DIR[0] is None and rp.FOLLOW[0] is False)
         check("an image is kept by the browser only", "private" in get(base, "/api/frame.png?d=cam-a&s=12&g=0")[1].get("Cache-Control", ""))
         check("the origin night of a label is not sent", "origin" not in s["ground_truth"][0])
@@ -497,7 +498,7 @@ def test_addresses(tmp, data, cat):
         from meteorlink.catalog import fingerprint as fpm
         cache = fpm.load_cache(os.path.join(cat, "cache"))
         pb = os.path.join(cat, "datasets/cam-b.toml")   # the dataset that is not public: a former id and a version too
-        from meteorlink.review import formats
+        from meteorlink.recording import formats
         fpb, _ = fpm.known(formats.open_session(os.path.join(data, "2026_gem/ground/cam_b/12"), "meteorlink-segments"),
                            os.path.join(data, "2026_gem/ground/cam_b/12"), cache)
         with open(pb, "a") as f:
@@ -575,7 +576,7 @@ def test_composite():
         print("  numpy missing: composite images not tested (see requirements.txt)")
         return
     import numpy as np
-    from meteorlink.review import segz
+    from meteorlink.recording import segz
     vals = [0, 1, 4095, 2048, 17, 4000, 255, 256]
     check("Mono12p frames are read as the camera wrote them", composite.pixels(segz.pack_mono12p(vals), 4, 2, "Mono12p").ravel().tolist() == vals)
     check("Mono8 and Mono16 frames too", composite.pixels(bytes([0, 9, 255, 3]), 2, 2, "Mono8").ravel().tolist() == [0, 9, 255, 3]
@@ -720,7 +721,7 @@ def test_thumbnails(tmp, data, cat):
             dft = thumbnail.default(dd)
             check("default: the first labelled meteor, with its frames and a margin", dft and dft["session"] == "12" and dft["first"] == 0
                   and dft["last"] == 6 and dft["mode"] == "trail", dft)
-            from meteorlink.review import review as rv
+            from meteorlink.recording import review as rv
             real = rv.GtContext.markers
             rv.GtContext.markers = lambda self: [{"class": "meteor", "gbeg": 2, "gend": None, "xbeg": 10.0, "ybeg": 12.0, "xend": None, "yend": None}]
             try:
@@ -752,7 +753,7 @@ def test_downloads(tmp, data, cat):
     import io
     import zipfile
     from meteorlink.catalog import download, web
-    from meteorlink.review import formats, replay
+    from meteorlink.recording import formats, replay
     before = fingerprint(data)
     chmod_tree(data, False)
     try:
@@ -878,7 +879,7 @@ def test_downloads(tmp, data, cat):
                                  ("empty range", "/api/extract?d=gem26-a&s=12&a=5&b=2", 400), ("bad format", "/api/extract?d=gem26-a&s=12&a=0&b=3&fmt=tar", 400),
                                  ("not a number", "/api/extract?d=gem26-a&s=12&a=x&b=3", 400), ("huge number", "/api/extract?d=gem26-a&s=12&a=0&b=" + "9" * 30, 400)]:
             check("extract refused: " + what, get(base, path)[0] == want, get(base, path)[:2])
-        S = web.Handler.settings.values   # the settings of the catalog (settings.yaml), set here without the file
+        S = web.Handler.settings.values   # the settings of the catalog (settings.toml), set here without the file
         S["downloads.extract_max_gb"] = 3 * len(orig[0]) / 1e9
         code, _, body = get(base, "/api/extract?d=gem26-a&s=12&a=0&b=10")
         check("an extract too heavy is refused, with its weight (413): the limit of the settings", code == 413 and b"GB" in body, (code, body))
@@ -910,7 +911,7 @@ def test_downloads(tmp, data, cat):
         del S["downloads.visitor_daily_gb"]
         Q.counts["bytes"].clear()
 
-        from meteorlink.review import video
+        from meteorlink.recording import video
         if video.available():
             ck = J("/api/video.mp4?d=gem26-a&s=12&a=2&b=12&check=1")
             check("video: what it would be, told before", ck["frames"] == 11 and ck["width"] == w & ~1 and ck["codec"] in ("H.264", "MPEG-4"), ck)
@@ -1071,13 +1072,13 @@ def test_session_files(tmp):
 
 def test_admin(tmp, data, cat):
     print("administration: descriptions, requests of computation, audit log")
-    from meteorlink.catalog import admin, web
+    from meteorlink.catalog import tomledit, web
     t = '# the description\ntitle = "Old"  \nsummary = """two\nlines"""\n\n[sensor]\nmodel = "x"\n'
-    check("toml_set: a key changed, the rest as written", admin.toml_set(t, "title", 'New "one"') == t.replace('title = "Old"  ', 'title = "New \\"one\\""'))
-    check("toml_set: a multi-line value replaced whole", admin.toml_set(t, "summary", "one") == t.replace('summary = """two\nlines"""', 'summary = "one"'))
-    check("toml_set: a missing key added before the tables", admin.toml_set(t, "doi", "10.1/x").split("\n")[4] == 'doi = "10.1/x"', admin.toml_set(t, "doi", "10.1/x"))
-    check("toml_set: a key removed", "summary" not in admin.toml_set(t, "summary", None) and "[sensor]" in admin.toml_set(t, "summary", None))
-    check("toml_set: a key of a table is not a top-level key", 'model = "x"' in admin.toml_set(t, "model", "y") and admin.toml_set(t, "model", "y").count("model") == 2)
+    check("tomledit: a key changed, the rest as written", tomledit.set_key(t, "title", 'New "one"') == t.replace('title = "Old"  ', 'title = "New \\"one\\""'))
+    check("tomledit: a multi-line value replaced whole", tomledit.set_key(t, "summary", "one") == t.replace('summary = """two\nlines"""', 'summary = "one"'))
+    check("tomledit: a missing key added before the tables", tomledit.set_key(t, "doi", "10.1/x").split("\n")[4] == 'doi = "10.1/x"', tomledit.set_key(t, "doi", "10.1/x"))
+    check("tomledit: a key removed", "summary" not in tomledit.set_key(t, "summary", None) and "[sensor]" in tomledit.set_key(t, "summary", None))
+    check("tomledit: a key of a table is not a top-level key", 'model = "x"' in tomledit.set_key(t, "model", "y") and tomledit.set_key(t, "model", "y").count("model") == 2)
     before = fingerprint(data)
     chmod_tree(data, False)
     try:
@@ -1149,10 +1150,15 @@ def test_admin(tmp, data, cat):
         check("a summary over two lines", code == 200 and J("/api/dataset?id=gem26-a", {})["summary"] == "Line one\nline two", b)
         code, _, b = P("/api/admin/dataset", {"d": "gem26-a", "field": "doi", "value": ""})
         check("an optional field emptied is removed from the file", code == 200 and "\ndoi =" not in open(path).read() and "doi" not in J("/api/dataset?id=gem26-a", {}), b)
+        code, _, b = P("/api/admin/dataset", {"d": "gem26-a", "field": "owners", "value": "Doe, Jane\n\n John  Smith \nDoe, Jane"})
+        check("the owners, a name a line: a list in the file and on the page", code == 200 and 'owners = ["Doe, Jane", "John Smith"]\n' in open(path).read()
+              and J("/api/dataset?id=gem26-a", {})["owners"] == ["Doe, Jane", "John Smith"], b)
+        code, _, b = P("/api/admin/dataset", {"d": "gem26-a", "field": "owners", "value": ""})
+        check("... and emptied", code == 200 and "owners" not in open(path).read() and "owners" not in J("/api/dataset?id=gem26-a", {}), b)
         for what, o in [("an empty title", {"d": "gem26-a", "field": "title", "value": "  "}), ("a DOI that is not one", {"d": "gem26-a", "field": "doi", "value": "https://x"}),
                         ("a field of the recordings (path)", {"d": "gem26-a", "field": "path", "value": "/etc"}), ("the sessions", {"d": "gem26-a", "field": "sessions", "value": "x"}),
                         ("a title over two lines", {"d": "gem26-a", "field": "title", "value": "a\nb"}), ("not text", {"d": "gem26-a", "field": "title", "value": 3}),
-                        ("a control character", {"d": "gem26-a", "field": "owner", "value": "a\x01"}), ("too long", {"d": "gem26-a", "field": "license", "value": "x" * 101})]:
+                        ("a control character", {"d": "gem26-a", "field": "owners", "value": "a\x01"}), ("too long", {"d": "gem26-a", "field": "license", "value": "x" * 101})]:
             check("refused (400): " + what, P("/api/admin/dataset", o)[0] == 400)
         check("a dataset that is not public cannot be changed (404)", P("/api/admin/dataset", {"d": "cam-b", "field": "title", "value": "x"})[0] == 404)
         check("a request from another site is refused", P("/api/admin/dataset", {"d": "gem26-a", "field": "title", "value": "x"}, dict(AJ, Origin="http://evil.example"))[0] == 403)
@@ -1325,38 +1331,32 @@ def test_roles_settings(tmp, data, cat):
         shutil.rmtree(os.path.join(cat, "runs", r["id"]))
         check("a validator may not change the settings nor the roles (403)", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": 3}, "validator")[0] == 403
               and P("/api/admin/roles", {"role": "admin", "users": ["x"], "groups": []}, "validator")[0] == 403)
-        try:
-            importlib.import_module("ruamel.yaml")
-            has_yaml = True
-        except ImportError:
-            has_yaml = False
-        if has_yaml:
-            code, _, b = P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": 4}, "admin")
-            check("an admin changes a setting: used at once; with --dev-roles in settings.dev.yaml, never in the settings.yaml of a real site",
-                  code == 200 and web.Handler.settings.get("proposals.visitor_daily") == 4 and not os.path.exists(os.path.join(cat, "settings.yaml"))
-                  and "visitor_daily: 4" in open(os.path.join(cat, "settings.dev.yaml")).read(), b)
-            check("a setting out of its bounds or not a number is refused (400)", P("/api/admin/settings", {"key": "proposals.max_objects", "value": 10001}, "admin")[0] == 400
-                  and P("/api/admin/settings", {"key": "proposals.max_objects", "value": True}, "admin")[0] == 400
-                  and P("/api/admin/settings", {"key": "data_root", "value": 1}, "admin")[0] == 400)
-            check("back to its default (null): the key goes", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": None}, "admin")[0] == 200
-                  and web.Handler.settings.get("proposals.visitor_daily") == 10)
-            with open(os.path.join(cat, "settings.dev.yaml"), "a") as f:
-                f.write("downloads:\n  visitor_daily_gb: lots\n")
-            web.Handler.settings.reload(force=True)
-            ls = web.Handler.settings.listing()
-            check("a value written by hand that is not valid: its default holds, and the page says why",
-                  web.Handler.settings.get("downloads.visitor_daily_gb") == 20.0 and any("visitor_daily_gb" in k for k in ls["errors"]), ls["errors"])
-            os.remove(os.path.join(cat, "settings.dev.yaml"))
-            web.Handler.settings.reload(force=True)
-            code, _, b = P("/api/admin/roles", {"role": "validator", "users": ["ada"], "groups": ["meteorlink_validator"]}, "admin")
-            rp = os.path.join(cat, "roles.dev.yaml")
-            check("an admin gives a role to logins and groups: with --dev-roles in roles.dev.yaml (never the roles.yaml a real site takes), read back",
-                  code == 200 and accounts.read_roles(rp)[0].get("validator") == {"users": ["ada"], "groups": ["meteorlink_validator"]}
-                  and not os.path.exists(os.path.join(cat, "roles.yaml")), b)
-            check("a name that is not a login is refused (400)", P("/api/admin/roles", {"role": "admin", "users": ["a b"], "groups": []}, "admin")[0] == 400
-                  and P("/api/admin/roles", {"role": "reader", "users": ["x"], "groups": []}, "admin")[0] == 400)
-            acts = [x["action"] for x in J("/api/admin", "admin")["audit"]][:2]
-            check("both in the audit log", acts == ["roles", "settings"], acts)
+        code, _, b = P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": 4}, "admin")
+        check("an admin changes a setting: used at once; with --dev-roles in settings.dev.toml, never in the settings.toml of a real site",
+              code == 200 and web.Handler.settings.get("proposals.visitor_daily") == 4 and not os.path.exists(os.path.join(cat, "settings.toml"))
+              and "visitor_daily = 4" in open(os.path.join(cat, "settings.dev.toml")).read(), b)
+        check("a setting out of its bounds or not a number is refused (400)", P("/api/admin/settings", {"key": "proposals.max_objects", "value": 10001}, "admin")[0] == 400
+              and P("/api/admin/settings", {"key": "proposals.max_objects", "value": True}, "admin")[0] == 400
+              and P("/api/admin/settings", {"key": "data_root", "value": 1}, "admin")[0] == 400)
+        check("back to its default (null): the key goes", P("/api/admin/settings", {"key": "proposals.visitor_daily", "value": None}, "admin")[0] == 200
+              and web.Handler.settings.get("proposals.visitor_daily") == 10)
+        with open(os.path.join(cat, "settings.dev.toml"), "a") as f:
+            f.write("[downloads]\nvisitor_daily_gb = 'lots'\n")
+        web.Handler.settings.reload(force=True)
+        ls = web.Handler.settings.listing()
+        check("a value written by hand that is not valid: its default holds, and the page says why",
+              web.Handler.settings.get("downloads.visitor_daily_gb") == 20.0 and any("visitor_daily_gb" in k for k in ls["errors"]), ls["errors"])
+        os.remove(os.path.join(cat, "settings.dev.toml"))
+        web.Handler.settings.reload(force=True)
+        code, _, b = P("/api/admin/roles", {"role": "validator", "users": ["ada"], "groups": ["meteorlink_validator"]}, "admin")
+        rp = os.path.join(cat, "roles.dev.toml")
+        check("an admin gives a role to logins and groups: with --dev-roles in roles.dev.toml (never the roles.toml a real site takes), read back",
+              code == 200 and accounts.read_roles(rp)[0].get("validator") == {"users": ["ada"], "groups": ["meteorlink_validator"]}
+              and not os.path.exists(os.path.join(cat, "roles.toml")), b)
+        check("a name that is not a login is refused (400)", P("/api/admin/roles", {"role": "admin", "users": ["a b"], "groups": []}, "admin")[0] == 400
+              and P("/api/admin/roles", {"role": "reader", "users": ["x"], "groups": []}, "admin")[0] == 400)
+        acts = [x["action"] for x in J("/api/admin", "admin")["audit"]][:2]
+        check("both in the audit log", acts == ["roles", "settings"], acts)
         # the tables of a description and its event and campaign
         path = os.path.join(cat, "datasets", "gem26-a.toml")
         dv = J("/api/dataset?id=gem26-a", "validator")
@@ -1442,7 +1442,7 @@ def test_proposals(tmp, data, cat):
     print("proposals of labels by the visitors: the queue of the admins, the differences, the file for Campaign")
     import bisect
     from meteorlink.catalog import proposals, web
-    from meteorlink.review import replay
+    from meteorlink.recording import replay
     before = fingerprint(data)
     chmod_tree(data, False)
     try:
@@ -1653,7 +1653,7 @@ def test_names_directory(tmp, cat):
     print("names of the people: settings, credits withdrawn; the simulated directory, its accounts and the members")
     import types
     from meteorlink.catalog import accounts, settings, web
-    from meteorlink.review import proposal as compare
+    from meteorlink.recording import proposal as compare
     # the credit a proposal leaves in a note, as the site serves it
     n = "bright, long (proposed by Jane Doe)"
     check("credit: the name read at the end of the note", compare.credit(n) == "Jane Doe" and compare.credit("no credit") is None)
@@ -1682,18 +1682,34 @@ def test_names_directory(tmp, cat):
         check("settings refused: " + what, _refused(lambda: settings.check(k, v)))
     check("settings: names one a line (a comma is part of a name), without repeats",
           settings.check("names.withdrawn", "Jane Doe\n jane doe\nDupont, Jean ") == ["Jane Doe", "Dupont, Jean"])
-    try:
-        st.set("names.withdrawn", ["Jane Doe"])
-        st.set("names.publish_proposers", False)
-        ok = st.get("names.withdrawn") == ["Jane Doe"] and st.get("names.publish_proposers") is False
-        lst = {x["key"]: x for x in st.listing()["settings"]}
-        check("settings: written and read back; the page told their type", ok and lst["names.withdrawn"]["type"] == "names"
-              and lst["names.publish_proposers"]["type"] == "bool", lst.get("names.withdrawn"))
-    except settings.SettingsError as e:
-        if "ruamel.yaml is not installed" in str(e):
-            print("  skipped: settings written and read back (ruamel.yaml is not installed)")
-        else:
-            check("settings written", False, e)
+    st.set("names.withdrawn", ["Jane Doe"])
+    st.set("names.publish_proposers", False)
+    ok = st.get("names.withdrawn") == ["Jane Doe"] and st.get("names.publish_proposers") is False
+    lst = {x["key"]: x for x in st.listing()["settings"]}
+    check("settings: written and read back; the page told their type", ok and lst["names.withdrawn"]["type"] == "names"
+          and lst["names.publish_proposers"]["type"] == "bool", lst.get("names.withdrawn"))
+    sf = os.path.join(folder, "settings.toml")
+    with open(sf, "w") as f:
+        f.write('# mine\n[downloads]\nextract_max_gb = 1.5  # small disk\n\n# names\n[names]\nwithdrawn = [\n  "Jane Doe",\n  "a # b",\n]\n')
+    st.reload(force=True)
+    st.set("downloads.extract_max_gb", 3)
+    st.set("downloads.visitor_daily_gb", 5)
+    st.set("names.withdrawn", ["Jane Doe"])
+    got = open(sf).read()
+    check("settings: one value changed, the comments and the rest as they were", got ==
+          '# mine\n[downloads]\nextract_max_gb = 3.0  # small disk\nvisitor_daily_gb = 5.0\n\n# names\n[names]\nwithdrawn = ["Jane Doe"]\n', got)
+    with open(sf, "w") as f:
+        f.write("downloads = 3\n")
+    st.reload(force=True)
+    check("settings: a file of another shape is not changed from the site", _refused(lambda: st.set("downloads.extract_max_gb", 3)) and open(sf).read() == "downloads = 3\n")
+    os.remove(sf)
+    with open(os.path.join(folder, "settings.yaml"), "w") as f:
+        f.write("downloads: {}\n")
+    st.reload(force=True)
+    check("settings: a settings.yaml of before is said, never dropped in silence", "settings.yaml" in st.listing()["errors"].get("*", ""))
+    os.remove(os.path.join(folder, "settings.yaml"))
+    st.set("names.withdrawn", ["Jane Doe"])
+    st.set("names.publish_proposers", False)
     # every label that leaves the site goes through read_session: the names as the settings say now
     fake = types.SimpleNamespace(settings=st)
     fake.names = types.MethodType(web.Handler.names, fake)
@@ -1710,10 +1726,10 @@ def test_names_directory(tmp, cat):
     check("labels served: shown again when the settings say so (nothing was changed in the data)", got.get("author") == "alice" and got["note"] == n, got)
     # the simulated directory of --dev-roles: the real searches, on a directory in memory
     with open(os.path.join(folder, accounts.SIM_FILE), "w") as f:
-        f.write("users:\n  ann: Ann A.\n  val: Val V.\n  out: Nobody\ngroups:\n  meteorlink_annotator: [ann]\n"
-                "  meteorlink_validator: [val]\n  meteor: [val, ann]\n")
-    with open(os.path.join(folder, "roles.dev.yaml"), "w") as f:
-        f.write("roles:\n  annotator: {groups: [meteorlink_annotator]}\n  validator: {groups: [Meteorlink_Validator]}\n")
+        f.write("[users]\nann = 'Ann A.'\nval = 'Val V.'\nout = 'Nobody'\n[groups]\nmeteorlink_annotator = ['ann']\n"
+                "meteorlink_validator = ['val']\nmeteor = ['val', 'ann']\n")
+    with open(os.path.join(folder, "roles.dev.toml"), "w") as f:
+        f.write("[annotator]\ngroups = ['meteorlink_annotator']\n[validator]\ngroups = ['Meteorlink_Validator']\n")
     acc, sim = accounts.dev_accounts(folder)
     check("simulated directory: the groups of a login", sim.groups_of("val") == {"meteorlink_validator", "meteor"} and sim.groups_of("out") == set())
     check("simulated directory: the roles as the real site gives them (groups without case)", acc.role_of("ann") == "annotator"
@@ -1723,14 +1739,14 @@ def test_names_directory(tmp, cat):
           and m["groups"]["meteorlink_admin"] is None and m["names"]["ann"] == "Ann A." and m["roles"] == {"ann": "annotator", "val": "validator"}
           and m["error"] is None, m)
     with open(os.path.join(folder, accounts.SIM_FILE), "w") as f:
-        f.write("users: [x]\n")
+        f.write("users = ['x']\n")
     users, err = sim.accounts()
     check("simulated directory: a file of the wrong shape is not used, and said", users == [] and err and "not used" in err, err)
     # the page takes an account of the simulated directory (X-Catalog-Login); its role is computed
     with open(os.path.join(cat, accounts.SIM_FILE), "w") as f:
-        f.write("users:\n  boss: The Boss\n  ann: Ann A.\ngroups:\n  meteorlink_admin: [boss]\n  meteorlink_annotator: [ann]\n")
-    with open(os.path.join(cat, "roles.dev.yaml"), "w") as f:
-        f.write("roles:\n  admin: {groups: [meteorlink_admin]}\n  annotator: {groups: [meteorlink_annotator]}\n")
+        f.write("[users]\nboss = 'The Boss'\nann = 'Ann A.'\n[groups]\nmeteorlink_admin = ['boss']\nmeteorlink_annotator = ['ann']\n")
+    with open(os.path.join(cat, "roles.dev.toml"), "w") as f:
+        f.write("[admin]\ngroups = ['meteorlink_admin']\n[annotator]\ngroups = ['meteorlink_annotator']\n")
     try:
         web.prepare(cat, dev_roles=True)
         srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
@@ -1796,7 +1812,7 @@ def test_names_directory(tmp, cat):
               and json.loads(get(base, "/api/admin", headers=L("boss"))[2])["audit"][0]["who"] == "boss")
         srv.shutdown()
     finally:
-        for f in (accounts.SIM_FILE, "roles.dev.yaml", "settings.dev.yaml", "people.dev.json"):
+        for f in (accounts.SIM_FILE, "roles.dev.toml", "settings.dev.toml", "people.dev.json"):
             try:
                 os.remove(os.path.join(cat, f))
             except FileNotFoundError:

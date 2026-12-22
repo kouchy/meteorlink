@@ -9,10 +9,10 @@ import json
 import math
 import os
 
-from meteorlink.review import layout
-from meteorlink.review import replay
-from meteorlink.review import segz
-from meteorlink.review.frames import frame_to_hi_lo
+from meteorlink.recording import layout
+from meteorlink.recording import replay
+from meteorlink.recording import segz
+from meteorlink.recording.frames import frame_to_hi_lo
 
 # The pixel formats this reader knows (frames.frame_to_hi_lo reads no other: a Mono10 or Mono10p session is not read).
 # Mono16 is 16 bits as recorded, but pixels() gives its top 12 bits only.

@@ -85,10 +85,10 @@ What each package is for: [Cameras and dependencies](https://kouchy.github.io/me
 
 ## Read the data yourself
 
-The recordings are documented formats, and `meteorlink.review` reads them without the rest of MeteorLink:
+The recordings are documented formats, and `meteorlink.recording` reads them without the rest of MeteorLink:
 
 ```python
-from meteorlink.review import formats
+from meteorlink.recording import formats
 
 s = formats.open_session("/data/nights/2026-12-13/East")   # the folder of a camera in a night
 print(s.frames, s.width, s.height, s.fps, s.pixel_format)
@@ -107,7 +107,7 @@ campaign.py      MeteorLink Campaign: the dashboard (serve) and its operator pas
 catalog.py       MeteorLink Catalog: check, fingerprint, index, serve, run-requests
 tools/           command line tools: segz.py (compressed segments), logz.py (FMDT per-frame logs), night.py (the folder of a night)
 nightrun.py      the night runner: records a night (driver, FMDT, GPS), started by Campaign in its own systemd unit
-meteorlink/      the Python package: campaign/, review/ (reads recorded nights), catalog/, machine/
+meteorlink/      the Python package: campaign/, recording/ (reads recorded nights), catalog/, machine/
 static/          the pages: HTML, styles, ES modules
 drivers/         camera drivers, separate programs: basler (pylon), v4l2 (webcams), demo (videos as a camera)
 presets/fmdt/    the FMDT presets shipped with MeteorLink (Start offers them, and those made by the user)

@@ -99,7 +99,7 @@ datasets.** MeteorLink is two web applications that share one Python package and
 === "Read the data in Python"
 
     ```python
-    from meteorlink.review import formats
+    from meteorlink.recording import formats
 
     s = formats.open_session("/data/nights/2026-12-13/East")   # the folder of a camera in a night
     pix = s.pixels(0)               # the first frame, as 16-bit values

@@ -12,10 +12,10 @@ fps, frames): RmsNight for RMS, VideoNight for a folder of videos (formats/video
 import os
 import time
 
-from meteorlink.review import layout
-from meteorlink.review import replay
-from meteorlink.review.formats import rms
-from meteorlink.review.formats import video
+from meteorlink.recording import layout
+from meteorlink.recording import replay
+from meteorlink.recording.formats import rms
+from meteorlink.recording.formats import video
 
 
 def is_rms(folder):

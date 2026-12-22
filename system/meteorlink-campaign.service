@@ -1,5 +1,5 @@
 # systemd user unit: starts MeteorLink Campaign at boot (needs `loginctl enable-linger $USER`).
-# Installed by `install/install.sh` (step dashboard-service) or `scripts/start_dashboard.sh install`; on a machine
+# Installed by `install/install.sh` (step service) or `scripts/start_dashboard.sh install`; on a machine
 # installed by the first versions (2026) it keeps the name it had there, meteor-dashboard.service.
 [Unit]
 Description=MeteorLink Campaign, the dashboard of the night (http://0.0.0.0:8765/)

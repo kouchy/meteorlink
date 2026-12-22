@@ -66,8 +66,8 @@ catalog.toml            the site: its title, where the data are
 datasets/<id>.toml      one per dataset
 campaigns/<id>.toml     optional: who observed, where and when
 events/<id>.toml        optional: what was observed (a shower and its year, a fireball)
-settings.yaml           the limits of the site          } changed from the administration pages
-roles.yaml              who is validator, admin...      }
+settings.toml           the limits of the site          } changed from the administration pages
+roles.toml              who is validator, admin...      }
 cache/                  made by the commands; can be deleted, then run `index` again
 thumbnails/  proposals/  requests/  runs/  logs/        written by the site
 ```
@@ -82,7 +82,7 @@ silently drop a licence.
 ```toml
 title = "Geminids 2026, ground, Basler acA1920-40um, 12 mm"
 summary = "Two nights at the maximum."
-format = "meteorlink-segments"       # the reader (meteorlink/review/formats): meteorlink-segments, rms-ff or video
+format = "meteorlink-segments"       # the reader (meteorlink/recording/formats): meteorlink-segments, rms-ff or video
 path = "station-b/2026-12"
 event = "geminids-2026"              # optional: events/geminids-2026.toml
 campaign = "geminids-2026-ground"    # optional: campaigns/geminids-2026-ground.toml
@@ -90,7 +90,7 @@ platform = "ground"                  # ground | aircraft | balloon | satellite
 license = "CC-BY-4.0"
 doi = "10.xxxx/xxxxx"
 cite = "How to cite this dataset."
-owner = "Who to ask."
+owners = ["Jane Doe", "John Smith"]  # who answers for these recordings
 visibility = "public"                # "public" (default) or a list of groups of the LDAP: then it exists only for their accounts and the admins
 former_ids = ["geminids-2026-ground-basler-12mm"]   # optional: its former names, which lead to it
 

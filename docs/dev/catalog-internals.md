@@ -133,7 +133,7 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   the published ground truth (one per FF file they cross, their points along the line from the first to the last,
   uncalibrated); the times, the labels, a README and the sums. The tools of RMS open it as it is, and so does the
   reader `rms-ff` (`dev/test_catalog.py` reads it back). The station code of the names comes from the id of the
-  dataset (not an RMS station). Needs numpy on the server (`meteorlink/review/formats/rms_write.py`, shared);
+  dataset (not an RMS station). Needs numpy on the server (`meteorlink/recording/formats/rms_write.py`, shared);
 - **a video** (MP4, H.264 when ffmpeg has it, else MPEG-4), when the server has `ffmpeg` (a program apart, on the
   PATH; without it the menu offers none): the same frames as the viewer shows them, 8 bits with the gain, the curve
   and the automatic levels of *Image* (taken once, on the middle frame, so that the sky does not flicker), the whole
@@ -141,9 +141,9 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   margin, 320 pixels wide at least), at the
   speed of the night or slowed ×½, ×¼. At most a minute of frames. Its metadata say which frames, the UTC time of the
   first, the address of the viewer at that frame and the licence. To look at and to show, not to measure: the data
-  are the extracts (`meteorlink/review/video.py` on the server, `app/replay/video.js` in the page: shared by both
+  are the extracts (`meteorlink/recording/video.py` on the server, `app/replay/video.js` in the page: shared by both
   applications, MeteorLink Campaign offers it from its ground truth bar).
-  **Drawn over the frames**, as the visitor chooses (`ov=gt,fmdt,time`, `review/overlay.py`, needs numpy): the labels
+  **Drawn over the frames**, as the visitor chooses (`ov=gt,fmdt,time`, `recording/overlay.py`, needs numpy): the labels
   (a box, G1..., the way it went, in the colour of its class), the meteors FMDT detected (T12..., orange), the UTC
   time of each frame. **Made in a queue** (`catalog/videojobs.py`): transcoding costs, so the server makes
   `videos.workers` at a time and keeps `videos.queue_max` waiting; the menu says whether it starts at once or how
@@ -208,11 +208,11 @@ server refuses any that comes all the same, and the labels stay in the browser o
 The tries of an address and its daily limit are counted before the body of a proposal is read, two are read at once at
 most, and a body is at most what `max_objects` objects take; the summaries of the queue are kept in memory while their
 files do not change. Comparing a proposal with the published labels looks at a bounded number of labels per object
-(`review/proposal.py`: CANDIDATES, WALK) and finds the twins of a file by cells of the tolerances: 10 000 stars take
+(`recording/proposal.py`: CANDIDATES, WALK) and finds the twins of a file by cells of the tolerances: 10 000 stars take
 about a second.
 
 On `/admin`, an admin sees each proposal (when, which session, who, how many labels, its state) and its
-**Differences** with the published ground truth: the comparison of MeteorLink Campaign (`review/proposal.py`), new,
+**Differences** with the published ground truth: the comparison of MeteorLink Campaign (`recording/proposal.py`), new,
 changed and the same, the objects to decide first with a link to their frame. **In the viewer**
 (`/d/<d>/<s>?proposal=<id>`, for the validators) opens the session with the proposal over it: its objects on the image and
 the timeline in the colour of their state (new, changed with the published one dashed beside it, the same), a bar to
@@ -273,17 +273,17 @@ recordings are no longer served: its page says what changed since.
 As much as possible is administered where a visitor looks, in the colour of the role ([Accounts](../users/catalog/accounts.md); in development
 `serve --dev-roles`: the role is chosen in the header, the badge *demo* says it):
 
-- **the page of a dataset**: a pencil by the title, the summary, the licence, the DOI, the citation and the owner; the
+- **the page of a dataset**: a pencil by the title, the summary, the licence, the DOI, the citation and the owners; the
   event and the campaign chosen among those of the catalog; the keys of the sensor, the optics, the settings and the
   position added, changed or removed in their panels. Each change is written in `datasets/<id>.toml`, the rest of
   the file as written, comments included: the file read back must be the old one with that change only, else nothing
   is written (then edit it by hand). The index changes at once, as `catalog.py index` would make it. A version is
   declared there by an admin (see [Fingerprints and versions](#the-fingerprint)); the sessions and the visibility are edited in the file;
 - **the viewer**: the thumbnail of the dataset, and **[FMDT](https://github.com/alsoc/fmdt) on this session** (validator and admin): the four
-  settings of FMDT checked against the bounds of MeteorLink Campaign (`review/fmdtparams.py`), and more of its
+  settings of FMDT checked against the bounds of MeteorLink Campaign (`recording/fmdtparams.py`), and more of its
   options, numbers only, each within its bounds (`FMDT_MORE`: `--trk-angle`, `--mrp-s-min`, `--mrp-s-max`,
   `--trk-meteor-min`, `--knn-k`; empty: as during the night), and **FMDT_EXTRA**, any other option of FMDT, checked
-  against the `--help` of the FMDT the runner will run (`review/fmdtparams.check_fmdt_extra`: letters, digits and
+  against the `--help` of the FMDT the runner will run (`recording/fmdtparams.check_fmdt_extra`: letters, digits and
   `- _ . : , + =` only; refused: what reads or writes files (any option with *path* in its name, the videos), what
   changes which frames FMDT reads, `--log-trk-end` and `--log-hexa` (the live view reads the logs), the options that
   have a field). Filled with those of the last request of the session. Not there: the options of the acquisition
@@ -381,37 +381,40 @@ someone else who has an account, nor may a visitor propose under one (the member
 the background). Its parentheses close, one level: it is written as "(proposed by NAME)", and a credit is always
 found to be masked, even an older one with parentheses that do not close.
 
-*Administration > Accounts and roles* also lists **who is in the groups** of the roles (those of `roles.yaml` and the
+*Administration > Accounts and roles* also lists **who is in the groups** of the roles (those of `roles.toml` and the
 three `meteorlink_*`), with their names when `users_base` is given and the role each one gets; read from the
 directory at most every ten minutes (*Read again*: now).
 
-**A simulated directory for the demonstration.** With `serve --dev-roles`, `directory.dev.yaml` in the catalog folder
+**A simulated directory for the demonstration.** With `serve --dev-roles`, `directory.dev.toml` in the catalog folder
 is loaded into an LDAP directory in memory (ldap3, with the usual structure: `posixGroup` entries and `memberUid`) and searched by the very
 functions that will search the real one. The menu of the role then also offers its accounts: signed in as one of
-them (header `X-Catalog-Login`, said by the page), the role comes from `roles.dev.yaml` and the groups of the account,
+them (header `X-Catalog-Login`, said by the page), the role comes from `roles.dev.toml` and the groups of the account,
 as on the real site; the audit log names the login. Without the file, the menu offers the roles only.
 
-```yaml
-# directory.dev.yaml
-users:                               # login: name
-  jdoe: Jane Doe
-  asmith: Alice Smith
-groups:                              # cn: [logins]
-  meteorlink_admin: [jdoe]
-  meteorlink_annotator: [asmith]
+```toml
+# directory.dev.toml
+[users]                              # login = name
+jdoe = "Jane Doe"
+asmith = "Alice Smith"
+[groups]                             # cn = [logins]
+meteorlink_admin = ["jdoe"]
+meteorlink_annotator = ["asmith"]
 ```
 
-`roles.yaml`, in the catalog folder, gives the roles to logins and to groups (comments allowed); a login takes the
+`roles.toml`, in the catalog folder, gives the roles to logins and to groups (comments allowed); a login takes the
 highest of its own and of its groups (an account in several groups takes the one with the most rights), and one in
 none is a reader, as a visitor. The groups made for it in the LDAP are `meteorlink_annotator`,
 `meteorlink_validator` and `meteorlink_admin`; *Administration > Accounts and roles* adds them in one click, and
-changes the file there (the file before kept as `roles.yaml.bak`, comments kept):
+changes the file there (the file before kept as `roles.toml.bak`, comments kept):
 
-```yaml
-roles:
-  admin:     {users: [jdoe], groups: [meteorlink_admin]}        # the settings of the site, the roles, the downloads, the audit log
-  validator: {groups: [meteorlink_validator]}                   # descriptions, thumbnails, proposals, FMDT again on a session
-  annotator: {groups: [meteorlink_annotator]}                   # proposes labels under the login, with the limits of an account
+```toml
+[admin]                              # the settings of the site, the roles, the downloads, the audit log
+users = ["jdoe"]
+groups = ["meteorlink_admin"]
+[validator]                          # descriptions, thumbnails, proposals, FMDT again on a session
+groups = ["meteorlink_validator"]
+[annotator]                          # proposes labels under the login, with the limits of an account
+groups = ["meteorlink_annotator"]
 ```
 
 | may | visitor | annotator | validator | admin |
@@ -427,9 +430,9 @@ that an authenticated user sees what a visitor does not.
 
 The file is read again when it changes; one that cannot be used is never taken (the last good one stays, its error is
 shown to the admins on `/admin`, *Accounts*). The groups of a login are kept 10 minutes; when the directory does not
-answer, the login has its own roles only, and the admins see why. `ldap3` and `ruamel.yaml` read the directory and the
-roles (`python3-ldap3`, `python3-ruamel.yaml` on Ubuntu; requirements.txt): without them every account is a reader,
-the rescue admin excepted, and the server says so when it starts. `--dev-roles` and `[accounts]` never go together.
+answer, the login has its own roles only, and the admins see why. `ldap3` reads the directory
+(`python3-ldap3` on Ubuntu; requirements.txt): without it a role given to a group is given to nobody, those given to
+logins hold. `--dev-roles` and `[accounts]` never go together.
 The audit log names the login that acted.
 
 **What an account sees.** A dataset whose `visibility` is a list of groups exists for the accounts of one of these
@@ -450,11 +453,11 @@ LDAP does; logins as written: make the front server give the `uid` of the entry,
 
 ## The readers of RMS nights and videos
 
-The readers of the site are a Python package of their own (`meteorlink/review/formats`), with no other need than
+The readers of the site are a Python package of their own (`meteorlink/recording/formats`), with no other need than
 Python 3.11 (numpy is used when it is installed):
 
 ```python
-from meteorlink.review import formats
+from meteorlink.recording import formats
 
 s = formats.open_session("/data/nights/2026-12-13")
 print(s.frames, s.width, s.height, s.pixel_format, s.fps)
@@ -471,10 +474,10 @@ The readers:
 | `format` | what | in the site |
 |---|---|---|
 | `meteorlink-segments` | the frames of MeteorLink: `seg_*.bin` or `.binz`, their `.csv` times, `session_*.json` | everything: viewer, extracts, videos, files |
-| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; the viewer and its videos (one FF file a segment of the timeline, the meteors of RMS its tracks: `review/rmsnight.py`); no extract (its files are the data), no run of FMDT. Written too: the extract for RMS of a MeteorLink session |
+| `rms-ff` | RMS, the software of the Global Meteor Network: `FF_*.fits` (or the `.bin` of RMS) and `FTPdetectinfo_*.txt` | listed, fingerprinted, its files served one by one, its thumbnail the maxpixel image of the block with the most meteors; the viewer and its videos (one FF file a segment of the timeline, the meteors of RMS its tracks: `recording/rmsnight.py`); no extract (its files are the data), no run of FMDT. Written too: the extract for RMS of a MeteorLink session |
 | `video` | video files (H.264, H.265, MPEG, MJPEG, FFV1, AVI...: `.mp4 .mkv .avi .mov .mts .ts .webm`...), read through ffmpeg | listed, fingerprinted (the decoded frames, one piece per file), its files served one by one, its thumbnail its middle frame; the viewer and its videos (one file a segment of the timeline, 8-bit gray, no tracks); no extract, no run of FMDT |
 
-The viewer reads a night of RMS through `review/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
+The viewer reads a night of RMS through `recording/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
 (`replay.Night`: its segments, its times, `locate`, `frame`...) on the FF files of the folder, read with `rms.py`; the
 page says "RMS" where it says "[FMDT](https://github.com/alsoc/fmdt)" for the nights of MeteorLink (`detector` of the replay info). A folder is read as RMS when it
 has FF files and no session file of MeteorLink. A file being written leaves the night as it was read (tried again

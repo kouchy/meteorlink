@@ -56,10 +56,10 @@ import time
 from meteorlink.catalog import admin
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model
-from meteorlink.review import layout
-from meteorlink.review import replay
-from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options, parse_fmdt_help
-from meteorlink.review.frames import frame_to_hi_lo
+from meteorlink.recording import layout
+from meteorlink.recording import replay
+from meteorlink.recording.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options, parse_fmdt_help
+from meteorlink.recording.frames import frame_to_hi_lo
 
 AUTO_SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # basler_meteor_night.cpp auto_shift, for the formats read here
 DEFAULT_OPTS = "--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6"   # FMDT_OPTS of run_night.sh, without the videos

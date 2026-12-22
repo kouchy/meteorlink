@@ -23,7 +23,7 @@ drivers, the night runner, [FMDT](https://github.com/alsoc/fmdt) and its presets
 | [`meteorlink.campaign.options`](#meteorlink.campaign.options) | The options of fmdt-detect as its --help says them, and the check of the options typed in the page. |
 | [`meteorlink.campaign.presets`](#meteorlink.campaign.presets) | FMDT presets: one JSON file each, every setting FMDT gets during a night for one sensor and one lens. |
 | [`meteorlink.campaign.procs`](#meteorlink.campaign.procs) | The processes of the night, from what the night runner says, and those of the preview. |
-| [`meteorlink.campaign.reviewhost`](#meteorlink.campaign.reviewhost) | What MeteorLink Campaign answers to review/ (see review/host.py): the nights are on the disks, one may be running. |
+| [`meteorlink.campaign.recordinghost`](#meteorlink.campaign.recordinghost) | What MeteorLink Campaign answers to recording/ (see recording/host.py): the nights are on the disks, one may be running. |
 | [`meteorlink.campaign.status`](#meteorlink.campaign.status) | Status of the night for the Monitor tab: machine load, paths, alerts, everything /api/status returns. |
 
 ## How it fits together
@@ -63,8 +63,8 @@ flowchart LR
   status --> acqlog["acqlog: acquisition.log"]
   status --> checks
   checks --> disks["disks: mounted disks, night folders"]
-  reviewhost["reviewhost"] -- "Host of review" --> disks
-  reviewhost --> night
+  recordinghost["recordinghost"] -- "Host of recording" --> disks
+  recordinghost --> night
 ```
 
 **What the package must never do.** Hold the night in the dashboard process: the runner is the only parent of the
@@ -73,7 +73,7 @@ the runner can give: `current_night()` is rebuilt at every call from `plan.json`
 page on a command line unchecked: the settings are checked against the manifest of the driver
 (`drivers.check_settings`) and written in a settings file, the FMDT options against `fmdt-detect --help`
 (`presets.check_fmdt_options`). Know a camera: what is camera-specific is in its driver. Open the camera while a
-night runs. Write in a night folder: the driver, FMDT and the runner do (the ground truth is `review`'s).
+night runs. Write in a night folder: the driver, FMDT and the runner do (the ground truth is `recording`'s).
 
 ## The main modules
 
@@ -158,7 +158,7 @@ raises an unacknowledged one again when Campaign starts.
 - `camera`: `<driver> configure`, and the preview, a short acquisition in `/dev/shm` when no night runs. `live`: the
   latest frame being written, pixels at 0, black level, estimate of the compression.
 - `logs`: the Logs tab (acquisition, night runner, preview, FMDT runs).
-- `reviewhost`: `install()`, called by `campaign.py`, gives `review` a `CampaignHost` (the nights are on the disks,
+- `recordinghost`: `install()`, called by `campaign.py`, gives `recording` a `CampaignHost` (the nights are on the disks,
   one may be running) and lets it follow the per-frame logs of FMDT.
 
 ## Where to change what
@@ -170,12 +170,12 @@ raises an unacknowledged one again when Campaign starts.
 | A new field of the Start form | `launch.plan_of` (check it, put it in the plan), `nightrun.py` (use it), `launch.defaults()`; `static/app/start/form.js`, and `static/app/start/tabs.js` when each camera has its own value | `start_night` and `defaults` of `dev/mock_server.py`; `dev/test_nightrun.py` |
 | A new camera | a driver in `drivers/` ([Camera drivers](../camera-drivers.md)): nothing in Campaign | `dev/test_drivers.py` |
 | A new setting of FMDT in the presets | `presets.check`, `nightrun.start_fmdt`, the editor of `static/app/start/presets.js` | `dev/test_nightrun.py` |
-| A new file written in the night | `nightrun.py`; its row in `status.night_rows` (Files & folders); `review/layout.py` if a reader needs its path | `dev/test_nightrun.py`; [Night layout](../../users/night-layout.md) |
+| A new file written in the night | `nightrun.py`; its row in `status.night_rows` (Files & folders); `recording/layout.py` if a reader needs its path | `dev/test_nightrun.py`; [Night layout](../../users/night-layout.md) |
 | A new route | `meteorlink/web.py`, `roles.OPEN_POST` if an observer may post it | [the HTTP API](../api.md); `dev/mock_server.py` |
 | A new value of `/api/status` | `status.build_status`; its reader in `static/app/monitor/status.js` | `dev/mock_server.py`; `dev/snapshot_api.py` compares it before and after |
 | The systemd services shown in Logs | `units.py`, `static/app/logs.js` (`loadUnits`) | `dev/test_units.py`; `units_view` of `dev/mock_server.py` |
 | Disks and night folders | `disks.py` (the configuration `campaign.toml`, `lsblk` for the external disks, `udisksctl` to mount), `static/app/storage.js` (Machine → Disks and folders); the install step `polkit-disks` (`install/steps.sh`); `dev/test_disks.py` | [Installation](../../users/install.md), [Night layout](../../users/night-layout.md) |
-| What `review` asks of Campaign | `reviewhost.py` | `python3 dev/check_names.py` |
+| What `recording` asks of Campaign | `recordinghost.py` | `python3 dev/check_names.py` |
 
 The night runner has its own tests (`dev/test_nightrun.py`, fake drivers and a fake FMDT); the rest of Campaign
 needs the machine. Its routes are exercised against the simulated machine of `dev/mock_server.py` (same JSON shapes)
@@ -274,7 +274,7 @@ every read-only answer of the real dashboard before and after a change.
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.campaign.reviewhost
+::: meteorlink.campaign.recordinghost
     options:
       show_root_heading: true
       heading_level: 3

@@ -22,8 +22,8 @@ sys.path.insert(0, HERE)
 from meteorlink.catalog import admin    # noqa: E402
 from meteorlink.catalog import index    # noqa: E402
 from meteorlink.catalog import runner   # noqa: E402
-from meteorlink.review import replay    # noqa: E402
-from meteorlink.review import segz      # noqa: E402
+from meteorlink.recording import replay    # noqa: E402
+from meteorlink.recording import segz      # noqa: E402
 import test_segz                        # noqa: E402
 
 W, H, N = 64, 48, 12
@@ -102,7 +102,7 @@ def test_levels(night):
           and max(b8[:21 * W]) == (104 - 96) >> 4, (b8[21 * W + 13], max(b8[:21 * W])))
     b8, used = runner.gray8(f, W, H, "Mono12p", 96, 2)
     check("8 bits with the shift of run_night.sh (2): clipped at 255", b8[21 * W + 13] == 255 and max(b8[:21 * W]) == (104 - 96) >> 2)
-    from meteorlink.review.frames import frame_to_hi_lo
+    from meteorlink.recording.frames import frame_to_hi_lo
     hi, lo = frame_to_hi_lo(f, W, H, "Mono12p")
     check("Mono12p unpacked as the reader of the night", list(runner.values(f, W, H, "Mono12p")) == [(a << 4) | b for a, b in zip(hi, lo)])
     m12 = bytes(x for v in range(W * H) for x in ((v * 37) & 0xFF, ((v * 37) >> 8) & 0x0F | 0xF0))   # Mono12: 4 high bits of each word not used

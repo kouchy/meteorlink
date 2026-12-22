@@ -35,7 +35,7 @@ holds. Some names on this page (`run_night`, `acq`) come from there.
 | Know that the camera stays there | `probe` again during the night: an error when the camera is no longer seen | `campaign/checks.py`, `campaign/status.py` |
 
 What the folder of a camera holds is generic: [raw segments](../segment-format.md), their `.csv`, `session_*.json`,
-`acquisition.log`. The readers of MeteorLink (Replay, Catalog, `meteorlink.review.formats`) never ask which camera
+`acquisition.log`. The readers of MeteorLink (Replay, Catalog, `meteorlink.recording.formats`) never ask which camera
 wrote them.
 
 **`--out` is the folder of one camera.** In a night of [layout 3](../users/night-layout.md) it is
@@ -225,7 +225,7 @@ what the camera took into `FILE`, a file of the kind the setting `save_file` nam
 
 Frames for the live view, **not a night**: `acquire` with other defaults, no [FMDT](https://github.com/alsoc/fmdt), and only the newest segments left on
 the disk. Campaign gives a folder in RAM; the live view reads the newest frame of the newest segment
-(`meteorlink/review/frames.latest_frame`). Campaign asks for 10 minutes by default, 30 at most, and runs one
+(`meteorlink/recording/frames.latest_frame`). Campaign asks for 10 minutes by default, 30 at most, and runs one
 preview per camera.
 
 | Option | Default | |
@@ -278,7 +278,7 @@ first second, even when everything stops in the middle:
 
 The driver creates the folders it writes in; the rest (`night.json` above `--out`, `time/` of the GPS and of
 chrony, `config/fmdt_preset.json`, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's. The readers find
-every file through `meteorlink/review/layout.py`.
+every file through `meteorlink/recording/layout.py`.
 
 `<UTC>` is `YYYYmmdd_HHMMSS.uuuuuu`, the time of the first frame of the segment (of the start, for the session file).
 A file is written to a hidden temporary name and renamed when it is a state file (session, summary); segments grow
@@ -713,7 +713,7 @@ holds `recording/seg_*.bin` and `.csv`, `acquisition/session_*.json` and `summar
 `config/camera_config_applied.toml`. The readers open it as any recording:
 
 ```python
-from meteorlink.review import formats
+from meteorlink.recording import formats
 s = formats.open_session("/tmp/night/Noise")
 print(s.frames, s.width, s.height, s.pixel_format, s.fps)     # 150 640 480 Mono8 25.0
 ```

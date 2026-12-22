@@ -1,28 +1,28 @@
-# meteorlink.review: reading a night
+# meteorlink.recording: reading a night
 
 Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports only itself and `meteorlink.core`, and never writes in a night (except the ground truth store, in its own files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run).
 
 | Module | Role |
 |---|---|
-| [`meteorlink.review`](#meteorlink.review) | What reads a recorded night: segments, frames, replay, detections, ground truth. |
-| [`meteorlink.review.fmdtparams`](#meteorlink.review.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
-| [`meteorlink.review.frames`](#meteorlink.review.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
-| [`meteorlink.review.groundtruth`](#meteorlink.review.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
-| [`meteorlink.review.host`](#meteorlink.review.host) | What review/ asks of the application that embeds it. |
-| [`meteorlink.review.layout`](#meteorlink.review.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`tools/night.py migrate`). |
-| [`meteorlink.review.logz`](#meteorlink.review.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
-| [`meteorlink.review.overlay`](#meteorlink.review.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
-| [`meteorlink.review.proposal`](#meteorlink.review.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
-| [`meteorlink.review.replay`](#meteorlink.review.replay) | Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame, and place FMDT detections on the night timeline. |
-| [`meteorlink.review.review`](#meteorlink.review.review) | Replay of a night and ground truth: sources, frames, detections, labels made by hand, clips. |
-| [`meteorlink.review.rmsnight`](#meteorlink.review.rmsnight) | A night of RMS (FF files and FTPdetectinfo), or a folder of videos, seen as a night of MeteorLink, so that the viewer of a recorded night shows it as it shows ours: its frames, its times, and the meteors RMS detected as its tracks. |
-| [`meteorlink.review.segz`](#meteorlink.review.segz) | Lossless compressed raw segments (seg_<UTC>.binz): reference reader / writer and command line tool. |
-| [`meteorlink.review.video`](#meteorlink.review.video) | A video of frames a..b of a night, as the viewer shows them (display settings of the page, crop, reduction), encoded by ffmpeg in an MP4 file. |
-| [`meteorlink.review.formats`](#meteorlink.review.formats) | Readers of the recording formats: one module per format, all with the same small interface. |
-| [`meteorlink.review.formats.rms`](#meteorlink.review.formats.rms) | Reader of the recordings of RMS, the software of the Global Meteor Network: a folder of FF files (FF_*.fits, or the older FF*.bin), each the summary of a block of frames (256 by default) in four images of 8 bits, and FTPdetectinfo_*.txt, the meteors RMS detected. |
-| [`meteorlink.review.formats.rms_write`](#meteorlink.review.formats.rms_write) | Writing in the formats of RMS (the software of the Global Meteor Network), so that its tools open our frames and our labels without a conversion: FF files (a block of frames summarised in four 8-bit images, MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL) and an FTPdetectinfo file (the meteors, their points frame by frame). |
-| [`meteorlink.review.formats.segments`](#meteorlink.review.formats.segments) | Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz (the same, compressed without loss: docs/segment-format.md), with the session_*.json written by the acquisition (image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame. |
-| [`meteorlink.review.formats.video`](#meteorlink.review.formats.video) | Videos: a folder of video files (H.264, H.265, MPEG-1/4, MJPEG, FFV1, AVI Y800, ...), read through ffmpeg (ffprobe for what each file holds). |
+| [`meteorlink.recording`](#meteorlink.recording) | What reads a recorded night: segments, frames, replay, detections, ground truth. |
+| [`meteorlink.recording.fmdtparams`](#meteorlink.recording.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
+| [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
+| [`meteorlink.recording.groundtruth`](#meteorlink.recording.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
+| [`meteorlink.recording.host`](#meteorlink.recording.host) | What recording/ asks of the application that embeds it. |
+| [`meteorlink.recording.layout`](#meteorlink.recording.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`tools/night.py migrate`). |
+| [`meteorlink.recording.logz`](#meteorlink.recording.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
+| [`meteorlink.recording.overlay`](#meteorlink.recording.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
+| [`meteorlink.recording.proposal`](#meteorlink.recording.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
+| [`meteorlink.recording.replay`](#meteorlink.recording.replay) | Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame, and place FMDT detections on the night timeline. |
+| [`meteorlink.recording.review`](#meteorlink.recording.review) | Replay of a night and ground truth: sources, frames, detections, labels made by hand, clips. |
+| [`meteorlink.recording.rmsnight`](#meteorlink.recording.rmsnight) | A night of RMS (FF files and FTPdetectinfo), or a folder of videos, seen as a night of MeteorLink, so that the viewer of a recorded night shows it as it shows ours: its frames, its times, and the meteors RMS detected as its tracks. |
+| [`meteorlink.recording.segz`](#meteorlink.recording.segz) | Lossless compressed raw segments (seg_<UTC>.binz): reference reader / writer and command line tool. |
+| [`meteorlink.recording.video`](#meteorlink.recording.video) | A video of frames a..b of a night, as the viewer shows them (display settings of the page, crop, reduction), encoded by ffmpeg in an MP4 file. |
+| [`meteorlink.recording.formats`](#meteorlink.recording.formats) | Readers of the recording formats: one module per format, all with the same small interface. |
+| [`meteorlink.recording.formats.rms`](#meteorlink.recording.formats.rms) | Reader of the recordings of RMS, the software of the Global Meteor Network: a folder of FF files (FF_*.fits, or the older FF*.bin), each the summary of a block of frames (256 by default) in four images of 8 bits, and FTPdetectinfo_*.txt, the meteors RMS detected. |
+| [`meteorlink.recording.formats.rms_write`](#meteorlink.recording.formats.rms_write) | Writing in the formats of RMS (the software of the Global Meteor Network), so that its tools open our frames and our labels without a conversion: FF files (a block of frames summarised in four 8-bit images, MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL) and an FTPdetectinfo file (the meteors, their points frame by frame). |
+| [`meteorlink.recording.formats.segments`](#meteorlink.recording.formats.segments) | Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz (the same, compressed without loss: docs/segment-format.md), with the session_*.json written by the acquisition (image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame. |
+| [`meteorlink.recording.formats.video`](#meteorlink.recording.formats.video) | Videos: a folder of video files (H.264, H.265, MPEG-1/4, MJPEG, FFV1, AVI Y800, ...), read through ffmpeg (ffprobe for what each file holds). |
 
 ## How it fits together
 
@@ -70,13 +70,13 @@ ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in
 
 ### host: the hook to the application
 
-`review` does not know where the nights are, or whether one is being recorded. The
-application says so by installing a `host.Host`: `campaign/reviewhost.py` looks at the disks and the running
+`recording` does not know where the nights are, or whether one is being recorded. The
+application says so by installing a `host.Host`: `campaign/recordinghost.py` looks at the disks and the running
 acquisition; `catalog/web.py` (`CatalogHost`) answers with the sessions of its index. The default `Host` has
-nothing: without a host, `review` sees no night at all.
+nothing: without a host, `recording` sees no night at all.
 
 ```python
-from meteorlink.review import host, replay, review
+from meteorlink.recording import host, replay, review
 
 class FolderHost(host.Host):
     """Every folder under one root is a night; nothing is being recorded (the other answers: Host's)."""
@@ -104,7 +104,7 @@ named, and returns a session: `frames`, `width`, `height`, `bit_depth`, `pixel_f
 long recording piece by piece; `objects()` feeds the search of the Catalog.
 
 ```python
-from meteorlink.review import formats
+from meteorlink.recording import formats
 
 s = formats.open_session("/data/nights/2026-12-13/East")    # meteorlink-segments, rms-ff or video
 print(s.frames, s.width, s.height, s.pixel_format, s.fps)
@@ -140,7 +140,7 @@ layout 1, an extract of the Catalog) is read as it is, everything at its root. `
 `tools/night.py migrate` ([Night layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
 
 ```python
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
 for cam in layout.cameras_of("/data/nights/2026-12-13"):     # [] for a night of layout 1 or 2
     print(cam, layout.Paths(cam).recording)
@@ -154,7 +154,7 @@ also command line tools (`tools/segz.py`, `tools/logz.py`: [tools/README.md](htt
 written, or cut by a crash) stays readable: its records are scanned.
 
 ```python
-from meteorlink.review import segz
+from meteorlink.recording import segz
 
 with segz.Writer(path, 1920, 1200, "Mono8", 1920 * 1200, codec="zstd") as w:   # an existing file is refused
     for frame in frames:
@@ -173,7 +173,7 @@ who changed it last (`author`): the store takes the author as an argument, never
 
 ```python
 import os, tempfile
-from meteorlink.review import groundtruth
+from meteorlink.recording import groundtruth
 
 st = groundtruth.store(os.path.join(tempfile.mkdtemp(), "ground_truth.json"))
 e = st.put({"class": "meteor", "seg_beg": "seg_20261213_221500.000000.bin", "k_beg": 412,
@@ -196,7 +196,7 @@ bounds) and `check_fmdt_extra` (free options, at most `EXTRA_MAX` = 300 characte
 known to `fmdt-detect --help` and not already set elsewhere).
 
 ```python
-from meteorlink.review.fmdtparams import check_fmdt_params
+from meteorlink.recording.fmdtparams import check_fmdt_params
 
 check_fmdt_params({"hyst_lo": 60, "hyst_hi": 110, "knn_d": 10, "trk_ddev": 4})
 # ({'hyst_lo': '60', 'hyst_hi': '110', 'knn_d': '10', 'trk_ddev': '4'}, None)
@@ -222,7 +222,7 @@ meteor that FMDT cut count as one true positive. `fmdt-check` does its own match
 |---|---|---|
 | A new format reader | `formats/<name>.py` (`Reader` with `name`, `description`, `probe`, `open`; a `Session`); `NAMES` and `_MODULES` in `formats/__init__.py`; for the viewer, a `PiecesNight` in `rmsnight.py` and `night_of`; in the Catalog, `VIEWER_FORMATS` / `EXTRACT_FORMATS` of `catalog/web.py` | a `dev/test_<name>.py` with a fixture made on the fly (as `dev/rms_fixture.py`); [Formats](../../users/formats.md), [The Python package](../../users/python.md) |
 | A change of the segment or log format | the specification first, then `tools/segz.py` / `tools/logz.py` (and the acquisition, which writes them) | `dev/test_segz.py`, `dev/test_logz.py` (damaged files too); `docs/segment-format.md`, `docs/fmdt-log-format.md` |
-| Something the viewer needs from the application | a method of `host.Host` with an answer for "nothing", then `campaign/reviewhost.py` and `CatalogHost` in `catalog/web.py` | `python3 dev/check_names.py` (the layers) |
+| Something the viewer needs from the application | a method of `host.Host` with an answer for "nothing", then `campaign/recordinghost.py` and `CatalogHost` in `catalog/web.py` | `python3 dev/check_names.py` (the layers) |
 | A new field of a label | `review.gt_save` (checked and copied field by field), `groundtruth.Store`; `proposal.FIELDS` if a proposal may carry it | `dev/test_proposal.py`; the page `static/app/replay/groundtruth.js` |
 | A new class of label | `groundtruth.CLASSES` (keys 1-6 follow its order), the colours of `overlay.CLASS_RGB` and of the page | [Keyboard shortcuts](../../users/shortcuts.md) |
 | Where a file of a night is | `layout.py` (`Paths`; the migration if recorded nights must follow) | `dev/test_night.py`; [Night layout](../../users/night-layout.md) |
@@ -232,97 +232,97 @@ meteor that FMDT cut count as one true positive. `fmdt-check` does its own match
 
 ## Reference
 
-::: meteorlink.review
+::: meteorlink.recording
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.fmdtparams
+::: meteorlink.recording.fmdtparams
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.frames
+::: meteorlink.recording.frames
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.groundtruth
+::: meteorlink.recording.groundtruth
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.host
+::: meteorlink.recording.host
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.layout
+::: meteorlink.recording.layout
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.logz
+::: meteorlink.recording.logz
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.overlay
+::: meteorlink.recording.overlay
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.proposal
+::: meteorlink.recording.proposal
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.replay
+::: meteorlink.recording.replay
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.review
+::: meteorlink.recording.review
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.rmsnight
+::: meteorlink.recording.rmsnight
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.segz
+::: meteorlink.recording.segz
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.video
+::: meteorlink.recording.video
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.formats
+::: meteorlink.recording.formats
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.formats.rms
+::: meteorlink.recording.formats.rms
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.formats.rms_write
+::: meteorlink.recording.formats.rms_write
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.formats.segments
+::: meteorlink.recording.formats.segments
     options:
       show_root_heading: true
       heading_level: 3
 
-::: meteorlink.review.formats.video
+::: meteorlink.recording.formats.video
     options:
       show_root_heading: true
       heading_level: 3

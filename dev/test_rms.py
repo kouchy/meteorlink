@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the reader of RMS (meteorlink/review/formats/rms.py), on a night made up by dev/rms_fixture.py in the
+"""Tests of the reader of RMS (meteorlink/recording/formats/rms.py), on a night made up by dev/rms_fixture.py in the
 layout of RMS. Plain python3, no pytest; the files are written in a temporary folder.
 
     python3 dev/test_rms.py
@@ -15,8 +15,8 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rms_fixture                                   # noqa: E402
-from meteorlink.review import formats                # noqa: E402
-from meteorlink.review.formats import rms            # noqa: E402
+from meteorlink.recording import formats                # noqa: E402
+from meteorlink.recording.formats import rms            # noqa: E402
 
 FAILS = []
 N = [0]
@@ -49,7 +49,7 @@ def get(base, path):
 
 def site(tmp, folder, made, before):
     """An RMS dataset in a catalog: listed, its files served, its thumbnail its summary; the viewer shows its frames
-    and the meteors of RMS (review/rmsnight.py); no extract (its files are the data)."""
+    and the meteors of RMS (recording/rmsnight.py); no extract (its files are the data)."""
     import json
     import threading
     from http.server import ThreadingHTTPServer
@@ -59,7 +59,7 @@ def site(tmp, folder, made, before):
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "RMS test"\ndata_root = "%s"\nsummary = "x"\n' % os.path.join(tmp, "data"))
     with open(os.path.join(cat, "datasets", "rms-a.toml"), "w") as f:
-        f.write('title = "An RMS station"\nformat = "rms-ff"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowner = "tests"\n'
+        f.write('title = "An RMS station"\nformat = "rms-ff"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowners = ["tests"]\n'
                 '[[sessions]]\nid = "n13"\npath = "%s"\n' % os.path.basename(folder))
     import subprocess
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -95,9 +95,9 @@ def site(tmp, folder, made, before):
         check("viewer: the replay info of the page", info["total"] == 1280 and info["fmt"] == "Mono8" and len(info["detected"]) == n_met, info.get("total"))
         code, hdr, body = get(base, "/api/replay/frame.png?d=rms-a&s=n13&g=300")
         check("viewer: a frame rebuilt from its FF file, as a PNG", code == 200 and body[:8] == b"\x89PNG\r\n\x1a\n", (code, body[:80]))
-        from meteorlink.review.formats import rms as rmsf
+        from meteorlink.recording.formats import rms as rmsf
         sess = rmsf.Session(folder)
-        from meteorlink.review import review as rv
+        from meteorlink.recording import review as rv
         n = rv.get_night(folder)
         check("viewer: the frame the page gets is the one of the reader of RMS", n.frame(300)[0] == sess.frame(300)
               and abs(n.frame(300)[1]["utc"] - sess.time_of(300)) < 1e-6)
@@ -116,7 +116,7 @@ def site(tmp, folder, made, before):
         try:
             with open(stray, "wb") as fo:
                 fo.write(b"\0" * 100)
-            from meteorlink.review import rmsnight
+            from meteorlink.recording import rmsnight
             check("viewer: a stray seg_*.bin among the FF files does not make it a night of ours", rmsnight.is_rms(folder))
         finally:
             os.remove(stray)
@@ -132,7 +132,7 @@ def site(tmp, folder, made, before):
         n2.session = old
         code, _, body = get(base, "/api/extract?d=rms-a&s=n13&a=0&b=3&check=1")
         check("site: no extract of its frames (400, said): its files are the data", code == 400 and b"its files" in body, (code, body))
-        from meteorlink.review import video as vd
+        from meteorlink.recording import video as vd
         if vd.available():
             code, _, body = get(base, "/api/video.mp4?d=rms-a&s=n13&a=0&b=30&check=1")
             check("viewer: a video of its frames can be made", code == 200 and json.loads(body)["frames"] == 31, (code, body))

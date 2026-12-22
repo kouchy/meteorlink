@@ -312,7 +312,7 @@ class Session:
         return b, self.vids[b], i - self.starts[b]
 
     @property
-    def pieces(self):   # the files of the session, in order (review/rmsnight.py)
+    def pieces(self):   # the files of the session, in order (recording/rmsnight.py)
         return self.vids
 
     def piece_of(self, i):

@@ -108,7 +108,7 @@ def main():
     print("MeteorLink Catalog: %d public dataset(s) on http://%s:%d/" % (len(c.datasets), a.bind, a.port))
     if a.dev_roles:
         print("WARNING: --dev-roles: anyone who opens the site may act as admin. For development only: its roles and settings "
-              "go to roles.dev.yaml and settings.dev.yaml, never to those of a real site.")
+              "go to roles.dev.toml and settings.dev.toml, never to those of a real site.")
     if acc is not None:
         for line in accounts.startup_notes(acc, a.bind):
             print(line)

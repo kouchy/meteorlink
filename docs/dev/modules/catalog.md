@@ -4,7 +4,7 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 
 | Module | Role |
 |---|---|
-| [`meteorlink.catalog.accounts`](#meteorlink.catalog.accounts) | Who asks, and what they may do: the login given by the front server, the groups of the LDAP, the roles of roles.yaml, and the table CAN of what each role may do. |
+| [`meteorlink.catalog.accounts`](#meteorlink.catalog.accounts) | Who asks, and what they may do: the login given by the front server, the groups of the LDAP, the roles of roles.toml, and the table CAN of what each role may do. |
 | [`meteorlink.catalog.admin`](#meteorlink.catalog.admin) | What the validators and the admins do from the site: the audit log, the descriptions of the datasets (their TOML files changed field by field), the versions, the queue of the requests of computation. |
 | [`meteorlink.catalog.composite`](#meteorlink.catalog.composite) | Composite images of a session: what a stretch of frames shows at once (a meteor and its whole trail), for the thumbnail of a dataset. Reads only. Needs numpy (see requirements.txt): without it, available() is False. |
 | [`meteorlink.catalog.download`](#meteorlink.catalog.download) | What a visitor of the catalog takes away (docs/dev/catalog-internals.md). |
@@ -15,8 +15,9 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 | [`meteorlink.catalog.proposals`](#meteorlink.catalog.proposals) | Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/dev/catalog-internals.md). |
 | [`meteorlink.catalog.quota`](#meteorlink.catalog.quota) | What one place has used today (a UTC day): bytes downloaded, proposals of labels sent. The limits are the settings of the catalog (settings.py); here only the counting. |
 | [`meteorlink.catalog.runner`](#meteorlink.catalog.runner) | The runner of the requests of computation: FMDT again on a session with the settings a validator chose. A program apart from the site (`catalog.py run-requests`), one request at a time. |
-| [`meteorlink.catalog.settings`](#meteorlink.catalog.settings) | The settings the admins change from the site (Administration > Settings): limits of the downloads, of the proposals and of the videos, the names shown. Kept in settings.yaml of the catalog folder. |
+| [`meteorlink.catalog.settings`](#meteorlink.catalog.settings) | The settings the admins change from the site (Administration > Settings): limits of the downloads, of the proposals and of the videos, the names shown. Kept in settings.toml of the catalog folder. |
 | [`meteorlink.catalog.thumbnail`](#meteorlink.catalog.thumbnail) | The thumbnail of a dataset, shown on its card and its page. |
+| [`meteorlink.catalog.tomledit`](#meteorlink.catalog.tomledit) | Change one value of a TOML file and leave the rest as a person wrote it: comments, order of the keys, blank lines. |
 | [`meteorlink.catalog.videojobs`](#meteorlink.catalog.videojobs) | The videos of the catalog, made one after the other in a bounded queue (workers, waiting videos, per visitor and per account), counted per day. |
 | [`meteorlink.catalog.web`](#meteorlink.catalog.web) | HTTP side of MeteorLink Catalog: the data read-only for everybody by construction; the routes for authenticated users exist only where roles exist, each checked for the role it needs. |
 
@@ -24,7 +25,7 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 
 Three folders, three rules. The **data** (`data_root` of `catalog.toml`) are only read. The **catalog folder** holds
 what people write: the descriptions (`catalog.toml`, `datasets/`, `events/`, `campaigns/`), and what the site keeps
-(`roles.yaml`, `settings.yaml`, `people.json`, `proposals/`, `requests/`, `runs/`, `logs/`, the thumbnails). The
+(`roles.toml`, `settings.toml`, `people.json`, `proposals/`, `requests/`, `runs/`, `logs/`, the thumbnails). The
 **cache** holds what is computed: `index.json`, the fingerprints of the pieces, the videos being made.
 
 ```mermaid
@@ -44,7 +45,7 @@ flowchart LR
   web --> others["settings, quota, people"]
   admin -- "requests/" --> runner["runner"]
   runner -- "runs/" --> web
-  web -- "CatalogHost" --> review["review: the viewer"]
+  web -- "CatalogHost" --> recording["recording: the viewer"]
 ```
 
 The commands of `catalog.py`: `check` builds the index without writing it and says where each dataset stands
@@ -54,7 +55,7 @@ builds and writes the index; `serve` loads it (`web.prepare`) and serves the sit
 
 **What the package must never do.** Import `meteorlink.campaign` or `meteorlink.machine` (the Catalog runs on a
 server with no camera; `dev/check_names.py` refuses it). Write in the data: `model.load` refuses a catalog folder or a
-cache inside `data_root`, `review` is told to write no trajectories (`replay.set_traj_dir(None)`), and
+cache inside `data_root`, `recording` is told to write no trajectories (`replay.set_traj_dir(None)`), and
 `dev/test_catalog.py` checks that the data are byte-identical after a walk through every address. Walk the data
 while answering a visitor (the site reads the index). Send a path of the server (a visitor names a dataset and a
 session by their ids; an error says no path). Show a dataset that is not public, anywhere, to an account outside
@@ -143,10 +144,10 @@ by `quota`): `/api/thumbnail` for authenticated users, `/api/proposal` and `/api
 
 The Catalog never sees a password. The front server (nginx or Apache, with HTTPS) signs the visitor in against the
 LDAP and passes the login in a header it sets itself; the Catalog takes that header only from a connection of this
-machine. The groups of a login come from the LDAP (`ldap3`), the roles from `roles.yaml` (`ruamel.yaml`, comments
+machine. The groups of a login come from the LDAP (`ldap3`), the roles from `roles.toml` (comments
 kept): `visitor` < `reader` < `annotator` < `validator` < `admin`, an account taking the highest of its login and its
 groups. `rescue_admin` in `catalog.toml` is always an admin. With `serve --dev-roles`, a simulated directory
-(`directory.dev.yaml`, `roles.dev.yaml`) stands for the LDAP: for development only. See
+(`directory.dev.toml`, `roles.dev.toml`) stands for the LDAP: for development only. See
 [Accounts](../catalog-internals.md#accounts-and-trust) and [Security](../catalog-security.md).
 
 ```python
@@ -195,8 +196,8 @@ The same goes for the downloads (an extract read back by `formats.open_session`,
 administration (a field changed in a description file, its comments kept), and the proposals of labels (what is
 kept of a file and what is refused, the limits, nothing public, the differences, the file for Campaign, the states).
 
-`python3 dev/test_accounts.py` (with ldap3 and ruamel.yaml) checks the accounts on a mock directory of the usual
-structure: roles.yaml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then
+`python3 dev/test_accounts.py` (with ldap3) checks the accounts on a mock directory of the usual
+structure: roles.toml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then
 fixed, the header taken from this machine only, and what each role may see and do on the site.
 
 `python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the
@@ -208,7 +209,7 @@ outside the data root, and that the data are never written.
 .bin of RMS, the frames rebuilt, the times, FTPdetectinfo, the fingerprint pieces, broken files), then an RMS
 dataset in a catalog: listed, its files served as they are, its thumbnail, its viewer and a video, and no extract.
 
-`python3 dev/test_video.py` checks the videos (`meteorlink/review/video.py`): the settings refused, the frames, the
+`python3 dev/test_video.py` checks the videos (`meteorlink/recording/video.py`): the settings refused, the frames, the
 even sizes, a crop reduced, the speed, the levels of the middle frame, the metadata, read back with ffprobe; without
 ffmpeg only the settings are checked.
 
@@ -280,6 +281,11 @@ control of Viewer, and by `dev/check_page.py`, which knows the modules the Catal
       heading_level: 3
 
 ::: meteorlink.catalog.thumbnail
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.catalog.tomledit
     options:
       show_root_heading: true
       heading_level: 3

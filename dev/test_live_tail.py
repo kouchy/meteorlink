@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The newest frame of a night being written (meteorlink/review/replay.py Night.refresh_tail): every frame that comes
+"""The newest frame of a night being written (meteorlink/recording/replay.py Night.refresh_tail): every frame that comes
 is seen at once, at the price of one stat, and a new segment within a tenth of a second. Run: python3 dev/test_live_tail.py"""
 import json
 import os
@@ -9,8 +9,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from meteorlink.review import replay   # noqa: E402
-from meteorlink.review import review   # noqa: E402
+from meteorlink.recording import replay   # noqa: E402
+from meteorlink.recording import review   # noqa: E402
 
 FAILS = []
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small RMS recordings made up, for the tests and the demonstrations of the reader of RMS (meteorlink/review/formats/
+"""Small RMS recordings made up, for the tests and the demonstrations of the reader of RMS (meteorlink/recording/formats/
 rms.py): FF files written in the layout of RMS (a primary FITS header with NROWS NCOLS NBITS NFRAMES FIRST CAMNO FPS
 DATE-OBS, then four 8-bit images MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL; or the newer .bin), and an FTPdetectinfo file
 with the format strings of RMS's writer. A sky with stars, and meteors crossing it.
@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from meteorlink.review.formats.rms_write import (  # noqa: E402,F401  (the writers of the package: one copy)
+from meteorlink.recording.formats.rms_write import (  # noqa: E402,F401  (the writers of the package: one copy)
     ff_name, write_ff_bin, write_ff_fits, write_ftpdetectinfo,
 )
 

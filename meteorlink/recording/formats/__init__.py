@@ -1,6 +1,6 @@
 """Readers of the recording formats: one module per format, all with the same small interface.
 
-    from meteorlink.review import formats
+    from meteorlink.recording import formats
     s = formats.open_session("/data/nights/2026-12-13/East")     # a camera of a night; the format is recognised from the files
     s = formats.open_session(path, "meteorlink-segments")  # or named
     s.frames, s.width, s.height, s.fps, s.start_utc
@@ -19,8 +19,8 @@ empty list. The interface, for a new format:
 import importlib
 
 NAMES = ("meteorlink-segments", "rms-ff", "video")   # the readers, in the order in which a folder is tried
-_MODULES = {"meteorlink-segments": "meteorlink.review.formats.segments", "rms-ff": "meteorlink.review.formats.rms",
-            "video": "meteorlink.review.formats.video"}
+_MODULES = {"meteorlink-segments": "meteorlink.recording.formats.segments", "rms-ff": "meteorlink.recording.formats.rms",
+            "video": "meteorlink.recording.formats.video"}
 
 
 class FormatError(ValueError):

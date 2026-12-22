@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The display image of a frame (meteorlink/review/frames.py display_image, segz.unsplit12p): with numpy it must give
+"""The display image of a frame (meteorlink/recording/frames.py display_image, segz.unsplit12p): with numpy it must give
 the same bytes as the pure Python way, which is the reference; its compact form (pack=deflate, frames.planes_of), read
 as app/replay/overlays.js reads it, must give the same pixels as the PNG. Every pixel format, gain, level, curve and
 scale, on random frames of a few sizes (odd ones included) and on a dark sky with a few saturated pixels.
@@ -15,7 +15,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from meteorlink.review import frames, segz  # noqa: E402
+from meteorlink.recording import frames, segz  # noqa: E402
 
 FAIL = 0
 

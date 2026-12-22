@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from meteorlink.review.frames import frame_to_hi_lo, to_display
+from meteorlink.recording.frames import frame_to_hi_lo, to_display
 
 MAX_FRAMES = 1500             # one minute at 25 fps
 MAX_PIXELS = 1920 * 1200      # of one frame of the video, once cropped and reduced
@@ -126,7 +126,7 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False):
     fps = round(((night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0) * s["speed"], 3)
     if drawn:
         import numpy as np
-        from meteorlink.review import overlay
+        from meteorlink.recording import overlay
     cmd = [path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24" if drawn else "gray", "-s", "%dx%d" % (vw, vh),
            "-r", "%g" % fps, "-i", "pipe:0", "-an"]
     cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-tune", "grain"] if enc == "libx264"

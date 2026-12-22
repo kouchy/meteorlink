@@ -8,16 +8,19 @@ takes that header only from a connection of this machine (the front server).
 The groups of a login come from the LDAP: the posixGroup entries whose memberUid is the login, under groups_base (the
 directory of the laboratory does not give memberOf; an anonymous search is enough). They are kept GROUPS_TTL seconds.
 
-roles.yaml, in the catalog folder, gives the roles to logins and to groups; a login takes the highest of its own and
+roles.toml, in the catalog folder, gives the roles to logins and to groups; a login takes the highest of its own and
 of its groups. A login in none is a reader, as a visitor without an account. A roles file that cannot be read is never
-taken: the last good one stays, and the error is shown to the admins. rescue_admin (in catalog.toml, not in roles.yaml
+taken: the last good one stays, and the error is shown to the admins. rescue_admin (in catalog.toml, not in roles.toml
 and not changeable from the site) is always an admin, so that nobody is ever locked out.
 
-    # roles.yaml
-    roles:
-      admin:     {users: [jdoe]}                  # FMDT requests, and everything below
-      validator: {groups: [meteor]}               # publishes: descriptions, thumbnails, proposals of labels
-      annotator: {groups: [interns], users: [x]}  # proposes labels
+    # roles.toml
+    [admin]                   # FMDT requests, and everything below
+    users = ["jdoe"]
+    [validator]               # publishes: descriptions, thumbnails, proposals of labels
+    groups = ["meteor"]
+    [annotator]               # proposes labels
+    groups = ["interns"]
+    users = ["x"]
 
     # catalog.toml
     [accounts]
@@ -28,8 +31,8 @@ and not changeable from the site) is always an admin, so that nobody is ever loc
     login_url = "/login"      # where the front server signs in (optional)
     logout_url = "/logout"    # where it signs out (optional)
 
-ldap3 reads the directory, ruamel.yaml the roles (python3-ldap3, python3-ruamel.yaml on Ubuntu; requirements.txt):
-without them, every account is a reader, the rescue admin excepted, and the server says why.
+ldap3 reads the directory (python3-ldap3 on Ubuntu; requirements.txt): without it, a role given to a group is given to
+nobody, and the server says why.
 """
 
 import hmac
@@ -37,6 +40,9 @@ import os
 import re
 import threading
 import time
+import tomllib
+
+from meteorlink.catalog import tomledit
 
 ROLES = ("reader", "annotator", "validator", "admin")   # lowest first; "visitor": no account
 LOGIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -49,7 +55,7 @@ NO_SECRET = "any process of this machine may say any login"   # no_proxy_secret 
 PROXY_HEADER = "X-Catalog-Proxy"   # the secret of the front server (proxy_secret_file): a local process cannot say a login
 LDAP_TIMEOUT = 3.0      # seconds to reach the directory and to get its answer
 LDAP_PAUSE = 60.0       # after a failure of the directory, nobody asks it again for this long (its own roles meanwhile)
-ROLES_MAX = 256 * 1024  # bytes of roles.yaml at most (a larger one is refused, never read in part)
+ROLES_MAX = 256 * 1024  # bytes of roles.toml at most (a larger one is refused, never read in part)
 HEADER_RE = re.compile(r"X-[A-Za-z0-9-]{1,40}")
 MEMBERS_MAX = 2000      # logins of one group shown at most
 MEMBERS_TTL = 600.0     # seconds the members of the groups are kept (Administration > Accounts and roles)
@@ -84,30 +90,20 @@ DEFAULT_GROUPS = {"annotator": "meteorlink_annotator", "validator": "meteorlink_
 
 
 def parse_roles(text):
-    """{role: {"users": set, "groups": set}} of the text of roles.yaml. ValueError: what is wrong in it."""
+    """{role: {"users": set, "groups": set}} of the text of roles.toml. ValueError: what is wrong in it."""
     try:
-        from ruamel.yaml import YAML
-    except ImportError:
-        raise ValueError("ruamel.yaml is not installed (python3-ruamel.yaml): roles.yaml cannot be read")
-    try:
-        doc = YAML(typ="safe", pure=True).load(text)
-    except Exception as e:   # ruamel raises its own errors: any of them means "not this file"
-        raise ValueError("not YAML: %s" % str(e).splitlines()[0][:200])
-    if not isinstance(doc, dict) or not isinstance(doc.get("roles"), dict) or set(doc) - {"roles"}:
-        raise ValueError("roles.yaml holds one key, roles: {role: {users: [...], groups: [...]}}")
+        doc = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError("not TOML: %s" % str(e).splitlines()[0][:200])
     out = {}
-    for role, who in doc["roles"].items():
+    for role, who in doc.items():
         if role not in ROLES or role == "reader":
             raise ValueError("unknown role %r (roles: %s)" % (role, ", ".join(ROLES[1:])))
-        if who is None:
-            who = {}
         if not isinstance(who, dict) or set(who) - {"users", "groups"}:
             raise ValueError("%s: users and groups only" % role)
         ent = {}
         for key, rx in (("users", LOGIN_RE), ("groups", GROUP_RE)):
             v = who.get(key, [])
-            if v is None:
-                v = []
             if not isinstance(v, list) or not all(isinstance(x, str) and rx.fullmatch(x) for x in v):
                 raise ValueError("%s.%s: a list of names (letters, digits, . _ -)" % (role, key))
             ent[key] = set(v) if key == "users" else {x.casefold() for x in v}   # group names: without case, as LDAP
@@ -184,7 +180,7 @@ def ldap_groups(url, base, login, connection=None, ca=None):
 
 
 class Accounts:
-    """The accounts of one catalog folder: identity (header), groups (LDAP), roles (roles.yaml)."""
+    """The accounts of one catalog folder: identity (header), groups (LDAP), roles (roles.toml)."""
 
     def __init__(self, folder, conf, groups_of=None, members_of=None):
         conf = dict(conf or {})
@@ -232,9 +228,9 @@ class Accounts:
             if v and not re.fullmatch(r"/(?!/)[A-Za-z0-9._~/?=&%-]{0,200}|https://[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/?=&%-]{0,200})?", v):
                 raise AccountsError("[accounts] %s: a path of this site (/...) or an https:// address" % k)
         self.login_url, self.logout_url = conf.get("login_url", ""), conf.get("logout_url", "")
-        name = conf.get("roles", "roles.yaml")
-        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}\.ya?ml", name):
-            raise AccountsError("[accounts] roles: a file name of the catalog folder (roles.yaml)")
+        name = conf.get("roles", "roles.toml")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}\.toml", name):
+            raise AccountsError("[accounts] roles: a file name of the catalog folder (roles.toml)")
         self.path = os.path.join(folder, name)
         self._groups_of = groups_of or (lambda login: ldap_groups(self.ldap, self.base, login, ca=self.ca or None) if self.ldap else set())
         self._members_of = members_of or (lambda gs: ldap_members(self.ldap, self.base, gs, self.users_base, ca=self.ca or None)
@@ -248,7 +244,7 @@ class Accounts:
         self.ldap_error, self.down_until = None, 0.0
         self.reload()
 
-    # ---- roles.yaml: read again when it changes; a bad one is never taken ----
+    # ---- roles.toml: read again when it changes; a bad one is never taken ----
     def reload(self):
         try:
             st = os.stat(self.path)
@@ -260,11 +256,11 @@ class Accounts:
                 self.error = "%s cannot be read: %s" % (os.path.basename(self.path), type(e).__name__)
             return
         with self.lock:
-            if sig == self.sig:
+            if sig == self.sig and sig is not None:
                 return
             before = self.sig
         if sig is None:
-            roles, err = {}, None   # no file: no role but the rescue admin's
+            roles, err = {}, tomledit.yaml_left(self.path)   # no file: no role but the rescue admin's
         else:
             try:
                 if sig[1] > ROLES_MAX:
@@ -358,7 +354,7 @@ class Accounts:
         return best
 
     def members(self, extra=(), fresh=False, pause=True):
-        """Who is in the groups of the roles (those of DEFAULT_GROUPS, those of roles.yaml, extra): {"groups": {group:
+        """Who is in the groups of the roles (those of DEFAULT_GROUPS, those of roles.toml, extra): {"groups": {group:
         [logins] or None when the directory does not have it}, "names": {login: name}, "error": what the directory said,
         "roles": {login: role}, "utc": when it was read}. Kept MEMBERS_TTL (fresh: read again); one reading at a
         time, the directory's pause after a failure respected (pause=False: a failure here starts none, as the reading at
@@ -423,14 +419,11 @@ def startup_notes(acc, bind):
     """What the server says when it starts with accounts: how the login reaches it, what is missing."""
     out = ["Accounts: the login comes from the front server in %s (taken from this machine only: 127.0.0.1, ::1); "
            "the roles from %s%s." % (acc.header, acc.path, " and the groups from " + acc.ldap if acc.ldap else "")]
-    for mod, pkg, what in (("ruamel.yaml", "python3-ruamel.yaml", "roles.yaml cannot be read: every account is a reader"),
-                           ("ldap3", "python3-ldap3", "no group is known: the roles given to groups are given to nobody")):
-        if mod == "ldap3" and not acc.ldap:
-            continue
+    if acc.ldap:
         try:
-            __import__(mod)
+            __import__("ldap3")
         except ImportError:
-            out.append("WARNING: %s is missing (%s): %s%s." % (mod, pkg, what, ", the rescue admin excepted" if acc.rescue else ""))
+            out.append("WARNING: ldap3 is missing (python3-ldap3): no group is known, the roles given to groups are given to nobody.")
     if acc.error:
         out.append("WARNING: " + acc.error)
     if not acc.secret:
@@ -448,7 +441,6 @@ def startup_notes(acc, bind):
 
 def from_catalog(folder, groups_of=None):
     """The Accounts of the [accounts] table of catalog.toml, None when it has none."""
-    import tomllib
     try:
         with open(os.path.join(folder, "catalog.toml"), "rb") as f:
             conf = tomllib.load(f).get("accounts")
@@ -468,15 +460,15 @@ def from_catalog(folder, groups_of=None):
 
 ROLES_HEAD = """# Roles of the catalog. An account takes the highest role among those of its login and of its groups (LDAP).
 # An account in none is a reader, as a visitor without an account. Changed from Administration > Accounts and
-# roles, or by hand; the file before a change is kept as roles.yaml.bak.
+# roles, or by hand; the file before a change is kept as roles.toml.bak.
 """
 
 
 def roles_file(folder, accounts=None):
     """The path of the roles file of the catalog: the one of [accounts] (roles =). Without accounts (serve
-    --dev-roles, where anyone may say admin), roles.dev.yaml: a demonstration never writes the roles a real site
+    --dev-roles, where anyone may say admin), roles.dev.toml: a demonstration never writes the roles a real site
     would take."""
-    return accounts.path if accounts is not None else os.path.join(folder, "roles.dev.yaml")
+    return accounts.path if accounts is not None else os.path.join(folder, "roles.dev.toml")
 
 
 def read_roles(path):
@@ -486,7 +478,7 @@ def read_roles(path):
         with open(path, encoding="utf-8") as f:
             text = f.read(ROLES_MAX + 1)
     except FileNotFoundError:
-        return {}, None
+        return {}, tomledit.yaml_left(path)
     except (OSError, UnicodeDecodeError) as e:
         return {}, "%s cannot be read: %s" % (os.path.basename(path), type(e).__name__)
     if len(text) > ROLES_MAX:
@@ -508,8 +500,8 @@ def set_role(path, role, users, groups):
 
 
 def _set_role(path, role, users, groups):
-    """Write the logins and the groups of one role in the roles file, the rest of it as it was (comments too, with
-    ruamel.yaml); the file before is kept as <file>.bak. The text written is read back by parse_roles: a file the
+    """Write the logins and the groups of one role in the roles file, the rest of it as it was (comments
+    too, tomledit.py); the file before is kept as <file>.bak. The text written is read back by parse_roles: a file the
     server would not take is never written. Returns (before, after) as {users, groups}."""
     if role not in ROLES or role == "reader":
         raise ValueError("role: one of %s" % ", ".join(ROLES[1:]))
@@ -523,91 +515,48 @@ def _set_role(path, role, users, groups):
             raise ValueError("%s: not a %s: %s (letters, digits, . _ -)" % (key, key[:-1], bad[0][:64]))
         out[key] = list(dict.fromkeys(v))
     try:
-        from ruamel.yaml import YAML
-        from ruamel.yaml.comments import CommentedMap, CommentedSeq
-    except ImportError:
-        raise ValueError("ruamel.yaml is not installed (python3-ruamel.yaml): roles cannot be changed from the site")
-    import io
-    import tempfile
-    y = YAML(typ="rt", pure=True)
-    y.indent(mapping=2, sequence=4, offset=2)
-    try:
         with open(path, encoding="utf-8") as f:
             text = f.read(ROLES_MAX + 1)
     except FileNotFoundError:
         text = None
     if text is not None and len(text) > ROLES_MAX:
         raise ValueError("%s is too large to be changed from the site" % os.path.basename(path))
-    if text is not None:
-        parse_roles(text)   # a file the server does not take: corrected by hand first (ValueError says what is wrong)
-        doc = y.load(text)
-    else:
-        doc = None
-    head = ROLES_HEAD if text is None else ""
-    if doc is None:
-        doc = CommentedMap()
-    if doc.get("roles") is None:
-        doc["roles"] = CommentedMap()
-    ent = doc["roles"].get(role)
-    before = {"users": list((ent or {}).get("users") or []), "groups": list((ent or {}).get("groups") or [])}
-    if not out["users"] and not out["groups"]:
-        doc["roles"].pop(role, None)
-    else:
-        if not isinstance(ent, dict):
-            doc["roles"][role] = ent = CommentedMap()
-        for key in ("users", "groups"):
-            if out[key]:
-                seq = CommentedSeq(out[key])
-                seq.fa.set_flow_style()
-                ent[key] = seq
-            else:
-                ent.pop(key, None)
-    buf = io.StringIO()
-    y.dump(doc, buf)
-    data = head + buf.getvalue()
-    got = parse_roles(data).get(role, {"users": set(), "groups": set()})   # read back: what was meant, else nothing written
-    if got["users"] != set(out["users"]) or got["groups"] != {g.casefold() for g in out["groups"]}:
+    old = parse_roles(text or "")   # a file the server does not take: corrected by hand first (ValueError says what is wrong)
+    ent = tomllib.loads(text or "").get(role, {})
+    before = {"users": list(ent.get("users", [])), "groups": list(ent.get("groups", []))}
+    data = ROLES_HEAD if text is None else text
+    for key in ("users", "groups"):
+        data = tomledit.set_table_key(data, role, key, out[key] or None)
+    want = dict(old)
+    want[role] = {"users": set(out["users"]), "groups": {g.casefold() for g in out["groups"]}}
+    got = parse_roles(data)   # read back: what was meant and nothing else, or nothing is written
+    got.setdefault(role, {"users": set(), "groups": set()})
+    if got != want:
         raise ValueError("%s could not be written safely: edit it by hand" % os.path.basename(path))
-    folder = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".roles.", suffix=".yaml")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(data)
-        mode = 0o640
-        if text is not None:
-            mode = os.stat(path).st_mode & 0o777
-            with open(path + ".bak", "w", encoding="utf-8") as f:
-                f.write(text)
-            os.chmod(path + ".bak", mode)   # as closed as the file itself (it names logins)
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
+    if text is not None:
+        tomledit.write(path + ".bak", text, os.stat(path).st_mode & 0o777)   # as closed as the file itself (it names logins)
+    tomledit.write(path, data, 0o640)
     return before, out
 
 
-SIM_FILE = "directory.dev.yaml"
+SIM_FILE = "directory.dev.toml"
 SIM_BASE, SIM_USERS = "ou=Groups,dc=example,dc=org", "ou=Users,dc=example,dc=org"
 SIM_MAX = 64 * 1024
 
 
 class SimDirectory:
-    """A simulated LDAP directory for serve --dev-roles (development only, never with [accounts]): directory.dev.yaml
+    """A simulated LDAP directory for serve --dev-roles (development only, never with [accounts]): directory.dev.toml
     of the catalog folder, with the structure of the laboratory's (posixGroup / memberUid under ou=Groups, posixAccount
     under ou=Users), loaded into an ldap3 directory in memory and searched by the very functions that search the real
     one (ldap_groups, ldap_members). Read again when the file changes. Without ldap3, the same answers from the file.
 
-        # directory.dev.yaml
-        users:                         # login: name
-          jdoe: Jane Doe
-          asmith: Alice Smith
-        groups:                        # cn: [logins]
-          meteorlink_admin: [jdoe]
-          meteorlink_annotator: [asmith]
+        # directory.dev.toml
+        [users]                         # login = name
+        jdoe = "Jane Doe"
+        asmith = "Alice Smith"
+        [groups]                        # cn = [logins]
+        meteorlink_admin = ["jdoe"]
+        meteorlink_annotator = ["asmith"]
     """
 
     def __init__(self, folder):
@@ -629,12 +578,11 @@ class SimDirectory:
         try:
             if sig[1] > SIM_MAX:
                 raise ValueError("larger than %d kB" % (SIM_MAX // 1024))
-            from ruamel.yaml import YAML
             with open(self.path, encoding="utf-8") as f:
-                doc = YAML(typ="safe", pure=True).load(f.read(SIM_MAX + 1)) or {}
-            if not isinstance(doc, dict) or set(doc) - {"users", "groups"}:
-                raise ValueError("users: {login: name} and groups: {cn: [logins]}, nothing else")
-            users, groups = doc.get("users") or {}, doc.get("groups") or {}
+                doc = tomllib.loads(f.read(SIM_MAX + 1))
+            if set(doc) - {"users", "groups"}:
+                raise ValueError("[users] login = name and [groups] cn = [logins], nothing else")
+            users, groups = doc.get("users", {}), doc.get("groups", {})
             if not isinstance(users, dict) or not isinstance(groups, dict):
                 raise ValueError("users and groups: tables")
             for k, v in users.items():
@@ -645,7 +593,7 @@ class SimDirectory:
                         and all(isinstance(x, str) and LOGIN_RE.fullmatch(x) for x in v)):
                     raise ValueError("groups: a name and its logins: %r" % (k,))
             self.users, self.groups = dict(users), {k: list(dict.fromkeys(v)) for k, v in groups.items()}
-        except Exception as e:   # ruamel raises its own errors: any of them means "not this file"
+        except (OSError, ValueError) as e:   # not TOML, not UTF-8, or not what is expected
             self.error = "%s is not used: %s" % (SIM_FILE, str(e).splitlines()[0][:200] if str(e) else type(e).__name__)
             return
         try:
@@ -689,8 +637,8 @@ class SimDirectory:
 
 
 def dev_accounts(folder):
-    """(Accounts, SimDirectory) of serve --dev-roles: the roles of roles.dev.yaml, the groups of the simulated
+    """(Accounts, SimDirectory) of serve --dev-roles: the roles of roles.dev.toml, the groups of the simulated
     directory, the login in X-Catalog-Login (said by the page; anyone may say any)."""
     sim = SimDirectory(folder)
-    acc = Accounts(folder, {"header": "X-Catalog-Login", "roles": "roles.dev.yaml"}, groups_of=sim.groups_of, members_of=sim.members_of)
+    acc = Accounts(folder, {"header": "X-Catalog-Login", "roles": "roles.dev.toml"}, groups_of=sim.groups_of, members_of=sim.members_of)
     return acc, sim

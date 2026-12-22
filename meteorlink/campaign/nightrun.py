@@ -29,7 +29,7 @@ Restarts: when this program itself ends without its night being over (a crash: s
 the night in the same folder (a new launch); after a restart of the machine, only when the plan says so
 ("Restart acquisition automatically after reboot", plan["restart_after_reboot"]) and the end is still to come.
 
-Standard library only; meteorlink.review.layout for the folders, meteorlink.machine.timesource for the time source
+Standard library only; meteorlink.recording.layout for the folders, meteorlink.machine.timesource for the time source
 chosen (the files of chrony, read).
 """
 
@@ -43,7 +43,7 @@ import sys
 import time
 
 from meteorlink.machine import timesource
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
 STATUS_FINAL = ("finished", "refused", "failed")
 FMDT_QUICK_S = 60          # an FMDT run shorter than this, not asked for, is a quick failure
@@ -233,7 +233,7 @@ def fmdt_args(preset, live):
     """The options of FMDT from the preset of the night, the values applied live first (FMDT keeps the first
     occurrence of an option): the 4 detection settings, the live options, then the other settings and options of the
     preset."""
-    from meteorlink.review.fmdtparams import FMDT_MORE, FMDT_PARAMS
+    from meteorlink.recording.fmdtparams import FMDT_MORE, FMDT_PARAMS
     live = live or {}
     vals = dict(preset.get("params") or {}, **(live.get("values") or {}))
     args = []

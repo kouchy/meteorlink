@@ -15,8 +15,8 @@ try:
 except ImportError:
     zstd = None
 
-from meteorlink.review import layout
-from meteorlink.review import segz
+from meteorlink.recording import layout
+from meteorlink.recording import segz
 
 from meteorlink.core import iso, read_json
 

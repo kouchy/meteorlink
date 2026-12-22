@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the reader of video files (meteorlink/review/formats/video.py): two small videos made by ffmpeg (a known
+"""Tests of the reader of video files (meteorlink/recording/formats/video.py): two small videos made by ffmpeg (a known
 pattern in each frame), read back frame by frame, with their times; the viewer of the catalog on such a dataset.
 Skipped (said) when ffmpeg is not installed. Plain python3, no pytest; files in a temporary folder.
 
@@ -16,8 +16,8 @@ import threading
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from meteorlink.review import formats                # noqa: E402
-from meteorlink.review.formats import video          # noqa: E402
+from meteorlink.recording import formats                # noqa: E402
+from meteorlink.recording.formats import video          # noqa: E402
 
 FAILS = []
 N = [0]
@@ -79,7 +79,7 @@ def site(tmp, folder, before):
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "Video test"\ndata_root = "%s"\nsummary = "x"\n' % os.path.join(tmp, "data"))
     with open(os.path.join(cat, "datasets", "cam-v.toml"), "w") as f:
-        f.write('title = "A camera of videos"\nformat = "video"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowner = "tests"\n'
+        f.write('title = "A camera of videos"\nformat = "video"\npath = "."\nplatform = "ground"\nlicense = "CC-BY-4.0"\nowners = ["tests"]\n'
                 '[[sessions]]\nid = "n1"\npath = "%s"\n' % os.path.basename(folder))
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     r0 = subprocess.run([sys.executable, os.path.join(root, "catalog.py"), "fingerprint", cat], capture_output=True, text=True)
@@ -109,12 +109,12 @@ def site(tmp, folder, before):
               and ses["detected"] == [] and len(ses["bands"]) >= 1, (code, body[:300]))
         code, _, body = get(base, "/api/replay/frame.png?d=cam-v&s=n1&g=55")
         check("viewer: a frame of a video, as a PNG", code == 200 and body[:8] == b"\x89PNG\r\n\x1a\n", (code, body[:80]))
-        from meteorlink.review import review as rv
+        from meteorlink.recording import review as rv
         n = rv.get_night(folder)
         s = video.Session(folder)
         check("viewer: the frame the page gets is that of the reader", n.frame(55)[0] == s.frame(55) and abs(n.frame(55)[1]["utc"] - s.time_of(55)) < 1e-6)
         check("viewer: the exact time of a frame is that frame", n.g_from_utc(s.time_of(55)) == 55)
-        from meteorlink.review import video as vd
+        from meteorlink.recording import video as vd
         if vd.available():
             code, _, body = get(base, "/api/video.mp4?d=cam-v&s=n1&a=0&b=30&check=1")
             check("viewer: a video of its frames can be made", code == 200 and json.loads(body)["frames"] == 31, (code, body))
@@ -192,7 +192,7 @@ def main():
             check("a name starting with '-' is read as a file, never as an option", sd.frames == 50 and sd.frame(0)[0] == s.frame(30)[0])
         finally:
             os.chdir(cwd)
-        from meteorlink.review import rmsnight
+        from meteorlink.recording import rmsnight
         check("the viewer takes it for a folder of videos", rmsnight.is_video(folder) and not rmsnight.is_rms(folder))
         # files without an index (transport streams, bare streams): ffmpeg's seek lands on the wrong frame there, the
         # reader decodes from the start: every frame asked is that frame, going forward, jumping and going back

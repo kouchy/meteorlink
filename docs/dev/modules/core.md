@@ -9,7 +9,7 @@ Configuration, the state folder, JSON files written atomically, commands: what e
 | [`meteorlink.web`](#meteorlink.web) | HTTP side of the dashboard: who sends a request, the routes, the answers. |
 
 `core` is the bottom layer: every package may import it, it imports nothing of MeteorLink. `roles` and `web` are
-the HTTP side of **MeteorLink Campaign**: they sit at the top, above `campaign`, `machine` and `review`. Of the
+the HTTP side of **MeteorLink Campaign**: they sit at the top, above `campaign`, `machine` and `recording`. Of the
 application, only `campaign.py` imports `web` and `roles` (and `web` imports `roles`); `dev/mock_server.py` uses `roles` too. The Catalog has its own HTTP side (`meteorlink.catalog.web`) and takes only `HERE`
 from `core`.
 
@@ -17,20 +17,20 @@ from `core`.
 
 ```mermaid
 flowchart LR
-  cli["campaign.py serve"] -- "fills CFG, installs the review host" --> core[meteorlink.core]
+  cli["campaign.py serve"] -- "fills CFG, installs the recording host" --> core[meteorlink.core]
   cli -- "ThreadingHTTPServer" --> web[meteorlink.web Handler]
   web -- "identify, may, post, author" --> roles[meteorlink.roles]
   web -- "GET: read, POST: fn of p" --> campaign[meteorlink.campaign]
   web --> machine[meteorlink.machine]
-  web -- "replay, frames, ground truth" --> review[meteorlink.review]
+  web -- "replay, frames, ground truth" --> recording[meteorlink.recording]
   campaign --> core
-  review --> core
+  recording --> core
   roles -.->|"password file, 0600"| state[("STATE_DIR")]
   core -.->|"write_json, read_json"| state
 ```
 
 A request goes: `web.Handler` (who asks, is it allowed, is the body valid) → a function of `campaign`, `machine`
-or `review` that does the work and returns `(code, answer)` → `send_json`. The handler holds no logic of the night.
+or `recording` that does the work and returns `(code, answer)` → `send_json`. The handler holds no logic of the night.
 
 ## The modules
 
@@ -121,9 +121,9 @@ The same `Roles` class serves `dev/mock_server.py`, so the local demo behaves as
 - **Videos** (`/api/replay/video.mp4`) are made one at a time (`VIDEO_LOCK`), refused from another site, and their
   file is removed once sent.
 
-What it must never do: hold the logic of a feature (it lives in `campaign`, `machine` or `review`), open a POST
+What it must never do: hold the logic of a feature (it lives in `campaign`, `machine` or `recording`), open a POST
 route to observers by any other way than `OPEN_POST`, serve a path it has not checked (frames and clips go through
-`review.review.night_allowed` and `clip_allowed`).
+`recording.review.night_allowed` and `clip_allowed`).
 
 Adding a route takes one line in a table; the work is a function of the package that owns it. The routes that
 exist, with their parameters: [the HTTP API](../api.md). Two real routes:
@@ -154,7 +154,7 @@ def set_night_end(p):                                       # campaign/launch.py
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
-| A new GET route of Campaign | the function in `campaign/`, `machine/` or `review/`; `get_*` and its line in `Handler.GET` (`web.py`); the module of `static/app/` that asks it | the same route in `dev/mock_server.py` (same JSON shape); `dev/snapshot_api.py` (`FIXED`) when it needs no parameter |
+| A new GET route of Campaign | the function in `campaign/`, `machine/` or `recording/`; `get_*` and its line in `Handler.GET` (`web.py`); the module of `static/app/` that asks it | the same route in `dev/mock_server.py` (same JSON shape); `dev/snapshot_api.py` (`FIXED`) when it needs no parameter |
 | A new POST route | `fn(p) -> (code, answer)` in its package; its line in `routes` (`web.py`, `do_POST`) | `POST_ROUTES` of `dev/mock_server.py`; the page shows the `error` it may answer |
 | A POST that observers may call | only if it changes nothing: add it to `roles.OPEN_POST` | try it in the demo with `--operator-password` |
 | A rule of the roles (names, sessions, password) | `roles.py` (used by `web.py` and `dev/mock_server.py`) | no test suite of its own yet: the demo and the [regression bench](../testing.md#the-regression-bench-of-the-interface); [Multi-user](../../users/multi-user.md), [Security](../../users/security.md) |

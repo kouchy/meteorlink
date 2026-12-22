@@ -2,7 +2,7 @@
 
 import os
 
-from meteorlink.review import layout
+from meteorlink.recording import layout
 from meteorlink.campaign.camera import preview_folder
 from meteorlink.core import tail_lines
 from meteorlink.campaign.fmdt import TermFile, fmdt_runs, terminal_lines

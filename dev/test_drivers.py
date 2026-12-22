@@ -47,8 +47,8 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "drivers", "common"))
 import mldriver                                        # noqa: E402
 from meteorlink.campaign.acqlog import MSG_RE, STATUS_RE    # noqa: E402
-from meteorlink.review import formats                  # noqa: E402
-from meteorlink.review import segz                     # noqa: E402
+from meteorlink.recording import formats                  # noqa: E402
+from meteorlink.recording import segz                     # noqa: E402
 
 DEMO = os.path.join(ROOT, "drivers", "demo", "meteorlink-demo")
 V4L2 = os.path.join(ROOT, "drivers", "v4l2", "meteorlink-v4l2")

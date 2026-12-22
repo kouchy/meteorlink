@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Tests of the accounts of MeteorLink Catalog (meteorlink/catalog/accounts.py): the login from the front server, the
 groups from the LDAP (a mock directory of ldap3, as the one of the laboratory: posixGroup and memberUid), the roles of
-roles.yaml, the rescue admin, and the site with them (what each role may see and do).
+roles.toml, the rescue admin, and the site with them (what each role may see and do).
 
-    python3 dev/test_accounts.py      # needs ruamel.yaml and ldap3 (requirements.txt); said and skipped without them
+    python3 dev/test_accounts.py      # needs ldap3 (requirements.txt); said and skipped without it
 """
 
 import importlib
@@ -41,10 +41,13 @@ def refused(fn):
 
 
 ROLES = """# roles of the tests
-roles:
-  admin:     {users: [boss]}
-  validator: {groups: [meteor]}       # the team
-  annotator: {groups: [interns], users: [solo]}
+[admin]
+users = ["boss"]
+[validator]       # the team
+groups = ["meteor"]
+[annotator]
+groups = ["interns"]
+users = ["solo"]
 """
 
 
@@ -63,13 +66,13 @@ def mock_directory():
 
 def test_parse():
     r = accounts.parse_roles(ROLES)
-    check("roles.yaml: roles, users and groups read, comments allowed", r["admin"]["users"] == {"boss"} and r["validator"]["groups"] == {"meteor"}
+    check("roles.toml: roles, users and groups read, comments allowed", r["admin"]["users"] == {"boss"} and r["validator"]["groups"] == {"meteor"}
           and r["annotator"] == {"users": {"solo"}, "groups": {"interns"}}, r)
-    for what, text in [("an unknown role", "roles:\n  king: {users: [x]}\n"), ("reader is no role to give", "roles:\n  reader: {users: [x]}\n"),
-                       ("a name with a space or a quote", "roles:\n  admin: {users: [\"a b'\"]}\n"), ("another key", "roles: {}\nusers: [x]\n"),
-                       ("not YAML", "roles: [\n"), ("a list for users", "roles:\n  admin: {users: x}\n"), ("an unknown key", "roles:\n  admin: {who: [x]}\n")]:
-        check("roles.yaml refused: " + what, refused(lambda: accounts.parse_roles(text)))
-    check("roles.yaml: a role with nobody is allowed", accounts.parse_roles("roles:\n  admin:\n")["admin"] == {"users": set(), "groups": set()})
+    for what, text in [("an unknown role", "[king]\nusers = ['x']\n"), ("reader is no role to give", "[reader]\nusers = ['x']\n"),
+                       ("a name with a space or a quote", "[admin]\nusers = [\"a b'\"]\n"), ("another key", "users = ['x']\n"),
+                       ("not TOML (YAML, as before)", "roles:\n  admin: {users: [x]}\n"), ("a list for users", "[admin]\nusers = 'x'\n"), ("an unknown key", "[admin]\nwho = ['x']\n")]:
+        check("roles.toml refused: " + what, refused(lambda: accounts.parse_roles(text)))
+    check("roles.toml: a role with nobody is allowed", accounts.parse_roles("[admin]\n")["admin"] == {"users": set(), "groups": set()})
 
 
 def test_ldap():
@@ -83,7 +86,7 @@ def test_ldap():
 def test_roles(tmp):
     folder = os.path.join(tmp, "acc")
     os.makedirs(folder)
-    with open(os.path.join(folder, "roles.yaml"), "w") as f:
+    with open(os.path.join(folder, "roles.toml"), "w") as f:
         f.write(ROLES)
     conn, calls = mock_directory(), []
 
@@ -110,15 +113,15 @@ def test_roles(tmp):
           and a.login({}, "127.0.0.1") is None)
     import time
     time.sleep(0.01)
-    with open(os.path.join(folder, "roles.yaml"), "w") as f:
-        f.write("roles:\n  emperor: {users: [carol]}\n")
-    os.utime(os.path.join(folder, "roles.yaml"), (time.time() + 5, time.time() + 5))
-    check("roles: a roles.yaml that cannot be used is not taken, the last good one stays, the error said",
+    with open(os.path.join(folder, "roles.toml"), "w") as f:
+        f.write("[emperor]\nusers = ['carol']\n")
+    os.utime(os.path.join(folder, "roles.toml"), (time.time() + 5, time.time() + 5))
+    check("roles: a roles.toml that cannot be used is not taken, the last good one stays, the error said",
           a.role_of("boss") == "admin" and "emperor" in (a.status()["roles_error"] or ""), a.status())
-    with open(os.path.join(folder, "roles.yaml"), "w") as f:
-        f.write("roles:\n  admin: {users: [carol]}\n")
-    os.utime(os.path.join(folder, "roles.yaml"), (time.time() + 10, time.time() + 10))
-    check("roles: a new good roles.yaml is taken at once", a.role_of("carol") == "admin" and a.role_of("boss") == "reader" and a.status()["roles_error"] is None)
+    with open(os.path.join(folder, "roles.toml"), "w") as f:
+        f.write("[admin]\nusers = ['carol']\n")
+    os.utime(os.path.join(folder, "roles.toml"), (time.time() + 10, time.time() + 10))
+    check("roles: a new good roles.toml is taken at once", a.role_of("carol") == "admin" and a.role_of("boss") == "reader" and a.status()["roles_error"] is None)
     # a directory slow or down: one search for a login at a time, then a pause for everybody
     import threading as th
     slow_calls = []
@@ -129,9 +132,9 @@ def test_roles(tmp):
         return {"Meteor"}
 
     b = accounts.Accounts(folder, {"header": "X-U", "ldap": "ldap://x", "groups_base": "dc=x"}, slow)
-    with open(os.path.join(folder, "roles.yaml"), "w") as f:
-        f.write("roles:\n  admin: {users: [boss]}\n  validator: {groups: [METEOR]}\n")
-    os.utime(os.path.join(folder, "roles.yaml"), (time.time() + 20, time.time() + 20))
+    with open(os.path.join(folder, "roles.toml"), "w") as f:
+        f.write("[admin]\nusers = ['boss']\n[validator]\ngroups = ['METEOR']\n")
+    os.utime(os.path.join(folder, "roles.toml"), (time.time() + 20, time.time() + 20))
     got = []
     ts = [th.Thread(target=lambda: got.append(b.role_of("ann"))) for _ in range(6)]
     for t in ts:
@@ -152,6 +155,30 @@ def test_roles(tmp):
     r1, r2, r3 = b.role_of("ann"), b.role_of("zoe"), b.role_of("ann")
     check("directory down: the groups known before are kept, and nobody asks it again for a while", r1 == r3 == "validator" and r2 == "reader"
           and calls == ["ann"] and "no answer" in (b.status()["ldap_error"] or ""), (r1, r2, r3, calls))
+    # changed from the site: one role at a time, the rest as it was written
+    p = os.path.join(folder, "edit.toml")
+    with open(p, "w") as f:
+        f.write(ROLES + '[validator2]\n')
+    check("roles: a file the server does not take is not changed from the site", refused(lambda: accounts.set_role(p, "admin", ["x"], [])))
+    with open(p, "w") as f:
+        f.write(ROLES.replace('["boss"]', '[\n  "boss",   # the first\n]'))
+    os.chmod(p, 0o600)
+    before, after = accounts.set_role(p, "admin", ["boss", "ada"], ["meteorlink_admin"])
+    with open(p) as f:
+        t = f.read()
+    check("roles: one role changed (a list over several lines too), the others and the comments as they were",
+          before == {"users": ["boss"], "groups": []} and 'users = ["boss", "ada"]\ngroups = ["meteorlink_admin"]\n[validator]       # the team\n' in t
+          and t.startswith("# roles of the tests\n") and t.endswith(ROLES.split("[validator]")[1]), t)
+    check("roles: the file before kept as .bak, both as closed as it was", stat.S_IMODE(os.stat(p).st_mode) == stat.S_IMODE(os.stat(p + ".bak").st_mode) == 0o600)
+    accounts.set_role(p, "admin", [], [])
+    check("roles: a role taken from everybody", accounts.read_roles(p)[0]["admin"] == {"users": [], "groups": []}, accounts.read_roles(p))
+    n = os.path.join(folder, "new.toml")
+    with open(os.path.join(folder, "new.yaml"), "w") as f:
+        f.write("roles: {}\n")
+    check("roles: a .yaml of before without its .toml is said, never dropped in silence", "new.yaml" in (accounts.read_roles(n)[1] or "")
+          and "new.yaml" in (accounts.Accounts(folder, {"header": "X-U", "roles": "new.toml"}).error or ""))
+    accounts.set_role(n, "validator", ["ann"], [])
+    check("roles: a file made from the site", accounts.read_roles(n) == ({"validator": {"users": ["ann"], "groups": []}}, None), accounts.read_roles(n))
     # the secret of the front server
     sec = os.path.join(folder, "proxy.secret")
     with open(sec, "w") as f:
@@ -166,12 +193,12 @@ def test_roles(tmp):
     with open(sec, "w") as f:
         f.write("short")
     check("[accounts] refused: a proxy secret too short", refused(lambda: accounts.Accounts(folder, {"header": "X-U", "proxy_secret_file": "proxy.secret"})))
-    big = os.path.join(folder, "big.yaml")
+    big = os.path.join(folder, "big.toml")
     with open(big, "w") as f:
-        f.write("roles:\n  admin: {users: [boss]}\n" + "# x\n" * (accounts.ROLES_MAX // 4 + 10))
-    d = accounts.Accounts(folder, {"header": "X-U", "roles": "big.yaml"})
-    check("roles.yaml larger than the limit is refused, never read in part", d.role_of("boss") == "reader" and "larger" in (d.error or ""), d.error)
-    check("roles.yaml: users: 0 is refused (not an empty list)", refused(lambda: accounts.parse_roles("roles:\n  admin: {users: 0}\n")))
+        f.write("[admin]\nusers = ['boss']\n" + "# x\n" * (accounts.ROLES_MAX // 4 + 10))
+    d = accounts.Accounts(folder, {"header": "X-U", "roles": "big.toml"})
+    check("roles.toml larger than the limit is refused, never read in part", d.role_of("boss") == "reader" and "larger" in (d.error or ""), d.error)
+    check("roles.toml: users = 0 is refused (not an empty list)", refused(lambda: accounts.parse_roles("[admin]\nusers = 0\n")))
     check("catalog.toml that cannot be read: no accounts here (the reading of the catalog says why)", accounts.from_catalog(os.path.join(folder, "nowhere")) is None)
     tf = os.path.join(folder, "nosecret")
     os.makedirs(tf, exist_ok=True)
@@ -187,7 +214,7 @@ def test_roles(tmp):
                        ("a login address to another host (//host)", {"header": "X-U", "login_url": "//evil.example/x"}), ("a header not X-", {"header": "Remote-User"}), ("ldap without groups_base", {"header": "X-U", "ldap": "ldap://x"}),
                        ("an unknown key", {"header": "X-U", "password": "x"}), ("a rescue admin that is no login", {"header": "X-U", "rescue_admin": "a b"}),
                        ("a logout address elsewhere in http", {"header": "X-U", "logout_url": "http://evil.example/"}),
-                       ("a roles file elsewhere", {"header": "X-U", "roles": "../roles.yaml"})]:
+                       ("a roles file elsewhere", {"header": "X-U", "roles": "../roles.toml"})]:
         check("[accounts] refused: " + what, refused(lambda: accounts.Accounts(folder, conf)))
 
 
@@ -218,7 +245,7 @@ def test_site(tmp):
             os.utime(os.path.join(data, st, n), (old, old))
     for oid, vis, st in (("pub", '"public"', "st0"), ("team", '["meteor"]', "st1")):
         with open(os.path.join(cat, "datasets", oid + ".toml"), "w") as f:
-            f.write('title = "Dataset %s"\nformat = "rms-ff"\npath = "."\nvisibility = %s\nlicense = "CC-BY-4.0"\nowner = "tests"\n'
+            f.write('title = "Dataset %s"\nformat = "rms-ff"\npath = "."\nvisibility = %s\nlicense = "CC-BY-4.0"\nowners = ["tests"]\n'
                     '[[sessions]]\nid = "n1"\npath = "%s"\n' % (oid, vis, st))
     with open(os.path.join(cat, "catalog.toml"), "w") as f:
         f.write('title = "Accounts test"\ndata_root = "%s"\n[accounts]\nheader = "X-Remote-User"\nldap = "ldap://ldap.example.org"\n'
@@ -228,7 +255,7 @@ def test_site(tmp):
         t = f.read()
     with open(os.path.join(cat, "catalog.toml"), "w") as f:   # the address of the site, above [accounts]
         f.write(t.replace("[accounts]", 'url = "https://catalog.example.org"\n[accounts]'))
-    with open(os.path.join(cat, "roles.yaml"), "w") as f:
+    with open(os.path.join(cat, "roles.toml"), "w") as f:
         f.write(ROLES)
     import subprocess
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -305,8 +332,8 @@ def test_site(tmp):
         check("site: the audit log names the login that acted", r[0] == 200 and log and log[0].get("who") == "alice"
               and log[0].get("action") == "proposal.remove", (r, log[:1]))
         # the work of a dataset a validator may not see: its requests, runs and proposals do not exist for them
-        with open(os.path.join(cat, "roles.yaml"), "w") as fo:
-            fo.write(ROLES.replace("validator: {groups: [meteor]}", "validator: {groups: [meteor], users: [dave]}"))
+        with open(os.path.join(cat, "roles.toml"), "w") as fo:
+            fo.write(ROLES.replace('groups = ["meteor"]', 'groups = ["meteor"]\nusers = ["dave"]'))
         rq = {"id": "r20261219T000000Z-0000beef", "dataset": "team", "session": "n1", "state": "done", "note": "embargoed", "who": "alice"}
         os.makedirs(os.path.join(cat, "requests"), exist_ok=True)
         admin.write_json(os.path.join(cat, "requests"), rq["id"] + ".json", rq)
@@ -337,8 +364,7 @@ def test_site(tmp):
 
 def main():
     try:
-        for mod in ("ldap3", "ruamel.yaml"):
-            importlib.import_module(mod)
+        importlib.import_module("ldap3")
     except ImportError as e:
         print("skipped: %s (pip install -r requirements.txt)" % e)
         return 0

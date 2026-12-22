@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of a proposal of labels compared with a ground truth (meteorlink/review/proposal.py). Plain python3, no
+"""Tests of a proposal of labels compared with a ground truth (meteorlink/recording/proposal.py). Plain python3, no
 pytest, no file written:
 
     python3 dev/test_proposal.py
@@ -12,9 +12,9 @@ import sys
 import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from meteorlink.review import groundtruth   # noqa: E402
-from meteorlink.review import proposal      # noqa: E402
-from meteorlink.review import replay        # noqa: E402
+from meteorlink.recording import groundtruth   # noqa: E402
+from meteorlink.recording import proposal      # noqa: E402
+from meteorlink.recording import replay        # noqa: E402
 
 FAILS = []
 N = [0]

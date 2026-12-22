@@ -26,7 +26,7 @@ import json
 import math
 import re
 
-from meteorlink.review import groundtruth
+from meteorlink.recording import groundtruth
 
 CATALOG_FORMAT = "meteorlink-catalog-labels"
 MAX_ENTRIES = 10000         # a file of more objects is refused (a night has a few hundred meteors; its stars may be thousands)

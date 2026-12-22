@@ -56,8 +56,8 @@ The page shows or hides buttons for comfort; the **server** decides.
   secret, the server refuses to start with `[accounts]`, unless `catalog.toml` says in words that any process of
   the machine may say any login (a test machine).
 - **What they may do.** Each route for authenticated users names what it needs: in `Handler.POST_NEEDS`, a key of the one table
-  `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](../users/catalog/roles.md)). The role comes from `roles.yaml` and the
-  LDAP groups; a `roles.yaml` that cannot be read is never taken (the last good one stays).
+  `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](../users/catalog/roles.md)). The role comes from `roles.toml` and the
+  LDAP groups; a `roles.toml` that cannot be read is never taken (the last good one stays).
 - **From this site only.** A `POST` that carries the `Origin` of another site is refused (it is compared with the
   `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON (`Content-Type: application/json`) and stay
   under a size fixed per route. Only `GET`, `HEAD` and `POST` exist; any other method answers `405`.
@@ -68,7 +68,7 @@ The page shows or hides buttons for comfort; the **server** decides.
   may run under its own account: a site taken over gets no more than the right to put valid requests in a queue of
   fifty ([The runner of the requests](../users/catalog/runner.md)).
 - **Development roles stay local.** With `serve --dev-roles` the page says its role, so anybody may say admin. Then
-  only the public datasets exist, the site uses `settings.dev.yaml` and `roles.dev.yaml`, a request whose `Host` is
+  only the public datasets exist, the site uses `settings.dev.toml` and `roles.dev.toml`, a request whose `Host` is
   not this machine is refused (a page of another site pointed at `127.0.0.1` cannot use it), and `--dev-roles`
   never runs together with `[accounts]`.
 

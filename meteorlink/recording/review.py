@@ -8,17 +8,17 @@ import re
 import threading
 import time
 
-from meteorlink.review import groundtruth
-from meteorlink.review import host
-from meteorlink.review import layout
-from meteorlink.review import overlay
-from meteorlink.review import proposal
-from meteorlink.review import replay
-from meteorlink.review import rmsnight
-from meteorlink.review import video
+from meteorlink.recording import groundtruth
+from meteorlink.recording import host
+from meteorlink.recording import layout
+from meteorlink.recording import overlay
+from meteorlink.recording import proposal
+from meteorlink.recording import replay
+from meteorlink.recording import rmsnight
+from meteorlink.recording import video
 
 from meteorlink.core import STATE_DIR, read_json, run
-from meteorlink.review.frames import PACKS, display_image, ms_since
+from meteorlink.recording.frames import PACKS, display_image, ms_since
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()

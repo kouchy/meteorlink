@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of tools/night.py migrate (meteorlink/review/layout.py): a night of layout 1 moved into layout 2 then 3, and back. Plain
+"""Tests of tools/night.py migrate (meteorlink/recording/layout.py): a night of layout 1 moved into layout 2 then 3, and back. Plain
 python3, no pytest:
 
     python3 dev/test_night.py
@@ -21,7 +21,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from meteorlink.review import layout    # noqa: E402
+from meteorlink.recording import layout    # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 LAUNCHES = ("20261213_174951", "20261214_054903", "20261214_055046", "20261214_061011")

@@ -15,10 +15,10 @@ MeteorLink records meteor cameras through the night (MeteorLink Campaign) and pu
 
 ## Layout and layers
 
-- `meteorlink/review/` reads nights and is shared: it imports only itself and `meteorlink.core`.
+- `meteorlink/recording/` reads nights and is shared: it imports only itself and `meteorlink.core`.
 - `meteorlink/catalog/` never imports `meteorlink.campaign` nor `meteorlink.machine`.
 - A camera is a driver in `drivers/`, a separate program (`docs/dev/camera-drivers.md`): Campaign knows no camera.
-- Where a file of a night is: only `meteorlink/review/layout.py` knows (`docs/users/night-layout.md`).
+- Where a file of a night is: only `meteorlink/recording/layout.py` knows (`docs/users/night-layout.md`).
 - `static/app/base` < `static/app/replay` < the rest of `static/app`: a module imports only its layer and those
   before it; outside its `init()` a module only declares.
 - The Catalog serves only the files listed in `STATIC_FILES` (`meteorlink/catalog/web.py`): a new file of the page
@@ -34,7 +34,7 @@ python3 -B dev/test_catalog.py      # and the test suite of what you changed (se
 
 Every suite ends with its verdict (`N checks, M failed`, `N tests, M failed`, `N passed, M failed` or
 `M failure(s)`) and exits with 0 only when nothing failed. Do not commit while one fails; do not weaken a check to
-make it pass. `check_page.py` needs Node.js; `test_catalog.py` needs `ruamel.yaml` (`requirements.txt`).
+make it pass. `check_page.py` needs Node.js.
 
 ## Conventions
 

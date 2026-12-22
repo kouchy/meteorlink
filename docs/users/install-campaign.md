@@ -207,7 +207,7 @@ and gpsd corrects some models). It is measured once per receiver, with Internet:
 | a phone or laptop on the Wi-Fi of the machine | `http://meteorlink.local/` (the name you chose) |
 | the same, when the name does not resolve | `http://10.42.0.1:8765/` |
 
-The dashboard starts by itself at boot (step `dashboard-service`). Then protect it: until an operator password is
+The dashboard starts by itself at boot (step `service`). Then protect it: until an operator password is
 set, everyone who opens the page can start and stop a night.
 
 ```bash
@@ -247,7 +247,7 @@ install/install.sh --check       # a new version may bring a new step
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |
 | `http://NAME.local` does not open | the device does not resolve `.local` names (some Android versions), or it is not on the machine's Wi-Fi | use `http://10.42.0.1:8765/` |
 | mounting a disk says *NotAuthorized* | no desktop session, and the polkit rule is missing | `install.sh --only polkit-disks` |
-| the dashboard does not answer after a reboot | the user service is off | `install.sh --check --only linger,dashboard-service`, then `systemctl --user status meteorlink-campaign` |
+| the dashboard does not answer after a reboot | the user service is off | `install.sh --check --only linger,service`, then `systemctl --user status meteorlink-campaign` |
 
 ## Undo
 

@@ -256,7 +256,7 @@ is "--check campaign: the 21 required steps are missing" "$(grep -cE '^[a-z-]+ +
 is "--check campaign: the two Basler steps are optional" "$(grep -cE '^(pylon|basler-build) +optional +missing' "$OUT")" 2
 hasnt "--check campaign: no remote desktop step without a graphical interface" '^rdp '
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
-hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|dashboard-service|polkit-disks) +[a-z]+ +installed'
+hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
 is "--check catalog: exit code 1" "$RC" 1
 is "--check catalog: 3 required steps" "$(grep -cE '^[a-z-]+ +required ' "$OUT")" 3
@@ -288,7 +288,7 @@ yes_f "catalog: linger is on" "$S/root/var/lib/systemd/linger/$(id -un)"
 is "catalog: the service is enabled" "$(cat "$S/stub/systemd/user/meteorlink-catalog.service")" enabled
 has "catalog: no catalog.toml yet, so enabled but not started" 'no .*/catalog/catalog.toml yet: the service is enabled, not started'
 yes_f "catalog: the packages of the accounts are installed (LDAP)" "$S/stub/dpkg/python3-ldap3"
-yes_f "catalog: the packages of the accounts are installed (roles.yaml)" "$S/stub/dpkg/python3-ruamel.yaml"
+yes_f "catalog: the packages of the accounts are installed (the groups of the LDAP)" "$S/stub/dpkg/python3-ldap3"
 no_f "catalog: none of Campaign (udisks2)" "$S/stub/dpkg/udisks2"
 no_f "catalog: FMDT is optional and was not cloned" "$S/ws/fmdt"
 no_f "catalog: no sleep masking, no polkit rule (optional)" "$S/stub/systemd/system/sleep.target"
@@ -478,7 +478,7 @@ sed -i.orig 's/echo 1000/echo 2000/' "$S/root/etc/systemd/system/usbfs-memory.se
 echo "# my own note" >> "$S/home/.config/systemd/user/meteorlink-campaign.service"
 before="$(snap)"; : > "$LOG"
 go "" -- install/install.sh --check --profile campaign
-is "--check sees the two edited files" "$(grep -cE '^(usbfs|dashboard-service) +required +differs' "$OUT")" 2
+is "--check sees the two edited files" "$(grep -cE '^(usbfs|service) +required +differs' "$OUT")" 2
 is "--check: exit code 1" "$RC" 1
 go "" -- install/install.sh --yes --profile campaign
 is "--yes with edited files: exit code 3" "$RC" 3
@@ -507,7 +507,7 @@ go "" -- install/uninstall.sh --purge-data
 is "uninstall with no answer (every default): exit code 0" "$RC" 0
 is "uninstall with no answer: nothing removed, byte-identical" "$(snap)" "$before"
 is "uninstall with no answer: nothing run" "$(mutations)" 0
-go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- install/uninstall.sh --only linger,dashboard-service,usbfs
+go "$(printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n')" -- install/uninstall.sh --only linger,service,usbfs
 no_f "uninstall --only: the unit is removed" "$S/home/.config/systemd/user/meteorlink-campaign.service"
 no_f "uninstall --only: linger is off" "$S/root/var/lib/systemd/linger/$(id -un)"
 yes_f "uninstall --only: the other steps are untouched" "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules"
@@ -549,7 +549,7 @@ echo enabled > "$S/stub/systemd/user/meteorlink-catalog.service"
 go "" -- install/install.sh --yes --profile catalog
 is "by hand first: exit code 0" "$RC" 0
 MF="$S/home/.local/state/meteorlink/install-manifest"
-is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|python3-zstandard packages|pkg|python3-lz4 packages|pkg|ffmpeg packages|pkg|python3-ldap3 packages|pkg|python3-ruamel.yaml '
+is "by hand first: only the packages that were missing are recorded" "$(cut -d'|' -f1-3 "$MF" | tr '\n' ' ')" 'packages|pkg|python3-numpy packages|pkg|python3-zstandard packages|pkg|python3-lz4 packages|pkg|ffmpeg packages|pkg|python3-ldap3 '
 go "$(i=0; while [ $i -lt 20 ]; do echo yes; i=$((i + 1)); done)" -- install/uninstall.sh
 yes_f "by hand first: the unit that was there before stays" "$S/home/.config/systemd/user/meteorlink-catalog.service"
 yes_f "by hand first: linger that was on before stays" "$S/root/var/lib/systemd/linger/$(id -un)"
@@ -577,10 +577,10 @@ touch "$S/root/var/lib/systemd/linger/$(id -un)"
 for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd/system/$t.target"; done
 before="$(snap)"
 FROM="$D"; WS="$S/home/workspace"; BASLER="$D/drivers/basler"   # where a copy of MeteorLink has its Basler driver
-go "" -- install/install.sh --check --profile campaign --only linger,dashboard-service,polkit-disks,sleep-off
-is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(linger|dashboard-service|sleep-off) +required +installed' "$OUT")" 3
+go "" -- install/install.sh --check --profile campaign --only linger,service,polkit-disks,sleep-off
+is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(linger|service|sleep-off) +required +installed' "$OUT")" 3
 has "by hand: the older rule of the labels differs, and says which disks it allows" '^polkit-disks +required +differs .*only the disks labelled "ExtremePro", "HDD Backup"'
-go "" -- install/install.sh --yes --profile campaign --only linger,dashboard-service,sleep-off
+go "" -- install/install.sh --yes --profile campaign --only linger,service,sleep-off
 is "by hand: --yes runs no command" "$(cmds)" 0
 no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteor_dashboard/install-manifest"
 no_f "by hand: its folders keep their names, no new one is made" "$S/home/.local/state/meteorlink"

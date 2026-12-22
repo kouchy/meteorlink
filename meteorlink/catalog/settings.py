@@ -1,21 +1,22 @@
 """The settings of a catalog that its admins change from the site (Administration > Settings): the limits of the
-downloads and of the proposals of labels. Kept in settings.yaml in the catalog folder:
+downloads and of the proposals of labels. Kept in settings.toml in the catalog folder:
 
-- written by the site, one value at a time, its comments kept (ruamel.yaml), atomically, the change in the audit log;
+- written by the site, one value at a time, its comments kept (tomledit.py), atomically, the change in the audit log;
 - a key that is missing or not valid takes its default (said on the Settings page): a typo never opens a limit;
 - read again when the file changes (an admin may also edit it by hand).
 
 catalog.toml stays what is written at the installation (title, folders, address of the site, accounts): the site
-never writes it. Without ruamel.yaml the defaults hold and the page says why they cannot be changed.
+never writes it.
 """
 
-import io
 import os
-import tempfile
 import threading
 import time
+import tomllib
 
-FILE = "settings.yaml"
+from meteorlink.catalog import tomledit
+
+FILE = "settings.toml"
 FILE_MAX = 64 * 1024
 NAMES_MAX = 200   # names withdrawn at most
 NAME_MAX = 80     # characters of one
@@ -75,24 +76,12 @@ class SettingsError(ValueError):
     """What cannot be changed, said to the admin."""
 
 
-def _yaml(typ="rt"):
-    try:
-        from ruamel.yaml import YAML
-    except ImportError:
-        return None
-    y = YAML(typ=typ, pure=True)
-    if typ == "rt":
-        y.preserve_quotes = True
-        y.indent(mapping=2, sequence=4, offset=2)
-    return y
-
-
 def check(key, value):
     """The value of key as kept, or SettingsError. Numbers only: a bool or a text is refused."""
     if key not in SPEC:
         raise SettingsError("no such setting: %s" % key)
     default, typ, lo, hi, unit, _ = SPEC[key]
-    if typ is bool:   # yes / no: a bool (true / false of YAML), or the text of the page
+    if typ is bool:   # yes / no: a bool (true / false of TOML), or the text of the page
         if isinstance(value, str) and value.strip().lower() in ("true", "false"):
             value = value.strip().lower() == "true"
         if not isinstance(value, bool):
@@ -140,7 +129,7 @@ class Settings:
     """The settings of one catalog folder: get(key), the file read again when it changes (looked at every 5 s)."""
 
     def __init__(self, folder, name=None, defaults=None):
-        """name: the file in the folder (settings.yaml; settings.dev.yaml for serve --dev-roles, where anyone may say
+        """name: the file in the folder (settings.toml; settings.dev.toml for serve --dev-roles, where anyone may say
         admin: a demonstration never changes the limits of the real site). defaults: {key: value} that replace those
         of SPEC (names.publish_annotators: the one of catalog.toml)."""
         self.folder, self.path = folder, os.path.join(folder, name or FILE)
@@ -162,21 +151,20 @@ class Settings:
         if not force and mtime == self.mtime:
             return
         values, errors = {}, {}
-        if mtime is not None:
+        if mtime is None:
+            left = tomledit.yaml_left(self.path)
+            if left:
+                errors["*"] = left + "; the defaults hold"
+        else:
             doc = None
-            y = _yaml("safe")
-            if y is None:
-                errors["*"] = "ruamel.yaml is not installed (python3-ruamel.yaml): the defaults hold"
-            elif mtime[1] > FILE_MAX:
+            if mtime[1] > FILE_MAX:
                 errors["*"] = "%s is larger than %d kB: not read, the defaults hold" % (FILE, FILE_MAX // 1024)
             else:
                 try:
-                    with open(self.path, encoding="utf-8") as f:
-                        doc = y.load(f.read())
-                except Exception as e:   # ruamel raises its own errors: any of them means "not this file"
-                    errors["*"] = "%s is not valid YAML, the defaults hold: %s" % (FILE, str(e).splitlines()[0][:200])
-            if doc is not None and not isinstance(doc, dict):
-                errors["*"], doc = "%s is not a table of settings: the defaults hold" % FILE, None
+                    with open(self.path, "rb") as f:
+                        doc = tomllib.load(f)
+                except (OSError, ValueError) as e:   # not TOML, not UTF-8
+                    errors["*"] = "%s cannot be read, the defaults hold: %s" % (FILE, str(e).splitlines()[0][:200])
             for g, table in (doc or {}).items():
                 if g not in GROUPS or not isinstance(table, dict):
                     errors[str(g)] = "not a group of settings: ignored"
@@ -205,7 +193,7 @@ class Settings:
         self.reload()
         with self.lock:
             values, errors = dict(self.values), dict(self.errors)
-        return {"file": FILE, "writable": _yaml() is not None, "errors": errors, "groups": GROUPS,
+        return {"file": FILE, "errors": errors, "groups": GROUPS,
                 "settings": [{"key": k, "value": values.get(k, self.default(k)), "default": self.default(k), "set": k in values,
                               "type": "bool" if t is bool else "names" if t is list else "number", "integer": t is int,
                               "min": lo, "max": hi, "unit": u, "help": h} for k, (d, t, lo, hi, u, h) in SPEC.items()]}
@@ -213,9 +201,6 @@ class Settings:
     def set(self, key, value):
         """Write one setting (None: back to its default, the key removed), the rest of the file as it was. Returns
         (before, after)."""
-        y = _yaml()
-        if y is None:
-            raise SettingsError("ruamel.yaml is not installed (python3-ruamel.yaml): settings cannot be changed from the site")
         if key not in SPEC:
             raise SettingsError("no such setting: %s" % key)
         value = None if value is None else check(key, value)
@@ -227,56 +212,29 @@ class Settings:
             except FileNotFoundError:
                 text = ("# Settings of this catalog, changed from its Administration page (Settings) or by hand.\n"
                         "# A key that is missing or not valid takes its default.\n")
+            except UnicodeDecodeError:
+                raise SettingsError("%s is not UTF-8 text: correct it by hand first" % FILE)
             if len(text) > FILE_MAX:
                 raise SettingsError("%s is too large to be changed from the site" % FILE)
             try:
-                doc = y.load(text)
-            except Exception:
-                raise SettingsError("%s is not valid YAML: correct it by hand first" % FILE)
-            head = ""
-            if doc is None:   # nothing but comments (or nothing): they stay at the top
-                from ruamel.yaml.comments import CommentedMap
-                doc, head = CommentedMap(), "".join(ln + "\n" for ln in text.splitlines() if ln.strip())
-            if not isinstance(doc, dict):
-                raise SettingsError("%s is not a table of settings: correct it by hand first" % FILE)
-            table = doc.get(g)
-            if table is not None and not isinstance(table, dict):
+                old = tomllib.loads(text)
+            except tomllib.TOMLDecodeError:
+                raise SettingsError("%s is not valid TOML: correct it by hand first" % FILE)
+            if not isinstance(old.get(g, {}), dict):
                 raise SettingsError("%s: %s is not a table: correct it by hand first" % (FILE, g))
-            before = table.get(k) if table else None
-            if value is None:
-                if table and k in table:
-                    del table[k]
-                    if not table:
-                        del doc[g]
-            else:
-                if table is None:
-                    from ruamel.yaml.comments import CommentedMap
-                    doc[g] = table = CommentedMap()
-                table[k] = value
-            out = io.StringIO()
-            if doc:
-                y.dump(doc, out)
-                data = head + out.getvalue()
-            else:   # nothing set any more: the comments of the file stay, no "{}"
-                data = "".join(ln + "\n" for ln in text.splitlines() if ln.lstrip().startswith("#"))
-            check_doc = _yaml("safe").load(data) or {}
-            got = (check_doc.get(g) or {}).get(k)
-            if got != value:   # read back: what was meant, else nothing is written
-                raise SettingsError("%s could not be written safely: edit it by hand" % FILE)
-            fd, tmp = tempfile.mkstemp(dir=self.folder, prefix=".settings.", suffix=".yaml")
+            before = old.get(g, {}).get(k)
             try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(data)
-                try:
-                    os.chmod(tmp, os.stat(self.path).st_mode & 0o777)
-                except OSError:
-                    os.chmod(tmp, 0o644)
-                os.replace(tmp, self.path)
-            except BaseException:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                raise
+                data = tomledit.set_table_key(text, g, k, value)
+                new = tomllib.loads(data)
+            except ValueError as e:
+                raise SettingsError("%s could not be changed safely, edit it by hand: %s" % (FILE, e))
+            want = {t: dict(v) if isinstance(v, dict) else v for t, v in old.items()}
+            if value is None:
+                want.get(g, {}).pop(k, None)
+            else:
+                want.setdefault(g, {})[k] = value
+            if new != want:   # read back: what was meant and nothing else, or nothing is written
+                raise SettingsError("%s could not be written safely: edit it by hand" % FILE)
+            tomledit.write(self.path, data)
         self.reload(force=True)
         return before, value

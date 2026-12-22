@@ -17,7 +17,7 @@ a night names a path outside of it.
     layouts): migrate it first. A folder in no layout (an extract downloaded from the Catalog) is read as one flat
     folder.
 
-    `meteorlink/review/layout.py` is the one place that knows the folders: every reader and writer asks it.
+    `meteorlink/recording/layout.py` is the one place that knows the folders: every reader and writer asks it.
 
 ## The tree
 

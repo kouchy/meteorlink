@@ -1,5 +1,5 @@
 // A video (MP4) of frames of the source shown, as the viewer shows them: what both pages ask their server
-// (/api/replay/video.mp4, meteorlink/review/video.py). The frames of the object selected with a second before and
+// (/api/replay/video.mp4, meteorlink/recording/video.py). The frames of the object selected with a second before and
 // after (else two seconds around the frame shown), the whole image or the part around the object, at the speed of
 // the night or slowed. The page offers it its own way: MeteorLink Campaign a button of the ground truth bar
 // (app/video.js), MeteorLink Catalog its Download menu.
@@ -9,11 +9,11 @@ import {GT} from './groundtruth.js';
 import {R, rFps, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
-// what may be drawn over the frames (meteorlink/review/overlay.py): needs numpy on the server
+// what may be drawn over the frames (meteorlink/recording/overlay.py): needs numpy on the server
 export const VIDEO_OVERLAYS = [['gt', 'Labels', 'The labels of the ground truth: a box, its name (G1...) and the way it went, in the colour of its class'],
   ['fmdt', 'FMDT', 'The meteors FMDT detected: a box and its name (T12...), in orange'], ['time', 'UTC time', 'The UTC time of each frame, in a corner']];
 export const VIDEO_URL = '/api/replay/video.mp4';   // both servers answer it
-const MAX_PIXELS = 1920 * 1200;                     // as meteorlink/review/video.py
+const MAX_PIXELS = 1920 * 1200;                     // as meteorlink/recording/video.py
 
 // the reduction of the whole image: the smallest that fits in MAX_PIXELS (even sizes, as the server takes them)
 export function videoScale(W, H) {

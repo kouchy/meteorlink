@@ -15,7 +15,7 @@ It sits in the folder of its run, in the night:
 ```
 
 This document is the reference. `tools/logz.py` (reader, writer, command line; the code is in
-`meteorlink/review/logz.py`) is one implementation of it. The compressed segments of frames (`.binz`) are described
+`meteorlink/recording/logz.py`) is one implementation of it. The compressed segments of frames (`.binz`) are described
 the same way in [segment-format.md](segment-format.md).
 
 Design in one paragraph: consecutive frames are put together in **blocks** (250 frames by default) and every block
@@ -191,7 +191,7 @@ python3 tools/logz.py info frame_logs.logz
 ## 5. From Python
 
 ```python
-from meteorlink.review import logz
+from meteorlink.recording import logz
 
 r = logz.Reader("night/East/fmdt/live/20261213_174951_run_1/frame_logs.logz")
 print(r.frames, r.complete)          # frames held; False while the file has no footer

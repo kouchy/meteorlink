@@ -24,10 +24,10 @@ import re
 import threading
 import time
 
-from meteorlink.review import host
-from meteorlink.review import layout
-from meteorlink.review import logz
-from meteorlink.review import segz
+from meteorlink.recording import host
+from meteorlink.recording import layout
+from meteorlink.recording import logz
+from meteorlink.recording import segz
 
 SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
 SESSION_RE = re.compile(r"session_(\d{8})_(\d{6})\.(\d+)\.json$")
@@ -830,7 +830,7 @@ UPGRADE = {"queue": [], "seen": set(), "thread": None, "done": 0, "lock": thread
 
 
 def night_running():
-    """A night is being recorded, as the application says (review/host.py). It used to look for the process name
+    """A night is being recorded, as the application says (recording/host.py). It used to look for the process name
     basler_meteor, which never matched: the kernel cuts basler_meteor_night to basler_meteor_n."""
     try:
         return bool(host.host().running_night().get("running"))

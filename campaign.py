@@ -23,7 +23,7 @@ import threading
 from http.server import ThreadingHTTPServer
 
 from meteorlink.campaign import nightctl
-from meteorlink.campaign import reviewhost
+from meteorlink.campaign import recordinghost
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
 from meteorlink.machine import sounds
@@ -65,7 +65,7 @@ def main(argv=None):
                fmdt_bin=os.path.abspath(a.fmdt_bin), demo_playlists=a.demo_playlists and os.path.abspath(a.demo_playlists))
     os.makedirs(STATE_DIR, exist_ok=True)
     lock = hold_lock(os.path.join(STATE_DIR, "campaign.lock"))   # one Campaign per user, held until the process ends
-    reviewhost.install()   # review/ asks the campaign where the nights are and which one is running
+    recordinghost.install()   # recording/ asks the campaign where the nights are and which one is running
     threading.Thread(target=SYSMON.loop, daemon=True).start()
     machine.night_running = lambda: nightctl.running()
     machine.start()

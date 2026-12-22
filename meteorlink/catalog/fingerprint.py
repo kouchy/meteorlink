@@ -25,7 +25,7 @@ import re
 import struct
 import time
 
-from meteorlink.review import formats
+from meteorlink.recording import formats
 
 VERSION = 1
 CACHE_FILE = "fingerprints.json"

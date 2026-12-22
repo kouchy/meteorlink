@@ -16,9 +16,9 @@ import time
 
 from meteorlink.catalog import composite
 from meteorlink.catalog import model
-from meteorlink.review import formats
-from meteorlink.review import review
-from meteorlink.review.frames import downscale, png_gray8, to_display
+from meteorlink.recording import formats
+from meteorlink.recording import review
+from meteorlink.recording.frames import downscale, png_gray8, to_display
 
 FOLDER = "thumbnails"
 MARGIN = 3   # frames before and after a labelled meteor in the default thumbnail

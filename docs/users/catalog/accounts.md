@@ -17,8 +17,8 @@ sequenceDiagram
   C-->>P: the page, with the role of these groups
 ```
 
-You need a front server with HTTPS (Apache in the example below), a directory, and the packages `python3-ldap3` and
-`python3-ruamel.yaml`, set up by the installer.
+You need a front server with HTTPS (Apache in the example below), a directory, and the package `python3-ldap3`, set up by
+the installer.
 
 ## 1. Tell the Catalog about the directory
 
@@ -29,7 +29,7 @@ In `catalog.toml`:
 header = "X-Remote-User"                        # the header the front server sets
 ldap = "ldap://ldap.example.org"                # the groups of a login: posixGroup entries with memberUid = the login
 groups_base = "ou=Groups,dc=example,dc=org"     # (the directory gives no memberOf; an anonymous search is enough)
-rescue_admin = "jdoe"                           # always an admin, whatever roles.yaml says: nobody is ever locked out
+rescue_admin = "jdoe"                           # always an admin, whatever roles.toml says: nobody is ever locked out
 proxy_secret_file = "proxy.secret"              # a secret (16+ characters, chmod 600) the front server sends in X-Catalog-Proxy
 ldap_ca = "/etc/ssl/certs/lab-ca.pem"           # with ldaps://: the directory is checked (else its answers are not authenticated)
 login_url = "/login"                            # where the front server signs in and out (links in the header of the page)
@@ -47,13 +47,16 @@ Make the shared secret, a file only the Catalog reads:
 
 ## 2. Give the roles
 
-In `roles.yaml`, or on the page **Administration → Accounts and roles**:
+In `roles.toml`, or on the page **Administration → Accounts and roles**:
 
-```yaml
-roles:
-  admin:     {users: [jdoe], groups: [meteorlink_admin]}
-  validator: {groups: [meteorlink_validator]}
-  annotator: {groups: [meteorlink_annotator]}
+```toml
+[admin]
+users = ["jdoe"]
+groups = ["meteorlink_admin"]
+[validator]
+groups = ["meteorlink_validator"]
+[annotator]
+groups = ["meteorlink_annotator"]
 ```
 
 The three `meteorlink_*` groups are a suggestion of names to create in the directory; the page adds them in one click. A
@@ -107,7 +110,7 @@ directory). Then sign in: your name and your role are at the top of the page.
 | You see | Why |
 |---|---|
 | it refuses to start | `[accounts]` without `proxy_secret_file` |
-| everyone is a reader | `python3-ldap3` or `python3-ruamel.yaml` is missing |
+| the members of a group are readers | `python3-ldap3` is missing |
 | a person does not have the role of a group | the group was just changed (10 minutes), or the directory does not answer: *Accounts and roles* says it |
 
 !!! warning "Use `ldaps://`"

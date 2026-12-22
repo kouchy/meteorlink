@@ -39,6 +39,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 - The tab Camera / Replay of Campaign is called **Viewer**; the old addresses (`#camera`, `#replay`) still lead to it.
 - Start: a camera records in the folder marked with a star, unless another one was chosen for it on that page.
+- The Python package `meteorlink.review` is called `meteorlink.recording`: it reads the recorded nights, for both
+  applications. A script that imported it changes that name only.
+- The installer: the step `dashboard-service` is called `service` (`--only service`).
+- The Catalog: `owner` of a dataset is now `owners`, a list of names (`owners = ["Jane Doe", "John Smith"]`);
+  `catalog.py check` says so for a file of before.
+- The Catalog: `roles.yaml` and `settings.yaml` are now `roles.toml` and `settings.toml`, as every other file; a `.yaml`
+  left alone is said on the administration pages. `ruamel.yaml` is not needed any more.
 - The user documentation follows the steps of a night (prepare, start, watch, review) and, for the Catalog, what you come
   to do (visit, publish, administer); the viewer and time each have a page. How things work inside, the HTTP API of the
   Catalog and its security are in the developer guide.

@@ -1,6 +1,6 @@
 # The Python package
 
-The code that reads the recordings is a plain Python package, `meteorlink.review`, usable without the servers: in a
+The code that reads the recordings is a plain Python package, [`meteorlink.recording`](../dev/modules/recording.md), usable without the servers: in a
 notebook, a script, or a pipeline of your own. Its readers never write in a night. `segz.Writer` and `logz.Writer` write only the file they are
 given; a ground truth `Store` writes its file, its history (`.history.jsonl`) and its backup copy when given one.
 
@@ -19,16 +19,16 @@ given; a ground truth `Store` writes its file, its history (`.history.jsonl`) an
 
 | Module | What |
 |---|---|
-| `meteorlink.review.formats` | open a session, whatever its format ([Recording formats](formats.md)) |
-| `meteorlink.review.segz` | the raw segments compressed without loss (`.binz`), file by file |
-| `meteorlink.review.logz` | the FMDT per-frame logs (`.logz`) |
-| `meteorlink.review.replay` | the night as the viewer reads it; `parse_tracks` reads a `tracks.txt` of FMDT |
-| `meteorlink.review.groundtruth` | the labels made by hand (`ground_truth.json`) |
+| `meteorlink.recording.formats` | open a session, whatever its format ([Recording formats](formats.md)) |
+| `meteorlink.recording.segz` | the raw segments compressed without loss (`.binz`), file by file |
+| `meteorlink.recording.logz` | the FMDT per-frame logs (`.logz`) |
+| `meteorlink.recording.replay` | the night as the viewer reads it; `parse_tracks` reads a `tracks.txt` of FMDT |
+| `meteorlink.recording.groundtruth` | the labels made by hand (`ground_truth.json`) |
 
 ## Read a session, whatever its format
 
 ```python
-from meteorlink.review import formats
+from meteorlink.recording import formats
 
 s = formats.open_session("/data/nights/2026-12-13/East")   # the folder of a camera; the format is recognised
 print(s.frames, s.width, s.height, s.fps, s.start_utc, s.end_utc)
@@ -45,7 +45,7 @@ A night recorded by Campaign holds one folder per camera ([The folder of a night
 the folder of one camera, and the night itself is not one.
 
 ```python
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
 for folder in layout.cameras_of("/data/nights/2026-12-13"):    # [] for a folder that is not such a night
     print(folder, formats.open_session(folder).frames)
@@ -57,12 +57,12 @@ for folder in layout.cameras_of("/data/nights/2026-12-13"):    # [] for a folder
 ## Frames as numpy, PNG, FITS
 
 `pixels(i)` is a numpy `uint16` array of shape `(height, width)`. Its values are 8 or 12 bits
-([Recording formats](formats.md#frames)). `meteorlink.review.frames.png_gray8` writes an 8-bit PNG:
+([Recording formats](formats.md#frames)). `meteorlink.recording.frames.png_gray8` writes an 8-bit PNG:
 
 ```python
 import numpy as np
-from meteorlink.review import formats
-from meteorlink.review.frames import png_gray8
+from meteorlink.recording import formats
+from meteorlink.recording.frames import png_gray8
 
 s = formats.open_session("/data/nights/2026-12-13/East")
 pix = s.pixels(1000)
@@ -105,7 +105,7 @@ for t in s.tracks():
 A `tracks.txt` of FMDT read on its own, frames of FMDT:
 
 ```python
-from meteorlink.review import replay
+from meteorlink.recording import replay
 
 for t in replay.parse_tracks("/data/nights/2026-12-13/East/fmdt/live/20261213_174951_run_1/tracks.txt"):
     print(t["tid"], t["type"], t["fbeg"], t["xbeg"], t["ybeg"], t["fend"], t["xend"], t["yend"])
@@ -132,7 +132,7 @@ An entry of `ground_truth.json` holds its class (`groundtruth.CLASSES`: `meteor`
 store of the applications; `load()` only reads:
 
 ```python
-from meteorlink.review import groundtruth
+from meteorlink.recording import groundtruth
 
 store = groundtruth.Store("/data/nights/2026-12-13/East/ground_truth/ground_truth.json")
 entries = store.load()
@@ -146,7 +146,7 @@ leave them to the applications.
 `segz` reads one `.binz` file, closed or still being written ([specification](../segment-format.md)):
 
 ```python
-from meteorlink.review import segz
+from meteorlink.recording import segz
 
 r = segz.Reader("/data/nights/2026-12-13/East/recording/seg_20261213_200000.000000.binz")
 n = r.refresh()             # complete frames now; call again to follow a file that grows
@@ -175,7 +175,7 @@ with segz.Writer("out.binz", r.w, r.h, r.fmt, r.fb, codec="zstd") as w:
 `logz` reads a `frame_logs.logz`, the texts FMDT wrote for each frame ([specification](../fmdt-log-format.md)):
 
 ```python
-from meteorlink.review import logz
+from meteorlink.recording import logz
 
 r = logz.Reader("/data/nights/2026-12-13/East/fmdt/live/20261213_174951_run_1/frame_logs.logz")
 print(r.frames, r.complete)          # frames held; False while the file has no footer
@@ -230,25 +230,25 @@ python3 tools/logz.py info frame_logs.logz
 
 ## Reference
 
-::: meteorlink.review.formats
+::: meteorlink.recording.formats
     options:
       show_source: false
       heading_level: 3
       members: [open_session, probe, reader, FormatError]
 
-::: meteorlink.review.segz
+::: meteorlink.recording.segz
     options:
       show_source: false
       heading_level: 3
       members: [SegzError, Reader, Writer, reader, read_frame, latest_frame, frame_count, raw_size, list_segments, csv_path, stem, is_compressed, session_for, codec_available, pack_mono12p]
 
-::: meteorlink.review.logz
+::: meteorlink.recording.logz
     options:
       show_source: false
       heading_level: 3
       members: [LogzError, Reader, Writer, pack, verify, unpack, log_files, file_name]
 
-::: meteorlink.review.groundtruth
+::: meteorlink.recording.groundtruth
     options:
       show_source: false
       heading_level: 3

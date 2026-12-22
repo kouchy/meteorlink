@@ -4,7 +4,7 @@ options of an FMDT preset, the options applied live in Monitor)."""
 import os
 
 from meteorlink.core import CFG, run
-from meteorlink.review.fmdtparams import parse_fmdt_help
+from meteorlink.recording.fmdtparams import parse_fmdt_help
 
 _HELP_CACHE = {}
 

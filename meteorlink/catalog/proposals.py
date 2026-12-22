@@ -3,7 +3,7 @@
 A visitor makes their own labels in the viewer (kept in their browser, static/catalog/layer.js) and proposes them to
 the team, under a name or pseudonym they choose. A proposal waits in a queue of the catalog folder (proposals/), seen
 by the team only (validators and admins): nothing of it is shown on the site. The team looks at the differences
-with the published ground truth (the comparison of MeteorLink Campaign, review/proposal.py), downloads the file, and
+with the published ground truth (the comparison of MeteorLink Campaign, recording/proposal.py), downloads the file, and
 accepts it where the ground truth is written (Proposal... of the Viewer of MeteorLink Campaign: the catalog never
 writes the data; a new object accepted there keeps the name of who proposed it in its note), then marks it accepted
 or refused here, or removes it.
@@ -34,8 +34,8 @@ import time
 import unicodedata
 
 from meteorlink.catalog import admin
-from meteorlink.review import groundtruth
-from meteorlink.review import proposal as compare
+from meteorlink.recording import groundtruth
+from meteorlink.recording import proposal as compare
 
 PID_RE = re.compile(r"p\d{8}T\d{6}Z-[0-9a-f]{8}")
 QUEUE_MAX = 300         # proposals waiting at most, all visitors together
@@ -212,7 +212,7 @@ def clean_entry(e, frames, w, h):
     for k in ("utc_beg", "utc_end"):   # to the millisecond, as the viewer gives them
         u = e.get(k)
         o[k] = round(float(u), 3) if _num(u, 0, 1e10) is not None and 0 < round(float(u), 3) < 1e10 else None
-    if o["utc_beg"] is None:   # an object is placed on the night by its time (review/proposal.py): without it, left out
+    if o["utc_beg"] is None:   # an object is placed on the night by its time (recording/proposal.py): without it, left out
         return None
     o["note"] = _text(e.get("note"))[:NOTE_MAX].rstrip()   # cut on a space: none left at its end (Campaign adds the credit)
     if isinstance(e.get("id"), str) and re.fullmatch(r"[\w.-]{1,40}", e["id"]):

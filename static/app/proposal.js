@@ -1,6 +1,6 @@
 // A proposal: a file of labels made by somebody else (a visitor of MeteorLink Catalog, with "My labels"; a ground
 // truth of another machine), compared with the ground truth of the night shown. The server says what the file adds
-// and what it changes (/api/gt/proposal, which writes nothing: meteorlink/review/proposal.py). The operator looks at
+// and what it changes (/api/gt/proposal, which writes nothing: meteorlink/recording/proposal.py). The operator looks at
 // each object (drawn dashed on the timeline and in the image), then accepts or refuses it, or accepts them all.
 // An accepted object goes through the usual save of the ground truth: signed by the operator, in the history,
 // undoable; only what the line says changes is changed. After each one the comparison is made again, so that an

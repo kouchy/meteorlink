@@ -33,7 +33,7 @@ import time
 
 from meteorlink.core import CFG, Cached, disk_free_gb, run
 from meteorlink.campaign.nightname import default_night
-from meteorlink.review import layout
+from meteorlink.recording import layout
 
 try:
     import tomllib

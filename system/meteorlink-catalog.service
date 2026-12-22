@@ -1,5 +1,5 @@
 # systemd user unit: starts MeteorLink Catalog at boot (needs `loginctl enable-linger $USER`).
-# Written by `install/install.sh --profile catalog` (step dashboard-service), which sets ExecStart: where this copy
+# Written by `install/install.sh --profile catalog` (step service), which sets ExecStart: where this copy
 # of MeteorLink is, the catalog folder, and the extra arguments asked for.
 [Unit]
 Description=MeteorLink Catalog (catalog.py serve, http://127.0.0.1:8080/ unless --bind / --port)
