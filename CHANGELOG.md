@@ -44,6 +44,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- The names of the first version are gone: the service is `meteorlink-campaign.service`, the state is in
+  `~/.local/state/meteorlink` and `~/.local/share/meteorlink`. A folder named `meteor_dashboard` is not read any more:
+  rename it, with the service stopped.
 - The tab Camera / Replay of Campaign is called **Viewer**; the old addresses (`#camera`, `#replay`) still lead to it.
 - Start: a camera records in the folder marked with a star, unless another one was chosen for it on that page.
 - The Python package `meteorlink.review` is called `meteorlink.recording`: it reads the recorded nights, for both

@@ -491,12 +491,8 @@ def checks():
         install_step("sleep-off"))
     add("Linger (user services at boot)", os.path.exists("/var/lib/systemd/linger/" + USER),
         "/var/lib/systemd/linger/" + USER, install_step("linger"))
-    # meteorlink-campaign, or meteor-dashboard on a machine installed by the first versions (2026)
-    units = ["meteorlink-campaign", "meteor-dashboard"]
-    rc, o = run(["systemctl", "--user", "is-enabled"] + units)
-    st = dict(zip(units, o.split()))
-    unit = next((u for u in units if st.get(u) == "enabled"), units[0])
-    add("Dashboard service enabled", st.get(unit) == "enabled", "%s: %s" % (unit, st.get(unit, o.strip())),
+    rc, o = run(["systemctl", "--user", "is-enabled", "meteorlink-campaign"])
+    add("Dashboard service enabled", o.strip() == "enabled", "meteorlink-campaign: %s" % o.strip(),
         install_step("service"))
     rc, o = run(["chronyc", "-n", "tracking"], timeout=5)
     ref = (re.search(r"Reference ID\s*:\s*(.*)", o) or [None, o.strip()[:60]])[1]

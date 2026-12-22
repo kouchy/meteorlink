@@ -567,9 +567,9 @@ echo "7. a machine set up by hand as the first one was: seen as installed, nothi
 new_scn first
 D="$S/home/workspace/meteorlink"; mkdir -p "$D" "$S/home/.config/systemd/user" "$S/root/etc/polkit-1/rules.d" "$S/stub/systemd/user" "$S/stub/systemd/system" "$S/root/var/lib/systemd/linger"
 cp -R "$HERE/install" "$HERE/scripts" "$HERE/system" "$D/"
-cp "$HERE/system/meteorlink-campaign.service" "$S/home/.config/systemd/user/meteor-dashboard.service"   # start_dashboard.sh install, first versions: their names are kept
-echo enabled > "$S/stub/systemd/user/meteor-dashboard.service"
-mkdir -p "$S/home/.local/state/meteor_dashboard/ground_truth"                                     # its state folder
+cp "$HERE/system/meteorlink-campaign.service" "$S/home/.config/systemd/user/meteorlink-campaign.service"   # start_dashboard.sh install
+echo enabled > "$S/stub/systemd/user/meteorlink-campaign.service"
+mkdir -p "$S/home/.local/state/meteorlink/ground_truth"                                     # its state folder
 cat > "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" << EOF    # the rule the first machine had, copied by hand
 polkit.addRule(function(action, subject) {
     var labels = ["ExtremePro", "HDD Backup"];
@@ -589,9 +589,7 @@ is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(
 has "by hand: the older rule of the labels differs, and says which disks it allows" '^polkit-disks +required +differs .*only the disks labelled "ExtremePro", "HDD Backup"'
 go "" -- install/install.sh --yes --profile campaign --only linger,service,sleep-off
 is "by hand: --yes runs no command" "$(cmds)" 0
-no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteor_dashboard/install-manifest"
-no_f "by hand: its folders keep their names, no new one is made" "$S/home/.local/state/meteorlink"
-no_f "by hand: its service keeps its name, no second one" "$S/home/.config/systemd/user/meteorlink-campaign.service"
+no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteorlink/install-manifest"
 FROM=""; WS=""; BASLER=""
 
 echo "7b. the network: roles of the interfaces, the way back in, the rule of NetworkManager, the former Avahi file"

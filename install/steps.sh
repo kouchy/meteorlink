@@ -53,11 +53,8 @@ indexer-off|GNOME file indexer disabled|opt|opt||
 R="${METEORLINK_ROOT:-}"; R="${R%/}"
 ETC="$R/etc"
 ME="$(id -un)"
-# a new name, unless only its old name is there: a machine installed by the first versions (2026, when the dashboard
-# was "meteor_dashboard") keeps its folders and its service under their names. Nothing is ever moved or renamed.
-first_install() { if [ -e "$2" ] && [ ! -e "$1" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
-STATE_DIR="$(first_install "$HOME/.local/state/meteorlink" "$HOME/.local/state/meteor_dashboard")"   # the state directory of campaign.py
-SHARE_DIR="$(first_install "$HOME/.local/share/meteorlink" "$HOME/.local/share/meteor_dashboard")"   # frames prepared for the demo
+STATE_DIR="$HOME/.local/state/meteorlink"               # the state directory of campaign.py
+SHARE_DIR="$HOME/.local/share/meteorlink"               # frames prepared for the demo
 MANIFEST="$STATE_DIR/install-manifest"
 ANSWERS="$STATE_DIR/install-answers"                    # non-secret answers (device names, labels...), reused as defaults
 WORKSPACE="${METEORLINK_WORKSPACE:-$(dirname "$HERE")}"  # campaign.py looks for ../fmdt by default
@@ -68,11 +65,7 @@ FMDT_REPO="${FMDT_REPO:-https://github.com/alsoc/fmdt.git}"
 FMDT_REF="${FMDT_REF-develop}"                   # the branch that builds fmdt-detect-opt-no-fail; empty = default branch
 PYLON_DIR="$R${PYLON_ROOT:-/opt/pylon}"                 # same variable as the Makefile of drivers/basler
 # the service of the profile (step service): known once the profile is, so asked through functions
-dash_unit() {
-    if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service
-    else basename "$(first_install "$HOME/.config/systemd/user/meteorlink-campaign.service" "$HOME/.config/systemd/user/meteor-dashboard.service")"; fi
-}
-dash_template() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service; else echo meteorlink-campaign.service; fi; }
+dash_unit() { if [ "$PROFILE" = catalog ]; then echo meteorlink-catalog.service; else echo meteorlink-campaign.service; fi; }
 dash_unit_file() { printf '%s' "$HOME/.config/systemd/user/$(dash_unit)"; }
 POLKIT_FILE="$ETC/polkit-1/rules.d/50-meteor-disks.rules"
 NET_RULE="$ETC/polkit-1/rules.d/50-meteorlink-network.rules"
@@ -778,12 +771,12 @@ gen_dashboard_unit() {
     local p args
     if [ "$PROFILE" = catalog ]; then
         p="$(home_rel "$HERE/catalog.py")"; args="$(answer_get CATALOG_ARGS || true)"
-        sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve $(home_rel "$(catalog_dir)")${args:+ $args}|" "$HERE/system/$(dash_template)"
+        sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve $(home_rel "$(catalog_dir)")${args:+ $args}|" "$HERE/system/$(dash_unit)"
         return
     fi
     p="$(home_rel "$HERE/campaign.py")"; args="$(answer_get SERVER_ARGS || true)"
     if [ "$WORKSPACE" != "$(dirname "$HERE")" ]; then args="--fmdt-bin $FMDT_DIR/$FMDT_BIN_REL${args:+ $args}"; fi
-    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_template)"
+    sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $p serve${args:+ $args}|" "$HERE/system/$(dash_unit)"
 }
 check_service() {
     local rc=0 en u uf

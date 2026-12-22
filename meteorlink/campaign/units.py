@@ -8,7 +8,7 @@ from meteorlink.core import Cached, run
 
 PROPS = ("Id", "Description", "LoadState", "ActiveState", "SubState", "Result", "NRestarts", "UnitFileState",
          "ActiveEnterTimestamp", "InactiveEnterTimestamp")
-DASHBOARD = ("meteorlink-campaign.service", "meteor-dashboard.service")   # (meteor-dashboard: a machine installed in 2026)
+DASHBOARD = ("meteorlink-campaign.service",)
 SYSTEM = (("gpsd.service", "GPS receiver"), ("chrony.service", "clock"), ("NetworkManager.service", "network"))
 
 

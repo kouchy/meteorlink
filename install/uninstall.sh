@@ -6,7 +6,7 @@
 #   install/uninstall.sh --dry-run     print the commands, run none
 #   install/uninstall.sh --purge-data  afterwards, also offer to delete MeteorLink's own data, one item at a time
 #                                (the word yes is wanted for each). Without this option no data is ever touched.
-# Only the manifest (~/.local/state/meteorlink/install-manifest; meteor_dashboard on a machine of the first versions) is followed: something that was already there
+# Only the manifest (~/.local/state/meteorlink/install-manifest) is followed: something that was already there
 # before install.sh ran (installed by hand, or skipped as "already installed") is not in it and is left alone.
 # A file that install.sh replaced is put back from the backup made at that time; a file it created is deleted.
 # The recorded nights on the data disks are never touched, with or without --purge-data.

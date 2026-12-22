@@ -45,8 +45,7 @@ or `recording` that does the work and returns `(code, answer)` → `send_json`. 
   operator password, the copies of the ground truth, the cache of the clips, and `campaign.lock` (`hold_lock`: one Campaign per user). `SHARE_DIR`
   (`~/.local/share/meteorlink`) holds the per-frame logs [FMDT](https://github.com/alsoc/fmdt) writes during a night (`fmdt_logs/`), before they are
   packed into the night. The FMDT presets of the user are in the
-  configuration folder (`~/.config/meteorlink/fmdt_presets/`). `first_install(new, old)` keeps the folder of a
-  machine installed by the first versions (`~/.local/state/meteor_dashboard`) where it is: nothing is ever moved.
+  configuration folder (`~/.config/meteorlink/fmdt_presets/`).
 - **Helpers that never raise for an ordinary failure**: `run(cmd, timeout)` returns `(rc, output)` (127 when the
   program is missing, 124 on timeout); `read_json(path, default)` returns the default for a missing or damaged
   file.

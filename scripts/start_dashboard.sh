@@ -9,9 +9,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"   # the folder of the dashboard
 UNIT_DIR="$HOME/.config/systemd/user"
-# meteorlink-campaign.service; a machine installed by the first versions (2026) keeps meteor-dashboard.service
 UNIT=meteorlink-campaign.service
-[ -e "$UNIT_DIR/meteor-dashboard.service" ] && [ ! -e "$UNIT_DIR/$UNIT" ] && UNIT=meteor-dashboard.service
 T=(tmux -L meteorlink)
 URLS="open http://10.42.0.1:8765/ (hotspot) or http://localhost:8765/"
 
