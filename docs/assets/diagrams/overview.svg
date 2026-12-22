@@ -108,7 +108,7 @@
   <text class="s" x="862" y="416" text-anchor="middle">datasets, viewer, downloads</text>
   <path class="ln" d="M862 248V374" marker-end="url(#a)"/>
   <rect class="box" x="756" y="472" width="212" height="60" rx="6"/>
-  <text class="h" x="862" y="498" text-anchor="middle">Visitors and the team</text>
+  <text class="h" x="862" y="498" text-anchor="middle">Visitors and signed-in users</text>
   <text class="s" x="862" y="517" text-anchor="middle">any browser</text>
   <path class="ln" d="M862 430V470" marker-start="url(#a)" marker-end="url(#a)"/>
   <text class="s" x="872" y="455">HTTPS</text>

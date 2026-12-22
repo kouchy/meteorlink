@@ -14,7 +14,7 @@ The rules below are few and checked in one place each. The code is reviewed regu
 The readers open the recordings for reading only, and compute nothing into the nights: the tracks shown are those
 the recording left. The site writes in two places only:
 
-- the **catalog folder**: descriptions edited by the team (`datasets/`), chosen thumbnails, requests of computation
+- the **catalog folder**: descriptions edited by the validators (`datasets/`), chosen thumbnails, requests of computation
   (`requests/`), proposals (`proposals/`), settings, roles, logs;
 - the **cache**: the index, the extracts and videos waiting to be sent, the daily counts.
 
@@ -46,7 +46,7 @@ A dataset whose `visibility` is a list of groups exists only for the accounts of
 For everybody else it is in no list, no timeline, no search, and its pages, files, frames and fingerprint (`/h/`)
 answer `404`, as an address that never existed. The rule is one function (`web._visible`), and every request goes
 through the catalog it may see (`Handler.cat()`). The requests, runs and proposals of such a dataset are hidden in
-the same way (`Handler.unseen()`, `Handler.hidden()`). The `GET` routes of the team (`/api/admin...`) answer `404`,
+the same way (`Handler.unseen()`, `Handler.hidden()`). The `GET` routes of administration (`/api/admin...`) answer `404`,
 not `403`, to whoever may not use them.
 
 **Why.** An embargoed dataset must not leak by its title, its size, or a different error.
@@ -55,12 +55,12 @@ not `403`, to whoever may not use them.
 
 The page shows or hides buttons for comfort; the **server** decides.
 
-- **Who asks.** The Catalog never sees a password. The front server signs the team in (LDAP) and passes the login in
+- **Who asks.** The Catalog never sees a password. The front server signs people in (LDAP) and passes the login in
   a header it sets itself. The Catalog takes that header only from a connection of this machine (`127.0.0.1`, `::1`),
   and only with the secret of the front server (`proxy_secret_file`, sent in `X-Catalog-Proxy`). Without that
   secret, the server refuses to start with `[accounts]`, unless `catalog.toml` says in words that any process of
   the machine may say any login (a test machine).
-- **What they may do.** Each route of the team names what it needs: in `Handler.POST_NEEDS`, a key of the one table
+- **What they may do.** Each route for authenticated users names what it needs: in `Handler.POST_NEEDS`, a key of the one table
   `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](catalog/roles.md#who-may-do-what)). The role comes from `roles.yaml` and the
   LDAP groups; a `roles.yaml` that cannot be read is never taken (the last good one stays).
 - **From this site only.** A `POST` that carries the `Origin` of another site is refused (it is compared with the
@@ -112,7 +112,7 @@ is not valid takes its default, so a typo never opens a limit ([Settings](catalo
   UTC.
 - **The download log says what, not who**: no address, no name ([Logs of the Catalog](catalog-logs.md)).
 - **The logs and the proposals are closed** to the other accounts of the machine: folders `0750`, files `0640`.
-- **The e-mail and the comment of a proposal** are seen by the team only: never published, never in the audit log,
+- **The e-mail and the comment of a proposal** are seen by the validators and the admins only: never published, never in the audit log,
   never in the file for MeteorLink Campaign.
 - **Names.** The names of the annotators are published only when `names.publish_annotators` says so; a name may be
   withdrawn on its owner's request (`names.withdrawn`). Every label that leaves the site goes through one function
@@ -190,8 +190,8 @@ server {
 }
 ```
 
-This example has no sign-in: it empties the headers of the login, so everybody is a visitor. For the accounts of the
-team, the front server signs in against the LDAP and sets `X-Remote-User` and `X-Catalog-Proxy` itself: an Apache
+This example has no sign-in: it empties the headers of the login, so everybody is a visitor. With
+accounts, the front server signs people in against the LDAP and sets `X-Remote-User` and `X-Catalog-Proxy` itself: an Apache
 example is in the [Catalog reference](catalog/accounts.md).
 
 !!! warning "Before opening the site"
@@ -223,7 +223,7 @@ A developer who adds a route gets these protections without asking for them:
 - **A `GET` route that is not in the table `Handler.GET`** falls to the fixed list of static files, and answers `404`.
 - **A `POST` route that is not dispatched by `Handler.do_POST`** answers `405`; `PUT`, `DELETE`, `PATCH` and
   `OPTIONS` always do.
-- **A route of the team** added to `Handler.POST_NEEDS` with a key of `accounts.CAN` gets, through
+- **A route for authenticated users** added to `Handler.POST_NEEDS` with a key of `accounts.CAN` gets, through
   `Handler.admin_body`: `405` on a site without roles, `403` for a role too low, the check of the `Origin`, JSON only,
   a size limit and a time limit for the body.
 - **Any route** that reads the catalog through `Handler.cat()` sees only what the asker may see: a hidden dataset is
@@ -233,7 +233,7 @@ A developer who adds a route gets these protections without asking for them:
 
 What is **not** automatic: a new `POST` route added directly to `Handler.do_POST` (as `/api/video/job` or
 `/api/me/name`) must read its body with `Handler.json_body` (`Origin`, JSON, size, time) and check the role itself.
-Prefer `POST_NEEDS` for anything the team does. The tests of the routes and the roles are in `dev/test_catalog.py`
+Prefer `POST_NEEDS` for anything an authenticated user does. The tests of the routes and the roles are in `dev/test_catalog.py`
 and `dev/test_accounts.py` ([Tests and local demos](../dev/testing.md)).
 
 MeteorLink Campaign has a stricter default, for a different setting (a closed Wi-Fi, no public): every `POST` is for

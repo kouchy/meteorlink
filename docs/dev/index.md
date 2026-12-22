@@ -1,7 +1,7 @@
 # Developer guide
 
 MeteorLink is written to be read and changed by people **and by coding agents**. This guide explains why it is built
-the way it is, where things are, and how to check a change without a camera, a telescope or a server.
+the way it is, where things are, and how to check a change without a camera, a GPS receiver or a server.
 
 ![What runs on the field machine and on the server: camera, driver, segments, FMDT, the night runner, Campaign, the Catalog](../assets/diagrams/overview.svg){ width="100%" }
 

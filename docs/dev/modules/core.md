@@ -81,7 +81,7 @@ can do everything.
   anything to remember.
 - **The password** is kept only as a salted hash (scrypt, else PBKDF2) in a file of mode 0600 written atomically;
   wrong passwords are slowed down and counted per address. The *first* password is set only on the machine
-  (`campaign.py set-operator-password`), never from the page: someone on the Wi-Fi could otherwise lock the team out.
+  (`campaign.py set-operator-password`), never from the page: someone on the Wi-Fi could otherwise lock everybody out.
 - **Sessions** live in memory, keyed by a random token in an `HttpOnly`, `SameSite=Strict` cookie; a restart of the
   dashboard means the operators log in again.
 - **Who signs a label**: `Roles.author(who, claimed)` gives the operator's name; the name a page sends is used only

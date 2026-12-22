@@ -100,7 +100,7 @@ Ground truth
     [Label the ground truth](campaign/night.md#label-the-ground-truth).
 
 Proposal
-:   Labels a visitor of the Catalog sends to the team. The team accepts or refuses each object; nothing is published
+:   Labels a visitor of the Catalog sends to its validators. They accept or refuse each object; nothing is published
     by itself. See [Proposals of labels](catalog/proposals.md).
 
 ## People
@@ -111,7 +111,7 @@ Way back in
 
 Operator, observer
 :   In MeteorLink Campaign, an operator may start and stop a night, change the settings and save labels; an
-    observer may look at everything. See [Several people at once](multi-user.md#meteorlink-campaign-operators-and-observers).
+    observer may look at everything but modify nothing. See [Several people at once](multi-user.md#meteorlink-campaign-operators-and-observers).
 
 Visitor, annotator, validator, admin
 :   The roles of the Catalog, from the least to the most rights: read and download; propose under one's login; edit
@@ -136,7 +136,7 @@ Session
 
 Campaign
 :   In the Catalog, who observed, where and when, and the datasets they made (`campaigns/<id>.toml`). Not to be
-    mixed up with MeteorLink Campaign, the application at the telescope.
+    mixed up with MeteorLink Campaign, the application on the machine with the camera(s).
 
 Event
 :   What was observed: a meteor shower and its year, a fireball (`events/<id>.toml`).

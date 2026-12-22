@@ -47,7 +47,7 @@ With roles (the `[accounts]` of `catalog.toml`, or `--dev-roles` in development)
 |---|---|
 | `/api/composite.png?d=&s=&a=&b=&m=` | the preview of a composite: frames `a` to `b`, mode `max`, `trail` or `time`, crop `x y w h` |
 | `POST /api/thumbnail` | JSON `{"d", "session", "first", "last", "crop", "mode"}` keeps a choice; `{"d", "reset": true}` forgets it. JSON only, from the site itself |
-| `/admin`, `/admin/<tab>` | the page of the team ([Administration](administration.md)); 404 without roles |
+| `/admin`, `/admin/<tab>` | the administration pages ([Administration](administration.md)); 404 without roles |
 | `/api/admin` | what that page shows: the fields of the datasets, the queue of requests, the proposals; for an admin also the downloads, the audit log, the settings, the roles and their members (`fresh=1` asks the directory again) |
 | `POST /api/admin/dataset` | `{"d", "field", "value"}`: one field of the description of a dataset (an empty value removes an optional field) |
 | `POST /api/admin/dataset/table` | `{"d", "table", "key", "value"}`: one key of a table of the description (sensor, optics, position...) |

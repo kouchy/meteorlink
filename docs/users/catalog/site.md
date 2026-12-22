@@ -49,9 +49,9 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
 - *Labels: Published | Mine*: with *Mine* the visitor labels the session with every tool of MeteorLink Campaign, and
   the labels stay in the browser (`static/catalog/layer.js`, IndexedDB, answering the requests of the ground truth
   through the hook `gtApi`). **Export** writes them as a `meteorlink-catalog-labels` file, with the time of each
-  first and last frame. Sent to the team, this file is what MeteorLink Campaign takes as a **proposal** (Camera /
+  first and last frame. Given to an operator of Campaign, this file is what MeteorLink Campaign takes as a **proposal** (Camera /
   Replay, *Proposal…*): compared with the ground truth of the night, every object accepted or refused by an operator,
-  never written by itself. Where admins exist (roles), **Propose…** sends them to the team under a name or pseudonym
+  never written by itself. Where admins exist (roles), **Propose…** sends them to the validators under a name or pseudonym
   the visitor types (kept in their browser for the next time): see [Proposals of labels](proposals.md);
 - *Tracks* (an admin, when the session has runs of the runner): the tracks drawn, listed and paired with the labels
   are those of a run instead of the night's, to see what other settings of FMDT find. FMDT's frames are the

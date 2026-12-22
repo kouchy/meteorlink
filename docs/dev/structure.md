@@ -26,7 +26,7 @@ meteorlink/                 the repository
     index.html  catalog.html  the two pages
   drivers/                  camera drivers (separate programs, docs/dev/camera-drivers.md)
     common/mldriver.py        the shared part of the drivers written in Python
-    basler/                   Basler cameras: basler_meteor_night (C++, pylon) and its driver (formerly basleracq)
+    basler/                   Basler cameras: basler_meteor_night (C++, pylon) and its driver
     demo/  v4l2/              videos played as a camera; USB webcams on Linux
   presets/fmdt/             the FMDT presets shipped with MeteorLink, one JSON file each
   dev/                      tests, static checks, demo servers, regression bench (docs/dev/testing.md)

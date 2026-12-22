@@ -12,7 +12,7 @@ python3 -m venv ~/.venvs/meteorlink                        # Python 3.11 or newe
 dev/run.sh                      # MeteorLink Campaign with a simulated night: http://127.0.0.1:8765/
 ```
 
-No camera, FMDT or telescope is needed. ffmpeg and Node.js are optional: some tests and the check of the page use
+Neither a camera nor FMDT is needed. ffmpeg and Node.js are optional: some tests and the check of the page use
 them. Every test suite, what it covers and what it needs:
 [Tests and local demos](https://kouchy.github.io/meteorlink/dev/testing/).
 

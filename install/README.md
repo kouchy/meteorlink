@@ -1,7 +1,7 @@
 # Installing MeteorLink and the observing chain
 
 This folder sets up, on **Ubuntu 26.04**, what was configured by hand on the first machine: MeteorLink itself, and for
-the machine at the telescope the acquisition program, FMDT, the GPS clock, the Wi-Fi access point, the remote desktop
+the machine with the camera(s) the camera drivers, FMDT, the GPS clock, the Wi-Fi access point, the remote desktop
 and the settings that keep a night alive.
 
 | File | Role |
@@ -10,7 +10,7 @@ and the settings that keep a night alive.
 | `uninstall.sh` | removes what `install.sh` put in place, and only that |
 | `steps.sh` | the steps themselves (one table, and for each step: check, install, remove); used by the two scripts |
 
-Run them from the folder of MeteorLink (`~/workspace/meteorlink`), as the normal user of the machine, **never as
+Run them from the folder of MeteorLink (`~/software/meteorlink`), as a user with `sudo` rights, **not as
 root** (they refuse). The steps that need root call `sudo` on precise commands, each printed before it runs
 (`#` = with sudo, `$` = as the user); the steps that will use sudo are listed at the start of a run.
 
@@ -36,13 +36,13 @@ install/uninstall.sh --list                       # what install.sh put in place
 install/uninstall.sh --only timesource            # remove what this step put in place (it asks before each removal)
 ```
 
-`--dry-run` works with `--only` too: `install/install.sh --dry-run --only timesource` shows exactly what the step
+`--dry-run` works with `--only` too: `install.sh --dry-run --only timesource` shows exactly what the step
 would do. Nothing is ever replaced or removed without a question, and the default answer is always the one that
 keeps what exists.
 
 ## Profiles
 
-- **`campaign`**: the machine at the telescope. Camera (Pylon SDK, the Basler driver), FMDT in real time, GPS and chrony,
+- **`campaign`**: the machine with the camera(s). Camera drivers (for a Basler: the Pylon SDK), FMDT in real time, GPS and chrony,
   Wi-Fi access point, remote desktop, data disks, no sleep, MeteorLink as a service.
 - **`catalog`**: a server that only browses recorded nights. MeteorLink alone: no Pylon, no camera, no GPS, no access
   point. FMDT is optional there (it is only needed to analyse again from the page).
@@ -153,7 +153,7 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
 
 ## Checking only
 
-`install/install.sh --check [--profile campaign|catalog]` prints one line per step (step, required?, state, detail) and exits
+`install.sh --check [--profile campaign|catalog]` prints one line per step (step, required?, state, detail) and exits
 with 1 when a required step is missing or differs. It is read-only by construction: every command that changes
 something goes through one function, which refuses to run in this mode; it writes no file, not even a temporary one,
 and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `is-active` (system and `--user`),
@@ -162,7 +162,7 @@ and never calls sudo. What it runs: `dpkg-query -W`, `systemctl is-enabled` / `i
 (only when the package `python3-numpy` is not installed), `id`, `ls -l /dev/rfkill`, and it reads configuration files.
 
 Two folders cannot be read by a user (`/etc/polkit-1/rules.d`, the configuration of the login screen): their steps
-are `unknown`. `install/install.sh --check --sudo` reads them with `sudo cat` / `sudo test` (printed; still read-only).
+are `unknown`. `install.sh --check --sudo` reads them with `sudo cat` / `sudo test` (printed; still read-only).
 
 The Machine tab of the dashboard checks some of the same settings with the same criteria (sleep targets masked, linger
 file, service enabled, group of `/dev/rfkill`, group `audio`, indexer masked, user WirePlumber file). Two differ on
@@ -171,7 +171,7 @@ reference is in the detail); for the login screen the tab looks for the conflict
 
 ## Uninstalling
 
-`install/uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
+`uninstall.sh` follows the manifest, last installed first, and asks before **each** removal (default: keep; there is
 no `--yes`; `--dry-run` shows what would be asked). A file created by `install.sh` is deleted; a file it replaced is put back from its backup; units it
 enabled are disabled; packages it installed can be removed (their configuration stays); linger, the masked targets,
 the access point, the group membership are undone; the unit of the night runners (`meteorlink-night@.service`,
@@ -188,8 +188,8 @@ is kept too, unless `--purge-data` is given: then each item is offered separatel
 `dev/test_install.sh` runs the two scripts in a temporary fake root (`METEORLINK_ROOT`), with a fake home and stub
 commands (`apt-get`, `systemctl`, `nmcli`, `git`, `sudo`...): `--check` and `--dry-run` on an empty system leave it
 byte-identical; `--yes` for each profile; a second run changes nothing; a file edited by hand is kept; the secrets
-appear nowhere; `install/uninstall.sh` removes the manifest entries and keeps the data and what was there before.
+appear nowhere; `uninstall.sh` removes the manifest entries and keeps the data and what was there before.
 This tests the logic of the scripts, **not** the real commands: until it has run on an Ubuntu 26.04 machine, the
 exact behaviour of `apt-get`, `systemctl`, `nmcli`, `grdctl`, `udevadm`... with these arguments comes from the notes
-taken when the first machine was configured by hand. Start with `install/install.sh --check`, then `--dry-run`.
+taken when the first machine was configured by hand. Start with `install.sh --check`, then `--dry-run`.
 The scripts need bash only (they also run with the bash 3.2 of macOS, which is how the tests run).

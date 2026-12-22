@@ -9,7 +9,7 @@ MeteorLink is two web applications that share one Python package and one interfa
 
 | | Where it runs | What it does |
 |---|---|---|
-| **MeteorLink Campaign** | the machine at the telescope | starts, watches and stops a whole night of acquisition with real-time meteor detection ([FMDT](https://github.com/alsoc/fmdt)), then replays the night and labels what was detected, several people at once, from any phone or laptop on the Wi-Fi of the machine |
+| **MeteorLink Campaign** | the machine with the camera(s) | starts, watches and stops a whole night of acquisition with real-time meteor detection ([FMDT](https://github.com/alsoc/fmdt)), then replays the night and labels what was detected, several people at once, from any phone or laptop on the Wi-Fi of the machine |
 | **MeteorLink Catalog** | a server | publishes the recorded nights as datasets: a timeline and a map, a viewer in the browser, downloads, labels proposed by visitors, and a version and a fingerprint to cite each dataset |
 
 **Who it is for.** People who observe meteors with video cameras and want to keep every frame: a research team on
@@ -17,9 +17,10 @@ a campaign, an observatory, an amateur with a webcam. And people who want to rea
 documented and a small Python package reads them.
 
 **State of the project.** MeteorLink is in **beta**: it recorded its first campaign in December 2026, and its
-formats and its HTTP API may still change. The field machine is installed and tried on Ubuntu 26.04 with a Basler
-camera (pylon SDK); USB webcams (V4L2) and videos played as a camera are supported through the same
-[driver contract](https://kouchy.github.io/meteorlink/dev/camera-drivers/), which is how another camera is added.
+formats and its HTTP API may still change. The field machine is installed and tried on Ubuntu 26.04.
+MeteorLink is not tied to one kind of camera: each is driven by a separate program that follows one
+[driver contract](https://kouchy.github.io/meteorlink/dev/camera-drivers/). Three drivers are shipped: Basler cameras
+(pylon SDK, used for the first campaign), USB webcams (V4L2) and videos played as a camera; others can be added.
 The tests and the demos also run on macOS.
 
 **Built with** Python 3.11 or newer, its standard library and numpy; plain JavaScript modules in the browser, no
@@ -56,12 +57,12 @@ Start. Campaign keeps its state in `~/.local/state/meteorlink` and its settings 
 
 ## Install
 
-`install/install.sh` sets up a machine step by step, asks before each change, and `install/uninstall.sh` removes
-what it put in place. It runs as your user; `sudo` is called on commands it prints first.
+The installation scripts are in `install/`: `install.sh` sets up a machine step by step, asks before each change,
+and `uninstall.sh` removes what it put in place. It runs as your user; `sudo` is called on commands it prints first.
 
 ```bash
 install/install.sh --check                     # where the machine stands; changes nothing
-install/install.sh --profile campaign          # the field machine: camera, GPS clock, Wi-Fi access point, dashboard
+install/install.sh --profile campaign          # the field machine: camera(s), GPS clock, Wi-Fi access point, dashboard
 install/install.sh --profile catalog           # a server of the Catalog
 ```
 
@@ -134,4 +135,5 @@ Third-party code kept in the repository, each under its own licence: the zstd de
 (`static/ui/icons.js`, ISC) the land of the map from Natural Earth (`static/catalog/world.js`, public domain) and one recorded sound
 (a duck, CC0). The list, with versions: [Technical choices](https://kouchy.github.io/meteorlink/dev/choices/#third-party-code-in-the-repository).
 MeteorLink runs [FMDT](https://github.com/alsoc/fmdt) and the pylon SDK of Basler as separate programs; neither is
-part of this repository.
+part of this repository. The acquisition program of the Basler driver started from a first version by Jérémie
+Vaubaillon ([drivers/basler](drivers/basler/README.md)).

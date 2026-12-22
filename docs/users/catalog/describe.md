@@ -15,7 +15,7 @@ cache/                  made by the commands; can be deleted, `index` makes it a
 settings.yaml           the limits of the site (downloads, proposals): changed on /admin/settings or by hand (see Settings)
 roles.yaml              the roles of the logins and the groups (see Accounts): changed on /admin/roles or by hand
 thumbnails/<id>.json    written by the site: the thumbnail an admin chose for a dataset (delete it: the default again)
-requests/r<time>-<x>.json  written by the site: a request of computation of the team (see Administration)
+requests/r<time>-<x>.json  written by the site: a request of computation of a validator (see Administration)
 runs/<request id>/      written by the runner: what FMDT found again (see The runner of the requests)
 proposals/              written by the site: the labels the visitors propose (see Proposals of labels)
 cache/quota.json        written by the site: what each place downloaded and proposed today (keyed hashes, no address)
@@ -64,7 +64,7 @@ visibility = "public"                # "public" (default) or a list of groups of
 former_ids = ["geminids-2026-ground-basler-12mm"]   # optional: its former names, which lead to it
 
 [sensor]                             # sensor, optics, settings, position: free tables, shown as written. On the
-                                     # page of the dataset the team fills them: the usual keys of each table are
+                                     # page of the dataset a validator fills them: the usual keys of each table are
                                      # offered first (admin.TABLE_KEYS: unit, example), any other may be added;
                                      # "Preview" beside the heading shows them as a visitor sees them.
                                      # The licence (license = "CC-BY-4.0") is chosen among the usual ones of open

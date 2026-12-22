@@ -4,20 +4,20 @@ title: Installation
 
 # Installation
 
-MeteorLink runs on **Ubuntu 26.04** with Python 3.11 or newer. One script, `install/install.sh`, sets up a machine;
-it shows what it will do before it does it, asks before changing anything that exists, and can be run again at any
+MeteorLink runs on **Ubuntu 26.04** with Python 3.11 or newer. The installation scripts are in the folder
+`install/` of the repository. One of them, `install.sh`, sets up a machine: it shows what it will do before it does it, asks before changing anything that exists, and can be run again at any
 time to see where the machine stands.
 
 ## Which installation?
 
 <div class="grid cards" markdown>
 
--   :lucide-telescope: **The machine at the telescope**
+-   :lucide-telescope: **The machine with the camera(s)**
 
     ---
 
-    MeteorLink Campaign, the acquisition program, real-time detection (FMDT), the GPS clock, a Wi-Fi network of
-    its own. About an hour, most of it waiting for builds.
+    MeteorLink Campaign, the camera drivers, real-time detection (FMDT), the GPS clock, a Wi-Fi network of
+    its own.
 
     [:lucide-arrow-right: Install the field machine](install-campaign.md)
 
@@ -25,7 +25,7 @@ time to see where the machine stands.
 
     ---
 
-    MeteorLink Catalog alone: no camera, no GPS. Ten minutes, then the description of your datasets.
+    MeteorLink Catalog alone: no camera, no GPS. Then the description of your datasets.
 
     [:lucide-arrow-right: Install a Catalog server](install-catalog.md)
 
@@ -51,7 +51,7 @@ time to see where the machine stands.
 ```mermaid
 flowchart LR
     Q{What is the machine for?}
-    Q -->|records at the telescope| C["install.sh --profile campaign"]
+    Q -->|records with cameras| C["install.sh --profile campaign"]
     Q -->|publishes recorded nights| K["install.sh --profile catalog"]
     Q -->|reads the files| P["pip install -r requirements.txt"]
     C --> CK["install.sh --check: every line 'installed'"]
@@ -60,13 +60,13 @@ flowchart LR
 
 ## What every installation has in common
 
-- **A normal user, never root.** The script refuses to run as root. The few steps that need root call `sudo` on one
-  precise command at a time, and print it first (`#` with sudo, `$` as the user).
-- **Look before you leap.** `install/install.sh --check` changes nothing and prints one line per step with its state;
+- **A user with `sudo` rights.** Run the script as this user, not as root and not with `sudo`: it refuses. The steps
+  that change the system call `sudo` themselves, on one precise command at a time, printed first (`#` with sudo, `$` as the user).
+- **Look before you leap.** `install.sh --check` changes nothing and prints one line per step with its state;
   `--dry-run` prints every command a run would make, and runs none.
 - **Nothing is replaced without a question.** A file that exists and differs is shown as a diff; the default answer
   keeps it; when you replace it, a backup is made next to it first.
-- **Everything can be undone.** What the script put in place is listed in a manifest; `install/uninstall.sh` follows
+- **Everything can be undone.** What the script put in place is listed in a manifest; `uninstall.sh` follows
   it, asks before each removal, and never touches the recorded nights.
 
 !!! info "Raspberry Pi 5"

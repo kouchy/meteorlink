@@ -13,16 +13,17 @@ flowchart LR
     D[("Recordings<br/>(read only)")] --> C["catalog.py serve<br/>127.0.0.1:8080"]
     F["Catalog folder<br/>catalog.toml, datasets/"] --> C
     C --> N["Front server<br/>nginx or Apache: HTTPS, limits, sign-in"]
-    N --> V["Visitors, the team"]
+    N --> V["Visitors, signed-in users"]
 ```
 
 The Python server reads the recordings, never writes in them, and listens on the machine only. A front server in
-front of it gives the site its HTTPS address, limits the connections and, for the team, signs people in.
+front of it gives the site its HTTPS address, limits the connections and signs in the people who have an
+account.
 
 ## 1. Get MeteorLink and install it
 
 ```bash
-mkdir -p ~/workspace && cd ~/workspace
+mkdir -p ~/software && cd ~/software
 git clone https://github.com/kouchy/meteorlink
 cd meteorlink
 install/install.sh --check --profile catalog     # what is there, what is missing; changes nothing
@@ -33,7 +34,7 @@ Three steps are required, and the installer asks before each:
 
 | Step | What it does |
 |------|--------------|
-| `packages` | Python, numpy, ffmpeg (the videos made on request), git, tmux, and the two packages of the accounts: `python3-ldap3` (the groups of a login) and `python3-ruamel.yaml` (`roles.yaml`) |
+| `packages` | Python, numpy, zstandard and lz4 (the compressed segments), ffmpeg (the videos made on request), git, and the two packages of the accounts: `python3-ldap3` (the groups of a login) and `python3-ruamel.yaml` (`roles.yaml`) |
 | `linger` | the services of your user start at boot, without anyone logged in |
 | `dashboard-service` | the service `meteorlink-catalog`: `catalog.py serve` on your catalog folder, at every boot |
 
@@ -115,10 +116,10 @@ journalctl --user -u meteorlink-catalog -f      # what it prints
 ```
 
 From now on it starts at boot and comes back after a crash. It does not need a restart when the index changes.
-To change its folder or its port, run `install/install.sh --profile catalog --only dashboard-service` again: it
+To change its folder or its port, run `install.sh --profile catalog --only dashboard-service` again: it
 shows the difference and asks before writing.
 
-What the site itself records (actions of the team, downloads, runs of FMDT) goes to plain files of the catalog
+What the site itself records (actions of the signed-in users, downloads, runs of FMDT) goes to plain files of the catalog
 folder: [The logs of the Catalog](catalog-logs.md).
 
 ## 6. Open it to the world
@@ -126,7 +127,7 @@ folder: [The logs of the Catalog](catalog-logs.md).
 - **HTTPS and limits**: put nginx or Apache in front. `system/nginx-catalog.conf` is an example to adapt (the
   name of the site, the certificates); set `url` in `catalog.toml` to the public address of the site. Why each line
   is there: [What protects the data and the site](catalog/served.md#what-protects-the-data-and-the-site).
-- **Accounts for the team**: the front server signs people in (LDAP) and passes the login; `roles.yaml` gives them
+- **Accounts**: the front server signs people in (LDAP) and passes the login; `roles.yaml` gives them
   their rights. See [Accounts](catalog/accounts.md).
 - **What stays private**: a dataset with `visibility = ["group"]` exists only for the accounts of that group. See
   [Security](security.md).
@@ -139,5 +140,5 @@ folder: [The logs of the Catalog](catalog-logs.md).
 | `check`: *unknown key* | a typing mistake in a description | the message names the file and the key |
 | the site shows nothing new | the index was made before the change | `./catalog.py index ~/catalog` |
 | the service is *inactive (dead)* after the installation | there was no `catalog.toml` yet | describe the catalog (step 2), then `systemctl --user start meteorlink-catalog` |
-| *Address already in use* | something else listens on 8080 | `install/install.sh --profile catalog --only dashboard-service`, extra arguments `--port 8081`; the same port in the front server |
-| every account is a reader | `python3-ldap3` or `python3-ruamel.yaml` is missing | `install/install.sh --profile catalog --only packages`; the server says why when it starts |
+| *Address already in use* | something else listens on 8080 | `install.sh --profile catalog --only dashboard-service`, extra arguments `--port 8081`; the same port in the front server |
+| every account is a reader | `python3-ldap3` or `python3-ruamel.yaml` is missing | `install.sh --profile catalog --only packages`; the server says why when it starts |

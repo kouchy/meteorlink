@@ -11,9 +11,9 @@ after the camera (the name you give it in Camera / Replay). Another kind of came
 
 | Driver | Cameras | Pixel formats | Platforms | Status |
 |---|---|---|---|---|
-| `basler` (`drivers/basler/`, formerly *basleracq*) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux (macOS: builds, not tried with a camera) | **used for the Geminids 2026**; built by the installer (step `basler-build`); the pylon camera emulator is listed as a simulated camera |
-| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux; macOS through AVFoundation, for a trial only | written and tested without a real webcam |
-| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS | written and tested: the demo of Campaign |
+| `basler` (`drivers/basler/`) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux | **used for the Geminids 2026**; built by the installer (step `basler-build`); the pylon camera emulator is listed as a simulated camera |
+| `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux | tried on two USB webcams |
+| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux | written and tested: the demo of Campaign |
 
 The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`; its direct reader needs
 no ffmpeg); `v4l2` needs `v4l2-ctl` (package `v4l-utils`) to set exposure, gain or other controls. Every driver feeds
@@ -33,8 +33,8 @@ The cameras of the demo driver are **playlists**: TOML files that list videos, o
 
 ## Basler cameras
 
-Campaign records **Basler monochrome cameras** through the Basler **pylon** SDK, with the acquisition program
-`basler_meteor_night` (`drivers/basler/`, formerly the repository *basleracq*). Each frame is written as it came from the camera, without any loss,
+The driver `basler` records **Basler monochrome cameras** through the Basler **pylon** SDK, with the acquisition program
+`basler_meteor_night` (`drivers/basler/`). Each frame is written as it came from the camera, without any loss,
 in [raw segments](../segment-format.md), with its hardware time stamp.
 
 | Camera | Status | Settings file |
@@ -70,8 +70,8 @@ reads 8 bits, the right shift (`--fmdt-shift`) is chosen from the format.
 | Program | Needed by | What for |
 |---|---|---|
 | Python 3.11 or newer | both | the servers and every tool (3.14 or newer: zstd built in) |
-| Basler pylon SDK | Campaign | the camera (under the Basler licence: never downloaded by the scripts) |
-| `basler_meteor_night` (`drivers/basler/` of this repository, built by the installer) | Campaign | `basler_meteor_night`: the acquisition |
+| Basler pylon SDK | driver `basler` | Basler cameras only (under the Basler licence: never downloaded by the scripts) |
+| `basler_meteor_night` (`drivers/basler/` of this repository, built by the installer) | driver `basler` | the acquisition of a Basler camera |
 | ffmpeg (5.1+), v4l-utils | drivers `demo`, `v4l2` | decode the videos, read the webcam; set its controls (`v4l2-ctl`) |
 | FMDT | Campaign, Catalog (runner) | meteor detection in real time, and again later on request |
 | chrony, gpsd (`gpspipe`) | Campaign | the clock, following a GPS receiver or Internet servers: the time of every frame, and the time log of a night |

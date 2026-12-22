@@ -1,6 +1,6 @@
 # Accounts and the front server
 
-The catalog never sees a password. The front server that carries HTTPS signs the team in against
+The catalog never sees a password. The front server that carries HTTPS signs people in against
 the LDAP directory of your organisation and passes the login in a header it sets itself, after removing any header of that name the
 visitor sent; the catalog listens on this machine only and takes that header only from a connection of this machine.
 `meteorlink/catalog/accounts.py` does the rest, from the table `[accounts]` of `catalog.toml` (which the site never
@@ -21,11 +21,11 @@ users_base = "ou=Users,dc=example,dc=org"       # optional: the names of the mem
 
 **The name of an account.** The LDAP gives a login, not the name a person wants to be known by: an account gives
 itself its first and last name, or a pseudonym, in the menu of its account (the header). It is the name written with
-the labels it proposes that the team accepts ("(proposed by NAME)"), else its login, and the box of a proposal says
+the labels it proposes that are accepted ("(proposed by NAME)"), else its login, and the box of a proposal says
 so and offers to give one before sending. Kept in `people.json` of the catalog folder (`people.dev.json` with
 `--dev-roles`); each change in the audit log (`POST /api/me/name`). A name is compared as written (NFKC, invisible
 characters out, spaces and case aside): it may not be the login, the chosen name or the name in the directory of
-someone else of the team, nor may a visitor propose under one (the members of the groups are read once at start, in
+someone else who has an account, nor may a visitor propose under one (the members of the groups are read once at start, in
 the background). Its parentheses close, one level: it is written as "(proposed by NAME)", and a credit is always
 found to be masked, even an older one with parentheses that do not close.
 
@@ -71,7 +71,7 @@ roles:
 | declare a version of a dataset (its recordings as they are, to be cited) | | | | ✓ |
 
 Each role has a colour; what a role adds to a page is drawn with a line of that colour and a badge with its name, so
-that the team sees what a visitor does not.
+that an authenticated user sees what a visitor does not.
 
 The file is read again when it changes; one that cannot be used is never taken (the last good one stays, its error is
 shown to the admins on `/admin`, *Accounts*). The groups of a login are kept 10 minutes; when the directory does not
@@ -117,7 +117,7 @@ LimitRequestBody 8388608                            # a proposal of labels: 6 MB
 # and MaxRequestWorkers (mpm) to bound the connections: the catalog makes a thread for each
 <LocationMatch "^/(?!dologin|login)">
   AuthType form
-  AuthName team
+  AuthName meteorlink
   AuthFormProvider ldap
   AuthLDAPURL "ldaps://ldap.example.org/ou=Users,dc=example,dc=org?uid"
   AuthLDAPRemoteUserAttribute uid           # the uid of the entry, whatever case was typed

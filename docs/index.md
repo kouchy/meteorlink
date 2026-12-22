@@ -29,7 +29,7 @@ datasets.** MeteorLink is two web applications that share one Python package and
 
     ---
 
-    On the machine at the telescope: start, watch and stop a whole night of acquisition with real-time meteor
+    On the machine with the camera(s): start, watch and stop a whole night of acquisition with real-time meteor
     detection (FMDT), then review the detections and label them, several people at once.
 
     [:lucide-arrow-right: Use Campaign](users/campaign/index.md)
@@ -83,8 +83,8 @@ datasets.** MeteorLink is two web applications that share one Python package and
     install/install.sh --profile campaign       # asks before each step
     ```
 
-    Ubuntu 26.04, a Basler camera, a GPS receiver and an external disk. About an hour, most of it waiting for the
-    builds: [Install the field machine](users/install-campaign.md).
+    Ubuntu 26.04, one or several cameras, a disk with room for the nights, and a GPS receiver if there is no
+    Internet in the field: [Install the field machine](users/install-campaign.md).
 
 === "Publish datasets"
 
@@ -109,4 +109,4 @@ datasets.** MeteorLink is two web applications that share one Python package and
 
 !!! note "Status"
     MeteorLink is in **beta**: it recorded its first campaign in December 2026, with a Basler camera on an Ubuntu
-    26.04 mini PC. New words are in the [Glossary](users/glossary.md).
+    26.04 mini PC. Webcams have their driver too, and other cameras can be added: [Cameras](users/cameras.md). New words are in the [Glossary](users/glossary.md).

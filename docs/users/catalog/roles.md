@@ -1,10 +1,10 @@
-# Roles of the team
+# Roles
 
-Who in the team may do what on the site, what a visitor may do, and how the labels of the visitors reach the team.
+What each role may do on the site, what a visitor may do, and how the labels of the visitors reach the validators.
 Module `meteorlink/catalog/accounts.py`; its configuration (the LDAP, the front server) is in
 [Accounts and the front server](accounts.md).
 
-The Catalog never sees a password. The front server (Apache or nginx, the one with HTTPS) signs the team in against
+The Catalog never sees a password. The front server (Apache or nginx, the one with HTTPS) signs people in against
 the LDAP of the organisation and passes the login in a header. `roles.yaml`, in the catalog folder, gives roles to
 logins and to LDAP groups; a login takes the **highest** of its own role and the roles of its groups.
 `rescue_admin` in `catalog.toml` is always an admin, so that nobody is ever locked out.
@@ -24,7 +24,7 @@ too). The page shows the same table on *Administration > Accounts and roles*.
 
 | Action (`CAN` key) | visitor | reader | annotator | validator | admin |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `propose`: propose labels to the team under a name (a visitor: within the limits of an address; a reader: those of an account) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `propose`: propose labels to the validators under a name (a visitor: within the limits of an address; a reader: those of an account) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `propose_signed`: propose under the account, with the limits of an account | | | ✓ | ✓ | ✓ |
 | `review`: decide the proposals; see the queue of the computations and their tracks | | | | ✓ | ✓ |
 | `describe`: change the descriptions of the datasets and their thumbnails | | | | ✓ | ✓ |
@@ -41,7 +41,7 @@ Besides this table:
 - a dataset whose `visibility` is a list of groups exists only for the accounts of these groups and for the admins.
   Its requests, runs and proposals are hidden in the same way, even from a validator of another group.
 
-Every change made by the team is written in the [audit log](../catalog-logs.md#the-audit-log), with the login.
+Every change made from the site is written in the [audit log](../catalog-logs.md#the-audit-log), with the login.
 
 !!! info "Development roles"
     `catalog.py serve CATALOG --dev-roles` lets the page choose its role, and reads a simulated directory
@@ -63,14 +63,14 @@ of MeteorLink Campaign (`static/catalog/layer.js`).
 
 ## Proposals of labels
 
-**Propose…** in the *Mine* bar sends these labels to the team. It is the only thing the public writes, and it exists
-only where a team can read it (accounts, or `--dev-roles`). Module `meteorlink/catalog/proposals.py`; details and
+**Propose…** in the *Mine* bar sends these labels to the validators. It is the only thing the public writes, and it exists
+only where someone can read it (accounts, or `--dev-roles`). Module `meteorlink/catalog/proposals.py`; details and
 limits in [Proposals of labels](proposals.md).
 
 - **Who.** A visitor or a reader proposes under a name or pseudonym (1 to 40 characters). It may not be the login or
-  the name of someone of the team. An annotator, a validator or an admin proposes under the account.
-- **What may come with it.** An e-mail address, so that the team can thank them, and a comment. Both are seen by the
-  team only, never published, never in the audit log.
+  the name of someone who has an account. An annotator, a validator or an admin proposes under the account.
+- **What may come with it.** An e-mail address, so that the validators can thank them, and a comment. Both are seen by the
+  validators and the admins only, never published, never in the audit log.
 - **What is kept.** One small JSON file in `proposals/` of the catalog folder. Only checked fields are kept: the
   dataset, the session, the name, and the objects (class, frames, points, times, a note of one line). The address of
   the visitor is not kept, only a keyed hash, to count the proposals of one place.
@@ -100,6 +100,6 @@ stateDiagram-v2
 A file of the queue that cannot be read is listed as *unreadable*: it counts as waiting, and can only be removed.
 
 **The Catalog never writes the data.** A decision here is a mark on the proposal. The labels themselves are written
-where the ground truth is written: the team downloads the proposal (**File**, with the decision of each object) and
+where the ground truth is written: a validator downloads the proposal (**File**, with the decision of each object) and
 opens it with *Proposal…* in the Replay of MeteorLink Campaign (see
 [Labels proposed from the Catalog](../multi-user.md#labels-proposed-from-the-catalog)). Each step is in the audit log.

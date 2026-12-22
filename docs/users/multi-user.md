@@ -5,9 +5,9 @@ Both applications are used by several people at the same time, from their own br
 - **MeteorLink Campaign** has one dashboard per machine. Everybody on the Wi-Fi of the machine may open it. A
   password separates the people who act (operators) from the people who look (observers). Several operators can
   label the same night at the same time.
-- **MeteorLink Catalog** is a public site. The team signs in with the accounts of its organisation (LDAP) and gets a
-  role. Visitors make their own labels in their browser and may propose them to the team: see
-  [Roles of the team](catalog/roles.md).
+- **MeteorLink Catalog** is a public site. Authenticated users sign in with the accounts of their organisation (LDAP)
+  and get a role. Visitors make their own labels in their browser and may propose them to the validators: see
+  [Roles](catalog/roles.md).
 
 ## MeteorLink Campaign: operators and observers
 
@@ -15,7 +15,7 @@ Module `meteorlink/roles.py` (server), `static/app/roles.js` (page).
 
 | Role | May |
 |---|---|
-| **observer** | look at everything: Monitor, Camera / Replay, logs, frames, clips, downloads |
+| **observer** | look at everything but modify nothing: Monitor, Camera / Replay, logs, frames, clips, downloads |
 | **operator** | everything: start and stop a night, change the settings, save labels, change the password |
 
 ### Becoming an operator

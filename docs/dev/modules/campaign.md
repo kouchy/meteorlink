@@ -1,6 +1,6 @@
 # meteorlink.campaign: driving a night
 
-What starts, watches and stops a night of observation on the machine at the telescope: the cameras through their
+What starts, watches and stops a night of observation on the machine with the camera(s): the cameras through their
 drivers, the night runner, FMDT and its presets, the checks before the start, the status, the logs.
 
 | Module | Role |

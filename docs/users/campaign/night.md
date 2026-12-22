@@ -1,8 +1,8 @@
 # A night with MeteorLink Campaign
 
-MeteorLink Campaign is the dashboard of the night. It runs on the machine at the telescope and serves one web page
+MeteorLink Campaign is the dashboard of the night. It runs on the machine with the camera(s) and serves one web page
 from which an observer starts, watches and stops the whole-night acquisition (a camera, through its driver of
-`drivers/` → raw segments on the external disk + real-time detection by FMDT), then replays and labels what was
+`drivers/` → raw segments on a disk + real-time detection by FMDT), then replays and labels what was
 recorded. The page needs no external resource: it works on the Wi-Fi of the machine, without Internet.
 
 ![The field machine: a night runner per camera starts the camera driver, FMDT and the time log; Campaign starts and watches the runners; the Catalog publishes copies of the nights](../../assets/diagrams/overview.svg){ width="100%" }
@@ -39,15 +39,12 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 | `--drivers-dir` | the camera drivers, one folder each with its `driver.toml` | `drivers/` of MeteorLink |
 | `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the folder of MeteorLink |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
-| `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | `drivers/demo/playlists`, or `$METEORLINK_DEMO_DIR` |
+| `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | the folder named by the environment variable `METEORLINK_DEMO_DIR` when it is set, else `drivers/demo/playlists` |
 | `-v` | one line per request | off |
 
 Everybody who opens the page is an **observer** (read only). With an operator password defined
 (`python3 campaign.py set-operator-password`, on the machine), one becomes **operator** from the role button of
 the header. Without a password everybody can do everything (open mode). See [Several people at once](../multi-user.md).
-
-!!! note "Machines installed in 2026"
-    On a machine installed by the first versions (2026), the older names stay: `meteor-dashboard.service`, `~/.local/state/meteor_dashboard`. Nothing is renamed or moved. `--acq-dir` and `--demo-videos`, which their units may still give, are accepted and ignored.
 
 ### After a reboot
 
@@ -131,8 +128,8 @@ linger). The other blocks of the tab:
 
 ### Disks and folders
 
-Nothing about the disks or the folders is written in the code: they are chosen in **Machine → Disks and folders**
-and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the same at the next start.
+The nights can be recorded on an internal or an external disk. The folders and the disks are chosen in
+**Machine → Disks and folders** and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the same at the next start.
 
 - **Folders of the nights.** Each one holds night folders (`<folder>/<night>/<camera>`, a night being named after the
   date of its evening, `2026-12-13`, and holding a folder per camera, named after it: [The folder of a
@@ -141,11 +138,13 @@ and kept in `~/.config/meteorlink/campaign.toml` (`--config`), so they are the s
   opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
   made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
   wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
-  the list deletes nothing; it is refused while the night records in it.
+  the list deletes nothing; it is refused while the night records in it. To record on the disk of the system, also
+  tick **Allow the internal disk** in the advanced settings of Start.
 - **Time zone of the site.** The nights are named after the date of their evening, local time of the site: until
   08:00 a night is still the one of the evening before. It is chosen in a list of the time zones, each with its
   offset, filtered by what is typed, then **Save**; the note says the zone used and the name tonight's night would
-  take. *(this machine)*, the first line: the time zone of the machine. It is kept in
+  take. Only the name of the folder follows the local time: every time recorded in it is in UTC, the names of the files
+  included. *(this machine)*, the first line: the time zone of the machine. It is kept in
   `campaign.toml` (`site_time_zone`); the clock and the time zone of the system are not changed.
 - **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one),
   and the known ones that are not. **Mount** / **Unmount** (before unplugging; refused while the night records on

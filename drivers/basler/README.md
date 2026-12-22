@@ -5,7 +5,7 @@ the repository *basleracq*; it moved here with its history (`git subtree`). The 
 [docs/dev/camera-drivers.md](../../docs/dev/camera-drivers.md).
 
 ```bash
-make basler_meteor_night            # needs the pylon SDK (PYLON_ROOT, default /opt/pylon; macOS: the pylon framework)
+make basler_meteor_night            # needs the pylon SDK (PYLON_ROOT, default /opt/pylon)
 ./basler_meteor_night --list        # the cameras pylon sees (none is opened)
 ./meteorlink-basler probe           # the same, with their USB port and speed, and the pylon camera emulator
 ./meteorlink-basler check --camera 40123456
@@ -25,6 +25,11 @@ small region-of-interest `.pfs`, `simulate_camera.sh` and `replay_video.sh` (rep
 `setup_meteor_root.sh` (replaced by the installer, `install/`), `run_night.sh` and `log_gps.py` (replaced by the night
 runner of MeteorLink, `nightrun.py`, which starts any driver) are no longer here: `git log -- drivers/basler` finds
 them.
+
+## Authors
+
+Jérémie Vaubaillon wrote the first version of the acquisition program (`basler_meteor_night`). It has since been
+extended in basleracq, then in MeteorLink.
 
 ## Licence
 

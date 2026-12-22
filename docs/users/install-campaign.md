@@ -12,15 +12,16 @@ scripts](install-reference.md) has every detail; you should not need it to get t
 
 ```mermaid
 flowchart LR
-    CAM["Camera<br/>(Basler, USB3)"] -->|frames| PC
+    CAM["Camera(s)<br/>(Basler, webcam...)"] -->|frames| PC
     GPS["GPS receiver<br/>(USB)"] -->|time| PC
-    PC["Field machine<br/>Ubuntu 26.04<br/>MeteorLink Campaign"] -->|raw segments| SSD[("External disk")]
-    PC -.->|its own Wi-Fi| PHONE["Phone, laptop<br/>http://NAME.local"]
+    PC["Field machine<br/>Ubuntu 26.04<br/>MeteorLink Campaign"] -->|raw segments| SSD[("Disk<br/>(internal or external)")]
+    PC -.->|its own Wi-Fi AP| PHONE["Phone, laptop<br/>http://NAME.local"]
 ```
 
-The machine records the camera all night onto an external disk, detects the meteors as they come (FMDT), keeps its
-clock on the GPS (no Internet in the field), and serves the dashboard on a Wi-Fi network of its own, so that a phone
-or a laptop next to the telescope can watch and drive it.
+The machine records one or several cameras all night onto a disk, internal or external, and detects the meteors as
+they come (FMDT). It keeps its clock on the GPS if there is no Internet in the field, on Internet servers (NTP)
+otherwise. It serves the dashboard on a Wi-Fi network of its own (an access point, AP), so that a phone or a laptop
+next to the camera can watch and drive it.
 
 Every network interface of the machine gets a role, at the installation (step `net-roles`) and later from the
 Machine tab:
@@ -29,13 +30,18 @@ Machine tab:
 
 ## Before you start
 
-- [ ] A machine with **Ubuntu 26.04** installed (desktop edition), a USB3 port for the camera, and your normal user
-      account (with `sudo`).
-- [ ] **Internet through a cable** for the installation: packages, the two source repositories, the camera SDK.
+- [ ] A machine with **Ubuntu 26.04** installed (desktop edition), a port for each camera (USB 3 for a
+      Basler), and a user account with `sudo` rights.
+- [ ] **Internet through a cable** for the installation: packages, the two source repositories, the SDK of the
+      camera if it needs one.
       Keep the cable: the Wi-Fi card will become an access point (step 4) and leave any Wi-Fi network it is on.
 - [ ] A keyboard and a screen on the machine, or SSH **through the cable** (not through Wi-Fi, for the same reason).
-- [ ] An account on the Basler web site to download the camera SDK (free, under the Basler licence).
-- [ ] About an hour. Most of it is waiting for FMDT and the acquisition program to build.
+- [ ] **`git`** and **Python 3.11 or newer**. Ubuntu 26.04 comes with Python; install `git` if it is missing:
+      `sudo apt install git`. The installer brings the rest, compilers included (GCC, make, cmake).
+- [ ] Enough room for the nights, on an internal or an external disk: a Basler acA1920-40um in 12 bits writes about
+      311 GB per hour before compression ([data rates](cameras.md#basler-cameras)).
+- [ ] If you need to connect a Basler camera, an account on the Basler web site to download the camera SDK (free,
+      under the Basler licence).
 
 !!! tip "Not sure? Nothing below changes anything until you answer *yes*"
     `--check` and `--dry-run` are read-only. Every change asks first, and the default answer is always the one that
@@ -44,24 +50,31 @@ Machine tab:
 ## 1. Get MeteorLink
 
 ```bash
-mkdir -p ~/workspace && cd ~/workspace
+mkdir -p ~/software && cd ~/software
 git clone https://github.com/kouchy/meteorlink
 cd meteorlink
 ```
 
-Keep this place: the installer puts FMDT next to it (`~/workspace/fmdt`), where MeteorLink looks for it; the
-acquisition program of the Basler camera is part of MeteorLink (`drivers/basler/`) and is built where it is. Every command below runs from `~/workspace/meteorlink`.
+Keep this place: the installer puts FMDT next to it (`~/software/fmdt`), where MeteorLink looks for it. The camera
+drivers are part of MeteorLink (`drivers/`), and the one that has to be compiled (Basler) is built there. Every
+command below runs from `~/software/meteorlink`; the installation scripts are in its folder `install/`.
 
-## 2. Install the camera SDK (by hand)
+## 2. Install the SDK of the camera, if it needs one
 
-The Basler pylon SDK cannot be downloaded by a script (its licence asks you to accept it):
+A webcam (V4L2) and the demo camera need none: go to step 3.
+
+**Basler cameras.** The pylon SDK cannot be downloaded by a script (its licence asks you to accept it):
 
 1. On the Basler web site, download the **pylon Software Suite for Linux x86 64 bit** (the Debian package).
 2. Install it as its `INSTALL` file says. It goes to `/opt/pylon`.
 3. Log out and in again (or unplug and replug the camera) so that the rule that gives the camera to your user applies.
 
 Check: `/opt/pylon/bin/pylon-config --version` prints a version. Installed elsewhere? Give its place to the
-installer with `PYLON_ROOT=/path install/install.sh ...`.
+installer: `PYLON_ROOT=/path`, before the command.
+
+!!! note "No Basler camera?"
+    The steps `pylon` and `basler-build` are for Basler cameras only. The installer still counts them as required:
+    answer *no* to them. `--check` then goes on showing them as `missing`, and everything else works.
 
 ## 3. See where the machine stands
 
@@ -75,13 +88,13 @@ detail. On a fresh machine almost everything is `missing`:
 ??? example "What a fresh machine looks like"
 
     ```text
-    MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/workspace/meteorlink
+    MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/software/meteorlink
     STEP               REQUIRED  STATE      DETAIL
     packages           required  missing    packages to install: python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
     build-tools        required  missing    packages to install: build-essential cmake libopencv-dev libzstd-dev
     pylon              required  installed  /opt/pylon/bin/pylon-config, version …
-    basler-build       required  missing    no /home/observer/workspace/meteorlink/drivers/basler/basler_meteor_night
-    fmdt-src           required  missing    no /home/observer/workspace/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
+    basler-build       required  missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
+    fmdt-src           required  missing    no /home/observer/software/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
     gps                required  missing    packages missing: gpsd gpsd-clients
     ...
     linger             required  missing    linger is off for observer: the service would not start at boot, and logging out of every session could kill a night
@@ -131,11 +144,6 @@ never shown, never written anywhere.
     `net-roles` (each connection it makes is started only after it) and `firewall`. Do them from the console or
     through the cable.
 
-!!! note "A network served needs dnsmasq"
-    NetworkManager gives the addresses of a network it serves (the access point, a port that serves) through
-    `dnsmasq`. No step installs it: when it is missing the installer says so, with the command
-    (`sudo apt install dnsmasq-base`).
-
 ??? example "What a step looks like (the GPS)"
 
     ```text
@@ -159,20 +167,21 @@ The run ends with a summary: what was done, skipped or failed, and **what to do 
 log out and in...). Do those, then go on.
 
 !!! tip "Prefer to see everything first?"
-    `install/install.sh --dry-run --profile campaign` prints every command the installation would run and runs none.
-    One step at a time: `install/install.sh --only gps`.
+    `install.sh --dry-run --profile campaign` prints every command the installation would run and runs none.
+    One step at a time: `install.sh --only gps`.
 
 ## 5. Reboot and check again
 
 ```bash
 sudo reboot
-# then, back in ~/workspace/meteorlink:
+# then, back in ~/software/meteorlink:
 install/install.sh --check --sudo --profile campaign
 ```
 
 Every required line should now say `installed`, and the last line *every required step that could be checked is
-installed*. `--sudo` lets the check read the polkit rules, which a user cannot read: without it their three steps
-stay `unknown`. A line still `missing` or `differs`: run `install/install.sh --only THAT-STEP` and read what it says.
+installed*. Without a Basler camera, `pylon` and `basler-build` stay `missing`, and the last line counts them.
+`--sudo` lets the check read the polkit rules, which a user cannot read: without it their three steps stay
+`unknown`. Another line still `missing` or `differs`: run `install.sh --only THAT-STEP` and read what it says.
 
 ## 6. Open the dashboard
 
@@ -195,17 +204,18 @@ See [operators and observers](multi-user.md#meteorlink-campaign-operators-and-ob
 
 In the dashboard, tab **Machine**:
 
-1. **[Disks and folders](campaign/night.md#disks-and-folders)**: plug the external disk in, mount it, and choose the folder where the nights will be
-   recorded.
-2. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera on
-   USB, free space for the night).
+1. **[Disks and folders](campaign/night.md#disks-and-folders)**: choose the folder where the nights will be recorded, on an
+   internal or an external disk (plug an external one in and mount it first). For an internal disk, also tick **Allow
+   the internal disk** in the advanced settings of **Start**.
+2. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera
+   seen, free space for the night).
 
 Then tab **Start**: [the night itself](campaign/night.md).
 
 ## Update
 
 ```bash
-cd ~/workspace/meteorlink
+cd ~/software/meteorlink
 git pull
 scripts/start_dashboard.sh       # restarts the dashboard; never stops a running night
 install/install.sh --check       # a new version may bring a new step
@@ -216,15 +226,15 @@ install/install.sh --check       # a new version may bring a new step
 | What you see | Why | What to do |
 |---|---|---|
 | *run this script as the normal user of the machine, not as root and not with sudo* | the script is run with `sudo` | run it as your user: it calls `sudo` itself where needed |
-| `basler-build` is left to do by hand: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | install the SDK; `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
-| `gps` or `mdns` cannot be completed by `--yes` | the package brought a file (`/etc/default/gpsd`, `/etc/avahi/avahi-daemon.conf`) that differs, and `--yes` never replaces a file | run it interactively: `install/install.sh --only gps` (or `mdns`) |
+| `basler-build` is left to do by hand: *the Pylon SDK is missing* | step 2 not done, or the SDK is elsewhere | nothing without a Basler camera; else install the SDK, `PYLON_ROOT=/path` if it is not in `/opt/pylon` |
+| `gps` or `mdns` cannot be completed by `--yes` | the package brought a file (`/etc/default/gpsd`, `/etc/avahi/avahi-daemon.conf`) that differs, and `--yes` never replaces a file | run it interactively: `install.sh --only gps` (or `mdns`) |
 | `cgps -s` shows no fix | the receiver needs an open sky, a few minutes the first time | wait outside; `chronyc sources` must then show `#* GPS` |
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |
 | `http://NAME.local` does not open | the device does not resolve `.local` names (some Android versions), or it is not on the machine's Wi-Fi | use `http://10.42.0.1:8765/` |
-| mounting a disk says *NotAuthorized* | no desktop session, and the polkit rule is missing | `install/install.sh --only polkit-disks` |
-| the dashboard does not answer after a reboot | the user service is off | `install/install.sh --check --only linger,dashboard-service`, then `systemctl --user status meteorlink-campaign` |
+| mounting a disk says *NotAuthorized* | no desktop session, and the polkit rule is missing | `install.sh --only polkit-disks` |
+| the dashboard does not answer after a reboot | the user service is off | `install.sh --check --only linger,dashboard-service`, then `systemctl --user status meteorlink-campaign` |
 
 ## Undo
 
-`install/uninstall.sh --list` shows what the installer put in place; `install/uninstall.sh` removes it, asking before
+`uninstall.sh --list` shows what the installer put in place; `uninstall.sh` removes it, asking before
 each removal. It never touches the recorded nights, nor anything that was there before the installation.

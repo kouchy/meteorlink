@@ -5,7 +5,7 @@ JSON Lines: one JSON object per line, appended, so `tail`, `grep` and `jq` read 
 
 | File | Written by | What | Size |
 |---|---|---|---|
-| `logs/audit.jsonl` | the site | every action of the team that changes something (admins, validators, the name of an account) and every proposal of a visitor | grows: keep it, or archive it yourself |
+| `logs/audit.jsonl` | the site | every action of an authenticated user that changes something (admins, validators, the name of an account) and every proposal of a visitor | grows: keep it, or archive it yourself |
 | `logs/downloads.jsonl` | the site | every download: what, which frames or file, how many bytes | renamed `downloads.jsonl.1` past 10 MB (one old copy kept, about 20 MB in all) |
 | `runs/<request>/stderr.log` | the runner | what FMDT printed during a run of a request | one per run |
 | `runs/<request>/run.json` | the runner | the request, the command, the levels used, frames, times, exit code | one per run |
@@ -16,7 +16,7 @@ JSON Lines: one JSON object per line, appended, so `tail`, `grep` and `jq` read 
 ## Who may read them
 
 `logs/` is created with mode `0750` and each log with mode `0640`: readable by the account of the catalog and its
-group only, never by the other accounts of the machine (the audit names the people of the team and the places that
+group only, never by the other accounts of the machine (the audit names the authenticated users and the places that
 proposed labels). The site shows the last 500 lines of the audit, and what was downloaded per dataset, on
 *Administration*, to the admins only.
 

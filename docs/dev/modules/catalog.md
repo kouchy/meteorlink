@@ -5,7 +5,7 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 | Module | Role |
 |---|---|
 | [`meteorlink.catalog.accounts`](#meteorlink.catalog.accounts) | Who asks, and what they may do: the login given by the front server, the groups of the LDAP, the roles of roles.yaml, and the table CAN of what each role may do. |
-| [`meteorlink.catalog.admin`](#meteorlink.catalog.admin) | What the team does from the site: the audit log, the descriptions of the datasets (their TOML files changed field by field), the versions, the queue of the requests of computation. |
+| [`meteorlink.catalog.admin`](#meteorlink.catalog.admin) | What the validators and the admins do from the site: the audit log, the descriptions of the datasets (their TOML files changed field by field), the versions, the queue of the requests of computation. |
 | [`meteorlink.catalog.composite`](#meteorlink.catalog.composite) | Composite images of a session: what a stretch of frames shows at once (a meteor and its whole trail), for the thumbnail of a dataset. Reads only. Needs numpy (see requirements.txt): without it, available() is False. |
 | [`meteorlink.catalog.download`](#meteorlink.catalog.download) | What a visitor of the catalog takes away (docs/users/catalog/downloads.md). |
 | [`meteorlink.catalog.fingerprint`](#meteorlink.catalog.fingerprint) | The fingerprint of a recording: a SHA-256 of every frame as the camera gave it and of its UTC time, not of the files that hold it (.bin and .binz give the same). |
@@ -14,11 +14,11 @@ MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, 
 | [`meteorlink.catalog.people`](#meteorlink.catalog.people) | The names the accounts give themselves (first and last name, or a pseudonym), written with the labels they propose instead of their login; kept in people.json of the catalog folder. |
 | [`meteorlink.catalog.proposals`](#meteorlink.catalog.proposals) | Proposals of labels by the visitors of the catalog: the only thing the public writes (docs/users/catalog/proposals.md). |
 | [`meteorlink.catalog.quota`](#meteorlink.catalog.quota) | What one place has used today (a UTC day): bytes downloaded, proposals of labels sent. The limits are the settings of the catalog (settings.py); here only the counting. |
-| [`meteorlink.catalog.runner`](#meteorlink.catalog.runner) | The runner of the requests of computation: FMDT again on a session with the settings the team chose. A program apart from the site (`catalog.py run-requests`), one request at a time. |
+| [`meteorlink.catalog.runner`](#meteorlink.catalog.runner) | The runner of the requests of computation: FMDT again on a session with the settings a validator chose. A program apart from the site (`catalog.py run-requests`), one request at a time. |
 | [`meteorlink.catalog.settings`](#meteorlink.catalog.settings) | The settings the admins change from the site (Administration > Settings): limits of the downloads, of the proposals and of the videos, the names shown. Kept in settings.yaml of the catalog folder. |
 | [`meteorlink.catalog.thumbnail`](#meteorlink.catalog.thumbnail) | The thumbnail of a dataset, shown on its card and its page. |
 | [`meteorlink.catalog.videojobs`](#meteorlink.catalog.videojobs) | The videos of the catalog, made one after the other in a bounded queue (workers, waiting videos, per visitor and per account), counted per day. |
-| [`meteorlink.catalog.web`](#meteorlink.catalog.web) | HTTP side of MeteorLink Catalog: the data read-only for everybody by construction; the routes of the team exist only where roles exist, each checked for the role it needs. |
+| [`meteorlink.catalog.web`](#meteorlink.catalog.web) | HTTP side of MeteorLink Catalog: the data read-only for everybody by construction; the routes for authenticated users exist only where roles exist, each checked for the role it needs. |
 
 ## How it fits together
 
@@ -90,7 +90,7 @@ what is not visible stops existing**, so a route that uses `self.cat()` cannot l
 when `catalog.py index` rewrites it.
 
 `Handler` answers GET and HEAD from the table `Handler.GET` (`get_*(self, q)`, `q` from `parse_qs`), and the pages
-`/d/`, `/c/`, `/e/`, `/h/`, `/f/` apart. The routes that write for the team, and the proposals of labels, exist only
+`/d/`, `/c/`, `/e/`, `/h/`, `/f/` apart. The routes that write for authenticated users, and the proposals of labels, exist only
 where roles exist (`roles_on()`: `[accounts]` in `catalog.toml`, or `--dev-roles`); elsewhere they answer 405 as any
 unknown POST. A body must be JSON, from a page of this site, within a size and a time (`json_body`). The answers
 carry a Content-Security-Policy; an error is `{"error": ...}`, never a traceback nor a path.
@@ -110,7 +110,7 @@ A GET route reads through the view and copies only listed fields (`PUBLIC_DATASE
     GET = {..., "/api/dataset": get_dataset, ...}
 ```
 
-A route of the team that writes takes one line in `POST_NEEDS`, which names a right of `accounts.CAN`; the server
+A route for authenticated users that writes takes one line in `POST_NEEDS`, which names a right of `accounts.CAN`; the server
 checks it (`admin_body`), whatever the page shows, and the action goes to the audit log:
 
 ```python
@@ -136,7 +136,7 @@ CAN = {..., "version": ("admin", "declare a version of a dataset: its recordings
 ```
 
 The other routes that write are listed in `do_POST`, and each checks its own rights and limits (`settings`, counted
-by `quota`): `/api/thumbnail` for the team, `/api/proposal` and `/api/video/job` (and its cancel) for visitors too,
+by `quota`): `/api/thumbnail` for authenticated users, `/api/proposal` and `/api/video/job` (and its cancel) for visitors too,
 `/api/me/name` for a signed-in account.
 
 ### accounts: who asks, and what they may do
@@ -160,11 +160,11 @@ accounts.CAN["fmdt"]                             # ('validator', 'ask FMDT again
 
 `download` makes extracts (a range of frames as a ZIP that `formats.open_session` reads like the original), serves
 the files of a session one by one with byte ranges and a manifest, and the small files (detections, ground truth).
-`proposals` keeps the labels visitors propose in a bounded queue (`proposals/`), cleaned field by field; the team
+`proposals` keeps the labels visitors propose in a bounded queue (`proposals/`), cleaned field by field; a validator
 decides them object by object, and Campaign writes the accepted ones in the ground truth. `videojobs` makes the
 videos one after the other. Each has its limits in `settings.SPEC`, counted per place and per day by `quota`.
 
-### admin and runner: the work of the team
+### admin and runner: the administration
 
 `admin` changes a description field by field (the TOML file read back must be the old one with that field only
 changed, else nothing is written), declares versions, and puts FMDT requests in `requests/`. The site never runs a
@@ -178,9 +178,9 @@ night, and writes `tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json` in `
 | Change | Files to touch | Tests and docs |
 |---|---|---|
 | A new public route (GET) | `get_*` and its line in `Handler.GET` (`web.py`), through `self.cat()`; the page in `static/catalog/` | `test_site` / `test_addresses` of `dev/test_catalog.py` (and a dataset that is not public must answer 404); [What is served](../../users/catalog/served.md#what-is-served) |
-| A new route of the team that writes | a right in `accounts.CAN` (or an existing one), the path in `POST_NEEDS`, its branch in `post_admin` with `admin.audit` | `test_admin`, `test_roles_settings` of `dev/test_catalog.py`; `dev/test_accounts.py` for the roles; [Administration](../../users/catalog/administration.md) |
+| A new route for authenticated users that writes | a right in `accounts.CAN` (or an existing one), the path in `POST_NEEDS`, its branch in `post_admin` with `admin.audit` | `test_admin`, `test_roles_settings` of `dev/test_catalog.py`; `dev/test_accounts.py` for the roles; [Administration](../../users/catalog/administration.md) |
 | A new setting | `settings.SPEC` (default, type, bounds, unit, what it is), read with `self.settings.get("group.key")` | `test_roles_settings` of `dev/test_catalog.py`; [Settings](../../users/catalog/administration.md#settings) |
-| A new field of a dataset | `model.DATASET_KEYS`; `web.PUBLIC_DATASET` if visitors see it; `admin.FIELDS` (or `TABLE_KEYS`) if the team edits it from the site | `test_descriptions` of `dev/test_catalog.py`; [The catalog folder](../../users/catalog/describe.md#the-catalog-folder) |
+| A new field of a dataset | `model.DATASET_KEYS`; `web.PUBLIC_DATASET` if visitors see it; `admin.FIELDS` (or `TABLE_KEYS`) if a validator edits it from the site | `test_descriptions` of `dev/test_catalog.py`; [The catalog folder](../../users/catalog/describe.md#the-catalog-folder) |
 | A new kind of download | `download.py` (never a path from the request: names are looked up among the files of the session), the limits in `settings.SPEC`, counted by `quota` | `test_downloads` of `dev/test_catalog.py`; [Downloads](../../users/catalog/downloads.md) |
 | A change of the index | `index.measure` / `index.build`, and `index.VERSION` + 1 (an old index is then refused: `catalog.py index` again) | `dev/test_catalog.py`, `dev/test_rms.py` |
 | A change of the runner | `runner.py`, the request in `admin.add_request` | `dev/test_runner.py` (a fake FMDT, `dev/fake_fmdt.py`) |

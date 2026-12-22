@@ -3,8 +3,8 @@
 The only thing the public writes, and only where admins exist to read it (with accounts, or `--dev-roles`
 in development; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
 the visitor with a name or pseudonym (1 to 40 characters, one line; an annotator proposes under the name of the account, else its login), and
-two things the visitor may add: an e-mail address, so that the team can thank them (never shown nor shared: it is
-in the file of the proposal for the team only, never in the audit log nor in the file for Campaign), and a comment,
+two things the visitor may add: an e-mail address, so that the validators can thank them (never shown nor shared: it is
+in the file of the proposal for the validators only, never in the audit log nor in the file for Campaign), and a comment,
 what was added or changed and why (1000 characters, 20 lines). The dialog says how many proposals are left today. `meteorlink/catalog/proposals.py` keeps them in
 `proposals/` of the catalog folder, one small JSON file each, that only the admins see; nothing of it is shown on the
 site. What is kept is checked: the dataset and the session, the name, and at most 10 000 objects of a known class with
@@ -22,7 +22,7 @@ removed. A credit "(proposed by NAME)" that Campaign added to a note is never co
 A proposal that cannot be real labels is refused before it is kept, so that the disks cannot be filled with noise:
 more objects than `proposals.max_objects` (stars included), or, stars left out (they are there all night), more than
 `max_per_minute` objects per minute of the session on average (at least `max_in_10s`), or more than `max_in_10s`
-objects starting within ten seconds. When the queue holds `waiting_max` proposals, nobody can propose until the team
+objects starting within ten seconds. When the queue holds `waiting_max` proposals, nobody can propose until a validator
 has decided some: the page says so before the dialog (`/api/quota?p=1`, the count read at most every 10 s), the
 server refuses any that comes all the same, and the labels stay in the browser of the visitor (*Export* saves them).
 The tries of an address and its daily limit are counted before the body of a proposal is read, two are read at once at
@@ -34,9 +34,9 @@ about a second.
 On `/admin`, an admin sees each proposal (when, which session, who, how many labels, its state) and its
 **Differences** with the published ground truth: the comparison of MeteorLink Campaign (`review/proposal.py`), new,
 changed and the same, the objects to decide first with a link to their frame. **In the viewer**
-(`/d/<d>/<s>?proposal=<id>`, for the team) opens the session with the proposal over it: its objects on the image and
+(`/d/<d>/<s>?proposal=<id>`, for the validators) opens the session with the proposal over it: its objects on the image and
 the timeline in the colour of their state (new, changed with the published one dashed beside it, the same), a bar to
-go from one to the next (the viewer goes to its first frame). The team decides as in a merge: each object accepted
+go from one to the next (the viewer goes to its first frame). The validator decides as in a merge: each object accepted
 or refused (y / x in the viewer, or its buttons in *Differences*), or all at once (*Accept all*, *Refuse all*); the
 proposal waits while an object is left (those already published need no decision), and is then accepted (one object
 at least accepted) or refused. The file for Campaign carries the decision of each object: a refused one is refused

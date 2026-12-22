@@ -6,7 +6,7 @@
 #   install/install.sh --yes --profile P no question: every answer is the default one, which is the safe one
 #                                        (install what is required and missing, keep whatever exists)
 # Options:
-#   --profile campaign|catalog   campaign: the machine at the telescope (camera, Pylon, FMDT in real time, GPS + chrony,
+#   --profile campaign|catalog   campaign: the machine with the camera(s) (drivers, Pylon, FMDT in real time, GPS + chrony,
 #                               Wi-Fi access point, remote desktop, disks, no sleep, MeteorLink service);
 #                               catalog: a server that only browses recorded nights (MeteorLink alone)
 #   --only id1,id2              these steps only (ids: first column of --check)
@@ -53,7 +53,7 @@ if [ -z "$PROFILE" ]; then
     if [ "$MODE" = check ]; then PROFILE=campaign; say "no --profile given: checking the profile 'campaign' (--profile catalog for a server that only browses recorded nights)"
     elif [ "$YES" = 1 ]; then die "--yes needs --profile campaign or --profile catalog"
     else
-        say "Profiles: campaign = the machine at the telescope (camera, GPS, access point...); catalog = a server that only browses recorded nights"
+        say "Profiles: campaign = the machine with the camera(s) (drivers, GPS, access point...); catalog = a server that only browses recorded nights"
         printf 'Profile [campaign]: '; IFS= read -r PROFILE || PROFILE=""; PROFILE="${PROFILE:-campaign}"
     fi
 fi

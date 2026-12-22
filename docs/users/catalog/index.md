@@ -12,8 +12,8 @@ reference:
 | write the descriptions of the datasets, declare a version, check and index | [Describe the datasets](describe.md) |
 | know what the pages show: timelines, map, viewer, search, thumbnails | [What visitors see](site.md) |
 | know what a visitor can take away, and the limits | [Downloads](downloads.md) |
-| know what each role of the team may do, what a visitor may do, how proposals of labels reach the team | [Roles of the team](roles.md) |
-| sign the team in through the LDAP, give roles, set up the front server | [Accounts and the front server](accounts.md) |
+| know what each role may do, what a visitor may do, how proposals of labels reach the validators | [Roles](roles.md) |
+| sign people in through the LDAP, give roles, set up the front server | [Accounts and the front server](accounts.md) |
 | edit descriptions on the pages, change the limits of the site | [Administration](administration.md) |
 | receive the labels of the visitors and decide them | [Proposals of labels](proposals.md) |
 | run FMDT again on a session, with other settings | [The runner of the requests](runner.md) |

@@ -94,7 +94,7 @@ instead of *Objects and ground truth*:
 | left click in the image | on an object: select it (what it is: the ground truth panel) |
 | ++q++ / ++esc++ | unselect (++esc++ leaves the full screen first) |
 
-Keys of the Catalog viewer only, for the team:
+Keys of the Catalog viewer only, for authenticated users:
 
 | Keys | When | What |
 |---|---|---|

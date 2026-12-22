@@ -1,6 +1,6 @@
 # MeteorLink Campaign
 
-The dashboard of the night, on the machine at the telescope. One web page, served on the Wi-Fi of the machine and
+The dashboard of the night, on the machine with the camera(s). One web page, served on the Wi-Fi of the machine and
 needing no Internet, from which an observer checks the machine, starts one or several cameras for the whole night,
 watches them, stops them, then replays and labels what was recorded. Each camera is recorded by its own night
 runner, so a restart of the page never stops a night.
