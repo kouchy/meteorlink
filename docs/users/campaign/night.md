@@ -72,8 +72,7 @@ the header. Without a password everybody can do everything (open mode). See [Sev
     runner itself is restarted by systemd and the night goes on in the same folder. Linger keeps the services of the
     user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is off). Their console:
     `journalctl --user -u 'meteorlink-night@*' -f`. The unit of before (`meteorlink-night.service`, one camera) is
-    disabled at the first start of a runner. Without systemd (a Mac, a container) the runner runs in a session of
-    its own: it outlives the dashboard, nothing restarts it.
+    disabled at the first start of a runner.
 
 ![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted](../../assets/diagrams/night-cycle.svg){ width="100%" }
 

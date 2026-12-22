@@ -804,8 +804,9 @@ then `running`: a driver that refuses at once makes the start fail in the page. 
 - **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
   tracks, chrony is recorded at the end. A second SIGTERM (Campaign sends it only for **Force the stop**: a second
   plain Stop, from another page, signals nothing), or the driver still there
-  240 s after the first, kills its process group (SIGKILL). A driver still running 300 s after the end of the night
-  is stopped. SIGUSR1 reaches a driver only once it has lived 5 s (its handlers installed).
+  240 s after the first, kills its process group (SIGKILL). At the end of the night the runner sends
+  the same SIGTERM; a Stop or a shutdown meanwhile is not a second one, only Force the stop (`force` in `stop.json`)
+  kills. SIGUSR1 reaches a driver only once it has lived 5 s (its handlers installed).
 - **FMDT that cannot start** (its folders on a full internal disk): a quick failure of FMDT, the recording goes on.
 - **The runner gone** (a crash that systemd does not start again: 5 in 10 min): its night is not final, it is not
   alive and `run.json` is two minutes old (not in the first 90 s of Campaign: at boot the runner may not have written
@@ -813,9 +814,10 @@ then `running`: a driver that refuses at once makes the start fail in the page. 
   never started (a start that failed, then a reboot) never starts a night by itself: it is `failed`.
 - **Crash of the runner**: systemd stops what it had started (the unit's processes) and starts it again
   (`Restart=on-failure`); same `boot_id`, so it resumes the night where it was (a new launch in the same folder).
-  Without systemd, the new runner stops first the driver, FMDT and `gpspipe` of the last launch, when they still run
+  Without systemd (a Mac, a container) the runner runs in a session of its own: it outlives the dashboard, nothing
+  restarts it; a runner started by hand on the same state stops first the driver, FMDT and `gpspipe` of the last launch, when they still run
   (checked by their command line). **Reboot**: another `boot_id`; with `restart_after_reboot` the
-  runner resumes until the planned end (if it is not past), else the night is `failed` (an error: it was not
+  runner resumes until the end of the night (the one set in Monitor, else the planned one; if it is not past), else the night is `failed` (an error: it was not
   restarted). A shutdown (SIGTERM from systemd, no `stop.json`) is `interrupted`.
 - **On a resume** the runner waits, saying so in `run.json` (`waiting`, shown in Monitor): for the folder of the night
   on its disk (up to 15 min: after a reboot, Campaign mounts the disk when it starts), then for the camera in
