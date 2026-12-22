@@ -52,6 +52,7 @@
 }
 body { background: var(--ml-page-bg); background-attachment: fixed; }
 .md-main, .md-container { background: transparent; }
+.md-main__inner { margin-top: .3rem; }   /* the theme: 1.5rem, on top of the space above the path of the page */
 
 /* the header and the tabs: a sheet of frosted glass, as the header of the Catalog */
 .md-header, .md-tabs {
