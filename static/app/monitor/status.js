@@ -6,7 +6,7 @@ import {rPreviewInfo} from '../preview.js';
 import {roleSet} from '../roles.js';
 import {sndCheck} from '../sounds.js';
 import {renderEnd, renderLive} from './end.js';
-import {rLoadSources} from '../replay/groundtruth.js';
+import {rLoadSources, rSrcValue} from '../replay/groundtruth.js';
 import {R} from '../replay/source.js';
 import {updPix} from '../start/kind.js';
 
@@ -107,6 +107,12 @@ function camPhases(s) {   // what changed since the last refresh, camera by came
     else if (was === 'running' || was === 'stopping') notify('info', who + 'the night is over: the acquisition stopped. See the final summary in Monitor.', 15000);
   });
   MON.phases = now;
+}
+function sourcesFollow(s) {   // a night started or ended: the Source list of Camera / Replay says it too (the source and the frame shown stay)
+  const now = recordingCams(s).map(b => b.night.out).sort().join('\n'), was = MON.recording;
+  MON.recording = now;
+  // on another tab nothing to do: the list is read again when Camera / Replay opens; from a preview, see render()
+  if (was !== undefined && was !== now && R.src && R.src.kind === 'night' && $('#tab-replay').classList.contains('active')) rLoadSources(rSrcValue());
 }
 
 export function render(s) {
@@ -212,6 +218,7 @@ export function render(s) {
   if (s.summary) { $('#summaryBox').style.display = ''; $('#summary').textContent = s.summary.text; } else $('#summaryBox').style.display = 'none';
   renderPaths(s);
   camPhases(s);
+  sourcesFollow(s);
   setPHASE(s.phase_all || s.phase);
   updActions();
   if (typeof renderLive === 'function') renderLive(s);
