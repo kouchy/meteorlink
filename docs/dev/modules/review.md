@@ -1,6 +1,6 @@
 # meteorlink.review: reading a night
 
-Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the replay, the tracks of FMDT, the ground truth and the proposals of labels. It imports only itself and `meteorlink.core`, and never writes in a night (except the ground truth store, in its own files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run).
+Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports only itself and `meteorlink.core`, and never writes in a night (except the ground truth store, in its own files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run).
 
 | Module | Role |
 |---|---|

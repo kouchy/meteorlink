@@ -1,6 +1,6 @@
 # Tests and local demos
 
-Everything below runs on a laptop (macOS or Linux): no camera, no FMDT, no LDAP server. The suites
+Everything below runs on a laptop (macOS or Linux): no camera, no [FMDT](https://github.com/alsoc/fmdt), no LDAP server. The suites
 were last run together on Python 3.15 (macOS); Python 3.11 is the oldest version the code is written for
 (`tomllib`).
 

@@ -30,7 +30,8 @@ meteorlink/                 the repository
     demo/  v4l2/              videos played as a camera; USB webcams on Linux
   presets/fmdt/             the FMDT presets shipped with MeteorLink, one JSON file each
   dev/                      tests, static checks, demo servers, regression bench (docs/dev/testing.md)
-  docs/                     this documentation (Zensical); zensical.toml at the root
+  docs/                     this documentation (Zensical); zensical.toml at the root, includes/abbreviations.md: the acronyms and
+                            their tooltips, in every page
   install/                  installation of a machine (Ubuntu 26.04), and its removal
   scripts/start_dashboard.sh  Campaign as a service of the user: install, start, stop, status, logs
   .github/                  the workflows (tests; this documentation, built and published), issue and pull request templates
@@ -84,7 +85,7 @@ tool. `dev/check_page.py` checks the layers of the browser side. Run both before
 short example; a function's docstring says what it gives and what it refuses. Comments explain the reason of a
 choice, a limit, a case that once went wrong.
 
-**Data are read-only.** Nothing in MeteorLink writes in a recorded night except the acquisition, FMDT during the
+**Data are read-only.** Nothing in MeteorLink writes in a recorded night except the acquisition, [FMDT](https://github.com/alsoc/fmdt) during the
 night and the ground truth store. A reader opens files for reading only; the Catalog writes only in its own folder.
 `dev/test_catalog.py` checks that the data folder is byte-identical after a walk through every address of the
 Catalog; Campaign has no such test yet.

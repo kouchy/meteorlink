@@ -223,7 +223,7 @@ what the camera took into `FILE`, a file of the kind the setting `save_file` nam
 
 ### preview
 
-Frames for the live view, **not a night**: `acquire` with other defaults, no FMDT, and only the newest segments left on
+Frames for the live view, **not a night**: `acquire` with other defaults, no [FMDT](https://github.com/alsoc/fmdt), and only the newest segments left on
 the disk. Campaign gives a folder in RAM; the live view reads the newest frame of the newest segment
 (`meteorlink/review/frames.latest_frame`). Campaign asks for 10 minutes by default, 30 at most, and runs one
 preview per camera.

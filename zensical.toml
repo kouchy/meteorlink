@@ -15,7 +15,7 @@ docs_dir = "docs"
 site_dir = "site"
 copyright = "Code and documentation under the MIT licence"
 extra_css = ["assets/meteorlink.css"]
-extra_javascript = ["assets/carousel.js"]
+extra_javascript = ["assets/carousel.js", "assets/page.js"]
 
 nav = [
   { "Home" = "index.md" },
@@ -142,7 +142,7 @@ pymdownx.keys = {}
 pymdownx.superfences = { custom_fences = [{ name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }] }
 pymdownx.tabbed = { alternate_style = true }
 pymdownx.tasklist = { custom_checkbox = true }
-pymdownx.snippets = { base_path = ["."], check_paths = true }   # --8<-- "AGENTS.md": one text, in the repository and in the site
+pymdownx.snippets = { base_path = ["."], check_paths = true, auto_append = ["includes/abbreviations.md"] }   # --8<-- "AGENTS.md": one text, in the repository and in the site; the acronyms of every page
 # a click on a figure (a screenshot, a diagram) shows it enlarged over the page (GLightbox, built into Zensical);
 # auto_themed: in each theme only its own variant of an image (#only-light, #only-dark) is shown and browsed
 zensical.extensions.glightbox = { auto_themed = true }

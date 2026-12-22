@@ -76,7 +76,7 @@ Pre-flight checks
 ## Detection and labels
 
 FMDT
-:   *Fast Meteor Detection Toolbox*: the program that finds meteors in the frames, during the night (live) or again
+:   [*Fast Meteor Detection Toolbox*](https://github.com/alsoc/fmdt): the program that finds meteors in the frames, during the night (live) or again
     later with other settings. A separate project, run by MeteorLink.
 
 Track

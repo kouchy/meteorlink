@@ -26,7 +26,7 @@ The readers:
 
 The viewer reads a night of RMS through `review/rmsnight.py`: `RmsNight` is the night of the viewer of MeteorLink
 (`replay.Night`: its segments, its times, `locate`, `frame`...) on the FF files of the folder, read with `rms.py`; the
-page says "RMS" where it says "FMDT" for the nights of MeteorLink (`detector` of the replay info). A folder is read as RMS when it
+page says "RMS" where it says "[FMDT](https://github.com/alsoc/fmdt)" for the nights of MeteorLink (`detector` of the replay info). A folder is read as RMS when it
 has FF files and no session file of MeteorLink. A file being written leaves the night as it was read (tried again
 every 20 s); the tracks are read again when an FTPdetectinfo changes. In MeteorLink Campaign, `review.get_night` reads
 such a folder the same way, but its list of nights shows only those of MeteorLink. The extract for RMS reads at most 8 GB of frames

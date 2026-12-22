@@ -1,7 +1,7 @@
 # The runner of the requests
 
 `catalog.py run-requests CATALOG --fmdt FMDT` (`meteorlink/catalog/runner.py`) is a program apart from the site. It
-takes the waiting requests one at a time, the oldest first (by their id, which carries their time), and runs FMDT
+takes the waiting requests one at a time, the oldest first (by their id, which carries their time), and runs [FMDT](https://github.com/alsoc/fmdt)
 on the whole session:
 
 - the frames are sent to FMDT as the acquisition sent them during the night: through a named pipe in its RAW-STREAM

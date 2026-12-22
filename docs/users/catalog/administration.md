@@ -9,7 +9,7 @@ As much as possible is administered where a visitor looks, in the colour of the 
   the file as written, comments included: the file read back must be the old one with that change only, else nothing
   is written (then edit it by hand). The index changes at once, as `catalog.py index` would make it. A version is
   declared there by an admin (see [Fingerprints and versions](describe.md#fingerprints-and-versions)); the sessions and the visibility are edited in the file;
-- **the viewer**: the thumbnail of the dataset, and **FMDT on this session** (validator and admin): the four
+- **the viewer**: the thumbnail of the dataset, and **[FMDT](https://github.com/alsoc/fmdt) on this session** (validator and admin): the four
   settings of FMDT checked against the bounds of MeteorLink Campaign (`review/fmdtparams.py`), and more of its
   options, numbers only, each within its bounds (`FMDT_MORE`: `--trk-angle`, `--mrp-s-min`, `--mrp-s-max`,
   `--trk-meteor-min`, `--knn-k`; empty: as during the night), and **FMDT_EXTRA**, any other option of FMDT, checked

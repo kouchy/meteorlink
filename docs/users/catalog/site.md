@@ -44,7 +44,7 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
   `/api/replay/info`, `/api/replay/frame.png`, `/api/replay/progress` and `/api/gt` with `d=` and `s=` where
   MeteorLink Campaign sends `folder=`;
 - the ground truth is **read only**: no button that changes it, no key, no drag of a label; a click selects. Its panel
-  shows what the label is, where it starts and ends, and which FMDT tracks are the same object;
+  shows what the label is, where it starts and ends, and which [FMDT](https://github.com/alsoc/fmdt) tracks are the same object;
 - the address follows the frame shown (`?g=`), so that a publication can cite it;
 - *Labels: Published | Mine*: with *Mine* the visitor labels the session with every tool of MeteorLink Campaign, and
   the labels stay in the browser (`static/catalog/layer.js`, IndexedDB, answering the requests of the ground truth

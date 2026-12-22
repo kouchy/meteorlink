@@ -67,7 +67,7 @@ The page shows or hides buttons for comfort; the **server** decides.
   `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON (`Content-Type: application/json`) and stay
   under a size fixed per route. Only `GET`, `HEAD` and `POST` exist; any other method answers `405`.
 - **What is kept is checked.** A description is written only if the file read back is the old one with that one
-  change. A proposal keeps only checked fields. A request of computation is checked against the bounds of FMDT, and
+  change. A proposal keeps only checked fields. A request of computation is checked against the bounds of [FMDT](https://github.com/alsoc/fmdt), and
   checked again by the runner, which reads the queue as "only a file".
 - **The site never runs a command.** FMDT is run by the runner (`catalog.py run-requests`), a program apart, which
   may run under its own account: a site taken over gets no more than the right to put valid requests in a queue of

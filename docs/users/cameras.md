@@ -3,7 +3,7 @@
 ## Camera drivers
 
 A camera is driven through a **camera driver**: a separate program that follows one contract (probe the cameras,
-apply settings, preview, acquire a night into raw segments, feed FMDT), described in
+apply settings, preview, acquire a night into raw segments, feed [FMDT](https://github.com/alsoc/fmdt)), described in
 [Camera drivers](../dev/camera-drivers.md). Each driver is a folder of `drivers/` with a manifest (`driver.toml`).
 Campaign lists the cameras every driver sees; several can record the same night, each in its own folder, named
 after the camera (the name you give it in Camera / Replay). Another kind of camera is added by

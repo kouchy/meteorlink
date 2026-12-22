@@ -2,7 +2,7 @@
 
 What a night leaves on the disk, and how to read it without MeteorLink running. A night recorded by Campaign is a
 folder with one folder per camera; in it, the raw frames (`.bin`, or `.binz` compressed without loss), the times
-of the frames, what FMDT found (`.logz` and its tracks), the clips of the meteors and the ground truth. The formats
+of the frames, what [FMDT](https://github.com/alsoc/fmdt) found (`.logz` and its tracks), the clips of the meteors and the ground truth. The formats
 are open and documented, so that a recording can be read in twenty years, by any program.
 
 | To | Read |

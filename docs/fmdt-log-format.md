@@ -1,6 +1,6 @@
 # Per-frame logs of FMDT in one file: the `.logz` format (version 1)
 
-FMDT, when asked (`--log-path`), writes one small text file per frame: `00000.txt`, `00001.txt`, ... (the frame
+[FMDT](https://github.com/alsoc/fmdt), when asked (`--log-path`), writes one small text file per frame: `00000.txt`, `00001.txt`, ... (the frame
 number on five digits at least), each about 12 kB: the regions of interest of the frame, their matches with the
 previous frame, the tracks. A night is about **a million files and 11 to 13 GB**.
 

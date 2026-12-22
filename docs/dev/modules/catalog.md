@@ -50,7 +50,7 @@ flowchart LR
 The commands of `catalog.py`: `check` builds the index without writing it and says where each dataset stands
 against its versions; `fingerprint` reads every frame once (`fingerprint.compute`, kept in the cache); `index`
 builds and writes the index; `serve` loads it (`web.prepare`) and serves the site; `run-requests` runs the queue of
-FMDT requests (`runner.serve`), as a program apart (on a public site, under an account of its own).
+[FMDT](https://github.com/alsoc/fmdt) requests (`runner.serve`), as a program apart (on a public site, under an account of its own).
 
 **What the package must never do.** Import `meteorlink.campaign` or `meteorlink.machine` (the Catalog runs on a
 server with no camera; `dev/check_names.py` refuses it). Write in the data: `model.load` refuses a catalog folder or a

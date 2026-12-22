@@ -19,7 +19,7 @@ flowchart LR
 ```
 
 The machine records one or several cameras all night onto a disk, internal or external, and detects the meteors as
-they come (FMDT). It keeps its clock on the GPS if there is no Internet in the field, on Internet servers (NTP)
+they come ([FMDT](https://github.com/alsoc/fmdt)). It keeps its clock on the GPS if there is no Internet in the field, on Internet servers (NTP)
 otherwise. It serves the dashboard on a Wi-Fi network of its own (an access point, AP), so that a phone or a laptop
 next to the camera can watch and drive it.
 

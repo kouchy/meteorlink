@@ -1,7 +1,7 @@
 # The folder of a night
 
 A night is one folder that holds **everything** about it: what each camera produced, how it was recorded, the time
-references, what FMDT detected and the ground truth. It can be copied, archived or published as it is: no file of
+references, what [FMDT](https://github.com/alsoc/fmdt) detected and the ground truth. It can be copied, archived or published as it is: no file of
 a night names a path outside of it.
 
 !!! note "Layout 3"

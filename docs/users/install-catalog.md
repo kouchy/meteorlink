@@ -42,7 +42,7 @@ Three steps are required, and the installer asks before each:
 (empty is fine: it listens on `127.0.0.1:8080`). While that folder has no `catalog.toml`, the service is enabled
 but not started: it is started at step 5.
 
-The optional steps (FMDT to run detections from the site, SSH, firewall…) are proposed after, and can be added later
+The optional steps ([FMDT](https://github.com/alsoc/fmdt) to run detections from the site, SSH, firewall…) are proposed after, and can be added later
 with `--only`. The FMDT steps only fetch and build FMDT: the program that runs the requests
 (`catalog.py run-requests`, [The runner](catalog/runner.md)) is started by you, no service is installed for it.
 

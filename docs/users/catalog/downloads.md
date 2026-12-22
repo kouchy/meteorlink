@@ -19,7 +19,7 @@ A night weighs terabytes: nothing makes it into an archive on demand. The *Downl
   12 of the camera;
 - **an extract for RMS** (the Global Meteor Network): FF files of 256 frames (the last one
   fewer), each the four 8-bit images RMS makes (the largest value of each pixel, the frame where it came, the mean
-  and the standard deviation of the others), of the 8-bit frames FMDT got during the night (the black level and the
+  and the standard deviation of the others), of the 8-bit frames [FMDT](https://github.com/alsoc/fmdt) got during the night (the black level and the
   shift of the acquisition: `runner.frame8`, the same as the runner of requests); an FTPdetectinfo of the meteors of
   the published ground truth (one per FF file they cross, their points along the line from the first to the last,
   uncalibrated); the times, the labels, a README and the sums. The tools of RMS open it as it is, and so does the

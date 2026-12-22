@@ -88,7 +88,7 @@ with open("frames.fits", "wb") as f:
 
 ## Tracks of FMDT
 
-`Session.tracks()` gives the tracks of the session placed on its frames (for MeteorLink segments: every FMDT run of
+`Session.tracks()` gives the tracks of the session placed on its frames (for MeteorLink segments: every [FMDT](https://github.com/alsoc/fmdt) run of
 the folder that has ended; for RMS: the meteors of `FTPdetectinfo`; for videos: none):
 
 ```python

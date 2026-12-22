@@ -143,3 +143,9 @@ body { background: var(--ml-page-bg); background-attachment: fixed; }
 @media (prefers-color-scheme: dark) {
   .glightbox-container .gslide-image img[src$=".svg"] { background: #0f1626; }
 }
+
+/* a Mermaid diagram, a click shows it as large as the window (assets/page.js) */
+.md-typeset div.mermaid { cursor: zoom-in; }
+.ml-zoom { border: 0; padding: 0; margin: auto; max-width: none; max-height: none; overflow: hidden; background: transparent; cursor: zoom-out; }
+.ml-zoom::backdrop { background: var(--md-default-bg-color); opacity: .96; }
+.ml-zoom div.mermaid { cursor: zoom-out; outline: none; }

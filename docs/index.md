@@ -30,7 +30,7 @@ datasets.** MeteorLink is two web applications that share one Python package and
     ---
 
     On the machine with the camera(s): start, watch and stop a whole night of acquisition with real-time meteor
-    detection (FMDT), then review the detections and label them, several people at once.
+    detection ([FMDT](https://github.com/alsoc/fmdt)), then review the detections and label them, several people at once.
 
     [:lucide-arrow-right: Use Campaign](users/campaign/index.md)
 

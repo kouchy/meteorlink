@@ -2,7 +2,7 @@
 
 MeteorLink Campaign is the dashboard of the night. It runs on the machine with the camera(s) and serves one web page
 from which an observer starts, watches and stops the whole-night acquisition (a camera, through its driver of
-`drivers/` → raw segments on a disk + real-time detection by FMDT), then replays and labels what was
+`drivers/` → raw segments on a disk + real-time detection by [FMDT](https://github.com/alsoc/fmdt)), then replays and labels what was
 recorded. The page needs no external resource: it works on the Wi-Fi of the machine, without Internet.
 
 ![The field machine: a night runner per camera starts the camera driver, FMDT and the time log; Campaign starts and watches the runners; the Catalog publishes copies of the nights](../../assets/diagrams/overview.svg){ width="100%" }

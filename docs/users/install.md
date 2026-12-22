@@ -16,7 +16,7 @@ time to see where the machine stands.
 
     ---
 
-    MeteorLink Campaign, the camera drivers, real-time detection (FMDT), the GPS clock, a Wi-Fi network of
+    MeteorLink Campaign, the camera drivers, real-time detection ([FMDT](https://github.com/alsoc/fmdt)), the GPS clock, a Wi-Fi network of
     its own.
 
     [:lucide-arrow-right: Install the field machine](install-campaign.md)

@@ -13,7 +13,7 @@ point, remote desktop), the file indexer, the time source (GPS and chrony).
 This package serves the **Machine tab** of Campaign and the sounds of the dashboard. It changes what a user may
 change without `sudo` (some of it through polkit rules the installer adds: steps `polkit-net`, `timesource`),
 reads the rest, and shows as a command what needs root. It never touches the acquisition nor
-FMDT.
+[FMDT](https://github.com/alsoc/fmdt).
 
 ## How it fits together
 
