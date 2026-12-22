@@ -1,7 +1,7 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
-import {fillFolders, folderOf, nightBase, selFolder, updActions} from '../availability.js';
+import {fillFolders, nightBase, tabFolder, updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
@@ -107,7 +107,8 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   const t = Date.parse((fd.until || '') + 'Z');
   const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
   const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
-  if (!fd.out && (tab.folder || fd.folder)) q.set('folder', tab.folder || fd.folder);   // the folder of the nights of this camera
+  const base = (tab.base || tabFolder(tab) || {}).path;
+  if (!fd.out && base) q.set('folder', base);   // the folder of the nights of this camera
   if (!fd.out && fd.night) q.set('night', fd.night);
   if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
@@ -184,7 +185,7 @@ export function init() {
     try { await startAll(); } finally { TABS.busy = false; renderTabs(); }
   });
   async function startAll() {
-    const fd = formData($('#startForm')), tabs = TABS.list.map(x => ({...x})), cur = TABS.cur, many = tabs.length > 1;
+    const fd = formData($('#startForm')), tabs = TABS.list.map(x => ({...x, base: tabFolder(x)})), cur = TABS.cur, many = tabs.length > 1;
     const all = [];
     for (const [i, x] of tabs.entries()) {   // one after the other (they read the GPS)
       $('#startMsg').textContent = `running the pre-flight checks${many ? ` (${i + 1}/${tabs.length})` : ''}…`;
@@ -204,7 +205,7 @@ export function init() {
     const nBad = all.flat().filter(c => c.level === 'error').length, real = blocks.filter(b => b.real).length;
     const bad = common.filter(c => c.level === 'error'), warn = common.filter(c => c.level === 'warn');
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
-    const where = [...new Set(tabs.map(x => (folderOf(x.folder) || selFolder() || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
+    const where = [...new Set(tabs.map(x => (x.base || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
     const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc(where.join(' and ') || 'the chosen folder')}`
       : `SIMULATED NIGHT · no real camera`}</div>` +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table>${pfRows(bad)}</table>` : '') +
@@ -220,7 +221,7 @@ export function init() {
     if (!fd.until) delete fd.until;
     fd.settings = tabs[cur].settings || {};
     if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, segment_s: x.segment_s,
-                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off, ...(x.folder ? {folder: x.folder} : {})}));
+                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off, ...(x.base && x.base.path ? {folder: x.base.path} : {})}));
     $('#startMsg').textContent = many ? `starting ${tabs.length} cameras…` : 'starting…';
     const r = await api('/api/start', fd);
     $('#startMsg').textContent = '';
