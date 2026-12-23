@@ -27,6 +27,7 @@ gps|GPS receiver served by gpsd|req|-|root|
 chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
 timesource|Time source chosen from the Machine tab (a root program run through pkexec)|req|-|root|
 cpu|Speed of the processor chosen from the Machine tab (a root program run through pkexec, and at boot)|req|-|root|
+power|Power used by the machine, shown in Monitor (a root service that only measures)|opt|-|root|
 linger|Linger: user services start at boot and survive log out|req|req||
 service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
@@ -89,6 +90,10 @@ CPU_HELPER="$R$CPU_PROG"
 CPU_RULE="$ETC/polkit-1/rules.d/50-meteorlink-cpu.rules"
 CPU_UNIT=meteorlink-cpu.service
 CPU_UNIT_FILE="$ETC/systemd/system/$CPU_UNIT"
+POWER_PROG=/usr/local/sbin/meteorlink-power
+POWER_HELPER="$R$POWER_PROG"
+POWER_UNIT=meteorlink-power.service
+POWER_UNIT_FILE="$ETC/systemd/system/$POWER_UNIT"
 HOSTS_FILE="$ETC/hosts"
 AVAHI_CONF="$ETC/avahi/avahi-daemon.conf"
 HTTP_NFT_PATH=/etc/meteorlink/http-redirect.nft                 # the path the unit names (without the test prefix)
@@ -849,6 +854,61 @@ remove_cpu() {
     rm_units cpu
     rm_files cpu
     rm_pkgs cpu
+}
+
+# ================================================================================================================ #
+# power: Linux gives the measures of power to root only. A small service reads them and writes one file that everybody
+# can read; it takes no input and changes nothing.
+# ================================================================================================================ #
+gen_power_unit() {
+    cat << EOF
+[Unit]
+Description=MeteorLink: power used by the machine, measured for Monitor
+[Service]
+ExecStart=$POWER_PROG
+Restart=on-failure
+RestartSec=30
+RuntimeDirectory=meteorlink-power
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+check_power() {
+    local rc=0
+    [ -e "$POWER_HELPER" ] || { st missing "no $POWER_HELPER: the tile Power of Monitor has no measure (a laptop on its battery does not need it)"; return; }
+    if ! cmp -s "$POWER_HELPER" "$HERE/system/meteorlink-power"; then st differs "$POWER_HELPER is not the one of this copy of MeteorLink"; return; fi
+    if [ -z "$R" ] && [ "$(probe stat -c '%U:%a' "$POWER_HELPER" 2> /dev/null || true)" != root:755 ]; then st differs "$POWER_HELPER must be root:755"; return; fi
+    file_cmp "$POWER_UNIT_FILE" "$(gen_power_unit)" || rc=$?
+    if [ "$rc" = 2 ]; then st missing "no $POWER_UNIT_FILE"
+    elif [ "$rc" != 0 ]; then st differs "$POWER_UNIT_FILE differs from what this script writes"
+    elif [ "$(unit_state is-enabled "$POWER_UNIT")" != enabled ]; then st differs "$POWER_UNIT is not enabled"
+    else st installed "$POWER_UNIT (it ends by itself on a machine without a sensor)"; fi
+}
+preview_power() { show_diff "$POWER_UNIT_FILE" "$(gen_power_unit)"; }
+apply_power() {
+    local src changed=0
+    src="$(tmpf power)"; cp "$HERE/system/meteorlink-power" "$src"
+    write_file --root power "$src" "$POWER_HELPER" 755 || return $?
+    [ "$WF" != written ] || changed=1
+    src="$(tmpf power_unit)"; gen_power_unit > "$src"
+    write_file --root power "$src" "$POWER_UNIT_FILE" 644 || return $?
+    [ "$WF" != written ] || { changed=1; run --root systemctl daemon-reload || return 1; }
+    if [ "$(unit_state is-enabled "$POWER_UNIT")" = enabled ]; then
+        [ "$changed" = 0 ] || run --root systemctl restart "$POWER_UNIT" || return 1
+    else enable_units power system --now "$POWER_UNIT" || return 1; fi
+    info "one measure now, by hand: sudo $POWER_PROG once"
+}
+remove_power() {
+    rm_units power
+    rm_files power
 }
 
 # ================================================================================================================ #

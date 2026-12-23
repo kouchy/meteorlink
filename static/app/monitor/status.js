@@ -186,10 +186,21 @@ export function render(s) {
   const Y = s.sys || {};
   if (Y.cpu_pct != null) {
     const pc = (g, lbl) => Y[g] && Y[g].cpu_pct_core != null ? `${lbl} ${num(Y[g].cpu_pct_core)}%` : null;
+    const V = Y.speed, g1 = k => num(k / 1e6, 1), used = [pc('acq', 'acq'), pc('fmdt', 'FMDT')].filter(Boolean).join(' · ');
+    const speed = V && [V.cur_khz && `${g1(V.cur_khz[0]) === g1(V.cur_khz[1]) ? '' : g1(V.cur_khz[0]) + ' to '}${g1(V.cur_khz[1])} GHz`,
+      `<span title="Mode of the processor (governor of Linux: ${esc(V.governors.join(', '))}); Machine > Processor changes it">${esc(V.mode === 'other' ? V.governors.join(', ') : V.mode)}${V.mode === 'automatic' ? ` (${esc(V.governors.join(', '))})` : ''}</span>`,
+      V.limit_khz < V.max_khz && `limited to ${g1(V.limit_khz)} GHz`].filter(Boolean).join(' · ');
     tM.push(tile('CPU', num(Y.cpu_pct) + ' %',
-      [pc('acq', 'acq'), pc('fmdt', 'FMDT'), `(of 1 core) · ${Y.cores} cores · load ${num(Y.load, 1)}`].filter(Boolean).join(' · ') +
+      [speed, used && used + ' (of 1 core)', `${Y.cores} cores · load ${num(Y.load, 1)}`].filter(Boolean).join(' · ') +
       (Y.temp_avg30_c != null ? ` · ${num(Y.temp_avg30_c)} °C` : (Y.temp_c != null ? ` · ${num(Y.temp_c)} °C` : '')) + (Y.iowait_pct > 5 ? ` · iowait ${num(Y.iowait_pct)}%` : ''),
       Y.cpu_pct > 90 || (Y.temp_avg30_c ?? Y.temp_c ?? 0) > 90 ? 'warn' : 'ok'));
+  }
+  if (Y.power) {   // the watts measured and what they cover; the USB ports of a Raspberry Pi: what their devices may ask
+    const p = Y.power, u = p.usb && p.usb.devices.length ? p.usb : null, over = u && u.asked_ma > u.given_ma;
+    const usb = u ? `<span title="${esc(`The most each device says it can ask, not a measure: ${u.devices.map(d => `${d[0]} ${d[1]} mA`).join(', ')}. The ports give ${u.given_ma} mA together; a hub with its own power supply is not counted`)}">USB: up to ${u.asked_ma} of ${u.given_ma} mA</span>` : '';
+    tM.push(tile('Power', p.watts != null ? num(p.watts, 1) + ' W' : p.source ? '…' : 'Not detected',
+      [p.covers ? `<span title="${esc('Measured by: ' + p.source)}">${esc(p.covers)}</span>` : esc(p.note), p.supply_v ? `supply ${num(p.supply_v, 2)} V` : '', usb].filter(Boolean).join(' · '),
+      over || p.low_supply ? 'warn' : p.source ? 'ok' : ''));
   }
   if (Y.ram_total_gb) {
     const rs = (g, lbl) => Y[g] && Y[g].rss_gb != null ? `${lbl} ${num(Y[g].rss_gb, 1)}` : null;

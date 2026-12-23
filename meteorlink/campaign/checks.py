@@ -6,6 +6,7 @@ import re
 
 from meteorlink.recording import layout, segz
 from meteorlink.machine import timesource
+from meteorlink.machine.power import usb_power
 
 from meteorlink.core import CFG, Cached, GB_PER_HOUR, STATE_DIR, disk_free_gb, run
 from meteorlink.campaign import nightrun
@@ -100,39 +101,6 @@ def camera_seen(key):
         return None
     cid = key.partition(":")[2]
     return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])
-
-
-# What a Raspberry Pi gives to all its USB ports together, in mA: (model, usual, with a supply that says it gives 5 A)
-PI_USB_MA = (("Raspberry Pi 5", 600, 1600), ("Raspberry Pi 4", 1200, 1200))
-
-
-def usb_power(devices="/sys/bus/usb/devices", tree="/proc/device-tree"):
-    """(mA the devices powered by the ports of this Raspberry Pi may ask, mA the ports give, [(name, mA)]), None on
-    another machine. What is behind a hub with its own power supply is not counted."""
-    def read(*p):
-        try:
-            with open(os.path.join(*p), "rb") as f:
-                return f.read()
-        except OSError:
-            return b""
-    model = read(tree, "model").decode(errors="replace")
-    limit = next((x for x in PI_USB_MA if model.startswith(x[0])), None)
-    if not limit:
-        return None
-    try:
-        names = sorted(n for n in os.listdir(devices) if re.fullmatch(r"\d+-\d+(\.\d+)*", n))
-    except OSError:
-        return None
-
-    def text(n, f):
-        return read(devices, n, f).decode(errors="replace").strip()
-    powered = [n for n in names if text(n, "bDeviceClass") == "09" and int(text(n, "bmAttributes") or "0", 16) & 0x40]
-    found = []
-    for n in names:
-        ma = re.match(r"\d+", text(n, "bMaxPower"))
-        if ma and int(ma.group()) and not any(n.startswith(h + ".") for h in powered):
-            found.append((text(n, "product") or n, int(ma.group())))
-    return sum(x[1] for x in found), limit[2] if any(read(tree, "chosen/power/usb_max_current_enable")) else limit[1], found
 
 
 def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None):

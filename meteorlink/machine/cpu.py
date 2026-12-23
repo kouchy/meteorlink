@@ -68,34 +68,46 @@ def mode_of(governor, driver):
     return "other"   # userspace, or the lowest frequency for ever
 
 
-def state(root="/"):
-    """GET /api/machine/cpu: what the processor does now, what can be chosen, and whether it can be changed."""
-    res = {"model": model(root), "cores": os.cpu_count(), "temp_c": temperature(root), "available": False, "can_change": False}
+def policies(root="/"):
+    """The groups of cores of cpufreq, each with its governor and its frequencies."""
     pols = []
     for p in sorted(glob.glob(os.path.join(root, "sys/devices/system/cpu/cpufreq/policy[0-9]*"))):
         gov, lo, hi = _read(p + "/scaling_governor"), _int(p + "/cpuinfo_min_freq"), _int(p + "/cpuinfo_max_freq")
         if gov and lo and hi:
             driver = _read(p + "/scaling_driver")
-            pols.append({"governor": gov, "driver": driver, "mode": mode_of(gov, driver), "min_khz": lo, "max_khz": hi,
-                         "limit_khz": _int(p + "/scaling_max_freq") or hi, "cur_khz": _int(p + "/scaling_cur_freq"),
-                         "freqs": frequencies(p, lo, hi)})
+            pols.append({"path": p, "governor": gov, "driver": driver, "mode": mode_of(gov, driver), "min_khz": lo, "max_khz": hi,
+                         "limit_khz": _int(p + "/scaling_max_freq") or hi, "cur_khz": _int(p + "/scaling_cur_freq")})
+    return pols
+
+
+def speed(root="/", pols=None):
+    """The mode and the frequencies now (tile CPU of Monitor), None where Linux does not say them."""
+    pols = policies(root) if pols is None else pols
+    if not pols:
+        return None
+    top = max(pols, key=lambda p: p["max_khz"])   # the fastest cores: the others are limited within their own range
+    modes, curs = {p["mode"] for p in pols}, [p["cur_khz"] for p in pols if p["cur_khz"]]
+    return {"mode": modes.pop() if len(modes) == 1 else "other", "governors": sorted({p["governor"] for p in pols}),
+            "cur_khz": [min(curs), max(curs)] if curs else None, "max_khz": top["max_khz"], "limit_khz": top["limit_khz"]}
+
+
+def state(root="/"):
+    """GET /api/machine/cpu: what the processor does now, what can be chosen, and whether it can be changed."""
+    res = {"model": model(root), "cores": os.cpu_count(), "temp_c": temperature(root), "available": False, "can_change": False}
+    pols = policies(root)
     if not pols:
         return dict(res, why_not="Linux does not let the frequency of this processor be chosen (virtual machine, or no "
                                  "cpufreq driver)")
-    top = max(pols, key=lambda p: p["max_khz"])   # the fastest cores: the others are limited within their own range
-    modes = {p["mode"] for p in pols}
+    top = max(pols, key=lambda p: p["max_khz"])
     try:
         kept = json.loads(_read(os.path.join(root, CONF)))
         kept = {"mode": kept["mode"], "max_khz": kept["max_khz"]}
     except (ValueError, KeyError, TypeError):
         kept = None
-    curs = [p["cur_khz"] for p in pols if p["cur_khz"]]
     why = "" if os.path.exists(os.path.join(root, HELPER.lstrip("/"))) else \
         "the install step cpu lets this page change it: install/install.sh --only cpu"
-    return dict(res, available=True, mode=modes.pop() if len(modes) == 1 else "other",
-                governors=sorted({p["governor"] for p in pols}), drivers=sorted({p["driver"] for p in pols}),
-                cur_khz=[min(curs), max(curs)] if curs else None, min_khz=min(p["min_khz"] for p in pols),
-                max_khz=top["max_khz"], limit_khz=top["limit_khz"], freqs=top["freqs"], kept=kept,
+    return dict(res, **speed(root, pols), available=True, drivers=sorted({p["driver"] for p in pols}),
+                min_khz=min(p["min_khz"] for p in pols), freqs=frequencies(top["path"], top["min_khz"], top["max_khz"]), kept=kept,
                 night=timesource.night_running(), can_change=not why, why_not=why)
 
 

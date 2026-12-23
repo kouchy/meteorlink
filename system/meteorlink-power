@@ -1,0 +1,135 @@
+#!/usr/bin/python3 -I
+"""Measure the power this machine uses, for the tile Power of MeteorLink. Run as root by meteorlink-power.service.
+
+    meteorlink-power            measures every 5 s, writes /run/meteorlink-power/state.json (readable by everybody)
+    meteorlink-power once       one measure, printed; nothing is written
+
+Linux gives these measures to root only. This program takes no input and changes nothing: the page reads its file.
+One reader per kind of machine, the first that finds its own is used:
+- Raspberry Pi 5: the currents and voltages of the power chip, asked with vcgencmd. The chip feeds the board
+  (processor, memory...), not the USB ports: what is plugged in is not in the sum;
+- RAPL (Intel, AMD): the energy counters of the processor and, on some machines, of the memory.
+A machine with neither (a virtual machine, another board): the file says so and the program ends.
+
+Installed by `install/install.sh --only power`. Standard library only; it imports nothing of MeteorLink. The energy
+counters stay closed to the other users on purpose: read fast enough, they can betray what a program computes. This
+file only gives an average over 5 s.
+"""
+
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+OUT = "/run/meteorlink-power/state.json"   # the folder is made by systemd (RuntimeDirectory)
+PERIOD = 5
+VCGENCMD = "/usr/bin/vcgencmd"
+RAIL = re.compile(r"^\s*(\w+)_([AV])\s+(?:current|volt)\(\d+\)=([0-9.]+)[AV]\s*$", re.M)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip("\0 \n")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def pmic(text):
+    """(watts, volts of the supply or None) of the answer of `vcgencmd pmic_read_adc`: the sum of current x voltage of
+    the rails that have both. None when there is none."""
+    rails = {}
+    for name, unit, value in RAIL.findall(text):
+        rails.setdefault(name, {})[unit] = float(value)
+    both = [r["A"] * r["V"] for r in rails.values() if "A" in r and "V" in r]
+    return (sum(both), (rails.get("EXT5V") or {}).get("V")) if both else None
+
+
+class Pi5:
+    source, covers = "Raspberry Pi 5 (power chip)", "the board, without the USB ports"
+
+    def __init__(self, root="/", ask=None):
+        self.ask = ask or self._ask
+        self.ok = read(os.path.join(root, "proc/device-tree/model")).startswith("Raspberry Pi 5") and self.ask() is not None
+
+    @staticmethod
+    def _ask():
+        try:
+            r = subprocess.run([VCGENCMD, "pmic_read_adc"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+                               env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return pmic(r.stdout)
+
+    def measure(self):
+        got = self.ask()
+        return got and {"watts": got[0], "supply_v": got[1]}
+
+
+class Rapl:
+    source = "RAPL"
+
+    def __init__(self, root="/", clock=time.monotonic):
+        self.clock, self.last, self.zones = clock, None, []
+        for z in sorted(glob.glob(os.path.join(root, "sys/class/powercap/intel-rapl:*"))):
+            name = read(z + "/name")   # package-0, package-1... and dram inside them; core and uncore are parts of a package
+            if (name.startswith("package") or name == "dram") and read(z + "/energy_uj").isdigit():
+                self.zones.append((z, name))
+        self.ok = bool(self.zones)
+        self.covers = "the processor and the memory" if any(n == "dram" for _, n in self.zones) else "the processor only"
+        self.measure()
+
+    def measure(self):
+        """The mean power since the last call; None the first time."""
+        now, before = (self.clock(), [int(read(z + "/energy_uj") or 0) for z, _ in self.zones]), self.last
+        self.last = now
+        if before is None or now[0] <= before[0]:
+            return None
+        used = 0
+        for (z, _), a, b in zip(self.zones, before[1], now[1]):
+            if b < a:   # the counter went back to 0
+                b += int(read(z + "/max_energy_range_uj") or 0)
+            used += max(0, b - a)
+        return {"watts": used / 1e6 / (now[0] - before[0])}
+
+
+READERS = (Pi5, Rapl)
+
+
+def reader():
+    return next((r for r in (c() for c in READERS) if r.ok), None)
+
+
+def write(state, path=OUT):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def main(argv):
+    if argv not in ([], ["once"]):
+        print("usage: meteorlink-power [once]", file=sys.stderr)
+        return 2
+    r = reader()
+    if r is None:
+        state = {"source": None}
+        print(json.dumps(state)) if argv else write(state)
+        return 0
+    while True:
+        time.sleep(1 if argv else PERIOD)
+        got = r.measure()
+        # mono: seconds since the boot, the same for every program; the clock itself may jump (GPS)
+        state = dict(got or {"watts": None}, source=r.source, covers=r.covers, mono=time.monotonic())
+        if argv:
+            print(json.dumps(state))
+            return 0
+        write(state)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

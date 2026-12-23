@@ -164,6 +164,7 @@ with mock.patch.object(cpu, "state", lambda: dict(real_state(r), **base)), \
     check("the highest frequency is the full speed", cpu.change({"mode": "automatic", "max_khz": 2400000})[0] == 200 and calls[-1][-1] == "full")
     check("only what is offered", [cpu.change(p)[0] for p in ({}, {"mode": "x"}, {"mode": "automatic", "max_khz": 1234567},
                                                               {"mode": "automatic", "max_khz": "1800000"}, {"mode": "automatic", "max_khz": True})] == [400] * 5)
+    check("Monitor: nothing to say of a machine without cpufreq", cpu.speed(tempfile.mkdtemp()) is None)
     base["night"] = True
     n = len(calls)
     check("during a night: only the full speed", cpu.change({"mode": "automatic"})[0] == 409 and cpu.change({"mode": "performance", "max_khz": 1800000})[0] == 409

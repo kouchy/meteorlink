@@ -220,6 +220,16 @@ the program asks it instead of writing the governor. The choice is kept in `/etc
 system had set at boot, and set again at each boot by `meteorlink-cpu.service`. Tried on a Raspberry Pi 5; the Intel and
 AMD cases are tested on simulated files only (`dev/test_cpu.py`).
 
+### power: what is measured, and what it covers
+
+`meteorlink/machine/power.py` gives the tile *Power* of Monitor (`state()`, in `/api/status` under `sys.power`). No
+machine measures everything, so each source says what it covers. `READERS` are tried in turn: a battery in use (the
+whole machine), then the file of `system/meteorlink-power`, a root service (install step `power`) with one reader per
+kind of machine: the power chip of a Raspberry Pi 5 (the board, without the USB ports) and RAPL (the processor, and the
+memory on some machines). To support another machine, add a class with `ok`, `source`, `covers` and `measure()` there.
+The USB line of a Raspberry Pi is not a measure: it adds up the most each device says it can ask (`usb_power()`), which
+Start also checks.
+
 ### timesource: GPS or Internet, chosen by hand
 
 What chrony follows is chosen on the Machine tab, never automatically: the GPS, or NTP servers (those of the system,
@@ -280,6 +290,8 @@ meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds
 ::: meteorlink.machine.timesource
 
 ::: meteorlink.machine.cpu
+
+::: meteorlink.machine.power
     options:
       show_root_heading: true
       heading_level: 3

@@ -26,6 +26,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   the network).
 - Machine tab, section Processor: automatic or performance, and the highest frequency, on Intel, AMD and ARM; kept when
   the machine restarts (install step `cpu`).
+- Monitor, tile Power: the watts measured and what they cover (Raspberry Pi 5, Intel and AMD through RAPL, a battery in
+  use), and what the USB devices of a Raspberry Pi may ask (install step `power`).
+- Monitor, tile CPU: the frequency now and the mode of the processor.
 - Machine tab, section Chrony: what the signs and the columns of the sources mean.
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,
   access point, served network), Wi-Fi, the sound mixer.

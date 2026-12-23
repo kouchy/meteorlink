@@ -20,7 +20,7 @@ from meteorlink.campaign.live import black_clip
 from meteorlink.recording.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
-from meteorlink.machine import netconf, timesource
+from meteorlink.machine import cpu, netconf, power, timesource
 from meteorlink.recording.review import gt_count
 from meteorlink.campaign.nightname import default_night
 
@@ -261,7 +261,7 @@ class SysMonitor:
                 if v:
                     cur[(g, p["pid"])] = v
         snap = {"t": now, "cores": os.cpu_count(), "load": os.getloadavg()[0] if hasattr(os, "getloadavg") else None,
-                "temp_c": self._temp(), **self._temp_stats(), "ram_total_gb": mem.get("MemTotal", 0) / 1e9,
+                "temp_c": self._temp(), **self._temp_stats(), "power": power.state(), "speed": cpu.speed(), "ram_total_gb": mem.get("MemTotal", 0) / 1e9,
                 "ram_avail_gb": mem.get("MemAvailable", 0) / 1e9,
                 "swap_used_gb": (mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)) / 1e9,
                 "shm_gb": mem.get("Shmem", 0) / 1e9}
@@ -285,15 +285,15 @@ class SysMonitor:
                 snap["iowait_pct"] = 100.0 * (iow - self._cpu0[2]) / dt_tot
             dt = now - self._cpu0[3]
             for g in groups:
-                cpu, rss, n = 0.0, 0, 0
+                used, rss, n = 0.0, 0, 0
                 for (gg, pid), (ct, r) in cur.items():
                     if gg != g:
                         continue
                     n += 1
                     rss += r
                     if (gg, pid) in self._proc0:
-                        cpu += 100.0 * (ct - self._proc0[(gg, pid)][0]) / dt  # % of ONE core
-                snap[g] = {"cpu_pct_core": cpu if n else None, "rss_gb": rss / 1e9 if n else None}
+                        used += 100.0 * (ct - self._proc0[(gg, pid)][0]) / dt  # % of ONE core
+                snap[g] = {"cpu_pct_core": used if n else None, "rss_gb": rss / 1e9 if n else None}
             if sw is not None and self._sw0 is not None:
                 snap["swap_pages_s"] = (sw - self._sw0) / dt
                 snap["swap_in_s"] = (swin - self._swin0) / dt

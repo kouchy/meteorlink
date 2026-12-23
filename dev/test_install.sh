@@ -403,6 +403,15 @@ go "$(printf 'y\ny\ny\ny\n')" -- install/uninstall.sh --only cpu
 no_f "uninstall --only cpu: the program is removed" "$CPUP"
 no_f "uninstall --only cpu: the rule is removed" "$CPUR"
 no_f "uninstall --only cpu: the unit is removed" "$CPUU"
+go "" -- install/install.sh --yes --optional --profile campaign --only power
+PWP="$S/root/usr/local/sbin/meteorlink-power"; PWU="$S/root/etc/systemd/system/meteorlink-power.service"
+is "power: the program installed is the one of the repository, executable" "$(cmp -s "$PWP" "$HERE/system/meteorlink-power" && [ -x "$PWP" ] && echo yes)" yes
+is "power: the service runs it" "$(grep -c '^ExecStart=/usr/local/sbin/meteorlink-power$' "$PWU")" 1
+go "" -- install/install.sh --check --profile campaign --only power
+has "power: --check sees it installed" '^power +optional +installed'
+go "$(printf 'y\ny\ny\ny\n')" -- install/uninstall.sh --only power
+no_f "uninstall --only power: the program is removed" "$PWP"
+no_f "uninstall --only power: the unit is removed" "$PWU"
 echo "# Written by meteorlink-timesource" > "$S/root/etc/chrony/sources.d/meteorlink.sources"   # as if Internet servers were chosen from the page
 cp "$S/root/etc/chrony/conf.d/gps.conf" "$S/root/etc/chrony/conf.d/gps.conf.meteorlink-orig"
 go "$(printf 'no\ny\ny\ny\ny\n')" -- install/uninstall.sh --only timesource

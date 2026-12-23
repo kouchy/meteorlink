@@ -182,7 +182,7 @@ class Sounds(unittest.TestCase):
         """What the USB devices of a Raspberry Pi may ask, against what its ports give together."""
         import os
         import tempfile
-        from meteorlink.campaign import checks
+        from meteorlink.machine import power
         with tempfile.TemporaryDirectory() as t:
             dev, tree = os.path.join(t, "usb"), os.path.join(t, "tree")
 
@@ -197,19 +197,19 @@ class Sounds(unittest.TestCase):
             plug("usb1", 0, b"root", b"09", b"e0")
             plug("5-1", 896, b"camera", b"ef")
             plug("2-1", 896, b"disk")
-            self.assertIsNone(checks.usb_power(dev, tree))   # not a Raspberry Pi
+            self.assertIsNone(power.usb_power(dev, tree))   # not a Raspberry Pi
             put(os.path.join(tree, "model"), b"Raspberry Pi 5 Model B Rev 1.0\0")
             put(os.path.join(tree, "chosen/power/usb_max_current_enable"), b"\0\0\0\1")
-            self.assertEqual(checks.usb_power(dev, tree), (1792, 1600, [("disk", 896), ("camera", 896)]))
+            self.assertEqual(power.usb_power(dev, tree), (1792, 1600, [("disk", 896), ("camera", 896)]))
             put(os.path.join(tree, "chosen/power/usb_max_current_enable"), b"\0\0\0\0")
-            self.assertEqual(checks.usb_power(dev, tree)[1], 600)
+            self.assertEqual(power.usb_power(dev, tree)[1], 600)
             import shutil
             shutil.rmtree(os.path.join(dev, "2-1"))
             plug("2-1", 0, b"hub", b"09", b"e0")             # a hub with its own supply: what is behind it is not counted
             plug("2-1.3", 896, b"disk")
-            self.assertEqual(checks.usb_power(dev, tree)[0], 896)
+            self.assertEqual(power.usb_power(dev, tree)[0], 896)
             plug("2-1", 100, b"hub", b"09", b"80")           # a hub powered by the port: counted, with what is behind it
-            self.assertEqual(checks.usb_power(dev, tree)[0], 1892)
+            self.assertEqual(power.usb_power(dev, tree)[0], 1892)
 
 if __name__ == "__main__":
     unittest.main()
