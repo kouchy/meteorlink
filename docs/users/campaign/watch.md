@@ -25,8 +25,8 @@ When several cameras record, choose the one shown with the buttons above the til
 *Power* says how many watts are measured and what they cover: the board of a Raspberry Pi 5 without its USB ports, the
 processor of an Intel or AMD machine, or a whole laptop on its battery. Except on a battery, it needs the optional
 install step `power`; without a sensor the tile says *Not detected*. On a Raspberry Pi 4 or 5 it also adds up what the
-USB devices may ask, which is not a measure: when it turns orange, plug the disk or the camera into a hub that has its
-own power supply.
+USB devices may ask, which is not a measure (click the value for the detail of each device): when it turns orange, plug
+the disk or the camera into a hub that has its own power supply.
 
 Under the tiles: the curves of the last hours, the messages of the acquisition, and **Files & folders**, which says
 where each file is, for the camera that records or for a night recorded before.

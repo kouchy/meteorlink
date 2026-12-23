@@ -60,3 +60,11 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 .acqgroup { padding: var(--sp-2) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
 .acqpick + #pathsNote { margin: var(--sp-2) 0; }
 #pathsNote:empty { display: none; }
+
+/* tile Power: a value that opens a bubble, and its table */
+.numlink { all: unset; cursor: pointer; color: var(--text-strong); text-decoration: underline dotted; text-underline-offset: .2em; }
+.numlink:hover { text-decoration-style: solid; }
+.numlink:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.usbtab { width: 100%; border-collapse: collapse; }
+.usbtab td { padding: .15rem 0; } .usbtab td:last-child { text-align: right; white-space: nowrap; padding-left: var(--sp-3); }
+.usbtab .sum td { border-top: 1px solid var(--line); font-weight: 600; } .usbtab .over td { color: var(--warn); }

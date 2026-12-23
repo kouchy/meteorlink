@@ -1,4 +1,4 @@
-import {$, api, CLK, esc, fmtDur, notify, num, PHASE, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
+import {$, api, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
 import {PAL, tok, US} from '../base/theme.js';
 import {updActions} from '../availability.js';
 import {tickClock, tzLabel} from '../header.js';
@@ -16,6 +16,20 @@ const lvlIcon = lvl => ({ok: '<ui-icon name="check" size="sm"></ui-icon>', warn:
   error: '<ui-icon name="octagon-alert" size="sm"></ui-icon>'})[lvl] || '';
 function tile(k, v, s, lvl) {
   return `<div class="tile ${lvl || ''}"><div class="k">${esc(k)}${lvlIcon(lvl)}</div><div class="v">${v}</div><div class="s">${s || ''}</div></div>`;
+}
+// the bubble of the tile Power: what each USB device of a Raspberry Pi may ask (the tile is drawn again at every status)
+function usbPop(open) {
+  const pop = $('#usbPop'), btn = $('#usbBtn'), Y = (ST && ST.sys) || {}, u = Y.power && Y.power.usb;
+  pop.hidden = !(open && btn && u);
+  if (btn) btn.setAttribute('aria-expanded', String(!pop.hidden));
+  if (pop.hidden) return;
+  const over = u.asked_ma > u.given_ma, row = (k, v, c) => `<tr class="${c || ''}"><td>${k}</td><td class="mono">${v} mA</td></tr>`;
+  pop.innerHTML = '<b>What the USB devices may ask</b><table class="usbtab">' +
+    [...u.devices].sort((a, b) => b[1] - a[1]).map(d => row(esc(d[0]), d[1])).join('') +
+    row('Together', u.asked_ma, 'sum' + (over ? ' over' : '')) + row('The ports give', u.given_ma) + '</table>' +
+    '<span class="muted">Not a measure: the most each device says it can ask. It often takes less.</span>' +
+    (over ? '<span>If they all ask it at once, a disk or a camera may drop out. Plug one of them into a hub that has its own power supply: what is behind it is not counted.</span>' : '');
+  placePop(pop, btn);
 }
 function spark(canvas, pts, key, color, opts = {}) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
@@ -197,7 +211,7 @@ export function render(s) {
   }
   if (Y.power) {   // the watts measured and what they cover; the USB ports of a Raspberry Pi: what their devices may ask
     const p = Y.power, u = p.usb && p.usb.devices.length ? p.usb : null, over = u && u.asked_ma > u.given_ma;
-    const usb = u ? `<span title="${esc(`The most each device says it can ask, not a measure: ${u.devices.map(d => `${d[0]} ${d[1]} mA`).join(', ')}. The ports give ${u.given_ma} mA together; a hub with its own power supply is not counted`)}">USB: up to ${u.asked_ma} of ${u.given_ma} mA</span>` : '';
+    const usb = u ? `USB devices may ask <button type="button" id="usbBtn" class="numlink" aria-haspopup="dialog" aria-expanded="false" title="What each device may ask">${u.asked_ma} mA</button>, the ports give ${u.given_ma} mA` : '';
     tM.push(tile('Power', p.watts != null ? num(p.watts, 1) + ' W' : p.source ? '…' : 'Not detected',
       [p.covers ? `<span title="${esc('Measured by: ' + p.source)}">${esc(p.covers)}</span>` : esc(p.note), p.supply_v ? `supply ${num(p.supply_v, 2)} V` : '', usb].filter(Boolean).join(' · '),
       over || p.low_supply ? 'warn' : p.source ? 'ok' : ''));
@@ -211,7 +225,10 @@ export function render(s) {
   }
   if (s.preview && s.preview.running) { const n = (s.preview.list || []).length || 1; tM.push(tile('Preview', n > 1 ? `${n} cameras` : 'on', n > 1 ? (s.preview.list || []).map(x => x.camera_name || x.label).join(', ') : `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn')); }
   const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
+  const onUsb = document.activeElement && document.activeElement.id === 'usbBtn';
   $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);
+  if (onUsb && $('#usbBtn')) $('#usbBtn').focus({preventScroll: true});
+  usbPop(!$('#usbPop').hidden);
 
   drawCharts(s);
   $('#clipcount').textContent = m.total != null ? `(${m.this_launch} this launch, ${m.total} total)` : '';
@@ -326,6 +343,9 @@ function renderPaths(s) {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  document.addEventListener('click', e => { if (e.target.closest('#usbBtn')) usbPop($('#usbPop').hidden); else if (!e.target.closest('#usbPop')) usbPop(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#usbPop').hidden) usbPop(false); });
+  ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => $('#usbBtn') && placePop($('#usbPop'), $('#usbBtn')), {passive: true}));
   // Files & folders: the list of the acquisitions, opened by its button (mouse, or the arrows and Enter)
   const btn = $('#pathsBtn'), list = $('#pathsList'), rows = () => [...list.querySelectorAll('.acqrow')];
   const mark = i => { const R = rows(); R.forEach((r, k) => r.classList.toggle('hi', k === i)); if (R[i]) R[i].scrollIntoView({block: 'nearest'}); };
