@@ -20,6 +20,7 @@ import math
 import os
 import pwd
 import re
+import select
 import shlex
 import shutil
 import struct
@@ -237,6 +238,92 @@ def bt_devices():
 
 
 MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+BT_NOISE = re.compile(r"\r|\x08|\[[^\]\n]*\]> ")   # the prompt bluetoothctl redraws around each line
+
+
+class BtShell:
+    """One bluetoothctl session fed line by line, its answers read as they come. Since bluez 5.8x
+    `bluetoothctl --timeout N command` always lasts N seconds: after a pairing the device was forgotten before the
+    next command (not trusted, not connected, bluez drops it within seconds). Here a step ends as soon as its answer
+    is read, and the search stays on while a device is paired (a device found by a search is forgotten 30 s after
+    it)."""
+
+    def __init__(self):
+        self.p = subprocess.Popen(["bluetoothctl"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT)
+        self.buf, self.last = "", ""
+
+    def send(self, cmd):
+        try:
+            os.write(self.p.stdin.fileno(), (cmd + "\n").encode())
+        except OSError:
+            pass
+
+    def wait(self, pats, secs):
+        """The first of `pats` found in a line within `secs` seconds, else None. `last` keeps the last line read
+        that is not the echo of a command."""
+        end = time.time() + secs
+        while True:
+            while "\n" in self.buf:
+                line, self.buf = self.buf.split("\n", 1)
+                line = BT_NOISE.sub("", ANSI.sub("", line)).strip()
+                if not line:
+                    continue
+                for q in pats:
+                    if q in line and not line.startswith(("pair ", "trust ", "connect ", "disconnect ", "scan ")):
+                        self.last = line
+                        return q
+            left = end - time.time()
+            if left <= 0:
+                return None
+            r, _, _ = select.select([self.p.stdout], [], [], min(left, 0.5))
+            if r:
+                d = os.read(self.p.stdout.fileno(), 4096)
+                if not d:
+                    return None
+                self.buf += d.decode(errors="replace")
+
+    def ask(self, cmd, good, bad, secs):
+        """Sends `cmd`: (True, line) on one of `good`, (False, line) on one of `bad`, (False, "no answer...")."""
+        self.send(cmd)
+        q = self.wait(tuple(good) + tuple(bad), secs)
+        if q is None:
+            return False, "no answer to '%s' in %d s" % (cmd.split()[0], secs)
+        return q in good, self.last
+
+    def close(self):
+        self.send("quit")
+        try:
+            self.p.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+        for h in (self.p.stdin, self.p.stdout):
+            try:
+                h.close()
+            except OSError:
+                pass
+
+
+def bt_shell(fn):
+    """fn(shell) inside one bluetoothctl session, closed whatever happens."""
+    try:
+        sh = BtShell()
+    except OSError as e:
+        return False, "bluetoothctl: %s" % e
+    try:
+        sh.wait(("Agent registered",), 3)
+        return fn(sh)
+    finally:
+        sh.close()
+
+
+BT_GONE = ("not available",)
+
+
+def bt_connect(mac, secs=20):
+    return bt_shell(lambda sh: sh.ask("connect " + mac, ("Connection successful",),
+                                      ("Failed to connect",) + BT_GONE, secs))
 
 
 def job(label, fn):
@@ -282,23 +369,31 @@ def bt_action(p):
         return 200, {"ok": True}
 
     def pair():
-        out = []
-        for cmd, t in ((["pair", mac], 40), (["trust", mac], 10), (["connect", mac], 20)):
-            rc, o = run(["bluetoothctl", "--timeout", str(t)] + cmd, timeout=t + 5)
-            out.append(o.strip().splitlines()[-1] if o.strip() else "")
-            if cmd[0] == "pair" and "Pairing successful" not in o and "AlreadyExists" not in o:
-                return False, "pairing failed (is the device in pairing mode?): " + " / ".join(out)
+        def talk(sh):
+            # the search on: the device must be heard now (pairing mode), and bluez keeps it while the search lasts
+            sh.send("scan on")
+            heard = sh.wait(("Device " + mac,), 20)
+            ok, msg = sh.ask("pair " + mac, ("Pairing successful", "AlreadyExists"), ("Failed to pair",) + BT_GONE, 40)
+            if not ok:
+                return False, ("pairing failed (is the device in pairing mode?): " + msg if heard else
+                               "not heard in 20 s: put the device in pairing mode again")
+            sh.ask("trust " + mac, ("trust succeeded",), ("Failed",) + BT_GONE, 8)
+            sh.send("scan off")   # a search in progress disturbs the connection of the audio profiles
+            sh.wait(("Discovery stopped", "Failed to stop"), 3)
+            ok, msg = sh.ask("connect " + mac, ("Connection successful",), ("Failed to connect",) + BT_GONE, 25)
+            return ok, ("paired and connected" if ok else "paired, not connected: " + msg)
+        run(["bluetoothctl", "power", "on"], timeout=5)
+        ok, msg = bt_shell(talk)   # the search ends with the session that asked for it
+        info = bt_info(mac)
         pr = load_prefs()
-        if not pr.get("bt_preferred") and bt_info(mac)["audio"]:   # the speaker reconnected by itself: never a keyboard
+        if info["paired"] and not pr.get("bt_preferred") and info["audio"]:   # reconnected by itself: never a keyboard
             pr["bt_preferred"] = mac
             save_prefs(pr)
-        return bt_info(mac)["connected"], " / ".join(out)
+        return ok and info["connected"], msg
 
-    def simple(cmd, t, want):
-        def fn():
-            rc, o = run(["bluetoothctl", "--timeout", str(t), cmd, mac], timeout=t + 5)
-            return want in o, (o.strip().splitlines() or [""])[-1]
-        return fn
+    def disconnect():
+        return bt_shell(lambda sh: sh.ask("disconnect " + mac, ("Successful disconnected", "Disconnection successful"),
+                                          ("Failed to disconnect",) + BT_GONE, 10))
 
     def remove():
         rc, o = run(["bluetoothctl", "remove", mac], timeout=10)
@@ -308,8 +403,7 @@ def bt_action(p):
             save_prefs(pr)
         return "removed" in o.lower() or rc == 0, (o.strip().splitlines() or [""])[-1]
 
-    fns = {"pair": pair, "connect": simple("connect", 20, "Connection successful"),
-           "disconnect": simple("disconnect", 10, "Successful disconnected"), "remove": remove}
+    fns = {"pair": pair, "connect": lambda: bt_connect(mac), "disconnect": disconnect, "remove": remove}
     if act not in fns:
         return 400, {"error": "unknown action"}
     if act == "disconnect":   # a deliberate disconnection must not be undone by the reconnection watcher
@@ -447,13 +541,13 @@ def watcher():
                 ad = bt_adapter()
                 if info["paired"] and not info["connected"] and ad.get("powered") and not ad.get("discovering"):
                     RECON["last_try"] = time.time()
-                    rc, o = run(["bluetoothctl", "--timeout", "12", "connect", mac], timeout=17)
-                    if "Connection successful" in o:
+                    ok, msg = bt_connect(mac, 12)
+                    if ok:
                         RECON["fails"] = 0
                         event("speaker %s reconnected" % info["name"])
                     else:
                         RECON["fails"] += 1
-                        RECON["last_msg"] = (o.strip().splitlines() or [""])[-1]
+                        RECON["last_msg"] = msg
                 elif info["connected"]:
                     RECON["fails"] = 0
             enforce_output()

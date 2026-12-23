@@ -103,6 +103,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Pairing a Bluetooth device from the Machine tab works with bluez 5.85 (Ubuntu 26.04, Raspberry Pi): it ended with
+  "Device not available", the device being forgotten between the pairing and the next step. Connect and Disconnect
+  answer at once instead of after their whole delay, and the buttons of the devices are greyed while an action runs.
 - A disk that was not properly unmounted (exFAT, FAT: unplugged or cut while it was written) is mounted read-only by
   Campaign, and an alert says so; the page asks before it writes on it. It was mounted for writing without a word.
 - The page no longer waits some seconds for the GPS three times a minute.

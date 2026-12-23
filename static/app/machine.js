@@ -67,12 +67,12 @@ function mcRender() {
       (d.mac === pref || !d.audio ? '' : `<button class="btn" data-bt="prefer" data-mac="${d.mac}" title="Reconnect this one automatically">★ preferred</button>`) +
       `<button class="btn danger" data-bt="remove" data-mac="${d.mac}">Forget</button>`}</div></td></tr>`).join('')
     : '<tr><td colspan="3" class="muted">no device: put the device (speaker, keyboard, mouse) in pairing mode and search</td></tr>');
-  $('#mcBt').querySelectorAll('[data-bt]').forEach(b => b.onclick = async () => {
+  $('#mcBt').querySelectorAll('[data-bt]').forEach(b => { b.disabled = !!(s.job && s.job.busy) && b.dataset.bt !== 'prefer'; b.onclick = async () => {
     const act = b.dataset.bt, mac = b.dataset.mac, d = s.devices.find(x => x.mac === mac);
     if (act === 'remove' && !await ask({title: 'Forget the device?', danger: true, yes: 'Forget', html: `<b>${esc(d.name)}</b> will have to be paired again (pairing mode on the device).`})) return;
     const r = await api('/api/machine/bt', {action: act, mac});
     if (r.error) notify('error', 'Bluetooth: ' + r.error); mcLoad();
-  });
+  }; });
   $('#mcEvents').textContent = (s.events || []).slice(-4).reverse().map(e => new Date(e.t * 1000).toISOString().slice(11, 19) + 'Z ' + e.msg).join(' · ');
   const ix = s.indexer;
   $('#mcIdx').innerHTML = (ix.enabled ? '<span class="lvl warn">enabled</span>' : '<span class="lvl ok">disabled</span>') +

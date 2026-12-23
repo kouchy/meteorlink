@@ -68,7 +68,11 @@ source is not changed at all during a night.
 - **Indexer** of GNOME (`localsearch-3`): status, enable or disable (masked user units), flush its cache.
 - **Audio and Bluetooth** (PipeWire through `wpctl`, bluez through `bluetoothctl`): outputs, default output, volume,
   order of the outputs with automatic fallback, speakers (scan, pair, connect, forget), and a preferred speaker
-  reconnected by the thread `watcher()` (a closed RDP session restarts PipeWire and drops it).
+  reconnected by the thread `watcher()` (a closed RDP session restarts PipeWire and drops it). Pair, connect and
+  disconnect go through `BtShell`: one `bluetoothctl` session fed line by line, each step over as soon as its answer
+  is read. Since bluez 5.8x `bluetoothctl --timeout N command` always lasts N seconds, and a device paired but not
+  yet trusted is forgotten within seconds: one command per call lost the device between `pair` and `trust`. The
+  search stays on while a device is paired (a device found by a search is forgotten 30 s after it).
 - **Checklist** (`checks()`): the settings the machine needs, read only; each item says its fix.
 - **Network** (`net_status`): every network interface (role, address, link, devices served), the source of Internet,
   where `<name>.local` is announced, the Wi-Fi access point and the remote desktop server, read only.
