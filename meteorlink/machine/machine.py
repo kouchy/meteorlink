@@ -513,27 +513,32 @@ def checks():
         ok, det = None, "rule not readable without sudo; mounted now: " + (", ".join(media) or "none")
     add("Disk mounting without a desktop session", ok, det,
         install_step("polkit-disks"))
-    if not has("gnome-shell"):   # Ubuntu Server: the rest is about the sound, the Bluetooth and the indexer of a desktop
+    desktop = has("gnome-shell")
+    if not desktop and not has("pw-dump"):   # Ubuntu Server without the step audio: no sound, no Bluetooth, no indexer
         return c
-    try:
-        import grp
-        g = grp.getgrgid(os.stat("/dev/rfkill").st_gid).gr_name
-    except (OSError, KeyError):
-        g = "?"
-    add("Bluetooth panel in remote sessions (rfkill)", g == "plugdev", "/dev/rfkill group: " + g,
-        install_step("rfkill-udev"))
+    if desktop:   # the Bluetooth panel of GNOME; Campaign itself goes through BlueZ
+        try:
+            import grp
+            g = grp.getgrgid(os.stat("/dev/rfkill").st_gid).gr_name
+        except (OSError, KeyError):
+            g = "?"
+        add("Bluetooth panel in remote sessions (rfkill)", g == "plugdev", "/dev/rfkill group: " + g,
+            install_step("rfkill-udev"))
     add("Bluetooth audio without a local seat", os.path.exists(WP_USER_CONF), WP_USER_CONF,
         install_step("bt-audio-user"))
-    rc, o = run(["journalctl", "--user", "-b", "-u", "wireplumber", "--no-pager", "-n", "300"], timeout=8)
-    tail = o[o.rfind("Started wireplumber"):] if "Started wireplumber" in o else o
-    grab = "RegisterProfile() failed" in tail
-    add("Bluetooth audio not held by the login screen", not grab,
-        "the login screen's WirePlumber holds the Bluetooth audio" if grab else "no profile conflict since WirePlumber started",
-        install_step("audio-greeter"))
+    if desktop:
+        rc, o = run(["journalctl", "--user", "-b", "-u", "wireplumber", "--no-pager", "-n", "300"], timeout=8)
+        tail = o[o.rfind("Started wireplumber"):] if "Started wireplumber" in o else o
+        grab = "RegisterProfile() failed" in tail
+        add("Bluetooth audio not held by the login screen", not grab,
+            "the login screen's WirePlumber holds the Bluetooth audio" if grab else "no profile conflict since WirePlumber started",
+            install_step("audio-greeter"))
     rc, o = run(["id", "-nG"])
     aud = "audio" in o.split()
     add("Jack / HDMI usable (group audio)", aud, "groups: " + o.strip(),
-        install_step("audio-group", "audio-greeter") + " ; then reboot the machine (not during a night)")
+        install_step(*(("audio-group", "audio-greeter") if desktop else ("audio-group",))) + " ; then reboot the machine (not during a night)")
+    if not desktop:
+        return c
     idx = indexer_status()
     add("File indexer disabled", not idx["enabled"], "localsearch-3: " + idx["unit_state"],
         install_step("indexer-off") + " (or the switch of the Indexer section above)")

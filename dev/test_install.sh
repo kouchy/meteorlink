@@ -717,6 +717,18 @@ printf 'eth0\nwlan7\n' > "$S/stub/unmanaged"
 go "" -- install/install.sh --check --profile campaign
 has "server: the step network-manager says what it does not hold" '^network-manager +recommended +missing +not managed by NetworkManager: eth0 wlan7'
 hasnt "server: no step of a desktop" '^(rdp|rfkill-udev|bt-audio-user|audio-greeter|audio-group|indexer-off) '
+has "server: the sound and the Bluetooth are offered, as an option" '^audio +optional +missing +packages to install: pipewire pipewire-bin wireplumber libspa-0.2-bluetooth bluez'
+go "" -- install/install.sh --yes --profile campaign
+is "server: --yes alone installs no sound" "$(grep -c 'apt-get install.*wireplumber' "$LOG")" 0
+go "" -- install/install.sh --yes --optional --profile campaign --only audio
+is "audio: the packages, the services of the user and BlueZ" "$(grep -c -e '^sudo apt-get install -y pipewire pipewire-bin wireplumber libspa-0.2-bluetooth bluez' -e '^systemctl(user) enable pipewire.socket pipewire.service wireplumber.service' -e '^sudo systemctl enable --now bluetooth.service' "$LOG")" 3
+yes_f "audio: Bluetooth speakers without a seat" "$S/home/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
+go "" -- install/install.sh --check --profile campaign
+has "audio: installed" '^audio +optional +installed'
+has "audio: the steps of the sound are offered now" '^audio-group +optional'
+hasnt "audio: still no step of a desktop" '^(rdp|audio-greeter|indexer-off) '
+go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only audio,bt-audio-user
+is "audio: removed with its packages" "$(grep -c -e '^sudo apt-get remove -y pipewire pipewire-bin wireplumber libspa-0.2-bluetooth bluez' -e '^sudo systemctl disable.*bluetooth.service' "$LOG")/$(ls "$S/home/.config/wireplumber/wireplumber.conf.d" 2> /dev/null | wc -l | tr -d ' ')" '2/0'
 go "" -- install/install.sh --yes --profile campaign
 no_f "server: --yes does not touch the network" "$S/root/etc/netplan/90-meteorlink.yaml"
 yes_f "server: the power button through logind" "$S/root/etc/systemd/logind.conf.d/50-meteorlink-power-key.conf"
@@ -752,7 +764,7 @@ yes_f "server: cloud-init does not give the former name back" "$S/root/etc/cloud
 go "yes
 " -- install/uninstall.sh --only network-manager
 no_f "server: uninstall takes the netplan file out" "$S/root/etc/netplan/90-meteorlink.yaml"
-is "server: ... never a package that may hold the network" "$(grep -c 'apt-get remove' "$LOG")" 0
+is "server: ... never a package that may hold the network" "$(grep 'apt-get remove' "$LOG" | grep -vc wireplumber)" 0
 is "server: nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 
 echo "8. optional steps of the campaign profile (Bluetooth, audio, indexer, firewall), then their removal"
