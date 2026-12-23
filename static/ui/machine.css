@@ -84,3 +84,6 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 #tsServers li { display: inline-flex; align-items: center; gap: var(--sp-1); }
 #tsServers .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-1); }
 #tsWarn { margin: var(--sp-2) 0 0; }
+
+/* the buttons of a disk: on one line, with or without an icon */
+#stDisks .btn { vertical-align: middle; }
