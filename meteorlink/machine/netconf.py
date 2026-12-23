@@ -162,6 +162,8 @@ def validate(req, facts, rescue=None, extra=()):
     for k in ("iface", "role", "address", "method", "gateway", "dns", "ssid", "psk", "width", "security", "band"):
         if req.get(k) is not None and not isinstance(req[k], str):
             raise NetError("%s: a text" % k)
+    if not isinstance(req.get("force", False), bool):
+        raise NetError("force: true or false")
     ch = req.get("channel")
     if ch is not None and (isinstance(ch, bool) or not isinstance(ch, (int, str)) or not re.fullmatch(r"\d{1,3}", str(ch).strip() or "0")):
         raise NetError(CHANNEL_ERR)
@@ -230,7 +232,7 @@ def validate(req, facts, rescue=None, extra=()):
             raise NetError("channel width: channel 165 is 20 MHz wide only")
         if said and ch == 0 and w not in (None, "auto"):   # NetworkManager refuses a width without a channel
             raise NetError("channel width: choose a channel to choose its width")
-        out.update(channel=ch, width=w, band=band)
+        out.update(channel=ch, width=w, band=band, force=bool(req.get("force")))
         out["address"] = str(served(req.get("address"), "10.42.0.1/24", others, "address of the machine on the access point"))
     return out
 
@@ -308,15 +310,17 @@ def safe_name(s):
     return re.sub(r"[^A-Za-z0-9._-]", "_", s)[:40]
 
 
-# The 5 GHz channels an access point may be put on, where the radio allows them (radio()): never 52 to 144, shared
-# with the radars (a minute of listening before the access point starts, and it leaves the channel when one is heard).
-AP5 = (36, 40, 44, 48, 149, 153, 157, 161, 165)
-CHANNEL_ERR = "channel: auto (0), 1 to 13 (2.4 GHz), or 36 to 48 and 149 to 165 by steps of 4 (5 GHz)"
+# The 5 GHz channels. An access point is put without a question on those the radio allows (radio()) outside 52 to 144,
+# which are shared with the radars (a minute of listening before the access point starts, and it leaves the channel
+# when one is heard; few cards do it as an access point). The others are tried only when the request forces them.
+AP5 = tuple(range(36, 65, 4)) + tuple(range(100, 145, 4)) + tuple(range(149, 166, 4))
+RADAR5 = range(52, 145)
+CHANNEL_ERR = "channel: auto (0), 1 to 13 (2.4 GHz), or 36 to 64, 100 to 144 and 149 to 165 by steps of 4 (5 GHz)"
 
 
 def radio(rn, ifc):
     """What the Wi-Fi card of this interface may do on 5 GHz, as the kernel says it now (its rules follow the country
-    of the radio): {"ap5": the channels of AP5 an access point may use, "w80": 80 MHz wide, "country": two letters
+    of the radio): {"ap5": the channels of AP5 an access point may use without being forced, "w80": 80 MHz wide, "country": two letters
     or None when no country is set}."""
     out = {"ap5": [], "w80": False, "country": None}
     rc, o = rn(["iw", "dev", ifc, "info"])
@@ -326,7 +330,7 @@ def radio(rn, ifc):
     rc, o = rn(["iw", "phy", "phy" + m.group(1), "channels"])
     for blk in re.split(r"^\s*\* ", o or "", flags=re.M)[1:] if rc == 0 else ():
         h = re.match(r"\d+(?:\.\d+)? MHz \[(\d+)\]", blk)
-        if h and int(h.group(1)) in AP5 and not re.search(r"disabled|no IR|radar", blk, re.I):
+        if h and int(h.group(1)) in AP5 and int(h.group(1)) not in RADAR5 and not re.search(r"disabled|no IR|radar", blk, re.I):
             out["ap5"].append(int(h.group(1)))
             out["w80"] = out["w80"] or "VHT80" in blk
     rc, o = rn(["iw", "reg", "get"])
@@ -338,6 +342,31 @@ def radio(rn, ifc):
                 out["country"] = c
                 break
     return out
+
+
+def ap_radio_check(c, cur, rd_of):
+    """The band and the width an access point request leads to (cur: ap_settings() or None), or NetError when its
+    radio (rd_of() -> radio()) forbids a change on 5 GHz that the request does not force."""
+    ifc = c["iface"]
+    was = (cur.get("band") or "bg", cur["channel"], cur["width"]) if cur else ("bg", None, None)
+    band = c.get("band") or was[0]   # auto, band not said: the band set is kept
+    width = c["width"]
+    new = (band, (was[1] if c["channel"] is None else c["channel"]) or 0, was[2] if width is None else width)
+    if band == "a" and new != (was[0], was[1] or 0, was[2]) and not c.get("force"):
+        rd = rd_of()   # a change on 5 GHz: the card says what it may do, with the country its radio has now
+        if c["channel"] is not None and (not rd["ap5"] or (c["channel"] and c["channel"] not in rd["ap5"])):
+            raise NetError("%s may not start an access point on %s: %s. Forced, the change is tried all the same"
+                           % (ifc, "the 5 GHz channel %d" % c["channel"] if c["channel"] else "5 GHz",
+                              "a channel shared with the radars" if c["channel"] in RADAR5 and rd["ap5"] else
+                              "the rules of its radio forbid it (those of its country: install/install.sh --only wifi-country; "
+                              "or a card that never allows it)"), 409)
+        if width == "80" and not rd["w80"]:
+            raise NetError("%s has no 80 MHz channel on 5 GHz. Forced, the change is tried all the same" % ifc, 409)
+    if width == "80" and band != "a":
+        raise NetError("channel width: 80 MHz on 5 GHz only")
+    if width is None and band != "a" and was[2] == "80":   # back to 2.4 GHz: never the 80 MHz of the 5 GHz profile
+        width = "auto"
+    return band, width
 
 
 def radios(rn):
@@ -420,22 +449,7 @@ def commands(c, rn, active=None, elsewhere=None):
         cur = ap_settings(rn, ifc, names)
         name, typ = cur["connection"] if cur else PREFIX + ifc + "-ap", "wifi"
         s = ["802-11-wireless.ssid", c["ssid"], "802-11-wireless.mode", "ap"]
-        was = (cur.get("band") or "bg", cur["channel"], cur["width"]) if cur else ("bg", None, None)
-        band = c.get("band") or was[0]   # auto, band not said: the band set is kept
-        width = c["width"]
-        new = (band, (was[1] if c["channel"] is None else c["channel"]) or 0, was[2] if width is None else width)
-        if band == "a" and new != (was[0], was[1] or 0, was[2]):
-            rd = radio(rn, ifc)   # a change on 5 GHz: the card says what it may do, with the country its radio has now
-            if c["channel"] is not None and (not rd["ap5"] or (c["channel"] and c["channel"] not in rd["ap5"])):
-                raise NetError("%s may not start an access point on %s: the rules of its radio forbid it (no country set: "
-                               "install/install.sh --only wifi-country; or a card that never allows it)"
-                               % (ifc, "the 5 GHz channel %d" % c["channel"] if rd["ap5"] else "5 GHz"))
-            if width == "80" and not rd["w80"]:
-                raise NetError("%s has no 80 MHz channel on 5 GHz" % ifc)
-        if width == "80" and band != "a":
-            raise NetError("channel width: 80 MHz on 5 GHz only")
-        if width is None and band != "a" and was[2] == "80":   # back to 2.4 GHz: never the 80 MHz of the 5 GHz profile
-            width = "auto"
+        band, width = ap_radio_check(c, cur, lambda: radio(rn, ifc))
         if c["channel"] is not None or not cur:
             s += ["802-11-wireless.band", band, "802-11-wireless.channel", str(c["channel"]) if c["channel"] else ""]
         if width is not None or not cur:

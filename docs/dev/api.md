@@ -131,7 +131,7 @@ then falls back to a PNG.
 | `GET /api/machine/timesource`, `POST /api/machine/timesource` | `mode=gps\|internet`, `servers` | the time source chrony follows |
 | `GET /api/machine/net` | | the interfaces (`net`: `ifaces`, `internet`, `mdns`, `you`), Wi-Fi and remote desktop, cached 5 s; `change`: the change of the network waiting for its confirmation (`pending`, with `remaining_s`) and the last one; `rows`: the lines of the page |
 | `GET /api/machine/net/scan` | `iface`, `rescan=1` | the Wi-Fi networks in reach |
-| `POST /api/machine/net/apply` | `iface`, `role`; `address`, `method`, `gateway`, `dns` (Ethernet); `ssid`, `security`, `psk`, `hidden`, `known`, `band` (`bg`: 2.4 GHz, `a`: 5 GHz), `channel`, `width` (Wi-Fi) | change the role of an interface; undone by NetworkManager after 2 minutes unless confirmed |
+| `POST /api/machine/net/apply` | `iface`, `role`; `address`, `method`, `gateway`, `dns` (Ethernet); `ssid`, `security`, `psk`, `hidden`, `known`, `band` (`bg`: 2.4 GHz, `a`: 5 GHz), `channel`, `width`, `force` (a 5 GHz channel the radio forbids) (Wi-Fi) | change the role of an interface; undone by NetworkManager after 2 minutes unless confirmed |
 | `POST /api/machine/net/confirm`, `/api/machine/net/undo` | `id` | keep the change that waits, or undo it now |
 | `POST /api/machine/net/known` | `connection`; `priority` (1 to 999) or `delete` | a known Wi-Fi network |
 | `POST /api/machine/net/order` | `order` | the order of the sources of Internet |

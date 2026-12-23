@@ -2904,7 +2904,11 @@ def net_apply(w, now, p):
         c["security"] = sec
     if c["kind"] == "wifi" and c["role"] == "ap":   # channel, width not said: those of the profile are kept
         cur = net_ap_set(cfg)
-        c.update(channel=cur["channel"] if c["channel"] is None else c["channel"], width=cur["width"] if c["width"] is None else c["width"])
+        try:   # as netconf.commands(): what the radio forbids on 5 GHz is refused unless forced
+            band, width = netconf.ap_radio_check(c, cur, lambda: netconf.radio(net_samples.runner(), c["iface"]))
+        except netconf.NetError as e:
+            return e.code, {"error": str(e)}
+        c.update(channel=cur["channel"] if c["channel"] is None else c["channel"], width=cur["width"] if width is None else width, band=band)
     c = dict(c, psk=None)   # the demo keeps no passphrase
     cfg["pending"] = {"id": "%x" % int(now * 1000), "iface": c["iface"], "what": netconf.describe(c), "clean": c,
                       "through_you": machine.client_iface(rn, net_samples.YOU) == c["iface"], "started": now, "deadline": now + netconf.ROLLBACK_S}

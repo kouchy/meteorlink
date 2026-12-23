@@ -103,8 +103,9 @@ takes over.
 
 The access point is on the **2.4 GHz** band by default: it reaches further and every device knows it. **5 GHz** is
 faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of up to 433 Mbit/s at 80 MHz, against
-72 Mbit/s on 2.4 GHz at 20 MHz). It is offered when the Wi-Fi card allows it, on the channels the country of the radio allows (36 to 48, and 149 to
-165 in some countries), never those shared with the radars. Set the country of the radio first, so that it
+72 Mbit/s on 2.4 GHz at 20 MHz). Every 5 GHz channel is listed. Those the card does not allow in the country of its radio, and those shared with the
+radars (52 to 144), are marked: the page warns you and asks you to **force** the change, which the card may still
+refuse. As any change of the network, it is undone by itself when it does not work or is not kept. Set the country of the radio first, so that it
 uses the channels and the power your country allows; some cards refuse 5 GHz without it:
 `install/install.sh --optional --only wifi-country`.
 
