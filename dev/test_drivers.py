@@ -176,9 +176,10 @@ def test_manifests(tmp):
     next(x for x in bad["settings"] if x["name"] == "width")["files"] = ["*.pfs"]   # files: string settings only
     bad["save_file"] = "width"
     bad["ram_mb"] = 4
+    bad["dedicated_core"] = "yes"
     p = mldriver.check_manifest(bad)
     for what in ("33.2 GB/h", "default of setting width", "pixel_format setting", "kind", "fmdt: true",
-                 "setting width: files", "save_file:", "ram_mb:"):
+                 "setting width: files", "save_file:", "ram_mb:", "dedicated_core:"):
         assert any(what in x for x in p), (what, p)
     return "%d settings, %d checks (v4l2)" % (len(m["settings"]), len(m["checks"]))
 

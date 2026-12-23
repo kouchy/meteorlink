@@ -581,6 +581,7 @@ class World:
         self.sound_events, self.sound_acked, self.sound_playing_until = [], set(), 0
         self.machine = {
             "cpu": {"mode": "automatic", "max_khz": None, "kept": None},
+            "cores": ("off", []),   # (mode, cores chosen)
             "timesource": {"mode": "gps", "servers": None},   # what the root program of the real machine would have set
             "prefs": {"bt_preferred": "AA:BB:CC:11:22:33", "auto_reconnect": True, "auto_output": True,
                       "order": ["bluetooth", "jack", "hdmi"], "keep_awake": True, "keep_awake_min": 5},
@@ -1106,6 +1107,23 @@ def cpu_change(w, now, p):
         return 409, {"error": "a night is running: the processor is not slowed down during a night"}
     w.machine["cpu"] = {"mode": p["mode"], "max_khz": khz, "kept": {"mode": p["mode"], "max_khz": khz}}
     return 200, cpu_state(w, now)
+
+
+def cores_state(w, now):
+    """Same answer as meteorlink.machine.cores.state(), for a PC with 8 cores of two processors each."""
+    mode, chosen = w.machine["cores"]
+    auto = [7, 6, 5, 4, 3, 2]
+    return {"cores": [{"id": i, "cpus": [i, i + 8], "slow": False} for i in range(8)], "mode": mode, "chosen": chosen, "most": 6,
+            "why_not": "", "next": {"off": [], "automatic": auto, "manual": chosen}[mode], "automatic": auto,
+            "used": [{"id": 7, "cpus": [7, 15], "camera": "cam1"}] if w.run and mode != "off" else []}
+
+
+def cores_change(w, now, p):
+    mode, ids = p.get("mode"), p.get("cores") or []
+    if mode not in ("off", "automatic", "manual") or any(i not in range(8) for i in ids) or mode == "manual" and not 1 <= len(ids) <= 6:
+        return 400, {"error": "mode: off, automatic or manual, with 1 to 6 cores"}
+    w.machine["cores"] = (mode, ids if mode == "manual" else [])
+    return 200, cores_state(w, now)
 
 
 def timesource_state(w, now):
@@ -3081,7 +3099,7 @@ POST_ROUTES = {
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
-    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change, "/api/machine/cpu": cpu_change,
+    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change, "/api/machine/cpu": cpu_change, "/api/machine/cores": cores_change,
     "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True, p),
     "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False, p), "/api/machine/net/known": net_known, "/api/machine/net/order": net_order,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
@@ -3241,6 +3259,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, sounds_get(w, now))
                 if path == "/api/machine/cpu":
                     return self.send_json(200, cpu_state(w, now))
+                if path == "/api/machine/cores":
+                    return self.send_json(200, cores_state(w, now))
                 if path == "/api/machine/timesource":
                     return self.send_json(200, timesource_state(w, now))
                 if path == "/api/clock":

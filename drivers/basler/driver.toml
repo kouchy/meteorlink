@@ -14,6 +14,7 @@ fmdt = true                         # basler_meteor_night feeds FMDT in real tim
 codecs = ["none", "zstd", "lz4"]    # those built into basler_meteor_night (libzstd-dev, liblz4 when make ran): check says
 needs = []                          # basler_meteor_night and the pylon SDK: see the check "program"
 save_file = "pfs"                   # configure --save FILE.pfs: the configuration the camera took, as a .pfs
+dedicated_core = true               # its thread that takes the frames goes to METEORLINK_DEDICATED_CPUS, the others stay out
 ram_mb = 4096                       # the frame pool of a night without --ram-mb: basler_meteor_night's own (about 50 s at 311 GB/h)
 
 [frame]

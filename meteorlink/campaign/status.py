@@ -20,7 +20,7 @@ from meteorlink.campaign.live import black_clip
 from meteorlink.recording.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
-from meteorlink.machine import cpu, netconf, power, timesource
+from meteorlink.machine import cores, cpu, netconf, power, timesource
 from meteorlink.recording.review import gt_count
 from meteorlink.campaign.nightname import default_night
 
@@ -203,6 +203,7 @@ class SysMonitor:
     def __init__(self):
         self.lock = threading.Lock()
         self.last, self.history = {}, []
+        self.cores = cores.Follower(STATE_DIR)   # Campaign stays off the cores of the cameras
         self._asked = {}                      # period asked by a page -> when it was last asked
         self._shown, self._mean = None, None  # the counters at the last measure, and at the last one of the curves
         self._swin_since = None
@@ -362,6 +363,7 @@ class SysMonitor:
         while True:
             try:
                 self._temp_tick()
+                self.cores.tick()
                 every = self.period()
                 tick = min(1.0, every)
                 power.ask(every if every < self.PERIOD else None)

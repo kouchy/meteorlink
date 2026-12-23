@@ -40,6 +40,9 @@
 #include <vector>
 
 #include <fcntl.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -466,7 +469,41 @@ static string pixel_name(EPixelType pt) {
     return n.empty() ? "Unknown" : n;
 }
 
+// A core for the camera: METEORLINK_DEDICATED_CPUS ("2", or "2,6" for the two processors of one core), given by the
+// night runner. The thread that takes the frames goes there before pylon starts, so that the threads of pylon, which it
+// creates, are there too; the disk and FMDT threads go back to the processors this program was started on.
+#ifdef __linux__
+static cpu_set_t g_start_cpus;
+static bool g_dedicated = false;
+
+static void take_dedicated_core() {
+    const char* list = getenv("METEORLINK_DEDICATED_CPUS");
+    if (!list || !*list) return;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    istringstream in(list);
+    for (string s; getline(in, s, ',');) {
+        const int c = atoi(s.c_str());
+        if (c >= 0 && c < CPU_SETSIZE) CPU_SET(c, &set);
+    }
+    if (sched_getaffinity(0, sizeof(g_start_cpus), &g_start_cpus) == 0 && sched_setaffinity(0, sizeof(set), &set) == 0) {
+        g_dedicated = true;
+        logmsg(string("(II) frames taken on the processor ") + list + ", dedicated to this camera");
+    } else
+        logmsg(string("(WW) processor ") + list + " not taken: " + strerror(errno));
+}
+
+static void leave_dedicated_core() {
+    if (g_dedicated && sched_setaffinity(0, sizeof(g_start_cpus), &g_start_cpus) != 0)
+        logmsg(string("(WW) a thread stays on the processor of the camera: ") + strerror(errno));
+}
+#else
+static void take_dedicated_core() {}
+static void leave_dedicated_core() {}
+#endif
+
 static void disk_thread(const Options& o, Pool& pool, Queue& q) {
+    leave_dedicated_core();
     int fd = -1;
     FILE* csv = nullptr;
     steady::time_point seg_start;
@@ -688,6 +725,7 @@ static atomic<int> g_fmdt_black(0);         // black level currently used for FM
 static atomic<double> g_fmdt_bg_sigma(0.0); // measured background noise (status line)
 
 static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
+    leave_dedicated_core();
     int fd = -1;
     int session = 0;
     long long fmdt_frame = 0;
@@ -1161,6 +1199,7 @@ int main(int argc, char** argv) {
         return false;
     };
 
+    take_dedicated_core();
     PylonInitialize();
     Pool pool;
     Queue q_disk, q_fmdt;

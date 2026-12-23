@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
 from meteorlink.machine import sounds
-from meteorlink.machine import cpu, timesource
+from meteorlink.machine import cores, cpu, timesource
 from meteorlink.recording import replay
 from meteorlink import roles
 
@@ -46,6 +46,7 @@ def acknowledge(p):
     return sounds.acknowledge(p)
 
 
+GATE = cores.Gate(lambda: machine.night_running())   # images decoded for the page: the night comes first (cores.py)
 VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
 
@@ -226,6 +227,10 @@ class Handler(BaseHTTPRequestHandler):
         """/api/machine/cpu: the mode and the frequency of the processor (cpu.state)."""
         return self.send_json(200, cpu.state())
 
+    def get_cores(self, q):
+        """/api/machine/cores: the cores kept for the cameras, the choice and those in use (cores.state)."""
+        return self.send_json(200, cores.state(STATE_DIR))
+
     def get_timesource(self, q):
         """/api/machine/timesource: the time source chosen (GPS or Internet) and what chrony uses (timesource.state)."""
         return self.send_json(200, timesource.state())
@@ -248,11 +253,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_black_measure(self, q):
         """/api/black/measure: the dark end of the frames being acquired, to choose the black level of FMDT."""
-        return self.send_json(*black_measure((q.get("camera") or [None])[0] or None))
+        with GATE.heavy():
+            res = black_measure((q.get("camera") or [None])[0] or None)
+        return self.send_json(*res)
 
     def get_compress_estimate(self, q):
         """/api/compress/estimate: ratio and speed of the lossless codecs on the frames being acquired."""
-        return self.send_json(*compress_estimate((q.get("camera") or [None])[0] or None))
+        with GATE.heavy():
+            res = compress_estimate((q.get("camera") or [None])[0] or None)
+        return self.send_json(*res)
 
     def get_machine_net(self, q):
         """/api/machine/net: the interfaces, the Wi-Fi access point and the RDP server as seen from this browser's
@@ -308,7 +317,9 @@ class Handler(BaseHTTPRequestHandler):
         """/api/replay/info?folder=: the timeline of a night, its frames and what FMDT detected (review.replay_info);
         404 for a folder that is not a night."""
         try:
-            return self.send_json(200, replay_info(q))
+            with GATE.heavy(slot=False):
+                info = replay_info(q)
+            return self.send_json(200, info)
         except ValueError as e:
             return self.send_json(404, {"error": str(e)})
 
@@ -332,7 +343,8 @@ class Handler(BaseHTTPRequestHandler):
         """/api/replay/frame.png?folder=&g=: one frame of a night as the page shows it (g < 0: the newest one), its
         facts in the X-Frame-Meta header; with pack=deflate its compact form (frames.planes_of, meta "pack")."""
         try:
-            png, meta = replay_frame(q)
+            with GATE.heavy():
+                png, meta = replay_frame(q)
         except (ValueError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
@@ -342,7 +354,8 @@ class Handler(BaseHTTPRequestHandler):
         """/api/frame.png: the newest frame of the acquisition running (night or preview), its facts in X-Frame-Meta;
         with pack=deflate or pack=zstd its compact form (meta "pack"); 404 when nothing runs."""
         try:
-            png, meta = live_frame(q)
+            with GATE.heavy():
+                png, meta = live_frame(q)
         except (ValueError, KeyError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
@@ -369,7 +382,8 @@ class Handler(BaseHTTPRequestHandler):
                             os.remove(old)
                 fd, path = tempfile.mkstemp(dir=STATE_DIR, prefix=".video-", suffix=".mp4")
                 os.close(fd)
-                info = replay_video(q, path)
+                with GATE.heavy(slot=False):
+                    info = replay_video(q, path)
             except (ValueError, OSError, RuntimeError) as e:
                 bad = isinstance(e, video.VideoError) or str(e).startswith("folder not allowed")
                 return self.send_json(400 if isinstance(e, video.VideoError) else 404 if bad else 503, {"error": str(e)})
@@ -391,7 +405,8 @@ class Handler(BaseHTTPRequestHandler):
         if q.get("fmt", ["web"])[0] == "orig":  # the file written by FMDT, as is
             return self.send_file(path, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % name})
         try:
-            web = web_clip(path)
+            with GATE.heavy():
+                web = web_clip(path)
         except (OSError, RuntimeError) as e:
             return self.send_json(500, {"error": str(e)})
         return self.send_file(web, "video/mp4", {"Content-Disposition": 'inline; filename="%s"' % name})
@@ -401,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/cameras": get_cameras, "/api/preflight": get_preflight,
         "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
-        "/api/machine/cpu": get_cpu, "/api/machine/timesource": get_timesource,
+        "/api/machine/cpu": get_cpu, "/api/machine/cores": get_cores, "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
@@ -426,6 +441,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "not found"})
         except BrokenPipeError:
             pass
+        except cores.Busy as e:
+            return self.send_json(503, {"error": str(e)})
         except Exception as e:  # keep serving whatever happens
             return self.send_json(500, {"error": "%s: %s" % (type(e).__name__, e)})
 
@@ -483,6 +500,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/cpu": cpu.change,
+                  "/api/machine/cores": lambda p: cores.change(p, STATE_DIR),
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/machine/net/known": netconf.api_known,

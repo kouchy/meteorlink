@@ -331,6 +331,15 @@
     <select id="cpuMax" aria-labelledby="cpuMaxL" data-op></select></div>
   <p class="note warnc" id="cpuWarn" hidden></p>
   <p class="note" id="cpuWhy"></p>
+  <h3>Cores of the cameras</h3>
+  <p class="note">A core dedicated to a camera only takes its frames: the detection, the compression, the images decoded for the
+    people who look at this page stay on the other cores. One core per camera, for the nights started <b>after</b> the choice.
+    Whatever is chosen, the images of the page are decoded at a low priority during a night, a few at a time.</p>
+  <table class="chk" id="coNow"><tr><td class="muted">—</td></tr></table>
+  <div class="row" id="coSet" hidden><span>Dedicated cores</span>
+    <span class="seg" role="group" aria-label="Dedicated cores" id="coMode"><button type="button" data-co="off" data-op>None</button><button type="button" data-co="automatic" data-op>Automatic</button><button type="button" data-co="manual" data-op>Chosen</button></span>
+    <span class="seg" role="group" aria-label="Cores that may be dedicated" id="coList" hidden></span></div>
+  <p class="note" id="coWhy"></p>
   </div>
   <div class="msec" id="mc-clock">
   <h2><ui-icon name="clock"></ui-icon>Chrony</h2>

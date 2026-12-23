@@ -42,7 +42,7 @@ import subprocess
 import sys
 import time
 
-from meteorlink.machine import timesource
+from meteorlink.machine import cores, timesource
 from meteorlink.recording import layout
 
 STATUS_FINAL = ("finished", "refused", "failed")
@@ -59,6 +59,7 @@ CLOCK_WAIT_S = 600         # after a restart of the machine: time left to chrony
 DISK_WAIT_S = 900          # on a resume: time left to the disk of the night to be mounted (Campaign mounts it at its start)
 CAMERA_WAIT_S = 300        # on a resume: time left to the camera to be seen by its driver (USB after a restart)
 WAIT_STEP_S = 5
+CORES_S = 5                # how often the cores taken by the cameras are looked at (cores.py)
 DRIVER_UP_S = 8            # the driver has lived this long: the night is "running" (a refusal comes before)
 SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this long (its handlers installed)
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
@@ -254,7 +255,11 @@ def fmdt_args(preset, live):
 # ------------------------------------------------------------------------------------------------------------------ #
 class Runner:
     def __init__(self, state_dir, rid=None):
-        self.rid = rid
+        self.rid, self.state_dir = rid, state_dir
+        self.core = None           # the processors dedicated to the camera of this night (cores.py)
+        self.cpus = None           # those of everything else, as last applied
+        self.core_next = 0.0
+        self.up = False            # the driver has lived DRIVER_UP_S
         self.f = files(state_dir, rid)
         self.plan = read_json(self.f["plan"])
         self.run = {}
@@ -494,6 +499,52 @@ class Runner:
             self.gps_next = time.time() + GPS_RETRY_S
             self.start_gps(out, launch)
 
+    # --- the cores -------------------------------------------------------------------------------------------------
+    # Never in the way of the night: whatever fails here, it is recorded without a core of its own.
+    def take_core(self):
+        conf = self.plan.get("cores") or {}
+        if conf.get("mode") in (None, "off") or not cores.can():
+            return
+        name = (self.plan.get("driver") or {}).get("name")
+        if not (self.plan.get("driver") or {}).get("dedicated_core"):
+            self.say("(II) no core dedicated to this camera: the %s driver does not use one" % name)
+            return
+        try:
+            self.core = cores.claim(self.state_dir, self.rid, conf, self.plan.get("camera_name") or "")
+        except (OSError, ValueError) as e:
+            self.say("(WW) no core dedicated to this camera: %s" % e)
+            return
+        self.say("(II) processor %s dedicated to the camera" % ", ".join(map(str, self.core)) if self.core else
+                 "(WW) no core dedicated to this camera: none is left to give")
+
+    def give_core_back(self):
+        self.core = None
+        try:
+            cores.release(self.state_dir, self.rid)
+        except (OSError, ValueError) as e:
+            self.say("(WW) the core of the camera is not given back: %s" % e)
+
+    def tend_cores(self, now=None):
+        """Everything of this night but the thread that takes the frames stays off the cores of the cameras, those of
+        the other nights too (they come and go). What is started later inherits it from this process."""
+        if not cores.can() or now is not None and now < self.core_next:
+            return
+        self.core_next = (now or 0) + CORES_S
+        try:
+            if self.core and self.up and not cores.on(cores.session(self.driver.pid), self.core):
+                self.say("(WW) the camera driver did not take its core (a program built before this was added? build it "
+                         "again): given back")
+                self.give_core_back()
+            cpus = cores.others(self.state_dir)
+            if cpus == self.cpus or self.cpus is None and not cores.claims(self.state_dir):
+                return
+            self.cpus = cpus
+            cores.move([os.getpid()] + [p.pid for p in (self.fmdt, self.gps, self.packer) if p is not None], cpus)
+            if self.driver is not None:
+                cores.move(cores.session(self.driver.pid), cpus, but=self.core)
+        except (OSError, ValueError) as e:
+            self.say("(WW) cores of the cameras: %s" % e)
+
     # --- the processes -------------------------------------------------------------------------------------------
     def start_gps(self, out, launch):
         if not self.time_log() or self.term:
@@ -538,6 +589,9 @@ class Runner:
         log.flush()
         self.say("(II) camera driver: %s" % " ".join(cmd))
         env = dict(os.environ, **(p["driver"].get("env") or {}))
+        env.pop(cores.ENV, None)
+        if self.core:   # started on the other cores as everything else: it puts its thread that takes the frames there
+            env[cores.ENV] = ",".join(map(str, self.core))
         self.driver = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
                                        cwd=os.path.dirname(p["driver"]["binary"]), start_new_session=True)
         self.driver_t0 = time.monotonic()   # its own process group: killed whole (a wrapper and its program)
@@ -654,7 +708,9 @@ class Runner:
         cmd = self.pack_cmd(out, runs)
         if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # this runner is a systemd unit
             unit = "meteorlink-pack-%s%s" % (self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
-            r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, "-p", "Nice=15",
+            busy = cores.claims(self.state_dir)   # another camera still records on a core of its own
+            stay = ["-p", "CPUAffinity=" + " ".join(map(str, sorted(cores.others(self.state_dir))))] if busy else []
+            r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, *stay, "-p", "Nice=15",
                                 "-p", "IOSchedulingClass=idle", "-E", "MLPACK_LOG=" + log, "--",
                                 "/bin/sh", "-c", 'exec "$@" >> "$MLPACK_LOG" 2>&1', "sh"] + cmd,
                                capture_output=True, text=True, timeout=30)
@@ -784,6 +840,8 @@ class Runner:
                 return 0
         else:
             self.say("(WW) no detection during this night: %s" % (p["fmdt"].get("why_off") or "FMDT off"))
+        self.take_core()
+        self.tend_cores()
         self.start_gps(out, launch)
         self.usr1 = False   # asked while the runner waited: FMDT starts with the values of now anyway
         self.start_driver(out, fifo)
@@ -839,6 +897,7 @@ class Runner:
                 self.tend_fmdt(out, launch, fifo, now)
                 self.tend_pack(out)
             self.tend_time_log(out, launch)
+            self.tend_cores(now)
             if now - last_save >= 5:
                 last_save = now
                 self.save()
@@ -884,6 +943,8 @@ class Runner:
             pass
         if self.driver and rc is not None:
             self.say("(II) camera driver ended (exit code %s)" % rc)
+        if self.core:
+            self.give_core_back()
         # FMDT: the driver closed the FIFO, FMDT reads to its end and writes its tracks. One that still waits in
         # open() (no writer ever came) gets an empty writer, so it sees the end.
         if self.fmdt is not None:

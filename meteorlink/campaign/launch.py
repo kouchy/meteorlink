@@ -17,6 +17,7 @@ from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
+from meteorlink.machine import cores
 from meteorlink.recording import layout
 
 START_LOCK = threading.Lock()
@@ -168,11 +169,13 @@ def plan_of(p):
         fm.update(enabled=True, preset=pre)
     plan = {"out": out, "night": nightn or os.path.basename(out), "layout": layout.NIGHT_LAYOUT if night_root else None,
             "until": until or None, "duration_min": dur or None,
-            "driver": {"name": m["name"], "binary": d["binary"], "probe_args": drivers.search_args(m["name"])}, "camera": cam["id"],
+            "driver": {"name": m["name"], "binary": d["binary"], "probe_args": drivers.search_args(m["name"]),
+                       "dedicated_core": bool(m.get("dedicated_core"))}, "camera": cam["id"],
             "camera_label": "%s%s" % (cam.get("model") or cam["id"], " SN %s" % cam["serial"] if cam.get("serial") else ""),
             "camera_name": cam_name, "camera_key": key,
             "camera_model": cam.get("model"), "camera_serial": cam.get("serial"),
             "settings": settings, "compress": comp, "time_log": p.get("time_log", p.get("gps_log", True)) is not False,   # (gps_log: its name before)
+            "cores": cores.config(),   # as chosen now: a change is for the nights started after it
             "force": bool(p.get("force")), "mount": nightrun.mount_of(out),
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}

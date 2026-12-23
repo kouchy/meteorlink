@@ -77,6 +77,22 @@ with **● Live**.
 
 The choice is kept when the machine restarts. During a night, only the full speed can be chosen.
 
+### When several people look at the page
+
+During a night, the images and the videos asked by the people connected are decoded at a low priority, a few at a time.
+With many people, their images come more slowly; the recording does not wait for them. There is nothing to choose.
+
+**Cores of the cameras** goes further: a core of the processor only takes the frames of a camera, one core per camera.
+The detection, the compression and the page stay on the other cores.
+
+- **None**: the default.
+- **Automatic**: MeteorLink takes the best cores, never the first one, and leaves two to the rest.
+- **Chosen**: you choose the cores; the first one goes to the first camera started.
+
+The choice is for the nights started after it. In our trial on a Raspberry Pi 5 the low priority was enough, and a dedicated
+core brought nothing more: try it on a short night before you rely on it. It does not help when the memory or the disk
+is what slows the machine down. The other programs of the machine may still use the core.
+
 ## The network
 
 **Machine → Network** shows each interface, what it is for (it serves a network, or joins one), the devices connected

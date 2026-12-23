@@ -127,6 +127,7 @@ then falls back to a PNG.
 | `POST /api/storage/timezone` | `tz` (`""`: the one of the machine) | the time zone of the site, for the names of the nights |
 | `POST /api/mount` | | mount the known disks marked *automatic* |
 | `GET /api/machine/cpu`, `POST /api/machine/cpu` | `mode=automatic\|performance`, `max_khz` (`null`: full speed) | the mode of the processor and its highest frequency |
+| `GET /api/machine/cores`, `POST /api/machine/cores` | `mode=off\|automatic\|manual`, `cores` (ids, for `manual`) | the cores dedicated to the cameras: the choice (for the nights started after it), those in use |
 | `GET /api/machine/timesource`, `POST /api/machine/timesource` | `mode=gps\|internet`, `servers` | the time source chrony follows |
 | `GET /api/machine/net` | | the interfaces (`net`: `ifaces`, `internet`, `mdns`, `you`), Wi-Fi and remote desktop, cached 5 s; `change`: the change of the network waiting for its confirmation (`pending`, with `remaining_s`) and the last one; `rows`: the lines of the page |
 | `GET /api/machine/net/scan` | `iface`, `rescan=1` | the Wi-Fi networks in reach |

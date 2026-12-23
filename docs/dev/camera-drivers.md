@@ -86,6 +86,7 @@ whose manifest fails it is never run (Start shows its error).
 | `[[checks]]` | optional: the pre-flight checks the driver runs (below) |
 | `save_file` | optional: the name of a `string` setting that has `files`: `configure --save FILE` writes such a file ([configure](#configure)) |
 | `reset` | optional, `true`: `configure --reset` puts the controls of the camera back to their defaults first ([configure](#configure)); Campaign's ↺ Reset uses it |
+| `dedicated_core` | optional, `true`: the program knows how to use a core of its own. When the night has one, `METEORLINK_DEDICATED_CPUS` holds its processors (`3`, or `3,7`): the thread that takes the frames moves there by itself, before its library creates threads; every other thread stays on the processors the program was started on. Without the variable: nothing to do |
 | `ram_mb` | optional: the frame pool of a night when `--ram-mb` is not given, in MB (Basler: 4096; the drivers of `mldriver.py` take it, else 1024). Campaign shows it as the default of **RAM frame pool** |
 
 A **setting** is what the Camera tab shows as one field, without knowing the camera:

@@ -220,6 +220,35 @@ the program asks it instead of writing the governor. The choice is kept in `/etc
 system had set at boot, and set again at each boot by `meteorlink-cpu.service`. Tried on a Raspberry Pi 5; the Intel and
 AMD cases are tested on simulated files only (`dev/test_cpu.py`).
 
+### cores: the acquisition out of the way of the rest
+
+`meteorlink/machine/cores.py` has two protections, without any right and the same on ARM, Intel and AMD.
+
+**The page.** `Gate` surrounds the routes of `web.py` that decode (`heavy()`). While a night runs, the thread of the request
+gets nice 10 and the idle class of the disk (the `ffmpeg` it starts inherits both), and one request per four processors
+decodes at a time; the others wait up to 15 s, then get a 503. A priority of a thread can be lowered but not raised back:
+this works because each request has a thread of its own (HTTP/1.0). A new route that decodes goes through `GATE.heavy()`.
+
+**A core per camera** (off by default). The choice is in `~/.config/meteorlink/cores.json`, and copied in the plan of a
+night when it starts. The runner claims a physical core (`cores.json` of the state folder, under a lock; a claim is dead
+with its process) and gives it to the driver in `METEORLINK_DEDICATED_CPUS`. The driver is started on the *other* cores and
+moves its own thread: a program built before this existed stays harmless there, and the runner gives the core back when
+no thread took it. Runners (every 5 s) and Campaign move their threads off all the cores claimed (`others()`).
+
+Measured on a Raspberry Pi 5 on 2026-12-23, with the camera emulator of pylon (2048 x 1536, Mono8, 25 frames/s, 17 s per
+case) and 8 clients that read the images of a night. No frame was lost in any case.
+
+| Case | Longest gap between two frames | Gaps over 45 ms |
+|---|---|---|
+| nobody connected | 41.5 ms | 0 of about 410 |
+| 8 clients, no protection | 54.6 ms | 36 |
+| 8 clients, low priority | 45.3 ms | 1 |
+| 8 clients, low priority and dedicated core | 45.5 ms | 1 |
+
+With four more programs that saturate the memory at a normal priority, the dedicated core did not help either (37 and 44
+late frames without it, 47 and 44 with it): the memory is shared by all the cores. The emulator also makes its images on
+the dedicated core, which a real camera does not: this has to be measured again with one.
+
 ### power: what is measured, and what it covers
 
 `meteorlink/machine/power.py` gives the tile *Power* of Monitor (`state()`, in `/api/status` under `sys.power`). No

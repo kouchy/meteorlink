@@ -160,6 +160,8 @@ def check_manifest(m):
         p.append("ram_mb: the frame pool of a night without --ram-mb, in MB (16 to 1048576)")
     if not isinstance(m.get("reset", False), bool):
         p.append("reset: true (configure --reset puts the camera controls back to their defaults) or false")
+    if not isinstance(m.get("dedicated_core", False), bool):
+        p.append("dedicated_core: true (its thread that takes the frames goes to METEORLINK_DEDICATED_CPUS) or false")
     if not isinstance(m.get("needs", []), list) or not all(isinstance(x, str) for x in m.get("needs", [])):
         p.append("needs: a list of program names")
     fr = m.get("frame")

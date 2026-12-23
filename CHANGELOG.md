@@ -26,6 +26,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   the network).
 - Machine tab, section Processor: automatic or performance, and the highest frequency, on Intel, AMD and ARM; kept when
   the machine restarts (install step `cpu`).
+- During a night, the images and videos asked by the page are decoded at a low priority, a few at a time: many people
+  connected no longer delay the frames of the camera.
+- Machine tab, section Processor: a core dedicated to each camera (off by default; the Basler driver has to be built again).
 - Monitor, tile Power: the watts measured and what they cover (Raspberry Pi 5, Intel and AMD through RAPL, a battery in
   use), and what the USB devices of a Raspberry Pi may ask, device by device in a bubble (install step `power`).
 - *Refresh every* (⚙) is followed by the machine: processor, memory, temperature and power are measured as often as the
