@@ -118,6 +118,27 @@ LISTEN 0      128             [::]:22            [::]:*
 MISSING = object()   # value of an override: the tool is not installed
 
 
+# iw phy phy0 channels (a Raspberry Pi 5, country FR): 36 to 48 free, 52 with radar detection, 149 not allowed, 153 free
+IW_CHANNELS = """Band 1:
+\t* 2412 MHz [1] 
+\t  Maximum TX power: 20.0 dBm
+\t  Channel widths: 20MHz HT40+
+Band 2:
+""" + "".join("\t* %d MHz [%d] \n\t  Maximum TX power: 20.0 dBm\n\t  Channel widths: 20MHz HT40- HT40+ VHT80\n" % (5000 + 5 * c, c) for c in (36, 40, 44, 48)) + """\t* 5260 MHz [52] 
+\t  Maximum TX power: 20.0 dBm
+\t  Radar detection
+\t  Channel widths: 20MHz HT40- HT40+ VHT80
+\t* 5745 MHz [149] (disabled)
+\t* 5765 MHz [153] 
+\t  Maximum TX power: 14.0 dBm
+\t  Channel widths: 20MHz HT40- HT40+ VHT80
+\t* 5500 MHz [100] 
+\t  Maximum TX power: 20.0 dBm
+\t  Channel widths: 20MHz HT40- HT40+ VHT80
+"""
+IW_REG = "global\ncountry FR: DFS-ETSI\n\t(2400 - 2483 @ 40), (N/A, 20), (N/A)\n\nphy#0\ncountry 99: DFS-UNSET\n\t(2402 - 2482 @ 40), (6, 20), (N/A)\n"
+
+
 def runner(**over):
     """A stand-in for machine.net_run: answers the commands of net_gather() with the recorded outputs. An override
     replaces one answer: its value is a text (exit status 0), a pair (status, text) or MISSING. Keys: nm_device,
@@ -129,7 +150,7 @@ def runner(**over):
             "stations": STATIONS, "neigh": NEIGH, "ip_addr": IP_ADDR, "grdctl": GRDCTL, "version": "50.0-0ubuntu1",
             "user_unit": (3, "inactive\n"), "headless_unit": (3, "inactive\n"), "system_unit": "active\n", "system_enabled": "enabled\n", "ss": SS,
             "ip_addrs": IP_ADDRS, "ip_link": IP_LINK, "routes": ROUTES, "route_get": ROUTE_GET, "connectivity": "full\n",
-            "hostname": "meteor\n", "avahi_unit": "active\n", "avahi_conf": AVAHI_CONF}
+            "hostname": "meteor\n", "avahi_unit": "active\n", "avahi_conf": AVAHI_CONF, "iw_channels": IW_CHANNELS, "iw_reg": IW_REG}
     base.update({"nm_iface:" + u: v for u, v in NM_IFACE.items()})
     base.update(NET_FILES)
     base.update(over)
@@ -141,7 +162,8 @@ def runner(**over):
             return "connectivity" if "networking" in cmd else "nm_iface:" + cmd[-1] if "connection.type" in c else \
                 "nm_sec" if "802-11-wireless-security" in c else "nm_conn" if "connection.id" in c else "nm_active" if "--active" in c else "nm_device"
         if cmd[0] == "iw":
-            return "stations" if "station" in cmd else "iw_info" if "info" in cmd else "iw_dev"
+            return "stations" if "station" in cmd else "iw_info" if "info" in cmd else "iw_reg" if "reg" in cmd else \
+                "iw_channels" if "channels" in cmd else "iw_dev"
         if cmd[0] == "ip":
             if "neigh" in cmd:
                 dev = cmd[cmd.index("dev") + 1]

@@ -39,6 +39,7 @@ power-key|A short press of the power button does nothing (system, login screen, 
 hostname|Name of the machine: how a computer or a phone on its networks reaches it (NAME.local)|rec|-|root|danger
 ssh|SSH server|rec|opt|root|
 rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode; only with a graphical interface)|opt|-|root|
+wifi-country|Country of the Wi-Fi radio: the channels and the power its law allows, the 5 GHz band for the access point|opt|-|root|
 wifi-ap|Wi-Fi access point (NetworkManager)|opt|-||danger
 net-roles|Role of each network interface (serves a network or is a client of one) and the way back in|opt|-||danger
 mdns|The name of the machine published on every network of the machine (Avahi, mDNS)|rec|-|root|
@@ -104,6 +105,9 @@ HTTP_NFT="$R$HTTP_NFT_PATH"
 HTTP_UNIT=meteorlink-http.service
 HTTP_UNIT_FILE="$ETC/systemd/system/$HTTP_UNIT"
 NAME_DEFAULT=meteorlink
+WIFI_COUNTRY_UNIT=meteorlink-wifi-country.service
+WIFI_COUNTRY_UNIT_FILE="$ETC/systemd/system/$WIFI_COUNTRY_UNIT"
+ZONE_TAB="$R/usr/share/zoneinfo/zone1970.tab"
 RFKILL_RULE="$ETC/udev/rules.d/71-rfkill-plugdev.rules"
 WP_USER_CONF="$HOME/.config/wireplumber/wireplumber.conf.d/51-bluez-no-seat.conf"
 IDX_UNITS="localsearch-3.service localsearch-control-3.service localsearch-writeback-3.service"
@@ -533,6 +537,86 @@ apply_fmdt_build() {
     [ "$had" = 1 ] || mf_add fmdt-build build "$FMDT_DIR/build"
 }
 remove_fmdt_build() { rm_builds fmdt-build; }
+
+# ================================================================================================================ #
+# wifi-country: the country the Wi-Fi radio is used in (its regulatory domain). Without one Linux follows the rules
+# common to every country: fewer channels, less power, and on most cards no access point on the 5 GHz band. Set at
+# every boot by a unit of its own (iw reg set), before NetworkManager starts the access point. A card that takes its
+# rules from what it hears around (Intel) does not follow it.
+# ================================================================================================================ #
+gen_wifi_country_unit() {
+    cat << EOF
+[Unit]
+Description=MeteorLink: country of the Wi-Fi radio ($1)
+Before=NetworkManager.service wpa_supplicant.service
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/iw reg set $1
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+country_ok() { case "$1" in [A-Z][A-Z]) return 0 ;; esac; return 1; }
+country_now() { probe iw reg get 2> /dev/null | sed -n '/^global/,/^$/s/^country \([A-Z][A-Z]\):.*/\1/p' | head -1 || true; }
+country_of_timezone() {                                # the country of the time zone of the machine, when it names one
+    local tz; tz="$(probe timedatectl show -p Timezone --value 2> /dev/null || true)"
+    [ -n "$tz" ] && [ -r "$ZONE_TAB" ] || return 0
+    awk -F'\t' -v tz="$tz" '$3 == tz { split($1, c, ","); print c[1]; exit }' "$ZONE_TAB"
+}
+offered_wifi_country() { [ -n "$(probe nmcli -t -f DEVICE,TYPE device 2> /dev/null | sed -n '/:wifi$/p' | head -1 || true)" ]; }
+check_wifi_country() {
+    local want now rc=0
+    want="$(answer_get WIFI_COUNTRY || true)"; now="$(country_now)"
+    if ! country_ok "$want"; then st missing "no country chosen with this script; the radio follows ${now:-the rules common to every country} now"; return; fi
+    file_cmp "$WIFI_COUNTRY_UNIT_FILE" "$(gen_wifi_country_unit "$want")" || rc=$?
+    case "$rc" in
+        0) if [ "$(unit_state is-enabled "$WIFI_COUNTRY_UNIT")" != enabled ]; then st differs "$WIFI_COUNTRY_UNIT is not enabled"
+           elif [ "$now" != "$want" ]; then st differs "the country chosen is $want, the radio follows ${now:-no country} now"
+           else st installed "country $want, set at every boot"; fi ;;
+        1) st differs "$WIFI_COUNTRY_UNIT_FILE does not set the country $want" ;;
+        2) st missing "no $WIFI_COUNTRY_UNIT_FILE (country chosen: $want)" ;;
+        *) st unknown "$WIFI_COUNTRY_UNIT_FILE cannot be read without root" ;;
+    esac
+}
+apply_wifi_country() {
+    local def ans cc src old rep="" tries=0
+    info "The country this machine is used in: its two letters (ISO 3166: FR, BE, CH, DE, ES, IT, GB, US...). The Wi-Fi radio"
+    info "then uses the channels and the power its law allows, and may start an access point on the 5 GHz band."
+    info "Abroad for a campaign: run this step again there."
+    while :; do   # asked here and not through ask_value: a country is saved only once it is valid
+        def="$(answer_get WIFI_COUNTRY || true)"; [ -n "$def" ] || def="$(country_now)"; [ -n "$def" ] || def="$(country_of_timezone)"
+        if [ "$YES" = 1 ] && [ -z "$def" ]; then
+            info "no country is known and none is guessed (--yes): give it in METEORLINK_WIFI_COUNTRY, or run this step without --yes"; return 10
+        fi
+        if [ "$YES" = 1 ]; then ans="$def"; info "Country of the Wi-Fi radio: $def (--yes)"
+        else printf '    %s [%s]: ' "Country of the Wi-Fi radio" "$def"; ans=""; IFS= read -r ans || echo; ans="${ans:-$def}"; fi
+        cc="$(printf '%s' "$ans" | tr 'a-z' 'A-Z')"
+        if country_ok "$cc"; then break; fi
+        info "not a country: '$ans' (two letters)"; tries=$((tries + 1))
+        if [ "$YES" = 1 ] || [ "$tries" -ge 3 ]; then return 1; fi
+    done
+    command -v iw > /dev/null 2>&1 || { info "iw is not installed: it comes with the step more-packages (install/install.sh --only more-packages)"; return 1; }
+    apt_install wifi-country wireless-regdb || return 1   # the rules of each country
+    answer_set WIFI_COUNTRY "$cc"
+    src="$(tmpf wifi-country)"; gen_wifi_country_unit "$cc" > "$src"
+    # the unit of another country, as this script wrote it: replaced without a question nor a backup
+    old="$(read_file "$WIFI_COUNTRY_UNIT_FILE" 2> /dev/null | sed -n 's|^ExecStart=/usr/sbin/iw reg set \([A-Z][A-Z]\)$|\1|p' | head -1 || true)"
+    if [ -n "$old" ] && file_cmp "$WIFI_COUNTRY_UNIT_FILE" "$(gen_wifi_country_unit "$old")"; then rep=--replace; fi
+    write_file --root $rep wifi-country "$src" "$WIFI_COUNTRY_UNIT_FILE" 644 || return $?
+    run --root systemctl daemon-reload || return 1
+    enable_units wifi-country system "$WIFI_COUNTRY_UNIT" || return 1
+    run --root systemctl restart "$WIFI_COUNTRY_UNIT" || return 1   # set right away too; the access point is not restarted
+    next "Machine tab, Network, the Wi-Fi card, Change: the band 5 GHz is offered when the card allows it in $cc."
+}
+remove_wifi_country() {
+    local before; before="$(mf_lines wifi-country file)"
+    rm_units wifi-country; rm_files wifi-country
+    if [ "$before" != "$(mf_lines wifi-country file)" ]; then
+        run --root systemctl daemon-reload || true
+        info "the radio keeps its country until the next start of the machine"
+    fi
+    rm_pkgs wifi-country
+}
 
 # ================================================================================================================ #
 # usbfs memory: Pylon needs more than the 16 MB default to stream in USB3

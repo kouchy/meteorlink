@@ -31,6 +31,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   clip is the same file a few seconds later.
 - FMDT presets: **Clip of each meteor** can be unticked. The night then writes no clip (the Viewer shows every meteor
   anyway), and Monitor and the chime count the meteors from what FMDT says.
+- Machine, Network: the access point of the machine can be put on the 5 GHz band (the channels without radar, up to 80 MHz
+  wide) when its Wi-Fi card allows it; the new installer step `wifi-country` sets the country of the radio, which some
+  cards need for it.
 - Installer: two optional steps for a machine without a graphical interface (Ubuntu Server, a Raspberry Pi):
   `bluetooth` (BlueZ: a keyboard, a mouse, a speaker, paired from the Machine tab) and `audio` (PipeWire, WirePlumber:
   the sound of the machine). The Machine tab shows Bluetooth and Sound when each is there, one without the other.

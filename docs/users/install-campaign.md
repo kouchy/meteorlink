@@ -123,6 +123,7 @@ adapts to what the machine has:
 | a GPS (`gps`, `chrony-gps`) | the clock follows Internet servers; the GPS is neither shown nor checked |
 | chrony | the clock is not checked: a warning before a night, never a refusal |
 | `more-packages` | no sound without numpy, no compressed segment without zstandard or lz4, no video, clip nor demo camera without ffmpeg, no disk mounted from the page without udisks2 |
+| `wifi-country` | the Wi-Fi radio follows the rules common to every country, not those of yours; some cards then refuse an access point on the 5 GHz band |
 | `audio` (a machine without a graphical interface) | the machine plays no sound: the alerts are played by the browsers |
 | `bluetooth` (a machine without a graphical interface) | no Bluetooth keyboard, mouse nor speaker; the section Bluetooth of the Machine tab is not shown |
 | `timesource`, `cpu`, `power`, `polkit-disks`, `polkit-net` | their section of the Machine tab only shows, and says which step lets it change things |

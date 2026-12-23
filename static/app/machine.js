@@ -239,23 +239,31 @@ function netForm() {
 // the Wi-Fi: access point (name, passphrase, channel, width, address) or client of a network seen or typed
 function wifiForm(x, box) {
   const ap = x.role === 'ap', A0 = (NETW.ch || {}).ap || {}, A = !A0.iface || A0.iface === x.iface ? A0 : {};   // the access point profile of this card
-  const chans = ['<option value="0">auto</option>'].concat([...Array(13)].map((_, i) => `<option${A.channel === i + 1 ? ' selected' : ''}>${i + 1}</option>`))
-    .concat(A.channel > 13 ? [`<option value="keep" selected>${A.channel} (kept)</option>`] : []).join('');   // a 5 GHz channel set by hand is not lost by changing something else
-  const wsel = v => A.width === v ? ' selected' : '', wkeep = A.width && !['auto', '20', '40'].includes(A.width);
+  // the band: 2.4 GHz, or 5 GHz when the radio of this card may start an access point there (its country, its rules)
+  const RD = ((NETW.ch || {}).radio || {})[x.iface] || {ap5: [], w80: false, country: null};
+  const CH = {bg: [...Array(13)].map((_, i) => i + 1), a: RD.ap5}, band0 = A.band === 'a' ? 'a' : 'bg';
+  const kept = !!A.channel && !(CH[band0] || []).includes(A.channel);   // a channel set by hand that is not offered: not lost by changing something else
+  const chanOpts = b => '<option value="0">auto</option>' + CH[b].map(c => `<option${b === band0 && A.channel === c ? ' selected' : ''}>${c}</option>`).join('') +
+    (kept && b === band0 ? `<option value="keep" selected>${A.channel} (kept)</option>` : '');
+  const widthOpts = b => { const ws = ['20', '40'].concat(b === 'a' && RD.w80 ? ['80'] : []), wk = A.width && A.width !== 'auto' && !ws.includes(A.width);
+    return '<option value="auto">auto</option>' + ws.map(v => `<option value="${v}"${A.width === v ? ' selected' : ''}>${v} MHz</option>`).join('') +
+      (wk && b === band0 ? `<option value="keep" selected>${esc(A.width)} MHz (kept)</option>` : ''); };
+  const no5 = !RD.ap5.length, why5 = no5 ? 'This card may not start an access point on 5 GHz' + (RD.country ? '' : ': its radio has no country, or it never allows it') : '';
   box.innerHTML = `<div class="netform"><h3>Change ${esc(x.label)} <span class="mono">${esc(x.iface)}</span> <span class="muted">now: ${esc(x.role_text)}</span></h3>
     <div class="row">
       <label>Role <select id="nfRole"><option value="ap"${ap ? ' selected' : ''}>access point (the machine is the network)</option><option value="client"${ap ? '' : ' selected'}>client of another network</option></select></label>
       <label class="nf-ap">Network name (SSID) <input id="nfSsidAp" size="16" maxlength="32" value="${esc(A.ssid || '')}"></label>
       <label class="nf-ap">Passphrase <input id="nfPskAp" type="password" size="16" autocomplete="new-password" placeholder="${A.connection ? 'unchanged' : '8 to 63 characters'}"></label>
-      <label class="nf-ap">Channel <select id="nfChan">${chans}</select></label>
-      <label class="nf-ap">Width <select id="nfWidth"><option value="auto">auto</option><option value="20"${wsel('20')}>20 MHz</option><option value="40"${wsel('40')}>40 MHz</option>${wkeep ? `<option value="keep" selected>${esc(A.width)} MHz (kept)</option>` : ''}</select></label>
+      <label class="nf-ap" title="2.4 GHz reaches further and every device knows it. 5 GHz is faster and less crowded, over a shorter distance; only the channels this card allows in the country of its radio, never those shared with the radars (52 to 144)">Band <select id="nfBand"><option value="bg"${band0 === 'bg' ? ' selected' : ''}>2.4 GHz</option><option value="a"${band0 === 'a' ? ' selected' : ''}${no5 && band0 !== 'a' ? ' disabled' : ''} title="${esc(why5)}">5 GHz</option></select></label>
+      <label class="nf-ap">Channel <select id="nfChan">${chanOpts(band0)}</select></label>
+      <label class="nf-ap" title="Wider is faster and takes more of the band; a width is chosen with a channel (auto leaves both to NetworkManager)">Width <select id="nfWidth">${widthOpts(band0)}</select></label>
       <label class="nf-ap">Address of the machine on it <input id="nfAddrAp" size="16" class="mono" value="${esc(A.address || '10.42.0.1/24')}"></label>
       <label class="nf-client">Network to join <input id="nfSsid" size="20" maxlength="32" placeholder="its name (SSID)"></label>
       <label class="nf-client">Security <select id="nfSec"><option value="psk">WPA2 (passphrase)</option><option value="sae">WPA3 only</option><option value="open">open (none)</option></select></label>
       <label class="nf-client">Passphrase <input id="nfPsk" type="password" size="16" autocomplete="new-password" placeholder="8 to 63 characters"></label>
       <label class="nf-client"><input type="checkbox" id="nfHidden"> hidden network</label>
     </div>
-    ${A.band && A.band !== 'bg' ? `<p class="note nf-ap">The access point is set on the band ${esc(A.band === 'a' ? '5 GHz' : A.band)}: a channel 1 to 13 moves it to 2.4 GHz, auto keeps it.</p>` : ''}
+    <p class="note nf-ap">Country of the radio: ${RD.country ? esc(RD.country) : 'not set (installer step <span class="mono">wifi-country</span>): the channels and the power are those common to every country'}${no5 ? '. ' + esc(why5) + '.' : '.'}</p>
     <div class="nf-client" id="nfSeen"><span class="note">looking for the networks around…</span></div>
     <div class="nf-client" id="nfKnownBox"></div>
     <ul class="netwarn" id="nfWarn" aria-live="polite"></ul>
@@ -283,7 +291,10 @@ function wifiForm(x, box) {
     if (dv) wr.push(['warn', `${dv} device${dv > 1 ? 's are' : ' is'} on the access point now: ${dv > 1 ? 'they lose' : 'it loses'} the connection${r === 'ap' ? ' while it restarts' : ''}.`]);
     if (r === 'client' && kn(ssid()) === undefined && known().length) wr.push(['', 'A new known network. NetworkManager chooses among the known networks (by priority) when it looks for one: at start-up, or when the Wi-Fi is a client and loses its network. While the machine is the access point it does not look.']);
     if (r === 'client' && open) wr.push(['warn', 'An open network: what goes through it can be read by anyone near.']);
-    if (r === 'ap' && nfv('nfWidth') === '40') wr.push(['', '40 MHz is refused by the card when other networks are near (20/40 coexistence): it then stays at 20 MHz.']);
+    const b5 = nfv('nfBand') === 'a', wd = nfv('nfWidth');
+    if (r === 'ap' && b5) wr.push(['', '5 GHz: faster, over a shorter distance and through fewer walls than 2.4 GHz. A device that only knows 2.4 GHz does not see the network any more.']);
+    if (r === 'ap' && wd !== 'auto' && wd !== 'keep' && nfv('nfChan') === '0') wr.push(['warn', 'A width is chosen with a channel: choose a channel, or leave the width on auto.']);
+    if (r === 'ap' && !b5 && wd === '40') wr.push(['', '40 MHz is refused by the card when other networks are near (20/40 coexistence): it then stays at 20 MHz.']);
     $('#nfWarn').innerHTML = wr.map(([l, tx]) => `<li class="${l}"><ui-icon name="${l ? 'triangle-alert' : 'info'}" size="sm"></ui-icon> ${esc(tx)}</li>`).join('');
   };
   const drawKnown = () => {
@@ -311,7 +322,8 @@ function wifiForm(x, box) {
     if (['open', 'psk', 'sae'].includes(kd)) { $('#nfSec').value = kd; SEC.auto = true; }
     else if (SEC.auto) { $('#nfSec').value = SEC.user; SEC.auto = false; }
   };
-  ['nfRole', 'nfWidth'].forEach(id => $('#' + id).onchange = sync); $('#nfSec').onchange = () => { SEC.user = nfv('nfSec'); SEC.auto = false; sync(); };
+  ['nfRole', 'nfWidth', 'nfChan'].forEach(id => $('#' + id).onchange = sync);
+  $('#nfBand').onchange = () => { const b = nfv('nfBand'); $('#nfChan').innerHTML = chanOpts(b); $('#nfWidth').innerHTML = widthOpts(b); sync(); }; $('#nfSec').onchange = () => { SEC.user = nfv('nfSec'); SEC.auto = false; sync(); };
   $('#nfSsid').oninput = () => { asKnown(); sync(); }; $('#nfAddrAp').oninput = sync; sync();
   api('/api/machine/net/scan?iface=' + encodeURIComponent(x.iface), undefined, {timeout: NET_T.get}).then(s => {
     const el = $('#nfSeen'); if (!el || box.firstElementChild !== form) return;
@@ -327,7 +339,7 @@ function wifiForm(x, box) {
     const r = nfv('nfRole');
     const k = kn(ssid()), sec = nfv('nfSec'), psk = sec === 'open' ? '' : nfv('nfPsk');
     const apName = nfv('nfSsidAp'), keep = v => v === 'keep' ? undefined : v;   // (undefined: left out of the request, the profile keeps its own)
-    const body = r === 'ap' ? {iface: x.iface, role: 'ap', ssid: apName === A.ssid ? apName : apName.trim(), psk: nfv('nfPskAp'), channel: keep(nfv('nfChan')) && Number(nfv('nfChan')), width: keep(nfv('nfWidth')), address: nfv('nfAddrAp').trim()}
+    const body = r === 'ap' ? {iface: x.iface, role: 'ap', ssid: apName === A.ssid ? apName : apName.trim(), psk: nfv('nfPskAp'), channel: keep(nfv('nfChan')) && Number(nfv('nfChan')), band: keep(nfv('nfChan')) && nfv('nfBand'), width: keep(nfv('nfWidth')), address: nfv('nfAddrAp').trim()}
       : {iface: x.iface, role: 'client', ssid: ssid(), psk, known: !!k, hidden: $('#nfHidden').checked};
     if (r === 'client' && !(k && k.kind === 'other' && !psk && sec !== 'open')) body.security = sec;   // a known network of another kind (WPA-Enterprise…) keeps its own
     if ((x.you || (x.devices || []).length) && !await ask({title: `Change the Wi-Fi ${x.iface}?`, danger: true, yes: 'Apply',

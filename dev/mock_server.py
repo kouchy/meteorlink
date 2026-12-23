@@ -2864,6 +2864,7 @@ def net_change_state(w, now):
     a = net_ap_set(cfg)
     last = cfg["last"] and dict(cfg["last"], age_s=max(0, int(now - cfg["last"]["t_end"])))
     return {"pending": pv, "last": last, "rescue": None, "rollback_s": netconf.ROLLBACK_S, "known": known, "ap": a,
+            "radio": {a["iface"]: netconf.radio(net_samples.runner(), a["iface"])},
             "order": cfg.setdefault("order", ["enp86s0", "wlp88s0f0"]), "inet": inet}
 
 
@@ -2925,7 +2926,7 @@ def net_end(w, now, keep, q=None):
             k = cfg["known"].setdefault(name, {"connection": name, "ssid": c["ssid"], "priority": 100})
             k.update(secured=c.get("security") != "open", kind=c.get("security") or "psk")
         if c["kind"] == "wifi" and c["role"] == "ap":
-            cfg["ap_set"] = {"connection": "ap-ssh", "iface": c["iface"], "ssid": c["ssid"], "channel": c["channel"], "width": c["width"], "band": "bg", "address": c["address"]}
+            cfg["ap_set"] = {"connection": "ap-ssh", "iface": c["iface"], "ssid": c["ssid"], "channel": c["channel"], "width": c["width"], "band": c.get("band") or net_ap_set(cfg)["band"], "address": c["address"]}
     cfg["last"], cfg["pending"] = {"what": p["what"], "outcome": "kept" if keep else "undone from the page", "t_end": now}, None
     w.machine_event("network: %s, %s" % (p["what"], "kept" if keep else "undone"), now)
     return 200, {"kept" if keep else "undone": p["what"]}

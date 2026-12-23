@@ -101,6 +101,13 @@ and which one brings Internet. **Change…** lets you make the Wi-Fi an access p
 role of an Ethernet port. **Where Internet comes from** sets the order of the sources: when one is lost, the next one
 takes over.
 
+The access point is on the **2.4 GHz** band by default: it reaches further and every device knows it. **5 GHz** is
+faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of up to 433 Mbit/s at 80 MHz, against
+72 Mbit/s on 2.4 GHz at 20 MHz). It is offered when the Wi-Fi card allows it, on the channels the country of the radio allows (36 to 48, and 149 to
+165 in some countries), never those shared with the radars. Set the country of the radio first, so that it
+uses the channels and the power your country allows; some cards refuse 5 GHz without it:
+`install/install.sh --optional --only wifi-country`.
+
 !!! tip "You cannot lock yourself out"
     A change is undone by itself after 2 minutes unless you click to keep it. And the *way back in* chosen at the
     installation is never changed.

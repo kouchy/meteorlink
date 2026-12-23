@@ -138,7 +138,8 @@ address that is not private or overlaps a network the machine is already on (or 
 another interface that serves or has a fixed address: a port without its cable has no address yet), an address no
 machine can have (loopback, link-local, multicast), a router off the network or that is not another machine, an SSID over
 32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
-1-13 (the access point made here is on the 2.4 GHz band), a new access point or an unknown network without a
+1-13 on 2.4 GHz and 36 to 48 or 149 to 165 on 5 GHz (never 52 to 144, shared with the radars), 80 MHz elsewhere than on 5 GHz, a
+width without a channel, a new access point or an unknown network without a
 passphrase (never an open network by omission), a fixed address on a network the machine is already on. One change
 waits at a time (409), and none is made while NetworkManager holds a checkpoint left from before a restart of
 Campaign (the flags do not include `DESTROY_ALL`, which would make that one permanent), nor while its checkpoints
@@ -173,8 +174,11 @@ its profile (the page sends none for a profile of another kind, WPA-Enterprise m
 removed only when open is asked and the profile had one, and a known open network is never turned into one that
 asks for a passphrase it does not have; it also keeps what the request does not say (hidden, a fixed address set by
 hand). The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
-channel is auto, its channel and width kept when the request gives none, as the form does for a 5 GHz channel or
-80 MHz set by hand; `netconf.ap_settings()` fills the form); a new one gets priority 0, the known networks 100: they
+channel is auto, its channel and width kept when the request gives none, as the form does for a channel it does not
+offer; `netconf.ap_settings()` fills the form). On 5 GHz, `netconf.radio()` first asks the card what it may do
+(`iw phy channels`: no channel marked disabled, no IR or radar; `iw reg get`: its country) and the change is refused
+before anything is touched when the card may not start an access point there, which is the case of most cards while
+the radio has no country (install step `wifi-country`); a new one gets priority 0, the known networks 100: they
 start at boot before it. NetworkManager only chooses among them when it looks for a network (at start-up, or when the
 Wi-Fi is a client and loses its own): while the machine is the access point it does not scan. The networks around:
 `netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan every 30 s at most).

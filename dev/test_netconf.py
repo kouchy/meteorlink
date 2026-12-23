@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from meteorlink.machine import machine as M        # noqa: E402
 from meteorlink.machine import netconf as NC       # noqa: E402
 from net_fake import NM, PSK, SECRET    # noqa: E402
+import net_samples as S    # noqa: E402
 
 N = [0, 0]
 
@@ -67,8 +68,24 @@ eq(V({"iface": "enp87s0", "role": "client", "method": "manual", "address": "192.
 eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "x" * 33, "psk": PSK})[1], "network name (SSID): 1 to 32 bytes", "SSID too long")
 eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "Obs", "psk": "short"})[1], "passphrase: 8 to 63 printable ASCII characters", "passphrase too short")
 eq(V({"iface": "wlp88s0f0", "role": "client", "ssid": "Obs", "psk": "é" * 9})[1], "passphrase: 8 to 63 printable ASCII characters", "passphrase not ASCII")
-eq(V({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor", "channel": 36})[1], "channel: auto (0) or 1 to 13 (2.4 GHz)", "no 5 GHz access point")
-eq(V({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor", "width": "80"})[1], "channel width: auto, 20 or 40 MHz", "width")
+AP = {"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor"}
+eq(V(dict(AP, channel=52))[1], NC.CHANNEL_ERR, "a 5 GHz channel with radar detection is not offered")
+eq(V(dict(AP, channel=36, band="bg"))[1], NC.CHANNEL_ERR, "channel 36 is not on 2.4 GHz")
+eq(V(dict(AP, channel=6, band="a"))[1], NC.CHANNEL_ERR, "channel 6 is not on 5 GHz")
+eq(V(dict(AP, channel=6, band="x"))[1], "band: bg (2.4 GHz) or a (5 GHz)", "band")
+eq(V(dict(AP, channel=100, band="a"))[1], NC.CHANNEL_ERR, "100: a radar channel, never offered")
+eq(V(dict(AP, channel=165, band="a", width="40"))[1], "channel width: channel 165 is 20 MHz wide only", "165 alone")
+eq(NC.validate(dict(AP, channel=157), F)["band"], "a", "157 is on 5 GHz")
+eq(V(dict(AP, band="a"))[1], "band: given with the channel (0: auto)", "a band without a channel")
+eq(V(dict(AP, width="80")), None, "80 MHz with the channel kept: the band of the profile decides (commands)")
+eq(V(dict(AP, width="160"))[1], "channel width: auto, 20 or 40 MHz, and 80 MHz on 5 GHz", "width")
+eq(V(dict(AP, channel=6, band="bg", width="80"))[1], "channel width: auto, 20 or 40 MHz, and 80 MHz on 5 GHz", "no 80 MHz on 2.4 GHz")
+eq(V(dict(AP, channel=0, band="a", width="80"))[1], "channel width: choose a channel to choose its width", "a width needs a channel")
+c5 = NC.validate(dict(AP, channel=36, band="a", width="80"), F)
+eq((c5["band"], c5["channel"], c5["width"]), ("a", 36, "80"), "5 GHz, channel 36, 80 MHz")
+eq(NC.validate(dict(AP, channel=44), F)["band"], "a", "the band not said is that of the channel")
+eq((NC.validate(dict(AP, channel=0), F)["band"], NC.validate(dict(AP), F)["band"]), (None, None), "auto or nothing said: the band is not chosen here")
+eq(NC.describe(c5), "wlp88s0f0 access point “meteor” on 5 GHz", "the change in words")
 eq(NC.validate({"iface": "enp87s0", "role": "client", "method": "manual", "address": "192.168.5.20/24", "gateway": "192.168.5.1", "dns": "192.168.5.1 1.1.1.1"}, F),
    {"iface": "enp87s0", "kind": "ethernet", "role": "client", "method": "manual", "address": "192.168.5.20/24", "gateway": "192.168.5.1", "dns": "192.168.5.1,1.1.1.1"},
    "a clean manual client")
@@ -230,6 +247,51 @@ nm.settings["ap-ssh"]["802-11-wireless.band"] = "a"
 NC.apply({"iface": "wlp88s0f0", "role": "ap", "ssid": "meteor", "channel": 0}, rn=nm, rescue=None, now=11100)
 m = nm.ran("modify")[0]
 eq(m[m.index("802-11-wireless.band") + 1], "a", "channel auto: the band set is kept")
+reset()
+
+# ---- 5 GHz: what the radio allows (iw phy channels, iw reg get), the commands, a card that forbids it ----
+nm = NM()
+eq(NC.radio(nm, "wlp88s0f0"), {"ap5": [36, 40, 44, 48, 153], "w80": True, "country": "FR"},
+   "the radio: 36 to 48 and 153; not 52 (radar), 149 (disabled), nor 100 (a radar channel, whatever the card says)")
+NC.apply(dict(AP, channel=40, band="a", width="80"), rn=nm, rescue=None, now=12000)
+m = nm.ran("modify")[0]
+eq([m[m.index("802-11-wireless." + k) + 1] for k in ("band", "channel", "channel-width")], ["a", "40", "80mhz"], "5 GHz access point: band, channel, width")
+reset()
+nm = NM()
+NC.apply(dict(AP, channel=0, band="a"), rn=nm, rescue=None, now=12100)
+m = nm.ran("modify")[0]
+eq([m[m.index("802-11-wireless." + k) + 1] for k in ("band", "channel")], ["a", ""], "5 GHz, channel chosen by NetworkManager")
+reset()
+NOIR = S.IW_CHANNELS.replace("Channel widths: 20MHz HT40- HT40+ VHT80", "No IR\n\t  Channel widths: 20MHz HT40- HT40+ VHT80")
+nm = NM(iw_channels=NOIR, iw_reg="global\ncountry 00: DFS-UNSET\n\t(2402 - 2472 @ 40), (6, 20), (N/A)\n")
+eq(NC.radio(nm, "wlp88s0f0"), {"ap5": [], "w80": False, "country": None}, "a radio without a country: no 5 GHz access point")
+e = err(NC.apply, dict(AP, channel=36, band="a"), rn=nm, rescue=None, now=12200)
+eq((e[0], e[1][:59], nm.ran("modify"), NC.STATE["pending"]), (400, "wlp88s0f0 may not start an access point on 5 GHz: the rules", [], None), "refused before anything is changed")
+reset()
+nm = NM(iw_channels=S.IW_CHANNELS.replace("\t* 5240 MHz [48] \n", "\t* 5240 MHz [48] (disabled)\n").replace("VHT80", ""))
+eq(err(NC.apply, dict(AP, channel=48, band="a"), rn=nm, rescue=None, now=12300)[1][:66], "wlp88s0f0 may not start an access point on the 5 GHz channel 48: t", "a channel the radio forbids")
+eq(err(NC.apply, dict(AP, channel=36, band="a", width="80"), rn=nm, rescue=None, now=12400)[1], "wlp88s0f0 has no 80 MHz channel on 5 GHz", "no 80 MHz on this card")
+eq(NC.radio(NM(iw_reg="global\ncountry 00: DFS-UNSET\n\nphy#0 (self-managed)\ncountry DE: DFS-ETSI\n"), "wlp88s0f0")["country"], "DE", "a card with its own rules: its country")
+eq(NC.radio(NM(iw_reg="global\ncountry FR: DFS-ETSI\n\nphy#0 (self-managed)\ncountry 00: DFS-UNSET\n"), "wlp88s0f0")["country"], None, "... which ignores the country of the machine")
+# a profile set by hand on a channel that is not offered (149, 80 MHz): its name changes, the rest is kept; back to 2.4 GHz, no 80 MHz left
+nm = NM(iw_channels=NOIR)
+nm.settings["ap-ssh"].update({"802-11-wireless.band": "a", "802-11-wireless.channel": "149", "802-11-wireless.channel-width": "80mhz"})
+NC.apply(dict(AP, ssid="field", width="80"), rn=nm, rescue=None, now=12500)
+m = nm.ran("modify")[0]
+eq(("802-11-wireless.channel" in m, m[m.index("802-11-wireless.channel-width") + 1], m[m.index("802-11-wireless.ssid") + 1]), (False, "80mhz", "field"), "channel kept, 80 MHz as it was: accepted, the radio is not asked")
+reset()
+nm = NM()
+nm.settings["ap-ssh"].update({"802-11-wireless.band": "a", "802-11-wireless.channel": "36", "802-11-wireless.channel-width": "80mhz"})
+NC.apply(dict(AP, channel=6), rn=nm, rescue=None, now=12600)
+m = nm.ran("modify")[0]
+eq([m[m.index("802-11-wireless." + k) + 1] for k in ("band", "channel", "channel-width")], ["bg", "6", "auto"], "back to 2.4 GHz: the 80 MHz of the profile goes")
+reset()
+eq(err(NC.apply, dict(AP, width="80"), rn=NM(), rescue=None, now=12700)[1], "channel width: 80 MHz on 5 GHz only", "80 MHz on a 2.4 GHz profile whose channel is kept")
+nm = NM(iw_channels=NOIR)
+nm.settings["ap-ssh"].update({"802-11-wireless.band": "a", "802-11-wireless.channel": "0"})
+eq(err(NC.apply, dict(AP, ssid="field", channel=0, band="a"), rn=nm, rescue=None, now=12800), None, "a 5 GHz profile on a radio that forbids it now: its name can still be changed")
+reset()
+eq(NC.radio(NM(iw=S.MISSING), "wlp88s0f0"), {"ap5": [], "w80": False, "country": None}, "without iw: nothing is offered")
 reset()
 
 # ---- the networks around: names as they are, the kind of security, a rescan at most every 30 s ----

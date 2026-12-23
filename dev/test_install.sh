@@ -179,6 +179,14 @@ case "$1 $2" in
     "connection delete") rm -f "$d/$3" ;;
 esac
 EOF
+stub iw << 'EOF'
+#!/bin/bash
+# the country of the radio: $STUB/regdom (00: none), as "iw reg get" shows it; "iw reg set" is logged and writes it
+case "$*" in
+    "reg get") printf 'global\ncountry %s: DFS-UNSET\n\t(2402 - 2472 @ 40), (6, 20), (N/A)\n\nphy#0\ncountry 99: DFS-UNSET\n' "$(cat "$STUB/regdom" 2> /dev/null || echo 00)" ;;
+    "reg set "*) echo "iw $*" >> "$STUB_LOG"; echo "$3" > "$STUB/regdom" ;;
+esac
+EOF
 stub ip << 'EOF'
 #!/bin/bash
 # the addresses of the machine: eth0 on the box, the access point once it exists
@@ -737,6 +745,27 @@ go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only aud
 is "audio: removed with its packages, Bluetooth kept" "$(grep -c -e '^sudo apt-get remove -y pipewire pipewire-bin wireplumber libspa-0.2-bluetooth$' "$LOG")/$(grep -c 'disable.*bluetooth.service' "$LOG")/$(ls "$S/home/.config/wireplumber/wireplumber.conf.d" 2> /dev/null | wc -l | tr -d ' ')" '1/0/0'
 go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only bluetooth
 is "bluetooth: removed with its package" "$(grep -c -e '^sudo apt-get remove -y bluez$' -e '^sudo systemctl disable.*bluetooth.service' "$LOG")" 2
+WCU="$S/root/etc/systemd/system/meteorlink-wifi-country.service"
+go "" -- install/install.sh --check --profile campaign
+has "wifi-country: offered on a machine with a Wi-Fi card, no country yet" '^wifi-country +optional +missing +no country chosen with this script; the radio follows the rules common to every country now'
+go "" -- install/install.sh --yes --optional --profile campaign --only wifi-country
+no_f "wifi-country, --yes without a country known: nothing written" "$WCU"
+has "wifi-country, --yes without a country known: said, the step is left out" 'give it in METEORLINK_WIFI_COUNTRY'
+go "$(printf 'y\nfrance\nfr\n')" -- install/install.sh --optional --profile campaign --only wifi-country
+has "wifi-country: a word is not a country" "not a country: 'france'"
+is "wifi-country: the unit sets FR before NetworkManager" "$(grep -c -e '^ExecStart=/usr/sbin/iw reg set FR$' -e '^Before=NetworkManager.service' "$WCU")" 2
+is "wifi-country: enabled, and run right away" "$(grep -c -e '^sudo systemctl enable meteorlink-wifi-country.service' -e '^sudo systemctl restart meteorlink-wifi-country.service' "$LOG")" 2
+go "" -- install/install.sh --check --profile campaign
+has "wifi-country: the radio does not follow it yet" '^wifi-country +optional +differs +the country chosen is FR, the radio follows no country now'
+echo FR > "$S/stub/regdom"   # what the unit does when it runs
+go "" -- install/install.sh --check --profile campaign
+has "wifi-country: installed" '^wifi-country +optional +installed +country FR, set at every boot'
+EXTRA_ENV="METEORLINK_WIFI_COUNTRY=be" go "" -- install/install.sh --yes --optional --profile campaign --only wifi-country
+is "wifi-country: another country, given in advance" "$(grep -c '^ExecStart=/usr/sbin/iw reg set BE$' "$WCU")" 1
+go "$(for i in $(seq 10); do echo yes; done)" -- install/uninstall.sh --only wifi-country
+no_f "wifi-country: removed" "$WCU"
+is "wifi-country: its unit disabled" "$(grep -c '^sudo systemctl disable.*meteorlink-wifi-country.service' "$LOG")" 1
+rm -f "$S/stub/regdom"
 go "" -- install/install.sh --yes --profile campaign
 no_f "server: --yes does not touch the network" "$S/root/etc/netplan/90-meteorlink.yaml"
 yes_f "server: the power button through logind" "$S/root/etc/systemd/logind.conf.d/50-meteorlink-power-key.conf"
@@ -772,7 +801,7 @@ yes_f "server: cloud-init does not give the former name back" "$S/root/etc/cloud
 go "yes
 " -- install/uninstall.sh --only network-manager
 no_f "server: uninstall takes the netplan file out" "$S/root/etc/netplan/90-meteorlink.yaml"
-is "server: ... never a package that may hold the network" "$(grep 'apt-get remove' "$LOG" | grep -vc -e wireplumber -e bluez)" 0
+is "server: ... never a package that may hold the network" "$(grep 'apt-get remove' "$LOG" | grep -vc -e wireplumber -e bluez -e wireless-regdb)" 0
 is "server: nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
 
 echo "8. optional steps of the campaign profile (Bluetooth, audio, indexer, firewall), then their removal"
