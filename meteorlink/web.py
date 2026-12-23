@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
 from meteorlink.machine import sounds
-from meteorlink.machine import timesource
+from meteorlink.machine import cpu, timesource
 from meteorlink.recording import replay
 from meteorlink import roles
 
@@ -220,6 +220,10 @@ class Handler(BaseHTTPRequestHandler):
         """/api/machine: the Machine tab (machine.status: file indexer, audio outputs, Bluetooth, preferences)."""
         return self.send_json(200, machine.status())
 
+    def get_cpu(self, q):
+        """/api/machine/cpu: the mode and the frequency of the processor (cpu.state)."""
+        return self.send_json(200, cpu.state())
+
     def get_timesource(self, q):
         """/api/machine/timesource: the time source chosen (GPS or Internet) and what chrony uses (timesource.state)."""
         return self.send_json(200, timesource.state())
@@ -395,7 +399,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/cameras": get_cameras, "/api/preflight": get_preflight,
         "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
-        "/api/machine/timesource": get_timesource,
+        "/api/machine/cpu": get_cpu, "/api/machine/timesource": get_timesource,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
@@ -476,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(camera=p.get("camera") or None),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
-                  "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change,
+                  "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/cpu": cpu.change,
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/machine/net/known": netconf.api_known,

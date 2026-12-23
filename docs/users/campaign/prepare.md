@@ -64,6 +64,18 @@ with **● Live**.
     **Apply & save** also saves the whole configuration of the camera in a new `.pfs` file. The field **Camera file
     (.pfs)** then offers it, here and in Start. A camera preset holds the fields of the page, the `.pfs` among them.
 
+## The processor
+
+**Machine → Processor** shows the frequency and the temperature of the processor.
+
+- **Automatic**: it slows down when there is little to do. This is what the system does by itself.
+- **Performance**: it stays at its highest frequency. The Viewer and the detection answer faster on a small machine (a
+  Raspberry Pi); the machine heats more and uses more power.
+- **Highest frequency**: a limit, for a machine that gets too hot or runs on a battery. Try it on a short night first: a
+  slower processor may lose frames.
+
+The choice is kept when the machine restarts. During a night, only the full speed can be chosen.
+
 ## The network
 
 **Machine → Network** shows each interface, what it is for (it serves a network, or joins one), the devices connected

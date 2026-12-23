@@ -266,7 +266,7 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 21 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 21
+is "--check campaign: the 22 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 22
 is "--check campaign: the two Basler steps are optional" "$(grep -cE '^(pylon|basler-build) +optional +missing' "$OUT")" 2
 hasnt "--check campaign: no remote desktop step without a graphical interface" '^rdp '
 has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
@@ -393,6 +393,16 @@ has "timesource: a program changed since is seen ('differs')" '^timesource +requ
 go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only timesource
 has "timesource: the change made by hand is shown before it is replaced" '^ +-# changed by hand'
 is "timesource: reinstalled after two confirmations, the program is the repository's again" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
+CPUP="$S/root/usr/local/sbin/meteorlink-cpu"; CPUR="$S/root/etc/polkit-1/rules.d/50-meteorlink-cpu.rules"; CPUU="$S/root/etc/systemd/system/meteorlink-cpu.service"
+is "cpu (--yes): the program installed is the one of the repository, executable" "$(cmp -s "$CPUP" "$HERE/system/meteorlink-cpu" && [ -x "$CPUP" ] && echo yes)" yes
+is "cpu: polkit lets this user run this program, as root only, and only it" "$(grep -c -e 'action.lookup("program") == "/usr/local/sbin/meteorlink-cpu"' -e 'action.lookup("user") == "root"' -e "subject.user == \"$(id -un)\"" "$CPUR")" 3
+is "cpu: the choice is set again at boot" "$(grep -c '^ExecStart=/usr/local/sbin/meteorlink-cpu apply$' "$CPUU")" 1
+go "" -- install/install.sh --check --profile campaign --only cpu
+has "cpu: --check sees it installed" '^cpu +required +installed'
+go "$(printf 'y\ny\ny\ny\n')" -- install/uninstall.sh --only cpu
+no_f "uninstall --only cpu: the program is removed" "$CPUP"
+no_f "uninstall --only cpu: the rule is removed" "$CPUR"
+no_f "uninstall --only cpu: the unit is removed" "$CPUU"
 echo "# Written by meteorlink-timesource" > "$S/root/etc/chrony/sources.d/meteorlink.sources"   # as if Internet servers were chosen from the page
 cp "$S/root/etc/chrony/conf.d/gps.conf" "$S/root/etc/chrony/conf.d/gps.conf.meteorlink-orig"
 go "$(printf 'no\ny\ny\ny\ny\n')" -- install/uninstall.sh --only timesource

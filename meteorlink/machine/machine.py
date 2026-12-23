@@ -502,7 +502,7 @@ def checks():
     add("Clock on the chosen source", ok, "chosen: %s; chrony reference: %s" % ({"gps": "GPS", "internet": "Internet"}.get(chosen, chosen), ref),
         "choose the source in the section Chrony of this tab; if its buttons are refused: " + install_step("timesource"))
     if os.access("/etc/polkit-1/rules.d", os.R_OK):
-        rules = [r for r in glob.glob("/etc/polkit-1/rules.d/*meteor*") if "timesource" not in r]   # disks only
+        rules = [r for r in glob.glob("/etc/polkit-1/rules.d/*meteor-disks*")]
         ok, det = bool(rules), ", ".join(rules) or "no polkit rule"
     else:   # root:polkitd 750: the rule cannot be read (nor tested with pkcheck, which refuses details to users)
         try:

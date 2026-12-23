@@ -4,6 +4,7 @@ import {loadLog, loadUnits} from './logs.js';
 import {mcChecks, mcLoad, mixLoad, netLoad} from './machine.js';
 import {stLoad} from './storage.js';
 import {tsLoad} from './timesource.js';
+import {cpuLoad} from './cpu.js';
 import {drawCharts, render} from './monitor/status.js';
 import {rDrawImage, rDrawTimeline} from './replay/draw.js';
 import {gtBar} from './replay/groundtruth.js';
@@ -39,7 +40,7 @@ export function init() {
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
     document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
-    if (b.dataset.tab === 'pre') { preflight(); stLoad(); mcLoad(); mcChecks(); mixLoad(); netLoad(); tsLoad(); }
+    if (b.dataset.tab === 'pre') { preflight(); stLoad(); mcLoad(); mcChecks(); mixLoad(); netLoad(); tsLoad(); cpuLoad(); }
     if (b.dataset.tab === 'mon') drawCharts(ST);
     if (b.dataset.tab === 'logs') { loadLog(); loadUnits(); }
     if (b.dataset.tab === 'replay') rOnEnter();

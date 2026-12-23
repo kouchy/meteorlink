@@ -580,6 +580,7 @@ class World:
                                         "reminder": {"on": True, "sound": "bell", "volume": 0.6}}}
         self.sound_events, self.sound_acked, self.sound_playing_until = [], set(), 0
         self.machine = {
+            "cpu": {"mode": "automatic", "max_khz": None, "kept": None},
             "timesource": {"mode": "gps", "servers": None},   # what the root program of the real machine would have set
             "prefs": {"bt_preferred": "AA:BB:CC:11:22:33", "auto_reconnect": True, "auto_output": True,
                       "order": ["bluetooth", "jack", "hdmi"], "keep_awake": True, "keep_awake_min": 5},
@@ -842,9 +843,10 @@ SDISKS = {   # uuid -> a simulated external file system
     "7A1F-0C33": {"label": "HDD Backup", "dev": "/dev/sdb1", "fs": "exfat", "size_gb": 16000.9, "at": DISK2},
     "3C9D-55E1": {"label": "KINGSTON", "dev": "/dev/sdc1", "fs": "vfat", "size_gb": 31.9, "at": "/demo/media/KINGSTON"},
 }
-STOR = {"mounted": {"5E2C-91A0", "7A1F-0C33"}, "cut": {"3C9D-55E1"}, "held": set(),   # cut: not properly unmounted  "made": set(), "last": {},
+STOR = {"mounted": {"5E2C-91A0", "7A1F-0C33"}, "held": set(), "made": set(), "last": {},
         "folders": [{"disk": "5E2C-91A0", "path": SUBDIR, "write": True, "default": True},
                     {"disk": "7A1F-0C33", "path": SUBDIR, "write": True, "default": False}],
+        "cut": {"3C9D-55E1"},   # not properly unmounted: mounted read-only
         "disks": [{"uuid": "5E2C-91A0", "label": "ExtremePro", "automount": True},
                   {"uuid": "7A1F-0C33", "label": "HDD Backup", "automount": True}]}
 CONFIG_FILE = HOME + "/.config/meteorlink/campaign.toml"
@@ -1083,6 +1085,27 @@ def stor_mkdir(w, now, p):
 
 UBUNTU_NTP = ["1.ntp.ubuntu.com", "2.ntp.ubuntu.com", "3.ntp.ubuntu.com", "4.ntp.ubuntu.com", "ntp-bootstrap.ubuntu.com"]
 UBUNTU_NTP_IP = ["185.125.190.122", "185.125.190.123", "91.189.91.112"]
+
+
+def cpu_state(w, now):
+    """Same answer as meteorlink.machine.cpu.state(), for a small PC."""
+    c, top = w.machine["cpu"], 5100000
+    limit = c["max_khz"] or top
+    cur = [limit, limit] if c["mode"] == "performance" else [min(limit, 1200000), min(limit, 1700000 + int(now) % 7 * 300000)]
+    return {"model": "Simulated Processor 8-Core", "cores": 16, "temp_c": 58.0 if c["mode"] == "performance" else 49.0, "available": True,
+            "can_change": True, "why_not": "", "mode": c["mode"], "governors": ["performance" if c["mode"] == "performance" else "powersave"],
+            "drivers": ["amd-pstate-epp"], "cur_khz": cur, "min_khz": 400000, "max_khz": top, "limit_khz": limit,
+            "freqs": list(range(400000, top + 1, 100000)), "kept": c["kept"], "night": bool(w.run)}
+
+
+def cpu_change(w, now, p):
+    st, khz = cpu_state(w, now), p.get("max_khz")
+    if p.get("mode") not in ("automatic", "performance") or khz is not None and khz not in st["freqs"]:
+        return 400, {"error": "mode: automatic or performance; max_khz: null or one of the frequencies offered"}
+    if st["night"] and (p["mode"], khz) != ("performance", None):
+        return 409, {"error": "a night is running: the processor is not slowed down during a night"}
+    w.machine["cpu"] = {"mode": p["mode"], "max_khz": khz, "kept": {"mode": p["mode"], "max_khz": khz}}
+    return 200, cpu_state(w, now)
 
 
 def timesource_state(w, now):
@@ -3052,7 +3075,7 @@ POST_ROUTES = {
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
-    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change,
+    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change, "/api/machine/cpu": cpu_change,
     "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True, p),
     "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False, p), "/api/machine/net/known": net_known, "/api/machine/net/order": net_order,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
@@ -3210,6 +3233,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(*net_scan(w, now, q))
                 if path == "/api/sounds":
                     return self.send_json(200, sounds_get(w, now))
+                if path == "/api/machine/cpu":
+                    return self.send_json(200, cpu_state(w, now))
                 if path == "/api/machine/timesource":
                     return self.send_json(200, timesource_state(w, now))
                 if path == "/api/clock":

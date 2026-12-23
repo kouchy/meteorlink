@@ -286,7 +286,7 @@
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
   <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
-  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
+  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-cpu"><ui-icon name="cpu" size="sm"></ui-icon>Processor</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
   <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
   <div class="row"><button class="btn" id="pfBtn">Refresh</button>
@@ -318,6 +318,18 @@
     <button type="button" class="btn" id="stRefresh"><ui-icon name="refresh-cw" size="sm"></ui-icon>Refresh</button>
     <span class="note" id="stMsg"></span></div>
   </div>
+  <div class="msec" id="mc-cpu">
+  <h2><ui-icon name="cpu"></ui-icon>Processor</h2>
+  <p class="note"><b>Automatic</b>: the processor slows down when there is little to do, as the system does by itself.
+    <b>Performance</b>: it stays at its highest frequency; the machine answers faster, heats more and uses more power
+    (think of it on a battery). The choice is kept when the machine restarts.</p>
+  <table class="chk" id="cpuNow"><tr><td class="muted">—</td></tr></table>
+  <div class="row" id="cpuSet" hidden><span>Mode</span>
+    <span class="seg" role="group" aria-label="Mode of the processor" id="cpuMode"><button type="button" data-cpu="automatic" data-op>Automatic</button><button type="button" data-cpu="performance" data-op>Performance</button></span>
+    <label title="The processor never goes above it. In Performance it stays at it">Highest frequency <select id="cpuMax" data-op></select></label></div>
+  <p class="note warnc" id="cpuWarn" hidden></p>
+  <p class="note" id="cpuWhy"></p>
+  </div>
   <div class="msec" id="mc-clock">
   <h2><ui-icon name="clock"></ui-icon>Chrony</h2>
   <p class="note">The clock of the machine follows <b>one</b> time source, chosen here before the night: the <b>GPS</b> (in the field)
@@ -339,6 +351,22 @@
     <button type="button" class="btn" id="tsReset" data-op><ui-icon name="rotate-ccw" size="sm"></ui-icon>Reset to the Ubuntu servers</button></div>
   <p class="note">Your servers take the place of those of Ubuntu (they are not added to them). A host name or an IP address, up to 8.</p>
   <h3>tracking / sources</h3>
+  <details class="note" open><summary>How to read the sources</summary>
+    <p>The first two signs of a line. What the source is: <b class="mono">#</b> a clock plugged into this machine (the GPS);
+      <b class="mono">^</b> a server of the network; <b class="mono">=</b> a peer (two machines that correct each other). Then what chrony does with it:</p>
+    <ul>
+      <li><b class="mono">*</b> the one the clock follows now</li>
+      <li><b class="mono">+</b> good too: combined with the one followed</li>
+      <li><b class="mono">-</b> good, but not used now: others are more precise</li>
+      <li><b class="mono">?</b> not used: it does not answer, has too few measures yet, or is only watched (the source not chosen above)</li>
+      <li><b class="mono">x</b> wrong: it disagrees with the majority of the others</li>
+      <li><b class="mono">~</b> its time varies too much to be trusted</li>
+    </ul>
+    <p><b>Reach</b>: the last 8 requests, in octal: <span class="mono">377</span> all answered, <span class="mono">0</span> none.
+      <b>LastRx</b>: how long ago the last answer came, in seconds unless a letter says otherwise (<span class="mono">m</span>, <span class="mono">h</span>, <span class="mono">d</span>). <b>Poll</b>: the time between two requests, as a power of 2
+      (<span class="mono">10</span>: 1024 s). <b>Stratum</b>: how many steps from a reference clock.
+      <b>Last sample</b>: how far this clock is from the source, <span class="mono">+</span> ahead, <span class="mono">-</span> behind (between brackets: as measured, before the corrections made since), then the margin of error.</p>
+  </details>
   <pre id="chrony">—</pre>
   </div>
   <div class="msec" id="mc-audio">

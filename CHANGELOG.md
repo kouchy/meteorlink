@@ -24,6 +24,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   internal folder is accepted as any other.
 - Time log: the clock of the machine noted through the night, whatever the time source (GPS, Internet, a server of
   the network).
+- Machine tab, section Processor: automatic or performance, and the highest frequency, on Intel, AMD and ARM; kept when
+  the machine restarts (install step `cpu`).
+- Machine tab, section Chrony: what the signs and the columns of the sources mean.
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,
   access point, served network), Wi-Fi, the sound mixer.
 - Monitor: "Files & folders" tells the paths of the machine from those of one acquisition, running or past.

@@ -210,6 +210,16 @@ then an event, and two alerts of Campaign (`netconf.inet_alerts`, in `status.bui
 `inet-fallback` for 10 minutes when a source further in the order takes over (the phone counted as `usb`, whatever its
 interface).
 
+### cpu: the speed of the processor
+
+`meteorlink/machine/cpu.py` reads the files of cpufreq (`state()`), the same for Intel, AMD and ARM; the change is made by
+`system/meteorlink-cpu`, installed as root by the step `cpu` and run through `pkexec`. The page says *automatic* or
+*performance*, not the governors of Linux: `powersave` is the normal, dynamic mode of `intel_pstate` and `amd-pstate-epp`,
+and the lowest frequency for ever with the other drivers. When power-profiles-daemon offers a profile `performance`,
+the program asks it instead of writing the governor. The choice is kept in `/etc/meteorlink/cpu.json`, with what the
+system had set at boot, and set again at each boot by `meteorlink-cpu.service`. Tried on a Raspberry Pi 5; the Intel and
+AMD cases are tested on simulated files only (`dev/test_cpu.py`).
+
 ### timesource: GPS or Internet, chosen by hand
 
 What chrony follows is chosen on the Machine tab, never automatically: the GPS, or NTP servers (those of the system,
@@ -268,6 +278,8 @@ meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds
       heading_level: 3
 
 ::: meteorlink.machine.timesource
+
+::: meteorlink.machine.cpu
     options:
       show_root_heading: true
       heading_level: 3

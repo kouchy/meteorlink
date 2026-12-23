@@ -26,6 +26,7 @@ video-group|USB webcams opened by the service, without a desktop session (group 
 gps|GPS receiver served by gpsd|req|-|root|
 chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
 timesource|Time source chosen from the Machine tab (a root program run through pkexec)|req|-|root|
+cpu|Speed of the processor chosen from the Machine tab (a root program run through pkexec, and at boot)|req|-|root|
 linger|Linger: user services start at boot and survive log out|req|req||
 service|MeteorLink service (systemd user unit)|req|req||
 polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
@@ -83,6 +84,11 @@ TS_PROG=/usr/local/sbin/meteorlink-timesource            # the path polkit sees 
 TS_HELPER="$R$TS_PROG"
 TS_RULE="$ETC/polkit-1/rules.d/50-meteorlink-timesource.rules"
 TS_DHCP="$ETC/NetworkManager/dispatcher.d/20-chrony-dhcp"   # takes the place of the one of /usr/lib (chrony package)
+CPU_PROG=/usr/local/sbin/meteorlink-cpu
+CPU_HELPER="$R$CPU_PROG"
+CPU_RULE="$ETC/polkit-1/rules.d/50-meteorlink-cpu.rules"
+CPU_UNIT=meteorlink-cpu.service
+CPU_UNIT_FILE="$ETC/systemd/system/$CPU_UNIT"
 HOSTS_FILE="$ETC/hosts"
 AVAHI_CONF="$ETC/avahi/avahi-daemon.conf"
 HTTP_NFT_PATH=/etc/meteorlink/http-redirect.nft                 # the path the unit names (without the test prefix)
@@ -388,7 +394,7 @@ check_pylon() {
 }
 apply_pylon() {
     info "The Pylon SDK is distributed by Basler under its own licence: this script does not download it."
-    info "  1. download the 'pylon Software Suite' for Linux $(case "$(probe uname -m)" in aarch64|arm64) echo 'ARM 64 bit' ;; *) echo 'x86 64 bit' ;; esac) (Debian package) from the Basler web site;"
+    info "  1. download the 'pylon Software Suite' for Linux $(case "$(probe uname -m)" in (aarch64|arm64) echo 'ARM 64 bit' ;; (*) echo 'x86 64 bit' ;; esac) (Debian package) from the Basler web site;"
     info "  2. install it as its INSTALL file says (it goes to /opt/pylon); log out and in again, or replug the"
     info "     camera, so that the udev rule that gives the camera to the user applies;"
     info "  3. run this script again: /opt/pylon/bin/pylon-config must exist (or pylon-config be in the PATH;"
@@ -763,6 +769,89 @@ remove_timesource() {
 }
 
 # ================================================================================================================ #
+# cpu: the Machine tab chooses the mode of the processor and its highest frequency. Same construction as timesource: one
+# program installed as root, that one user may run through pkexec; a unit runs it at boot, since Linux forgets the choice.
+# Installing it changes nothing: until something is chosen in the page, the unit does nothing.
+# ================================================================================================================ #
+gen_cpu_rule() {
+    cat << EOF
+// Allow user $ME to run $CPU_PROG as root through pkexec, without a password: the Machine tab of MeteorLink chooses
+// the speed of the processor with it. That program accepts nothing else (see its header).
+// Written by the install.sh of MeteorLink; polkit reloads its rules by itself.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "$CPU_PROG" &&
+        action.lookup("user") == "root" &&
+        subject.user == "$ME") {
+        return polkit.Result.YES;
+    }
+});
+EOF
+}
+gen_cpu_unit() {
+    cat << EOF
+[Unit]
+Description=MeteorLink: speed of the processor chosen in the Machine tab
+After=power-profiles-daemon.service tuned.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$CPU_PROG apply
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+check_cpu() {
+    local cur rc=0
+    pkg_installed pkexec || { st missing "package pkexec missing"; return; }
+    [ -e "$CPU_HELPER" ] || { st missing "no $CPU_HELPER"; return; }
+    if ! cmp -s "$CPU_HELPER" "$HERE/system/meteorlink-cpu"; then st differs "$CPU_HELPER is not the one of this copy of MeteorLink"; return; fi
+    if [ -z "$R" ]; then
+        local own
+        own="$(probe stat -c '%U:%a' "$CPU_HELPER" 2> /dev/null || true)"
+        if [ "$own" != root:755 ]; then st differs "$CPU_HELPER is ${own:-?} (owner:mode), not root:755"; return; fi
+        if [ -w "$CPU_HELPER" ] || [ -w "$(dirname "$CPU_HELPER")" ]; then st differs "$CPU_HELPER or its folder can be changed by $ME"; return; fi
+    fi
+    file_cmp "$CPU_UNIT_FILE" "$(gen_cpu_unit)" || rc=$?
+    if [ "$rc" = 2 ]; then st missing "no $CPU_UNIT_FILE"; return; fi
+    if [ "$rc" != 0 ]; then st differs "$CPU_UNIT_FILE differs from what this script writes"; return; fi
+    if [ "$(unit_state is-enabled "$CPU_UNIT")" != enabled ]; then st differs "$CPU_UNIT is not enabled"; return; fi
+    cur="$(read_file "$CPU_RULE")" || rc=$?
+    case "$rc" in
+        1) st missing "no $CPU_RULE" ;;
+        2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;
+        *) if [ "$cur" = "$(gen_cpu_rule)" ]; then st installed "$CPU_PROG, run through pkexec by $ME, and at boot"
+           else st differs "$CPU_RULE differs from what this script writes"; fi ;;
+    esac
+}
+preview_cpu() { show_diff "$CPU_UNIT_FILE" "$(gen_cpu_unit)"; show_diff "$CPU_RULE" "$(gen_cpu_rule)"; }
+apply_cpu() {
+    local src
+    apt_install cpu pkexec || return 1
+    src="$(tmpf cpu)"; cp "$HERE/system/meteorlink-cpu" "$src"
+    write_file --root cpu "$src" "$CPU_HELPER" 755 || return $?
+    src="$(tmpf cpu_rule)"; gen_cpu_rule > "$src"
+    write_file --root cpu "$src" "$CPU_RULE" 644 || return $?
+    src="$(tmpf cpu_unit)"; gen_cpu_unit > "$src"
+    write_file --root cpu "$src" "$CPU_UNIT_FILE" 644 || return $?
+    [ "$WF" != written ] || run --root systemctl daemon-reload || return 1
+    [ "$(unit_state is-enabled "$CPU_UNIT")" = enabled ] || enable_units cpu system "$CPU_UNIT" || return 1
+    info "nothing is changed until a mode is chosen: Machine tab, section Processor"
+}
+remove_cpu() {
+    if [ -e "$CPU_HELPER" ] && [ -e "$ETC/meteorlink/cpu.json" ]; then   # chosen from the page: back to the system's own
+        if confirm "    Put the processor back in automatic mode, at full speed?" y; then
+            if [ -n "$R" ]; then run "$CPU_HELPER" set automatic full || true   # the tests: no root
+            else run --root "$CPU_PROG" set automatic full || true; fi
+        fi
+        run --root rm -f "$ETC/meteorlink/cpu.json" && did "removed $ETC/meteorlink/cpu.json"
+    fi
+    rm_units cpu
+    rm_files cpu
+    rm_pkgs cpu
+}
+
+# ================================================================================================================ #
 # linger, dashboard service
 # ================================================================================================================ #
 check_linger() {                                        # same criterion as the Machine tab
@@ -872,7 +961,7 @@ check_polkit_disks() {
     local cur rc=0 others
     local d="$ETC/polkit-1/rules.d"
     others="$({ if [ -d "$d" ] && [ ! -r "$d" ] && [ "$SUDO_READ" = 1 ]; then sudo_probe ls "$d/"; else ls "$d/"; fi; } 2> /dev/null \
-        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v '^50-meteorlink-timesource.rules' | grep -v '^50-meteorlink-network.rules' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
+        | grep meteor | grep -v '^50-meteor-disks.rules$' | grep -v '^50-meteorlink-' | grep -v 'meteorlink-bak' | tr '\n' ' ' || true)"
     cur="$(read_file "$POLKIT_FILE")" || rc=$?
     case "$rc" in
         2) st unknown "/etc/polkit-1/rules.d cannot be read without root (--check --sudo reads it)" ;;

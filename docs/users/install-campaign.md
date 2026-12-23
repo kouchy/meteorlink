@@ -138,7 +138,7 @@ detail. On a fresh machine almost everything is `missing`:
 | `installed` | the step is in place | ask whether to install it again (default: no) |
 | `missing` | not there yet | ask whether to install it (default: yes if required) |
 | `differs` | something is there, but not what the script would write | show the difference, ask whether to replace it (default: no) |
-| `unknown` | a file only root can read (the polkit rules of `polkit-disks`, `polkit-net` and `timesource`) | `--check --sudo` reads it (still read-only) |
+| `unknown` | a file only root can read (the polkit rules of `polkit-disks`, `polkit-net`, `timesource` and `cpu`) | `--check --sudo` reads it (still read-only) |
 
 ## 4. Install
 
