@@ -220,6 +220,8 @@ class Load(unittest.TestCase):
         self.st, self.clock, self.mon = status, [1000.0], status.SysMonitor()
         self.cpu, self.swap = [0, 0, 0], [0]
         self.mon._cpu_times = lambda: tuple(self.cpu)
+        self.core = [[0, 0], [0, 0]]
+        self.mon._core_times = lambda: [tuple(c) for c in self.core]
         self.mon._meminfo = lambda: {"MemTotal": 8 * 10**9, "MemAvailable": 6 * 10**9}
         self.mon._temp = lambda: 50.0
         real = open
@@ -240,6 +242,9 @@ class Load(unittest.TestCase):
         self.clock[0] += lasts
         self.cpu[0] += 100
         self.cpu[1] += 100 - busy
+        for c, b in zip(self.core, (2 * busy, 0)):   # all the work on the first of two cores
+            c[0] += 50
+            c[1] += 50 - b // 2
         self.swap[0] += swapped
         self.mon.sample()
         return self.mon.last
@@ -277,8 +282,24 @@ class Load(unittest.TestCase):
     def test_means(self):
         self.mon.sample()
         shown = [round(self.second(b)["cpu_pct"]) for b in (10, 20, 30, 40, 50)]
-        self.assertEqual(shown, [10, 20, 30, 40, 50])                       # each second as it was
+        self.assertEqual(shown, [10, 15, 20, 25, 30])                       # the mean of the seconds so far (a window of 10 s)
         self.assertEqual([h["cpu"] for h in self.mon.history], [30.0])      # one point of the curve, the mean of the 5 s
+
+    def test_window(self):
+        """What is shown: the mean of the last 10 s, whatever the number of measures in them; and the busiest core."""
+        self.mon.sample()
+        for b in [40] * 10:
+            last = self.second(b)
+        self.assertEqual((round(last["cpu_pct"]), round(last["cpu_window_s"])), (40, 10))
+        self.assertEqual((round(last["cpu_max_pct"]), last["cpu_max_core"]), (80, 0))   # one core does it all: twice the mean
+        shown = [round(self.second(0)["cpu_pct"]) for _ in range(10)]
+        self.assertEqual(shown, [36, 32, 28, 24, 20, 16, 12, 8, 4, 0])      # the 40 % leave the window second by second
+        self.mon.ask("0.5")
+        seen = [round(self.second(100 * (i % 2), lasts=0.5)["cpu_pct"]) for i in range(40)]
+        self.assertTrue(all(47 <= v <= 53 for v in seen[20:]), seen)          # half seconds at 0 and 100 %: 50 %, steady
+        last = self.second(50, lasts=5)                                      # back to a measure every 5 s: two of them
+        last = self.second(50, lasts=5)
+        self.assertEqual((round(last["cpu_pct"]), round(last["cpu_window_s"])), (50, 10))
 
     def test_half_seconds(self):
         self.mon.ask("0.5")

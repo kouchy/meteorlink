@@ -1214,7 +1214,7 @@ def sys_state(w, now):
                      {"watts": 6.4, "source": "Raspberry Pi 5 (power chip)", "covers": "the board, without the USB ports", "supply_v": 5.02,
                       "low_supply": False, "note": "", "usb": {"asked_ma": 1892, "given_ma": 1600, "devices": [["camera", 896], ["disk", 896], ["GPS", 100]]}},
             "ram_total_gb": 62.5, "ram_avail_gb": 62.5 - ram, "swap_used_gb": 0.21, "shm_gb": 0.35,
-            "ram_used_gb": ram, "mem_psi_some10": 0.0, "cpu_pct": cpu, "iowait_pct": iow,
+            "ram_used_gb": ram, "mem_psi_some10": 0.0, "cpu_pct": cpu, "iowait_pct": iow, "cpu_max_pct": min(100.0, cpu * 3.1 + 8), "cpu_max_core": 2, "cpu_window_s": 10.0,
             "acq": {"cpu_pct_core": 46.0 + 5 * hrand(int(now / 5), 8) if on else None, "rss_gb": 2.31 if on else None},
             "fmdt": {"cpu_pct_core": fm if night_on and fm else None, "rss_gb": 1.74 if night_on and fm else None},
             "dashboard": {"cpu_pct_core": 1.5 + 2 * hrand(int(now / 5), 10), "rss_gb": 0.21},

@@ -1,5 +1,6 @@
 """Status of the night for the Monitor tab: machine load, paths, alerts, everything /api/status returns."""
 
+import collections
 import glob
 import os
 import threading
@@ -194,15 +195,22 @@ def past_paths(folder):
 
 class SysMonitor:
     """The load of the machine, measured by a thread: every PERIOD seconds, or as often as the pages open now ask (ask(),
-    their setting Refresh every). The curves and the alerts stay on means over PERIOD, whatever is asked."""
+    their setting Refresh every). The curves and the alerts stay on means over PERIOD, whatever is asked.
+
+    What is shown of the processor (its use, the wait for the disks, its busiest core, the use of the acquisition and of
+    FMDT) is the mean over the last WINDOW seconds, not the last measure alone: one measure of half a second jumps
+    from 1 % to 30 % on a machine that does the same work all along. The counters of Linux only grow, so the
+    difference between now and WINDOW ago is exactly the mean of every measure in between, however many there were."""
     PERIOD = 5.0
+    WINDOW = 10.0
 
     def __init__(self):
         self.lock = threading.Lock()
         self.last, self.history = {}, []
         self.cores = cores.Follower(STATE_DIR)   # Campaign stays off the cores of the cameras
         self._asked = {}                      # period asked by a page -> when it was last asked
-        self._shown, self._mean = None, None  # the counters at the last measure, and at the last one of the curves
+        self._mean = None                     # the counters at the last point of the curves
+        self._win = collections.deque()       # the counters of the measures of the last WINDOW seconds, oldest first
         self._swin_since = None
         self._temps = []   # (t, °C) every second over the last 30 s: the CPU package jumps to ~90 °C for < 0.5 s
                            # on turbo bursts, so a single reading every 5 s raised false "temperature high" alerts
@@ -213,6 +221,21 @@ class SysMonitor:
             v = [int(x) for x in f.readline().split()[1:]]
         idle = v[3] + (v[4] if len(v) > 4 else 0)  # idle + iowait
         return sum(v[:8]), idle, v[4] if len(v) > 4 else 0
+
+    @staticmethod
+    def _core_times():
+        """[(all, idle + iowait)] of each core, in the order of the system; [] where it cannot be read."""
+        out = []
+        try:
+            with open("/proc/stat") as f:
+                for line in f:
+                    p = line.split()
+                    if p and p[0].startswith("cpu") and p[0][3:].isdigit():
+                        v = [int(x) for x in p[1:9]]
+                        out.append((sum(v), v[3] + (v[4] if len(v) > 4 else 0)))
+        except (OSError, ValueError, IndexError):
+            return []
+        return out
 
     @staticmethod
     def _meminfo():
@@ -274,6 +297,10 @@ class SysMonitor:
         if dt_tot > 0:
             r["cpu_pct"] = 100.0 * (1 - (new["cpu"][1] - old["cpu"][1]) / dt_tot)
             r["iowait_pct"] = 100.0 * (new["cpu"][2] - old["cpu"][2]) / dt_tot
+        a, b = old.get("cores") or [], new.get("cores") or []
+        if b and len(a) == len(b):   # the busiest core: one core at 100 % is 6 % of 16 cores, and it is what a camera needs
+            use = [100.0 * (1 - (n[1] - o[1]) / (n[0] - o[0])) if n[0] > o[0] else 0.0 for o, n in zip(a, b)]
+            r["cpu_max_pct"], r["cpu_max_core"] = max(use), use.index(max(use))
         if dt <= 0:
             return r
         for g in groups:
@@ -315,10 +342,14 @@ class SysMonitor:
                 snap["mem_psi_some10"] = float(f.readline().split()[1].split("=")[1])
         except (OSError, ValueError, IndexError):
             pass
-        new = {"t": mono, "cpu": (tot, idle, iow), "procs": cur, "swap": swap}
-        if self._shown:
-            snap.update(self._rates(new, self._shown, groups))
-        self._shown = new
+        new = {"t": mono, "cpu": (tot, idle, iow), "cores": self._core_times(), "procs": cur, "swap": swap}
+        win = self._win
+        while len(win) > 1 and win[1]["t"] <= mono - self.WINDOW + 0.3:   # the oldest kept: WINDOW ago, or the one before
+            win.popleft()
+        if win:
+            snap.update(self._rates(new, win[0], groups))
+            snap["cpu_window_s"] = mono - win[0]["t"]
+        win.append(new)
         point = self._mean is None or mono - self._mean["t"] >= self.PERIOD - 0.3
         mean = self._rates(new, self._mean, groups) if point and self._mean else {}
         # Real memory pressure, not the kernel's routine swap-out of idle pages (swappiness 60 swaps cold pages out

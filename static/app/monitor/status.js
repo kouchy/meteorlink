@@ -207,8 +207,9 @@ export function render(s) {
     const speed = V && [V.cur_khz && `${g1(V.cur_khz[0]) === g1(V.cur_khz[1]) ? '' : g1(V.cur_khz[0]) + ' to '}${g1(V.cur_khz[1])} GHz`,
       `<span title="Mode of the processor (governor of Linux: ${esc(V.governors.join(', '))}); Machine > Processor changes it">${esc(V.mode === 'other' ? V.governors.join(', ') : V.mode)}${V.mode === 'automatic' ? ` (${esc(V.governors.join(', '))})` : ''}</span>`,
       V.limit_khz < V.max_khz && `limited to ${g1(V.limit_khz)} GHz`].filter(Boolean).join(' · ');
-    tM.push(tile('CPU', num(Y.cpu_pct) + ' %',
-      [speed, used && used + ' (of 1 core)', `${Y.cores} cores · load ${num(Y.load, 1)}`].filter(Boolean).join(' · ') +
+    const top = Y.cpu_max_pct != null && Y.cores > 1 ? `<span title="The busiest of the ${Y.cores} cores: core ${Y.cpu_max_core}. The large number is the mean of all the cores, so one core at 100 % shows there as ${num(100 / Y.cores)} %">busiest core ${num(Y.cpu_max_pct)}%</span>` : '';
+    tM.push(tile('CPU', `<span title="Mean of all the cores over the last ${num(Y.cpu_window_s || 10)} s (not the last measure alone)">${num(Y.cpu_pct)} %</span>`,
+      [top, speed, used && used + ' (of 1 core)', `${Y.cores} cores · load ${num(Y.load, 1)}`].filter(Boolean).join(' · ') +
       (Y.temp_avg30_c != null ? ` · ${num(Y.temp_avg30_c)} °C` : (Y.temp_c != null ? ` · ${num(Y.temp_c)} °C` : '')) + (Y.iowait_pct > 5 ? ` · iowait ${num(Y.iowait_pct)}%` : ''),
       Y.cpu_pct > 90 || (Y.temp_avg30_c ?? Y.temp_c ?? 0) > 90 ? 'warn' : 'ok'));
   }
