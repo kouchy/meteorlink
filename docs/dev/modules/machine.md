@@ -142,7 +142,8 @@ address that is not private or overlaps a network the machine is already on (or 
 another interface that serves or has a fixed address: a port without its cable has no address yet), an address no
 machine can have (loopback, link-local, multicast), a router off the network or that is not another machine, an SSID over
 32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
-1-13 on 2.4 GHz and the 5 GHz channels (36 to 64, 100 to 144, 149 to 165), 80 MHz elsewhere than on 5 GHz, a
+1-13 on 2.4 GHz and the 5 GHz channels (36 to 64, 100 to 144, 149 to 165), 80 MHz elsewhere than on 5 GHz, 40 or
+80 MHz on the upper channel of a pair (40, 48...: NetworkManager would start it 20 MHz wide), a
 width without a channel, a new access point or an unknown network without a
 passphrase (never an open network by omission), a fixed address on a network the machine is already on. One change
 waits at a time (409), and none is made while NetworkManager holds a checkpoint left from before a restart of

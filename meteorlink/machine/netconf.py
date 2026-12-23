@@ -230,6 +230,11 @@ def validate(req, facts, rescue=None, extra=()):
             raise NetError("channel width: auto, 20 or 40 MHz, and 80 MHz on 5 GHz")
         if ch == 165 and w in ("40", "80"):
             raise NetError("channel width: channel 165 is 20 MHz wide only")
+        if band == "a" and ch in UPPER5 and w in ("40", "80"):
+            # NetworkManager always puts the second channel of a pair above the main one: asked on the upper one, the
+            # access point starts 20 MHz wide whatever the profile says (seen on a Raspberry Pi 5, NetworkManager 1.54)
+            raise NetError("channel width: %d is the upper channel of its pair, the access point would be 20 MHz wide: "
+                           "with 40 or 80 MHz choose channel %d" % (ch, ch - 4))
         if said and ch == 0 and w not in (None, "auto"):   # NetworkManager refuses a width without a channel
             raise NetError("channel width: choose a channel to choose its width")
         out.update(channel=ch, width=w, band=band, force=bool(req.get("force")))
@@ -315,6 +320,7 @@ def safe_name(s):
 # when one is heard; few cards do it as an access point). The others are tried only when the request forces them.
 AP5 = tuple(range(36, 65, 4)) + tuple(range(100, 145, 4)) + tuple(range(149, 166, 4))
 RADAR5 = range(52, 145)
+UPPER5 = tuple(c + 4 for c in (36, 44, 52, 60, 100, 108, 116, 124, 132, 140, 149, 157))   # the upper channel of each 40 MHz pair
 CHANNEL_ERR = "channel: auto (0), 1 to 13 (2.4 GHz), or 36 to 64, 100 to 144 and 149 to 165 by steps of 4 (5 GHz)"
 
 

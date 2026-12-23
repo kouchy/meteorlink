@@ -242,6 +242,7 @@ function wifiForm(x, box) {
   // the band: 2.4 GHz, or 5 GHz when the radio of this card may start an access point there (its country, its rules)
   const RD = ((NETW.ch || {}).radio || {})[x.iface] || {ap5: [], w80: false, country: null};
   const ALL5 = [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165];
+  const UP5 = [40, 48, 56, 64, 104, 112, 120, 128, 136, 144, 153, 161];   // the upper channel of each 40 MHz pair (netconf.UPPER5)
   const radar = c => c >= 52 && c <= 144, why = c => RD.ap5.includes(c) ? '' : radar(c) ? 'radar' : 'not allowed';   // why a 5 GHz channel has to be forced
   const CH = {bg: [...Array(13)].map((_, i) => i + 1), a: ALL5}, band0 = A.band === 'a' ? 'a' : 'bg';
   const kept = !!A.channel && !(CH[band0] || []).includes(A.channel);   // a channel set by hand that is not offered: not lost by changing something else
@@ -303,6 +304,7 @@ function wifiForm(x, box) {
     if (r === 'ap' && f5) wr.push(['warn', f5 + ' Apply asks you to force it: the machine tries, and the change is undone by itself if the access point does not start or if you do not keep it.']);
     if (r === 'ap' && b5 && radar(c5)) wr.push(['warn', 'A channel shared with the radars: the access point listens for a minute before it starts, and leaves the channel when a radar is heard. Many cards refuse it as an access point.']);
     if (r === 'ap' && b5) wr.push(['', '5 GHz: faster, over a shorter distance and through fewer walls than 2.4 GHz. A device that only knows 2.4 GHz does not see the network any more.']);
+    if (r === 'ap' && b5 && (wd === '40' || wd === '80') && UP5.includes(c5)) wr.push(['warn', `Channel ${c5} is the upper channel of its pair: the access point would be 20 MHz wide. With ${wd} MHz choose channel ${c5 - 4}.`]);
     if (r === 'ap' && wd !== 'auto' && wd !== 'keep' && nfv('nfChan') === '0') wr.push(['warn', 'A width is chosen with a channel: choose a channel, or leave the width on auto.']);
     if (r === 'ap' && !b5 && wd === '40') wr.push(['', '40 MHz is refused by the card when other networks are near (20/40 coexistence): it then stays at 20 MHz.']);
     $('#nfWarn').innerHTML = wr.map(([l, tx]) => `<li class="${l}"><ui-icon name="${l ? 'triangle-alert' : 'info'}" size="sm"></ui-icon> ${esc(tx)}</li>`).join('');

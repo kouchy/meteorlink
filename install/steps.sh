@@ -606,7 +606,9 @@ apply_wifi_country() {
     run --root systemctl daemon-reload || return 1
     enable_units wifi-country system "$WIFI_COUNTRY_UNIT" || return 1
     run --root systemctl restart "$WIFI_COUNTRY_UNIT" || return 1   # set right away too; the access point is not restarted
-    next "Machine tab, Network, the Wi-Fi card, Change: the band 5 GHz is offered when the card allows it in $cc."
+    info "Restart the machine before you change the access point: some radios (that of the Raspberry Pi) list the"
+    info "channels of the new country only after a restart, and until then accept channels they then refuse."
+    next "After a restart: Machine tab, Network, the Wi-Fi card, Change: the band 5 GHz is offered when the card allows it in $cc."
 }
 remove_wifi_country() {
     local before; before="$(mf_lines wifi-country file)"

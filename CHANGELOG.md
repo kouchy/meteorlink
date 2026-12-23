@@ -103,6 +103,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- 5 GHz access point: 40 or 80 MHz asked on the upper channel of a pair (40, 48, 56...) is refused with the channel
+  to choose instead (36, 44, 52...). NetworkManager started such a network 20 MHz wide without a word. The installer
+  step `wifi-country` asks for a restart: the radio of a Raspberry Pi lists the channels of the new country only
+  after it.
 - Pairing a Bluetooth device from the Machine tab works with bluez 5.85 (Ubuntu 26.04, Raspberry Pi): it ended with
   "Device not available", the device being forgotten between the pairing and the next step. Connect and Disconnect
   answer at once instead of after their whole delay, and the buttons of the devices are greyed while an action runs.

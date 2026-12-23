@@ -107,7 +107,9 @@ faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of
 radars (52 to 144), are marked: the page warns you and asks you to **force** the change, which the card may still
 refuse. As any change of the network, it is undone by itself when it does not work or is not kept. Set the country of the radio first, so that it
 uses the channels and the power your country allows; some cards refuse 5 GHz without it:
-`install/install.sh --optional --only wifi-country`.
+`install/install.sh --optional --only wifi-country`, then restart the machine (a Raspberry Pi lists the channels of
+the new country only after a restart). For a width of 40 or 80 MHz, choose the lower channel of a pair (36, 44, 52...):
+the page refuses the upper one, which would give a 20 MHz network.
 
 !!! tip "You cannot lock yourself out"
     A change is undone by itself after 2 minutes unless you click to keep it. And the *way back in* chosen at the
