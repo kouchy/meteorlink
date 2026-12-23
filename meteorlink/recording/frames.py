@@ -16,6 +16,7 @@ except ImportError:
     zstd = None
 
 from meteorlink.recording import layout
+from meteorlink.recording import native
 from meteorlink.recording import segz
 
 from meteorlink.core import iso, read_json
@@ -203,15 +204,35 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
 PACKS = ("deflate",) + (("zstd",) if zstd else ())
 
 
+def bit_planes(flat, used):
+    """The bit planes of a contiguous array of 8-bit pixels: for each bit set in used, from the top one down, that
+    bit of every pixel, 8 pixels a byte, the first pixel in the top bit (as numpy.packbits). What native.bitplanes
+    does in C. 8 pixels are read as one 64-bit word, and a multiplication gathers the same bit of each into one byte:
+    several times faster than a mask and packbits over the bytes."""
+    m = flat.size // 8
+    x = np.frombuffer(flat, "<u8", m) if m else None
+    out = []
+    for k in range(7, -1, -1):
+        if used & (1 << k):
+            if m:
+                out.append((((x >> np.uint64(k)) & np.uint64(0x0101010101010101)) * np.uint64(0x8040201008040201)
+                            >> np.uint64(56)).astype(np.uint8).tobytes())
+            if flat.size % 8:
+                out.append(np.packbits((flat[8 * m:] >> k) & 1).tobytes())
+    return b"".join(out)
+
+
 def planes_of(img, lut, pack="deflate", times=None):
     """The compact form of a display image: zlib (deflate), or zstd (pack "zstd"), of its LUT (256 bytes: value -> grey shown), one byte
     saying which of the 8 bit planes of the values follow (bit 7: the plane of the top bit), then those planes, each
     packed 8 pixels a byte, rows after rows, the first pixel in the top bit. The values are those before the levels:
     a dark sky uses few of them and few planes, which deflate makes small. app/replay/overlays.js reads it."""
     flat = np.ascontiguousarray(img).ravel()
-    used = int(np.bitwise_or.reduce(flat)) if flat.size else 0
-    parts = [lut, bytes([used])] + [np.packbits((flat & (0x80 >> b)) != 0).tobytes() for b in range(8) if used & (0x80 >> b)]
-    raw = b"".join(parts)
+    if native.bitplanes:   # in C, written once
+        raw = native.bitplanes(flat, lut)
+    else:
+        used = int(np.bitwise_or.reduce(flat)) if flat.size else 0
+        raw = b"".join((lut, bytes([used]), bit_planes(flat, used)))
     t0 = time.perf_counter()
     out = zstd.compress(raw, 1) if pack == "zstd" else zlib.compress(raw, 1)
     if times is not None:

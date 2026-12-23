@@ -1,6 +1,6 @@
 """The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder).
 
-unsplit12p() and planes() are None when they cannot be used: library not built, built from another version of fastpix.c
+unsplit12p(), planes() and bitplanes() are None when they cannot be used: library not built, built from another version of fastpix.c
 or for another processor, wrong on the small frame it is tried on; planes() alone when it was built without libzstd, or without numpy.
 segz.py then does the same work with Python and numpy."""
 
@@ -61,4 +61,39 @@ def load(path=LIBRARY):
     return unsplit12p, planes if good else None
 
 
+def load_bitplanes(path=LIBRARY):
+    """bitplanes(pixels, head) of the library at path, None when it cannot be used (as load()): for a contiguous numpy
+    array of 8-bit pixels, head, one byte saying which bits at least one pixel has set, then the plane of each of those
+    bits, the top one first (frames.planes_of says the form, frames.bit_planes does the same with numpy). A memoryview,
+    written once: on a small machine the memory is what limits the images per second, not the processor."""
+    if np is None:
+        return None
+    try:
+        lib = ctypes.CDLL(path)
+        lib.fastpix_abi.argtypes, lib.fastpix_abi.restype = [], ctypes.c_int
+        if lib.fastpix_abi() != ABI:
+            return None
+        fn, fu = lib.fastpix_bitplanes, lib.fastpix_used
+    except (OSError, AttributeError):   # (a library built before these functions: the rest of it is still used)
+        return None
+    fn.argtypes, fn.restype = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint, ctypes.c_void_p], None
+    fu.argtypes, fu.restype = [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_uint
+
+    def bitplanes(pixels, head=b""):
+        n, h = pixels.size, len(head)
+        used = fu(pixels.ctypes.data, n) & 0xFF if n else 0
+        out = np.empty(h + 1 + bin(used).count("1") * ((n + 7) // 8), np.uint8)
+        out[:h] = np.frombuffer(head, np.uint8)
+        out[h] = used
+        if out.size > h + 1:
+            fn(pixels.ctypes.data, n, used, out.ctypes.data + h + 1)
+        return memoryview(out)
+
+    # tried once: 19 pixels (two whole bytes and a rest) that use the bits 7, 2 and 0, and no pixel at all
+    px = np.frombuffer(bytes(((37 * i + 5) & 0x85) | (0x80 if i == 3 else 0) for i in range(19)), np.uint8)
+    want = b"hd\x85" + b"".join(np.packbits((px & m) != 0).tobytes() for m in (0x80, 0x04, 0x01))
+    return bitplanes if bytes(bitplanes(px, b"hd")) == want and bytes(bitplanes(px[:0])) == b"\x00" else None
+
+
 unsplit12p, planes = load()
+bitplanes = load_bitplanes()

@@ -180,8 +180,8 @@ for gain in (0, 1):
           len(cmp_) < len(png))
 
 # segz: the inverse of split12p in pure Python, with numpy (by blocks) and with the C module, built here when there is a compiler
-native.unsplit12p = native.planes = None
-tmp, C, V, HOME = tempfile.mkdtemp(), None, None, os.path.dirname(native.LIBRARY)
+native.unsplit12p = native.planes = native.bitplanes = None
+tmp, C, V, B, HOME = tempfile.mkdtemp(), None, None, None, os.path.dirname(native.LIBRARY)
 try:
     if shutil.which("cc"):
         so = os.path.join(tmp, "fastpix.so")
@@ -189,8 +189,10 @@ try:
         subprocess.run(cc + [so, os.path.join(HOME, "fastpix.c")], check=True)
         C, none = native.load(so)
         check("the C module is built and accepted, without zstd: only the order of the bytes", C is not None and none is None)
+        B = native.load_bitplanes(so)
+        check("the C module gives the bit planes too", B is not None)
         native.ABI += 1
-        check("the C module of another version is refused", native.load(so) == (None, None))
+        check("the C module of another version is refused", native.load(so) == (None, None) and native.load_bitplanes(so) is None)
         native.ABI -= 1
         so = os.path.join(tmp, "fastpix_zstd.so")
         r = subprocess.run(cc + [so, "-DFASTPIX_ZSTD", os.path.join(HOME, "fastpix.c"), "-lzstd", "-lz"], capture_output=True, text=True)
@@ -201,9 +203,29 @@ try:
             print("no zstd library to build with: the decoding in one pass is not compared")
     else:
         print("no C compiler: the C module is not compared")
-    check("no C module: nothing is loaded, no error", native.load(os.path.join(tmp, "none.so")) == (None, None))
+    check("no C module: nothing is loaded, no error", native.load(os.path.join(tmp, "none.so")) == (None, None)
+          and native.load_bitplanes(os.path.join(tmp, "none.so")) is None)
 finally:
     shutil.rmtree(tmp)
+
+# the bit planes a page reads: a mask and packbits for each plane (the reference), 64-bit words with numpy, and in C
+if NP is not None:
+    ref_planes = lambda px, used: b"".join(NP.packbits((px & (0x80 >> b)) != 0).tobytes() for b in range(8) if used & (0x80 >> b))
+    for size in (0, 1, 7, 8, 9, 16, 19, 1000, 1001, 240 * 150, 240 * 150 + 5):
+        for top in (255, 15, 2, 0):
+            px = NP.frombuffer(bytes(rnd.randrange(top + 1) for _ in range(size)), NP.uint8)
+            u = int(NP.bitwise_or.reduce(px)) if size else 0
+            check("bit planes of %d pixels up to %d: the same bytes with 64-bit words, every choice of planes" % (size, top),
+                  all(frames.bit_planes(px, used) == ref_planes(px, used) for used in (u, 0xFF, 0x81, 0x10, 0)))
+            if B:
+                check("bit planes of %d pixels up to %d: the same bytes in C, after the head and the byte of the planes" % (size, top),
+                      bytes(B(px, b"head")) == b"head" + bytes([u]) + ref_planes(px, u))
+    if B:
+        native.bitplanes = B
+        with_c = [frames.display_image(dark, 240, 150, "Mono12p", g, 0, 255, True, "linear", f, p) for g in (0, 2, 4) for f in (1, 2, 3) for p in frames.PACKS]
+        native.bitplanes = None
+        check("the compact form of an image: the same bytes with the C module as without it, every gain, scale and form",
+              with_c == [frames.display_image(dark, 240, 150, "Mono12p", g, 0, 255, True, "linear", f, p) for g in (0, 2, 4) for f in (1, 2, 3) for p in frames.PACKS])
 for size in (0, 3, 3 * 7, 3 * 1000, 3 * 65536, 3 * 65537, 3 * 200001):
     d = rnd.randbytes(size)
     s = segz.split12p(d)

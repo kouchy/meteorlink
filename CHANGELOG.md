@@ -79,6 +79,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - Viewer: the frames of a compressed `Mono12p` night are prepared faster, most of all on a Raspberry Pi 5, with a small C
   module built by the installer (step `decoder`, optional; to add it: `install/install.sh --only decoder`, then restart
   the service). The bubble of the frame rate tells the disk from the decoding.
+- Viewer: the bit planes of an image are made in C too (same module). On a Raspberry Pi 5, a full 1920x1200 image
+  is ready in 15 ms instead of 24, and in 10 ms instead of 35 when the page asks four at once. After an update:
+  `install/install.sh --only decoder`, then restart the service.
 - The names of the first version are gone: the service is `meteorlink-campaign.service`, the state is in
   `~/.local/state/meteorlink` and `~/.local/share/meteorlink`. A folder named `meteor_dashboard` is not read any more:
   rename it, with the service stopped.
