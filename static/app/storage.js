@@ -61,7 +61,8 @@ function stRender() {
       const st = !d.present ? '<span class="lvl warn">not plugged in</span>' : d.mount ? `<span class="lvl ok">mounted</span>${d.ro || d.mount_ro ? ' <span class="lvl warn">read-only</span>' : ''}`
         : d.held ? '<span class="note">unmounted from here</span>' : '<span class="lvl warn">not mounted</span>';
       const last = d.last && !d.last.ok ? `<div class="note lvl error">${esc(d.last.msg)}</div>` : '';
-      const hurt = d.unclean ? '<div class="note lvl error">It was not properly unmounted (unplugged, or its power cut): its files may be damaged. Copy what matters, then check it, before writing on it.</div>' : '';
+      const hurt = d.unclean ? '<div class="note lvl error">It was not properly unmounted (unplugged, or its power cut): its files may be damaged. Copy what matters, then check it, before writing on it.' +
+        (d.ro || d.mount_ro ? '' : ' It is mounted for writing: <b>Unmount</b>, then <b>Mount</b> protects it (read-only).') + '</div>' : '';
       return `<tr>
       <td>${I('usb')} <b>${esc(d.label || '(no label)')}</b> <span class="note mono">${esc(d.uuid)}${d.fs ? ' · ' + esc(d.fs) : ''}${d.dev ? ' · ' + esc(d.dev) : ''}</span>${d.mount ? `<div class="note mono">${esc(d.mount)}</div>` : ''}${d.folders ? `<div class="note">${d.folders} folder${d.folders > 1 ? 's' : ''} of the nights</div>` : ''}${hurt}${last}</td>
       <td>${st}</td>

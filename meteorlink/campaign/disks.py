@@ -50,7 +50,8 @@ NO_FS = ("", "swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_mem
 EXT_TRAN = ("usb", "ieee1394")   # transports of lsblk (TRAN) that make a disk external, whatever RM and HOTPLUG say
 HELD = set()        # UUIDs unmounted from the page: not mounted again automatically until they are unplugged
 LAST = {}           # UUID -> {"t", "ok", "msg"}: the last mount or unmount, shown in the page
-UNCLEAN = set()     # UUIDs found not properly unmounted, mounted read-only by Campaign
+UNCLEAN = set()     # UUIDs found not properly unmounted: mounted read-only by Campaign, or already mounted
+LOOKED = set()      # UUIDs whose state is known: mounted by Campaign, or found mounted and looked up in the kernel log
 NO_JOURNAL = ("exfat", "vfat", "msdos")   # file systems a cut can damage, and that say it only in the kernel log
 LOCK = threading.Lock()
 
@@ -245,8 +246,8 @@ def disks_view():
 
 
 def unclean_disks():
-    """The disks mounted read-only because they were not properly unmounted."""
-    return [d for d in external_disks() if d["uuid"] in UNCLEAN and d["mount"]]
+    """The disks mounted now that were not properly unmounted; ro: whether they are protected (read-only)."""
+    return [dict(d, ro=mounted_ro(d["mount"])) for d in external_disks() if d["uuid"] in UNCLEAN and d["mount"]]
 
 
 def disk_of(path):
@@ -387,6 +388,21 @@ def _said_unclean(dev, since):
     return False
 
 
+def _cut_since_plugged(dev):
+    """Whether the kernel said, since the disk of dev was plugged in, that its file system was not properly unmounted.
+    For a disk mounted by something else (the desktop, or Campaign before it was restarted). Linux keeps that mark on
+    the disk until it is checked, however often it is mounted."""
+    rc, out = run(["journalctl", "-k", "-b", "-o", "short-monotonic", "--no-pager"], timeout=20)
+    name, said = os.path.basename(dev or ""), False
+    for line in out.splitlines() if rc == 0 and name else []:
+        plugged = re.search(r"\[(\w+)\] Attached ", line)
+        if plugged and re.fullmatch(re.escape(plugged.group(1)) + r"(p?\d+)?", name):
+            said = False
+        elif "(%s)" % name in line and "not properly unmounted" in line:
+            said = True
+    return said
+
+
 def _udisks(verb, uuid, *opts):
     rc, out = run(["udisksctl", verb, "--no-user-interaction", *opts, "-b", "/dev/disk/by-uuid/" + uuid], timeout=60)
     out = out.strip()
@@ -400,6 +416,7 @@ def _mount(d, write=False):
     stays so if the kernel says that it was not properly unmounted, unless write is true (chosen in the page)."""
     uuid, look = d["uuid"], d["fs"] in NO_JOURNAL and not write
     since = time.monotonic()
+    LOOKED.add(uuid)
     ok, out = _udisks("mount", uuid, *(("-o", "ro") if look else ()))
     UNCLEAN.discard(uuid)
     if ok and look:
@@ -624,6 +641,13 @@ def automount_once():
     plugged = external_disks(fresh=True)
     HELD.intersection_update({d["uuid"] for d in plugged})   # unplugged: mounted again next time
     UNCLEAN.intersection_update({d["uuid"] for d in plugged})
+    LOOKED.intersection_update({d["uuid"] for d in plugged})
+    for d in plugged:
+        if d["mount"] and d["fs"] in NO_JOURNAL and d["uuid"] not in LOOKED:   # not mounted by this process
+            LOOKED.add(d["uuid"])
+            if _cut_since_plugged(d["dev"]):
+                UNCLEAN.add(d["uuid"])
+                print("disk %s: it was not properly unmounted" % (d["label"] or d["uuid"]), flush=True)
     tried = []
     for d in plugged:
         last = LAST.get(d["uuid"])

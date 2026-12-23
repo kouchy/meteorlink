@@ -141,7 +141,9 @@ The user guide says how to use the page; here are the exact rules, limits and fi
 - **A disk cut while it was written.** exFAT and FAT have no journal, and only the kernel log says that a volume was not
   properly unmounted. Campaign therefore mounts them read-only first, reads that log (groups `adm` or
   `systemd-journal`), and mounts them again for writing when it says nothing; else they stay read-only, with an alert,
-  until **Allow writing…**. A log that cannot be read says nothing.
+  until **Allow writing…**. A disk found already mounted (by the desktop, or before Campaign was restarted) is looked up
+  in that log from the moment it was plugged in: alert, but it is left as it is mounted. A log that cannot be read says
+  nothing.
 - Without a desktop session (at boot, over SSH) udisks needs the polkit rule of the install step `polkit-disks`,
   which lets the user of the dashboard mount any external disk.
 

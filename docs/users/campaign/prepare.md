@@ -40,7 +40,8 @@ system.
     When an exFAT or FAT disk was unplugged, or lost its power, while it was written, Campaign mounts it **read-only**
     and an alert says so: its nights can be read, Start does not record on it. Copy what exists nowhere else first, then
     check the disk (`sudo fsck.exfat -n /dev/…`, disk unmounted: `-n` repairs nothing). **Allow writing…** mounts it
-    again for writing. A disk that the desktop of the machine mounted before Campaign is not checked.
+    again for writing. A disk already mounted for writing, by the desktop of the machine for example, gives the alert too:
+    **Unmount**, then **Mount** protects it.
 
 **Time zone of the site.** A night is named after the date of its evening where you observe. Choose the time zone there
 if it is not the one of the machine ([The name of a night](../time.md#the-name-of-a-night)).

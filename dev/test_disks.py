@@ -225,6 +225,31 @@ disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear()
 check("... Mount disks: read-only again the next time", disks.mount_known()[0] == 200 and state("BBBB-2222") == (True, True, True))
 PLUGGED.discard("BBBB-2222"); disks.automount_once()
 check("... forgotten when it is unplugged", disks.unclean_disks() == [] and not disks.UNCLEAN)
+ATTACHED = "[%12.6f] host kernel: sd 0:0:0:0: [%s] Attached SCSI disk\n"
+
+
+def found_mounted(log):   # mounted for writing by something else than this process, with this kernel log
+    global KERNEL
+    disks.UNCLEAN.clear(); disks.LOOKED.clear(); RO.clear()
+    MOUNTS["BBBB-2222"], KERNEL = os.path.join(MEDIA, "BBBB-2222"), log
+    PLUGGED.add("BBBB-2222"); CALLS.clear()
+    disks.automount_once()
+    return [(d["uuid"], d["ro"]) for d in disks.unclean_disks()], [c for c in CALLS if c[0] == "udisksctl"]
+
+
+check("already mounted and not properly unmounted: said, and the disk is left as it is",
+      found_mounted(ATTACHED % (5, "sdb") + says(6, "sdb")) == ([("BBBB-2222", False)], []))
+CALLS.clear(); disks.automount_once()
+check("... the log is read once", not [c for c in CALLS if c[0] == "journalctl"])
+disks.unmount_disk({"uuid": "BBBB-2222"})
+KERNEL += says(9e9, "sdb")   # Linux says it again at every mount
+check("... unmounted, then mounted from the page: read-only", disks.mount_disk({"uuid": "BBBB-2222"})[0] == 200
+      and state("BBBB-2222") == (True, True, True))
+check("... a message from before it was plugged in, or of another disk, does not count",
+      found_mounted(says(1, "sdb") + ATTACHED % (5, "sdb") + says(6, "sdbc1") + ATTACHED % (7, "sdc")) == ([], []))
+check("... another disk plugged in after does not hide it",
+      found_mounted(ATTACHED % (5, "sdb") + says(6, "sdb") + ATTACHED % (7, "sdbc"))[0] == [("BBBB-2222", False)])
+PLUGGED.discard("BBBB-2222"); disks.automount_once(); disks.HELD.clear(); disks.LAST.clear()
 MOUNTS["BBBB-2222"] = None; PLUGGED.add("BBBB-2222"); KERNEL = ""; ext()
 
 # ---- browse and make a folder

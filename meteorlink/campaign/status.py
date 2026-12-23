@@ -492,8 +492,8 @@ def build_status():
         alert("warn", "disk %s not mounted (%s)" % (blocks[0]["disk"]["label"], blocks[0]["disk"]["mount"]),
               key="disk-unmounted")
     for d in unclean_disks():
-        alert("error", "disk %s was not properly unmounted: mounted READ-ONLY, its files may be damaged (Machine, Disks and folders)"
-              % (d["label"] or d["uuid"]), key="disk-unclean|%s" % d["uuid"])
+        alert("error", "disk %s was not properly unmounted: its files may be damaged; it is mounted %s (Machine, Disks and folders)"
+              % (d["label"] or d["uuid"], "READ-ONLY" if d["ro"] else "FOR WRITING: unmount it, then mount it again to protect it"), key="disk-unclean|%s" % d["uuid"])
     if clock.get("available"):
         if clock["leap"] != "Normal":
             alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")
