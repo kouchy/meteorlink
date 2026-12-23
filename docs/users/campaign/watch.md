@@ -55,7 +55,9 @@ someone opens the bell. Turn the sounds on in ⚙ → Sounds; a browser plays th
 - **End of the night** moves the stop time, earlier or later, as many times as you wish.
 - **FMDT detection settings · live** changes the settings of the detection: **Apply now** restarts FMDT alone (about
   3 s of sky not analysed), the recording goes on.
-- **Meteor clips**: click one to play it, slower if you wish, and to download it.
+- **Meteor clips**: click one to play it, slower if you wish, and to download it. The clips are an option of the FMDT
+  preset (**See / edit**, *Clip of each meteor*): without them the night is lighter for a small machine, Monitor still
+  counts the meteors and the Viewer shows each of them.
 
 ## Stop
 

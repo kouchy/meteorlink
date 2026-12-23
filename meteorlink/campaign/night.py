@@ -152,6 +152,9 @@ def set_end_override(rid, t):
         write_json(nightctl.files(rid)["end"], {"plan_id": plan.get("plan_id"), "t": t, "set": iso(time.time())})
 
 
+_COUNTED = {}   # night folder -> [(time, meteors counted in its runs without clips)], as seen by this server
+
+
 def meteors_info(out, launch, n=12):
     files = layout.Paths(out).clip_files()
     items = []
@@ -164,12 +167,24 @@ def meteors_info(out, launch, n=12):
     items.sort(reverse=True)
     now = time.time()
     mine = [i for i in items if launch and os.path.basename(i[1]).startswith(launch)]
+    # the runs that write no clip: counted from what FMDT says, and their pace from the counts seen here since
+    counted = layout.meteors_without_clips(out)
+    extra = sum(counted.values())
+    seen = _COUNTED.setdefault(out, [])
+    if seen:   # FMDT may take a meteor back (a track that turns into noise): the count shown never goes down
+        extra = max(extra, seen[-1][1])
+    if counted:
+        if not seen or seen[-1][1] != extra:
+            seen.append((now, extra))
+        del seen[:max(0, len(seen) - 5000)]
+    since = lambda s: extra - next((c for t, c in reversed(seen) if now - t >= s), seen[0][1] if seen else extra)
     return {
-        "total": len(items),
-        "this_launch": len(mine),
-        "last_hour": sum(1 for i in items if now - i[0] < 3600),
-        "last_10min": sum(1 for i in items if now - i[0] < 600),
+        "total": len(items) + extra,
+        "this_launch": len(mine) + min(extra, sum(c for r, c in counted.items() if launch and r.startswith(launch))),
+        "last_hour": sum(1 for i in items if now - i[0] < 3600) + since(3600),
+        "last_10min": sum(1 for i in items if now - i[0] < 600) + since(600),
         "latest": [{"name": os.path.basename(p), "path": p, "mtime": iso(t), "size": s} for t, p, s in items[:n]],
+        "clips": not (launch and any(r.startswith(launch) for r in counted)),   # False: this launch writes no clip
     }
 
 

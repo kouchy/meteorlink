@@ -832,3 +832,58 @@ def main(argv=None):
                   % (e, JOURNAL))
             rc = 1
     return rc
+
+
+# A night whose FMDT writes no clip (the preset says so: the Viewer shows the meteors anyway): the meteors found are
+# counted from what FMDT says of each frame, "Tracks = ['meteor': N, ...]", the last line of stderr.log of each run.
+_METEORS_RE = re.compile(rb"'meteor': *(\d+)")
+
+
+_WRITES_CLIPS, _ENDED_COUNT = {}, {}   # run folder -> answer: a command never changes, nor the count of a run that ended
+
+
+def run_writes_clips(run_dir):
+    """This run of FMDT was started with clips (its command.txt); True when it cannot be read: the nights of before."""
+    if run_dir not in _WRITES_CLIPS:
+        try:
+            with open(os.path.join(run_dir, "command.txt")) as f:
+                _WRITES_CLIPS[run_dir] = "--vid-ext-path" in f.read()
+        except OSError:
+            return True
+        if len(_WRITES_CLIPS) > 20000:
+            _WRITES_CLIPS.clear()
+    return _WRITES_CLIPS[run_dir]
+
+
+def run_meteor_count(run_dir):
+    """Tracks FMDT calls meteors in this run so far (those still going on included), or None when it said nothing."""
+    try:
+        with open(os.path.join(run_dir, "stderr.log"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 65536))   # the last status line, even under the errors FMDT may end with
+            found = _METEORS_RE.findall(f.read())
+    except OSError:
+        return None
+    return int(found[-1]) if found else None
+
+
+def meteors_without_clips(out):
+    """{run folder name: meteors counted} for the runs of this night that write no clip. Only the last run may still
+    be going on: the others are read once."""
+    runs = Paths(out).runs
+    try:
+        names = sorted(n for n in os.listdir(runs) if "_run_" in n)
+    except OSError:
+        return {}
+    res = {}
+    for i, n in enumerate(names):
+        d = os.path.join(runs, n)
+        if run_writes_clips(d):
+            continue
+        if i < len(names) - 1:
+            if d not in _ENDED_COUNT:
+                _ENDED_COUNT[d] = run_meteor_count(d) or 0
+            res[n] = _ENDED_COUNT[d]
+        else:
+            res[n] = run_meteor_count(d) or 0
+    return res

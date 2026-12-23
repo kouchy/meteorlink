@@ -618,8 +618,9 @@ class Runner:
         live = read_json(self.f["live"], {}) or {}
         opts, vals = fmdt_args(fm.get("preset") or {}, live)
         margin = str((fm.get("preset") or {}).get("ext_margin", 15))
-        params = "hyst=%s/%s knn=%s ddev=%s margin=%s" % (vals.get("hyst_lo"), vals.get("hyst_hi"), vals.get("knn_d"),
-                                                          vals.get("trk_ddev"), margin)
+        clips = (fm.get("preset") or {}).get("clips", True) is not False   # off: no clip, FMDT never stops to write one
+        params = "hyst=%s/%s knn=%s ddev=%s %s" % (vals.get("hyst_lo"), vals.get("hyst_hi"), vals.get("knn_d"),
+                                                    vals.get("trk_ddev"), "margin=%s" % margin if clips else "clips=off")
         if live.get("opts"):
             params += " opts=%s" % live["opts"]
         with open(os.path.join(d, "fmdt_params.txt"), "w") as fo:
@@ -630,9 +631,10 @@ class Runner:
         if shutil.which("stdbuf"):
             prog = ["stdbuf", "-oL"] + prog   # tracks.txt line by line: the FMDT console of the Logs tab
         cmd = prog + ["--vid-in-dec", "RAW-STREAM", "--vid-in-path", fifo] + opts + [
-            "--log-path", os.path.join(logs, "log"), "--log-trk-end", "--trk-roi-path", os.path.join(d, "tracks_2_rois.txt"),
-            "--vid-ext-path", os.path.join(out, "fmdt", "meteor_clips", "%s_run%d_meteor_{mid}_track_{tid}.mp4" % (launch, self.fmdt_n)),
-            "--vid-ext-margin", margin]
+            "--log-path", os.path.join(logs, "log"), "--log-trk-end", "--trk-roi-path", os.path.join(d, "tracks_2_rois.txt")]
+        if clips:
+            cmd += ["--vid-ext-path", os.path.join(out, "fmdt", "meteor_clips", "%s_run%d_meteor_{mid}_track_{tid}.mp4" % (launch, self.fmdt_n)),
+                    "--vid-ext-margin", margin]
         with open(os.path.join(d, "command.txt"), "w") as fo:
             fo.write(" ".join(cmd) + "\n")
         self.say("(II) starting FMDT run %d (%s)" % (self.fmdt_n, params))

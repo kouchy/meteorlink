@@ -9,6 +9,7 @@ import random
 import shutil
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -190,6 +191,16 @@ def main():
         check("what is in memory are the saved trajectories", isinstance(replay.READERS.get(run), replay.SavedTracks))
         done, last = got.finished({1})
         check("60 tracks given to the page", len(done) == 60, len(done))
+
+        print("a run that writes no clip: a meteor is given once FMDT has not seen it for a while")
+        live = replay.FrameLogReader.__new__(replay.FrameLogReader)   # the tracks as the reader holds them, no thread
+        live.lock, live.last_seen, live.next = threading.Lock(), 0, 101
+        mk = lambda typ, f0, f1: {"type": typ, "f0": f0, "f1": f1, "pts": [(f0, 1.0, 1.0), (f1, 2.0, 2.0)]}
+        live.tracks = {1: mk("meteor", 10, 20), 2: mk("meteor", 80, 95), 3: mk("meteor", 60, 85), 4: mk("noise", 5, 9)}
+        tids = lambda **k: sorted(t["tid"] for t in live.finished(set(), **k)[0])
+        check("with clips, as before: no meteor without its clip", tids() == [4], tids())
+        check("without clips: the meteors FMDT left 15 frames ago or more, not the one still going on", tids(no_clips=True) == [1, 3, 4], tids(no_clips=True))
+        check("a meteor with its clip is given in both cases", sorted(t["tid"] for t in live.finished({2})[0]) == [2, 4])
         os.remove(os.path.join(run, replay.TRAJ_FILE))
 
         print("an application that computes nothing (the catalog): nothing read, nothing written")

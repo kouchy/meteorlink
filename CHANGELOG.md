@@ -29,8 +29,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - Night runner: the clips of the meteors are encoded aside. FMDT used to wait 2 to 5 s for each clip on a small
   machine (a Raspberry Pi 5), and the frames of the camera were dropped meanwhile; it now goes on at once, and the
   clip is the same file a few seconds later.
-- Installer: the optional step `audio` gives a machine without a graphical interface (Ubuntu Server, a Raspberry Pi)
-  its sound and its Bluetooth speaker (PipeWire, WirePlumber, BlueZ); the Machine tab then shows Sound and Bluetooth.
+- FMDT presets: **Clip of each meteor** can be unticked. The night then writes no clip (the Viewer shows every meteor
+  anyway), and Monitor and the chime count the meteors from what FMDT says.
+- Installer: two optional steps for a machine without a graphical interface (Ubuntu Server, a Raspberry Pi):
+  `bluetooth` (BlueZ: a keyboard, a mouse, a speaker, paired from the Machine tab) and `audio` (PipeWire, WirePlumber:
+  the sound of the machine). The Machine tab shows Bluetooth and Sound when each is there, one without the other.
 - Monitor, tile CPU: the use shown is the mean of the last 10 s instead of the last measure alone, and the busiest
   core is given beside the mean of all the cores.
 - An observer no longer sees the Start tab, and Machine shows him the state of the machine without its settings.

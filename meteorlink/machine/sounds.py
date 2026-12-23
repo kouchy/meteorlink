@@ -537,6 +537,9 @@ def _status_loop():
         time.sleep(5)
 
 
+COUNTS = {}   # night folder -> {run: meteors FMDT counted}, for the nights without clips
+
+
 def _clip_loop():
     while True:
         try:
@@ -556,6 +559,17 @@ def _clip_loop():
                     if new:
                         seen[out] = names
                         fire("meteor", n=len(new), why=", ".join(sorted(new))[:100])
+                # a night that writes no clip: the meteors FMDT counts in each run. The count goes down when FMDT
+                # takes a meteor back, and the next one sounds all the same
+                counts = layout.meteors_without_clips(out)
+                was = COUNTS.get(out)
+                COUNTS[out] = counts
+                if was is not None:
+                    more = sum(max(0, c - was.get(run, 0)) for run, c in counts.items())
+                    if more:
+                        fire("meteor", n=more, why="%d meteor(s) counted by FMDT" % more)
+            for o in [o for o in COUNTS if o not in outs]:
+                del COUNTS[o]
             EV["clips"] = seen or None
         except Exception as e:
             print("sound clips:", e, flush=True)

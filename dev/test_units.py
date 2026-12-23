@@ -212,6 +212,66 @@ class Sounds(unittest.TestCase):
             plug("2-1", 100, b"hub", b"09", b"80")           # a hub powered by the port: counted, with what is behind it
             self.assertEqual(power.usb_power(dev, tree)[0], 1892)
 
+class NoClips(unittest.TestCase):
+    """A night whose FMDT writes no clip: its meteors are counted from what FMDT says of each frame."""
+
+    def night(self, tmp, runs):
+        out = os.path.join(tmp, "2026-12-20", "cam")
+        for name, (clips, said) in runs.items():
+            d = os.path.join(out, "fmdt", "live", name)
+            os.makedirs(d)
+            with open(os.path.join(d, "command.txt"), "w") as f:
+                f.write("fmdt-detect --vid-in-path x" + (" --vid-ext-path y.mp4 --vid-ext-margin 15" if clips else ""))
+            with open(os.path.join(d, "stderr.log"), "w") as f:
+                f.write("# parameters\n" + "".join("(II) Frame n°%4d -- Tracks = ['meteor': %3d, 'star':   4, 'noise':   0, 'total': %3d]\r" % (i, n, n + 4)
+                                                   for i, n in enumerate(said)))
+        os.makedirs(os.path.join(out, "fmdt", "meteor_clips"), exist_ok=True)
+        os.makedirs(os.path.join(out, "recording"), exist_ok=True)
+        return out
+
+    def test_count(self):
+        from meteorlink.recording import layout
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.night(tmp, {"20261220_200000_run_1": (False, [0, 1, 1, 2] + [3] * 400), "20261220_200000_run_2": (False, []),
+                                   "20261220_210000_run_1": (True, [0, 5]), "20261220_220000_run_1": (False, [0, 2, 1])})
+            live = os.path.join(out, "fmdt", "live")
+            self.assertEqual(layout.run_meteor_count(os.path.join(live, "20261220_200000_run_1")), 3)   # the last line, far in the file
+            self.assertIsNone(layout.run_meteor_count(os.path.join(live, "20261220_200000_run_2")))     # FMDT said nothing yet
+            self.assertIsNone(layout.run_meteor_count(os.path.join(live, "nowhere")))
+            self.assertTrue(layout.run_writes_clips(os.path.join(live, "nowhere")))                     # a night of before: clips
+            self.assertEqual(layout.meteors_without_clips(out), {"20261220_200000_run_1": 3, "20261220_200000_run_2": 0, "20261220_220000_run_1": 1})
+            self.assertEqual(layout.meteors_without_clips(os.path.join(tmp, "nowhere")), {})
+
+    def test_monitor(self):
+        from meteorlink.campaign import night
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(night.time, "time") as now:
+            out = self.night(tmp, {"20261220_200000_run_1": (False, [0, 2]), "20261220_190000_run_1": (True, [0, 7])})
+            for n in ("20261220_190000_run1_meteor_1_track_0001.mp4", "20261220_190000_run1_meteor_2_track_0005.mp4"):
+                with open(os.path.join(out, "fmdt", "meteor_clips", n), "w"):
+                    pass
+                os.utime(os.path.join(out, "fmdt", "meteor_clips", n), (1000, 1000))
+            now.return_value = 100000.0
+            m = night.meteors_info(out, "20261220_200000")
+            self.assertEqual((m["total"], m["this_launch"], m["clips"], len(m["latest"])), (4, 2, False, 2))   # 2 clips of before + 2 counted
+            self.assertEqual((m["last_hour"], m["last_10min"]), (0, 0))        # counted before this server looked: no pace yet
+            with open(os.path.join(out, "fmdt", "live", "20261220_200000_run_1", "stderr.log"), "a") as f:
+                f.write("(II) Frame n°   9 -- Tracks = ['meteor':   5, 'star':   4, 'noise':   0, 'total':   9]\r")
+            now.return_value += 60
+            m = night.meteors_info(out, "20261220_200000")
+            self.assertEqual((m["total"], m["this_launch"], m["last_hour"], m["last_10min"]), (7, 5, 3, 3))
+            now.return_value += 1200
+            m = night.meteors_info(out, "20261220_200000")
+            self.assertEqual((m["last_hour"], m["last_10min"]), (3, 0))
+            self.assertTrue(night.meteors_info(out, "20261220_190000")["clips"])   # that launch wrote clips
+
+    def test_preset(self):
+        from meteorlink.campaign import presets
+        base = {"name": "fmdt_t", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}}
+        self.assertIs(presets.check(dict(base), known=None)[0]["clips"], True)   # a preset of before: clips, as always
+        for v, want in ((False, False), ("false", False), (0, False), ("off", False), (True, True), ("true", True), (1, True)):
+            self.assertIs(presets.check(dict(base, clips=v), known=None)[0]["clips"], want, v)
+
+
 class Load(unittest.TestCase):
     """The load of the machine: measured as often as the pages ask, the curves and the alerts over 5 s."""
 

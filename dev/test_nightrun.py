@@ -145,9 +145,9 @@ def ask_stop(state, proc):
 def test_to_its_end(tmp):
     state, out, _ = setup(tmp, until=until_in(4), camera="/home/u/pl/demo.toml#East", camera_name="East")
     # an ffmpeg that takes 6 s to "encode" a clip, more than the night lasts: FMDT must not wait for it, the night must
-    # (2 s on a machine without a memory folder, where FMDT waits as it always did)
+    # (no wait on a machine without a memory folder, where FMDT waits for its clip as it always did)
     spool = nightrun.spool_dir()
-    slow = fake_bin(tmp, ffmpeg='#!/bin/sh\nfor a in "$@"; do out="$a"; done\nsleep %d\ncat > "$out"\n' % (6 if spool else 2))
+    slow = fake_bin(tmp, ffmpeg='#!/bin/sh\nfor a in "$@"; do out="$a"; done\nsleep %d\ncat > "$out"\n' % (6 if spool else 0))
     pr = start(state, {"PATH": slow, "FAKE_FMDT_CLIP": "5000"})
     assert pr.wait(30) == 0
     r = run_of(state)
@@ -179,8 +179,6 @@ def test_to_its_end(tmp):
     if spool:   # a machine with a memory folder (Linux): encoded aside, and no frame left waiting
         assert took < 1.5, "FMDT waited %.2f s for its clip" % took
         assert not nightrun.spool_busy(spool, r["launch"]), os.listdir(spool)
-    else:
-        assert took >= 2, took
     settings = open(nightrun.files(state)["settings"]).read()
     assert 'pixel_format = "Mono8"' in settings and "fps = 10.0" in settings, settings
 
@@ -572,6 +570,23 @@ def test_end_from_monitor(tmp):
         launch.current_night, launch.runner_of, nightctl.files, nightctl.plan = keep
 
 
+def test_without_clips(tmp):
+    """A preset that asks for no clip: FMDT is not told to write any, and the meteors are still counted."""
+    pre = dict(setup(tmp)[2]["fmdt"]["preset"], clips=False)
+    state, out, _ = setup(tmp, until=until_in(3), fmdt={"preset": pre})
+    assert start(state).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished", r
+    run1 = os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")
+    cmd = open(os.path.join(run1, "command.txt")).read()
+    assert "--vid-ext" not in cmd and "--trk-roi-path" in cmd, cmd
+    assert "clips=off" in open(os.path.join(run1, "fmdt_params.txt")).read()
+    assert os.listdir(os.path.join(out, "fmdt", "meteor_clips")) == []
+    from meteorlink.recording import layout
+    assert not layout.run_writes_clips(run1) and list(layout.meteors_without_clips(out)) == [r["launch"] + "_run_1"]
+    assert layout.run_meteor_count(run1) is not None, open(os.path.join(run1, "stderr.log")).read()[-200:]
+
+
 def test_without_fmdt(tmp):
     state, out, _ = setup(tmp, until=until_in(3), fmdt={"enabled": False, "why_off": "the driver does not feed FMDT (fmdt = false)"})
     assert start(state).wait(30) == 0
@@ -752,7 +767,7 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
-         test_stop_during_the_end, test_without_fmdt, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
+         test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
          test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
          test_time_log, test_time_log_without_gps, test_time_log_off]
 

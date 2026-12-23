@@ -109,7 +109,7 @@ The user guide says how to use the page; here are the exact rules, limits and fi
 | Disks and folders | where the nights are recorded and read, and the external disks; see below |
 | Processor | the speed of the processor (its mode, its highest frequency) and the cores kept for the acquisitions |
 | Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
-| Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker. On a machine without a graphical interface, shown once the installer step `audio` is there |
+| Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth device (speaker, keyboard, mouse). Each is shown when its programs are there (`pw-dump`; `bluetoothctl`): on a machine without a graphical interface, after the installer steps `audio` and `bluetooth` |
 | Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
 | File indexer | GNOME localsearch: costly, keep it off during a night |
 | Network | every interface (Ethernet, Wi-Fi, a phone by USB) and its role (serves a network or is a client of one), its address and link, the devices it serves, which one brings Internet, which one this page comes through, where the name of the machine (`NAME.local`) answers. **Change…** sets the role of an Ethernet port (serves a network: DHCP and Internet shared; or client: DHCP or a fixed address) or of the Wi-Fi (access point: name, passphrase, channel, width; or client of a network seen or typed, the known networks with their priority). Every change is **undone by itself after 2 minutes** unless it is kept from the page (NetworkManager does it, even if Campaign stops); the way back in chosen at the installation (step `net-roles`) is never changed. The changes need the install step `polkit-net`. While the machine is the access point its card does not look around: type the name of the network to join. The access point and a client connection at once are not offered: a known network in reach wins, the access point comes back when none is. **Where Internet comes from**: the sources in order (Ethernet ports, the Wi-Fi as client, a phone shared by USB); the first one connected is used, the next ones take over in that order; an alert when Internet is lost, and for 10 minutes when a source further in the list takes over. |
@@ -226,7 +226,8 @@ confirmation of Start warns when a real camera starts with another one.
 
 **FMDT presets.** A preset is a file that holds every setting of FMDT for a camera and a lens: the 4 detection
 settings (`--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`), the other numeric ones (`--trk-angle`,
-`--mrp-s-min`, ...), any other option of `fmdt-detect`, the frames kept around a meteor in its clip, the conversion
+`--mrp-s-min`, ...), any other option of `fmdt-detect`, whether FMDT writes a clip of each meteor and the frames kept around the meteor
+in it, the conversion
 to 8 bits (shift, black level: `auto` or a value) and the noise margin of the automatic black level. Its name says
 what it is for, e.g. `fmdt_sen_acA1920-40um_lens_12_5mm_1_4f` (sensor, lens). The list offers first the presets
 made for the model of the camera. Those shipped with MeteorLink are in `presets/fmdt/`; **See / edit** shows every
@@ -286,9 +287,15 @@ folder; `METEORLINK_CLIP_TAG`, whose frames they are; `METEORLINK_CLIP_SPOOL_MAX
 seconds later. Beyond 1 GB of frames for one video, or under 1 GB of memory available, it feeds the real `ffmpeg`
 directly, as before. At the end of a night the runner waits for the last clips (1 minute at most; they end with the
 unit of the night). Frames left by an encoding that was killed are removed at the next night. FMDT itself is not
-changed. Measured on a Raspberry Pi 5 (2048 x 1536, 25 frames/s): FMDT stopped 2.6 to 5 s per clip and 32 frames or
-more were dropped each time; it now stops 0.5 to 1.3 s, the time it takes to give its frames (320 MB), which the
-backlog of the driver (50 frames, 2 s) covers: no frame dropped.
+changed: it gives one frame of the clip per frame it reads, so only the encoder kept it waiting. Measured on a
+Raspberry Pi 5 (2048 x 1536, 25 frames/s): FMDT stopped 2.6 to 5 s per clip and 32 frames or more were dropped each
+time; one pause of less than half a second is left when a clip ends, and no frame is dropped.
+
+**Nights without clips.** A preset may say that FMDT writes no clip (`clips = false`; **Clip of each meteor** in its
+editor): FMDT is started without `--vid-ext-path`, and nothing is lost, the Viewer shows every meteor from the
+recorded frames. Monitor and the chime then count the meteors from what FMDT says of each frame (`Tracks =
+['meteor': N, ...]`, the end of `stderr.log` of each run: `layout.meteors_without_clips`), tracks still going on
+included, so the count may move by one where the clips only counted finished meteors.
 
 **Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
 H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not

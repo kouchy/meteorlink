@@ -245,6 +245,7 @@
         <input id="pe_opts" class="wide mono"></label></div>
       <div id="pe_optIssues"></div>
       <div class="row">
+        <label class="cb" title="FMDT writes a short video of each meteor (fmdt/meteor_clips), listed in Monitor. A small machine is lighter without them, and nothing is lost: the Viewer shows every meteor from the recorded frames, and Monitor still counts them (a meteor FMDT then takes back is counted too)"><input type="checkbox" id="pe_clips"> Clip of each meteor</label>
         <label title="Frames kept before and after a meteor in its clip">Clip margin (frames)<input id="pe_margin" type="number" min="0" max="500" size="5"></label>
         <label title="Right shift of the raw pixels to 8 bits for FMDT: auto = 2 for a 12-bit format, else the driver's choice">8-bit shift<input id="pe_shift" size="5" placeholder="auto"></label>
         <label title="Black level subtracted before the shift: auto = the sky background measured every second (median of the raw pixels), or a fixed level in raw camera units">Black level for FMDT<input id="pe_black" size="6" placeholder="auto"></label>
@@ -399,8 +400,8 @@
   <div class="msec" id="mc-bt">
   <h2><ui-icon name="bluetooth"></ui-icon>Bluetooth</h2>
   <div class="row">
-    <button class="btn" id="mcScan" title="Look for Bluetooth devices for 15 s: put the speaker in pairing mode first">🔍 Search speakers (15 s)</button>
-    <label class="cb"><input type="checkbox" id="mcAll"> show non-audio devices</label>
+    <button class="btn" id="mcScan" title="Look for Bluetooth devices for 15 s: put the speaker, the keyboard or the mouse in pairing mode first">🔍 Search devices (15 s)</button>
+    <label class="cb"><input type="checkbox" id="mcAll"> show the devices that are not speakers (keyboard, mouse…)</label>
     <span class="note" id="mcJob"></span>
   </div>
   <table id="mcBt" style="table-layout:fixed"></table>

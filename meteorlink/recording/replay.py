@@ -404,6 +404,7 @@ def parse_tracks(path):
 
 
 CLIP_LAG_S = 5.5  # a clip file is last written ~5.5 s after the end of its meteor (measured on demo nights)
+METEOR_DONE_AFTER = 15  # without clips: a meteor not seen for 15 frames is finished (the margin a clip waits for)
 FINISHED_AFTER = 75  # a star/noise track not seen for 75 frames (3 s) is considered finished
 PTS_FULL = 300      # first points of a track kept at every frame (a meteor lasts a few dozen frames)
 PTS_MAX = 1500      # beyond, long tracks (stars followed for hours) keep a thinned trajectory: one point every
@@ -657,10 +658,11 @@ class FrameLogReader:
             if time.time() - self.last_seen > 1800 and not self.low:
                 break  # nobody asked for 30 min
 
-    def finished(self, clip_tids, min_len=FINISHED_AFTER):
+    def finished(self, clip_tids, min_len=FINISHED_AFTER, no_clips=False):
         """Finished tracks: meteors that have their clip (final classification), other tracks not seen for a while.
         Star / noise tracks still followed by FMDT are given too (ongoing=True, up to the last frame read) once they
-        last `min_len` frames: a bright star can be followed for the whole run."""
+        last `min_len` frames: a bright star can be followed for the whole run. no_clips: a run that writes no clip;
+        a meteor is then finished once FMDT has not seen it for METEOR_DONE_AFTER frames."""
         self.last_seen = time.time()
         with self.lock:
             last = self.next - 1
@@ -669,6 +671,9 @@ class FrameLogReader:
                 if tid in clip_tids:
                     if last > t["f1"]:
                         out.append(dict(t, tid=tid, type="meteor", pts=track_points(t)))
+                elif no_clips and t["type"] == "meteor":
+                    if last - t["f1"] >= METEOR_DONE_AFTER:
+                        out.append(dict(t, tid=tid, pts=track_points(t)))
                 elif t["type"] != "meteor" and last - t["f1"] >= FINISHED_AFTER:
                     out.append(dict(t, tid=tid, pts=track_points(t)))
                 elif t["type"] != "meteor" and t["f1"] - t["f0"] >= min_len:
@@ -701,7 +706,7 @@ class NoTracks:
     """What stands for the frame logs of a run when they are not followed: nothing known from them."""
     complete, measured, tracks = False, True, {}
 
-    def finished(self, clip_tids, min_len=None):
+    def finished(self, clip_tids, min_len=None, no_clips=False):
         return [], -1
 
 
@@ -755,7 +760,7 @@ class SavedTracks:
         # False: file written before the surfaces were kept (read again once, in the background: see upgrade_measures)
         self.measured = not tracks or any("smax" in t for t in tracks.values())
 
-    def finished(self, clip_tids, min_len=None):
+    def finished(self, clip_tids, min_len=None, no_clips=False):
         """Same as FrameLogReader.finished, for a run that has ended (e.g. FMDT crashed: no tracks in tracks.txt)."""
         out = [dict(t, tid=tid, type="meteor" if tid in clip_tids else t["type"], pts=list(t["pts"]))
                for tid, t in self.tracks.items()]
@@ -1034,7 +1039,7 @@ def _detections(night, ext_margin=15):
             if run in exact_runs:
                 continue
             rd = frame_log_reader(d)
-            done, _ = rd.finished(set(clips.get(run, {})))
+            done, _ = rd.finished(set(clips.get(run, {})), no_clips=not layout.run_writes_clips(d))
             for t in done:
                 gb, ge = night.fidx.fi(li, run, t["f0"]), night.fidx.fi(li, run, t["f1"])
                 gb = night.g_from_fi(lutc, nxt, gb) if gb is not None else None

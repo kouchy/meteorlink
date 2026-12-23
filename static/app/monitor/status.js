@@ -238,7 +238,7 @@ export function render(s) {
   $('#clipcount').textContent = m.total != null ? `(${m.this_launch} this launch, ${m.total} total)` : '';
   $('#clips').innerHTML = (m.latest || []).length ? '<tr><th>UTC</th><th>clip</th><th>size</th></tr>' + m.latest.map(c =>
     `<tr><td class="mono">${esc((c.mtime || '').slice(11, 19))}</td><td><a href="#" class="cliplink" data-list="monitor" data-i="${m.latest.indexOf(c)}">${esc(c.name)}</a></td><td class="mono">${num(c.size / 1024)} kB</td></tr>`).join('')
-    : '<tr><td class="muted">no clip yet</td></tr>';
+    : `<tr><td class="muted">${m.clips === false ? 'this night writes no clip (its FMDT preset): the meteors are in the Viewer' : 'no clip yet'}</td></tr>`;
   let msgs = a.messages || [];
   if (s.summary) {   // the summary block printed at the end is shown below, in Final summary: not twice
     const k = msgs.findIndex(x => /ACQUISITION SUMMARY/.test(x.msg));

@@ -4,7 +4,7 @@
     <config folder>/fmdt_presets/<name>.json       made in the Start tab (~/.config/meteorlink/fmdt_presets)
 
 A preset holds the four detection settings (params), the other numeric settings (more), any other options of
-fmdt-detect (options), the frames kept around a meteor in its clip (ext_margin), and how a frame goes to 8 bits for
+fmdt-detect (options), whether FMDT writes a clip of each meteor (clips) and the frames kept around the meteor in it (ext_margin), and how a frame goes to 8 bits for
 FMDT (fmdt_shift, fmdt_black and the noise margin of the automatic black level). Start chooses one; the night runner
 gets it in the plan and writes it in config/fmdt_preset.json of the night.
 """
@@ -118,6 +118,7 @@ def check(p, known="ask"):
                 raise ValueError(err)
         out["options"] = text
         out["ext_margin"] = _num(p.get("ext_margin", 15), 0, 500, True, "frames around a meteor")
+        out["clips"] = str(p.get("clips", True)).strip().lower() not in ("false", "0", "no", "off", "none", "")
         sh = str(p.get("fmdt_shift", "auto")).strip().lower() or "auto"
         out["fmdt_shift"] = sh if sh == "auto" else _num(sh, 0, 16, True, "FMDT shift")
         bl = str(p.get("fmdt_black", "auto")).strip().lower() or "auto"
