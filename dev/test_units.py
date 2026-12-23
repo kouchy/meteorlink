@@ -236,8 +236,8 @@ class Load(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def second(self, busy, swapped=0):
-        self.clock[0] += 1
+    def second(self, busy, swapped=0, lasts=1):
+        self.clock[0] += lasts
         self.cpu[0] += 100
         self.cpu[1] += 100 - busy
         self.swap[0] += swapped
@@ -246,7 +246,7 @@ class Load(unittest.TestCase):
 
     def test_period(self):
         self.assertEqual(self.mon.period(), 5)
-        for bad in (None, "", "x", "0", "-3", "nan", "10"):
+        for bad in (None, "", "x", "0", "0.1", "-3", "nan", "10"):
             self.mon.ask(bad)
         self.assertEqual(self.mon.period(), 5)
         self.mon.ask("2")
@@ -262,6 +262,14 @@ class Load(unittest.TestCase):
         shown = [round(self.second(b)["cpu_pct"]) for b in (10, 20, 30, 40, 50)]
         self.assertEqual(shown, [10, 20, 30, 40, 50])                       # each second as it was
         self.assertEqual([h["cpu"] for h in self.mon.history], [30.0])      # one point of the curve, the mean of the 5 s
+
+    def test_half_seconds(self):
+        self.mon.ask("0.5")
+        self.assertEqual(self.mon.period(), 0.5)
+        self.mon.sample()
+        for i in range(20):
+            self.second(10 * (i % 2), lasts=0.5)
+        self.assertEqual([h["cpu"] for h in self.mon.history], [5.0, 5.0])  # still a point every 5 s
 
     def test_pressure(self):
         """Swapped in one second out of two: still a pressure after 30 s, as with one measure every 5 s."""

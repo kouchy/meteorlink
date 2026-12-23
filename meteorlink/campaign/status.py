@@ -258,7 +258,7 @@ class SysMonitor:
             every = float(every)
         except (TypeError, ValueError):
             return
-        if 1 <= every < self.PERIOD:
+        if 0.5 <= every < self.PERIOD:
             with self.lock:
                 self._asked[every] = time.monotonic()
 
@@ -321,7 +321,7 @@ class SysMonitor:
         if self._shown:
             snap.update(self._rates(new, self._shown, groups))
         self._shown = new
-        point = self._mean is None or mono - self._mean["t"] >= self.PERIOD - 0.5
+        point = self._mean is None or mono - self._mean["t"] >= self.PERIOD - 0.3
         mean = self._rates(new, self._mean, groups) if point and self._mean else {}
         # Real memory pressure, not the kernel's routine swap-out of idle pages (swappiness 60 swaps cold pages out
         # in bursts to keep the page cache even with GBs available): sustained swap-IN (active programs waiting for
@@ -358,18 +358,19 @@ class SysMonitor:
         return {"temp_avg30_c": sum(v) / len(v), "temp_max30_c": max(v)} if v else {}
 
     def loop(self):
-        last = None
+        last, tick = None, 1.0
         while True:
             try:
                 self._temp_tick()
                 every = self.period()
+                tick = min(1.0, every)
                 power.ask(every if every < self.PERIOD else None)
-                if last is None or time.monotonic() - last >= every - 0.5:
+                if last is None or time.monotonic() - last >= every - tick / 2:
                     last = time.monotonic()
                     self.sample()
             except Exception as e:  # keep sampling whatever happens
                 print("sysmon:", e, flush=True)
-            time.sleep(1.0)
+            time.sleep(tick)
 
     def status(self, max_points=360):
         with self.lock:

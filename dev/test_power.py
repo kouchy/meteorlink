@@ -100,8 +100,8 @@ def asked(text, age=1):
     return H.period(wish, now=os.stat(wish).st_mtime + age)
 
 
-check("... followed, within 1 to 5 s", [asked(x) for x in ("1\n", "2\n", "0", "60")] == [1, 2, 1, 5])
-check("... anything else is ignored", [asked(x) for x in ("-1", "1.5", "x", "1 2")] == [5] * 4)
+check("... followed, within 0.5 to 5 s", [asked(x) for x in ("0.5\n", "1\n", "2\n", "0", "60")] == [0.5, 1, 2, 0.5, 5])
+check("... anything else is ignored", [asked(x) for x in ("-1", "nan", "1e3", "1 2")] == [5] * 4)
 check("... and forgotten when it is no longer written", asked("1", age=11) == 5 and asked("1", age=-60) == 5)
 
 print("what the page shows")
@@ -138,9 +138,9 @@ check("asking: nothing is made when the root program is not there", not os.path.
 put(root, power.WISH, "4 and more\n")
 power.ask(None, root)
 check("... nobody asks: not written", open(os.path.join(root, power.WISH)).read() == "4 and more\n")
-power.ask(2.0, root)
-check("... written as a number of seconds the root program reads", open(os.path.join(root, power.WISH)).read() == "2\n"
-      and H.period(os.path.join(root, power.WISH)) == 2)
+power.ask(0.5, root)
+check("... written as a number of seconds the root program reads", open(os.path.join(root, power.WISH)).read() == "0.5\n"
+      and H.period(os.path.join(root, power.WISH)) == 0.5)
 
 print("%d checks, %d failed" % tuple(CHECKS))
 sys.exit(1 if CHECKS[1] else 0)

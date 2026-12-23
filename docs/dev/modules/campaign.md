@@ -129,7 +129,7 @@ program is an answer, rc 127); a check also polled by the status is wrapped in `
 (`acqlog`), FMDT runs and meteors, disks and their autonomy, clock, GPS, load of the machine (`SysMonitor`, a
 thread), the paths of **Files & folders** (`paths_info`; `past_paths(folder)`, `GET /api/paths?folder=`, gives those
 of an acquisition recorded before) and the **alerts**. Every page asks it every 5 s, or as chosen in ⚙ *Refresh every*, and says so (`?every=`): `SysMonitor` measures as often as the
-fastest page open (1 s at least, 5 s when nobody asks), and passes it on to `meteorlink-power`; the curves and the alerts stay on
+fastest page open (0.5 s at least, 5 s when nobody asks), and passes it on to `meteorlink-power`; the curves and the alerts stay on
 means over 5 s. A slow value (the GPS) is read in the background (`Cached.recent`). (It is also how `roles` counts who is connected), and
 `machine/sounds.py` reads it to play the sound of a new alert. An alert is one call, with a stable `key` when its
 text carries numbers that change (the page flashes, the speaker sounds, only for a new key):

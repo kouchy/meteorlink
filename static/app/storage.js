@@ -17,7 +17,7 @@ export async function stLoad() {
     const key = JSON.stringify(r);
     if (key !== STG.key) { STG.key = key; stRender(); }
   }
-  if (CUR_TAB === 'pre') STG.t = setTimeout(stLoad, refreshS() * 1000);
+  if (CUR_TAB === 'pre') STG.t = setTimeout(stLoad, refreshS(1) * 1000);
 }
 async function act(path, body, what) {   // a change: said when it fails, then everything read again
   const r = await api(path, body);

@@ -45,5 +45,5 @@ export function init() {
   $('#logRun').onchange = loadLog;
   const again = async () => { if (LOG_BUSY) return; LOG_BUSY = true; try { await loadLog(); } finally { LOG_BUSY = false; } };
   setInterval(() => { if (live() && fmdtShown()) again(); }, 1000);   // FMDT: its progress line moves at each frame
-  every(async () => { if (live()) { if (!fmdtShown()) await again(); await loadUnits(); } });
+  every(async () => { if (live()) { if (!fmdtShown()) await again(); await loadUnits(); } }, 1);
 }

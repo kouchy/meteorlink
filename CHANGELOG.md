@@ -29,7 +29,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - Monitor, tile Power: the watts measured and what they cover (Raspberry Pi 5, Intel and AMD through RAPL, a battery in
   use), and what the USB devices of a Raspberry Pi may ask, device by device in a bubble (install step `power`).
 - *Refresh every* (⚙) is followed by the machine: processor, memory, temperature and power are measured as often as the
-  pages open ask, 1 s at least, and every 5 s when nobody asks. The curves and the alerts keep means over 5 s.
+  pages open ask, 0.5 s at least (a new choice, for Monitor), and every 5 s when nobody asks. The curves and the alerts keep means over 5 s.
 - Monitor, tile CPU: the frequency now and the mode of the processor.
 - Machine tab, section Chrony: what the signs and the columns of the sources mean.
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,

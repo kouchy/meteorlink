@@ -1,11 +1,11 @@
 #!/usr/bin/python3 -I
 """Measure the power this machine uses, for the tile Power of MeteorLink. Run as root by meteorlink-power.service.
 
-    meteorlink-power            measures every 5 s (or 1 to 4 s when a page asks for it), writes /run/meteorlink-power/state.json (readable by everybody)
+    meteorlink-power            measures every 5 s (or more often, 0.5 s at least, when a page asks for it), writes /run/meteorlink-power/state.json (readable by everybody)
     meteorlink-power once       one measure, printed; nothing is written
 
 Linux gives these measures to root only. This program changes nothing: the page reads its file. Its only input is a
-number of seconds between two measures, 1 to 5, that the group of the service may write in the file `period`: it is
+number of seconds between two measures, 0.5 to 5, that the group of the service may write in the file `period`: it is
 followed as long as it is written again, so that nothing is measured faster than somebody looks.
 One reader per kind of machine, the first that finds its own is used:
 - Raspberry Pi 5: the currents and voltages of the power chip, asked with vcgencmd. The chip feeds the board
@@ -15,7 +15,7 @@ A machine with neither (a virtual machine, another board): the file says so and 
 
 Installed by `install/install.sh --only power`. Standard library only; it imports nothing of MeteorLink. The energy
 counters stay closed to the other users on purpose: read fast enough, they can betray what a program computes. This
-file only gives an average over 1 s at least.
+file only gives an average over 0.5 s at least.
 """
 
 import glob
@@ -120,7 +120,7 @@ def period(path=WISH, now=None):
             age, said = (time.time() if now is None else now) - os.fstat(f.fileno()).st_mtime, f.read(8).strip()
     except OSError:
         return PERIOD
-    return max(1, min(PERIOD, int(said))) if said.isdigit() and 0 <= age < WISH_S else PERIOD
+    return max(0.5, min(PERIOD, float(said))) if re.fullmatch(rb"\d{1,2}(\.\d)?", said) and 0 <= age < WISH_S else PERIOD
 
 
 def write(state, path=OUT):
@@ -144,8 +144,10 @@ def main(argv):
         offer()
     last = time.monotonic()
     while True:
-        time.sleep(1)
-        if not argv and time.monotonic() - last < period() - 0.5:
+        every = 1 if argv else period()
+        tick = min(1, every)
+        time.sleep(tick)
+        if time.monotonic() - last < every - tick / 2:
             continue
         last = time.monotonic()
         got = r.measure()

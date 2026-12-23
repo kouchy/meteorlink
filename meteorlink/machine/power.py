@@ -84,12 +84,12 @@ def measured(root="/", now=None):
 
 
 def ask(every, root="/"):
-    """Ask the root program to measure every `every` seconds (1 to 5) for the next seconds; None: nothing special."""
+    """Ask the root program to measure every `every` seconds (0.5 to 5) for the next seconds; None: nothing special."""
     if every is None:
         return
     try:
         with open(os.path.join(root, WISH), "r+") as f:   # r+: never made here
-            f.write("%d\n" % every)
+            f.write("%g\n" % every)
             f.truncate()
     except OSError:
         pass   # not installed, or an older one: every 5 s
