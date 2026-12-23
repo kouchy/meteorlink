@@ -241,7 +241,9 @@ AMD cases are tested on simulated files only (`dev/test_cpu.py`).
 **The page.** `Gate` surrounds the routes of `web.py` that decode (`heavy()`). While a night runs, the thread of the request
 gets nice 10 and the idle class of the disk (the `ffmpeg` it starts inherits both), and one request per four processors
 decodes at a time; the others wait up to 15 s, then get a 503. A priority of a thread can be lowered but not raised back:
-this works because each request has a thread of its own (HTTP/1.0). A new route that decodes goes through `GATE.heavy()`.
+a connection serves several requests with one thread (HTTP/1.1), so the answer of a lowered thread closes its connection
+(`cores.lowered()`, read by `Handler.end_headers`) and the next request gets a new thread. A new route that decodes goes
+through `GATE.heavy()`.
 
 **A core per camera** (off by default). The choice is in `~/.config/meteorlink/cores.json`, and copied in the plan of a
 night when it starts. The runner claims a physical core (`cores.json` of the state folder, under a lock; a claim is dead

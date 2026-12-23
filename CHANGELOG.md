@@ -76,6 +76,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Campaign: a browser keeps its connections to the dashboard open (HTTP/1.1) instead of opening one for each request.
+  An image of the Viewer no longer pays a handshake and the slow start of TCP each time: 10 ms less per image measured on a
+  Wi-Fi link (38 to 28 ms), and fewer long waits. A connection silent for 60 s is closed.
 - Viewer: the frames of a compressed `Mono12p` night are prepared faster, most of all on a Raspberry Pi 5, with a small C
   module built by the installer (step `decoder`, optional; to add it: `install/install.sh --only decoder`, then restart
   the service). The bubble of the frame rate tells the disk from the decoding.

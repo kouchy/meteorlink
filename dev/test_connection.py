@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Tests of the connections of the dashboard (meteorlink/web.py): one connection serves the requests of a browser one
+after the other, and is closed with the answer whenever what follows on it could not be read as a request.
+python3 dev/test_connection.py"""
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.dont_write_bytecode = True
+from meteorlink import web  # noqa: E402
+from meteorlink.machine import cores  # noqa: E402
+
+CHECKS = [0, 0]
+
+
+def check(what, ok, detail=""):
+    CHECKS[0] += 1
+    CHECKS[1] += not ok
+    print("  %s  %s%s" % ("ok  " if ok else "FAIL", what, (" -- " + str(detail)[:300]) if not ok and detail else ""))
+
+
+class Wire:
+    """A connection driven by hand: what is sent and what comes back are seen as they are."""
+
+    def __init__(self, port):
+        self.so = socket.create_connection(("127.0.0.1", port), timeout=10)
+        self.f = self.so.makefile("rb")
+
+    def ask(self, method, path, body=None, version="1.1", headers=()):
+        """(status line, headers in lower case, body) of the answer; the body is read by its announced length."""
+        head = ["%s %s HTTP/%s" % (method, path, version), "Host: 127.0.0.1"] + list(headers)
+        if body is not None:
+            head.append("Content-Length: %d" % len(body))
+        self.so.sendall(("\r\n".join(head) + "\r\n\r\n").encode() + (body or b""))
+        return self.answer()
+
+    def answer(self):
+        status, hd = self.f.readline().decode().strip(), {}
+        while True:
+            line = self.f.readline().decode().strip()
+            if not line:
+                break
+            k, _, v = line.partition(":")
+            hd.setdefault(k.strip().lower(), []).append(v.strip())
+        return status, hd, self.f.read(int(hd["content-length"][0])) if "content-length" in hd else None
+
+    def closed(self, secs=3):
+        """The other side closed the connection (nothing more comes, within secs)."""
+        self.so.settimeout(secs)
+        try:
+            return self.f.read(1) == b""
+        except (socket.timeout, OSError):
+            return False
+
+    def close(self):
+        self.f.close()
+        self.so.close()
+
+
+JSON = ["Content-Type: application/json"]
+
+
+def test_connections(tmp):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_port
+    with mock.patch.object(web, "STATE_DIR", tmp), mock.patch.dict(os.environ, XDG_CONFIG_HOME=tmp):
+        w = Wire(port)
+        a = [w.ask("GET", p) for p in ("/ui/machine.css", "/api/machine/cores", "/nothing/here", "/", "/app/main.js")]
+        check("five requests on one connection: each answered, in order", [x[0].split()[1] for x in a] == ["200", "200", "404", "200", "200"]
+              and json.loads(a[1][2])["cores"] and a[0][2] == open(os.path.join(ROOT, "static", "ui", "machine.css"), "rb").read(), [x[0] for x in a])
+        check("every answer is HTTP/1.1, says its length, and does not close the connection",
+              all(x[0].startswith("HTTP/1.1 ") and "content-length" in x[1] and "connection" not in x[1] for x in a), [x[1].get("connection") for x in a])
+        s, hd, body = w.ask("POST", "/api/nothing", b"{}", headers=JSON)
+        check("a POST read whole (route unknown, 404): the connection stays", s.split()[1] == "404" and "connection" not in hd, (s, hd))
+        s, hd, body = w.ask("POST", "/api/sounds/test", b"{not json", headers=JSON)
+        check("a body that is not JSON was read whole (400): the connection stays", s.split()[1] == "400" and "connection" not in hd, (s, hd))
+        s, hd, body = w.ask("GET", "/api/machine/cores")
+        check("the request after them on the same connection", s.split()[1] == "200" and json.loads(body)["cores"], s)
+        # refused before the body is read: that body must not be taken for the next request
+        s, hd, body = w.ask("POST", "/api/sounds/test", b"GET /ui/machine.css HTTP/1.1\r\nHost: x\r\n\r\n", headers=["Content-Type: text/plain"])
+        check("a POST refused before its body is read (415) closes the connection, and says so",
+              s.split()[1] == "415" and hd.get("connection") == ["close"] and w.closed(), (s, hd))
+        w.close()
+        for what, kw in (("from another site (403)", dict(headers=JSON + ["Origin: http://elsewhere.example"])),
+                         ("with a length that is not a number (400)", dict(headers=JSON + ["Content-Length: many"], body=None)),
+                         ("sent by pieces, without a length", dict(headers=JSON + ["Transfer-Encoding: chunked"], body=None))):
+            w = Wire(port)
+            s, hd, body = w.ask("POST", "/api/nothing", **dict(dict(body=b"{}"), **kw))
+            check("a POST %s closes the connection" % what, hd.get("connection") == ["close"] and w.closed(), (s, hd))
+            w.close()
+        w = Wire(port)
+        s, hd, body = w.ask("POST", "/api/nothing", b"x" * 100, headers=JSON + ["Content-Length: %d" % (web.MAX_BODY + 1)])
+        check("a POST larger than allowed (413) closes the connection", s.split()[1] == "413" and hd.get("connection") == ["close"], (s, hd))
+        w.close()
+        w = Wire(port)
+        s, hd, body = w.ask("GET", "/api/machine/cores", version="1.0")
+        check("a request in HTTP/1.0: answered, the connection closed and said so", s.split()[1] == "200" and hd.get("connection") == ["close"] and w.closed(), (s, hd))
+        w.close()
+        w = Wire(port)
+        s, hd, body = w.ask("GET", "/api/machine/cores", headers=["Connection: close"])
+        check("a request that asks to close", s.split()[1] == "200" and hd.get("connection") == ["close"] and w.closed(), (s, hd))
+        w.close()
+        # the thread of a request lowered for a night cannot be raised back: it must not serve the next request
+        night = cores.Gate(lambda: True, 4)
+        low = threading.local()
+        with mock.patch.object(web, "GATE", night), mock.patch.object(cores, "lower_thread", lambda: setattr(low, "on", True)), \
+                mock.patch.object(cores, "lowered", lambda: getattr(low, "on", False)):
+            w = Wire(port)
+            s1, hd1, _ = w.ask("GET", "/api/machine/cores")
+            s2, hd2, _ = w.ask("GET", "/api/replay/frame.png?folder=/x&g=1")
+            check("an image during a night (its thread lowered) closes the connection, the request before it did not",
+                  "connection" not in hd1 and s2.split()[1] == "404" and hd2.get("connection") == ["close"] and w.closed(), (hd1, s2, hd2))
+            w.close()
+        w = Wire(port)
+        s, hd, _ = w.ask("GET", "/api/replay/frame.png?folder=/x&g=1")
+        check("an image outside a night keeps the connection", s.split()[1] == "404" and "connection" not in hd and not cores.lowered(), (s, hd))
+        w.close()
+        # an answer that fails: nothing else on that connection
+        with mock.patch.object(web.Handler, "get_cores", lambda self, q: 1 / 0):
+            routes = dict(web.Handler.GET, **{"/api/machine/cores": web.Handler.get_cores})
+            with mock.patch.object(web.Handler, "GET", routes):
+                w = Wire(port)
+                s, hd, body = w.ask("GET", "/api/machine/cores")
+                check("a route that fails: 500, said, the connection closed", s.split()[1] == "500" and "ZeroDivisionError" in json.loads(body)["error"]
+                      and hd.get("connection") == ["close"] and w.closed(), (s, hd))
+                w.close()
+        # an answer that fails once it has started: nothing is written after it
+        def half(self, q):
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b"x" * 40)
+            raise ValueError("stopped")
+        with mock.patch.object(web.Handler, "GET", dict(web.Handler.GET, **{"/api/machine/cores": half})):
+            w = Wire(port)
+            w.so.sendall(b"GET /api/machine/cores HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            w.so.settimeout(5)
+            got = w.f.read()
+            check("an answer that fails after its start: what was sent, then the connection closed, no second answer",
+                  got.count(b"HTTP/1.1") == 1 and got.endswith(b"x" * 40), got[-80:])
+            w.close()
+        w = Wire(port)
+        s, hd, body = w.ask("GET", "/api/machine/cores", body=b"GET /ui/machine.css HTTP/1.1\r\nHost: x\r\n\r\n")
+        check("a GET with a body closes the connection", s.split()[1] == "200" and hd.get("connection") == ["close"] and w.closed(), (s, hd))
+        w.close()
+        w = Wire(port)
+        s, hd, body = w.ask("GET", "/api/machine/cores")
+        check("a kept connection says for how long", hd.get("keep-alive") == ["timeout=55"], hd)
+        w.close()
+        # the cookie of a first visit is of its request, not of every answer that follows on the connection
+        with mock.patch.object(web, "build_status", lambda: {}):
+            w = Wire(port)
+            s1, hd1, _ = w.ask("GET", "/api/status")
+            s2, hd2, _ = w.ask("GET", "/api/machine/cores")
+            check("the cookie of a first visit comes once", s1.split()[1] == "200" and len(hd1.get("set-cookie", [])) == 1 and "set-cookie" not in hd2, (s1, hd1, hd2))
+            w.close()
+        # a connection left open and silent
+        with mock.patch.object(web.Handler, "timeout", 0.4):
+            w = Wire(port)
+            s, hd, _ = w.ask("GET", "/api/machine/cores")
+            t0 = time.monotonic()
+            gone = w.closed(5)
+            check("a silent connection is closed after its time (%.1f s)" % (time.monotonic() - t0), s.split()[1] == "200" and gone and time.monotonic() - t0 < 3)
+            w.close()
+        # many connections kept open at once do not hold each other
+        ws = [Wire(port) for _ in range(12)]
+        ok = all(w.ask("GET", "/api/machine/cores")[0].split()[1] == "200" for _ in range(3) for w in ws)
+        check("twelve connections kept open, asked in turn three times", ok)
+        [w.close() for w in ws]
+    srv.shutdown()
+    srv.server_close()
+
+
+with tempfile.TemporaryDirectory() as d:
+    test_connections(d)
+print("%d checks, %d failed" % tuple(CHECKS))
+sys.exit(1 if CHECKS[1] else 0)

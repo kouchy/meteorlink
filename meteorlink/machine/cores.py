@@ -267,11 +267,21 @@ class Follower:
 IOPRIO_SET = {"x86_64": 251, "aarch64": 30, "riscv64": 30, "armv7l": 314, "armv6l": 314}
 
 
+_LOW = threading.local()
+
+
+def lowered():
+    """This thread was lowered (lower_thread): it must end with what it is doing."""
+    return getattr(_LOW, "on", False)
+
+
 def lower_thread():
     """This thread, for ever: after the others for the processor (nice 10) and for the disk (class idle, followed by some
-    schedulers of Linux only). For a thread that serves one request, and ends with it."""
+    schedulers of Linux only). For a thread that serves one request, and ends with it: lowered() says so to the server,
+    which closes the connection of that request."""
     if not sys.platform.startswith("linux"):   # elsewhere a priority is the one of the whole process
         return
+    _LOW.on = True
     with contextlib.suppress(OSError):
         os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
     n = IOPRIO_SET.get(platform.machine())

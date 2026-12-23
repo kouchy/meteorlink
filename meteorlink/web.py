@@ -71,6 +71,31 @@ MAX_BODY = 25 * 1000 * 1000   # bytes of a POST: a file of labels proposed (/api
 class Handler(BaseHTTPRequestHandler):
     server_version = "MeteorDashboard/1.0"
     auth_cookie = None
+    # A connection serves the requests of a browser one after the other (HTTP/1.1): a new one for each image of the
+    # Viewer cost a handshake and the slow start of TCP every time, 10 ms of the 38 of an image on a Wi-Fi link.
+    # Every answer therefore says its length, or closes the connection (end_headers). The answer leaves when written.
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    timeout = 60   # seconds a connection may stay silent (a browser gone without closing it): its thread ends then
+    SEND_S = 600   # seconds a block of a file may take to leave (a download paused, a phone asleep): not cut at `timeout`
+    answered = False
+
+    def handle_one_request(self):
+        self.auth_cookie, self.answered = None, False   # of one request, not of the connection
+        super().handle_one_request()
+
+    def end_headers(self):
+        """The connection is closed after this answer when the request asked for it, when something went wrong with it
+        (close_connection), or when its thread was lowered for a night (cores.lowered: it cannot be raised back, and
+        the next request of the connection may be the status of the page)."""
+        if self.close_connection or cores.lowered():
+            if not any(h.lower().startswith(b"connection:") for h in getattr(self, "_headers_buffer", ())):
+                self.send_header("Connection", "close")
+            self.close_connection = True
+        else:   # said to the browser, so that it does not send a request on a connection being closed
+            self.send_header("Keep-Alive", "timeout=%d" % max(1, self.timeout - 5))
+        self.answered = True
+        super().end_headers()
 
     def log_message(self, fmt, *args):
         if CFG.get("verbose"):
@@ -116,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             if start > end:
                 self.send_response(416)
                 self.send_header("Content-Range", "bytes */%d" % size)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             self.send_response(206)
@@ -129,15 +155,20 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        with open(path, "rb") as f:
-            f.seek(start)
-            left = end - start + 1
-            while left > 0:
-                chunk = f.read(min(1 << 20, left))
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                left -= len(chunk)
+        self.connection.settimeout(self.SEND_S)
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        self.close_connection = True   # a file that got shorter: fewer bytes than announced, nothing can follow
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        finally:
+            self.connection.settimeout(self.timeout)
 
     def send_bytes(self, body, ctype, extra=None):
         self.send_response(200)
@@ -429,6 +460,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if self.headers.get("Content-Length", "0").strip() != "0" or self.headers.get("Transfer-Encoding"):
+            self.close_connection = True   # a body nobody reads here must not be taken for the next request
         try:
             fn = self.GET.get(u.path)
             if fn:
@@ -439,11 +472,14 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self.get_sound_wav(m.group(1))
             return self.send_json(404, {"error": "not found"})
-        except BrokenPipeError:
-            pass
+        except (ConnectionError, TimeoutError):   # the reader went away, or took nothing for too long
+            self.close_connection = True
         except cores.Busy as e:
             return self.send_json(503, {"error": str(e)})
         except Exception as e:  # keep serving whatever happens
+            self.close_connection = True
+            if self.answered:   # an answer already on its way: an error written after it would be taken for its end
+                return None
             return self.send_json(500, {"error": "%s: %s" % (type(e).__name__, e)})
 
     def do_POST(self):
@@ -451,6 +487,8 @@ class Handler(BaseHTTPRequestHandler):
         # Another site opened in a browser on the same network must not act here (cross-site request): a form or a
         # simple fetch() of another page cannot send Content-Type application/json, and a browser always says where
         # a POST comes from (Origin). In open mode (no operator password) this is the only protection of the POSTs.
+        # (a request refused before its body is read leaves that body on the connection: it is closed with the answer)
+        keep, self.close_connection = not self.close_connection and not self.headers.get("Transfer-Encoding"), True
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         origin = self.headers.get("Origin")
         if ctype != "application/json":
@@ -467,7 +505,9 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.send_json(413, {"error": "request too large (%d MB at most)" % (MAX_BODY // 1000000)})
         try:
-            p = json.loads(self.rfile.read(n) or b"{}")
+            raw = self.rfile.read(n)
+            self.close_connection = not keep or len(raw) < n
+            p = json.loads(raw or b"{}")
         except ValueError:
             return self.send_json(400, {"error": "bad JSON"})
         if not isinstance(p, dict):
