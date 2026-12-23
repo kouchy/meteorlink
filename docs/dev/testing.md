@@ -40,6 +40,8 @@ camera, FMDT, the disks, NetworkManager and LDAP: none touches a recorded night 
 | `$PY -B dev/test_lock.py` | one Campaign per user: the lock `campaign.py serve` takes | |
 | `$PY -B dev/test_roles.py` | the roles of Campaign (`meteorlink/roles.py`): the operator password and its file, the open mode, who may call a route, logins, wrong passwords counted per address | |
 | `$PY -B dev/test_cpu.py` | the speed of the processor: the root program and what the page reads, on simulated files (ARM, Intel, AMD) |
+| `$PY -B dev/test_bare.py` | Campaign on a machine that has Python alone (empty `PATH`, `python3 -S`): every route answers, nothing is an error, a camera made for the test records a night without detection | |
+| `$PY -B dev/test_optional.py` | the pre-flight checks and the time source on machines with and without a GPS, chrony, FMDT | |
 | `$PY -B dev/test_cores.py` | the cores kept for the cameras: the choice on simulated processors, the claims, the limit on the images decoded for the page; on Linux, real nights whose fake driver takes its core (about 1 min) | |
 | `$PY -B dev/test_power.py` | the power of the machine: the root program and what Monitor shows, on simulated files | |
 | `$PY -B dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab, on outputs recorded once (`dev/net_samples.py`) | |

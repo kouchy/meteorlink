@@ -551,7 +551,12 @@ class Runner:
             return
         if not shutil.which("gpspipe"):
             if not self.run.get("gps_missing"):
-                self.say("(WW) gpspipe not found (package gpsd-clients): no GPS log for this night")
+                try:
+                    set_up = bool(timesource.config()["gps_configured"])
+                except (OSError, KeyError):
+                    set_up = True
+                self.say("(WW) gpspipe not found (package gpsd-clients): no GPS log for this night" if set_up else
+                         "(II) no GPS on this machine (gpspipe is not installed): the time log is the clock alone")
                 self.run["gps_missing"] = True
             return
         try:

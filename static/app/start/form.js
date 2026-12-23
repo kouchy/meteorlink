@@ -133,7 +133,7 @@ function camBlock(x, fd, checks, many) {
     row('Compression', x.compress && x.compress !== 'none' ? `${x.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
     row('Segments', `${x.segment_s || 120} s each · RAM pool ${x.ram_mb ? x.ram_mb + ' MB' : d.ram_mb ? d.ram_mb + ' MB (driver)' : 'of the driver'}`) +
     (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
-    row('FMDT', x.fmdt_off || d.fmdt === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') + '</table>';
+    row('FMDT', x.fmdt_off || d.fmdt === false || DEF.fmdt_built === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') + '</table>';
   return {real, html};
 }
 export async function preflight() {   // Pre-flight tab
@@ -221,7 +221,7 @@ export function init() {
     if (!fd.until) delete fd.until;
     fd.settings = tabs[cur].settings || {};
     if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, segment_s: x.segment_s,
-                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off, ...(x.base && x.base.path ? {folder: x.base.path} : {})}));
+                                          ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off || DEF.fmdt_built === false, ...(x.base && x.base.path ? {folder: x.base.path} : {})}));
     $('#startMsg').textContent = many ? `starting ${tabs.length} cameras…` : 'starting…';
     const r = await api('/api/start', fd);
     $('#startMsg').textContent = '';

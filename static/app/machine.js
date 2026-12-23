@@ -431,6 +431,7 @@ export async function mixLoad() {
   const r = await api('/api/sounds');
   if (!r.error) {
     MIX.srv = r; SB.cat = r.catalog; sndShow();
+    $('#mixNone').textContent = r.why_none || ''; $('#mixNone').hidden = !r.why_none;
     const key = JSON.stringify([r.settings, r.catalog, r.events, r.errors_active, r.acked, r.player && r.player.error]);
     if (key !== MIX.key && !(document.activeElement && ['range', 'number'].includes(document.activeElement.type) && document.activeElement.closest('#tab-pre'))) { MIX.key = key; mixRender(); }
     else mixStateText();

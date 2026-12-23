@@ -225,6 +225,8 @@
       <button class="btn" type="button" id="pe_open" title="See every setting of this preset, change them and save them as a preset of yours"><ui-icon name="sliders-horizontal"></ui-icon>See / edit</button>
       <label class="cb" title="The night records without any detection (FMDT can be started later on the recorded frames)"><input type="checkbox" name="fmdt_off" id="f_fmdtOff"> No detection</label>
     </div>
+    <p class="note" id="f_noFmdt" hidden>FMDT is not installed on this machine: the nights are recorded without detection
+      (install steps <span class="mono">fmdt-src</span> and <span class="mono">fmdt-build</span>).</p>
     <p class="note" id="f_presetNote"></p>
     <div id="pe_box" class="fmdtbox" style="display:none">
       <div class="row">
@@ -405,6 +407,7 @@
   <div class="msec" id="mc-mixer">
   <h2><ui-icon name="volume-2"></ui-icon>Sounds (mixer)</h2>
   <p class="note">For each event, one sound (the same on the machine and in every browser), and where it is played: by <b>the machine</b> (its audio output above: the setting is on the machine, shared by every browser) and/or by <b>this browser</b> (stored in this browser only). Meteor opens its audio stream only to play (450 ms of silence first to wake the speaker up) and closes it 25 s later: the speaker battery lasts. A meteor is heard a few tenths of a second after FMDT classifies it; an error opened in the notification center 🔔 is acknowledged (no more repeats).</p>
+  <p class="note warnc" id="mixNone" hidden></p>
   <table id="mixT" style="table-layout:fixed; width:auto"></table>
   <div class="row" style="margin-top:6px; align-items:center">
     <label class="cb" title="Outside a night, the machine stays silent (the ▶ tests always play)"><input type="checkbox" id="mixNight"> the machine plays only while a night runs</label>

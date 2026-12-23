@@ -4,10 +4,11 @@
 #                                        required step is missing or differs). Read-only, no sudo.
 #   install/install.sh [--profile P]    interactive: for each step its state, then install / reinstall / skip
 #   install/install.sh --yes --profile P no question: every answer is the default one, which is the safe one
-#                                        (install what is required and missing, keep whatever exists)
+#                                        (install what is required or recommended and missing, keep whatever exists)
 # Options:
-#   --profile campaign|catalog   campaign: the machine with the camera(s) (drivers, Pylon, FMDT in real time, GPS + chrony,
-#                               Wi-Fi access point, remote desktop, disks, no sleep, MeteorLink service);
+#   --profile campaign|catalog   campaign: the machine with the camera(s). Required: the base packages, linger and the
+#                               MeteorLink service. Everything else is recommended or optional (FMDT, the Basler driver,
+#                               GPS + chrony, Wi-Fi access point, remote desktop...): Campaign adapts to what is there;
 #                               catalog: a server that only browses recorded nights (MeteorLink alone)
 #   --only id1,id2              these steps only (ids: first column of --check)
 #   --optional                  with --yes: also install the optional steps that are missing
@@ -77,7 +78,7 @@ if [ -n "$ONLY" ]; then
         [ "$(step_req "$id")" != "-" ] || warn "the step '$id' is not part of the profile '$PROFILE': proposed as optional"
     done
 fi
-req_word() { case "$(step_req "$1")" in req) echo required ;; *) echo optional ;; esac; }
+req_word() { case "$(step_req "$1")" in req) echo required ;; rec) echo recommended ;; *) echo optional ;; esac; }
 
 os="$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$ETC/os-release" 2> /dev/null || true)"
 say "MeteorLink install: profile $PROFILE, user $ME, system ${os:-unknown}, dashboard in $HERE"
@@ -85,18 +86,20 @@ case "$os" in "Ubuntu 26.04"*) ;; *) warn "written for Ubuntu 26.04: on '${os:-a
 
 # --- --check: a table, nothing else ---------------------------------------------------------------------------------
 if [ "$MODE" = check ]; then
-    bad=0; unknown=0
-    printf '%-18s %-9s %-10s %s\n' STEP REQUIRED STATE DETAIL
+    bad=0; unknown=0; rec=0
+    printf '%-18s %-11s %-10s %s\n' STEP NEEDED STATE DETAIL
     for id in $SELECTED; do
         ST=unknown; DETAIL=""
         "$(step_fn check "$id")"
-        printf '%-18s %-9s %-10s %s\n' "$id" "$(req_word "$id")" "$ST" "$DETAIL"
+        printf '%-18s %-11s %-10s %s\n' "$id" "$(req_word "$id")" "$ST" "$DETAIL"
+        if [ "$(step_req "$id")" = rec ]; then case "$ST" in missing|differs) rec=$((rec + 1)) ;; esac; fi
         if [ "$(step_req "$id")" = req ]; then
             case "$ST" in missing|differs) bad=$((bad + 1)) ;; unknown) unknown=$((unknown + 1)) ;; esac
         fi
     done
     say ""
     [ "$unknown" = 0 ] || say "$unknown required step(s) cannot be checked without root: install/install.sh --check --sudo reads those files with sudo (still read-only)"
+    [ "$rec" = 0 ] || say "$rec recommended step(s) missing or different: MeteorLink runs without them and says what it then leaves out"
     if [ "$bad" = 0 ]; then say "every required step that could be checked is installed"; exit 0; fi
     say "$bad required step(s) missing or different: install/install.sh --profile $PROFILE (interactive; nothing is replaced without a confirmation)"
     exit 1
@@ -111,7 +114,8 @@ if [ -n "$rootsteps" ]; then
     say "confirm; each sudo command is printed before it runs):$rootsteps"
 fi
 say ""
-DONE=""; SKIPPED=""; FAILED=""; MANUAL=""; LEFT=""
+DONE=""; SKIPPED=""; FAILED=""; MANUAL=""; LEFT=""; RECLEFT=""
+left() { case "$req" in req) add LEFT "$id" ;; rec) add RECLEFT "$id" ;; esac; }   # a step that is still not installed
 add() { eval "$1=\"\${$1}$2
 \""; }
 
@@ -122,7 +126,7 @@ for id in $SELECTED; do
     say "[$id] $title ($(req_word "$id")$([ -z "$danger" ] || echo ', dangerous'))"
     info "$ST: $DETAIL"
     go=0; def=n
-    if [ "$req" = req ] || [ "$OPTIONAL" = 1 ]; then def=y
+    if [ "$req" = req ] || [ "$req" = rec ] || [ "$OPTIONAL" = 1 ]; then def=y
     elif [ "$(type -t "$(step_fn wanted "$id")")" = function ] && "$(step_fn wanted "$id")"; then def=y; fi
     case "$ST" in
         installed)
@@ -145,7 +149,7 @@ for id in $SELECTED; do
     fi
     if [ "$go" = 0 ]; then
         case "$ST" in installed) add SKIPPED "$id: already installed" ;; differs) add SKIPPED "$id: kept as it is ($DETAIL)" ;; *) add SKIPPED "$id: not installed" ;; esac
-        if [ "$req" = req ] && [ "$ST" != installed ]; then add LEFT "$id"; fi
+        [ "$ST" = installed ] || left
         say ""; continue
     fi
     rc=0; "$(step_fn apply "$id")" || rc=$?
@@ -153,11 +157,11 @@ for id in $SELECTED; do
         0)  if [ "$DRY" = 1 ]; then add DONE "$id (dry run: nothing changed)"
             else
                 "$(step_fn check "$id")"
-                if [ "$ST" = installed ]; then add DONE "$id"; else add DONE "$id, but its state is now '$ST': $DETAIL"; [ "$req" != req ] || add LEFT "$id"; fi
+                if [ "$ST" = installed ]; then add DONE "$id"; else add DONE "$id, but its state is now '$ST': $DETAIL"; left; fi
             fi ;;
-        10) add SKIPPED "$id: what exists was kept"; if [ "$req" = req ] && [ "$ST" != installed ]; then add LEFT "$id"; fi ;;
-        11) add MANUAL "$id"; [ "$req" != req ] || add LEFT "$id" ;;
-        *)  info "FAILED (exit code $rc)"; add FAILED "$id"; [ "$req" != req ] || add LEFT "$id" ;;
+        10) add SKIPPED "$id: what exists was kept"; [ "$ST" = installed ] || left ;;
+        11) add MANUAL "$id"; left ;;
+        *)  info "FAILED (exit code $rc)"; add FAILED "$id"; left ;;
     esac
     say ""
 done
@@ -170,6 +174,7 @@ list "  skipped:" "$SKIPPED"
 list "  to do by hand (see the step above):" "$MANUAL"
 list "  FAILED:" "$FAILED"
 list "  required steps that are still not installed:" "$LEFT"
+list "  recommended steps that are not installed (MeteorLink runs without them, and says what it leaves out):" "$RECLEFT"
 list "What to do next:" "$NEXT"
 [ "$DRY" = 1 ] || [ ! -f "$MANIFEST" ] || say "What was put in place is recorded in $MANIFEST (read by install/uninstall.sh)."
 say "Check at any time, without changing anything: install/install.sh --check --profile $PROFILE"

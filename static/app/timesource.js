@@ -28,7 +28,7 @@ function tsRender() {
   const s = TS.st, g = s.gps, n = s.internet, fol = s.followed;
   const tag = (kind, label) => (s.mode === kind ? ' <span class="lvl ok">chosen</span>' : '')
     + (fol && (fol.kind === 'gps' ? 'gps' : 'internet') === kind ? ` <span class="note">followed now${label ? ': ' + esc(label) : ''}</span>` : '');
-  const gpsTxt = !g.configured ? 'not set up for chrony (install step chrony-gps)'
+  const gpsTxt = !g.configured ? 'none set up on this machine (install steps gps and chrony-gps): the clock follows Internet'
     : g.reachable ? 'gives the time, offset ' + ms(g.offset_s) + pm(g.error_s) + ' (NMEA without PPS: about 0.1 s)'
     : 'gives no time now (no reception)';
   const best = n.sources.filter(x => x.reachable).sort((a, b) => a.error_s - b.error_s)[0];
@@ -41,7 +41,7 @@ function tsRender() {
     + row(n.reachable ? 'ok' : s.mode === 'internet' ? 'warn' : 'unk', 'server', 'Internet', netTxt, 'internet', fol && fol.kind === 'ntp' ? fol.name : '');
   $('#tsMode').querySelectorAll('[data-ts]').forEach(b => {
     b.setAttribute('aria-pressed', String(b.dataset.ts === s.mode));
-    setDis(b, s.can_change ? '' : s.why_not);
+    setDis(b, !s.can_change ? s.why_not : b.dataset.ts === 'gps' && !g.configured ? 'no GPS is set up on this machine' : '');
   });
   // what is wrong now, in one line
   let warn = '';

@@ -14,34 +14,35 @@
 
 # id | title | campaign | catalog | root | danger        (req = required, opt = optional, - = not for this profile)
 STEPS='
-packages|Base packages (python3, numpy, zstandard, lz4, ffmpeg, git; Campaign: udisks2, usbutils, v4l-utils, dnsmasq-base; Catalog: ldap3)|req|req|root|
-build-tools|Compiler, cmake and OpenCV headers|req|opt|root|
+packages|Base packages (Campaign: python3 alone; Catalog: python3, numpy, zstandard, lz4, ffmpeg, git, ldap3)|req|req|root|
+more-packages|Packages Campaign uses when they are there (numpy, zstandard, lz4, ffmpeg, git, udisks2, usbutils, v4l-utils, iw, iproute2, dnsmasq-base)|rec|-|root|
+build-tools|Compiler, cmake and OpenCV headers|rec|opt|root|
 decoder|Fast decoding of the recorded images (a small C module: meteorlink/recording/fastpix.c)|opt|opt||
 pylon|Basler Pylon SDK (Basler cameras only; checked, never downloaded)|opt|-||
 basler-build|Basler camera driver: build basler_meteor_night (Basler cameras only; drivers/basler)|opt|-||
-fmdt-src|Detection software FMDT: sources (git clone)|req|opt||
-fmdt-build|Detection software FMDT: build (cmake)|req|opt||
-usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|req|-|root|
-video-group|USB webcams opened by the service, without a desktop session (group video)|req|-|root|
-gps|GPS receiver served by gpsd|req|-|root|
-chrony-gps|Clock on the GPS only (chrony sources)|req|-|root|danger
-timesource|Time source chosen from the Machine tab (a root program run through pkexec)|req|-|root|
-cpu|Speed of the processor chosen from the Machine tab (a root program run through pkexec, and at boot)|req|-|root|
+fmdt-src|Detection software FMDT: sources (git clone)|rec|opt||
+fmdt-build|Detection software FMDT: build (cmake)|rec|opt||
+usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|opt|-|root|
+video-group|USB webcams opened by the service, without a desktop session (group video)|rec|-|root|
+gps|GPS receiver served by gpsd|opt|-|root|
+chrony-gps|Clock on the GPS only (chrony sources)|opt|-|root|danger
+timesource|Time source chosen from the Machine tab (a root program run through pkexec)|rec|-|root|
+cpu|Speed of the processor chosen from the Machine tab (a root program run through pkexec, and at boot)|rec|-|root|
 power|Power used by the machine, shown in Monitor (a root service that only measures)|opt|-|root|
 linger|Linger: user services start at boot and survive log out|req|req||
 service|MeteorLink service (systemd user unit)|req|req||
-polkit-disks|Mount the data disks without a desktop session (polkit)|req|opt|root|
-network-manager|NetworkManager in charge of the network (Ubuntu Server comes with systemd-networkd)|req|-|root|danger
-polkit-net|Change the network from the Machine tab without a password (polkit, NetworkManager)|req|-|root|
-sleep-off|Sleep and hibernation disabled|req|opt|root|
-power-key|A short press of the power button does nothing (system, login screen, desktop)|req|-|root|
-hostname|Name of the machine: how a computer or a phone on its networks reaches it (NAME.local)|req|-|root|danger
-ssh|SSH server|req|opt|root|
+polkit-disks|Mount the data disks without a desktop session (polkit)|rec|opt|root|
+network-manager|NetworkManager in charge of the network (Ubuntu Server comes with systemd-networkd)|rec|-|root|danger
+polkit-net|Change the network from the Machine tab without a password (polkit, NetworkManager)|rec|-|root|
+sleep-off|Sleep and hibernation disabled|rec|opt|root|
+power-key|A short press of the power button does nothing (system, login screen, desktop)|rec|-|root|
+hostname|Name of the machine: how a computer or a phone on its networks reaches it (NAME.local)|rec|-|root|danger
+ssh|SSH server|rec|opt|root|
 rdp|Remote desktop (GNOME Remote Desktop, RDP, system mode; only with a graphical interface)|opt|-|root|
-wifi-ap|Wi-Fi access point (NetworkManager)|req|-||danger
-net-roles|Role of each network interface (serves a network or is a client of one) and the way back in|req|-||danger
-mdns|The name of the machine published on every network of the machine (Avahi, mDNS)|req|-|root|
-http-port|Port 80 sent to the dashboard: http://NAME.local without :8765 (nftables)|req|-|root|
+wifi-ap|Wi-Fi access point (NetworkManager)|opt|-||danger
+net-roles|Role of each network interface (serves a network or is a client of one) and the way back in|opt|-||danger
+mdns|The name of the machine published on every network of the machine (Avahi, mDNS)|rec|-|root|
+http-port|Port 80 sent to the dashboard: http://NAME.local without :8765 (nftables)|rec|-|root|
 firewall|Firewall (ufw): open the ports of the services above|opt|opt|root|danger
 rfkill-udev|Bluetooth panel usable in a remote session (/dev/rfkill)|opt|-|root|
 bt-audio-user|Bluetooth audio without a local seat (user WirePlumber)|opt|-||
@@ -115,6 +116,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 TMPD=""
 APT_UPDATED=0
 NEXT=""                                                 # what the operator has to do after the run, one per line
+PKGS_MIN="python3"                                        # all that Campaign needs to run
 PKGS_BASE="python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git"   # zstandard, lz4: the compressed segments (.binz)
 PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base"   # iw, ip: the network as the Machine tab reads it; dnsmasq: the addresses of a network served
 PKGS_CATALOG="python3-ldap3"                               # the accounts: groups from the LDAP
@@ -353,10 +355,17 @@ git_desc() {                                            # one line about a clone
 # ================================================================================================================ #
 # packages, build-tools
 # ================================================================================================================ #
-pkgs_of_profile() { if [ "$PROFILE" = campaign ]; then echo "$PKGS_BASE $PKGS_CAMPAIGN"; else echo "$PKGS_BASE $PKGS_CATALOG"; fi; }
+pkgs_of_profile() { if [ "$PROFILE" = campaign ]; then echo "$PKGS_MIN"; else echo "$PKGS_BASE $PKGS_CATALOG"; fi; }
 check_packages() { pkgs_state $(pkgs_of_profile); }
 apply_packages() { apt_install packages $(pkgs_of_profile); }
 remove_packages() { rm_pkgs packages; }
+
+# Campaign runs with python3 alone and adapts: no sound and slower images without numpy, no compressed segment without
+# zstandard or lz4, no video, clip nor demo camera without ffmpeg, no external disk mounted without udisks2...
+pkgs_more() { local p; for p in $PKGS_BASE $PKGS_CAMPAIGN; do [ "$p" = python3 ] || printf '%s ' "$p"; done; }
+check_more_packages() { pkgs_state $(pkgs_more); }
+apply_more_packages() { apt_install more-packages $(pkgs_more); }
+remove_more_packages() { rm_pkgs more-packages; }
 
 check_build_tools() { pkgs_state $PKGS_BUILD; }
 apply_build_tools() { apt_install build-tools $PKGS_BUILD; }
@@ -535,6 +544,7 @@ ExecStart=/bin/sh -c 'echo 1000 > /sys/module/usbcore/parameters/usbfs_memory_mb
 WantedBy=multi-user.target
 EOF
 }
+wanted_usbfs() { basler_seen || [ -n "$(pylon_config)" ]; }   # for the USB 3 cameras of pylon
 check_usbfs() {
     local rc=0 mb en
     mb="$(cat "$USBFS_PARAM" 2> /dev/null || echo '?')"
@@ -566,6 +576,7 @@ preview_usbfs() { show_diff "$USBFS_UNIT" "$(gen_usbfs_unit)"; }
 # ================================================================================================================ #
 gps_conf_value() { read_file "$GPSD_FILE" 2> /dev/null | sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" | tail -1; }
 gen_gpsd() { printf 'START_DAEMON="true"\nUSBAUTO="false"\nDEVICES="%s"\nGPSD_OPTIONS="%s"\n' "$1" "$2"; }
+wanted_gps() { [ -n "$(gps_conf_value DEVICES || true)" ] || ls "$R"/dev/serial/by-id/* > /dev/null 2>&1; }   # a serial device: maybe a receiver
 check_gps() {
     local miss dev en want_dev want_opt
     miss="$(pkgs_missing gpsd gpsd-clients)"
@@ -632,6 +643,7 @@ remove_gps() { rm_units gps; rm_files gps; rm_pkgs gps; }
 # ================================================================================================================ #
 gen_chrony_gps() { printf 'refclock SHM 0 refid GPS precision 1e-1 offset %s delay 0.2\nmakestep 1 -1\n' "$1"; }
 pools_noselect() { awk '/^(pool|server) / && !/noselect/ { sub(/ prefer$/, ""); $0 = $0 " noselect" } { print }'; }
+wanted_chrony_gps() { [ -n "$(gps_conf_value DEVICES || true)" ]; }   # gpsd serves a receiver (step gps)
 danger_chrony_gps() {
     info "DANGER: the system clock then follows the GPS only. The NTP servers stay polled as a check but are never"
     info "selected: without a GPS fix the clock is no longer corrected. chrony is restarted (not during a night)."
@@ -2260,7 +2272,9 @@ step_ids() { printf '%s\n' "$STEPS" | sed -n 's/^\([a-z][a-z0-9-]*\)|.*/\1/p'; }
 step_field() {                                          # step_field ID N (2 title, 3 campaign, 4 catalog, 5 root, 6 danger)
     printf '%s\n' "$STEPS" | awk -F'|' -v id="$1" -v n="$2" '$1 == id { print $n }'
 }
-step_req() { if [ "$PROFILE" = campaign ]; then step_field "$1" 3; else step_field "$1" 4; fi; }   # req | opt | -
+step_req() { if [ "$PROFILE" = campaign ]; then step_field "$1" 3; else step_field "$1" 4; fi; }   # req | rec | opt | -
+# req: MeteorLink does not run without it. rec: proposed with yes as the default answer, MeteorLink adapts when it is
+# not there (no detection without FMDT...). opt: proposed with no, unless its wanted_<id> says it is of use here.
 step_fn() { printf '%s_%s' "$1" "$2" | tr - _; }        # step_fn check fmdt-src -> check_fmdt_src
 refuse_root() {
     [ "$(id -u)" != 0 ] || die "run this script as the normal user of the machine, not as root and not with sudo: it calls sudo itself, on precise commands that it prints first"

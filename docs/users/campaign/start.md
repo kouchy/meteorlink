@@ -55,6 +55,8 @@ A preset of [FMDT](https://github.com/alsoc/fmdt) holds every setting of the det
 name says which. The list offers first those made for your camera. **See / edit** shows all its values and saves your
 changes as a preset of your own.
 
+On a machine where FMDT is not installed, **No detection** is ticked and cannot be unticked.
+
 The recording does not depend on the detection: with **No detection**, or if FMDT fails, all the frames are kept and
 the detection can be run later.
 

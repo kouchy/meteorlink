@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 
 from meteorlink.recording import layout, segz
 from meteorlink.machine import timesource
@@ -44,6 +45,8 @@ def check_clock():
     return {
         "ok": rc == 0 and leap == "Normal",
         "available": rc == 0,
+        "installed": rc == 0 or shutil.which("chronyc") is not None,   # not installed: nothing to check; installed and silent: a fault
+        "system_sync": None if rc == 0 else system_sync(),             # what systemd says of the clock, where chrony does not
         "leap": leap,
         "reference": tr.get("Reference ID", "?"),
         "stratum": tr.get("Stratum"),
@@ -55,6 +58,20 @@ def check_clock():
         "tracking": out.strip(),
         "sources": src.strip(),
     }
+
+
+def gps_set_up():
+    """A GPS is a time source of this machine: its refclock is in the files of chrony (install step chrony-gps)."""
+    try:
+        return bool(timesource.config()["gps_configured"])
+    except (OSError, KeyError, ValueError):
+        return True
+
+
+def system_sync():
+    """What systemd says of the clock where there is no chrony: True (synchronized), False, None (not known)."""
+    rc, out = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=5)
+    return {"yes": True, "no": False}.get(out.strip()) if rc == 0 else None
 
 
 def check_gps():
@@ -165,21 +182,27 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     simulated = bool(cam and cam.get("simulated"))
     c = check_clock()
     sim = " (a simulated camera: not needed)" if simulated else ""
-    if not c["available"]:
-        add("Clock (chrony)", "warn" if simulated else "error", "chronyc not available" + sim)
+    g = check_gps()
+    gps_here = gps_set_up() or g.get("available")   # no GPS on this machine: Internet is the time source, and enough
+    if not c["available"] and c["installed"]:   # chrony is there and does not answer: a fault of this machine
+        add("Clock (chrony)", "warn" if simulated else "error", "chronyc does not answer (is the service chrony running?)" + sim)
+    elif not c["available"]:   # the night runner records without it too
+        add("Clock (chrony)", "warn", "chrony is not installed: the clock of the machine is not checked, and its offset is "
+            "not known (%s)" % {True: "the system says it is synchronized", False: "the system says it is NOT synchronized",
+                                None: "nothing says whether it is synchronized"}[c["system_sync"]])
     else:
-        lvl = "ok" if c["ok"] and c["follows_choice"] and c["chosen"] == "gps" else ("warn" if c["ok"] or simulated else "error")
+        lvl = "ok" if c["ok"] and c["follows_choice"] and (c["chosen"] == "gps" or not gps_here) else ("warn" if c["ok"] or simulated else "error")
         add("Clock (chrony)", lvl, "%sleap=%s, selected source=%s, reference=%s, offset=%s ms"
             % (CHOSEN_NOTE.get(c["chosen"], "") if c["follows_choice"] is not False else
                "chrony does not follow the chosen source (%s); " % c["chosen"],
                c["leap"], c["selected_source"], c["reference"],
                "?" if c["offset_s"] is None else "%.1f" % (c["offset_s"] * 1000)))
-    g = check_gps()
-    add("GPS", "ok" if g.get("mode", 0) == 3 else ("warn" if g.get("mode", 0) == 2 or simulated else "error"),
-        "%s%s%s%s" % (g.get("fix"),
-                      ", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g.get("alt") or 0) if g.get("lat") else "",
-                      ", %s/%s satellites used/seen" % (g.get("sats_used"), g.get("sats_seen"))
-                      if g.get("sats_seen") is not None else "", sim if g.get("mode", 0) < 2 else ""))
+    if gps_here:   # without a GPS there is nothing to check: no line
+        add("GPS", "ok" if g.get("mode", 0) == 3 else ("warn" if g.get("mode", 0) == 2 or simulated else "error"),
+            "%s%s%s%s" % (g.get("fix"),
+                          ", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g.get("alt") or 0) if g.get("lat") else "",
+                          ", %s/%s satellites used/seen" % (g.get("sats_used"), g.get("sats_seen"))
+                          if g.get("sats_seen") is not None else "", sim if g.get("mode", 0) < 2 else ""))
     if not camera:
         add("Camera", "error", "no camera chosen (Start, section Camera)")
     elif not d:
@@ -214,8 +237,8 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         "in use by: " + ", ".join("%s (%s)" % (os.path.basename((pr["argv"] or ["?"])[0]), pr["pid"]) for pr in busy)
         if busy else "no acquisition on this camera" + (" (%d other camera(s) record)" % others if others else ""))
     fmdt_bin = CFG.get("fmdt_bin") or ""
-    add("FMDT", "ok" if os.access(fmdt_bin, os.X_OK) else "error", fmdt_bin if os.access(fmdt_bin, os.X_OK) else
-        "%s not found (install/install.sh, steps fmdt-*): a night can only be recorded without detection" % fmdt_bin)
+    add("FMDT", "ok" if os.access(fmdt_bin, os.X_OK) else "warn", fmdt_bin if os.access(fmdt_bin, os.X_OK) else
+        "not installed (%s; install steps fmdt-src and fmdt-build): the nights are recorded without detection" % fmdt_bin)
     try:
         with open("/sys/module/usbcore/parameters/usbfs_memory_mb") as f:
             mb = int(f.read())

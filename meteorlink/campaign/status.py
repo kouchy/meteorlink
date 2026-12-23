@@ -11,7 +11,7 @@ from meteorlink.recording import segz
 from meteorlink.campaign import camnames, campresets, drivers, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
-from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
+from meteorlink.campaign.checks import CLOCK, GPS, camera_seen, gps_set_up
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
 from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir, unclean_disks
 from meteorlink.campaign.fmdt import fmdt_info
@@ -20,7 +20,7 @@ from meteorlink.campaign.live import black_clip
 from meteorlink.recording.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
-from meteorlink.machine import cores, cpu, netconf, power, timesource
+from meteorlink.machine import cores, cpu, netconf, power
 from meteorlink.recording.review import gt_count
 from meteorlink.campaign.nightname import default_night
 
@@ -28,10 +28,7 @@ from meteorlink.campaign.nightname import default_night
 def gps_expected():
     """A GPS is a time source of this machine (its refclock is in the files of chrony): its log is expected. On a
     machine without one, the time log is the clock alone and gpspipe not running is no news."""
-    try:
-        return bool(timesource.config()["gps_configured"])
-    except (OSError, KeyError):
-        return True
+    return gps_set_up()
 
 
 def dir_summary(pattern):
@@ -511,7 +508,8 @@ def build_status():
         else:
             TEMP_HOT["max"] = None
     gps = GPS.recent()   # gpspipe listens for some seconds: the page does not wait for it
-    r["gps"] = gps
+    gps_here = gps_expected() or bool(gps.get("available"))   # a machine without a GPS: no tile, no alert about it
+    r["gps"] = dict(gps, here=gps_here)
 
     # the problems the drivers report of their cameras (USB 2...): of the cameras that record during a night
     rec_keys = {b["night"].get("camera_key") or "%s:%s" % (b["night"].get("driver"), b["_plan"].get("camera")) for b in rec}
@@ -537,17 +535,19 @@ def build_status():
         elif clock.get("follows_choice") is False:
             alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
                   % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
-        elif running and clock.get("chosen") == "internet":
+        elif running and clock.get("chosen") == "internet" and gps_here:
             alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
         elif clock.get("offset_s") is not None and abs(clock["offset_s"]) > 0.1:
             alert("warn", "clock offset %.0f ms" % (clock["offset_s"] * 1000), key="clock|off")
-    else:
-        alert("warn", "chronyc not available")
+    elif clock.get("installed"):
+        alert("warn", "chronyc does not answer: the clock of the machine is not checked (is the service chrony running?)", key="clock|down")
+    elif running:   # said during a night only: a machine without chrony is not a problem to repeat all day
+        alert("warn", "chrony is not installed: the clock of the machine is not checked during this night", key="clock|none")
     if gps.get("ok"):
         GPS_TRACK.update(last_ok=now, lost_since=None)
     elif GPS_TRACK["lost_since"] is None:
         GPS_TRACK["lost_since"] = now
-    if not gps.get("ok") and clock.get("chosen") != "internet":   # Internet chosen: the clock does not need the GPS
+    if not gps.get("ok") and gps_here and clock.get("chosen") != "internet":   # Internet chosen: the clock does not need the GPS
         why = "gpsd not answering" if not gps.get("available") else gps.get("fix")
         if GPS_TRACK["last_ok"]:
             ls = GPS_TRACK["lost_since"]

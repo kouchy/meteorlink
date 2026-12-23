@@ -16,10 +16,12 @@ function updAdv() {   // the advanced settings that differ from the defaults are
     : `The night runner runs in the systemd user unit ${DEF.unit} (journalctl --user -u ${DEF.unit}); its state is in ${DEF.state_dir}/night.`;
 }
 export function updDetection() {   // a driver without FMDT (fmdt = false in its manifest): the night records without detection
-  const d = driverOf(camNow()), off = d && d.fmdt === false;
-  setDis('#f_fmdtOff', off ? `the ${d.label} driver cannot feed FMDT` : '');
+  const d = driverOf(camNow()), none = (DEF || {}).fmdt_built === false, off = none || (d && d.fmdt === false);
+  const why = none ? 'FMDT is not installed on this machine (install steps fmdt-src and fmdt-build)' : off ? `the ${d.label} driver cannot feed FMDT` : '';
+  setDis('#f_fmdtOff', why);
   if (off) $('#f_fmdtOff').checked = true;
-  setDis('#f_preset', $('#f_fmdtOff').checked ? (off ? 'this camera cannot feed FMDT' : 'no detection: untick “No detection” to choose a preset') : '');
+  setDis('#f_preset', $('#f_fmdtOff').checked ? (off ? why : 'no detection: untick “No detection” to choose a preset') : '');
+  $('#f_noFmdt').hidden = !none;
   setDis('#pe_open', '');
   $('#f_presetNote').style.opacity = $('#f_fmdtOff').checked ? .5 : '';
 }

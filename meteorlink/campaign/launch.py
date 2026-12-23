@@ -155,6 +155,11 @@ def plan_of(p):
           "logs_dir": os.path.join(SHARE_DIR, "fmdt_logs", *([nightn, cam_name] if night_root else [os.path.basename(out)]))}
     if not m["fmdt"]:
         fm["why_off"] = "the %s driver does not feed FMDT yet (fmdt = false in its manifest)" % m["name"]
+    elif not os.access(fm["bin"] or "", os.X_OK):   # FMDT is optional: without it the night is recorded, and says so
+        if not p.get("fmdt_off") and str(p.get("fmdt_preset") or ""):   # a page that still believes FMDT is there (it was removed since)
+            return None, ("FMDT is not installed on this machine any more (%s; install steps fmdt-src and fmdt-build): the detection that "
+                          "was asked cannot run. Reload the page, or tick \"No detection\"" % (fm["bin"] or "no path"))
+        fm["why_off"] = "FMDT is not installed on this machine (install steps fmdt-src and fmdt-build)"
     elif p.get("fmdt_off"):
         fm["why_off"] = "detection turned off at the start"
     else:
@@ -164,8 +169,6 @@ def plan_of(p):
         pre, err = presets.check(pre, known=None)
         if err:
             return None, "FMDT preset %s: %s" % (p.get("fmdt_preset"), err)
-        if not os.access(fm["bin"] or "", os.X_OK):
-            return None, "FMDT %s is not built (install/install.sh, steps fmdt-*): build it, or turn the detection off" % fm["bin"]
         fm.update(enabled=True, preset=pre)
     plan = {"out": out, "night": nightn or os.path.basename(out), "layout": layout.NIGHT_LAYOUT if night_root else None,
             "until": until or None, "duration_min": dur or None,

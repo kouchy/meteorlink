@@ -1,4 +1,4 @@
-import {$, esc, notify} from '../base/core.js';
+import {$, DEF, esc, notify} from '../base/core.js';
 import {store} from '../base/theme.js';
 import {camBusy, fillFolders, folderOf, tabFolder, updActions} from '../availability.js';
 import {camChanged} from './form.js';
@@ -20,7 +20,8 @@ const KEY = 'start:tabs';
 export function readDom() {
   return {camera: $('#f_cam').value, settings: setValues($('#f_set')), compress: $('#f_cmp').value,
           segment_s: $('#f_seg').value.trim(), ram_mb: $('#f_ram').value.trim(),
-          fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').checked, folder: (TABS.list[TABS.cur] || {}).folder || ''};
+          fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').disabled ? !!(TABS.list[TABS.cur] || {}).fmdt_off : $('#f_fmdtOff').checked,   // ticked by force (no FMDT): not a choice to keep
+          folder: (TABS.list[TABS.cur] || {}).folder || ''};
 }
 function persist() { store(KEY, JSON.stringify({v: 2, list: TABS.list, cur: TABS.cur})); }
 export function folderPicked() {   // the folder chosen in the list, for this tab; the one with the star: none of its own
@@ -90,7 +91,7 @@ export function tabIssue(t) {   // why the camera of a tab cannot start now ('' 
   if (b) return `it records a ${b.simulated ? 'simulated ' : ''}night already: stop it first (header), or remove its tab`;
   if (c.problem) return c.problem;
   if (!$('#f_out').value.trim() && (tabFolder(t) || {}).state !== 'ok') return 'its folder of the nights cannot be written now (Machine → Disks and folders): choose another one in its tab';
-  if (!t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset, or tick “No detection”';
+  if ((DEF || {}).fmdt_built !== false && !t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset, or tick “No detection”';
   return '';
 }
 export function renderTabs() {

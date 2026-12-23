@@ -190,12 +190,14 @@ export function render(s) {
   // no single source chosen; the GPS is red without a fix only when the clock is to follow it
   const viaGps = ck.chosen ? ck.chosen === 'gps' : true, chosenTxt = {gps: 'GPS', internet: 'Internet'}[ck.chosen];
   const refName = ((ck.reference || '').match(/\(([^)]+)\)/) || [])[1];
-  tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : '?',
+  const noChrony = !ck.available && ck.installed === false;   // no chrony on this machine: nothing to check, not a fault
+  tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : noChrony ? 'not checked' : '?',
     ck.available ? [chosenTxt ? `${chosenTxt}${ck.follows_choice === false ? ' chosen, not followed' : ''}` : 'no single source chosen',
                     `src ${ck.selected_source === 'GPS' ? 'GPS' : refName || ck.selected_source || '—'}`,
-                    ck.offset_s != null ? num(ck.offset_s * 1000, 1) + ' ms' : ''].filter(Boolean).join(' · ') : '',
-    ck.available ? (ck.leap !== 'Normal' ? 'error' : (ck.chosen ? (ck.follows_choice ? 'ok' : 'warn') : (ck.gps_selected ? 'ok' : 'warn'))) : 'warn'));
-  tM.push(tile('GPS', g.fix || '—', [g.lat != null ? `${num(g.lat, 4)}, ${num(g.lon, 4)}` : '', g.sats_used != null ? `${g.sats_used}/${g.sats_seen} sats` : '',
+                    ck.offset_s != null ? num(ck.offset_s * 1000, 1) + ' ms' : ''].filter(Boolean).join(' · ')
+      : noChrony ? 'chrony is not installed' + ({true: ' · the system says it is synchronized', false: ' · the system says it is NOT synchronized'}[ck.system_sync] || '') : 'chronyc does not answer',
+    ck.available ? (ck.leap !== 'Normal' ? 'error' : (ck.chosen ? (ck.follows_choice ? 'ok' : 'warn') : (ck.gps_selected ? 'ok' : 'warn'))) : noChrony && ck.system_sync !== false ? '' : 'warn'));
+  if (g.here !== false) tM.push(tile('GPS', g.fix || '—', [g.lat != null ? `${num(g.lat, 4)}, ${num(g.lon, 4)}` : '', g.sats_used != null ? `${g.sats_used}/${g.sats_seen} sats` : '',
                                     viaGps ? '' : 'not used by the clock'].filter(Boolean).join(' · '),
     g.mode >= 3 ? 'ok' : !viaGps ? '' : (g.mode === 2 ? 'warn' : 'error')));
   const Y = s.sys || {};

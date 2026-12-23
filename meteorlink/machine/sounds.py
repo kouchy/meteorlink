@@ -23,7 +23,10 @@ import threading
 import time
 import wave
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:   # no sound without it; everything else of Campaign runs
+    np = None
 
 from meteorlink.recording import layout
 from meteorlink.core import STATE_DIR
@@ -210,6 +213,9 @@ def wav_path(sid):
 
 def build_bank():
     """Render the sounds that are missing (or of an older version) and load them all."""
+    if np is None:
+        print("no sound: numpy is not installed (package python3-numpy)", flush=True)
+        return
     os.makedirs(BANK_DIR, exist_ok=True)
     vfile = os.path.join(BANK_DIR, "version")
     try:
@@ -562,6 +568,7 @@ def api_get():
         acked = sorted(EV["acked"])
         errs = sorted(EV["err_last"])
     return {"settings": load_settings(), "catalog": catalog(), "player": PLAYER.state() if PLAYER else None,
+            "why_none": "numpy is not installed on this machine (package python3-numpy): no sound, here or in the browsers" if np is None else "",
             "events": log, "errors_active": errs, "acked": acked, "night_running": EV["running"]}
 
 
@@ -609,7 +616,8 @@ def _keep_awake_loop():
 def start():
     global PLAYER
     PLAYER = Player()
-    threading.Thread(target=_keep_awake_loop, daemon=True).start()
+    if np is not None:
+        threading.Thread(target=_keep_awake_loop, daemon=True).start()
 
     def init():
         build_bank()

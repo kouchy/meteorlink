@@ -183,6 +183,9 @@ def check_servers(servers):
     return out
 
 
+NO_GPS = "no GPS is set up on this machine (install steps gps and chrony-gps): the clock follows Internet servers"
+
+
 def change(p):
     """POST /api/machine/timesource {mode: gps|internet, servers: null|[addresses]}."""
     mode = p.get("mode")
@@ -201,6 +204,8 @@ def change(p):
         st = state()
         if not st["can_change"]:
             return 409, {"error": st["why_not"]}
+        if mode == "gps" and not st["gps"]["configured"]:
+            return 409, {"error": NO_GPS}
         CHANGE["last"] = time.monotonic()
         return _change(mode, servers)
     finally:

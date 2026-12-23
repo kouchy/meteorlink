@@ -266,10 +266,12 @@ go "" -- install/install.sh --check --profile campaign
 is "--check campaign: exit code 1 (required steps missing)" "$RC" 1
 is "--check campaign: the scenario is byte-identical afterwards" "$(snap)" "$before"
 is "--check campaign: no sudo, no command that changes anything" "$(mutations)" 0
-is "--check campaign: the 22 required steps are missing" "$(grep -cE '^[a-z-]+ +required +missing' "$OUT")" 22
+is "--check campaign: only python3, linger and the service are required" "$(grep -E '^[a-z-]+ +required ' "$OUT" | cut -d' ' -f1 | tr '\n' ' ')" "packages linger service "
+is "--check campaign: the recommended steps are counted apart" "$(grep -cE '^[a-z-]+ +recommended +missing' "$OUT") $(grep -c 'recommended step(s) missing or different: MeteorLink runs without them' "$OUT")" "15 1"
+is "--check campaign: FMDT, the GPS and the Basler driver are never required" "$(grep -cE '^(fmdt-src|fmdt-build|gps|chrony-gps|pylon|basler-build|usbfs|more-packages) +(recommended|optional) ' "$OUT")" 8
 is "--check campaign: the two Basler steps are optional" "$(grep -cE '^(pylon|basler-build) +optional +missing' "$OUT")" 2
 hasnt "--check campaign: no remote desktop step without a graphical interface" '^rdp '
-has "--check campaign: wifi-ap is listed" '^wifi-ap +required +missing'
+has "--check campaign: wifi-ap is listed" '^wifi-ap +optional +missing'
 hasnt "--check campaign: no step is reported installed by mistake" '^(packages|pylon|gps|linger|service|polkit-disks) +[a-z]+ +installed'
 go "" -- install/install.sh --check --profile catalog
 is "--check catalog: exit code 1" "$RC" 1
@@ -288,7 +290,7 @@ EXTRA_ENV="STUB_UID=0"; go "" -- install/install.sh --check; EXTRA_ENV=""
 is "run as root: refused" "$RC" 2
 mkdir -p "$S/root/etc/polkit-1/rules.d"; chmod 000 "$S/root/etc/polkit-1/rules.d"
 go "" -- install/install.sh --check --only polkit-disks
-has "a folder that cannot be read without root gives 'unknown', not 'missing'" '^polkit-disks +required +unknown'
+has "a folder that cannot be read without root gives 'unknown', not 'missing'" '^polkit-disks +recommended +unknown'
 chmod 755 "$S/root/etc/polkit-1/rules.d"
 
 echo "2. catalog profile: --yes, then a second run"
@@ -336,7 +338,8 @@ is "no Basler camera: the Basler steps are skipped by --yes, nothing is left to 
 mkdir -p "$S/root/sys/bus/usb/devices/2-1"; echo 2676 > "$S/root/sys/bus/usb/devices/2-1/idVendor"   # a Basler camera is plugged in
 printf '%s\n' "$S/root/dev/serial/by-id/usb-Some_GPS-if00-port0 9600 NMEA" > "$S/stub/gps_detect"
 go "" -- install/install.sh --yes --profile campaign
-is "campaign --yes without Pylon: exit code 3 (required steps left)" "$RC" 3
+is "campaign --yes without Pylon: exit code 0 (nothing required is left)" "$RC" 0
+has "campaign: the recommended steps --yes could not do are listed" 'recommended steps that are not installed'
 has "campaign: Pylon is reported as to do by hand" 'to do by hand'
 has "campaign: Pylon is not downloaded, the way to get it is explained" 'does not download it'
 hasnt "campaign: nothing from Basler is fetched" '(curl|wget) '
@@ -378,18 +381,18 @@ is "timesource: polkit lets this user run this program, as root only, and only i
 TSD="$S/root/etc/NetworkManager/dispatcher.d/20-chrony-dhcp"
 is "timesource: the DHCP script of NetworkManager is installed, executable (servers from DHCP only watched)" "$(cmp -s "$TSD" "$HERE/system/20-chrony-dhcp" && [ -x "$TSD" ] && echo yes)" yes
 go "" -- install/install.sh --check --profile campaign --only timesource
-has "timesource: --check sees it installed" '^timesource +required +installed'
+has "timesource: --check sees it installed" '^timesource +recommended +installed'
 echo "# older copy" >> "$TSD"
 go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only timesource
 is "timesource: the backup of a DHCP script replaced is hidden and not executable (NetworkManager would run it)" \
    "$(ls -A "$(dirname "$TSD")" | grep -c '^\.20-chrony-dhcp\.meteorlink-bak-')/$(ls "$(dirname "$TSD")" | wc -l | tr -d ' ')/$(find "$(dirname "$TSD")" -name '.20-chrony-dhcp.meteorlink-bak-*' -perm -u+x | wc -l | tr -d ' ')" 1/1/0
 mv "$TSD" "$TSD.aside"
 go "" -- install/install.sh --check --profile campaign --only timesource
-has "timesource: without the DHCP script it is not installed" '^timesource +required +missing +.*20-chrony-dhcp'
+has "timesource: without the DHCP script it is not installed" '^timesource +recommended +missing +.*20-chrony-dhcp'
 mv "$TSD.aside" "$TSD"
 echo '# changed by hand' >> "$TS"
 go "" -- install/install.sh --check --profile campaign --only timesource
-has "timesource: a program changed since is seen ('differs')" '^timesource +required +differs'
+has "timesource: a program changed since is seen ('differs')" '^timesource +recommended +differs'
 go "$(printf 'y\ny\n')" -- install/install.sh --profile campaign --only timesource
 has "timesource: the change made by hand is shown before it is replaced" '^ +-# changed by hand'
 is "timesource: reinstalled after two confirmations, the program is the repository's again" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
@@ -398,7 +401,7 @@ is "cpu (--yes): the program installed is the one of the repository, executable"
 is "cpu: polkit lets this user run this program, as root only, and only it" "$(grep -c -e 'action.lookup("program") == "/usr/local/sbin/meteorlink-cpu"' -e 'action.lookup("user") == "root"' -e "subject.user == \"$(id -un)\"" "$CPUR")" 3
 is "cpu: the choice is set again at boot" "$(grep -c '^ExecStart=/usr/local/sbin/meteorlink-cpu apply$' "$CPUU")" 1
 go "" -- install/install.sh --check --profile campaign --only cpu
-has "cpu: --check sees it installed" '^cpu +required +installed'
+has "cpu: --check sees it installed" '^cpu +recommended +installed'
 go "$(printf 'y\ny\ny\ny\n')" -- install/uninstall.sh --only cpu
 no_f "uninstall --only cpu: the program is removed" "$CPUP"
 no_f "uninstall --only cpu: the rule is removed" "$CPUR"
@@ -427,7 +430,7 @@ go "" -- install/install.sh --yes --profile campaign --only timesource
 is "timesource: installed again by --yes" "$(cmp -s "$TS" "$HERE/system/meteorlink-timesource" && echo yes)" yes
 sed -i.x 's/delay 0.2$/delay 0.2 noselect/' "$S/root/etc/chrony/conf.d/gps.conf"; rm -f "$S/root/etc/chrony/conf.d/gps.conf.x"   # Internet chosen from the page
 go "" -- install/install.sh --check --profile campaign --only chrony-gps
-has "chrony-gps: Internet chosen from the Machine tab is not seen as a broken installation" '^chrony-gps +required +installed +.*has chosen Internet'
+has "chrony-gps: Internet chosen from the Machine tab is not seen as a broken installation" '^chrony-gps +optional +installed +.*has chosen Internet'
 sed -i.x 's/ noselect$//' "$S/root/etc/chrony/conf.d/gps.conf"; rm -f "$S/root/etc/chrony/conf.d/gps.conf.x"
 PSK='s3cret Pass*phrase'
 go "$(printf 'yes\n\n\n\n\n%s\n%s\nno\n' "$PSK" "$PSK")" -- install/install.sh --profile campaign --only wifi-ap
@@ -453,8 +456,8 @@ is "hostname: /etc/hosts gives 127.0.1.1 to the new name, the rest kept" "$(grep
 has "hostname: the Wi-Fi network still has the former name: the way to rename it is given" "nmcli connection modify 'meteorlink-ap' 802-11-wireless.ssid 'meteorlink'"
 is "hostname: the Wi-Fi network is not renamed by this step" "$(sed -n 2p "$S/stub/nm/meteorlink-ap")" testhost
 go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http-port
-has "hostname: --check sees it installed and gives the addresses" '^hostname +required +installed +meteorlink: dashboard http://meteorlink.local, ssh .*@meteorlink.local'
-has "mdns: not installed yet (the file of the package is there)" '^mdns +required +differs +.* does not publish the name in IPv4 only'
+has "hostname: --check sees it installed and gives the addresses" '^hostname +recommended +installed +meteorlink: dashboard http://meteorlink.local, ssh .*@meteorlink.local'
+has "mdns: not installed yet (the file of the package is there)" '^mdns +recommended +differs +.* does not publish the name in IPv4 only'
 go "$(printf 'y\ny\ny\n')" -- install/install.sh --profile campaign --only mdns,http-port
 A="$S/root/etc/avahi/avahi-daemon.conf"
 is "mdns: Avahi on every network, IPv4 only" "$(grep -cxE 'use-ipv6=no|publish-aaaa-on-ipv4=no' "$A")/$(grep -c '^allow-interfaces=' "$A")/$(grep -c '^use-ipv6=yes' "$A")/$(grep -c '^#use-ipv6=yes' "$A")" 2/0/0/1
@@ -462,8 +465,8 @@ yes_f "mdns: the file of the package is kept aside" "$(ls "$S"/root/etc/avahi/av
 is "http-port: port 80 of this machine only (not the web sites the clients open through it), from every network, sent to the dashboard" "$(grep -c '^	\{1,\}fib daddr type local tcp dport 80 redirect to :8765$' "$S/root/etc/meteorlink/http-redirect.nft" 2> /dev/null)/$(grep -c iifname "$S/root/etc/meteorlink/http-redirect.nft" 2> /dev/null)" 1/0
 is "http-port: loaded at boot by its unit, enabled now" "$(grep -c '^ExecStart=/usr/sbin/nft -f /etc/meteorlink/http-redirect.nft$' "$S/root/etc/systemd/system/meteorlink-http.service" 2> /dev/null)/$(cat "$S/stub/systemd/system/meteorlink-http.service" 2> /dev/null)" 1/enabled
 go "" -- install/install.sh --check --profile campaign --only mdns,http-port
-has "mdns: --check sees it installed" '^mdns +required +installed +meteorlink.local answered on every network'
-has "http-port: --check sees it installed" '^http-port +required +installed +port 80 sent to 8765, from every network: http://meteorlink.local/'
+has "mdns: --check sees it installed" '^mdns +recommended +installed +meteorlink.local answered on every network'
+has "http-port: --check sees it installed" '^http-port +recommended +installed +port 80 sent to 8765, from every network: http://meteorlink.local/'
 before="$(snap)"
 go "" -- install/install.sh --yes --profile campaign --only mdns,http-port
 is "mdns, http-port: a second run changes nothing (the Avahi file is not commented twice)" "$(snap)" "$before"
@@ -487,7 +490,7 @@ go "" -- install/install.sh --yes --profile campaign --only mdns
 has "mdns: --yes never replaces the configuration of Avahi (it shows the difference and keeps it)" '^ +kept: .*avahi-daemon.conf'
 go "$(printf 'y\ny\ny\ny\n')" -- install/install.sh --profile campaign --only mdns,http-port
 go "" -- install/install.sh --check --profile campaign --only hostname,mdns,http-port
-is "hostname, mdns, http-port: installed again (the name chosen before is proposed)" "$(grep -cE '^(hostname|mdns|http-port) +required +installed' "$OUT")" 3
+is "hostname, mdns, http-port: installed again (the name chosen before is proposed)" "$(grep -cE '^(hostname|mdns|http-port) +recommended +installed' "$OUT")" 3
 go "$(printf 'yes\n\n\n\n\n')" -- install/install.sh --profile campaign --only net-roles
 is "net-roles: every interface kept as it is, the way back in proposed is none: nothing made" "$RC/$(grep -c '^nmcli connection' "$LOG")/$(grep -c '^rescue = "none"$' "$S/home/.config/meteorlink/network.toml")" 0/1/1
 go "$(printf 'y\n')" -- install/install.sh --profile campaign --only rdp
@@ -522,7 +525,7 @@ sed -i.orig 's/echo 1000/echo 2000/' "$S/root/etc/systemd/system/usbfs-memory.se
 echo "# my own note" >> "$S/home/.config/systemd/user/meteorlink-campaign.service"
 before="$(snap)"; : > "$LOG"
 go "" -- install/install.sh --check --profile campaign
-is "--check sees the two edited files" "$(grep -cE '^(usbfs|service) +required +differs' "$OUT")" 2
+is "--check sees the two edited files" "$(grep -cE '^(usbfs +optional|service +required) +differs' "$OUT")" 2
 is "--check: exit code 1" "$RC" 1
 go "" -- install/install.sh --yes --profile campaign
 is "--yes with edited files: exit code 3" "$RC" 3
@@ -622,8 +625,8 @@ for t in sleep suspend hibernate hybrid-sleep; do echo masked > "$S/stub/systemd
 before="$(snap)"
 FROM="$D"; WS="$S/home/workspace"; BASLER="$D/drivers/basler"   # where a copy of MeteorLink has its Basler driver
 go "" -- install/install.sh --check --profile campaign --only linger,service,polkit-disks,sleep-off
-is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(linger|service|sleep-off) +required +installed' "$OUT")" 3
-has "by hand: the older rule of the labels differs, and says which disks it allows" '^polkit-disks +required +differs .*only the disks labelled "ExtremePro", "HDD Backup"'
+is "by hand: the three steps done by hand are seen as installed" "$(grep -cE '^(linger +required|service +required|sleep-off +recommended) +installed' "$OUT")" 3
+has "by hand: the older rule of the labels differs, and says which disks it allows" '^polkit-disks +recommended +differs .*only the disks labelled "ExtremePro", "HDD Backup"'
 go "" -- install/install.sh --yes --profile campaign --only linger,service,sleep-off
 is "by hand: --yes runs no command" "$(cmds)" 0
 no_f "by hand: nothing recorded as installed by the script" "$S/home/.local/state/meteorlink/install-manifest"
@@ -648,7 +651,7 @@ is "net-roles: the passphrase is in no file of the home, nmcli not through sudo"
 is "net-roles: the way back in proposed is the port that serves" "$(sed -n 's/^rescue = //p' "$S/home/.config/meteorlink/network.toml")" '"eth1"'
 is "net-roles: only the connection confirmed with the word yes is started" "$(grep '^nmcli connection up' "$LOG")" 'nmcli connection up meteorlink-eth1'
 go "" -- install/install.sh --check --profile campaign --only net-roles
-has "net-roles: --check sees it installed and gives the way back in" '^net-roles +required +installed +way back in: eth1'
+has "net-roles: --check sees it installed and gives the way back in" '^net-roles +optional +installed +way back in: eth1'
 : > "$LOG"
 go "$(printf 'y\nyes\nserver\n\nkeep\nkeep\n\nno\n')" -- install/install.sh --profile campaign --only net-roles
 is "net-roles, again: the connection of eth0 is changed, not made twice" "$(grep -c '^nmcli connection modify meteorlink-eth0 ipv4.method shared ipv4.addresses 10.43.0.1/24' "$LOG")/$(grep -c '^nmcli connection add' "$LOG")/$(sed -n 6p "$S/stub/nm/meteorlink-eth0")" 1/0/shared
@@ -676,7 +679,7 @@ is "net-roles: 'none' drops the router and the name servers saved by an earlier 
 has "net-roles: a way back in that serves nothing is said" 'NOTE: eth0 neither serves a network nor is the access point'
 printf 'rescue = "eth9"\n' > "$S/home/.config/meteorlink/network.toml"
 go "" -- install/install.sh --check --profile campaign --only net-roles
-has "net-roles: --check says a way back in that is not an interface protects nothing" '^net-roles +required +differs +the way back in, eth9, is not an interface'
+has "net-roles: --check says a way back in that is not an interface protects nothing" '^net-roles +optional +differs +the way back in, eth9, is not an interface'
 go "$(printf 'yes\nkeep\nkeep\nkeep\n\n')" -- install/install.sh --profile campaign --only net-roles
 has "net-roles: a way back in saved that is gone is not proposed" 'the way back in saved, eth9, is not an interface of this machine any more'
 is "net-roles: none is proposed instead" "$(sed -n 's/^rescue = //p' "$S/home/.config/meteorlink/network.toml")" '"none"'
@@ -685,7 +688,7 @@ R2="$S/root/etc/polkit-1/rules.d/50-meteorlink-network.rules"
 is "polkit-net: the rule is for this user and NetworkManager only, not the name of the machine" "$(grep -c "subject.user == \"$(id -un)\"" "$R2")/$(grep -c '"org.freedesktop.NetworkManager.' "$R2")/$(grep -v '^//' "$R2" | grep -c hostname)" 1/9/0
 is "polkit-net: checkpoint-rollback allowed (a change undone by itself)" "$(grep -c '"org.freedesktop.NetworkManager.checkpoint-rollback"$' "$R2")" 1
 go "" -- install/install.sh --check --profile campaign --only polkit-net,polkit-disks
-has "polkit-net: --check sees it installed" '^polkit-net +required +installed'
+has "polkit-net: --check sees it installed" '^polkit-net +recommended +installed'
 hasnt "polkit-disks: the rule of the network is not taken for an older rule of the disks" 'only an older rule is there'
 mkdir -p "$S/root/etc/avahi"
 printf '[server]\n# MeteorLink (install step mdns): the name is published on the Wi-Fi of the access point only, in IPv4.\nallow-interfaces=wlan7\nuse-ipv6=no\n#use-ipv6=yes\n#allow-interfaces=eth0\n[publish]\npublish-aaaa-on-ipv4=no\n' > "$S/root/etc/avahi/avahi-daemon.conf"
@@ -712,7 +715,7 @@ printf 'network:\n  version: 2\n  wifis:\n    wlan7:\n      dhcp4: true\n' > "$S
 printf 'MemTotal:        4007812 kB\n' > "$S/root/proc/meminfo"
 printf 'eth0\nwlan7\n' > "$S/stub/unmanaged"
 go "" -- install/install.sh --check --profile campaign
-has "server: the step network-manager says what it does not hold" '^network-manager +required +missing +not managed by NetworkManager: eth0 wlan7'
+has "server: the step network-manager says what it does not hold" '^network-manager +recommended +missing +not managed by NetworkManager: eth0 wlan7'
 hasnt "server: no step of a desktop" '^(rdp|rfkill-udev|bt-audio-user|audio-greeter|audio-group|indexer-off) '
 go "" -- install/install.sh --yes --profile campaign
 no_f "server: --yes does not touch the network" "$S/root/etc/netplan/90-meteorlink.yaml"
@@ -721,7 +724,7 @@ no_f "server: ... and nothing for a desktop" "$S/root/etc/dconf/db/local.d/50-me
 is "server: ... dconf is never called" "$(grep -c 'dconf' "$LOG")" 0
 is "server: FMDT built by 2 compilers at most with 4 GB of memory" "$(grep -c '^make -C .*fmdt.* -j [12]$' "$LOG")" 1
 go "" -- install/install.sh --check --profile campaign
-has "server: the power button seen as done" '^power-key +required +installed +.*\(logind\)'
+has "server: the power button seen as done" '^power-key +recommended +installed +.*\(logind\)'
 go "yes
 " -- install/install.sh --only wifi-ap --profile campaign
 has "server: no access point before NetworkManager is in charge" 'install the step network-manager first'
@@ -737,7 +740,7 @@ is "server: NetworkManager for every interface, a file only root reads" "$(grep 
 yes_f "server: the file of cloud-init is left alone" "$S/root/etc/netplan/50-cloud-init.yaml"
 is "server: never applied at once" "$(grep -cE 'netplan (apply|try)' "$LOG")" 0
 has "server: a reboot is asked for" 'reboot the machine \(sudo reboot\)'
-is "server: not done before the reboot: exit code 3" "$RC" 3
+is "server: not done before the reboot: said, and not a failure (the step is recommended)" "$RC $(grep -c 'recommended steps that are not installed' "$OUT")" "0 1"
 echo none > "$S/stub/unmanaged"   # the reboot: NetworkManager holds every interface
 go "" -- install/install.sh --check --only network-manager --profile campaign
 is "server: after the reboot, installed" "$RC" 0
@@ -782,6 +785,25 @@ is "firewall rule closed again" "$(grep -c '^sudo ufw delete allow 8765/tcp' "$L
 no_f "indexer autostart override removed" "$S/home/.config/autostart/localsearch-3.desktop"
 is "indexer unmasked" "$(cat "$S/stub/systemd/user/localsearch-3.service" 2> /dev/null)" ''
 is "nothing escaped the test folder" "$(grep -c ESCAPE "$LOG")" 0
+
+echo "9. the least of a Campaign machine: no GPS, no Basler camera; what is recommended can be refused"
+new_scn least
+go "" -- install/install.sh --yes --profile campaign
+is "least: --yes ends well" "$RC" 0
+is "least: no GPS receiver in sight: gpsd is not installed, the time sources are left alone" "$(grep -cE 'apt-get install .*gpsd' "$LOG") $(ls "$S/root/etc/chrony/conf.d" 2> /dev/null | wc -l | tr -d ' ')" "0 0"
+no_f "least: no Basler camera nor Pylon: no usbfs unit" "$S/root/etc/systemd/system/usbfs-memory.service"
+no_f "least: ... and no Basler program" "$S/basler/basler_meteor_night"
+yes_f "least: FMDT is recommended: built by --yes" "$S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail"
+go "" -- install/install.sh --check --profile campaign
+is "least: --check is clean without GPS nor Basler" "$RC $(grep -cE '^(gps|chrony-gps|usbfs|pylon|basler-build) +optional +missing' "$OUT")" "0 5"
+new_scn refuse
+go "$(printf 'y\nn\nn\nn\ny\ny\n')" -- install/install.sh --profile campaign --only packages,more-packages,fmdt-src,fmdt-build,linger,service
+is "refused: python3, linger and the service alone: exit code 0" "$RC" 0
+is "refused: only python3 was asked to apt" "$(grep -E '^(sudo )?apt-get install' "$LOG" | grep -cvE 'install( -y)? python3$')" 0
+no_f "refused: FMDT is not cloned" "$S/ws/fmdt"
+has "refused: what was refused is listed, as recommended" 'recommended steps that are not installed'
+go "" -- install/install.sh --check --profile campaign --only packages,more-packages,fmdt-src,fmdt-build,linger,service
+is "refused: --check is clean, the three refused steps shown as recommended and missing" "$RC $(grep -cE '^(more-packages|fmdt-src|fmdt-build) +recommended +missing' "$OUT")" "0 3"
 
 echo
 echo "$PASS passed, $FAIL failed"

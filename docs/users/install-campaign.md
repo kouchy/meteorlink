@@ -102,7 +102,25 @@ installer: `PYLON_ROOT=/path`, before the command.
 !!! note "No Basler camera?"
     The steps `pylon` and `basler-build` are for Basler cameras only, and optional. The installer proposes them by
     default only when a Basler camera is plugged in (`pylon`) or its SDK is installed (`basler-build`): otherwise
-    press ++enter++, the answer is *no*.
+    press ++enter++, the answer is *no*. Campaign then lists no Basler camera, and says nothing about it.
+
+### What is required, and what is not
+
+Three steps are **required**: `packages` (Python), `linger` and `service`. Everything else can be refused, and Campaign
+adapts to what the machine has:
+
+| Not installed | What Campaign does |
+|---|---|
+| FMDT (`fmdt-src`, `fmdt-build`) | the nights are recorded without detection: **No detection** is ticked in Start and cannot be unticked |
+| pylon, the Basler driver | no Basler camera is listed; webcams and the demo camera work as usual |
+| a GPS (`gps`, `chrony-gps`) | the clock follows Internet servers; the GPS is neither shown nor checked |
+| chrony | the clock is not checked: a warning before a night, never a refusal |
+| `more-packages` | no sound without numpy, no compressed segment without zstandard or lz4, no video, clip nor demo camera without ffmpeg, no disk mounted from the page without udisks2 |
+| `timesource`, `cpu`, `power`, `polkit-disks`, `polkit-net` | their section of the Machine tab only shows, and says which step lets it change things |
+
+The installer marks a step **recommended** when a machine in the field is better with it (the default answer is *yes*),
+and **optional** otherwise. The steps of the GPS and of the Basler cameras are optional, and proposed with *yes* when the
+machine shows a serial device or a Basler camera.
 
 ## 3. See where the machine stands
 
@@ -110,33 +128,35 @@ installer: `PYLON_ROOT=/path`, before the command.
 install/install.sh --check --profile campaign
 ```
 
-This changes **nothing**. It prints one line per step: its name, whether the profile requires it, its state, and a
-detail. On a fresh machine almost everything is `missing`:
+This changes **nothing**. It prints one line per step: its name, whether it is required, recommended or optional,
+its state, and a detail. On a fresh machine almost everything is `missing`:
 
 ??? example "What a fresh machine looks like"
 
     ```text
     MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/software/meteorlink
-    STEP               REQUIRED  STATE      DETAIL
-    packages           required  missing    packages to install: python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
-    build-tools        required  missing    packages to install: build-essential cmake libopencv-dev libzstd-dev zlib1g-dev
-    pylon              optional  installed  /opt/pylon/bin/pylon-config, version …
-    basler-build       optional  missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
-    fmdt-src           required  missing    no /home/observer/software/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
-    gps                required  missing    packages missing: gpsd gpsd-clients
+    STEP               NEEDED      STATE      DETAIL
+    packages           required    missing    packages to install: python3
+    more-packages      recommended missing    packages to install: python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
+    build-tools        recommended missing    packages to install: build-essential cmake libopencv-dev libzstd-dev zlib1g-dev
+    pylon              optional    installed  /opt/pylon/bin/pylon-config, version …
+    basler-build       optional    missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
+    fmdt-src           recommended missing    no /home/observer/software/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
+    gps                optional    missing    packages missing: gpsd gpsd-clients
     ...
-    linger             required  missing    linger is off for observer: the service would not start at boot, and logging out of every session could kill a night
+    linger             required    missing    linger is off for observer: the service would not start at boot, and logging out of every session could kill a night
     ...
-    wifi-ap            required  missing    no NetworkManager connection in access point mode
-    firewall           optional  installed  ufw is not active: no port to open
+    wifi-ap            optional    missing    no NetworkManager connection in access point mode
+    firewall           optional    installed  ufw is not active: no port to open
     ...
+    N recommended step(s) missing or different: MeteorLink runs without them and says what it then leaves out
     N required step(s) missing or different: install/install.sh --profile campaign (interactive; nothing is replaced without a confirmation)
     ```
 
 | State | Means | What the installation will do |
 |---|---|---|
 | `installed` | the step is in place | ask whether to install it again (default: no) |
-| `missing` | not there yet | ask whether to install it (default: yes if required) |
+| `missing` | not there yet | ask whether to install it (default: yes if required or recommended) |
 | `differs` | something is there, but not what the script would write | show the difference, ask whether to replace it (default: no) |
 | `unknown` | a file only root can read (the polkit rules of `polkit-disks`, `polkit-net`, `timesource` and `cpu`) | `--check --sudo` reads it (still read-only) |
 
@@ -175,7 +195,7 @@ never shown, never written anywhere.
 ??? example "What a step looks like (the GPS)"
 
     ```text
-    [gps] GPS receiver served by gpsd (required)
+    [gps] GPS receiver served by gpsd (optional)
         missing: /etc/default/gpsd names no device (DEVICES is empty)
         Install it? [Y/n]
         looking for a GPS receiver on the 1 serial device(s), up to 15 s each (nothing is sent to them)
@@ -211,7 +231,8 @@ install/install.sh --check --sudo --profile campaign
 ```
 
 Every required line should now say `installed`, and the last line *every required step that could be checked is
-installed*. Without a Basler camera, `pylon` and `basler-build` stay `missing`: they are optional, and not counted.
+installed*. What you refused stays `missing`: recommended and optional steps are not counted (without a Basler camera,
+`pylon` and `basler-build`; without a GPS receiver, `gps` and `chrony-gps`).
 `--sudo` lets the check read the polkit rules, which a user cannot read: without it their three steps stay
 `unknown`. Another line still `missing` or `differs`: run `install.sh --only THAT-STEP` and read what it says.
 

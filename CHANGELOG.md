@@ -26,6 +26,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   the network).
 - Machine tab, section Processor: automatic or performance, and the highest frequency, on Intel, AMD and ARM; kept when
   the machine restarts (install step `cpu`).
+- Campaign runs with Python alone and adapts to the machine: no detection without FMDT (Start says so), no Basler
+  camera without pylon, the clock on Internet without a GPS, no sound without numpy. The installer requires three
+  steps (`packages`, `linger`, `service`); the others are recommended or optional (`install.sh --check` says which).
 - During a night, the images and videos asked by the page are decoded at a low priority, a few at a time: many people
   connected no longer delay the frames of the camera.
 - Machine tab, section Processor: a core dedicated to each camera (off by default; the Basler driver has to be built again).
