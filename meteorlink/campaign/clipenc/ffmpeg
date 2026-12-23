@@ -1,0 +1,146 @@
+#!/usr/bin/python3 -IS
+"""ffmpeg as FMDT calls it to write a video, without making FMDT wait for the encoding.
+
+FMDT writes the clip of a meteor by piping its frames to `ffmpeg` (popen), and waits until the file is encoded: 2 to
+5 s on a small machine for 35 frames of 3 Mpixels (9 MB each: FMDT gives them in colour), during which it reads no frame of the camera, which drops them.
+Campaign puts the folder of this file first in the PATH of FMDT. This program takes the frames as fast as FMDT gives
+them, keeps them in a file in memory (the spool), and returns: FMDT goes on at once. The real ffmpeg then encodes the
+spool in the background, one clip at a time on the machine, at the lowest priority, with the very options FMDT gave.
+
+Beyond SPOOL_MAX, or when the memory runs short, it stops spooling and feeds the real ffmpeg directly, as without
+this program: a video of the whole night (--vid-out-path) is never kept in memory. Anything else than "frames from
+the standard input" is the real ffmpeg, unchanged.
+
+Environment: METEORLINK_CLIP_SPOOL, the folder of the spools (a tmpfs; default: no spool, the real ffmpeg directly);
+METEORLINK_CLIP_TAG, the start of the names of the spools (whose frames they are, for who waits for them);
+METEORLINK_CLIP_SPOOL_MAX, bytes kept for one video, and METEORLINK_CLIP_MEM_MIN, bytes the machine must keep available
+(default 1 GB each; the tests).
+"""
+import fcntl
+import os
+import subprocess
+import sys
+
+SPOOL_MAX = int(os.environ.get("METEORLINK_CLIP_SPOOL_MAX") or 1 << 30)   # bytes of frames kept for one video
+MEM_MIN = int(os.environ.get("METEORLINK_CLIP_MEM_MIN") or 1 << 30)       # bytes the machine must keep available
+CHUNK = 4 << 20
+MEM_EVERY = 16 << 20     # bytes spooled between two looks at the memory left
+
+
+def real_ffmpeg():
+    here = os.path.dirname(os.path.realpath(__file__))
+    for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+        p = os.path.join(d or ".", "ffmpeg")
+        if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.dirname(os.path.realpath(p)) != here:
+            return p
+    sys.stderr.write("(EE) clipenc: no ffmpeg in the PATH besides this relay\n")
+    sys.exit(127)
+
+
+def mem_available():
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def from_stdin(argv):
+    """True when the input of this ffmpeg is the standard input (the writer of FMDT: ... -i - ... or -i pipe:0)."""
+    return any(a == "-i" and i + 1 < len(argv) and argv[i + 1] in ("-", "pipe:", "pipe:0") for i, a in enumerate(argv))
+
+
+def main():
+    argv, spool_dir = sys.argv[1:], os.environ.get("METEORLINK_CLIP_SPOOL")
+    exe = real_ffmpeg()
+    if not spool_dir or not from_stdin(argv) or not os.path.isdir(spool_dir):
+        os.execv(exe, [exe] + argv)
+    src = sys.stdin.buffer
+    path = os.path.join(spool_dir, "%s_%d.raw" % (os.environ.get("METEORLINK_CLIP_TAG") or "clip", os.getpid()))
+    size, direct, pending = 0, None, b""   # pending: frames read that the spool could not take
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError as e:
+        sys.stderr.write("(WW) clipenc: %s: the video is encoded directly\n" % e)
+        os.execv(exe, [exe] + argv)
+    try:   # a larger pipe: FMDT writes 9 MB per frame, 64 kB at a time otherwise
+        fcntl.fcntl(src.fileno(), getattr(fcntl, "F_SETPIPE_SZ", 1031), 1 << 20)
+    except (OSError, ValueError):
+        pass
+    checked = -MEM_EVERY
+    try:
+        while True:
+            if size - checked >= MEM_EVERY:
+                checked, avail = size, mem_available()
+                if avail is not None and avail < MEM_MIN:
+                    break
+            if size >= SPOOL_MAX:
+                break
+            buf = src.read1(CHUNK)
+            if not buf:
+                direct = False
+                break
+            pending, done = buf, 0
+            while done < len(buf):
+                done += os.write(fd, buf[done:])
+            size, pending = size + len(buf), b""
+    except OSError as e:           # the memory folder is full: the spool is cut back to whole chunks, nothing is lost
+        sys.stderr.write("(WW) clipenc: %s: the video is encoded directly\n" % e)
+    if direct is None:
+        try:
+            os.ftruncate(fd, size)
+        except OSError:
+            pass
+    os.close(fd)
+    if direct is None:             # too much for the memory: the spool first, then the rest as it comes
+        p = subprocess.Popen([exe] + argv, stdin=subprocess.PIPE)
+        try:
+            with open(path, "rb") as spool:
+                for buf in iter(lambda: spool.read(CHUNK), b""):
+                    p.stdin.write(buf)
+            os.unlink(path)
+            p.stdin.write(pending)
+            for buf in iter(lambda: src.read1(CHUNK), b""):
+                p.stdin.write(buf)
+            p.stdin.close()
+        except BrokenPipeError:
+            pass
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        sys.exit(p.wait())
+    sys.stdout.flush()
+    if os.fork():                  # FMDT (through the shell of popen) waits for this one only
+        os._exit(0)
+    os.setsid()
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 0)
+    os.dup2(null, 1)               # the standard output of FMDT is its table of tracks; errors still go to its stderr
+    os.closerange(3, 4096)         # what FMDT had open (the pipe of the camera): its end must be seen when FMDT ends
+    rc = 1
+    try:
+        lock = os.open(os.path.join(spool_dir, "lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)   # one encoding at a time: the cores are for the camera and for FMDT
+        try:
+            os.nice(19)
+        except OSError:
+            pass
+        with open(path, "rb") as spool:
+            rc = subprocess.call([exe] + argv, stdin=spool)
+        if rc:
+            sys.stderr.write("(EE) clipenc: ffmpeg ended with code %d for: %s\n" % (rc, " ".join(argv[-3:])))
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    os._exit(rc)
+
+
+if __name__ == "__main__":
+    main()

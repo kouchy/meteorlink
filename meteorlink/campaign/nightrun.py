@@ -38,6 +38,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -48,6 +49,9 @@ from meteorlink.recording import layout
 STATUS_FINAL = ("finished", "refused", "failed")
 FMDT_QUICK_S = 60          # an FMDT run shorter than this, not asked for, is a quick failure
 FMDT_GIVE_UP = 5           # quick failures in a row: FMDT is given up for the night (the recording goes on)
+CLIPENC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clipenc")   # its ffmpeg: clips encoded aside
+CLIPS_END_WAIT_S = 60      # after FMDT: time left to the clips still being encoded
+SPOOL_STALE_S = 900        # frames of a clip that waited that long belong to an encoding that was killed
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
 GPS_RETRY_S = 30
 CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s": another period, for the tests; no field of Start sets it)
@@ -265,6 +269,7 @@ class Runner:
         self.run = {}
         self.driver = self.fmdt = self.gps = None
         self.fmdt_n = 0
+        self.spool, self.spool_tag = None, ""   # where the frames of the clips wait for their encoding, and their names
         self.fmdt_started = 0.0
         self.fmdt_quick = 0
         self.fmdt_next = 0.0
@@ -631,7 +636,13 @@ class Runner:
         with open(os.path.join(d, "command.txt"), "w") as fo:
             fo.write(" ".join(cmd) + "\n")
         self.say("(II) starting FMDT run %d (%s)" % (self.fmdt_n, params))
-        self.fmdt = subprocess.Popen(cmd, stdout=open(os.path.join(d, "tracks.txt"), "wb"),
+        env = None   # FMDT waits for the ffmpeg that encodes a clip, and reads no frame meanwhile: ours takes the frames
+        if self.spool is None and os.access(os.path.join(CLIPENC_DIR, "ffmpeg"), os.X_OK) and os.access("/usr/bin/python3", os.X_OK):
+            self.spool, self.spool_tag = spool_dir(), "%s%s" % (self.rid + "_" if self.rid else "", launch)   # (clipenc/ffmpeg)
+        if self.spool:
+            env = dict(os.environ, METEORLINK_CLIP_SPOOL=self.spool, METEORLINK_CLIP_TAG=self.spool_tag,
+                       PATH=CLIPENC_DIR + os.pathsep + os.environ.get("PATH", os.defpath))
+        self.fmdt = subprocess.Popen(cmd, stdout=open(os.path.join(d, "tracks.txt"), "wb"), env=env,
                                      stderr=open(os.path.join(d, "stderr.log"), "wb"), stdin=subprocess.DEVNULL)
         self.fmdt_started = time.monotonic()
         self.save(fmdt={"state": "running", "run": self.fmdt_n, "dir": d, "params": vals, "opts": live.get("opts", ""),
@@ -971,6 +982,12 @@ class Runner:
                     self.fmdt.kill()
             self.say("(II) FMDT run %d ended (exit code %s)" % (self.fmdt_n, self.fmdt.returncode))
             self.pack_queue.append("%s_run_%d" % (launch, self.fmdt_n))
+        if self.spool:   # the clips of the last meteors are still being encoded: the disk is not let go before them
+            t0 = time.monotonic()
+            while spool_busy(self.spool, self.spool_tag) and time.monotonic() - t0 < CLIPS_END_WAIT_S and not self.force:
+                time.sleep(0.5)
+            if spool_busy(self.spool, self.spool_tag):   # the unit of the night ends with this program: so do they
+                self.say("(WW) clips still being encoded %d s after FMDT: the last clips may be cut short" % int(time.monotonic() - t0))
         if self.gps is not None and self.gps.poll() is None:
             self.gps.terminate()
             try:
@@ -1118,6 +1135,46 @@ def disk_missing(path, mount=None):
             (at in SYSTEM_MOUNTS or (at.startswith("/run/media/") and at.count("/") == 3)):
         return "%s: its disk is not mounted (this path is now on %s, the disk of the system)" % (path, at)
     return None
+
+
+def spool_dir():
+    """The folder in memory where the frames of the clips wait for their encoding, or None (FMDT then waits for each
+    clip, as without clipenc). One for all the nights of this user, never removed: its lock makes one encoding at a
+    time on the machine. /dev/shm rather than the runtime folder of the user: that one is a tenth of the memory, a
+    long meteor of a large sensor would fill it."""
+    for base in ("/dev/shm", runtime_dir(None)):
+        if base and os.path.isdir(base) and os.access(base, os.W_OK):
+            d = os.path.join(base, "meteorlink_clips_%d" % os.getuid())
+            try:
+                os.makedirs(d, mode=0o700, exist_ok=True)
+                st = os.lstat(d)
+                if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid():   # /dev/shm is shared: ours, and no link
+                    spool_sweep(d)
+                    return d
+            except OSError:
+                continue
+    return None
+
+
+def spool_sweep(d):
+    """Removes the frames left by encodings that were killed with their night (a forced stop, a crash): they would
+    stay in memory until the machine restarts."""
+    now = time.time()
+    try:
+        for n in os.listdir(d):
+            p = os.path.join(d, n)
+            if n.endswith(".raw") and now - os.stat(p).st_mtime > SPOOL_STALE_S:
+                os.remove(p)
+    except OSError:
+        pass
+
+
+def spool_busy(d, tag):
+    """Frames of this night still wait in the folder (a clip being encoded, or waiting for its turn)."""
+    try:
+        return any(n.startswith(tag + "_") and n.endswith(".raw") for n in os.listdir(d))
+    except OSError:
+        return False
 
 
 def runtime_dir(fallback):

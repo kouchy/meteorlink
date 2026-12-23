@@ -144,7 +144,11 @@ def ask_stop(state, proc):
 # ---------------------------------------------------------------------------------------------------------------- #
 def test_to_its_end(tmp):
     state, out, _ = setup(tmp, until=until_in(4), camera="/home/u/pl/demo.toml#East", camera_name="East")
-    pr = start(state)
+    # an ffmpeg that takes 6 s to "encode" a clip, more than the night lasts: FMDT must not wait for it, the night must
+    # (2 s on a machine without a memory folder, where FMDT waits as it always did)
+    spool = nightrun.spool_dir()
+    slow = fake_bin(tmp, ffmpeg='#!/bin/sh\nfor a in "$@"; do out="$a"; done\nsleep %d\ncat > "$out"\n' % (6 if spool else 2))
+    pr = start(state, {"PATH": slow, "FAKE_FMDT_CLIP": "5000"})
     assert pr.wait(30) == 0
     r = run_of(state)
     assert r["status"] == "finished" and r["outcome"] == "its end time", r
@@ -169,6 +173,14 @@ def test_to_its_end(tmp):
     assert logz.verify(packed, folder) > 0 and os.path.isdir(folder)
     assert "(II) camera fake opened" in open(os.path.join(out, "acquisition", "acquisition.log")).read()
     assert not os.path.exists(r["fifo"]), "FIFO left"
+    clip = os.path.join(out, "fmdt", "meteor_clips", r["launch"] + "_run1_meteor_1_track_0001.mp4")
+    assert open(clip).read() == "x" * 5000, "the clip of FMDT is not whole when the night says it is finished"
+    took = float(open(os.path.join(run1, "stderr.log")).read().split("clip written in ")[1].split()[0])
+    if spool:   # a machine with a memory folder (Linux): encoded aside, and no frame left waiting
+        assert took < 1.5, "FMDT waited %.2f s for its clip" % took
+        assert not nightrun.spool_busy(spool, r["launch"]), os.listdir(spool)
+    else:
+        assert took >= 2, took
     settings = open(nightrun.files(state)["settings"]).read()
     assert 'pixel_format = "Mono8"' in settings and "fps = 10.0" in settings, settings
 

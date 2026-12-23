@@ -11,6 +11,8 @@ that moved is a meteor, anything else noise.
 
 FAKE_FMDT_EXIT=<n> in the environment: read 2 frames, then end with that exit code (a failing FMDT).
 FAKE_FMDT_SLEEP=<s>: read the header, then wait that long without reading (an FMDT that hangs).
+FAKE_FMDT_CLIP=<bytes>: with --vid-ext-path, write one clip as FMDT does: that many bytes piped to `ffmpeg` (the one of
+the PATH, through a shell), named with {mid} and {tid} set to 1; "(II) clip written in S s" on stderr.
 FAKE_FMDT_SLOW=<s>: wait that long after each frame (to watch the live view of a run in the demonstration).
 --version, --help: as fmdt-detect writes them (a version line; the options, those that take a value ending with
 their default in brackets), for the runner that reads them.
@@ -66,6 +68,13 @@ def main(args):
         print("(EE) fake FMDT: --vid-in-dec RAW-STREAM --vid-in-path <path> are required", file=sys.stderr)
         return 2
     hi, knn = float(opt(args, "--ccl-hyst-hi", "80")), float(opt(args, "--knn-d", "10"))
+    if os.environ.get("FAKE_FMDT_CLIP") and opt(args, "--vid-ext-path"):
+        import shlex
+        import time
+        clip, t0 = opt(args, "--vid-ext-path").replace("{mid}", "1").replace("{tid}", "0001"), time.monotonic()
+        with os.popen("ffmpeg -f rawvideo -i - %s" % shlex.quote(clip), "w") as pipe:
+            pipe.write("x" * int(os.environ["FAKE_FMDT_CLIP"]))
+        print("(II) clip written in %.2f s" % (time.monotonic() - t0), file=sys.stderr)
     logs, slow = opt(args, "--log-path"), float(os.environ.get("FAKE_FMDT_SLOW") or 0)
     if logs:
         os.makedirs(logs, exist_ok=True)
