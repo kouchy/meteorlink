@@ -287,9 +287,9 @@ def bt_action(p):
             rc, o = run(["bluetoothctl", "--timeout", str(t)] + cmd, timeout=t + 5)
             out.append(o.strip().splitlines()[-1] if o.strip() else "")
             if cmd[0] == "pair" and "Pairing successful" not in o and "AlreadyExists" not in o:
-                return False, "pairing failed (is the speaker in pairing mode?): " + " / ".join(out)
+                return False, "pairing failed (is the device in pairing mode?): " + " / ".join(out)
         pr = load_prefs()
-        if not pr.get("bt_preferred"):
+        if not pr.get("bt_preferred") and bt_info(mac)["audio"]:   # the speaker reconnected by itself: never a keyboard
             pr["bt_preferred"] = mac
             save_prefs(pr)
         return bt_info(mac)["connected"], " / ".join(out)

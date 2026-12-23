@@ -72,8 +72,8 @@ flowchart LR
 ## Desktop or Server edition
 
 Both editions of Ubuntu 26.04 are supported, on a PC (x86 64 bit) or an ARM 64 bit machine. The installer sees which one it is on and leaves out
-what only a desktop needs (remote desktop, the GNOME indexer); the sound and a Bluetooth speaker come to a server with
-the optional step `audio`. On a server, the network has to be
+what only a desktop needs (remote desktop, the GNOME indexer); Bluetooth and the sound come to a server with
+the optional steps `bluetooth` and `audio`. On a server, the network has to be
 handed over to NetworkManager first: [On Ubuntu Server](install-campaign.md#on-ubuntu-server-raspberry-pi-5).
 
 !!! info "Raspberry Pi 5"

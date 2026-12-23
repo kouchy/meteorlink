@@ -17,7 +17,7 @@ export async function mcLoad() {
   if (!r.error) {   // redraw only on a change (the buttons stay clickable) and never while a volume slider is held
     MC.st = r;
     // Ubuntu Server: no desktop, no PipeWire: the sections that need them are not shown, nor their buttons
-    for (const [id, on] of [['mc-audio', r.audio], ['mc-bt', r.audio && r.bluetooth], ['mc-indexer', r.desktop], ['mc-rdp', r.desktop]])
+    for (const [id, on] of [['mc-audio', r.audio], ['mc-bt', r.bluetooth], ['mc-indexer', r.desktop], ['mc-rdp', r.desktop]])
       if (on != null) for (const e of document.querySelectorAll(`#${id}, [data-goto="${id}"]`)) e.style.display = on ? '' : 'none';
     const key = JSON.stringify([r.sinks, r.devices, r.prefs, r.indexer, r.events, r.reconnect, r.adapter, r.job && r.job.busy, r.job && r.job.last]);
     if (key !== MC.key && !(document.activeElement && document.activeElement.type === 'range')) { MC.key = key; mcRender(); }
@@ -56,6 +56,7 @@ function mcRender() {
   $('#mcSinks').querySelectorAll('[data-vol]').forEach(b => b.oninput = () => { $(`[data-volpc="${b.dataset.vol}"]`).textContent = b.value + ' %'; });
   $('#mcSinks').querySelectorAll('[data-vol]').forEach(b => b.onchange = async () => { await api('/api/machine/audio', {action: 'volume', id: +b.dataset.vol, volume: b.value / 100}); mcLoad(); });
   mcJobText();
+  if (!s.audio && !$('#mcAll').dataset.set) { $('#mcAll').checked = true; $('#mcAll').dataset.set = 1; }   // no sound on this machine: Bluetooth is for a keyboard, a mouse
   const pref = pr.bt_preferred, all = $('#mcAll').checked;
   const dev = s.devices.filter(d => all || d.audio || d.paired).sort((a, b) => (b.paired - a.paired) || ((b.rssi ?? -999) - (a.rssi ?? -999)));
   $('#mcBt').innerHTML = '<colgroup><col><col style="width:19em"><col style="width:22em"></colgroup><tr><th>device</th><th>state</th><th></th></tr>' + (dev.length ? dev.map(d => `<tr>
@@ -63,12 +64,12 @@ function mcRender() {
     <td>${d.connected ? '<span class="lvl ok">connected</span>' : d.paired ? 'paired, not connected' : '<span class="note">found</span>'}${d.mac === pref ? ' <span class="note">(preferred' + (s.reconnect.paused ? ', reconnection paused 10 min' : s.reconnect.fails ? ', ' + s.reconnect.fails + ' failed reconnection(s)' : '') + ')</span>' : ''}</td>
     <td><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${!d.paired ? `<button class="btn primary" data-bt="pair" data-mac="${d.mac}">Pair</button>` :
       (d.connected ? `<button class="btn" data-bt="disconnect" data-mac="${d.mac}">Disconnect</button>` : `<button class="btn primary" data-bt="connect" data-mac="${d.mac}">Connect</button>`) +
-      (d.mac === pref ? '' : `<button class="btn" data-bt="prefer" data-mac="${d.mac}" title="Reconnect this one automatically">★ preferred</button>`) +
+      (d.mac === pref || !d.audio ? '' : `<button class="btn" data-bt="prefer" data-mac="${d.mac}" title="Reconnect this one automatically">★ preferred</button>`) +
       `<button class="btn danger" data-bt="remove" data-mac="${d.mac}">Forget</button>`}</div></td></tr>`).join('')
-    : '<tr><td colspan="3" class="muted">no device: put the speaker in pairing mode and search</td></tr>');
+    : '<tr><td colspan="3" class="muted">no device: put the device (speaker, keyboard, mouse) in pairing mode and search</td></tr>');
   $('#mcBt').querySelectorAll('[data-bt]').forEach(b => b.onclick = async () => {
     const act = b.dataset.bt, mac = b.dataset.mac, d = s.devices.find(x => x.mac === mac);
-    if (act === 'remove' && !await ask({title: 'Forget the device?', danger: true, yes: 'Forget', html: `<b>${esc(d.name)}</b> will have to be paired again (pairing mode on the speaker).`})) return;
+    if (act === 'remove' && !await ask({title: 'Forget the device?', danger: true, yes: 'Forget', html: `<b>${esc(d.name)}</b> will have to be paired again (pairing mode on the device).`})) return;
     const r = await api('/api/machine/bt', {action: act, mac});
     if (r.error) notify('error', 'Bluetooth: ' + r.error); mcLoad();
   });

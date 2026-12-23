@@ -44,7 +44,8 @@ net-roles|Role of each network interface (serves a network or is a client of one
 mdns|The name of the machine published on every network of the machine (Avahi, mDNS)|rec|-|root|
 http-port|Port 80 sent to the dashboard: http://NAME.local without :8765 (nftables)|rec|-|root|
 firewall|Firewall (ufw): open the ports of the services above|opt|opt|root|danger
-audio|Sound and Bluetooth speaker on a machine without a graphical interface (PipeWire, WirePlumber, BlueZ)|opt|-|root|
+bluetooth|Bluetooth on a machine without a graphical interface: a keyboard, a mouse, a speaker (BlueZ)|opt|-|root|
+audio|Sound on a machine without a graphical interface: HDMI, USB, a Bluetooth speaker (PipeWire, WirePlumber)|opt|-|root|
 rfkill-udev|Bluetooth panel usable in a remote session (/dev/rfkill)|opt|-|root|
 bt-audio-user|Bluetooth audio without a local seat (user WirePlumber)|opt|-||
 audio-greeter|Audio left to the user by the login screen (greeter WirePlumber)|opt|-|root|
@@ -120,7 +121,8 @@ NEXT=""                                                 # what the operator has 
 PKGS_MIN="python3"                                        # all that Campaign needs to run
 PKGS_BASE="python3 python3-numpy python3-zstandard python3-lz4 ffmpeg git"   # zstandard, lz4: the compressed segments (.binz)
 PKGS_CAMPAIGN="udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base"   # iw, ip: the network as the Machine tab reads it; dnsmasq: the addresses of a network served
-PKGS_AUDIO="pipewire pipewire-bin wireplumber libspa-0.2-bluetooth bluez"   # pw-cat, pw-dump; wpctl; the Bluetooth speakers; bluetoothctl
+PKGS_AUDIO="pipewire pipewire-bin wireplumber libspa-0.2-bluetooth"   # pw-cat, pw-dump; wpctl; the sound of a Bluetooth speaker
+PKGS_BLUETOOTH="bluez"                                   # bluetoothd, bluetoothctl
 PKGS_CATALOG="python3-ldap3"                               # the accounts: groups from the LDAP
 PKGS_BUILD="build-essential cmake libopencv-dev libzstd-dev zlib1g-dev"   # libzstd-dev: the zstd segments (Basler driver, decoder); zlib1g-dev: their CRC
 
@@ -1289,6 +1291,7 @@ offered_rdp() { has_desktop; }                          # offered_<id>: false = 
 # the sound and Bluetooth of a remote desktop session, the indexer of GNOME: nothing to set on Ubuntu Server
 has_audio() { has_desktop || pkg_installed wireplumber; }   # the sound of a desktop, or brought by the step audio
 offered_audio() { ! has_desktop; }                      # a desktop comes with all of it
+offered_bluetooth() { ! has_desktop; }
 offered_rfkill_udev() { has_desktop; }                  # the Bluetooth panel of GNOME: Campaign itself goes through BlueZ
 offered_bt_audio_user() { has_audio; }
 offered_audio_greeter() { has_desktop; }
@@ -2079,16 +2082,34 @@ remove_rfkill_udev() {
     fi
 }
 
-# audio: Ubuntu Server has no sound system. Campaign plays its alerts through PipeWire (pw-cat), lists the outputs
-# with WirePlumber (wpctl) and pairs a Bluetooth speaker with BlueZ (bluetoothctl): with them the sections Sound and
-# Bluetooth of the Machine tab appear, as on a desktop. Without this step the alerts are played by the browsers only.
+# bluetooth: Ubuntu Server has no Bluetooth service. With BlueZ the section Bluetooth of the Machine tab appears: a
+# keyboard, a mouse or a speaker is searched and paired there (bluetoothctl). The sound of a speaker is the step audio.
+check_bluetooth() {
+    local miss; miss="$(pkgs_missing $PKGS_BLUETOOTH)"
+    if [ -n "$miss" ]; then st missing "packages to install: ${miss% }"
+    elif [ "$(unit_state is-enabled bluetooth.service)" != enabled ]; then st differs "bluetooth.service is not enabled"
+    else st installed "packages $PKGS_BLUETOOTH; bluetooth.service enabled"; fi
+}
+apply_bluetooth() {
+    # shellcheck disable=SC2086
+    apt_install bluetooth $PKGS_BLUETOOTH || return 1
+    enable_units bluetooth system --now bluetooth.service || return 1
+    next "Bluetooth: the section Bluetooth is in the Machine tab now (reload the page): search and pair a keyboard, a mouse, a speaker there. A speaker also needs the step audio (install.sh --optional --only audio)"
+}
+remove_bluetooth() {
+    if has_desktop; then info "a graphical interface was installed since: it needs these packages, they are kept"; return 0; fi
+    rm_units bluetooth; rm_pkgs bluetooth
+}
+
+# audio: Ubuntu Server has no sound system. Campaign plays its alerts through PipeWire (pw-cat) and lists the outputs
+# with WirePlumber (wpctl): with them the section Sound of the Machine tab appears, as on a desktop. Without this step
+# the alerts are played by the browsers only. A Bluetooth speaker also needs the step bluetooth.
 AUDIO_USER_UNITS="pipewire.socket pipewire.service wireplumber.service"
 check_audio() {
     local miss; miss="$(pkgs_missing $PKGS_AUDIO)"
     if [ -n "$miss" ]; then st missing "packages to install: ${miss% }"
     elif [ "$(unit_state --user is-active wireplumber.service)" != active ]; then st differs "the packages are there but WirePlumber does not run for $ME"
     elif [ ! -e "$WP_USER_CONF" ]; then st differs "no $WP_USER_CONF: no Bluetooth speaker without a screen session"
-    elif [ "$(unit_state is-enabled bluetooth.service)" != enabled ]; then st differs "bluetooth.service is not enabled"
     else st installed "packages $PKGS_AUDIO; WirePlumber runs"; fi
 }
 apply_audio() {
@@ -2097,9 +2118,8 @@ apply_audio() {
     run systemctl --user daemon-reload || true
     # shellcheck disable=SC2086
     enable_units audio user --now $AUDIO_USER_UNITS || info "the sound services of $ME were not started (no user session bus?): they start at the next boot"
-    enable_units audio system --now bluetooth.service || return 1
     apply_bt_audio_user || return $?                    # nobody sits at a server: without it WirePlumber leaves the Bluetooth speakers
-    next "Sound: the sections Sound and Bluetooth are in the Machine tab now (reload the page); pair the speaker there. For the HDMI output or a USB sound card, the step audio-group too (install.sh --optional --only audio-group), then a reboot"
+    next "Sound: the section Sound is in the Machine tab now (reload the page). For a Bluetooth speaker, the step bluetooth too (install.sh --optional --only bluetooth), then pair it in the Machine tab. For the HDMI output or a USB sound card, the step audio-group too (install.sh --optional --only audio-group), then a reboot"
 }
 remove_audio() {
     if has_desktop; then info "a graphical interface was installed since: it needs these packages, they are kept"; return 0; fi

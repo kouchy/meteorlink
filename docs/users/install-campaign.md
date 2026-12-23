@@ -69,10 +69,13 @@ them**:
 What is different from a desktop:
 
 - no remote desktop;
-- no sound on the machine until the optional step `audio` is installed (`install/install.sh --optional --only audio`):
-  it brings PipeWire, WirePlumber and BlueZ, and the sections Sound and Bluetooth of the Machine tab appear, to pair a
-  Bluetooth speaker. The HDMI output or a USB sound card also need the step `audio-group` and a reboot. Without it
-  the alerts are played by your browser only;
+- no Bluetooth until the optional step `bluetooth` is installed (`install/install.sh --optional --only bluetooth`):
+  it brings BlueZ, and the section Bluetooth of the Machine tab appears, to search and pair a keyboard, a mouse or a
+  speaker (a keyboard that asks for a code to be typed is paired with `bluetoothctl` in a terminal);
+- no sound on the machine until the optional step `audio` is installed (`--only audio`): it brings PipeWire and
+  WirePlumber, and the section Sound of the Machine tab appears. A Bluetooth speaker needs both steps; the HDMI output
+  or a USB sound card also need the step `audio-group` and a reboot. Without `audio` the alerts are played by your
+  browser only;
 - a short press of the power button does nothing; switch the machine off with `sudo systemctl poweroff`;
 - the step `hostname` switches off `cloud-init`, which could give the machine its first name back at a next boot;
 - FMDT is built by as many compilers as the memory allows (1.5 GB each): count on a longer build.
@@ -120,7 +123,8 @@ adapts to what the machine has:
 | a GPS (`gps`, `chrony-gps`) | the clock follows Internet servers; the GPS is neither shown nor checked |
 | chrony | the clock is not checked: a warning before a night, never a refusal |
 | `more-packages` | no sound without numpy, no compressed segment without zstandard or lz4, no video, clip nor demo camera without ffmpeg, no disk mounted from the page without udisks2 |
-| `audio` (a machine without a graphical interface) | the machine plays no sound and has no Bluetooth speaker: the alerts are played by the browsers |
+| `audio` (a machine without a graphical interface) | the machine plays no sound: the alerts are played by the browsers |
+| `bluetooth` (a machine without a graphical interface) | no Bluetooth keyboard, mouse nor speaker; the section Bluetooth of the Machine tab is not shown |
 | `timesource`, `cpu`, `power`, `polkit-disks`, `polkit-net` | their section of the Machine tab only shows, and says which step lets it change things |
 
 The installer marks a step **recommended** when a machine in the field is better with it (the default answer is *yes*),

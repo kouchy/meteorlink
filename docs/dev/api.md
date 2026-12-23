@@ -135,7 +135,7 @@ then falls back to a PNG.
 | `POST /api/machine/net/confirm`, `/api/machine/net/undo` | `id` | keep the change that waits, or undo it now |
 | `POST /api/machine/net/known` | `connection`; `priority` (1 to 999) or `delete` | a known Wi-Fi network |
 | `POST /api/machine/net/order` | `order` | the order of the sources of Internet |
-| `POST /api/machine/audio`, `/api/machine/bt`, `/api/machine/bt/scan` | `action`...; `mac`, `action`; `seconds` | the audio output; a Bluetooth speaker |
+| `POST /api/machine/audio`, `/api/machine/bt`, `/api/machine/bt/scan` | `action`...; `mac`, `action`; `seconds` | the audio output; a Bluetooth device (speaker, keyboard, mouse) |
 | `POST /api/machine/indexer`, `/api/machine/indexer/flush` | `enable`, `force` | the file indexer of GNOME |
 | `GET /api/sounds`, `POST /api/sounds`, `/api/sounds/test` | `master`, `rows`; `sound`, `volume` | the mixer of the sounds |
 | `GET /api/sounds/<name>.wav` | | a sound of the bank |
