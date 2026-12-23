@@ -1,0 +1,112 @@
+/* The page on a phone: everything here is inside one media query, so a wider screen is never touched.
+   - nothing is wider than the screen: fields shrink, tables scroll in their own frame, long words break;
+   - the header is one line (the mark, the state, the clock, the actions); the tabs are a bar at the bottom;
+   - controls are high enough for a finger, and the text is larger (1rem = 16px here, 14px elsewhere). */
+@media (max-width: 700px) {
+  html { font-size: calc(16px * var(--ui-scale)); -webkit-text-size-adjust: 100%; }
+  :root { --ctl-h: 2.6rem; --ctl-h-sm: 2.3rem; --fs-xs: .8rem; --fs-sm: .875rem; --nav-h: 3.6rem; }
+  body { overflow-wrap: break-word; }
+
+  /* ---- header: one line -------------------------------------------------------------------------------------- */
+  header { flex-wrap: nowrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }
+  header h1 { font-size: 0; gap: 0; }                      /* the mark alone: the name is in the title of the page */
+  header h1 .demob { font-size: .65rem; margin-left: 2px; padding: 0 .3rem; letter-spacing: 0; }
+  header > .badge { flex: none; padding: 0 var(--sp-2); font-size: .7rem; letter-spacing: 0; }
+  header > .clock { font-size: var(--fs-xs); }
+  header > #utc { flex: 1 9 0; }
+  header > #elapsed:empty { display: none; }
+  header > .spacer { flex: 0 1 0; }
+  header .btn.hicon { width: var(--ctl-h-sm); min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; }
+  header .btn.hicon.htext { width: auto; padding: 0 var(--sp-2); gap: var(--sp-1); }
+  header #roleTxt, header #fsBtn, header #introBtn { display: none; }
+  header #stopBtn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: 0; gap: 0; }   /* its icon: the word is in its title */
+  header #stopBtn ui-icon { font-size: 1rem; }
+  /* the bubbles of the header: the width of the screen, under the header */
+  header .setw { position: static; }
+  header .pop { position: fixed; left: var(--sp-2) !important; right: var(--sp-2) !important; top: calc(var(--ctl-h-sm) + var(--sp-3)); width: auto !important;
+    min-width: 0 !important; max-width: none; max-height: calc(100dvh - var(--ctl-h-sm) - var(--nav-h) - var(--sp-6)); overflow: auto;
+    white-space: normal; box-sizing: border-box;
+    background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* never see-through: it covers the page */
+
+  /* the bubbles of the page (menus of a toolbar, details of a tile): a sheet above the tabs, the width of the screen */
+  main .pop { position: fixed !important; left: var(--sp-2) !important; right: var(--sp-2) !important; top: auto !important;
+    bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-2)) !important; width: auto !important; height: auto !important;
+    min-width: 0 !important; min-height: 0 !important; max-width: none; max-height: 70dvh; overflow: auto; resize: none; white-space: normal;
+    box-sizing: border-box; z-index: 40; background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }
+
+  /* ---- tabs: a bar at the bottom, under the thumb ------------------------------------------------------------ */
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; flex-wrap: nowrap; gap: 0; padding: 0 0 env(safe-area-inset-bottom);
+    background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); border-top: 1px solid var(--border-strong); }
+  nav button { flex: 1 1 0; min-width: 0; height: var(--nav-h); padding: 0; flex-direction: column; justify-content: center; gap: .15rem;
+    border: none; border-radius: 0; font-size: .72rem; }
+  nav button ui-icon { --icon: 1.35rem; }
+  nav button.active { background: none; color: var(--accent-strong); }
+  nav button.active::after { left: 22%; right: 22%; top: 0; }
+  body { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
+  .toast, .alerts { bottom: calc(var(--nav-h) + var(--sp-2)); }
+
+  /* ---- the page ----------------------------------------------------------------------------------------------- */
+  main { padding: var(--sp-2) var(--sp-1) var(--sp-2); }
+  section.tab { padding: var(--sp-2); border-radius: var(--r-md); }
+  .intro { font-size: var(--fs-sm); }
+
+  /* nothing wider than its frame */
+  input, select, textarea, button, .btn, img, canvas, video, svg, pre, code, .row > *, label { max-width: 100%; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { box-sizing: border-box; }
+  select { text-overflow: ellipsis; }
+  .btn, button { white-space: normal; }
+  code, a, .note { overflow-wrap: anywhere; }
+  /* a table wider than the screen scrolls in its own frame; the page never moves sideways */
+  table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.setsnd, .tile table { display: table; }
+  /* a table as cards (app/phone.js marks it and names the cells): a line is a card, its cells follow each other,
+     each under the title of its column */
+  table.stack, table.stack > tbody, table.stack > thead { display: block; overflow: visible; }
+  table.stack tr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-1) var(--sp-4); padding: var(--sp-2) 0;
+    border-bottom: 1px solid var(--border); }
+  table.stack tr.stackhead { display: none; }
+  table.stack td, table.stack th { display: block; flex: 0 1 auto; min-width: 0 !important; width: auto !important; max-width: 100%; padding: 0; border: none;
+    white-space: normal !important; overflow-wrap: anywhere; background: none; }
+  table.stack td:empty { display: none; }
+  table.stack td[data-th]::before { content: attr(data-th); display: block; color: var(--text-muted); font: 600 var(--fs-xs) var(--font);
+    letter-spacing: .06em; text-transform: uppercase; }
+  table.stack td[data-th=""]::before { content: none; }
+  table.stack tr.warn, table.stack tr.error { padding-inline: var(--sp-2); border-radius: var(--r-sm); }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .two { grid-template-columns: 1fr; }
+  td, th { padding: var(--sp-1) var(--sp-2); }
+
+  /* fingers: a line of a list, a link, a box to tick */
+  input[type=checkbox], input[type=radio] { width: 1.35rem; height: 1.35rem; }
+  label.cb { min-height: var(--ctl-h-sm); align-items: center; }
+  summary { min-height: var(--ctl-h-sm); display: flex; align-items: center; }
+  .tb .btn, .tb select, .tb input[type=number], .subnav .btn, .btn.sm { height: var(--ctl-h-sm); min-height: var(--ctl-h-sm); }
+
+  /* ---- Monitor: two tiles per line ---------------------------------------------------------------------------- */
+  .grid, .tgroup .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+  .grid .tile.wide { grid-column: 1 / -1; }
+  .tile { min-width: 0; padding: var(--sp-2); }
+  .tile .v { font-size: var(--fs-lg); overflow-wrap: anywhere; }
+  a.cliplink { display: inline-block; padding: var(--sp-2) 0; }
+
+  /* ---- Start: the button stays above the tabs ------------------------------------------------------------------ */
+  .launch { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-1)); padding: var(--sp-2); }
+  .launch .srcbar { font-size: var(--fs-xs); max-height: 4.2em; overflow: auto; }
+  .launch .btn { width: 100%; justify-content: center; }
+
+  /* ---- Viewer: the keys of a keyboard are of no use here; the list scrolls in its frame ------------------------ */
+  #r_help { display: none; }
+  #r_listBox { max-height: 65dvh; overflow: auto; }
+  #r_list td { padding: var(--sp-2); }
+  #r_list .gotoviz { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); }
+  #r_tl { touch-action: pan-y; }   /* a finger across the timeline moves in it (app/phone.js); up and down, the page scrolls */
+
+  /* ---- the bubble of an explanation (long press) --------------------------------------------------------------- */
+  #phTip { position: fixed; left: var(--sp-2); right: var(--sp-2); bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-2)); z-index: 95;
+    padding: var(--sp-3); background: var(--surface-pop); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+    box-shadow: var(--shadow-pop); color: var(--text-strong); font-size: var(--fs-sm); }
+  #phTip[hidden] { display: none; }
+
+  /* ---- Machine: its sections bar under the header ------------------------------------------------------------- */
+  .subnav { top: calc(var(--ctl-h-sm) + var(--sp-2) + 1px); }
+}

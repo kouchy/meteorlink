@@ -52,6 +52,7 @@ import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
 import {init as proposal, propImage, propTimeline, srcChanged} from './proposal.js';
 import {init as videoButton} from './video.js';
+import {init as phone} from './phone.js';
 
 // What base/ and replay/ ask of the campaign (see base/hooks.js): given before anything runs.
 up.updActions = updActions;
@@ -94,6 +95,7 @@ startOptions();
 clip();
 proposal();
 videoButton();
+phone();
 
 // For the console of the browser and the regression bench (dev/regress): the state of the viewer, the values of a form.
 window.__meteorlink = {R, formData};

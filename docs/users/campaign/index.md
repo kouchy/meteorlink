@@ -6,6 +6,12 @@ on the Wi-Fi of the machine, without Internet, on a phone as on a laptop.
 
 ![The Monitor tab during a night](../../assets/screens/campaign-monitor.webp){ width="100%" }
 
+!!! tip "On a phone"
+    Under 700 px of width the page changes its layout: the tabs are a bar at the bottom, tables become cards, menus open
+    as sheets. A long press on a button or a value shows its explanation (what a mouse shows by hovering). On the
+    timeline of the Viewer, one finger moves in the night, two fingers zoom, two quick taps show the whole night.
+    Labelling objects in the image still needs a mouse.
+
 ## A night in four steps
 
 | | You | Page |
