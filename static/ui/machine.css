@@ -45,6 +45,7 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 #netVia ui-icon { vertical-align: -.15em; }
 #wifiBox { overflow: auto; padding: var(--sp-4); }   /* the details of the Wi-Fi: a dialog that scrolls when the page is small */
 #netIf td.act { white-space: nowrap; text-align: right; }
+#netIf td.act > * { vertical-align: middle; }   /* a button with an icon has another baseline than one without */
 /* Network: the summary (Internet, this page, name.local), one line per interface, the devices of an Ethernet that serves */
 .netsum { list-style: none; margin: var(--sp-2) 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .netsum li.ok ui-icon { color: var(--ok); } .netsum li.warn ui-icon { color: var(--warn); } .netsum ui-icon { vertical-align: -.15em; }
