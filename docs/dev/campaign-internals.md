@@ -133,7 +133,8 @@ The user guide says how to use the page; here are the exact rules, limits and fi
   take. Only the name of the folder follows the local time: every time recorded in it is in UTC, the names of the files
   included. *(this machine)*, the first line: the time zone of the machine. It is kept in
   `campaign.toml` (`site_time_zone`); the clock and the time zone of the system are not changed.
-- **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one),
+- **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one, nor
+  the one the system runs on, such as the SD card of a Raspberry Pi),
   and the known ones that are not. **Mount** / **Unmount** (before unplugging; refused while the night records on
   it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
   again until it is unplugged. A disk is known by the UUID of its file system, not by its label; **Forget** takes a

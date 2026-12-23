@@ -183,6 +183,18 @@ def _yes(v):
     return v is True or v in ("1", 1, "true")
 
 
+SYSTEM = re.compile(r"/|/usr|/var|/boot(/.*)?")   # where the system of the machine is mounted
+
+
+def _system_devs(mounts="/proc/self/mounts"):
+    """The devices that hold the system. lsblk gives one mount point per device, which may be another one of them."""
+    try:
+        with open(mounts) as f:
+            return {x[0] for x in (line.split() for line in f) if len(x) > 1 and SYSTEM.fullmatch(x[1])}
+    except OSError:
+        return set()
+
+
 def _lsblk():
     rc, out = run(["lsblk", "-J", "-b", "-o", "NAME,PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TRAN,TYPE,RO"], timeout=10)
     if rc != 0:
@@ -204,8 +216,14 @@ def _lsblk():
         for c in dev.get("children") or []:
             walk(c, ext)
 
+    system = _system_devs()
+
+    def holds_system(dev):
+        return SYSTEM.fullmatch(dev.get("mountpoint") or "") or dev.get("path") in system or any(map(holds_system, dev.get("children") or []))
+
     for d in top:
-        walk(d, False)
+        if not holds_system(d):   # the SD card of a Raspberry Pi is hot-plugged like a USB stick: never the one it runs on
+            walk(d, False)
     return found
 
 

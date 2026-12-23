@@ -49,7 +49,16 @@ def lsblk():
     if "CCCC-3333" in PLUGGED:   # a USB SSD through UAS: neither removable nor hotplug for lsblk, only its transport
         devs.append({"name": "sdc", "path": "/dev/sdc", "uuid": None, "fstype": None, "rm": False, "hotplug": False,
                      "tran": "usb", "type": "disk", "children": [part("CCCC-3333", "ExtremePro", "sdc1")]})
+    if "CARD-0001" in PLUGGED:   # a Raspberry Pi: the system on an SD card, hot-plugged for lsblk; another card for the nights
+        card = {"uuid": None, "fstype": None, "rm": False, "hotplug": True, "tran": "mmc", "type": "disk"}
+        devs.append(dict(card, name="mmcblk0", path="/dev/mmcblk0", children=[
+            dict(part("CARD-0001", "system-boot", "mmcblk0p1"), mountpoint="/boot/firmware"),
+            dict(part("CARD-0002", "writable", "mmcblk0p2"), fstype="ext4", mountpoint=CARD_ROOT)]))
+        devs.append(dict(card, name="mmcblk1", path="/dev/mmcblk1", children=[part("CARD-0003", "NIGHTS", "mmcblk1p1")]))
     return json.dumps({"blockdevices": devs})
+
+
+CARD_ROOT = "/"
 
 
 def fake_run(cmd, timeout=10, env=None):
@@ -92,6 +101,15 @@ PLUGGED.add("CCCC-3333")
 check("a USB SSD that lsblk calls neither removable nor hotplug (UAS) is external by its transport",
       "CCCC-3333" in [d["uuid"] for d in ext()])
 PLUGGED.discard("CCCC-3333")
+PLUGGED.add("CARD-0001")
+cards = lambda: [d["uuid"] for d in ext() if d["uuid"].startswith("CARD")]
+check("the SD card that holds the system is not external, another card is", cards() == ["CARD-0003"])
+CARD_ROOT = "/somewhere/else"   # lsblk may name another mount point of the same device
+table = os.path.join(TMP, "mounts")
+with open(table, "w") as f:
+    f.write("/dev/mmcblk0p2 / ext4 rw 0 0\n/dev/sda1 /media/SSD exfat rw 0 0\n/dev/sdb /variable vfat rw 0 0\n")
+check("the devices of the system, from the table of the mounts", disks._system_devs(table) == {"/dev/mmcblk0p2"})
+PLUGGED.discard("CARD-0001")
 ext()
 
 # ---- no configuration yet

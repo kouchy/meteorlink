@@ -79,6 +79,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 - A disk that was not properly unmounted (exFAT, FAT: unplugged or cut while it was written) is mounted read-only by
   Campaign, and an alert says so; the page asks before it writes on it. It was mounted for writing without a word.
+- The SD card a Raspberry Pi runs on was listed among the external disks, with a button to unmount it.
 - Start warns when the camera and the disks may ask more current than the USB ports of a Raspberry Pi give.
 - Without `pw-cat` the machine tried to play its sounds every second, with a line in the log each time.
 - Monitor: a last night whose folder was deleted is not shown any more.
