@@ -99,6 +99,12 @@
   #r_listBox { max-height: 65dvh; overflow: auto; }
   #r_list td { padding: var(--sp-2); }
   #r_list .gotoviz { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); }
+  /* the playback bar placed in the head of the preview (dragged there on a wide screen): a line of its own, which
+     wraps, instead of leaving the frame on the right */
+  #r_transport.top { flex: 1 1 100%; min-width: 0; margin-left: 0; }
+  #r_transport.top .transport { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+  .transport .tside, .transport .tgrp, .transport label { min-width: 0; max-width: 100%; }
+  .transport select { min-width: 0; }
   #r_tl { touch-action: pan-y; }   /* a finger across the timeline moves in it (app/phone.js); up and down, the page scrolls */
 
   /* ---- the bubble of an explanation (long press) --------------------------------------------------------------- */
