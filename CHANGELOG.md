@@ -106,6 +106,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer: a night is played at its frame rate when an image takes longer to come than the time between two (a
+  Raspberry Pi, a Wi-Fi link). The page asked each image too late, so that only one was on its way at a time: 15
+  images per second shown of 24.8, whatever the machine could do.
 - 5 GHz access point: 40 or 80 MHz asked on the upper channel of a pair (40, 48, 56...) is refused with the channel
   to choose instead (36, 44, 52...). NetworkManager started such a network 20 MHz wide without a word. The installer
   step `wifi-country` asks for a restart: the radio of a Raspberry Pi lists the channels of the new country only

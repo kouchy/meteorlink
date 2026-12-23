@@ -256,11 +256,14 @@ async function rPlayLoop() {
   while (on()) {
     const now = performance.now(), last = rTotal() - 1;
     if (at(now) >= last && !ahead.length) { end = true; break; }
-    while (ahead.length < PIPE && next <= last && due(next) - lat <= now) {
+    // asked one refresh earlier than its own delay: this loop only asks when it has shown an image, once per refresh,
+    // so a frame whose turn comes in between would be asked a refresh too late, and every image would come late
+    const lead = lat + step() / rate() + 10;
+    while (ahead.length < PIPE && next <= last && due(next) - lead <= now) {
       ahead.push({g: next, p: rGet(next)});
       next = Math.max(next + step(), Math.round(at(now + lat)));
     }
-    if (!ahead.length) { await sleep(Math.max(1, Math.min(40, due(Math.min(next, last)) - lat - now))); continue; }
+    if (!ahead.length) { await sleep(Math.max(1, Math.min(40, due(Math.min(next, last)) - lead - now))); continue; }
     const f = await ahead[0].p; ahead.shift();
     if (!on()) break;
     if (f.aborted) continue;   // cancelled meanwhile (other settings): the next ones
