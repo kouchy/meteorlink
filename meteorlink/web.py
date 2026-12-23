@@ -174,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/status: the state of the night, the processes and the disks (status.build_status), with who is
         connected. Also the heartbeat of the page: the people connected are counted from it. every: how often the page
         asks, in seconds; the machine is measured as often (SysMonitor)."""
-        SYSMON.ask(q.get("every"))
+        SYSMON.ask(q.get("every", [None])[0])
         return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
 
     def get_defaults(self, q):

@@ -257,6 +257,23 @@ class Load(unittest.TestCase):
         self.clock[0] += 3
         self.assertEqual(self.mon.period(), 5)
 
+    def test_asked_by_a_page(self):
+        """Through a real request: the address the page asks reaches the measures."""
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from meteorlink import web
+        with mock.patch.object(web, "SYSMON", self.mon), mock.patch.object(web, "build_status", dict):
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                for query, period in (("", 5), ("?every=", 5), ("?every=x", 5), ("?every=0.5", 0.5)):
+                    with urllib.request.urlopen("http://127.0.0.1:%d/api/status%s" % (srv.server_port, query), timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                    self.assertEqual(self.mon.period(), period)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_means(self):
         self.mon.sample()
         shown = [round(self.second(b)["cpu_pct"]) for b in (10, 20, 30, 40, 50)]
