@@ -89,6 +89,13 @@
   .tile .v { font-size: var(--fs-lg); overflow-wrap: anywhere; }
   a.cliplink { display: inline-block; padding: var(--sp-2) 0; }
 
+  /* the title of a section of a form: its number stays round (it was squeezed by a long subtitle), the subtitle goes
+     under the title */
+  .fsk { flex-wrap: wrap; }
+  .fsk .n { flex: none; }
+  .fsk .sub { flex: 1 1 100%; }
+  .fsk .sub::before { content: none; }
+
   /* ---- Start: the button stays above the tabs ------------------------------------------------------------------ */
   .launch { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-1)); padding: var(--sp-2); }
   .launch .srcbar { font-size: var(--fs-xs); max-height: 4.2em; overflow: auto; }
