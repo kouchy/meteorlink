@@ -112,6 +112,15 @@ button.busy { opacity: .6; pointer-events: none; }
 .hicon.htext.op { color: var(--ok); }
 /* roles: what an observer cannot do is dimmed (the click explains why and offers to log in; the server refuses anyway) */
 html.observer [data-op] { opacity: .45; cursor: not-allowed; }
+/* ... and what is of no use to an observer is not shown: the Start tab (a form whose only end is to start a night), and
+   in Machine the settings of the machine (its state stays: checks, disks, clock, processor, network, configuration) */
+html.observer nav button[data-tab=start], html.observer #tab-pre [data-op], html.observer #stTzPick,
+html.observer #tab-pre label.cb:has([data-op]), html.observer #cpuSet, html.observer #coSet,
+html.observer #tab-pre .row:has(#tsMode), html.observer #tab-pre .row:has(#tsAdd),
+html.observer #mc-audio, html.observer #mc-bt, html.observer #mc-indexer,
+html.observer .subnav [data-goto=mc-audio], html.observer .subnav [data-goto=mc-bt], html.observer .subnav [data-goto=mc-indexer] { display: none !important; }
+.obsnote { display: none; }
+html.observer .obsnote { display: block; margin: 0 0 var(--sp-3); }
 .pop.rolepop { white-space: normal; width: 22rem; gap: var(--sp-2); align-items: stretch; }   /* .pop (below) is nowrap */
 .rolepop .row { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin: 0; }
 .rolepop ul { margin: 0; padding-left: var(--sp-4); }

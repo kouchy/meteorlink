@@ -1,4 +1,4 @@
-import {$, api, ASK, ask, esc, notify, ntfOpen, placePop, ROLE} from './base/core.js';
+import {$, api, ASK, ask, CUR_TAB, esc, notify, ntfOpen, placePop, ROLE} from './base/core.js';
 import {store} from './base/theme.js';
 import {MIX, sndShow} from './sounds.js';
 import {poll} from './monitor/status.js';
@@ -21,6 +21,7 @@ export function roleSet(p) {
     else if (was.mode === 'roles' && open) notify('info', 'The operator password was removed: open mode, everybody can do everything.', 10000);
   }
   document.documentElement.classList.toggle('observer', !op);
+  if (!op && CUR_TAB === 'start') document.querySelector('nav button[data-tab=mon]').click();   // Start is not shown to an observer
   if (!op && !$('#rolePop').hidden) rolePopClose();   // the bubble of an operator: nothing in it for an observer
   const b = $('#roleBtn'); b.hidden = false;
   b.classList.toggle('op', op && !open);

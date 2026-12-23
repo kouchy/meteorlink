@@ -7,7 +7,7 @@ MeteorLink Catalog has accounts and roles of its own: [Roles](catalog/roles.md).
 
 | Role | May |
 |---|---|
-| **observer** | look at everything but modify nothing: Monitor, Viewer, logs, clips, downloads |
+| **observer** | look at everything but modify nothing: Monitor, Viewer, logs, clips, downloads, and the state of the machine |
 | **operator** | everything: start and stop a night, change the settings, save labels |
 
 Everybody who opens the page is an observer. To act, click the role button in the header, then give the **operator
@@ -15,6 +15,9 @@ password** and a **name**. The name signs your labels, so two operators cannot h
 same bubble, makes you an observer again.
 
 The header also shows how many people are connected; its bubble names the operators.
+
+An observer does not see the **Start** tab, and the **Machine** tab shows him the state of the machine (checks, disks,
+processor, clock, network, configuration) without its settings. Both come back as soon as he logs in.
 
 ### The password
 

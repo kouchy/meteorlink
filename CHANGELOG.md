@@ -26,6 +26,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   the network).
 - Machine tab, section Processor: automatic or performance, and the highest frequency, on Intel, AMD and ARM; kept when
   the machine restarts (install step `cpu`).
+- An observer no longer sees the Start tab, and Machine shows him the state of the machine without its settings.
 - Campaign on a phone (a screen under 700 px; a wider one is unchanged): nothing is wider than the screen, the header
   is one line, the tabs are a bar at the bottom, tables are shown as cards, menus open as sheets, controls are sized
   for a finger. A long press shows the explanation of what is pressed; on the timeline of the Viewer one finger moves,
