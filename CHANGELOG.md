@@ -106,6 +106,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer: the images of a recorded night no longer wait behind the labels. With the tab open on a night that has
+  labels, the page asked for the whole ground truth at every refresh, and each answer kept the machine busy (0.2 s on
+  a Raspberry Pi 5 for 335 segments and 269 labels) with no image leaving it meanwhile: at a refresh of 0.5 s the
+  playback lost a third of its time, shown as a slow "decompress" step. The answer is five times faster, and the page
+  asks every 2 s at most.
 - Viewer: a night is played at its frame rate when an image takes longer to come than the time between two (a
   Raspberry Pi, a Wi-Fi link). The page asked each image too late, so that only one was on its way at a time: 15
   images per second shown of 24.8, whatever the machine could do.

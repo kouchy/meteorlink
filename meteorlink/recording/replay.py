@@ -77,6 +77,20 @@ class Segment:
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
         self.fis, self.uts, self.csv_size, self.csv_t = None, None, -1, 0.0
 
+
+def _by_stem(night):
+    """(segs, {stem: the indexes in segs of the segments of that name, in order}) of a night, kept until its segments are
+    listed again. The page asks for the labels of a night at every refresh: looking for the segment of each label through
+    the whole list took 0.2 s for a night of 335 segments and 269 labels on a small machine, during which no image left."""
+    memo = getattr(night, "_stems", None)
+    if memo is None or memo[0] is not night.segs:
+        segs, by = night.segs, {}
+        for i, s in enumerate(segs):
+            by.setdefault(segz.stem(s.path), []).append(i)
+        memo = night._stems = (segs, by)
+    return memo
+
+
 def session_info(j):
     """{w, h, fmt, fb, fps} of a session_*.json as read (a dict), None when it is not the file of an acquisition: the
     one rule of what a session file is (the reader of the night, the runner of the catalog)."""
@@ -294,8 +308,9 @@ class Night:
         except (TypeError, ValueError, OverflowError):   # missing, written wrong, infinite
             k = -1
         seg = seg if isinstance(seg, str) else ""
-        for i, s in enumerate(self.segs):
-            if segz.stem(s.path) == segz.stem(seg) and 0 <= k < s.n:
+        segs, by = _by_stem(self)
+        for i in by.get(segz.stem(seg), ()):
+            if 0 <= k < segs[i].n:
                 return self.starts[i] + k
         if not isinstance(utc, (int, float)) or not utc or utc != utc or utc in (float("inf"), float("-inf")):
             return None

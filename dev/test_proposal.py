@@ -63,6 +63,19 @@ def test_place():
     g = {"seg_beg": "seg_20261214_000150.bin", "k_beg": 5, "utc_beg": 0, "seg_end": "seg_20261214_000150.bin", "k_end": 9, "utc_end": 0}
     check("place: a ground truth of MeteorLink by its segment and frame (.bin -> .binz)", proposal.place(g, n) == (1005, 1009))
     check("place: its segment not here and no time: not in this night", proposal.place(dict(g, seg_beg="seg_x.bin", seg_end="seg_x.bin"), n) is None)
+    # label_g keeps the names of the segments until they are listed again (replay._by_stem): what it must still see
+    check("label_g: a frame past the end of its segment, no time: nowhere", n.label_g("seg_20261214_000150.bin", 1000, 0) is None)
+    n.segs[1].n = 1001   # the segment being written grew (refresh_tail: the same list, the same Segment)
+    check("label_g: the frames a segment got since its name was read", n.label_g("seg_20261214_000150.bin", 1000, 0) == 2000)
+    n.segs[1].n = 1000
+    mk = lambda p: types.SimpleNamespace(path=p, utc0=1797206700.0, n=10, fps=25.0)
+    n.segs, n.starts = n.segs + [mk("/n/seg_20261214_000500.bin"), mk("/n/seg_20261214_000500.binz")], [0, 1000, 2000, 2010]
+    n.segs[2].n = 4
+    check("label_g: the segments listed again (a new one)", n.label_g("seg_20261214_000500.binz", 3, 0) == 2003 and n.label_g("seg_20261214_000150", 7, 0) == 1007)
+    check("label_g: two files of one name, the first one that holds the frame", n.label_g("seg_20261214_000500.bin", 6, 0) == 2016)
+    n.segs, n.starts = n.segs[:1], [0]
+    check("label_g: the segments listed again (some gone)", n.label_g("seg_20261214_000150.bin", 5, 0) is None and n.label_g("seg_20261214_000000.bin", 5, 0) == 5)
+    check("label_g: no segment name, a name that is not text", n.label_g("", 5, 0) is None and n.label_g(None, 5, 0) is None and n.label_g(7, 5, 0) is None)
 
 
 def obj(cls, gb, ge, pts=None, note=""):
