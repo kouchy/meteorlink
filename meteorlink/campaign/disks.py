@@ -21,6 +21,9 @@ and a label can change. Campaign mounts only external disks (removable or hot-pl
 an internal one, through udisks, at the usual /run/media/<user>/<label>. Without a desktop session udisks needs the
 polkit rule of the install step polkit-disks.
 
+A disk that was cut while it was written (exFAT, FAT: no journal) is mounted read-only, and stays so until someone
+chooses in the page to write on it: writing on damaged tables can lose the files that are still there.
+
 `campaign.py serve --base FOLDER` adds a folder for this run only (written first by Start, never saved).
 """
 
@@ -47,6 +50,8 @@ NO_FS = ("", "swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_mem
 EXT_TRAN = ("usb", "ieee1394")   # transports of lsblk (TRAN) that make a disk external, whatever RM and HOTPLUG say
 HELD = set()        # UUIDs unmounted from the page: not mounted again automatically until they are unplugged
 LAST = {}           # UUID -> {"t", "ok", "msg"}: the last mount or unmount, shown in the page
+UNCLEAN = set()     # UUIDs found not properly unmounted, mounted read-only by Campaign
+NO_JOURNAL = ("exfat", "vfat", "msdos")   # file systems a cut can damage, and that say it only in the kernel log
 LOCK = threading.Lock()
 
 
@@ -229,7 +234,7 @@ def disks_view():
     for d in plugged:
         k = known.get(d["uuid"])
         free, total = disk_free_gb(d["mount"]) if d["mount"] else (None, None)
-        out.append(dict(d, present=True, known=bool(k), automount=bool(k and k["automount"]), held=d["uuid"] in HELD,
+        out.append(dict(d, mount_ro=mounted_ro(d["mount"]), unclean=d["uuid"] in UNCLEAN and bool(d["mount"]), present=True, known=bool(k), automount=bool(k and k["automount"]), held=d["uuid"] in HELD,
                         folders=used.get(d["uuid"], 0), free_gb=free, total_gb=total, last=LAST.get(d["uuid"])))
     here = {d["uuid"] for d in plugged}
     for k in conf["disks"]:
@@ -237,6 +242,11 @@ def disks_view():
             out.append({"uuid": k["uuid"], "label": k["label"], "present": False, "known": True, "automount": k["automount"],
                         "mount": None, "folders": used.get(k["uuid"], 0), "last": LAST.get(k["uuid"])})
     return out
+
+
+def unclean_disks():
+    """The disks mounted read-only because they were not properly unmounted."""
+    return [d for d in external_disks() if d["uuid"] in UNCLEAN and d["mount"]]
 
 
 def disk_of(path):
@@ -356,25 +366,71 @@ def _inside(path, folder):
     return path == folder or path.startswith(folder.rstrip("/") + "/")
 
 
-def _mount(d):
-    rc, out = run(["udisksctl", "mount", "--no-user-interaction", "-b", "/dev/disk/by-uuid/" + d["uuid"]], timeout=30)
+def mounted_ro(mount):
+    """Whether what is mounted there is read-only (lsblk says it of the device, not of the mount)."""
+    try:
+        return bool(mount) and bool(os.statvfs(mount).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
+
+
+def _said_unclean(dev, since):
+    """Whether the kernel said, since `since` (seconds since the boot), that the file system of dev was not properly
+    unmounted. Its log is read by the members of the groups adm and systemd-journal; False when it cannot be."""
+    time.sleep(0.5)   # the journal gets the message a little after the mount
+    rc, out = run(["journalctl", "-k", "-b", "-n", "400", "-o", "short-monotonic", "--no-pager"], timeout=10)
+    name = "(%s)" % os.path.basename(dev)
+    for line in out.splitlines() if rc == 0 else []:
+        m = re.match(r"\[\s*(\d+\.\d+)\]", line)
+        if m and float(m.group(1)) >= since - 0.5 and name in line and "not properly unmounted" in line:
+            return True
+    return False
+
+
+def _udisks(verb, uuid, *opts):
+    rc, out = run(["udisksctl", verb, "--no-user-interaction", *opts, "-b", "/dev/disk/by-uuid/" + uuid], timeout=60)
+    out = out.strip()
     if rc != 0 and "NotAuthorized" in out:
-        out = out.strip() + " (no desktop session: the polkit rule of the install step polkit-disks is needed)"
-    LAST[d["uuid"]] = {"t": time.time(), "ok": rc == 0, "msg": out.strip()}
+        out += " (no desktop session: the polkit rule of the install step polkit-disks is needed)"
+    return rc == 0, out
+
+
+def _mount(d, write=False):
+    """Mount the disk d: (done, what was said). Without a journal in its file system it is first mounted read-only, and
+    stays so if the kernel says that it was not properly unmounted, unless write is true (chosen in the page)."""
+    uuid, look = d["uuid"], d["fs"] in NO_JOURNAL and not write
+    since = time.monotonic()
+    ok, out = _udisks("mount", uuid, *(("-o", "ro") if look else ()))
+    UNCLEAN.discard(uuid)
+    if ok and look:
+        if _said_unclean(d["dev"], since):
+            UNCLEAN.add(uuid)
+            out += " (READ-ONLY: this disk was not properly unmounted, its files may be damaged)"
+        else:
+            ok, out = _udisks("unmount", uuid)
+            if ok:
+                ok, out = _udisks("mount", uuid)
+    LAST[uuid] = {"t": time.time(), "ok": ok, "msg": out}
     external_disks(fresh=True)
-    return rc == 0, out.strip()
+    return ok, out
 
 
 def mount_disk(p):
-    """POST /api/storage/mount {uuid}: mount an external disk plugged in (udisks)."""
+    """POST /api/storage/mount {uuid, write}: mount an external disk plugged in (udisks). write: also when it was not
+    properly unmounted; a disk mounted read-only is then mounted again for writing."""
     uuid = str(p.get("uuid") or "")
     d = next((x for x in external_disks(fresh=True) if x["uuid"] == uuid), None)
     if not d:
         return 404, {"error": "no external disk with this UUID is plugged in"}
-    if d["mount"]:
+    write = p.get("write") is True
+    if d["mount"] and write and mounted_ro(d["mount"]):
+        ok, out = _udisks("unmount", uuid)
+        if not ok:
+            return 500, {"error": out or "udisksctl failed (a program may still use the disk)"}
+    elif d["mount"]:
         return 200, {"ok": True, "output": "%s is already mounted on %s" % (d["label"] or uuid, d["mount"])}
     HELD.discard(uuid)
-    ok, out = _mount(d)
+    ok, out = _mount(d, write)
     return (200, {"ok": True, "output": out}) if ok else (500, {"error": out or "udisksctl failed"})
 
 
@@ -567,6 +623,7 @@ def automount_once():
     auto = {d["uuid"] for d in conf["disks"] if d["automount"]}
     plugged = external_disks(fresh=True)
     HELD.intersection_update({d["uuid"] for d in plugged})   # unplugged: mounted again next time
+    UNCLEAN.intersection_update({d["uuid"] for d in plugged})
     tried = []
     for d in plugged:
         last = LAST.get(d["uuid"])

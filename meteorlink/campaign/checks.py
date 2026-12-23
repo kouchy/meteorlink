@@ -102,6 +102,39 @@ def camera_seen(key):
     return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])
 
 
+# What a Raspberry Pi gives to all its USB ports together, in mA: (model, usual, with a supply that says it gives 5 A)
+PI_USB_MA = (("Raspberry Pi 5", 600, 1600), ("Raspberry Pi 4", 1200, 1200))
+
+
+def usb_power(devices="/sys/bus/usb/devices", tree="/proc/device-tree"):
+    """(mA the devices powered by the ports of this Raspberry Pi may ask, mA the ports give, [(name, mA)]), None on
+    another machine. What is behind a hub with its own power supply is not counted."""
+    def read(*p):
+        try:
+            with open(os.path.join(*p), "rb") as f:
+                return f.read()
+        except OSError:
+            return b""
+    model = read(tree, "model").decode(errors="replace")
+    limit = next((x for x in PI_USB_MA if model.startswith(x[0])), None)
+    if not limit:
+        return None
+    try:
+        names = sorted(n for n in os.listdir(devices) if re.fullmatch(r"\d+-\d+(\.\d+)*", n))
+    except OSError:
+        return None
+
+    def text(n, f):
+        return read(devices, n, f).decode(errors="replace").strip()
+    powered = [n for n in names if text(n, "bDeviceClass") == "09" and int(text(n, "bmAttributes") or "0", 16) & 0x40]
+    found = []
+    for n in names:
+        ma = re.match(r"\d+", text(n, "bMaxPower"))
+        if ma and int(ma.group()) and not any(n.startswith(h + ".") for h in powered):
+            found.append((text(n, "product") or n, int(ma.group())))
+    return sum(x[1] for x in found), limit[2] if any(read(tree, "chosen/power/usb_max_current_enable")) else limit[1], found
+
+
 def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None):
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
     free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd."""
@@ -221,6 +254,12 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         add("usbfs memory", "ok" if mb >= 1000 or mb == 0 else "warn", "%d MB" % mb)
     except (OSError, ValueError):
         pass
+    usb = usb_power()
+    if usb and usb[2]:
+        asked, given, devs = usb
+        add("USB power", "warn" if asked > given else "ok", "%s: %d mA at most, this Raspberry Pi gives %d mA to all its ports%s" % (
+            " + ".join("%s %d" % x for x in devs), asked, given, "" if asked <= given else
+            ". The camera or the disk may be cut during the night: put the disk or the camera on a USB 3 hub with its own power supply"))
     if has_systemd():
         add("Night runner", "ok", "systemd user unit meteorlink-night@<camera>.service: the night of each camera does not "
                                   "depend on the dashboard")

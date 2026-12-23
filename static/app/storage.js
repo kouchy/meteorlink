@@ -58,21 +58,28 @@ function stRender() {
   $('#stDisks').innerHTML = '<colgroup><col><col style="width:12em"><col style="width:9em"><col style="width:10em"><col style="width:17em"></colgroup>' +
     '<tr><th>disk</th><th>state</th><th>free / size</th><th title="Mounted when Campaign starts and whenever it is plugged in">mount by itself</th><th></th></tr>' +
     (D.length ? D.map(d => {
-      const st = !d.present ? '<span class="lvl warn">not plugged in</span>' : d.mount ? `<span class="lvl ok">mounted</span>${d.ro ? ' <span class="lvl warn">read-only</span>' : ''}`
+      const st = !d.present ? '<span class="lvl warn">not plugged in</span>' : d.mount ? `<span class="lvl ok">mounted</span>${d.ro || d.mount_ro ? ' <span class="lvl warn">read-only</span>' : ''}`
         : d.held ? '<span class="note">unmounted from here</span>' : '<span class="lvl warn">not mounted</span>';
       const last = d.last && !d.last.ok ? `<div class="note lvl error">${esc(d.last.msg)}</div>` : '';
+      const hurt = d.unclean ? '<div class="note lvl error">It was not properly unmounted (unplugged, or its power cut): its files may be damaged. Copy what matters, then check it, before writing on it.</div>' : '';
       return `<tr>
-      <td>${I('usb')} <b>${esc(d.label || '(no label)')}</b> <span class="note mono">${esc(d.uuid)}${d.fs ? ' · ' + esc(d.fs) : ''}${d.dev ? ' · ' + esc(d.dev) : ''}</span>${d.mount ? `<div class="note mono">${esc(d.mount)}</div>` : ''}${d.folders ? `<div class="note">${d.folders} folder${d.folders > 1 ? 's' : ''} of the nights</div>` : ''}${last}</td>
+      <td>${I('usb')} <b>${esc(d.label || '(no label)')}</b> <span class="note mono">${esc(d.uuid)}${d.fs ? ' · ' + esc(d.fs) : ''}${d.dev ? ' · ' + esc(d.dev) : ''}</span>${d.mount ? `<div class="note mono">${esc(d.mount)}</div>` : ''}${d.folders ? `<div class="note">${d.folders} folder${d.folders > 1 ? 's' : ''} of the nights</div>` : ''}${hurt}${last}</td>
       <td>${st}</td>
       <td>${d.mount ? gb(d.free_gb) + ' / ' : ''}${gb(d.size_gb != null ? d.size_gb : d.total_gb)}</td>
       <td><label class="cb"><input type="checkbox" data-auto="${esc(d.uuid)}" data-op ${d.automount ? 'checked' : ''}> automatic</label></td>
-      <td>${d.present ? (d.mount ? `<button type="button" class="btn" data-um="${esc(d.uuid)}" data-op title="Unmount it before unplugging it">${I('upload')}Unmount</button>`
+      <td>${d.present ? (d.mount ? `<button type="button" class="btn" data-um="${esc(d.uuid)}" data-op title="Unmount it before unplugging it">${I('upload')}Unmount</button>${d.mount_ro && !d.ro ? ` <button type="button" class="btn danger" data-rw="${esc(d.uuid)}" data-op title="Mount it again for writing">Allow writing…</button>` : ''}`
           : `<button type="button" class="btn primary" data-mt="${esc(d.uuid)}" data-op>${I('hard-drive')}Mount</button>`) : ''}
         ${d.known && !d.folders ? `<button type="button" class="btn" data-fg="${esc(d.uuid)}" data-op title="Not mounted automatically any more, not listed when it is not plugged in">Forget</button>` : ''}</td></tr>`;
     }).join('') : `<tr><td colspan="5" class="muted">${s.lsblk ? 'No external disk is plugged in.' : 'lsblk is not available on this machine: the disks cannot be listed.'}</td></tr>`);
   $('#stDisks').querySelectorAll('[data-mt]').forEach(b => b.onclick = () => busy(b, async () => {
     const r = await act('/api/storage/mount', {uuid: b.dataset.mt}, 'Mount');
     if (!r.error) notify('ok', 'Mounted: ' + (r.output || ''));
+  }));
+  $('#stDisks').querySelectorAll('[data-rw]').forEach(b => b.onclick = () => busy(b, async () => {
+    const d = D.find(x => x.uuid === b.dataset.rw);
+    if (!await ask({title: 'Write on this disk?', yes: 'Allow writing', html: `<b>${esc(d.label || d.uuid)}</b> is mounted read-only${d.unclean ? ' because it was not properly unmounted' : ''}. If its file system is damaged, <b>writing on it can lose files that are still there</b>. Copy what exists nowhere else first, and check the disk.`})) return;
+    const r = await act('/api/storage/mount', {uuid: b.dataset.rw, write: true}, 'Mount');
+    if (!r.error) notify('ok', 'Mounted for writing: ' + (r.output || ''));
   }));
   $('#stDisks').querySelectorAll('[data-um]').forEach(b => b.onclick = () => busy(b, async () => {
     const d = D.find(x => x.uuid === b.dataset.um);

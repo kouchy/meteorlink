@@ -842,7 +842,7 @@ SDISKS = {   # uuid -> a simulated external file system
     "7A1F-0C33": {"label": "HDD Backup", "dev": "/dev/sdb1", "fs": "exfat", "size_gb": 16000.9, "at": DISK2},
     "3C9D-55E1": {"label": "KINGSTON", "dev": "/dev/sdc1", "fs": "vfat", "size_gb": 31.9, "at": "/demo/media/KINGSTON"},
 }
-STOR = {"mounted": {"5E2C-91A0", "7A1F-0C33"}, "held": set(), "made": set(), "last": {},
+STOR = {"mounted": {"5E2C-91A0", "7A1F-0C33"}, "cut": {"3C9D-55E1"}, "held": set(),   # cut: not properly unmounted  "made": set(), "last": {},
         "folders": [{"disk": "5E2C-91A0", "path": SUBDIR, "write": True, "default": True},
                     {"disk": "7A1F-0C33", "path": SUBDIR, "write": True, "default": False}],
         "disks": [{"uuid": "5E2C-91A0", "label": "ExtremePro", "automount": True},
@@ -925,6 +925,7 @@ def stor_disks(w, now):
         at = stor_mount_of(u)
         k = known.get(u)
         out.append({"uuid": u, "label": d["label"], "dev": d["dev"], "fs": d["fs"], "size_gb": d["size_gb"], "mount": at, "ro": False,
+                    "mount_ro": bool(at) and u in STOR["cut"], "unclean": bool(at) and u in STOR["cut"],
                     "present": True, "known": bool(k), "automount": bool(k and k["automount"]), "held": u in STOR["held"],
                     "folders": sum(1 for f in STOR["folders"] if f["disk"] == u), "free_gb": free.get(at) if at else None,
                     "total_gb": d["size_gb"] if at else None, "last": STOR["last"].get(u)})
@@ -954,7 +955,9 @@ def stor_mount(w, now, p):
     u = str(p.get("uuid") or "")
     if u not in SDISKS:
         return 404, {"error": "no external disk with this UUID is plugged in"}
-    if u in STOR["mounted"]:
+    if p.get("write") is True:
+        STOR["cut"].discard(u)
+    elif u in STOR["mounted"]:
         return 200, {"ok": True, "output": "%s is already mounted on %s" % (SDISKS[u]["label"], SDISKS[u]["at"])}
     STOR["mounted"].add(u)
     STOR["held"].discard(u)

@@ -138,6 +138,10 @@ The user guide says how to use the page; here are the exact rules, limits and fi
   it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
   again until it is unplugged. A disk is known by the UUID of its file system, not by its label; **Forget** takes a
   known disk that is not plugged in out of the list.
+- **A disk cut while it was written.** exFAT and FAT have no journal, and only the kernel log says that a volume was not
+  properly unmounted. Campaign therefore mounts them read-only first, reads that log (groups `adm` or
+  `systemd-journal`), and mounts them again for writing when it says nothing; else they stay read-only, with an alert,
+  until **Allow writing…**. A log that cannot be read says nothing.
 - Without a desktop session (at boot, over SSH) udisks needs the polkit rule of the install step `polkit-disks`,
   which lets the user of the dashboard mount any external disk.
 

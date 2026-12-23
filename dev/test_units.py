@@ -158,6 +158,58 @@ class Sounds(unittest.TestCase):
             with self.subTest(sid):
                 self.assertGreater(abs(render()).max(), 0)
 
+    def test_no_audio_output(self):
+        """Without pw-cat a sound is lost: said once, not tried again and again."""
+        import contextlib
+        import io
+        import time
+        import numpy as np
+        from unittest import mock
+        from meteorlink.machine import sounds
+        out = io.StringIO()
+        with mock.patch.object(sounds.subprocess, "Popen", side_effect=FileNotFoundError(2, "no", "pw-cat")) as popen, \
+                mock.patch.object(sounds.time, "sleep", lambda s, real=time.sleep: real(min(s, 0.01))), contextlib.redirect_stdout(out):
+            p = sounds.Player()
+            for n in (1, 2):
+                p.play_samples(np.zeros(10, dtype=np.float32))
+                time.sleep(0.2)
+                self.assertEqual(popen.call_count, n)
+        self.assertEqual(out.getvalue().count("sound player"), 1)
+        self.assertIn("pipewire-bin", p.state()["error"])
+        self.assertEqual(p.state()["playing"], 0)
+
+    def test_usb_power(self):
+        """What the USB devices of a Raspberry Pi may ask, against what its ports give together."""
+        import os
+        import tempfile
+        from meteorlink.campaign import checks
+        with tempfile.TemporaryDirectory() as t:
+            dev, tree = os.path.join(t, "usb"), os.path.join(t, "tree")
+
+            def put(path, data):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(data)
+
+            def plug(name, ma, product, cls=b"00", attr=b"80"):
+                for f, v in (("bMaxPower", b"%dmA" % ma), ("product", product), ("bDeviceClass", cls), ("bmAttributes", attr)):
+                    put(os.path.join(dev, name, f), v + b"\n")
+            plug("usb1", 0, b"root", b"09", b"e0")
+            plug("5-1", 896, b"camera", b"ef")
+            plug("2-1", 896, b"disk")
+            self.assertIsNone(checks.usb_power(dev, tree))   # not a Raspberry Pi
+            put(os.path.join(tree, "model"), b"Raspberry Pi 5 Model B Rev 1.0\0")
+            put(os.path.join(tree, "chosen/power/usb_max_current_enable"), b"\0\0\0\1")
+            self.assertEqual(checks.usb_power(dev, tree), (1792, 1600, [("disk", 896), ("camera", 896)]))
+            put(os.path.join(tree, "chosen/power/usb_max_current_enable"), b"\0\0\0\0")
+            self.assertEqual(checks.usb_power(dev, tree)[1], 600)
+            import shutil
+            shutil.rmtree(os.path.join(dev, "2-1"))
+            plug("2-1", 0, b"hub", b"09", b"e0")             # a hub with its own supply: what is behind it is not counted
+            plug("2-1.3", 896, b"disk")
+            self.assertEqual(checks.usb_power(dev, tree)[0], 896)
+            plug("2-1", 100, b"hub", b"09", b"80")           # a hub powered by the port: counted, with what is behind it
+            self.assertEqual(checks.usb_power(dev, tree)[0], 1892)
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, GPS, camera_seen
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
-from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir
+from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir, unclean_disks
 from meteorlink.campaign.fmdt import fmdt_info
 from meteorlink.recording.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
@@ -491,6 +491,9 @@ def build_status():
     if not running and disks and not any(d["mounted"] for d in disks):
         alert("warn", "disk %s not mounted (%s)" % (blocks[0]["disk"]["label"], blocks[0]["disk"]["mount"]),
               key="disk-unmounted")
+    for d in unclean_disks():
+        alert("error", "disk %s was not properly unmounted: mounted READ-ONLY, its files may be damaged (Machine, Disks and folders)"
+              % (d["label"] or d["uuid"]), key="disk-unclean|%s" % d["uuid"])
     if clock.get("available"):
         if clock["leap"] != "Normal":
             alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")

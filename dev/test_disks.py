@@ -58,6 +58,7 @@ def fake_run(cmd, timeout=10, env=None):
         return 0, lsblk() if "-J" in cmd else "lsblk 2.41"
     if cmd[:2] == ["udisksctl", "mount"]:
         uuid = cmd[-1].rsplit("/", 1)[1]
+        (RO.add if "ro" in cmd else RO.discard)(uuid)
         if uuid == "BBBB-2222" and FAIL_MOUNT:
             return 1, "Error mounting: GDBus.Error:org.freedesktop.UDisks2.Error.NotAuthorized: Not authorized"
         MOUNTS[uuid] = os.path.join(MEDIA, uuid)
@@ -65,13 +66,16 @@ def fake_run(cmd, timeout=10, env=None):
         return 0, "Mounted /dev/x at %s" % MOUNTS[uuid]
     if cmd[:2] == ["udisksctl", "unmount"]:
         for u, d in (("AAAA-1111", "/dev/sda1"), ("BBBB-2222", "/dev/sdb")):
-            if cmd[-1] == d:
+            if cmd[-1] in (d, "/dev/disk/by-uuid/" + u):
                 MOUNTS[u] = None
         return 0, "Unmounted"
+    if cmd[0] == "journalctl":
+        return 0, KERNEL
     return 127, "not found"
 
 
-FAIL_MOUNT = False
+FAIL_MOUNT, KERNEL, RO = False, "", set()   # what the kernel log says; the uuids mounted read-only
+disks.mounted_ro = lambda mount: any(MOUNTS[u] == mount for u in RO)
 RUNNING = [None]
 disks.run = fake_run
 disks._running_outs = lambda: [RUNNING[0]] if RUNNING[0] else []
@@ -188,6 +192,40 @@ check("forget: done", disks.set_disk({"uuid": "BBBB-2222", "forget": True})[0] =
       and all(d["uuid"] != "BBBB-2222" for d in disks.load()[0]["disks"]))
 check("a bad UUID is refused", disks.set_disk({"uuid": "../x"})[0] == 400)
 check("Mount disks: every known disk plugged in", disks.mount_known()[0] == 200)
+
+# ---- a disk cut while it was written: read-only until someone chooses to write on it
+def state(uuid):
+    v = next(d for d in disks.disks_view() if d["uuid"] == uuid)
+    return bool(v["mount"]), v["mount_ro"], v["unclean"]
+
+
+def says(at, dev, what="Volume was not properly unmounted. Some data may be corrupt. Please run fsck."):
+    return "[%12.6f] host kernel: exFAT-fs (%s): %s\n" % (at, dev, what)
+
+
+disks.set_disk({"uuid": "BBBB-2222", "automount": True})
+if MOUNTS["BBBB-2222"]:
+    disks.unmount_disk({"uuid": "BBBB-2222"})
+disks.HELD.clear(); disks.LAST.clear()
+KERNEL = says(1.0, "sdb") + says(9e9, "sdz1") + says(9e9, "sdb", "something else")
+CALLS.clear()
+check("a clean disk: read-only first, then for writing (an old message, or one of another disk, does not count)",
+      disks.automount_once() == ["BBBB-2222"] and state("BBBB-2222") == (True, False, False)
+      and [("ro" in c) for c in CALLS if c[:2] == ["udisksctl", "mount"]] == [True, False] and disks.unclean_disks() == [])
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear()
+KERNEL = says(9e9, "sdb")
+CALLS.clear()
+check("not properly unmounted: mounted by itself, but read-only", disks.automount_once() == ["BBBB-2222"]
+      and state("BBBB-2222") == (True, True, True) and [d["uuid"] for d in disks.unclean_disks()] == ["BBBB-2222"]
+      and all("ro" in c for c in CALLS if c[:2] == ["udisksctl", "mount"]))
+check("... the button Mount changes nothing", disks.mount_disk({"uuid": "BBBB-2222"})[0] == 200 and state("BBBB-2222")[1])
+check("... written on only when it is chosen", disks.mount_disk({"uuid": "BBBB-2222", "write": True})[0] == 200
+      and state("BBBB-2222") == (True, False, False) and disks.unclean_disks() == [])
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear()
+check("... Mount disks: read-only again the next time", disks.mount_known()[0] == 200 and state("BBBB-2222") == (True, True, True))
+PLUGGED.discard("BBBB-2222"); disks.automount_once()
+check("... forgotten when it is unplugged", disks.unclean_disks() == [] and not disks.UNCLEAN)
+MOUNTS["BBBB-2222"] = None; PLUGGED.add("BBBB-2222"); KERNEL = ""; ext()
 
 # ---- browse and make a folder
 c, r = disks.browse({})

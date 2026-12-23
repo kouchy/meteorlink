@@ -274,7 +274,7 @@ class Player:
         self.proc = None
         self.t0 = self.written = self.last_sound = 0
         self.last_request = time.monotonic()   # last sound or keep-awake signal sent to the output
-        self.error = None
+        self.error = self.said = None          # said: the last error printed, not printed again until a sound is played
         threading.Thread(target=self._loop, daemon=True).start()
 
     def play(self, sid, gain=1.0, delay=0.0):
@@ -356,14 +356,19 @@ class Player:
                 if proc.poll() is not None:
                     raise BrokenPipeError((proc.stderr.read() or b"").decode(errors="replace").strip()[:200] or "pw-cat ended")
                 self.error = None
+                if self.written > SR:   # a second went through: the output works
+                    self.said = None
                 time.sleep(0.02)
             except Exception as e:
-                self.error = "%s: %s" % (type(e).__name__, e)
-                print("sound player:", self.error, flush=True)
+                self.error = "pw-cat not found (Ubuntu, Debian: package pipewire-bin): this machine plays no sound" \
+                    if isinstance(e, FileNotFoundError) else "%s: %s" % (type(e).__name__, e)
+                if self.error != self.said:
+                    print("sound player:", self.error, flush=True)
+                    self.said = self.error
                 with self.lock:
                     if self.proc is not None:
                         self._close()
-                    self.active = []
+                    self.queue, self.active = [], []   # these sounds are lost: tried again with the next one only
                 time.sleep(1)
 
 

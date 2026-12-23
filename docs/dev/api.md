@@ -122,7 +122,7 @@ then falls back to a PNG.
 | `GET /api/storage` | | the folders of the nights, the external disks, the time zone of the site |
 | `POST /api/storage/folder` | `action=add`, `path`; or `action=remove\|write\|default`, `key`, `value` | the folders of the nights |
 | `POST /api/storage/browse`, `/api/storage/mkdir` | `path`; `path`, `name` | the folder browser; make a folder |
-| `POST /api/storage/mount`, `/api/storage/unmount` | `uuid` | mount or unmount an external disk |
+| `POST /api/storage/mount`, `/api/storage/unmount` | `uuid`; mount: `write` | mount or unmount an external disk; `write`: for writing even when it was not properly unmounted |
 | `POST /api/storage/disk` | `uuid`, `automount`; or `uuid`, `forget` | a known disk: mounted by itself, or forgotten |
 | `POST /api/storage/timezone` | `tz` (`""`: the one of the machine) | the time zone of the site, for the names of the nights |
 | `POST /api/mount` | | mount the known disks marked *automatic* |

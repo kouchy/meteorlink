@@ -71,6 +71,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- A disk that was not properly unmounted (exFAT, FAT: unplugged or cut while it was written) is mounted read-only by
+  Campaign, and an alert says so; the page asks before it writes on it. It was mounted for writing without a word.
+- Start warns when the camera and the disks may ask more current than the USB ports of a Raspberry Pi give.
+- Without `pw-cat` the machine tried to play its sounds every second, with a line in the log each time.
 - Monitor: a last night whose folder was deleted is not shown any more.
 - Replay: the "clip" link of a meteor opened a path of layout 1; it now uses the folder of the clips of the night.
 - `night.py migrate` from layout 1 also moves the `chrony_*.csv` of the time log into `time/`.
