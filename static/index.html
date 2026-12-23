@@ -326,7 +326,8 @@
   <table class="chk" id="cpuNow"><tr><td class="muted">—</td></tr></table>
   <div class="row" id="cpuSet" hidden><span>Mode</span>
     <span class="seg" role="group" aria-label="Mode of the processor" id="cpuMode"><button type="button" data-cpu="automatic" data-op>Automatic</button><button type="button" data-cpu="performance" data-op>Performance</button></span>
-    <label title="The processor never goes above it. In Performance it stays at it">Highest frequency <select id="cpuMax" data-op></select></label></div>
+    <span id="cpuMaxL" style="margin-left:12px" title="The processor never goes above it. In Performance it stays at it">Highest frequency</span>
+    <select id="cpuMax" aria-labelledby="cpuMaxL" data-op></select></div>
   <p class="note warnc" id="cpuWarn" hidden></p>
   <p class="note" id="cpuWhy"></p>
   </div>
