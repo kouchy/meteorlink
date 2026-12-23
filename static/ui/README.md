@@ -7,6 +7,8 @@ Each one can be loaded by another page on its own.
 |---|---|---|
 | `tokens.css` | Design tokens: spacing, text sizes, control sizes, radii, and the two themes (`outdoor`, `indoor`) | — |
 | `base.css` | Generic elements drawn from the tokens: header, tabs, buttons, fields, cards, tables, bubbles, messages | `tokens.css` |
+| `start.css`, `monitor.css`, `machine.css`, `replay.css` | Rules of one tab each | `tokens.css` |
+| `phone.css` | Loaded last: everything under `@media (max-width: 700px)`, the layout of a phone (tabs at the bottom, tables as cards, larger controls) | `tokens.css` |
 | `dashboard.css` | Rules of the pages as they were inside `index.html`; emptied step by step as components are written | `tokens.css` |
 | `icons.js` | `<ui-icon name="…">` and `icon(name)`: one family of icons (Lucide, ISC), embedded | — |
 | `settings.js` | `uiSettings`: theme and interface size, stored in the browser, wired to controls by `data-ui-*` attributes | `tokens.css` |

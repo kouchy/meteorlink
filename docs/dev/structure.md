@@ -17,7 +17,8 @@ meteorlink/                 the repository
     recording/                reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
       fastpix.c                 the slow steps of the decoding, in C (optional: built by install.sh, loaded by native.py)
     campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
-    machine/                  the computer itself: network and its roles, audio, sounds, time source
+      clipenc/ffmpeg            put before ffmpeg in the PATH of FMDT: its clips are encoded aside, FMDT does not wait
+    machine/                  the computer itself: network and its roles, audio, sounds, time source, processor, power
     catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner
   static/                   the browser side, served as it is (no build step)
     ui/                       design tokens, shared styles, icons, settings (both applications)
@@ -36,7 +37,7 @@ meteorlink/                 the repository
   install/                  installation of a machine (Ubuntu 26.04), and its removal
   scripts/start_dashboard.sh  Campaign as a service of the user: install, start, stop, status, logs
   .github/                  the workflows (tests; this documentation, built and published), issue and pull request templates
-  system/                   service files, the root helper of the time source, an nginx example
+  system/                   service files, the root programs of the time source, of the processor and of the power measure, an nginx example
 ```
 
 ## Layers

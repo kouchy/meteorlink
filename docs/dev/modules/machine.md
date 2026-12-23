@@ -1,13 +1,17 @@
 # meteorlink.machine: the computer
 
 The computer itself, for Campaign: audio and Bluetooth, the network (every interface and its role, Wi-Fi access
-point, remote desktop), the file indexer, the time source (GPS and chrony).
+point, remote desktop), the file indexer, the time source (GPS and chrony), the processor (its speed, the cores kept
+for the acquisitions) and the power it uses.
 
 | Module | Role |
 |---|---|
 | [`meteorlink.machine.machine`](#meteorlink.machine.machine) | Machine tab: the settings of the machine that the dashboard can change without sudo (indexer, audio and Bluetooth), its checklist, its network, read only. |
 | [`meteorlink.machine.netconf`](#meteorlink.machine.netconf) | The roles of the network interfaces, changed from the Machine tab: each change undoes itself unless it is kept; the order of the Internet sources. |
 | [`meteorlink.machine.sounds`](#meteorlink.machine.sounds) | Sounds of the dashboard: one bank of sounds, played by the machine itself (its audio output: Bluetooth speaker, jack...) and/or by the browsers, as set in the sound mixer (Machine tab). |
+| [`meteorlink.machine.cpu`](#meteorlink.machine.cpu) | Speed of the processor (Machine tab, section Processor): its mode and its highest frequency, read and changed. |
+| [`meteorlink.machine.cores`](#meteorlink.machine.cores) | Cores kept for the acquisitions: which ones, who is on them, and Campaign kept off them. |
+| [`meteorlink.machine.power`](#meteorlink.machine.power) | Power used by the machine, as Monitor shows it. |
 | [`meteorlink.machine.timesource`](#meteorlink.machine.timesource) | Time source of the machine (Machine tab, section Chrony): what chrony can follow, what it is set to follow, and the change of one for the other. |
 
 This package serves the **Machine tab** of Campaign and the sounds of the dashboard. It changes what a user may
@@ -317,8 +321,19 @@ meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds
       heading_level: 3
 
 ::: meteorlink.machine.timesource
+    options:
+      show_root_heading: true
+      heading_level: 3
 
 ::: meteorlink.machine.cpu
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.machine.cores
+    options:
+      show_root_heading: true
+      heading_level: 3
 
 ::: meteorlink.machine.power
     options:

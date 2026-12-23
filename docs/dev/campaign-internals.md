@@ -107,8 +107,9 @@ The user guide says how to use the page; here are the exact rules, limits and fi
 | Block | What |
 |---|---|
 | Disks and folders | where the nights are recorded and read, and the external disks; see below |
+| Processor | the speed of the processor (its mode, its highest frequency) and the cores kept for the acquisitions |
 | Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
-| Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker |
+| Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth speaker. On a machine without a graphical interface, shown once the installer step `audio` is there |
 | Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
 | File indexer | GNOME localsearch: costly, keep it off during a night |
 | Network | every interface (Ethernet, Wi-Fi, a phone by USB) and its role (serves a network or is a client of one), its address and link, the devices it serves, which one brings Internet, which one this page comes through, where the name of the machine (`NAME.local`) answers. **Change…** sets the role of an Ethernet port (serves a network: DHCP and Internet shared; or client: DHCP or a fixed address) or of the Wi-Fi (access point: name, passphrase, channel, width; or client of a network seen or typed, the known networks with their priority). Every change is **undone by itself after 2 minutes** unless it is kept from the page (NetworkManager does it, even if Campaign stops); the way back in chosen at the installation (step `net-roles`) is never changed. The changes need the install step `polkit-net`. While the machine is the access point its card does not look around: type the name of the network to join. The access point and a client connection at once are not offered: a known network in reach wins, the access point comes back when none is. **Where Internet comes from**: the sources in order (Ethernet ports, the Wi-Fi as client, a phone shared by USB); the first one connected is used, the next ones take over in that order; an alert when Internet is lost, and for 10 minutes when a source further in the list takes over. |
@@ -275,6 +276,20 @@ ticked), or all of them; the others go on. While it stops, the button becomes **
 segment being written may be cut). A driver that has not ended 4 min after the stop is killed by the night runner
 anyway. The end of the night works in the same way: the runner stops the driver cleanly at the time set.
 
+**Clips encoded aside.** FMDT writes the clip of a meteor by piping its frames to `ffmpeg`, and waits for the encoding:
+2 to 5 s on a Raspberry Pi 5 for 35 frames of 3 Mpixels, during which it reads no frame, and the driver drops what
+waits beyond `--fmdt-backlog`. The night runner therefore puts `meteorlink/campaign/clipenc/` first in the `PATH` of
+FMDT: its `ffmpeg` takes the frames as fast as FMDT gives them, keeps them in memory (`/dev/shm/meteorlink_clips_<uid>/`,
+else the runtime folder of the user), returns at once, and the real `ffmpeg` encodes them in the background with the
+very options FMDT gave, one clip at a time on the machine, at the lowest priority (`METEORLINK_CLIP_SPOOL`, the
+folder; `METEORLINK_CLIP_TAG`, whose frames they are; `METEORLINK_CLIP_SPOOL_MAX`, the bound, for the tests). The clip is the same file, a few
+seconds later. Beyond 1 GB of frames for one video, or under 1 GB of memory available, it feeds the real `ffmpeg`
+directly, as before. At the end of a night the runner waits for the last clips (1 minute at most; they end with the
+unit of the night). Frames left by an encoding that was killed are removed at the next night. FMDT itself is not
+changed. Measured on a Raspberry Pi 5 (2048 x 1536, 25 frames/s): FMDT stopped 2.6 to 5 s per clip and 32 frames or
+more were dropped each time; it now stops 0.5 to 1.3 s, the time it takes to give its frames (320 MB), which the
+backlog of the driver (50 frames, 2 s) covers: no frame dropped.
+
 **Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
 H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not
 changed. Keys: [shortcuts](../users/shortcuts.md#meteor-clip-player).
@@ -295,7 +310,8 @@ Module `meteorlink/roles.py` (server), `static/app/roles.js` (page).
 
 ### What the server enforces
 
-The page dims the main action buttons for an observer, but the **server** decides:
+For an observer the page dims the main action buttons, hides the Start tab and the settings of the Machine tab, but
+the **server** decides:
 
 - every `POST` is for operators. An observer gets `403 {"error": "operator only", "need": "operator"}`, and the page
   shows one dialog that offers to log in;

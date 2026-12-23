@@ -62,6 +62,8 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `monitor/status.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; end of the night |
 | `sounds.js` | meteor chime, bank of sounds, mixer of this browser |
 | `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network and the roles of its interfaces, sound mixer |
+| `cpu.js` | Machine tab: the speed of the processor, the cores kept for the acquisitions |
+| `phone.js` | under 700 px: tables as cards, explanations on a long press, the gestures of the timeline (rules: `ui/phone.css`) |
 | `storage.js` | Machine tab: disks and folders of the nights |
 | `timesource.js` | Machine tab: the time source (GPS or Internet), the time zone of the site |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |

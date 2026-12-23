@@ -72,11 +72,13 @@ flowchart LR
 ## Desktop or Server edition
 
 Both editions of Ubuntu 26.04 are supported, on a PC (x86 64 bit) or an ARM 64 bit machine. The installer sees which one it is on and leaves out
-what only a desktop needs (remote desktop, its sound and Bluetooth, the GNOME indexer). On a server, the network has to be
+what only a desktop needs (remote desktop, the GNOME indexer); the sound and a Bluetooth speaker come to a server with
+the optional step `audio`. On a server, the network has to be
 handed over to NetworkManager first: [On Ubuntu Server](install-campaign.md#on-ubuntu-server-raspberry-pi-5).
 
 !!! info "Raspberry Pi 5"
-    The installation on a Raspberry Pi 5 with Ubuntu Server is ready to be tried, not yet proven on the machine itself.
+    Campaign is installed and used on a Raspberry Pi 5 with Ubuntu Server (8 GB): nights of a demo camera and of a
+    Basler camera, FMDT at 25 frames/s on 2048 x 1536 frames.
 
 ## Python packages only
 

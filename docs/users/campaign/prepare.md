@@ -13,8 +13,9 @@ The rest of the tab, from top to bottom:
 | Block | Use it to |
 |---|---|
 | Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
+| Processor | choose the speed of the processor, and keep cores for the acquisitions ([below](#the-processor)) |
 | Chrony | choose what the clock follows: **GPS** in the field, or **Internet** ([Time in MeteorLink](../time.md#the-clock-of-the-machine)) |
-| Audio output, Bluetooth, Sounds | hear a sound at each meteor, error or warning, from the machine or from your browser |
+| Audio output, Bluetooth, Sounds | hear a sound at each meteor, error or warning, from the machine or from your browser. A machine without a graphical interface shows the first two after the installer step `audio` |
 | File indexer | keep it off during a night: it is costly |
 | Network | see and change what each interface does ([below](#the-network)) |
 | Remote desktop, Configuration | read how the machine is set; nothing is changed there |

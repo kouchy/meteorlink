@@ -78,7 +78,9 @@ Without the option the night ends there, and a notification says so.
 
 - **The demo camera** plays videos as if a camera gave them, through the whole chain: raw files, detection, clips. Choose
   it in the camera list. Its playlist is a small file you write
-  ([Cameras and dependencies](../cameras.md)); `drivers/demo/example-playlist.toml` is an example.
+  ([Cameras and dependencies](../cameras.md)); `drivers/demo/example-playlist.toml` is an example. On an installed
+  machine, put it in `~/.config/meteorlink/drivers/demo/` and click **Look again**; the videos need ffmpeg (installer
+  step `more-packages`).
 - **The pylon camera emulator** gives a test pattern, when the Basler driver is built.
 
 Such a night is marked *simulated* everywhere.

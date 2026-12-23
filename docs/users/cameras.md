@@ -13,7 +13,7 @@ after the camera (the name you give it in Viewer). Another kind of camera is add
 |---|---|---|---|---|
 | `basler` (`drivers/basler/`) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux | **used for the Geminids 2026**; built by the installer (step `basler-build`); the pylon camera emulator is listed as a simulated camera |
 | `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux | tried on two USB webcams |
-| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux | written and tested: the demo of Campaign |
+| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS | written and tested: the demo of Campaign |
 
 The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`; its direct reader needs
 no ffmpeg); `v4l2` needs `v4l2-ctl` (package `v4l-utils`) to set exposure, gain or other controls. Every driver feeds

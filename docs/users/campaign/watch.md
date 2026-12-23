@@ -22,6 +22,12 @@ When several cameras record, choose the one shown with the buttons above the til
 | Detection | FMDT drops no frame and is not restarted; the meteors found are listed |
 | Machine | the hours left on the disk go beyond the end of the night; the clock is synchronized; memory is available |
 
+The **CPU** tile gives the mean of all the cores over the last 10 seconds, then the **busiest core**: one core at
+100 % is only 25 % of a machine with four, and it is the busiest core that tells whether an acquisition has room.
+`htop` shows each core apart and the last instant, so its numbers move more. *iowait* is the time spent waiting for
+a disk, not working.
+
+
 *Power* says how many watts are measured and what they cover: the board of a Raspberry Pi 5 without its USB ports, the
 processor of an Intel or AMD machine, or a whole laptop on its battery. Except on a battery, it needs the optional
 install step `power`; without a sensor the tile says *Not detected*. On a Raspberry Pi 4 or 5 it also adds up what the

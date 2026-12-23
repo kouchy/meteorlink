@@ -42,8 +42,7 @@ dev/run.sh --scenario running       # also: finished, idle, problems
 The page is the real one; the night, its meteors and its labels are simulated.
 
 **A real night, from videos.** The `demo` camera driver plays your own videos as if a camera gave them: Campaign
-records, replays and labels them as any night (marked *simulated*). On Linux or macOS, with numpy
-([Python packages](#python-packages)) and ffmpeg:
+records, replays and labels them as any night (marked *simulated*). On Linux or macOS, with ffmpeg:
 
 ```bash
 mkdir -p ~/meteorlink-demo/nights
