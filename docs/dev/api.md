@@ -25,7 +25,7 @@ reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteo
 
 | Route | Parameters | What |
 |---|---|---|
-| `GET /api/status` | | everything Monitor shows, and the heartbeat of the page: `cameras`, a block per camera (`runner`, `name`, `night`, `acq`, `fmdt`, `meteors`, `disk`, `phase`...), the first one that records also at the top; `recording`, how many cameras record; `presence`: `{"mode": "open"\|"roles", "count", "operators": [{"name", "since"}], "observers", "me": {"role", "name"}}` |
+| `GET /api/status` | `every` (how often the page asks, in s: the machine is measured as often) | everything Monitor shows, and the heartbeat of the page: `cameras`, a block per camera (`runner`, `name`, `night`, `acq`, `fmdt`, `meteors`, `disk`, `phase`...), the first one that records also at the top; `recording`, how many cameras record; `presence`: `{"mode": "open"\|"roles", "count", "operators": [{"name", "since"}], "observers", "me": {"role", "name"}}` |
 | `GET /api/defaults` | | what the Start form begins with |
 | `GET /api/cameras` | `fresh=1`: ask the drivers again | the cameras the drivers see, the manifests of the drivers |
 | `GET /api/preflight` | `camera=<driver:id>`, `settings=<JSON>`, `hours`, `folder`, `night`, `keep_gb` | the pre-flight checks: `{"checks": [{"name", "level": "ok"\|"warn"\|"error", "detail"}]}` |

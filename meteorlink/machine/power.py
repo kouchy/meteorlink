@@ -13,6 +13,7 @@ import re
 import time
 
 MEASURED = "run/meteorlink-power/state.json"   # written every 5 s by system/meteorlink-power
+WISH = "run/meteorlink-power/period"           # how often a page wants it, in seconds: made by that program, for our group
 UNIT = "etc/systemd/system/meteorlink-power.service"
 STALE_S = 20
 LOW_SUPPLY_V = 4.8                             # a Raspberry Pi warns below about 4.63 V, and its USB devices suffer before
@@ -80,6 +81,18 @@ def measured(root="/", now=None):
         return {k: d.get(k) for k in ("watts", "source", "covers", "supply_v")} if d["source"] and 0 <= age < STALE_S else None
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def ask(every, root="/"):
+    """Ask the root program to measure every `every` seconds (1 to 5) for the next seconds; None: nothing special."""
+    if every is None:
+        return
+    try:
+        with open(os.path.join(root, WISH), "r+") as f:   # r+: never made here
+            f.write("%d\n" % every)
+            f.truncate()
+    except OSError:
+        pass   # not installed, or an older one: every 5 s
 
 
 READERS = (battery, measured)   # the first that answers; the one that covers the most comes first

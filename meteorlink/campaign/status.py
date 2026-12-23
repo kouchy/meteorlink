@@ -196,12 +196,16 @@ def past_paths(folder):
 
 
 class SysMonitor:
+    """The load of the machine, measured by a thread: every PERIOD seconds, or as often as the pages open now ask (ask(),
+    their setting Refresh every). The curves and the alerts stay on means over PERIOD, whatever is asked."""
     PERIOD = 5.0
 
     def __init__(self):
         self.lock = threading.Lock()
         self.last, self.history = {}, []
-        self._cpu0, self._proc0, self._sw0, self._swin0, self._swin_since = None, {}, None, None, None
+        self._asked = {}                      # period asked by a page -> when it was last asked
+        self._shown, self._mean = None, None  # the counters at the last measure, and at the last one of the curves
+        self._swin_since = None
         self._temps = []   # (t, °C) every second over the last 30 s: the CPU package jumps to ~90 °C for < 0.5 s
                            # on turbo bursts, so a single reading every 5 s raised false "temperature high" alerts
 
@@ -248,8 +252,44 @@ class SysMonitor:
             return None
         return temps.get("x86_pkg_temp", max(temps.values()))
 
+    def ask(self, every):
+        """A page asks for news every `every` seconds: measured that often as long as it goes on."""
+        try:
+            every = float(every)
+        except (TypeError, ValueError):
+            return
+        if 1 <= every < self.PERIOD:
+            with self.lock:
+                self._asked[every] = time.monotonic()
+
+    def period(self):
+        """Seconds between two measures now: the shortest one asked, forgotten when nobody asks any more."""
+        now = time.monotonic()
+        with self.lock:
+            self._asked = {p: t for p, t in self._asked.items() if now - t < 3 * p + 3}
+            return min([self.PERIOD, *self._asked])
+
+    @staticmethod
+    def _rates(new, old, groups):
+        """What was used between two readings of the counters."""
+        r, dt, dt_tot = {}, new["t"] - old["t"], new["cpu"][0] - old["cpu"][0]
+        if dt_tot > 0:
+            r["cpu_pct"] = 100.0 * (1 - (new["cpu"][1] - old["cpu"][1]) / dt_tot)
+            r["iowait_pct"] = 100.0 * (new["cpu"][2] - old["cpu"][2]) / dt_tot
+        if dt <= 0:
+            return r
+        for g in groups:
+            mine = {k: v for k, v in new["procs"].items() if k[0] == g}
+            used = sum(100.0 * (ct - old["procs"][k][0]) / dt for k, (ct, _) in mine.items() if k in old["procs"])  # % of ONE core
+            r[g] = {"cpu_pct_core": used if mine else None, "rss_gb": sum(rss for _, rss in mine.values()) / 1e9 if mine else None}
+        if new["swap"] and old["swap"]:
+            r["swap_pages_s"] = (new["swap"][0] - old["swap"][0]) / dt
+            r["swap_in_s"] = (new["swap"][1] - old["swap"][1]) / dt
+        return r
+
     def sample(self):
-        now = time.time()
+        """One measure. The one that comes PERIOD after the last point of the curves also makes the next point."""
+        now, mono = time.time(), time.monotonic()
         tot, idle, iow = self._cpu_times()
         mem = self._meminfo()
         procs = scan_procs()
@@ -269,50 +309,40 @@ class SysMonitor:
         try:  # swap activity (pages/s): a big swap *usage* with no activity is just old pages, not memory pressure
             with open("/proc/vmstat") as f:
                 vm = dict(l.split() for l in f if l.startswith(("pswpin ", "pswpout ")))
-            sw = int(vm.get("pswpin", 0)) + int(vm.get("pswpout", 0))
-            swin = int(vm.get("pswpin", 0))
+            swap = int(vm.get("pswpin", 0)) + int(vm.get("pswpout", 0)), int(vm.get("pswpin", 0))
         except (OSError, ValueError):
-            sw = swin = None
+            swap = None
         try:  # kernel memory pressure (PSI): % of the last 10 s some task waited for memory
             with open("/proc/pressure/memory") as f:
                 snap["mem_psi_some10"] = float(f.readline().split()[1].split("=")[1])
         except (OSError, ValueError, IndexError):
             pass
-        if self._cpu0:
-            dt_tot = tot - self._cpu0[0]
-            if dt_tot > 0:
-                snap["cpu_pct"] = 100.0 * (1 - (idle - self._cpu0[1]) / dt_tot)
-                snap["iowait_pct"] = 100.0 * (iow - self._cpu0[2]) / dt_tot
-            dt = now - self._cpu0[3]
-            for g in groups:
-                used, rss, n = 0.0, 0, 0
-                for (gg, pid), (ct, r) in cur.items():
-                    if gg != g:
-                        continue
-                    n += 1
-                    rss += r
-                    if (gg, pid) in self._proc0:
-                        used += 100.0 * (ct - self._proc0[(gg, pid)][0]) / dt  # % of ONE core
-                snap[g] = {"cpu_pct_core": used if n else None, "rss_gb": rss / 1e9 if n else None}
-            if sw is not None and self._sw0 is not None:
-                snap["swap_pages_s"] = (sw - self._sw0) / dt
-                snap["swap_in_s"] = (swin - self._swin0) / dt
+        new = {"t": mono, "cpu": (tot, idle, iow), "procs": cur, "swap": swap}
+        if self._shown:
+            snap.update(self._rates(new, self._shown, groups))
+        self._shown = new
+        point = self._mean is None or mono - self._mean["t"] >= self.PERIOD - 0.5
+        mean = self._rates(new, self._mean, groups) if point and self._mean else {}
         # Real memory pressure, not the kernel's routine swap-out of idle pages (swappiness 60 swaps cold pages out
         # in bursts to keep the page cache even with GBs available): sustained swap-IN (active programs waiting for
         # their pages back) for >= 30 s, or a kernel memory pressure (PSI some avg10) above 10 %.
-        if (snap.get("swap_in_s") or 0) > 100:
-            self._swin_since = self._swin_since or now
-        else:
-            self._swin_since = None
+        if point:
+            self._mean = new
+            self._swin_since = (self._swin_since or now) if (mean.get("swap_in_s") or 0) > 100 else None
+        for k in ("swap_pages_s", "swap_in_s"):   # over PERIOD: a second without swap does not end a pressure
+            v = mean.get(k) if point else self.last.get(k)
+            if v is None:
+                snap.pop(k, None)
+            else:
+                snap[k] = v
         snap["swap_in_sustained_s"] = now - self._swin_since if self._swin_since else 0
         snap["mem_pressure"] = snap["swap_in_sustained_s"] >= 30 or (snap.get("mem_psi_some10") or 0) > 10
-        self._cpu0, self._proc0, self._sw0, self._swin0 = (tot, idle, iow, now), cur, sw, swin
         with self.lock:
             self.last = snap
-            if "cpu_pct" in snap:
-                self.history.append({"t": now, "cpu": round(snap["cpu_pct"], 1), "ram": round(snap["ram_used_gb"], 2),
-                                     "fmdt_cpu": round((snap.get("fmdt") or {}).get("cpu_pct_core") or 0, 1),
-                                     "iowait": round(snap.get("iowait_pct", 0), 1)})
+            if "cpu_pct" in mean:
+                self.history.append({"t": now, "cpu": round(mean["cpu_pct"], 1), "ram": round(snap["ram_used_gb"], 2),
+                                     "fmdt_cpu": round((mean.get("fmdt") or {}).get("cpu_pct_core") or 0, 1),
+                                     "iowait": round(mean.get("iowait_pct", 0), 1)})
                 del self.history[:-4320]  # 6 h
 
     def _temp_tick(self):
@@ -328,15 +358,17 @@ class SysMonitor:
         return {"temp_avg30_c": sum(v) / len(v), "temp_max30_c": max(v)} if v else {}
 
     def loop(self):
-        n = 0
+        last = None
         while True:
             try:
                 self._temp_tick()
-                if n % int(self.PERIOD) == 0:
+                every = self.period()
+                power.ask(every if every < self.PERIOD else None)
+                if last is None or time.monotonic() - last >= every - 0.5:
+                    last = time.monotonic()
                     self.sample()
             except Exception as e:  # keep sampling whatever happens
                 print("sysmon:", e, flush=True)
-            n += 1
             time.sleep(1.0)
 
     def status(self, max_points=360):
@@ -445,7 +477,7 @@ def build_status():
                 disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
         camera_alerts(now, b, many, alert)
 
-    clock = CLOCK.get()
+    clock = CLOCK.get(min(CLOCK.ttl, 2 * SYSMON.period()))
     r["clock"] = {k: v for k, v in clock.items() if k not in ("tracking", "sources")}
     sysm = SYSMON.status()
     r["sys"] = sysm
@@ -475,7 +507,7 @@ def build_status():
                   "until below 85 °C)" % (tc, TEMP_HOT["max"]), key="temp|%s" % ("100" if err else "90"))
         else:
             TEMP_HOT["max"] = None
-    gps = GPS.get()
+    gps = GPS.recent()   # gpspipe listens for some seconds: the page does not wait for it
     r["gps"] = gps
 
     # the problems the drivers report of their cameras (USB 2...): of the cameras that record during a night

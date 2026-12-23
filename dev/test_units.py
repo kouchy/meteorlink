@@ -7,6 +7,7 @@ on pseudo terminals). Nothing of the machine is used.
 """
 
 import importlib.util
+import io
 import os
 import shutil
 import sys
@@ -210,6 +211,91 @@ class Sounds(unittest.TestCase):
             self.assertEqual(power.usb_power(dev, tree)[0], 896)
             plug("2-1", 100, b"hub", b"09", b"80")           # a hub powered by the port: counted, with what is behind it
             self.assertEqual(power.usb_power(dev, tree)[0], 1892)
+
+class Load(unittest.TestCase):
+    """The load of the machine: measured as often as the pages ask, the curves and the alerts over 5 s."""
+
+    def setUp(self):
+        from meteorlink.campaign import status
+        self.st, self.clock, self.mon = status, [1000.0], status.SysMonitor()
+        self.cpu, self.swap = [0, 0, 0], [0]
+        self.mon._cpu_times = lambda: tuple(self.cpu)
+        self.mon._meminfo = lambda: {"MemTotal": 8 * 10**9, "MemAvailable": 6 * 10**9}
+        self.mon._temp = lambda: 50.0
+        real = open
+
+        def fake_open(path, *a, **k):
+            if path == "/proc/vmstat":
+                return io.StringIO("pswpin %d\npswpout 0\n" % self.swap[0])
+            if path == "/proc/pressure/memory":
+                raise OSError
+            return real(path, *a, **k)
+        for p in (mock.patch.object(status.time, "monotonic", lambda: self.clock[0]), mock.patch.object(status.time, "time", lambda: self.clock[0]),
+                  mock.patch.object(status, "scan_procs", lambda: {"acq": [], "preview": [], "fmdt": []}),
+                  mock.patch.object(status, "open", fake_open, create=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def second(self, busy, swapped=0):
+        self.clock[0] += 1
+        self.cpu[0] += 100
+        self.cpu[1] += 100 - busy
+        self.swap[0] += swapped
+        self.mon.sample()
+        return self.mon.last
+
+    def test_period(self):
+        self.assertEqual(self.mon.period(), 5)
+        for bad in (None, "", "x", "0", "-3", "nan", "10"):
+            self.mon.ask(bad)
+        self.assertEqual(self.mon.period(), 5)
+        self.mon.ask("2")
+        self.mon.ask("1")
+        self.assertEqual(self.mon.period(), 1)
+        self.clock[0] += 7    # the page at 1 s was closed, the one at 2 s still counts
+        self.assertEqual(self.mon.period(), 2)
+        self.clock[0] += 3
+        self.assertEqual(self.mon.period(), 5)
+
+    def test_means(self):
+        self.mon.sample()
+        shown = [round(self.second(b)["cpu_pct"]) for b in (10, 20, 30, 40, 50)]
+        self.assertEqual(shown, [10, 20, 30, 40, 50])                       # each second as it was
+        self.assertEqual([h["cpu"] for h in self.mon.history], [30.0])      # one point of the curve, the mean of the 5 s
+
+    def test_pressure(self):
+        """Swapped in one second out of two: still a pressure after 30 s, as with one measure every 5 s."""
+        self.mon.sample()
+        for i in range(45):
+            last = self.second(10, 1000 if i % 2 else 0)
+        self.assertTrue(last["mem_pressure"])
+        for i in range(6):
+            last = self.second(10)
+        self.assertFalse(last["mem_pressure"])
+
+    def test_slow_value(self):
+        """Cached.recent(): the old value at once, the new one made in the background."""
+        from meteorlink import core
+        go, n = threading.Event(), [0]
+
+        def slow():
+            n[0] += 1
+            if n[0] > 1:
+                go.wait(5)
+            return n[0]
+        c = core.Cached(20, slow)
+        self.assertEqual(c.recent(), 1)
+        self.clock[0] += 21
+        self.assertEqual((c.recent(), c.recent()), (1, 1))
+        go.set()
+        for _ in range(200):
+            if c.v == 2:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual((c.recent(), n[0]), (2, 2))
+        self.clock[0] += 1000                                               # nobody asked for long: not an old value
+        self.assertEqual(c.recent(), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

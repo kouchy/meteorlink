@@ -858,7 +858,7 @@ remove_cpu() {
 
 # ================================================================================================================ #
 # power: Linux gives the measures of power to root only. A small service reads them and writes one file that everybody
-# can read; it takes no input and changes nothing.
+# can read; it changes nothing. The group of the user may only tell it how often to measure (1 to 5 s).
 # ================================================================================================================ #
 gen_power_unit() {
     cat << EOF
@@ -866,6 +866,7 @@ gen_power_unit() {
 Description=MeteorLink: power used by the machine, measured for Monitor
 [Service]
 ExecStart=$POWER_PROG
+Group=$(id -gn)
 Restart=on-failure
 RestartSec=30
 RuntimeDirectory=meteorlink-power

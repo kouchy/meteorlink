@@ -1,10 +1,12 @@
 #!/usr/bin/python3 -I
 """Measure the power this machine uses, for the tile Power of MeteorLink. Run as root by meteorlink-power.service.
 
-    meteorlink-power            measures every 5 s, writes /run/meteorlink-power/state.json (readable by everybody)
+    meteorlink-power            measures every 5 s (or 1 to 4 s when a page asks for it), writes /run/meteorlink-power/state.json (readable by everybody)
     meteorlink-power once       one measure, printed; nothing is written
 
-Linux gives these measures to root only. This program takes no input and changes nothing: the page reads its file.
+Linux gives these measures to root only. This program changes nothing: the page reads its file. Its only input is a
+number of seconds between two measures, 1 to 5, that the group of the service may write in the file `period`: it is
+followed as long as it is written again, so that nothing is measured faster than somebody looks.
 One reader per kind of machine, the first that finds its own is used:
 - Raspberry Pi 5: the currents and voltages of the power chip, asked with vcgencmd. The chip feeds the board
   (processor, memory...), not the USB ports: what is plugged in is not in the sum;
@@ -13,7 +15,7 @@ A machine with neither (a virtual machine, another board): the file says so and 
 
 Installed by `install/install.sh --only power`. Standard library only; it imports nothing of MeteorLink. The energy
 counters stay closed to the other users on purpose: read fast enough, they can betray what a program computes. This
-file only gives an average over 5 s.
+file only gives an average over 1 s at least.
 """
 
 import glob
@@ -26,6 +28,8 @@ import time
 
 OUT = "/run/meteorlink-power/state.json"   # the folder is made by systemd (RuntimeDirectory)
 PERIOD = 5
+WISH = "/run/meteorlink-power/period"
+WISH_S = 10          # a wish older than that is forgotten
 VCGENCMD = "/usr/bin/vcgencmd"
 RAIL = re.compile(r"^\s*(\w+)_([AV])\s+(?:current|volt)\(\d+\)=([0-9.]+)[AV]\s*$", re.M)
 
@@ -103,6 +107,22 @@ def reader():
     return next((r for r in (c() for c in READERS) if r.ok), None)
 
 
+def offer(path=WISH):
+    """Make the file where the group of the service (that of the user of MeteorLink) says how often to measure."""
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o660))
+    os.chmod(path, 0o660)
+
+
+def period(path=WISH, now=None):
+    """Seconds between two measures now."""
+    try:
+        with open(path, "rb") as f:
+            age, said = (time.time() if now is None else now) - os.fstat(f.fileno()).st_mtime, f.read(8).strip()
+    except OSError:
+        return PERIOD
+    return max(1, min(PERIOD, int(said))) if said.isdigit() and 0 <= age < WISH_S else PERIOD
+
+
 def write(state, path=OUT):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -120,8 +140,14 @@ def main(argv):
         state = {"source": None}
         print(json.dumps(state)) if argv else write(state)
         return 0
+    if not argv:
+        offer()
+    last = time.monotonic()
     while True:
-        time.sleep(1 if argv else PERIOD)
+        time.sleep(1)
+        if not argv and time.monotonic() - last < period() - 0.5:
+            continue
+        last = time.monotonic()
         got = r.measure()
         # mono: seconds since the boot, the same for every program; the clock itself may jump (GPS)
         state = dict(got or {"watts": None}, source=r.source, covers=r.covers, mono=time.monotonic())

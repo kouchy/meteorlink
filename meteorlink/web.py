@@ -35,7 +35,7 @@ from meteorlink.recording.review import (
     replay_sources, replay_video, web_clip,
 )
 from meteorlink.recording import video
-from meteorlink.campaign.status import build_status, past_paths
+from meteorlink.campaign.status import SYSMON, build_status, past_paths
 from meteorlink.campaign.units import UNITS
 
 def acknowledge(p):
@@ -172,7 +172,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_status(self, q):
         """/api/status: the state of the night, the processes and the disks (status.build_status), with who is
-        connected. Also the heartbeat of the page: the people connected are counted from it."""
+        connected. Also the heartbeat of the page: the people connected are counted from it. every: how often the page
+        asks, in seconds; the machine is measured as often (SysMonitor)."""
+        SYSMON.ask(q.get("every"))
         return self.send_json(200, dict(build_status(), presence=ROLES.presence(self.identify())))
 
     def get_defaults(self, q):

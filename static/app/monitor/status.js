@@ -1,4 +1,5 @@
 import {$, api, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
+import {refreshS} from '../base/refresh.js';
 import {PAL, tok, US} from '../base/theme.js';
 import {updActions} from '../availability.js';
 import {tickClock, tzLabel} from '../header.js';
@@ -261,7 +262,7 @@ export function render(s) {
   MON.prevWas = !!(s.preview && s.preview.running);
 }
 export async function poll() {
-  const raw = await api('/api/status');
+  const raw = await api('/api/status?every=' + refreshS());   // the machine is measured as often as it is asked
   if (raw.error) {
     const s = raw;
     if (!s.offline) notify('error', 'Status not available: ' + s.error);

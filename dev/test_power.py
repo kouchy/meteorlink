@@ -87,6 +87,23 @@ H.write({"source": None}, out)
 check("the file can be read by everybody", os.stat(out).st_mode & 0o777 == 0o644)
 check("an unknown word is refused", H.main(["set"]) == 2)
 
+wish = os.path.join(root, "period")
+check("how often: 5 s when nobody asks", H.period(wish) == 5)
+H.offer(wish)
+check("... the group may write it, not the others", os.stat(wish).st_mode & 0o777 == 0o660)
+check("... an empty file changes nothing", H.period(wish) == 5)
+
+
+def asked(text, age=1):
+    with open(wish, "w") as f:
+        f.write(text)
+    return H.period(wish, now=os.stat(wish).st_mtime + age)
+
+
+check("... followed, within 1 to 5 s", [asked(x) for x in ("1\n", "2\n", "0", "60")] == [1, 2, 1, 5])
+check("... anything else is ignored", [asked(x) for x in ("-1", "1.5", "x", "1 2")] == [5] * 4)
+check("... and forgotten when it is no longer written", asked("1", age=11) == 5 and asked("1", age=-60) == 5)
+
 print("what the page shows")
 root = tempfile.mkdtemp()
 s = power.state(root)
@@ -115,6 +132,15 @@ s = power.state(root)
 check("a laptop on its battery: the whole machine", near(s["watts"], 18.0) and s["covers"] == "the whole machine", s)
 put(root, B + "BAT0/status", "Charging")
 check("a battery being charged says nothing of the machine", power.battery(root) is None)
+
+power.ask(1, root)
+check("asking: nothing is made when the root program is not there", not os.path.exists(os.path.join(root, power.WISH)))
+put(root, power.WISH, "4 and more\n")
+power.ask(None, root)
+check("... nobody asks: not written", open(os.path.join(root, power.WISH)).read() == "4 and more\n")
+power.ask(2.0, root)
+check("... written as a number of seconds the root program reads", open(os.path.join(root, power.WISH)).read() == "2\n"
+      and H.period(os.path.join(root, power.WISH)) == 2)
 
 print("%d checks, %d failed" % tuple(CHECKS))
 sys.exit(1 if CHECKS[1] else 0)

@@ -28,6 +28,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   the machine restarts (install step `cpu`).
 - Monitor, tile Power: the watts measured and what they cover (Raspberry Pi 5, Intel and AMD through RAPL, a battery in
   use), and what the USB devices of a Raspberry Pi may ask, device by device in a bubble (install step `power`).
+- *Refresh every* (⚙) is followed by the machine: processor, memory, temperature and power are measured as often as the
+  pages open ask, 1 s at least, and every 5 s when nobody asks. The curves and the alerts keep means over 5 s.
 - Monitor, tile CPU: the frequency now and the mode of the processor.
 - Machine tab, section Chrony: what the signs and the columns of the sources mean.
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,
@@ -79,6 +81,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 - A disk that was not properly unmounted (exFAT, FAT: unplugged or cut while it was written) is mounted read-only by
   Campaign, and an alert says so; the page asks before it writes on it. It was mounted for writing without a word.
+- The page no longer waits some seconds for the GPS three times a minute.
 - The SD card a Raspberry Pi runs on was listed among the external disks, with a button to unmount it.
 - Start warns when the camera and the disks may ask more current than the USB ports of a Raspberry Pi give.
 - Without `pw-cat` the machine tried to play its sounds every second, with a line in the log each time.

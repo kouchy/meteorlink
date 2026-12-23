@@ -128,10 +128,20 @@ class Cached:
     def __init__(self, ttl, fn):
         self.ttl, self.fn, self.t, self.v, self.lock = ttl, fn, 0.0, None, threading.Lock()
 
-    def get(self):
+    def get(self, ttl=None):
         """The value, computed again by fn() when older than ttl seconds."""
         with self.lock:
-            if time.time() - self.t > self.ttl:
+            if time.time() - self.t > (self.ttl if ttl is None else ttl):
                 self.v = self.fn()
                 self.t = time.time()
             return self.v
+
+    def recent(self):
+        """The value at once, for a slow fn(): when it is older than ttl it is computed again in the background, for the
+        next time. Waits only for the first value, or when the last one is much too old (3 ttl)."""
+        age = time.time() - self.t
+        if not self.t or not 0 <= age <= 3 * self.ttl:
+            return self.get()
+        if age > self.ttl and not self.lock.locked():
+            threading.Thread(target=self.get, daemon=True).start()
+        return self.v
