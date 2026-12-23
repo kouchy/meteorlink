@@ -208,7 +208,7 @@ function netForm() {
       <label class="nf-manual">Name servers (DNS) <input id="nfDns" size="22" class="mono" placeholder="192.168.1.1, 1.1.1.1" value="${esc(manual ? x.dns || '' : '')}"></label>
     </div>
     <ul class="netwarn" id="nfWarn" aria-live="polite"></ul>
-    <div class="row"><button class="btn primary" id="nfApply">Apply</button><button class="btn" id="nfCancel">Cancel</button>
+    <div class="row acts"><button class="btn primary" id="nfApply">Apply</button><button class="btn" id="nfCancel">Cancel</button>
       <span class="note">undone by itself after ${Math.round(((NETW.ch || {}).rollback_s || 120) / 60)} minutes unless you keep it</span></div></div>`;
   const sync = () => {
     const r = nfv('nfRole'), m = nfv('nfMethod');
@@ -274,7 +274,7 @@ function wifiForm(x, box) {
     <div class="nf-client" id="nfSeen"><span class="note">looking for the networks around…</span></div>
     <div class="nf-client" id="nfKnownBox"></div>
     <ul class="netwarn" id="nfWarn" aria-live="polite"></ul>
-    <div class="row"><button class="btn primary" id="nfApply">Apply</button><button class="btn" id="nfCancel">Cancel</button>
+    <div class="row acts"><button class="btn primary" id="nfApply">Apply</button><button class="btn" id="nfCancel">Cancel</button>
       <span class="note">undone by itself after ${Math.round(((NETW.ch || {}).rollback_s || 120) / 60)} minutes unless you keep it</span></div></div>`;
   const known = () => (NETW.ch || {}).known || [];
   const kn = s => known().find(c => c.ssid === s);
