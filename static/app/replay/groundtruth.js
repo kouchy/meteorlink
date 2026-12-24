@@ -297,9 +297,11 @@ export function gtBar() {
     : GT.arm === 'link' ? `<span class="lvl warn">Click every FMDT marker that is ${e ? gtName(e) : 'this object'} (timeline or image; tick “Stars & noise” in Draw to see them all). Click one again to take it away. q (or Esc) when done.</span>`
     : GT.arm === 'end' ? '<span class="lvl warn">Go to the LAST frame where the object is visible (← →), then click it in the image.</span>'
     : e ? '<details class="gtmore"><summary>Adjusting with the mouse</summary><ul><li><b>Time window</b>: drag the ends of the label on the timeline (zoom in first).</li><li><b>Start / end</b>: on the frame where the object appears (disappears), drag the square (the round) in the image: it slides along the line of the object and takes this frame.</li><li><b>Shift + drag</b>: free move, position only.</li></ul></details>' : '';
-  // aiming at an object: a ring with a tiny dot in its centre (FPS style), the object stays visible inside the ring
+  // aiming at an object: a tiny dot in the centre of a square for its start, of a ring for its end, the shapes the two
+  // points have on the image (draw.js); the object stays visible inside. The start once placed, the square turns
+  // into the ring: the end comes next.
   const aimCol = (GT.sel && GTC[GT.sel.class]) || (GT.trk && (FKC[GT.trk.type] || FKC.noise)) || PAL.aim;
-  $('#r_img').style.cursor = GT.arm ? `url("${aimCursor(aimCol)}") 16 16, crosshair` : '';
+  $('#r_img').style.cursor = GT.arm ? `url("${aimCursor(aimCol, GT.arm === 'start')}") 16 16, crosshair` : '';
 }
 // The ground truth shown, not changed: what each label is, where it starts and ends, which FMDT tracks are the same object.
 function gtBarRO(D) {
@@ -331,10 +333,12 @@ function gtBarRO(D) {
   $('#gt_hint').innerHTML = '';
   $('#r_img').style.cursor = '';
 }
-function aimCursor(col) {   // ring + tiny centre dot, in the colour of the object being placed (black outline: seen on any sky)
+// square (the start of an object) or ring + tiny centre dot, in the colour of the object being placed (black outline: seen on any sky)
+function aimCursor(col, square) {
+  const shape = square ? 'rect x="5.5" y="5.5" width="22" height="22"' : 'circle cx="16.5" cy="16.5" r="11"';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="33" height="33" viewBox="0 0 33 33">` +
-    `<circle cx="16.5" cy="16.5" r="11" fill="none" stroke="#000" stroke-opacity="0.75" stroke-width="3.4"/>` +
-    `<circle cx="16.5" cy="16.5" r="11" fill="none" stroke="${col}" stroke-width="1.6"/>` +
+    `<${shape} fill="none" stroke="#000" stroke-opacity="0.75" stroke-width="3.4"/>` +
+    `<${shape} fill="none" stroke="${col}" stroke-width="1.6"/>` +
     `<circle cx="16.5" cy="16.5" r="1.5" fill="#000" fill-opacity="0.75"/><circle cx="16.5" cy="16.5" r="0.9" fill="${col}"/></svg>`;
   return 'data:image/svg+xml,' + encodeURIComponent(svg);
 }

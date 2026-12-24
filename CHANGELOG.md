@@ -76,6 +76,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Viewer: the aiming cursor of the ground truth is a square for the start of an object and a ring for its end, the
+  shapes the two points have on the image; the start once clicked, the square turns into the ring.
 - Viewer: with the transfer "zstd (wasm)", the image is rebuilt from its bit planes by the WebAssembly module that
   already decompressed it, no longer in JavaScript, and the pixels of a compact form (deflate, zstd) are drawn without
   the browser making a bitmap of them first: 11.9 to about 5.3 ms per image of 1920 x 1200 in the page (Chrome on a
