@@ -20,6 +20,8 @@ from meteorlink.core import CFG, HERE, run
 _LIB = {}
 _LOCK = threading.Lock()
 _PROBE = {}          # driver -> (time, result)
+_TOOK = {}           # driver -> seconds its last probe took
+_LOOKING = set()     # drivers whose probe runs in the background (probe_cached)
 _LOOK = {"t": 0.0, "busy": False}   # the look of camera_problems() in the background
 PROBE_TTL_S = 10
 
@@ -102,12 +104,43 @@ def probe(name, fresh=False):
     if not os.access(d["binary"], os.X_OK):
         r = {"cameras": [], "error": "%s is not built or not executable (install/install.sh)" % d["binary"]}
     else:
+        t0 = time.time()
         rc, js, out = _json_of([d["binary"], "probe"] + search_args(name), 20)
         r = ({"cameras": js.get("cameras") or [], "error": None} if rc == 0 and js else
              {"cameras": [], "error": last_line(out) or "probe failed (exit %s)" % rc})
+        with _LOCK:
+            _TOOK[name] = time.time() - t0
     with _LOCK:
         _PROBE[name] = (time.time(), r)
     return r
+
+
+def probe_cached(name):
+    """What one driver saw at its last probe, without waiting for one: None before the first, or when the last is too
+    old to say anything. For what is asked at each refresh of the page (the status of a night): a probe may take
+    seconds (the demo driver asks ffprobe about every video), and the page must not wait for it. A look older than
+    PROBE_TTL_S is made again in the background, one at a time per driver, and no more often than ten times what the
+    last one took: a slow probe does not take a core from the night."""
+    now = time.time()
+    with _LOCK:
+        hit = _PROBE.get(name)
+        every = max(PROBE_TTL_S, 10 * _TOOK.get(name, 0))
+        look = (hit is None or now - hit[0] >= every) and name not in _LOOKING
+        if look:
+            _LOOKING.add(name)
+    if look:
+        threading.Thread(target=_look_one, args=(name,), daemon=True, name="camera-seen").start()
+    return hit[1] if hit and now - hit[0] < 3 * every + 30 else None
+
+
+def _look_one(name):
+    try:
+        probe(name, fresh=True)
+    except Exception:   # noqa: BLE001 (a background look: the next one tries again)
+        pass
+    finally:
+        with _LOCK:
+            _LOOKING.discard(name)
 
 
 def camera_problems(look_again_s=300, night_driver=None, look=True):

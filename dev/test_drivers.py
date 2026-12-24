@@ -184,6 +184,43 @@ def test_manifests(tmp):
     return "%d settings, %d checks (v4l2)" % (len(m["settings"]), len(m["checks"]))
 
 
+def test_probe_never_waited_for(tmp):
+    """drivers.probe_cached (the status of a night): the answer comes at once, the probe runs in the background, one at
+    a time, and a slow one is not started again before ten times what it took."""
+    from meteorlink.campaign import drivers
+    calls, keep = [], (drivers.get, drivers._json_of, drivers.search_args, drivers.PROBE_TTL_S)
+    drivers.get = lambda name: {"binary": sys.executable, "name": name}
+
+    def slow(cmd, timeout):
+        calls.append(time.time())
+        time.sleep(0.5)
+        return 0, {"cameras": [{"id": "c%d" % len(calls)}]}, ""
+    drivers._json_of, drivers.search_args, drivers.PROBE_TTL_S = slow, (lambda name: []), 0.2
+    try:
+        for d in (drivers._PROBE, drivers._TOOK):
+            d.pop("slowdrv", None)
+        t0 = time.time()
+        first = [drivers.probe_cached("slowdrv") for _ in range(5)]
+        assert first == [None] * 5 and time.time() - t0 < 0.3, (first, time.time() - t0)   # not waited for, one probe only
+        time.sleep(0.9)
+        assert len(calls) == 1, calls
+        assert drivers.probe_cached("slowdrv")["cameras"][0]["id"] == "c1"   # 0.4 s old, the TTL is 0.2 s: but it took 0.5 s
+        time.sleep(0.3)
+        assert len(calls) == 1, calls                                       # not again before 10 x 0.5 s
+        drivers._TOOK["slowdrv"] = 0.01                                     # a quick probe: again after the TTL
+        t0 = time.time()
+        assert drivers.probe_cached("slowdrv")["cameras"][0]["id"] == "c1" and time.time() - t0 < 0.3
+        time.sleep(0.9)
+        assert len(calls) == 2 and drivers.probe_cached("slowdrv")["cameras"][0]["id"] == "c2", calls
+        with drivers._LOCK:
+            drivers._PROBE["slowdrv"] = (time.time() - 3600, drivers._PROBE["slowdrv"][1])
+        assert drivers.probe_cached("slowdrv") is None                      # an hour old: says nothing of now
+        time.sleep(0.9)
+    finally:
+        drivers.get, drivers._json_of, drivers.search_args, drivers.PROBE_TTL_S = keep
+    return "%d probes for 9 questions" % len(calls)
+
+
 def test_settings_refused(tmp):
     """A settings file with an unknown name, a wrong type or a value out of range: exit 1, nothing written."""
     cases = {"unknown": "exposure = 3\n", "type": 'width = "big"\n', "range": "fps = 1000.0\n",

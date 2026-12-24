@@ -150,6 +150,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Monitor during a night: the status no longer waits for the camera driver to look for its cameras (every 10 s it
+  made the page wait as long as the probe took: 2 to 4 s with the demo driver on a Raspberry Pi 5, where each video of
+  the playlist is asked about). The look is made in the background, and no more often than ten times what it takes.
 - Monitor: **Set the end** and **Back to the planned end** are dimmed for an observer, as the other actions (the
   machine already refused them).
 - Viewer: Esc with the *Image* or *Draw* panel, the *Show*, *Columns* or *Stats* list or the list of the cameras open

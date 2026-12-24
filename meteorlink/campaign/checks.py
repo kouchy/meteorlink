@@ -107,14 +107,15 @@ GPS = Cached(20, check_gps)
 
 
 def camera_seen(key):
-    """The camera of a night ("driver:id") is still seen by its driver (probe, kept 10 s): True, False, or None when the
-    driver cannot say."""
+    """The camera of a night ("driver:id") was seen by its driver at its last probe: True, False, or None when the
+    driver cannot say or has not looked yet. Never waits: the probe is made again in the background
+    (drivers.probe_cached), the status of the night is asked at each refresh of the page."""
     from meteorlink.campaign import drivers
     name = (key or "").partition(":")[0]
     if not drivers.get(name):
         return None
-    p = drivers.probe(name)
-    if p["error"]:
+    p = drivers.probe_cached(name)
+    if p is None or p["error"]:
         return None
     cid = key.partition(":")[2]
     return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])

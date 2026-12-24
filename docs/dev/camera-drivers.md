@@ -971,7 +971,7 @@ Each line is a moment of the life of a camera in Campaign, with the command behi
 | Stop the night | `stop.json` and SIGTERM to the night runner, which passes SIGTERM to the driver | `campaign/nightctl.py`, `campaign/nightrun.py` |
 | Restart FMDT with new settings | SIGUSR1 to the night runner, which sends SIGUSR1 to the driver: it closes the FIFO, FMDT ends, the runner starts it again | `campaign/fmdt.py`, `campaign/nightrun.py` |
 | Know the settings, codecs, rates | the manifest (`driver.toml`), read by `drivers/common/mldriver.py` | `campaign/drivers.py` |
-| Know that the camera stays there | `probe` again during the night (its answer kept 10 s): an error when a real camera is no longer seen | `campaign/checks.py`, `campaign/status.py` |
+| Know that the camera stays there | `probe` again during the night, in the background (every 10 s, or ten times what the probe takes when that is longer: the status never waits for it): an error when a real camera is no longer seen | `campaign/checks.py`, `campaign/status.py` |
 
 What the folder of a camera holds is generic: [raw segments](../segment-format.md), their `.csv`, `session_*.json`,
 `acquisition.log`. The readers of MeteorLink (Viewer, Catalog, `meteorlink.recording.formats`) never ask which camera
