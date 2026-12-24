@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- Machine: a button next to each command to run by hand (Machine configuration, network, RDP) copies the command
+  alone; what was written around it ("then reboot the machine") is now beside the command, not in it.
 - Campaign: in the notification center, a button next to each message (active alert or history) copies its text.
 - **MeteorLink Campaign**: several cameras in one night, each with its own tab in Start (driver, settings,
   compression, folder of the nights, FMDT preset), one line per acquisition above the Start button.

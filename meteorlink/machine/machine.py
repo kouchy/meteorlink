@@ -576,8 +576,9 @@ def install_step(*steps, here=None, home=None):
 
 def checks():
     c = []
-    def add(name, ok, detail, fix=None):
-        c.append({"name": name, "ok": ok, "detail": detail, "fix": fix})
+    def add(name, ok, detail, fix=None, before=None, after=None):
+        # fix: the command alone (the page copies it as it is); before / after: what to read around it
+        c.append({"name": name, "ok": ok, "detail": detail, "fix": fix, "fix_before": before, "fix_after": after})
 
     rc, o = run(["systemctl", "is-enabled", "sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target"])
     st = o.split()
@@ -594,7 +595,7 @@ def checks():
     on_gps = "(GPS)" in (ref or "")
     ok = on_gps if chosen == "gps" else (rc == 0 and not on_gps and "0.0.0.0" not in (ref or "")) if chosen == "internet" else False
     add("Clock on the chosen source", ok, "chosen: %s; chrony reference: %s" % ({"gps": "GPS", "internet": "Internet"}.get(chosen, chosen), ref),
-        "choose the source in the section Chrony of this tab; if its buttons are refused: " + install_step("timesource"))
+        install_step("timesource"), before="choose the source in the section Chrony of this tab; if its buttons are refused:")
     if os.access("/etc/polkit-1/rules.d", os.R_OK):
         rules = [r for r in glob.glob("/etc/polkit-1/rules.d/*meteor-disks*")]
         ok, det = bool(rules), ", ".join(rules) or "no polkit rule"
@@ -630,12 +631,12 @@ def checks():
     rc, o = run(["id", "-nG"])
     aud = "audio" in o.split()
     add("Jack / HDMI usable (group audio)", aud, "groups: " + o.strip(),
-        install_step(*(("audio-group", "audio-greeter") if desktop else ("audio-group",))) + " ; then reboot the machine (not during a night)")
+        install_step(*(("audio-group", "audio-greeter") if desktop else ("audio-group",))), after="then reboot the machine (not during a night)")
     if not desktop:
         return c
     idx = indexer_status()
     add("File indexer disabled", not idx["enabled"], "localsearch-3: " + idx["unit_state"],
-        install_step("indexer-off") + " (or the switch of the Indexer section above)")
+        install_step("indexer-off"), after="or the switch of the Indexer section above")
     return c
 
 

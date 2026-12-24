@@ -1,4 +1,4 @@
-import {$, api, ask, ASK, busy, CUR_TAB, esc, fmtDur, notify, num, ROLE} from './base/core.js';
+import {$, api, ask, ASK, busy, cmdBox, CUR_TAB, esc, fmtDur, notify, num, ROLE} from './base/core.js';
 import {refreshS} from './base/refresh.js';
 import {MIX, MIX_ROWS, MIXB, mixSaveB, playSound, SB, sndCtx, sndShow} from './sounds.js';
 
@@ -86,7 +86,7 @@ export async function mcChecks() {
   const st = c => c.ok ? ['ok', 'check', 'ok'] : c.ok === false ? ['warn', 'triangle-alert', 'to fix'] : ['unk', 'info', 'cannot be checked'];
   $('#mcChk').innerHTML = r.error ? `<tr><td class="lvl error">${esc(r.error)}</td></tr>` : '<tr><th></th><th>setting</th><th>state</th><th>to fix (run it yourself on the machine)</th></tr>' + r.checks.map(c => `<tr class="${st(c)[0]}">
     <td class="ic" title="${st(c)[2]}"><ui-icon name="${st(c)[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
-    <td class="dt">${esc(c.detail)}</td><td class="fx">${c.ok || !c.fix ? '' : `<code class="cmd" title="Click to select the whole command">${esc(c.fix)}</code>`}</td></tr>`).join('');
+    <td class="dt">${esc(c.detail)}</td><td class="fx">${c.ok || !c.fix ? '' : cmdBox(c.fix, c.fix_before, c.fix_after)}</td></tr>`).join('');
 }
 
 // ---------------- Machine tab: Wi-Fi access point and RDP server (read-only) ----------------
@@ -99,7 +99,7 @@ const NET_LVL = {ok: ['ok', 'check', 'ok'], warn: ['warn', 'triangle-alert', 'to
 const netRows = rows => '<tr><th></th><th>setting</th><th>state</th><th>command (run it yourself on the machine)</th></tr>' + rows.map(c => { const l = NET_LVL[c.level] || NET_LVL.info; return `<tr class="${l[0]}">
     <td class="ic" title="${l[2]}"><ui-icon name="${l[1]}"></ui-icon></td><td class="nm">${esc(c.name)}</td>
     <td class="dt"><span class="vl">${esc(c.value)}</span>${c.detail ? '<br>' + esc(c.detail) : ''}</td>
-    <td class="fx">${c.cmd ? `<code class="cmd" title="Click to select the whole command">${esc(c.cmd)}</code>` : ''}</td></tr>`; }).join('');
+    <td class="fx">${c.cmd ? cmdBox(c.cmd) : ''}</td></tr>`; }).join('');
 const netSel = id => { const n = getSelection().anchorNode; return !!n && !getSelection().isCollapsed && $(id).contains(n); };   // a command being selected is not redrawn
 // ---- the Wi-Fi in detail: a dialog opened from its line (Details), kept up to date while it is open ----
 const wifiBad = w => { const r = ((w || {}).rows || []).find(c => ['warn', 'error'].includes(c.level)); return r ? `${r.name}: ${r.value}` : ''; };   // what the button warns about

@@ -46,16 +46,36 @@ function ntfCopyBtn(id, msg) {
   return `<button class="ntfcp${c ? ' done' : ''}" type="button" data-ntf="${id}" title="${c ? (c.ok ? 'Copied' : 'Cannot copy here: select the text') : 'Copy this message'}" aria-label="Copy this message">` +
     `<ui-icon name="${c ? (c.ok ? 'check' : 'x') : 'copy'}" size="sm"></ui-icon></button>`;
 }
+// A text put in the clipboard: true when it is there. near: an element the text may be selected in (a dialog, a
+// panel that closes on a click outside it).
+export async function copyText(text, near) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {   // not over plain http (the dashboard on the local network): the old way
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    (near || document.body).appendChild(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) { /* refused: said by the caller */ }
+    t.remove();
+    return ok;
+  }
+}
+// A command to run by hand, in its frame, with a button that copies the command alone; before / after: what to read
+// around it. A click on a [data-cmdcopy] of the page copies it (init), whatever the table that shows it.
+export function cmdBox(cmd, before, after) {
+  return (before ? `<span class="cmdnote">${esc(before)}</span>` : '') +
+    `<span class="cmdrow"><code class="cmd" title="Click to select the whole command">${esc(cmd)}</code>` +
+    `<button class="cmdcp" type="button" data-cmdcopy="${esc(cmd)}" title="Copy the command" aria-label="Copy the command"><ui-icon name="copy" size="sm"></ui-icon></button></span>` +
+    (after ? `<span class="cmdnote">${esc(after)}</span>` : '');
+}
+async function cmdCopy(b) {
+  const ok = await copyText(b.dataset.cmdcopy, b.parentNode), ic = b.querySelector('ui-icon');
+  if (!b.isConnected) return;   // its table was written again meanwhile
+  ic.setAttribute('name', ok ? 'check' : 'x'); b.title = ok ? 'Copied' : 'Cannot copy here: select the command';
+  setTimeout(() => { ic.setAttribute('name', 'copy'); b.title = 'Copy the command'; }, 1500);
+}
 async function ntfCopy(id) {
   const x = (id[0] === 'a' ? NTF.cur : NTF.hist)[+id.slice(1)]; if (!x) return;
-  let ok = false;
-  try { await navigator.clipboard.writeText(x.msg); ok = true; } catch (e) {   // not over plain http (the dashboard on the local network): the old way
-    const t = document.createElement('textarea');
-    t.value = x.msg; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
-    $('#ntfPop').appendChild(t); t.select();
-    try { ok = document.execCommand('copy'); } catch (e2) { /* refused: said on the button */ }
-    t.remove();
-  }
+  const ok = await copyText(x.msg, $('#ntfPop'));
   const c = NTF.copied = {msg: x.msg, ok};
   ntfRender(); setTimeout(() => { if (NTF.copied === c) { NTF.copied = null; ntfRender(); } }, 1500);
 }
@@ -214,5 +234,6 @@ export function init() {
     if (e.key === 'Escape') { e.preventDefault(); ASK(false); }
     if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== ' ') e.stopImmediatePropagation();
   }, true);
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-cmdcopy]'); if (b) cmdCopy(b); });
   window.addEventListener('unhandledrejection', e => notify('error', 'Unexpected error in the page: ' + (e.reason && e.reason.message || e.reason)));
 }

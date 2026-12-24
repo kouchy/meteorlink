@@ -2711,14 +2711,14 @@ def machine_status(w, now):
 
 def machine_checks(w):
     c = []
-    add = lambda name, ok, detail, fix=None: c.append({"name": name, "ok": ok, "detail": detail, "fix": fix})
+    add = lambda name, ok, detail, fix=None, before=None, after=None: c.append({"name": name, "ok": ok, "detail": detail, "fix": fix, "fix_before": before, "fix_after": after})
     step = lambda *st: "~/meteorlink/install/install.sh --profile campaign --only " + ",".join(st)   # as machine.install_step()
     add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked", step("sleep-off"))
     add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", step("linger"))
     add("Dashboard service enabled", True, "meteorlink-campaign: enabled", step("service"))
     gps = not w.problems
     add("Clock on the chosen source", gps, "chosen: GPS; chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
-        "choose the source in the section Chrony of this tab; if its buttons are refused: " + step("timesource"))
+        step("timesource"), before="choose the source in the section Chrony of this tab; if its buttons are refused:")
     add("Disk mounting without a desktop session", None, "rule not readable without sudo; mounted now: %s, %s" % (DISK, DISK2),
         step("polkit-disks"))
     add("Bluetooth panel in remote sessions (rfkill)", True, "/dev/rfkill group: plugdev",
@@ -2728,10 +2728,10 @@ def machine_checks(w):
     add("Bluetooth audio not held by the login screen", True, "no profile conflict since WirePlumber started",
         step("audio-greeter"))
     add("Jack / HDMI usable (group audio)", False, "groups: user sudo plugdev dialout",
-        step("audio-group", "audio-greeter") + " ; then reboot the machine (not during a night)")
+        step("audio-group", "audio-greeter"), after="then reboot the machine (not during a night)")
     ix = w.machine["indexer"]
     add("File indexer disabled", not ix["enabled"], "localsearch-3: " + ix["unit_state"],
-        step("indexer-off") + " (or the switch of the Indexer section above)")
+        step("indexer-off"), after="or the switch of the Indexer section above")
     return c
 
 
