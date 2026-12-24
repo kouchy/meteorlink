@@ -83,6 +83,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Start again in the folder of a night: the per-frame logs of FMDT its earlier launches left unpacked (a night ended
+  by a shutdown) are packed during the new night, as a resume did. `tools/logz.py pack-night` by hand is only needed for
+  a night that is not started again. A run another packing holds (`frame_logs.logz.part`) is left alone, and said.
+- Viewer: a gain (×2 to ×16) costs the machine three times less per image: it is applied to the pixels shown, not to
+  the whole frame first (on a Raspberry Pi 5, 2048 × 1536 at resolution 1/2: 18 ms down to 6). The image is the same.
+- Catalog: the line of a video in `logs/downloads.jsonl` names its dataset, its session and its frames, as the line of
+  an extract does; the tab **Downloads** counts it with its dataset (it was on a row `?`).
 - Start: a folder that already holds a recording is said at the top of the confirmation, which then asks *Add to a
   folder that exists already?* (button *Add to the existing recording*). A custom output folder is checked too; only
   the folder of a night was, as one warning among the others.
@@ -143,6 +150,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Monitor: **Set the end** and **Back to the planned end** are dimmed for an observer, as the other actions (the
+  machine already refused them).
+- Viewer: Esc with the *Image* or *Draw* panel, the *Show*, *Columns* or *Stats* list or the list of the cameras open
+  closes it and no longer unselects the object as well. The keys of the Viewer work again right after a box is ticked
+  (*auto-advance*, *Auto levels*): it keeps Space and Enter only.
+- Catalog: the frame read to plan a video counts among the frames decoded at once (four), and a video file whose
+  decoder gives nothing more is given up at its 60 s (the wait was checked between two frames only).
 - Catalog: the viewer of a session no longer shows "Unexpected error in the page" when it opens and when a playback
   starts (the images per second of the Viewer asked for the list of cameras of Campaign, which the Catalog has not).
 - Documentation: every page read again against the code, with diagrams of the design choices and algorithms, numbered

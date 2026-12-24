@@ -457,7 +457,9 @@ first question answered yes gives it.
 - **The end time wins over an exit code**: a driver that did not end cleanly at the planned end still gives *finished*,
   with its exit code in the outcome.
 - **The packing goes to a unit of its own** (`meteorlink-pack-…`), so that the night is over without waiting for it.
-  During a shutdown there is no time for it: the resume packs what is left, or `tools/logz.py pack-night` by hand.
+  During a shutdown there is no time for it: the next launch in the same folder (a resume, or a new Start) packs what is
+  left, or `tools/logz.py pack-night` by hand. A run whose `frame_logs.logz.part` is there is left alone: another
+  packing is at it.
 
 ### The meteor clips are encoded aside
 

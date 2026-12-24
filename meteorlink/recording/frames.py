@@ -180,14 +180,25 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
             hi, lo = h8, (l8 >> 4) & 0x0F
         else:
             hi, lo = (l8 >> 4) | ((h8 & 0x0F) << 4), l8 & 0x0F
-    if gain_pow:
-        img = np.frombuffer(_gain_lut(1 << gain_pow), u8)[hi]
-        if lo is not None:
-            img |= (lo >> (4 - gain_pow)) & (0x0F >> (4 - gain_pow))
-    else:
-        img = hi
-    stats, lut = _levels(np.sort(img[::_sample_step(n)]), black, white, auto, stretch)
-    small = img.reshape(h, w)[::f, ::f] if f > 1 else img.reshape(h, w)
+    glut = np.frombuffer(_gain_lut(1 << gain_pow), u8) if gain_pow else None
+
+    def gained(a, b):
+        # The gain on a part of the image only (the sample of the statistics, the pixels kept by the scale): it is
+        # done pixel by pixel, so the result is the same as on the whole image, which a small machine cannot afford
+        # at each refresh (25 ms for 3 million pixels on a Raspberry Pi 5).
+        if glut is None:
+            return a
+        out = glut[a]
+        if b is not None:
+            out |= (b >> (4 - gain_pow)) & (0x0F >> (4 - gain_pow))
+        return out
+
+    step = _sample_step(n)
+    stats, lut = _levels(np.sort(gained(hi[::step], None if lo is None else lo[::step])), black, white, auto, stretch)
+    hi2, lo2 = hi.reshape(h, w), None if lo is None else lo.reshape(h, w)
+    if f > 1:
+        hi2, lo2 = hi2[::f, ::f], None if lo2 is None else lo2[::f, ::f]
+    small = gained(hi2, lo2)
     h2, w2 = small.shape
     t1 = time.perf_counter()
     if pack in PACKS:

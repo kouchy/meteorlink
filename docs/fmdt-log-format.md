@@ -177,8 +177,8 @@ python3 tools/logz.py unpack frame_logs.logz --out <new folder>
 
 **During a night recorded by Campaign, nothing to do.** The night runner packs each run once it has ended (one at a
 time, at a low priority), and hands the runs left at the end of the night to a process of its own. A run left unpacked
-by a shutdown is packed when the night resumes by itself (**Restart acquisition automatically after reboot**), not by a
-new Start: use `pack-night` then ([who packs a run](users/night-layout.md#one-run-of-fmdt)). The commands below are for
+by a shutdown is packed when the night resumes by itself (**Restart acquisition automatically after reboot**) or is
+started again in its folder; otherwise use `pack-night` ([who packs a run](users/night-layout.md#one-run-of-fmdt)). The commands below are for
 that case, and for the nights recorded before.
 
 **One folder of logs into one file, and the proof that nothing was lost:**

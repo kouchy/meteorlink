@@ -130,13 +130,14 @@ the internal disk, and `log_path.txt` says where. Once a run has ended, the nigh
 `frame_logs.logz` and verifies it (the folder on the internal disk is left as it is). The diagram shows who packs a
 run, by what happens to the night: only the last two cases (**You**) ask something of you.
 
-![Who packs the per-frame logs of a run. The run ends during the night: the night runner. The night ends: a process of its own, which goes on after the night. The machine restarts and the night resumes by itself: the night runner. The night does not resume by itself: you, with tools/logz.py pack-night. A packing fails: you, with the same command](../assets/diagrams/data-log-packing.svg){ width="100%" }
+![Who packs the per-frame logs of a run. The run ends during the night: the night runner. The night ends: a process of its own, which goes on after the night. The machine restarts and the night resumes, or it is started again in its folder: the night runner. The night is not started again: you, with tools/logz.py pack-night. A packing fails: you, with the same command](../assets/diagrams/data-log-packing.svg){ width="100%" }
 
 When the night runner alone crashes, the night resumes by itself. After a restart of the machine, it does so only when
 **Restart acquisition automatically after reboot** was ticked in Start and its end is not past. Pressing Start again in
-the same night is a new start, not a resume: the runs left unpacked before it stay so. A packing may also fail: the run
-then has no `frame_logs.logz`, and a line `(WW) per-frame logs of FMDT … not packed` in `acquisition/night_runner.log`
-often says so. In both cases, pack by hand on the machine that recorded the night, from the folder of MeteorLink:
+the same folder is a new start, not a resume, but it packs the runs left unpacked before it all the same. A night that
+is not started again keeps its last runs unpacked. A packing may also fail: the run then has no `frame_logs.logz`, and a
+line `(WW) per-frame logs of FMDT … not packed` in `acquisition/night_runner.log` often says so. In both cases, pack by
+hand on the machine that recorded the night, from the folder of MeteorLink:
 
 ```bash
 python3 tools/logz.py pack-night <night>

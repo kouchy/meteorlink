@@ -185,7 +185,9 @@ export function init() {
   rWheelShow();
   document.addEventListener('pointerdown', e => { LIST_NAV = !!e.target.closest('#r_list tr[data-i]'); }, true);
   document.addEventListener('keydown', e => {
-    if (!$('#tab-replay').classList.contains('active') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    // a field, a list or a slider keeps its keys; a box just ticked (auto-advance, Auto levels) keeps Space and Enter only
+    const ae = document.activeElement, box = ae.tagName === 'INPUT' && ae.type === 'checkbox' && e.key !== ' ' && e.key !== 'Enter';
+    if (!$('#tab-replay').classList.contains('active') || (/INPUT|SELECT|TEXTAREA/.test(ae.tagName) && !box)) return;
     const k = {ArrowLeft: () => rStepTo(R.g - rStep(e.shiftKey)), ArrowRight: () => rStepTo(R.g + rStep(e.shiftKey)),
       // an object selected in the list: the row above / below; else (or with Shift) zoom of the timeline
       ArrowUp: () => (!e.shiftKey && rListMove(-1)) || rZoomKey(1 / 1.4), ArrowDown: () => (!e.shiftKey && rListMove(1)) || rZoomKey(1.4),

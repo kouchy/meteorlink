@@ -197,6 +197,6 @@ export function init() {
   if (store('r_tp') === 'top') tpSet('top', true);
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
   document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.target.closest('#ol_bar .pop') && !e.target.closest('#ol_bar .setw > .btn')) olPop(-1, false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && OLP.some(([b, p]) => !$(p).hidden)) olPop(-1, false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && OLP.some(([b, p]) => !$(p).hidden)) { e.stopPropagation(); olPop(-1, false); } }, true);   // the list only: the selection stays
   ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => OLP.forEach(([b, p]) => placePop($(p), $(b))), {passive: true}));
 }

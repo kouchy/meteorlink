@@ -184,13 +184,23 @@ class File:
 
     def _read(self, proc, n, deadline):
         fb, out = self.w * self.h, []
-        while len(out) < n:
-            if time.monotonic() > deadline:
-                raise ValueError("ffmpeg took too long to decode %s" % self.name)
-            data = proc.stdout.read(fb)
-            if len(data) < fb:
-                break
-            out.append(data)
+        late = "ffmpeg took too long to decode %s" % self.name
+        # the deadline also ends a read that waits on an ffmpeg that gives nothing more: it is killed, the read returns
+        guard = threading.Timer(max(0.0, deadline - time.monotonic()), proc.kill)
+        guard.daemon = True
+        guard.start()
+        try:
+            while len(out) < n:
+                if time.monotonic() > deadline:
+                    raise ValueError(late)
+                data = proc.stdout.read(fb)
+                if len(data) < fb:
+                    if time.monotonic() > deadline:
+                        raise ValueError(late)
+                    break
+                out.append(data)
+        finally:
+            guard.cancel()
         return out
 
     def decode(self, k0, n):

@@ -1064,8 +1064,8 @@ driver has lived 8 s, then `running`: a driver that refuses at once makes the st
 - **The per-frame logs of FMDT** of a run that has ended are packed into `fmdt/live/<run>/frame_logs.logz`
   (`tools/logz.py pack-night --run`, verified, the folder of the internal disk left as it is), one run at a time at a low
   priority. At the end of the night the runs left go to a process of their own (a transient systemd unit
-  `meteorlink-pack-<runner>-<launch>`), so that the runner ends at once; on a resume, the runs of the launches before
-  that are not packed yet are packed first.
+  `meteorlink-pack-<runner>-<launch>`), so that the runner ends at once; at the next launch in the same folder (a resume or
+  a new Start), the runs of the launches before that are not packed yet are packed first.
 - **A driver with `fmdt = false`**: the night records without FMDT (`fmdt.why_off`), a warning in Campaign.
 
 The restarts of FMDT and the end of a night (what is waited for, how the status is chosen) are drawn in

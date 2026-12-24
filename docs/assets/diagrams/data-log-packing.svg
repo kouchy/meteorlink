@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
   <title id="t">Who packs the per-frame logs of a run of FMDT</title>
-  <desc id="d">Five cases. The run ends during the night: the night runner packs it. The night ends: a process of its own packs the runs left, after the night. The machine restarts and the night resumes by itself: the night runner packs the runs left. The night does not resume by itself: pack them by hand with tools/logz.py pack-night. A packing fails: the same command, by hand.</desc>
+  <desc id="d">Five cases. The run ends during the night: the night runner packs it. The night ends: a process of its own packs the runs left, after the night. The night resumes by itself after a restart of the machine, or is started again in the same folder: the night runner packs the runs left. The night is not started again: pack them by hand with tools/logz.py pack-night. A packing fails: the same command, by hand.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -58,16 +58,16 @@
   <text class="s" x="550" y="164" text-anchor="middle">it goes on after the night</text>
   <path class="ln" d="M700 150H758" marker-end="url(#a)"/>
   <rect class="wait" x="20" y="194" width="320" height="52" rx="6"/>
-  <text class="h" x="180" y="216" text-anchor="middle">The machine restarts, the night resumes</text>
-  <text class="s" x="180" y="234" text-anchor="middle">Restart automatically… is ticked</text>
+  <text class="h" x="180" y="216" text-anchor="middle">The night resumes, or is started again</text>
+  <text class="s" x="180" y="234" text-anchor="middle">in the same folder (Restart automatically…, Start)</text>
   <path class="ln" d="M340 220H398" marker-end="url(#a)"/>
   <rect class="box" x="400" y="194" width="300" height="52" rx="6"/>
   <text class="h" x="550" y="216" text-anchor="middle">The night runner</text>
-  <text class="s" x="550" y="234" text-anchor="middle">all the runs left, once resumed</text>
+  <text class="s" x="550" y="234" text-anchor="middle">all the runs left, during the night</text>
   <path class="ln" d="M700 220H758" marker-end="url(#a)"/>
   <rect class="bad" x="20" y="264" width="320" height="52" rx="6"/>
-  <text class="h" x="180" y="286" text-anchor="middle">The night does not resume by itself</text>
-  <text class="s" x="180" y="304" text-anchor="middle">not ticked, the end is past, or Start again</text>
+  <text class="h" x="180" y="286" text-anchor="middle">The night is not started again</text>
+  <text class="s" x="180" y="304" text-anchor="middle">after a shutdown, and no new Start</text>
   <path class="ln" d="M340 290H398" marker-end="url(#a)"/>
   <rect class="app" x="400" y="264" width="300" height="52" rx="6"/>
   <text class="h" x="550" y="286" text-anchor="middle">You</text>

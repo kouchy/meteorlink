@@ -80,13 +80,14 @@ line in the file):
 {"utc":"2026-12-19T16:12:45Z", "what":"extract",
  "dataset":"gem26-b12", "session":"12", "first":1200, "last":1450,
  "fmt":"binz", "bytes":48213456}
-{"utc":"2026-12-19T16:20:00Z", "what":"video", "fmt":"mp4",
- "bytes":5230112}
+{"utc":"2026-12-19T16:20:00Z", "what":"video",
+ "dataset":"gem26-b12", "session":"12", "first":1200, "last":1450,
+ "fmt":"mp4", "bytes":5230112}
 ```
 
 `what` is `file` (a file of a session, `range: true` for a part of it, as `wget -c` asks), `extract` (frames in a
-zip) or `video`. The line of a video does not say its dataset: the tab **Downloads** counts the videos together, on the
-row `?`. A line that cannot be written never stops a download.
+zip) or `video` (an MP4 of these frames as the viewer shows them). The tab **Downloads** counts an extract and a video
+alike, per dataset. A line that cannot be written never stops a download.
 
 ## Reading them
 
@@ -99,7 +100,7 @@ jq -r 'select(.action | startswith("dataset."))
        | [.utc, .who, .action, .dataset] | @tsv' \
   CATALOG/logs/audit.jsonl
 
-# gigabytes per dataset (null: the videos)
+# gigabytes per dataset
 jq -s 'group_by(.dataset)
        | map({dataset: .[0].dataset, GB: (map(.bytes) | add / 1e9)})' \
   CATALOG/logs/downloads.jsonl

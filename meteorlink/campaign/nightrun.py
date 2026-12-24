@@ -804,12 +804,21 @@ class Runner:
             return 0
         self.log_f = open(os.path.join(P.acquisition, "night_runner.log"), "a")
         self.run["console_log"] = self.log_f.name
-        if how == "resume":   # runs of the launches before, not packed yet (a crash, a restart of the machine)
-            try:
-                self.pack_queue = sorted(r for r in os.listdir(P.runs) if os.path.isfile(os.path.join(P.runs, r, "log_path.txt"))
-                                         and not os.path.exists(os.path.join(P.runs, r, "frame_logs.logz")))
-            except OSError:
-                pass
+        # Runs of the launches before, not packed yet: a crash or a restart of the machine (a resume), or a night ended
+        # by a shutdown and started again in its folder (a new start). Packed during this night, one at a time. A run
+        # whose .part is there is left: the process that got the runs of the night before is at it, or was killed.
+        try:
+            for r in sorted(os.listdir(P.runs)):
+                z = os.path.join(P.runs, r, "frame_logs.logz")
+                if not os.path.isfile(os.path.join(P.runs, r, "log_path.txt")) or os.path.exists(z):
+                    continue
+                if os.path.exists(z + ".part"):
+                    self.say("(II) per-frame logs of FMDT run %s: a packing is at work, or was killed (%s is there): left as they are"
+                             % (r, os.path.basename(z) + ".part"))
+                else:
+                    self.pack_queue.append(r)
+        except OSError:
+            pass
         if how == "resume" and prev_boot == boot_id():
             reap(prev_run, p, self.say)
         if how == "resume":

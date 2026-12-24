@@ -47,8 +47,7 @@ Everything is around the image, in the **Ground truth** panel and in the list of
 1. Press ++u++: the viewer goes to the next detection nobody has judged, a little before it starts.
 2. Watch it (++space++), then press its class: ++1++ meteor, ++2++ false positive, ++3++ plane, ++4++ satellite,
    ++5++ star, ++6++ other. The label takes the frames and the two points of the detection.
-3. Press ++u++ again. With *auto-advance* ticked, the next one comes by itself. After ticking it, click an
-   empty place of the image: the keys do nothing while the box keeps the keyboard.
+3. Press ++u++ again. With *auto-advance* ticked, the next one comes by itself.
 
 The bar of the **Ground truth** panel says how far you are: *12 / 40 reviewed*. In the picture, the night is *all done*.
 

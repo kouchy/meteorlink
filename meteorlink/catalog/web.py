@@ -986,7 +986,12 @@ class Handler(BaseHTTPRequestHandler):
             most = self.settings.get("videos.max_frames")
             if int(b) - int(a) + 1 > most:
                 raise video.VideoError("%d frames: at most %d in one video on this site" % (int(b) - int(a) + 1, most))
-            a0, b0, vw, vh, _ = video.plan(night, int(a), int(b), st)
+            if not DECODERS.acquire(timeout=20):   # the plan reads a frame (its size): one of the frames decoded at once
+                return self.send_busy(503, "busy, try again")
+            try:
+                a0, b0, vw, vh, _ = video.plan(night, int(a), int(b), st)
+            finally:
+                DECODERS.release()
         except (video.VideoError, ValueError) as e:
             return self.send_json(400, {"error": str(e) if isinstance(e, video.VideoError) or str(e).startswith("overlays") else "bad parameter"})
         except OSError:   # a message of the readers may name a path: never sent
@@ -1047,7 +1052,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             objs = overlay.objects(seen[1], seen[0].get("detected"), ov)
         url = self.base_url() + "/d/%s/%s?g=%d" % (d["id"], s["id"], a0)
-        u0 = night.frame(a0)[1].get("utc")
+        if not DECODERS.acquire(timeout=20):
+            return self.send_busy(503, "busy, try again")
+        try:
+            u0 = night.frame(a0)[1].get("utc")
+        except (ValueError, OSError):
+            return self.send_busy(503, "these frames cannot be read now")
+        finally:
+            DECODERS.release()
         about = {"title": "%s, %s: frames %d to %d" % (d["title"], s.get("title") or s["id"], a0 + 1, b0 + 1),
                  "comment": "%s. First frame %s UTC. Shown as the viewer showed it (8 bits, display settings%s), not the data: "
                             "the frames themselves are in the extracts." % (url, video.utc_text(u0), ", " + ", ".join(sorted(ov)) if ov else ""),
@@ -1075,7 +1087,7 @@ class Handler(BaseHTTPRequestHandler):
         got = self.video_jobs().take(q.get("id", [""])[0], self.video_owner())
         if not got:
             return self.not_found()
-        path, size, name = got
+        path, size, name, what = got
         if self.over_daily(size):
             return
         try:
@@ -1083,7 +1095,8 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return self.not_found()
         with f:
-            download.LOG.add(self.cat().folder, what="video", fmt="mp4", bytes=size)
+            download.LOG.add(self.cat().folder, what="video", dataset=what.get("d"), session=what.get("s"), first=what.get("a"), last=what.get("b"),
+                             fmt="mp4", bytes=size)
             self.counted(self.send_stream(f, size, "video/mp4", name))
 
     def taken_names(self, me=None):

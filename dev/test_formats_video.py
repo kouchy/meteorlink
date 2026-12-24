@@ -207,6 +207,17 @@ def main():
             bad = [(g, sv.frame(g)[0]) for g in order if abs(sv.frame(g)[0] - frame_value(g)) > 4]
             sv.vids[0].close()
             check("no index (%s): the frame asked is that frame, forward, jumping and back" % name, sv.frames == 150 and not bad, (sv.frames, bad))
+        # an ffmpeg that gives nothing more: the read ends at the deadline (the process is killed), it does not wait for ever
+        hung = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdout=subprocess.PIPE)
+        t0 = time.monotonic()
+        try:
+            sv.vids[0]._read(hung, 1, time.monotonic() + 0.4)
+            said = ""
+        except ValueError as e:
+            said = str(e)
+        took = time.monotonic() - t0
+        hung.kill(), hung.wait(), hung.stdout.close()
+        check("a decoder that gives nothing is given up at the deadline", "took too long" in said and took < 5, (said, took))
         site(tmp, folder, before)
     finally:
         import shutil

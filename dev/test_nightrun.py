@@ -467,6 +467,33 @@ def test_shutdown_interrupts(tmp):
     assert run_of(state)["status"] == "interrupted"
 
 
+def test_new_start_packs_the_runs_left(tmp):
+    """A night ended by a shutdown leaves its last run unpacked; started again in its folder (a new plan, not a
+    resume), the runner packs that run during the night. A run another packing holds (its .part) is left alone."""
+    state, out, _ = setup(tmp)
+    pr = start(state)
+    r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 1 and run_of(state), what="FMDT run 1")
+    time.sleep(1.5)   # a few per-frame logs
+    pr.send_signal(signal.SIGTERM)   # a shutdown: nothing is packed
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "interrupted"
+    old = os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")
+    assert os.path.isfile(os.path.join(old, "log_path.txt")) and not os.path.exists(os.path.join(old, "frame_logs.logz"))
+    held = os.path.join(out, "fmdt", "live", "20200101_000000_run_1")   # a run another process is packing
+    os.makedirs(held)
+    open(os.path.join(held, "log_path.txt"), "w").close()
+    open(os.path.join(held, "frame_logs.logz.part"), "w").close()
+    time.sleep(1.1)   # another launch name (to the second)
+    setup(tmp, plan_id="p2")
+    pr = start(state)
+    wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("plan_id") == "p2", what="the new start")
+    wait_for(lambda: os.path.exists(os.path.join(old, "frame_logs.logz")), what="the run left by the shutdown packed by the new start")
+    log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert "20200101_000000_run_1: a packing is at work" in log and not os.path.exists(os.path.join(held, "frame_logs.logz")), log[-600:]
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p2", "t": time.time()})
+    pr.send_signal(signal.SIGTERM)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+
+
 def test_end_passed_while_down(tmp):
     state, out, p = setup(tmp, until=until_in(-60), restart_after_reboot=True)
     nightrun.write_json(nightrun.files(state)["run"], {"plan_id": "p1", "status": "running", "boot_id": "x", "launch": "a"})
@@ -765,7 +792,7 @@ def test_time_log_off(tmp):
 
 TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
-         test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts,
+         test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts, test_new_start_packs_the_runs_left,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
          test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,

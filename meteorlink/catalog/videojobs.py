@@ -122,15 +122,16 @@ class Jobs:
             return self._public(job) if job and job["owner"] == owner else None
 
     def take(self, jid, owner):
-        """(path, bytes, name) of a video made for owner, None otherwise; marked taken (it then no longer counts in the
-        limit of the owner, and may still be downloaded again until it goes)."""
+        """(path, bytes, name, what) of a video made for owner, None otherwise; what: {d, s, a, b}, the dataset, the
+        session and the frames it shows (for the download log). Marked taken (it then no longer counts in the limit of
+        the owner, and may still be downloaded again until it goes)."""
         self.prune()
         with self.lock:
             job = self.jobs.get(jid) if isinstance(jid, str) else None
             if not job or job["owner"] != owner or job["state"] != "done":
                 return None
             job["taken"] = True
-            return job["path"], job["bytes"], job.get("name") or "video.mp4"
+            return job["path"], job["bytes"], job.get("name") or "video.mp4", {k: job.get(k) for k in ("d", "s", "a", "b")}
 
     def cancel(self, jid, owner):
         with self.lock:

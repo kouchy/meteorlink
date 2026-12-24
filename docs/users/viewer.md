@@ -58,8 +58,7 @@ stripes jump.
 | **⛶** | the image alone, in full screen |
 
 The choices of **Image ▾**, here opened over the live view of a simulated night on a Raspberry Pi 5. The mark beside the
-images per second is yellow: with a gain of ×8 the Pi takes longer to prepare each image, and the rate asked (every
-frame) is no longer quite held.
+images per second is yellow: at that moment the rate asked (every frame) was not quite held.
 
 ![The Image menu open in the Viewer: Resolution, Gain, Curve, Auto levels and Transfer compress](../assets/screens/campaign-image-menu.webp){ width="100%" }
 

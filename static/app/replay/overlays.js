@@ -502,7 +502,8 @@ export function init() {
   })();
   $('#r_imgSetBtn').onclick = e => { e.stopPropagation(); drawPop(false); imgPop($('#r_imgPop').hidden); };
   document.addEventListener('click', e => { if (!$('#r_imgPop').hidden && !e.target.closest('#r_imgPop') && !e.target.closest('#r_imgSetBtn')) imgPop(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_imgPop').hidden) imgPop(false); });
+  // Esc closes the panel and nothing else (capture, not passed on): the object selected stays selected
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_imgPop').hidden) { e.stopPropagation(); imgPop(false); } }, true);
   ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => placePop($('#r_imgPop'), $('#r_imgSetBtn')), {passive: true}));
   $('#r_drawBtn').onclick = e => { e.stopPropagation(); imgPop(false); drawPop($('#r_drawPop').hidden); };
   document.addEventListener('click', e => {
@@ -510,7 +511,7 @@ export function init() {
     if (!$('#r_drawPop').hidden && !e.target.closest('#r_drawPop') && !e.target.closest('#r_drawBtn')) drawPop(false);
   });
   document.addEventListener('mousedown', () => { DRAW.justDragged = false; }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_drawPop').hidden) drawPop(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_drawPop').hidden) { e.stopPropagation(); drawPop(false); } }, true);
   ['r_tracks', 'r_ovgt', 'r_ovtxt', 'r_ovstyle', 'r_ovalpha'].forEach(id => { const el = $('#' + id), cb = el.type === 'checkbox', v = store('ov_' + id);
     if (v != null) { if (cb) el.checked = v === '1'; else el.value = v; }
     el.addEventListener('change', () => { store('ov_' + id, cb ? (el.checked ? '1' : '0') : el.value); if (OV.hide) ovHide(false); else rDrawImage(); }); });

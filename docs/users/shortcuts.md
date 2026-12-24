@@ -18,9 +18,9 @@ The five keys to know first:
     Where a table says ++ctrl++, the ++cmd++ key works too. The other keys are the same.
 
 !!! tip "When the keys do nothing"
-    The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, nor just after you tick a
-    box or move a slider (*auto-advance*, *Auto levels*…): click the image to give them back. With ++ctrl++, ++cmd++ or
-    ++alt++ held, only undo and redo work.
+    The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, nor just after you move
+    a slider: click the image to give them back. A box you just ticked (*auto-advance*, *Auto levels*…) keeps only
+    ++space++ and ++enter++, which tick it again. With ++ctrl++, ++cmd++ or ++alt++ held, only undo and redo work.
 
     A list in which you chose with the mouse (Source, Speed,
     refresh, Resolution…) gives the keyboard back at once. A list reached with ++tab++ and changed with its own arrows
@@ -84,7 +84,7 @@ The five keys to know first:
 | ++shift++ + drag a handle | moves the point freely (position only) |
 | ++shift++ + click on ‹ or › of the playback bar | 25 steps, as ++shift+arrow-left++ / ++shift+arrow-right++ |
 | drag an end of the selected label in the ground truth lane | its first or last frame |
-| ++esc++ | closes the *Image* and *Draw* panels, the *Show*, *Columns*, *Stats* lists and the bubble of the images per second when one is open; in Campaign also the list of the cameras (**Camera: … ▾**, above the image of a preview). Except for the bubble, it also unselects the object or leaves the aim |
+| ++esc++ | closes the *Image* and *Draw* panels, the *Show*, *Columns*, *Stats* lists and the bubble of the images per second when one is open; in Campaign also the list of the cameras (**Camera: … ▾**, above the image of a preview). With none of them open, it unselects the object or leaves the aim |
 | a click on the images per second | opens its bubble: where the time of a refresh goes; a click elsewhere closes it |
 | a click elsewhere | closes the list of the cameras |
 

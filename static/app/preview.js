@@ -99,7 +99,7 @@ export function init() {
     $('#c_cam').dispatchEvent(new Event('change'));
   });
   document.addEventListener('click', e => { if (!$('#r_camPop').hidden && !e.target.closest('#r_camPop') && !e.target.closest('#r_camBtn')) camPop(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_camPop').hidden) camPop(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_camPop').hidden) { e.stopPropagation(); camPop(false); } }, true);
   ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => placePop($('#r_camPop'), $('#r_camBtn')), {passive: true}));
   $('#c_cam').addEventListener('change', () => { if (R.src && R.src.kind === 'preview') { rPreviewInfo(); rFetchPreview(); } });
 }

@@ -988,7 +988,9 @@ def test_downloads(tmp, data, cat):
                                      ("huge number", "/api/video.mp4?d=gem26-a&s=12&a=0&b=" + "9" * 30, 400)]:
                 check("video refused: " + what, get(base, path)[0] == want, get(base, path)[:2])
             log = open(os.path.join(cat, "logs", "downloads.jsonl")).read()
-            check("a video is logged with the downloads", '"what":"video"' in log)
+            vlog = [json.loads(x) for x in log.splitlines() if '"what":"video"' in x]
+            check("a video is logged with the downloads, with its dataset, its session and its frames",
+                  vlog and all(x.get("dataset") == "gem26-a" and x.get("session") == "12" and isinstance(x.get("first"), int) and x["last"] >= x["first"] for x in vlog), vlog[:2])
         keep = video.available
         video.available = lambda: None
         check("no ffmpeg: no video (404), and the page is told", get(base, "/api/video.mp4?d=gem26-a&s=12&a=0&b=3&check=1")[0] == 404
