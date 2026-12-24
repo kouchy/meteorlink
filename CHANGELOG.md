@@ -8,6 +8,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- Campaign: in the notification center, a button next to each message (active alert or history) copies its text.
 - **MeteorLink Campaign**: several cameras in one night, each with its own tab in Start (driver, settings,
   compression, folder of the nights, FMDT preset), one line per acquisition above the Start button.
 - Camera drivers as separate programs with a manifest: `basler` (pylon), `v4l2` (USB webcams on Linux) and `demo`

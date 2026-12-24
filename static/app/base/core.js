@@ -16,7 +16,7 @@ export const NET = {down: false, server: 'the dashboard'};   // server: what the
 //    warnings only; a NEW one flashes the bell and shows a few seconds at the top right (+ optional alarm sound);
 //  - messages = results of actions: a few seconds at the top right.
 // Everything goes in the history (alerts when they appear and when they are resolved).
-const NTF = {hist: [], unread: 0, seen: null, cur: [], flashT: 0};
+const NTF = {hist: [], unread: 0, seen: null, cur: [], flashT: 0, copied: null};
 const NTF_IC = {info: 'ℹ', ok: '✔', warn: '⚠', error: '⛔'};
 function ntfTime(t) { return new Date(t + (CLK.ok ? CLK.off : 0)).toISOString().slice(11, 19); }
 function ntfLog(level, msg) {
@@ -34,10 +34,30 @@ function ntfRender() {
   b.title = (A.length ? `${ne ? ne + ' error(s)' : ''}${ne && A.length > ne ? ', ' : ''}${A.length > ne ? (A.length - ne) + ' warning(s)' : ''} now` : 'No alert')
     + (NTF.unread ? ` · ${NTF.unread} unread message(s)` : '') + ' — click: notification center';
   if ($('#ntfPop').hidden) return;
-  $('#ntfActive').innerHTML = A.length ? A.map(x => `<div class="alert ${x.level}">${NTF_IC[x.level] || ''} ${esc(x.msg)}</div>`).join('')
+  $('#ntfActive').innerHTML = A.length ? A.map((x, i) => `<div class="alert ${x.level} ntfa"><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span>${ntfCopyBtn('a' + i, x.msg)}</div>`).join('')
     : '<div class="muted">✔ nothing to report</div>';
-  $('#ntfList').innerHTML = NTF.hist.length ? NTF.hist.map(x => `<div class="ni ${x.level}"><span class="tm">${ntfTime(x.t)}</span><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span></div>`).join('')
+  $('#ntfList').innerHTML = NTF.hist.length ? NTF.hist.map((x, i) => `<div class="ni ${x.level}"><span class="tm">${ntfTime(x.t)}</span><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span>${ntfCopyBtn('h' + i, x.msg)}</div>`).join('')
     : '<div class="muted">nothing yet</div>';
+}
+// One message copied to the clipboard (its text alone, to paste in a report or a search). The lists are written again
+// at every status: what was just copied is remembered by its text (NTF.copied), so that its button keeps saying so.
+function ntfCopyBtn(id, msg) {
+  const c = NTF.copied && NTF.copied.msg === msg ? NTF.copied : null;
+  return `<button class="ntfcp${c ? ' done' : ''}" type="button" data-ntf="${id}" title="${c ? (c.ok ? 'Copied' : 'Cannot copy here: select the text') : 'Copy this message'}" aria-label="Copy this message">` +
+    `<ui-icon name="${c ? (c.ok ? 'check' : 'x') : 'copy'}" size="sm"></ui-icon></button>`;
+}
+async function ntfCopy(id) {
+  const x = (id[0] === 'a' ? NTF.cur : NTF.hist)[+id.slice(1)]; if (!x) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(x.msg); ok = true; } catch (e) {   // not over plain http (the dashboard on the local network): the old way
+    const t = document.createElement('textarea');
+    t.value = x.msg; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    $('#ntfPop').appendChild(t); t.select();
+    try { ok = document.execCommand('copy'); } catch (e2) { /* refused: said on the button */ }
+    t.remove();
+  }
+  const c = NTF.copied = {msg: x.msg, ok};
+  ntfRender(); setTimeout(() => { if (NTF.copied === c) { NTF.copied = null; ntfRender(); } }, 1500);
 }
 export function ntfOpen(open) {
   $('#ntfPop').hidden = !open; $('#ntfBtn').classList.toggle('primary', open);
@@ -185,6 +205,7 @@ export function init() {
   if ($('#ntfBtn')) {   // the notification center of the header (MeteorLink Campaign)
     $('#ntfBtn').onclick = e => { e.stopPropagation(); up.setClose(); ntfOpen($('#ntfPop').hidden); };
     $('#ntfClear').onclick = e => { e.stopPropagation(); NTF.hist = []; ntfRender(); };
+    $('#ntfPop').addEventListener('click', e => { const b = e.target.closest('[data-ntf]'); if (b) ntfCopy(b.dataset.ntf); });
     document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.target.closest('#ntfW')) ntfOpen(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ntfPop').hidden) ntfOpen(false); });
   }
