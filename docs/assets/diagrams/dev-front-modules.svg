@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-labelledby="t d">
   <title id="t">The modules of the viewer around the state R</title>
-  <desc id="d">Three layers. At the bottom app/base: core, hooks, theme, refresh, datetime. In the middle app/replay, around the object R of source.js: groundtruth.js opens a source and keeps the labels, load.js fills R.info, overlays.js asks for the frames and fills R.img, R.meta and R.g, navigate.js handles the keys, the mouse and the live loop, draw.js draws the image and the timeline from R, and list.js, panels.js, markup.js and video.js make the rest of the tab. At the top the tabs of Campaign and the pages of the Catalog, which import replay and give the hooks of hooks.js.</desc>
+  <desc id="d">Three layers. At the bottom app/base: core, hooks, theme, refresh, datetime. In the middle app/replay, around the object R of source.js: groundtruth.js opens a source and keeps the labels, load.js fills R.info (with merge.js, which merges what changed of the detections of a running night), overlays.js asks for the frames and fills R.img, R.meta and R.g, navigate.js handles the keys, the mouse and the live loop, draw.js draws the image and the timeline from R, and list.js, panels.js, markup.js and video.js make the rest of the tab. At the top the tabs of Campaign and the pages of the Catalog, which import replay and give the hooks of hooks.js.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -54,7 +54,7 @@
   <text class="h" x="180" y="165" text-anchor="middle">groundtruth.js</text>
   <text class="s" x="180" y="183" text-anchor="middle">rOpen: R.src; GT: the labels</text>
   <rect class="box" x="40" y="210" width="280" height="58" rx="6"/>
-  <text class="h" x="180" y="235" text-anchor="middle">load.js</text>
+  <text class="h" x="180" y="235" text-anchor="middle">load.js, merge.js</text>
   <text class="s" x="180" y="253" text-anchor="middle">rLoadInfo: R.info, the view v0..v1</text>
   <rect class="box" x="40" y="280" width="280" height="74" rx="6"/>
   <text class="h" x="180" y="304" text-anchor="middle">overlays.js</text>

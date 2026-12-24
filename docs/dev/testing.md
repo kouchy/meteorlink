@@ -43,6 +43,7 @@ needs beyond Python; an empty one means nothing.
 | `dev/test_wasm.py` | `static/app/vendor/zstd.wasm` run in Node.js: the grey image it makes of the compact form of a frame, for every shape of frame, and what it refuses | Node.js and Python 3.14 (else it says it did not run) |
 | `dev/test_live_tail.py` | the newest frame of a night being written (`replay.Night.refresh_tail`): a frame that comes is seen at once, a new segment within a tenth of a second | |
 | `dev/test_trajectories.py` | the trajectories of a finished FMDT run built again from `frame_logs.logz` when `trajectories.json` is missing; nothing saved from a cut or damaged file | |
+| `dev/test_follow.py` | the detections of a night followed by a page: the machine sends only what changed (`review.Followed`), and the page ends with the list of the machine (`static/app/replay/merge.js`, run by node on those answers) | Node.js |
 | `dev/test_night.py` | `tools/night.py migrate`: the skeleton of a night of layout 1 (4 sessions, 154 FMDT runs) moved into layout 2 then 3 and back, byte for byte; a migration interrupted then finished or undone; the refusals (name taken, files still written, a process holding the night); the name of a night by the time zone of the site | |
 | `dev/test_rms.py`, `dev/test_formats_video.py`, `dev/test_video.py` | the RMS and video readers, the MP4 extracts | ffmpeg (without it: `test_formats_video` is skipped, `test_video` and `test_rms` run fewer checks) |
 | `dev/test_proposal.py` | proposals of labels (shared by Campaign and the Catalog) | |

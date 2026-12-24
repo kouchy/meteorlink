@@ -80,7 +80,7 @@ flowchart BT
 | Layer | What it holds | May import |
 |---|---|---|
 | `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `refresh.js` (`every(fn)`, `refreshS()`: the refresh period chosen in ⚙, 5 s in the Catalog), `datetime.js` (a date picker drawn by the page) | `base/` |
-| `replay/` | the viewer of a recorded night: `source.js` (state `R`), `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js` (the HTML of the viewer, one copy for both pages), `video.js` | `base/`, `replay/` |
+| `replay/` | the viewer of a recorded night: `source.js` (state `R`), `load.js`, `merge.js` (the detections of a night followed: what changed is merged into the list held), `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js` (the HTML of the viewer, one copy for both pages), `video.js` | `base/`, `replay/` |
 | the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/` (`status.js`, `end.js`), `start/` (`form.js`, `tabs.js`: a tab per camera, `drivers.js`: the settings a driver declares, `camera.js`, `kind.js`, `presets.js`, `options.js`), `machine.js`, `cpu.js` (the processor and the cores of the acquisitions), `phone.js` (under 700 px: tables as cards, explanations on a long press, the gestures of the timeline; its rules are `ui/phone.css`), `storage.js` (disks and folders), `timesource.js`, `logs.js`, `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `video.js` | everything |
 | `vendor/` | third-party code, as published: `fzstd.js` and `zstd.wasm`, the two zstd decoders of the frames ([Technical choices](../choices.md)); loaded by `replay/overlays.js` only when a frame comes packed with zstd | nothing |
 
@@ -136,7 +136,7 @@ between two layers means "imports".
 | Field of `R` | What it is | Written by |
 |---|---|---|
 | `src` | the source shown: `{kind: 'night', folder}`, `{kind: 'catalog', d, s, readonly}` or `{kind: 'preview'}` | `rOpen` (`groundtruth.js`) |
-| `info` | the answer of `/api/replay/info`: frames, segments (`bands`), frame rate, `live`, the tracks detected | `rLoadInfo` (`load.js`); `preview.js` for a camera |
+| `info` | the answer of `/api/replay/info`: frames, segments (`bands`), frame rate, `live`, the tracks detected (`detected`, with their `uids` and the `stamp` of the list when the machine gives them) | `rLoadInfo` (`load.js`); `preview.js` for a camera |
 | `g`, `img`, `meta` | the frame shown: its number on the timeline, its pixels, its facts (`X-Frame-Meta`) | `rShow` (`overlays.js`); `g` also by `rSeek`, `load.js` and a drag on the timeline (`navigate.js`); `img` and `meta` also by `preview.js` for a camera |
 | `v0`, `v1` | the part of the timeline in view | `load.js`, `navigate.js` (zoom), `overlays.js` |
 | `follow`, `playing` | the newest frame of a running night is followed; a playback runs | `overlays.js`, `load.js`, `navigate.js`, `groundtruth.js` |
@@ -150,6 +150,11 @@ Three rules keep the answers in order, because several requests are always on th
 
 - **An answer for another source is dropped.** `rLoadInfo` keeps the source it asked for and compares it with
   `R.src` when the answer comes; `rFetch` compares `R.info`.
+- **Changes are merged only into the list they were made from.** While a night runs, `rLoadInfo` names the list it
+  holds (`since`, [the API](../api.md#the-detections-of-a-night-being-followed)) and the machine answers with what
+  changed. `rHeld` says which list may be named, and `rMerge` (both in `merge.js`) makes the new list from it; a track that did not change stays the same
+  object, and when nothing changed the arrays are the same. If another answer replaced `R.info` meanwhile (the box
+  "other objects" was ticked), the changes are dropped: the next request asks from the new list.
 - **A frame that is no longer needed is cancelled.** Each frame asked by its number has its `AbortController`;
   `rCancel` stops the ones that have not come when the page moves elsewhere or the display settings change. The live
   image has none: one that comes after a newer one is dropped, not cancelled.

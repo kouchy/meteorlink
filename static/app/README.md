@@ -54,7 +54,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `base/refresh.js` | `every`, `refreshS`: the refresh period of the page (⚙) |
 | `base/datetime.js` | date and time picker drawn by the page |
 | `base/hooks.js` | what the lower layers ask of the campaign |
-| `replay/source.js`, `load.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js`, `video.js` | a recorded night: frames, timeline, list of objects, ground truth; the HTML of the viewer (one copy for both applications); the video of an extract |
+| `replay/source.js`, `load.js`, `merge.js`, `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js`, `video.js` | a recorded night: frames, timeline, list of objects, ground truth; the HTML of the viewer (one copy for both applications); the video of an extract |
 | `vendor/fzstd.js`, `vendor/zstd.wasm` | third-party zstd decoders of the frames, with their licences; loaded by `replay/overlays.js` when asked |
 | `preview.js` | what the Viewer tab shows of the campaign itself: the camera preview |
 | `shell.js` | the tabs, the introductions of the tabs |

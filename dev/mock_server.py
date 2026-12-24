@@ -46,6 +46,7 @@ from meteorlink import roles  # noqa: E402  (the real roles: operator / observer
 from meteorlink.recording import groundtruth  # noqa: E402  (standard library only: the real store, so save / delete / undo / redo are the real ones)
 from meteorlink.recording import proposal     # noqa: E402  (the real comparison of a proposal of labels with the ground truth)
 from meteorlink.recording import video        # noqa: E402  (the real videos, made by ffmpeg when this machine has it)
+from meteorlink.recording import review       # noqa: E402  (the real list of the detections a page follows: only what changed is sent)
 from meteorlink.recording import frames       # noqa: E402  (the real compact form of a frame, planes_of, with numpy)
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import netconf      # noqa: E402  (the real checks of a change of the network)
@@ -2234,6 +2235,9 @@ def replay_sources(w, now):
     return {"running": cur, "running_all": [cur] if cur else [], "nights": rec}
 
 
+FOLLOW_LOCK = threading.Lock()
+
+
 def replay_info(w, now, q):
     n = get_night(w, q.get("folder", [""])[0])
     live = bool(w.run) and n is w.live
@@ -2245,6 +2249,11 @@ def replay_info(w, now, q):
     res = {"kind": "night", "folder": n.folder, "name": n.name, "total": n.total(now), "fps": n.fps, "w": n.w, "h": n.h, "fmt": n.fmt,
            "bands": n.bands(now), "live": live, "detected": det, "simulated": n.kind == "demo night", "detector": "FMDT"}
     if n.live:
+        if "since" in q:   # as the real dashboard: the page that follows the night is sent what changed (review.Followed)
+            with FOLLOW_LOCK:
+                fol = n.__dict__.setdefault("followed", review.Followed())
+                fol.update([{k: v for k, v in t.items() if k[0] != "_"} for t in trk])
+                res.update(fol.answer(q["since"][0], allt))
         return res
     body = json.dumps(res, separators=(",", ":")).encode()   # a recorded night never changes: encoded once
     n.info_cache[allt] = body

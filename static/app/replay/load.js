@@ -3,6 +3,7 @@ import {up} from '../base/hooks.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
 import {GT, gtBar, gtKey, gtLoad, rActions, rNightTxt} from './groundtruth.js';
 import {rList, rWantOthers} from './list.js';
+import {rHeld, rMerge} from './merge.js';
 import {rFetch} from './overlays.js';
 import {R, rFps, rQuery, rRecorded} from './source.js';
 
@@ -29,11 +30,18 @@ export async function rLoadInfo(reset) {
   // stars & noise are loaded when the image / timeline shows them ("other objects") OR when the list asks for them
   const all = rWantOthers();
   const bar = reset ? rLoadBar() : null;   // opening a night: several seconds the first time
-  try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}${up.infoQuery()}`); }
+  // the answer held is named (its stamp; 0: none): the machine then sends only the tracks that changed since (merge.js)
+  const held = rHeld(R.info, reset);
+  try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}&since=${held ? encodeURIComponent(held.stamp) : 0}${up.infoQuery()}`); }
   finally { if (bar) bar(); }
   if (!I.error) I.allLoaded = all;
   if (R.src !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
   if (I.error) { $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
+  if (I.delta) {
+    const m = rMerge(held, I, R.info);
+    if (!m) return;   // another answer came meanwhile: these changes are not made from what is held now
+    Object.assign(I, m);
+  }
   const grew = R.info && I.total > R.info.total;
   R.info = I;
   // the list is rebuilt from the server (every 5 s during a night): the FMDT track being selected is a NEW object now,

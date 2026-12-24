@@ -66,7 +66,7 @@ STATIC_FILES = dict({"/catalog/main.js": JS, "/catalog/timeline.js": JS, "/catal
                      "/ui/icons.js": JS, "/ui/glyphs.js": JS, "/ui/settings.js": JS,
                      "/catalog/theme.js": JS, "/catalog/favicon.svg": "image/svg+xml"},
                     **{"/app/base/%s.js" % n: JS for n in ("core", "hooks", "refresh", "theme")},
-                    **{"/app/replay/%s.js" % n: JS for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup", "video")},
+                    **{"/app/replay/%s.js" % n: JS for n in ("source", "merge", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup", "video")},
                     **{"/app/vendor/fzstd.js": JS, "/app/vendor/zstd.wasm": "application/wasm"})   # the zstd decoders of the frames (Image > Transfer compress)
 OBJECTS_MAX = 500                          # labelled objects in one answer of the search
 THUMB_W = 640                              # width of a thumbnail of a dataset, at most (px)

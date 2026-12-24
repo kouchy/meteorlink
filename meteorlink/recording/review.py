@@ -22,9 +22,69 @@ from meteorlink.recording.frames import PACKS, display_image, ms_since
 
 NIGHTS = {}  # folder -> replay.Night
 NIGHTS_LOCK = threading.Lock()
-DET_CACHE = {}  # folder -> (time, detections)
+DET_CACHE = {}  # folder -> (signature, detections, Followed or None)
 DET_CACHE_MAX = 8
 DET_LOCK = threading.Lock()  # one detections() pass at a time: concurrent requests wait for it, then use its result
+GONE_MAX = 5000   # the tracks that left a list are remembered this far back
+
+
+class Followed:
+    """The detections of a night as a page follows them: each track has a number (uid), kept as long as its name
+    (launch, run, track, type) is in the list, and the revision of the list at which it came or last changed. A page
+    that says which revision it has is sent what changed since, not the whole list: during a night the list is asked
+    every 5 s by every screen, and it grows (870 kB after one hour on a Raspberry Pi 5, 13 kB more each minute).
+    update() is called under DET_LOCK; what the requests read (`now`) is replaced as a whole, never changed."""
+
+    def __init__(self):
+        self.gen = os.urandom(4).hex()   # of this list in this server: a page that holds another one gets everything
+        self.rev, self.next, self.known, self.gone, self.gone_from = 0, 1, {}, [], 0
+        self.now = (0, [], [], [], (), 0)   # revision, tracks, their uids, their revisions, (revision, uid) gone, from
+
+    def update(self, tracks):
+        """The list just computed (sorted by first frame). Gives the list to keep: the same tracks, those that did
+        not change being the objects of before, sorted by first frame then by uid (what a page that merges can redo)."""
+        rev, seen, known, changed = self.rev + 1, {}, {}, False
+        for t in tracks:
+            base = (t.get("launch"), t.get("run"), t.get("tid"), t.get("type"), t.get("video"))
+            seen[base] = k = seen.get(base, 0) + 1   # a name given twice (it should not be): told apart by their order
+            name, old = base + (k,), self.known.get(base + (k,))
+            if old and old[2] == t:
+                known[name] = old
+            else:
+                changed = True
+                if old:
+                    known[name] = (old[0], rev, t)
+                else:
+                    known[name] = (self.next, rev, t)
+                    self.next += 1
+        gone = [(rev, old[0]) for name, old in self.known.items() if name not in known]
+        if not changed and not gone:
+            return self.now[1]
+        self.rev, self.known = rev, known
+        self.gone.extend(gone)
+        if len(self.gone) > GONE_MAX:
+            self.gone_from = self.gone[-GONE_MAX - 1][0]   # a page older than that cannot be told all that left
+            del self.gone[:-GONE_MAX]
+        rows = sorted(known.values(), key=lambda r: (r[2]["gbeg"], r[0]))
+        self.now = (rev, [r[2] for r in rows], [r[0] for r in rows], [r[1] for r in rows], tuple(self.gone), self.gone_from)
+        return self.now[1]
+
+    def answer(self, since, every):
+        """What to send to a page: {"stamp", "detected", "uids"}, with "delta" and "gone" when `since` (the stamp of
+        the answer the page holds) allows to send only what changed. every: all the tracks, else the meteors only."""
+        rev, tracks, uids, revs, gone, gone_from = self.now
+        out = {"stamp": "%s.%d.%d" % (self.gen, rev, 1 if every else 0)}
+        gen, _, rest = (since or "").partition(".")
+        had, _, kind = rest.partition(".")
+        ours = gen == self.gen and kind == out["stamp"][-1] and had.isascii() and had.isdigit() and len(had) < 12
+        base = int(had) if ours else -1
+        if not gone_from <= base <= rev:
+            base = -1   # nothing usable held by the page: everything
+        rows = [(t, u) for t, u, r in zip(tracks, uids, revs) if r > base and (every or t["type"] == "meteor")]
+        out.update(detected=[t for t, _ in rows], uids=[u for _, u in rows])
+        if base >= 0:
+            out.update(delta=True, gone=[u for r, u in gone if r > base])
+        return out
 
 
 ALLOWED_S = 2   # a folder found allowed is not checked again for this long
@@ -136,18 +196,25 @@ def replay_info(q):
         with DET_LOCK:
             c = DET_CACHE.get(folder)
             if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by a request we waited for
-                c = (sig, n.tracks() if isinstance(n, rmsnight.PiecesNight) else replay.detections(n, ext_margin(folder)))
+                if isinstance(n, rmsnight.PiecesNight):   # read once, never running: always sent whole
+                    c = (sig, n.tracks(), None)
+                else:
+                    fol = c[2] if c and c[2] else Followed()
+                    c = (sig, fol.update(replay.detections(n, ext_margin(folder))), fol)
                 DET_CACHE.pop(folder, None)
                 while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
                     DET_CACHE.pop(next(iter(DET_CACHE)))
                 DET_CACHE[folder] = c
-    det = c[1] if q.get("all", ["0"])[0] == "1" else [t for t in c[1] if t["type"] == "meteor"]
+    every = q.get("all", ["0"])[0] == "1"
+    if c[2] and "since" in q:   # a page that follows the list (even with nothing yet): only what changed, when it can be
+        det = c[2].answer(q["since"][0], every)
+    else:
+        det = {"detected": c[1] if every else [t for t in c[1] if t["type"] == "meteor"]}
     seg0 = n.segs[0] if n.segs else None
-    return {"kind": "night", "folder": folder, "name": os.path.basename(folder), "total": n.total,
-            "fps": seg0.fps if seg0 else 25.0, "w": seg0.w if seg0 else 0, "h": seg0.h if seg0 else 0,
-            "fmt": seg0.fmt if seg0 else None, "bands": n.bands(), "live": live, "detected": det,
-            "simulated": simulated(folder),
-            "detector": n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT"}   # what found the tracks (the page names it)
+    return dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=n.total,
+                fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
+                fmt=seg0.fmt if seg0 else None, bands=n.bands(), live=live, simulated=simulated(folder),
+                detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT")   # what found the tracks (the page names it)
 
 
 def display_png(data, meta, q):

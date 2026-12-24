@@ -181,7 +181,7 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 | Route | Parameters | What |
 |---|---|---|
 | `GET /api/replay/sources` | | the nights that can be replayed, recorded or running: `{"running", "running_all", "nights": [...]}` |
-| `GET /api/replay/info` | `folder`, `all=1` | the timeline of a night: frames, segments, what FMDT detected (the meteors; `all=1`: every track); 404 for a folder that is not a night |
+| `GET /api/replay/info` | `folder`, `all=1`, `since` | the timeline of a night: frames, segments, what FMDT detected (the meteors; `all=1`: every track); 404 for a folder that is not a night. With `since` (the `stamp` of the answer held, or `0`): [only the tracks that changed](#the-detections-of-a-night-being-followed) |
 | `GET /api/replay/progress` | `folder` | how far the opening of a night is, while `info` is awaited |
 | `GET /api/replay/frame.png` | `folder`, `g`; the [display settings](#frames-png-or-packed) | frame `g` of the timeline; negative: the newest one (live) |
 | `GET /api/replay/video.mp4` | `folder`, `a`, `b`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b` (1500 at most), as an attachment. `scale` is 1 when absent. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made. One video at a time (503); refused from another site |
@@ -194,6 +194,33 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 
 The author of a change of the ground truth is set by the server from the session of the operator; the name a
 page sends counts only in open mode.
+
+### The detections of a night being followed
+
+While a night runs, the page asks `/api/replay/info` every few seconds, and the list of the tracks grows with the
+night. A page that sends `since` is told what changed instead of being sent the whole list again:
+
+```text
+GET /api/replay/info?folder=...&all=1&since=0
+    {"total": 14007, "live": true, ..., "stamp": "5f0c1a2b.1.1",
+     "detected": [{"tid": 1, ...}, {"tid": 2, ...}], "uids": [1, 2]}
+
+GET /api/replay/info?folder=...&all=1&since=5f0c1a2b.1.1
+    {"total": 14132, "live": true, ..., "stamp": "5f0c1a2b.2.1", "delta": true,
+     "detected": [{"tid": 3, ...}], "uids": [3], "gone": [1]}
+```
+
+- `uids` goes with `detected`, one number per track: the name of a track for this exchange, kept as long as the
+  track (its launch, run, id and type) is in the list.
+- `stamp` names the list the answer describes; the next request gives it back in `since` (`0`: nothing held).
+- With `delta`, `detected` holds only the tracks that came or changed since that stamp (a track that changed keeps
+  its uid), and `gone` the uids of those that left. The page replaces, adds, removes, then sorts by `gbeg`, then
+  by uid: the order of the whole list.
+- Without `delta` the answer is the whole list: the stamp was not one of this list (the dashboard was started
+  again, `all` changed, the list was forgotten), or the night is of a kind that is read once (RMS, videos), which
+  has no `stamp`.
+- Everything else in the answer (`total`, `bands`, `live`...) is always whole.
+- Without `since`, the answer is the whole list with no `stamp` and no `uids`, as before.
 
 ### Frames: PNG or packed
 

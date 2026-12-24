@@ -425,7 +425,7 @@ def test_site(tmp, data, cat):
         check("the files of the page are served, with the shared icons and settings",
               all(get(base, p)[0] == 200 for p in ("/catalog/main.js", "/catalog/catalog.css", "/ui/tokens.css", "/ui/base.css", "/ui/icons.js", "/ui/settings.js")))
         shared = ["/catalog/viewer.js", "/ui/replay.css", "/ui/dashboard.css", "/ui/glyphs.js", "/app/base/core.js", "/app/base/hooks.js", "/app/base/theme.js"] + \
-                 ["/app/replay/%s.js" % n for n in ("source", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup", "video")]
+                 ["/app/replay/%s.js" % n for n in ("source", "merge", "load", "list", "draw", "overlays", "navigate", "groundtruth", "panels", "markup", "video")]
         check("the viewer shared with MeteorLink Campaign is served (app/base, app/replay)", all(get(base, p)[0] == 200 for p in shared),
               [p for p in shared if get(base, p)[0] != 200])
         # every module the viewer loads is served: an import of a file left out of STATIC_FILES would break the page

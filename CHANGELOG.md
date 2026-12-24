@@ -162,9 +162,15 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   timeline again each time: 150 ms after 15 minutes on a Raspberry Pi 5, growing with the night, during which the
   images waited. A track that has ended is now placed once (30 ms, the same whatever the length of the night).
 - Campaign and Catalog: a request no longer waits one second now and then on a busy machine. The server kept only 5
-  connections waiting to be taken (the default of Python), while a page opens 6 at once and, while a night is
-  recorded, the live view one per image: the system dropped the next ones, and the browser asked again one second later (22 times in a day
-  on a Raspberry Pi 5). 128 wait now.
+  connections waiting to be taken (the default of Python), while a page opens 6 at once and, while a night was
+  recorded, the live view one per image: the system dropped the next ones, and the browser asked again one second
+  later (22 times in a day on a Raspberry Pi 5). 128 wait now.
+- Viewer following a night: the detections no longer weigh more and more as the night goes on. Every 5 s, each
+  screen that follows the night was sent the whole list of what FMDT detected, which grows with the night (870 kB
+  after one hour on a Raspberry Pi 5, 13 kB more each minute, 0.1 s of the machine each time). The page now says
+  which list it holds, and the machine sends only the tracks that came or changed since: 0.5 to 5 kB, whatever the
+  length of the night. A page that opens the night, or comes back after the dashboard was started again, gets the
+  whole list once.
 - Viewer following a night, on a small machine: an image is made a fifth faster (15.8 to 12.8 ms on a Raspberry
   Pi 5). For each image, the machine walked again through the folders of the nights and their disks to
   check that the folder may be read (a yes is now kept 2 s), and read again the whole file of the times of the

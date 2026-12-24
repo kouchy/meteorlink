@@ -137,6 +137,15 @@ ground truth (`gt_list`, `gt_save`, `gt_delete`, `gt_undo`, `gt_redo`, `gt_propo
 query or the JSON body of the request and returns the answer (or `(code, answer)` for a POST). Nights and detections
 are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is indexed once.
 
+The detections of a running night are asked every 5 s by each page that follows it, and the list grows with the
+night (870 kB after one hour on a Raspberry Pi 5). `review.Followed`, kept with the list in `DET_CACHE`, gives
+each track a number (`uid`) and remembers at which revision of the list it came or last changed. The list just
+computed is compared with the one of before (`update`, under `DET_LOCK`): a track that did not change keeps its
+object and its revision. A request that says which list it holds (`since`) is answered with the tracks of a later
+revision and the uids that left (`answer`), 0.5 to 5 kB instead of the whole list; any other request gets the whole
+list, as does a page whose stamp is not of this list. What the requests read (`Followed.now`) is replaced as a
+whole, never changed. The nights read once (`PiecesNight`) have no `Followed`.
+
 ### layout: where the files of a night are
 
 Nothing else in the package builds a path inside a night: `layout.Paths(folder)` gives the folders of a camera
@@ -475,6 +484,7 @@ the labels of two files in the same spirit (its docstring says the rules).
 | Where a file of a night is | `layout.py` (`Paths`; the migration if recorded nights must follow) | `dev/test_night.py`; [Night layout](../../users/night-layout.md) |
 | A new FMDT setting an operator may change | `fmdtparams.FMDT_PARAMS` (bounds), then `campaign/presets.py` (the presets), `campaign/nightrun.py` (the command line), the forms of Campaign and of the Catalog | `dev/test_runner.py`, `dev/test_catalog.py`; `dev/mock_server.py` |
 | What the viewer shows of a night | `review.replay_info` / `replay.detections` | `dev/test_segz.py`, `dev/test_rms.py`, `dev/test_formats_video.py`; the same answer from `dev/mock_server.py` |
+| What a page that follows a night is sent | `review.Followed`; `static/app/replay/merge.js` on the page | `dev/test_follow.py` (the page side run by node on the answers of the machine side) |
 | A new video option | `video.settings` (checked), `video.make` | `dev/test_video.py` |
 | How a frame is decoded for display | `segz.Reader.view`, `native.py`, `fastpix.c`; a change of a C function changes `fastpix_abi()` and `native.ABI` together | `dev/test_display.py`; the measures of [Technical choices](../choices.md) |
 | The compact form of an image | `frames.planes_of`; the two decoders of the page, `planesImage` of `static/app/replay/overlays.js` and `zd_image` of `dev/zstd_wasm/zstd_wasm.c` (then `dev/zstd_wasm/build.sh`) | `dev/test_display.py`, `dev/test_wasm.py` |

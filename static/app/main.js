@@ -21,6 +21,7 @@ import {init as replayMarkup} from './replay/markup.js';
 import {R} from './replay/source.js';
 import {init as replayPanels} from './replay/panels.js';
 import {init as replayGroundtruth} from './replay/groundtruth.js';
+import './replay/merge.js';
 import './replay/load.js';
 import './replay/list.js';
 import './replay/draw.js';
