@@ -14,7 +14,7 @@ import time
 from meteorlink.campaign import camnames, drivers, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
-from meteorlink.campaign.disks import campaign_nights, default_folder, folders, night_dir, write_folder
+from meteorlink.campaign.disks import campaign_nights, custom_out, default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
 from meteorlink.machine import cores
@@ -87,7 +87,12 @@ def plan_of(p):
     nightn = str(p.get("night", "")).strip()
     out = (p.get("out") or "").strip()   # given: the folder of the camera itself (a test, a folder of its own)
     night_root = None
-    if not out:
+    if out:
+        out, err = custom_out(out, (p.get("folder") or "").strip())
+        if err:
+            return None, err
+        nightn = ""   # a folder of its own belongs to no night: named after itself
+    else:
         try:
             dt.datetime.strptime(nightn, "%Y-%m-%d")
         except ValueError:

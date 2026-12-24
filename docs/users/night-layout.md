@@ -128,7 +128,9 @@ A reader of frames (`formats.open_session`, Replay, the Catalog) opens **the fol
 
 Written by the night runner of the first camera that starts in a night (and by `tools/night.py migrate`), never rewritten
 after that: `layout` (`3`), `night` (the name of the folder) and `about` (one sentence that says what the folder is).
-A camera started with a custom output folder records the folder of a camera alone, without `night.json`.
+A camera started with a custom output folder records the folder of a camera alone, without `night.json`. A path that begins
+with `/` or `~/` is taken as it is; any other is a name inside the folder of the nights chosen for the camera, which
+it cannot leave, and which cannot be the name of a night (a date).
 
 !!! todo "Planned, not written yet"
     A fuller manifest (the sessions, the sensor, the format, the size and SHA-256 of every file) with two commands,

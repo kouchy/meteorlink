@@ -303,6 +303,33 @@ c, r = disks.set_time_zone({"tz": ""})
 check("time zone: empty, the one of this machine again", c == 200 and disks.load()[0]["site_time_zone"] == ""
       and disks.storage()["time_zone_used"].endswith("(this machine)"))
 
+# a custom output folder of Start: a path (/, ~/) as it is, any other a name inside the folder of the nights
+from unittest import mock  # noqa: E402
+NIGHTS = os.path.join(TMP, "nights")
+with mock.patch.object(disks, "write_folder", lambda path: {"path": path} if path == NIGHTS else None), \
+        mock.patch.object(disks, "default_folder", lambda: {"path": NIGHTS}):
+    co = disks.custom_out
+    check("custom output: a path that begins with / is taken as it is, whatever the folder",
+          co("/data/try", NIGHTS) == ("/data/try", None) and co(" /data/try/ ", None) == ("/data/try", None))
+    check("custom output: ~/ is the home of the service", co("~/try", NIGHTS) == (os.path.expanduser("~/try"), None)
+          and co("~", NIGHTS) == (os.path.expanduser("~"), None))
+    check("custom output: a name is inside the folder of the nights of the camera",
+          co("test", NIGHTS) == (os.path.join(NIGHTS, "test"), None) and co("tries/a", NIGHTS) == (os.path.join(NIGHTS, "tries", "a"), None)
+          and co("./test/", NIGHTS) == (os.path.join(NIGHTS, "test"), None))
+    check("custom output: no folder sent, the default folder of the nights", co("test") == (os.path.join(NIGHTS, "test"), None))
+    check("custom output: a name that begins with ~ but is no home (~tmp) is a name", co("~tmp", NIGHTS) == (os.path.join(NIGHTS, "~tmp"), None))
+    check("custom output: a name never leaves the folder of the nights",
+          all(co(x, NIGHTS)[0] is None and "leaves" in co(x, NIGHTS)[1] for x in ("..", "../x", "a/../..", "a/../../x", ".")))
+    check("custom output: the name of a night is refused (a camera at the root of a night)",
+          all(co(x, NIGHTS)[0] is None and "night" in co(x, NIGHTS)[1] for x in ("2026-12-13", "2026-12-13/cam", "x/../2026-12-13"))
+          and co("try-2026-12-13", NIGHTS)[0] == os.path.join(NIGHTS, "try-2026-12-13"))
+    r = co("test", os.path.join(TMP, "gone"))
+    check("custom output: a name with a folder of the nights that cannot be written is refused, and says so",
+          r[0] is None and "cannot be written" in r[1] and "gone" in r[1])
+with mock.patch.object(disks, "default_folder", lambda: None):
+    check("custom output: a name without any folder of the nights is refused, a path is not",
+          disks.custom_out("test")[0] is None and disks.custom_out("/data/try") == ("/data/try", None))
+
 import shutil  # noqa: E402
 shutil.rmtree(TMP)
 print("%d failure(s)" % FAIL)

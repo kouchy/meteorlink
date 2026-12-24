@@ -1,6 +1,6 @@
 import {$, DEF, esc, setDis} from '../base/core.js';
 import {formData} from '../base/datetime.js';
-import {nightBase, tabFolder} from '../availability.js';
+import {nightBase, outPath, tabFolder} from '../availability.js';
 import {updUntil} from './form.js';
 import {camOf, driverOf, pixOf} from './drivers.js';
 import {TABS} from './tabs.js';
@@ -30,14 +30,15 @@ export function updDetection() {   // a driver without FMDT (fmdt = false in its
 export function updMode() {
   const b = $('#startBtn'), bar = $('#modeBar');
   updAdv(); updUntil(); updDetection();
-  const out = $('#f_out').value.trim(), base = t => (tabFolder(t) || {}).path || nightBase();   // the folder of the nights of a tab
+  const out = $('#f_out').value.trim(); setDis('#f_night', out ? 'the custom output folder replaces the night: clear it to choose a night' : '');
+  const base = t => (tabFolder(t) || {}).path || nightBase();   // the folder of the nights of a tab
   const when = durTyped() ? 'for ' + durTyped() + ' min' : untilVal() ? 'until ' + untilVal() + ' UTC' : 'until you stop it';
   const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? {camera: camNow(), pix: effPix(), folder: t.folder} : {camera: t.camera, pix: pixOf(t.camera, t.settings || {}), folder: t.folder})
     : [{camera: camNow(), pix: effPix()}];
   const many = tabs.length > 1, lines = tabs.map(t => {
     const cam = camOf(t.camera);
     if (!cam) return {cls: '', text: many || t.camera ? 'A camera of this start is not seen by the drivers now (Look again once it is plugged in)' : 'No camera: the drivers see none (Look again once it is plugged in)'};
-    const folder = out || (DEF ? `${base(t)}/${$('#f_night').value}/${cam.name || '<camera>'}` : '');   // layout 3: the folder of each camera in the night
+    const folder = out ? outPath(out, base(t)) : (DEF ? `${base(t)}/${$('#f_night').value}/${cam.name || '<camera>'}` : '');   // layout 3: the folder of each camera in the night
     return cam.simulated ? {cls: 'demo', sim: true, text: `Mode: SIMULATED NIGHT · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}`}
       : {cls: 'camera', real: true, text: `Mode: REAL NIGHT · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${t.pix} raw data into ${folder} ${when}`};
   });

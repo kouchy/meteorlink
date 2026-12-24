@@ -1,7 +1,7 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
-import {fillFolders, nightBase, tabFolder, updActions} from '../availability.js';
+import {fillFolders, nightBase, outPath, outRel, tabFolder, updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
@@ -108,7 +108,7 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
   const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
   const base = (tab.base || tabFolder(tab) || {}).path;
-  if (!fd.out && base) q.set('folder', base);   // the folder of the nights of this camera
+  if ((!fd.out || outRel(fd.out)) && base) q.set('folder', base);   // the folder of the nights of this camera (a name typed as custom output folder is inside it)
   if (!fd.out && fd.night) q.set('night', fd.night);
   if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
@@ -126,7 +126,7 @@ function camBlock(x, fd, checks, many) {
     (bad.length ? `<p class="lvl error">${bad.length} check${bad.length > 1 ? 's' : ''} of this camera FAILED:</p><table>${pfRows(bad)}</table>` : '') +
     (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''} for this camera:</p><table>${pfRows(warn)}</table>` : '') +
     (real && blackUncalibrated(key, values) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(key, values))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate the black level</b> (about 30 s, in the dark).</p>` : '') +
-    '<table>' + row('Folder', fd.out || `${nightBase()}/${fd.night}/${cam.name || '<camera>'}`) +
+    '<table>' + row('Folder', fd.out ? outPath(fd.out, nightBase()) : `${nightBase()}/${fd.night}/${cam.name || '<camera>'}`) +
     row('Camera', `${cam.model || cam.id || '?'}${cam.serial ? ' SN ' + cam.serial : ''} · ${d.label || cam.driver}${cam.simulated ? ' · SIMULATED' : ''}`) +
     row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
     row('Raw data', `${effPix()} · ${rate ? 'about ' + Math.round(rate) + ' GB/h' : 'rate not given by the driver'}`) +

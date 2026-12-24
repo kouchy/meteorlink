@@ -11,7 +11,7 @@ from meteorlink.machine.power import usb_power
 
 from meteorlink.core import CFG, Cached, GB_PER_HOUR, STATE_DIR, disk_free_gb, run
 from meteorlink.campaign import nightrun
-from meteorlink.campaign.disks import default_folder, folders, night_dir, write_folder
+from meteorlink.campaign.disks import custom_out, default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.procs import scan_procs
 from meteorlink.campaign.nightname import default_night
 
@@ -141,8 +141,13 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         h = max(0.0, free_gb - keep) / rate if free_gb is not None else 0.0
         return ("ok" if (hours is None or h >= hours) and h > 2 else "warn" if h > 1 else "error"), h
 
+    typed, refused = out, None
     if out:   # a folder of its own, instead of a folder of the nights
-        out = os.path.abspath(os.path.expanduser(out))
+        out, refused = custom_out(out, folder)
+    if refused:   # a name inside a folder of the nights that cannot hold it
+        out = typed
+        add("Output folder", "error", refused)
+    elif out:
         why = nightrun.disk_missing(out)
         free, total = disk_free_gb(out)
         lvl, h = room(free)

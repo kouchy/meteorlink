@@ -77,6 +77,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Start: a custom output folder that begins with neither / nor ~/ is a name inside the folder of the nights chosen
+  for the camera (it was relative to the folder the service runs in); it never leaves that folder and cannot be the
+  name of a night. The list "Night" is greyed while a custom output folder is typed, since it replaces the night.
 - Campaign: the Machine tab comes last, after Logs (Monitor, Start, Viewer, Logs, Machine).
 - Viewer: a frame is drawn in 1 ms instead of 5.5 (1920 x 1200, Chrome on a laptop): its pixels go straight to the
   canvas shown, and the page no longer asks the browser for the size of the image at every frame, which made it lay

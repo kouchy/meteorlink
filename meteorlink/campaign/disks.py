@@ -341,6 +341,29 @@ def default_folder():
 DEFAULT = Cached(2, default_folder)   # for what asks it many times in a row
 
 
+def custom_out(out, folder=None):
+    """The folder a custom output folder of Start names: (path, None) or (None, why not). A path that begins with
+    / or ~/ is taken as it is; any other is a name inside the folder of the nights chosen for the camera (`folder`:
+    its path as Start sends it, else the default one), which it never leaves. The name of a night (a date) is
+    refused there: a camera would write its files at the root of a night."""
+    out = (out or "").strip()
+    if out.startswith("/") or out == "~" or out.startswith("~/"):
+        return os.path.abspath(os.path.expanduser(out)), None
+    fold = write_folder(folder) if folder else default_folder()
+    if not fold:
+        return None, ("the custom output folder %s is a name inside the folder of the nights, and %s cannot be written now "
+                      "(Machine > Disks and folders): choose another folder, or give a path that begins with / or ~/"
+                      % (out, folder or "none"))
+    base = os.path.abspath(fold["path"])
+    path = os.path.normpath(os.path.join(base, out))
+    if path == base or not path.startswith(base.rstrip(os.sep) + os.sep):
+        return None, "the custom output folder %s leaves the folder of the nights %s: give a path that begins with / or ~/" % (out, base)
+    if NIGHT_NAME_RE.fullmatch(os.path.relpath(path, base).split(os.sep)[0]):
+        return None, ("the custom output folder %s is the folder of a night in %s: choose that night instead, or another name"
+                      % (out, base))
+    return path, None
+
+
 def write_folder(path):
     """The writable folder of the nights whose path is `path` (as Start sends it), else None."""
     return next((f for f in folders() if f["write"] and f["state"] == "ok" and f["path"] == path), None)

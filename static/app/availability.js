@@ -30,7 +30,7 @@ export function updActions() {
       : 'no camera: the drivers see none (Camera: Look again once it is plugged in)') : '')
     || (cam.problem ? `camera ${cam.model || cam.id}: ${cam.problem}` : '')
     || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
-    || (!$('#f_out').value.trim() && !(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
+    || ((!$('#f_out').value.trim() || outRel($('#f_out').value.trim())) && !(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
       : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')
     || untilErr() || recIssue() || tabsIssue();
   setDis('#startBtn', why);
@@ -64,6 +64,10 @@ export function tabFolder(t) {
   return (t && t.folder && L.find(f => f.key === t.folder)) || L.find(f => f.default && ok(f)) || L.find(ok) || L[0] || null;
 }
 export const selFolder = () => folderOf($('#f_folder').value);
+// A custom output folder (Start): a path that begins with / or ~/ is taken as it is, any other is a name inside the
+// folder of the nights of the camera (custom_out in disks.py)
+export const outRel = o => !!o && !(o.startsWith('/') || o === '~' || o.startsWith('~/'));
+export const outPath = (o, base) => outRel(o) ? `${base}/${o}` : o;
 export const nightBase = () => (selFolder() || {}).path || (DEF && DEF.base) || '(no folder of the nights)';
 let FOLDER_SIG = '';
 export function fillFolders() {   // the list follows the disks plugged in and the folder of the tab shown; true when it was drawn again
