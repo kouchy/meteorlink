@@ -161,6 +161,18 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   asks for the detections of the running night every 5 s, and the machine placed every point of every track on the
   timeline again each time: 150 ms after 15 minutes on a Raspberry Pi 5, growing with the night, during which the
   images waited. A track that has ended is now placed once (30 ms, the same whatever the length of the night).
+- Campaign and Catalog: a request no longer waits one second now and then on a busy machine. The server kept only 5
+  connections waiting to be taken (the default of Python), while a page opens 6 at once and, while a night is
+  recorded, the live view one per image: the system dropped the next ones, and the browser asked again one second later (22 times in a day
+  on a Raspberry Pi 5). 128 wait now.
+- Viewer following a night, on a small machine: an image is made a fifth faster (15.8 to 12.8 ms on a Raspberry
+  Pi 5). For each image, the machine walked again through the folders of the nights and their disks to
+  check that the folder may be read (a yes is now kept 2 s), and read again the whole file of the times of the
+  segment being written, once a second (only its new lines now).
+- The status of the page costs a third less of the processor while a night runs, at one refresh a second on a
+  Raspberry Pi 5, and so do the logs and the list of the nights: the command line of every program of the machine
+  was read for each of them (now every 2 s at most, and at once before a camera is used), and the manifests of the
+  camera drivers were read and checked again each time (now when their file changes).
 - Monitor during a night: the status no longer waits for the camera driver to look for its cameras (every 10 s it
   made the page wait as long as the probe took: 2 to 4 s with the demo driver on a Raspberry Pi 5, where each video of
   the playlist is asked about). The look is made in the background, and no more often than ten times what it takes.

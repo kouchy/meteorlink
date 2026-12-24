@@ -38,7 +38,7 @@ def levels(tmp, clock, gps, set_up, fmdt=True, out=None):
     elif os.path.exists(prog):
         os.remove(prog)
     with mock.patch.object(checks, "check_clock", lambda: clock), mock.patch.object(checks, "check_gps", lambda: gps), \
-            mock.patch.object(checks, "gps_set_up", lambda: set_up), mock.patch.object(checks, "scan_procs", lambda: {
+            mock.patch.object(checks, "gps_set_up", lambda: set_up), mock.patch.object(checks, "scan_procs", lambda fresh=False: {
                 k: [] for k in ("viewer", "acq", "run_night", "configure", "preview")}), \
             mock.patch.dict(CFG, fmdt_bin=prog), \
             mock.patch.object(checks, "folders", lambda: []), mock.patch.object(checks, "default_folder", lambda: None):

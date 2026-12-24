@@ -22,7 +22,6 @@ themselves are never written: the index, the cache and the descriptions live els
 import argparse
 import os
 import sys
-from http.server import ThreadingHTTPServer
 
 from meteorlink.catalog import accounts
 from meteorlink.catalog import fingerprint
@@ -31,6 +30,7 @@ from meteorlink.catalog import model
 from meteorlink.catalog import runner
 from meteorlink.catalog import setup
 from meteorlink.catalog import web
+from meteorlink.core import Server
 
 
 def main():
@@ -110,8 +110,7 @@ def main():
     except (model.DescriptionError, runner.RunError, accounts.AccountsError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
-    srv = ThreadingHTTPServer((a.bind, a.port), web.Handler)
-    srv.daemon_threads = True
+    srv = Server((a.bind, a.port), web.Handler)
     srv.verbose = a.verbose
     print("MeteorLink Catalog: %d public dataset(s) on http://%s:%d/" % (len(c.datasets), a.bind, a.port))
     if a.dev_roles:

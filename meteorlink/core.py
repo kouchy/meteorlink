@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import threading
 import time
+from http.server import ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the folder of the dashboard: campaign.py, static/
 
@@ -122,6 +123,16 @@ def disk_free_gb(path):
         return None, None
 
 
+class Server(ThreadingHTTPServer):
+    """The web server of a program: one thread per connection, which ends with the program. Up to 128 connections wait
+    to be taken. The 5 of the standard library are not enough: a page opens 6 connections at once, and the live view
+    of a running night one per image (its thread is lowered for the night and closes its connection, web.py); when
+    the thread that takes them was late (a machine busy with a night), the system dropped the next ones, and the
+    browser asked again one second later."""
+    daemon_threads = True
+    request_queue_size = 128
+
+
 class Cached:
     """Value recomputed at most every `ttl` seconds (thread safe)."""
 
@@ -129,9 +140,11 @@ class Cached:
         self.ttl, self.fn, self.t, self.v, self.lock = ttl, fn, 0.0, None, threading.Lock()
 
     def get(self, ttl=None):
-        """The value, computed again by fn() when older than ttl seconds."""
+        """The value, computed again by fn() when older than ttl seconds: always with a ttl of 0, and when the clock
+        of the machine stepped back meanwhile (the age is then negative)."""
+        ttl = self.ttl if ttl is None else ttl
         with self.lock:
-            if time.time() - self.t > (self.ttl if ttl is None else ttl):
+            if ttl <= 0 or not 0 <= time.time() - self.t <= ttl:
                 self.v = self.fn()
                 self.t = time.time()
             return self.v

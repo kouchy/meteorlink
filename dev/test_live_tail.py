@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+from unittest import mock
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -99,6 +101,78 @@ with tempfile.TemporaryDirectory() as tmp:
     time.sleep(0.12)
     n.refresh_tail()
     check("the last segment removed: the night without it", n.total == 40 and len(n.segs) == 1, (n.total, len(n.segs)))
+
+    # the times of the frames of the segment being written (its CSV): only the new lines are read, and a line cut
+    # in the middle waits for its end
+    from meteorlink.recording import segz
+    s1 = n.segs[0]
+    csv, head = segz.csv_path(s1.path), "UTC,Mono_ns,Camera_ts,Frame_Index,Flag\n"
+    row = lambda k: "20261221_%06d.%06d,0,0,%d,1\n" % (200000 + k // 25, (k % 25) * 40000, 500 + k)
+    reads = []
+    real_open = open
+
+    class Counted:   # the CSV as replay reads it, noting how many bytes each reading takes
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *e):
+            self.f.close()
+
+        def seek(self, pos):
+            return self.f.seek(pos)
+
+        def read(self, *a):
+            b = self.f.read(*a)
+            reads.append(len(b))
+            return b
+
+    def counted(path, *a, **k):
+        f = real_open(path, *a, **k)
+        return Counted(f) if path == csv else f
+
+    def load():
+        s1.csv_t = 0   # (asked at most once a second)
+        with mock.patch.object(replay, "open", counted, create=True):
+            n._load_csv(s1)
+        return list(s1.fis), list(s1.uts)
+
+    with real_open(csv, "w") as f:
+        f.write(head + "".join(row(k) for k in range(10)) + row(10)[:13])
+    fis, uts = load()
+    check("the CSV of the segment: 10 whole lines read, the cut one left", fis == list(range(500, 510)) and len(uts) == 10 and reads == [len(head) + 10 * len(row(0)) + 13],
+          (fis, reads))
+    kept = s1.fis
+    with real_open(csv, "a") as f:
+        f.write(row(10)[13:] + "".join(row(k) for k in range(11, 30)) + row(30)[:5])
+    fis, uts = load()
+    check("... then only what was added, from the line that was cut", fis == list(range(500, 530)) and reads[-1] == 13 + 20 * len(row(0)) - 13 + 5
+          and uts[10] == replay.ut_to_ts(row(10).split(",")[0]) and uts == sorted(uts), (fis[-3:], reads))
+    check("the arrays of before are not changed (who reads them meanwhile sees them whole)", list(kept) == list(range(500, 510)) and s1.fis is not kept)
+    whole = replay.Night(night)
+    whole.refresh(max_age=0)
+    whole._load_csv(whole.segs[0])
+    check("the same times as a first reading of the whole file", (list(whole.segs[0].fis), list(whole.segs[0].uts)) == (fis, uts))
+    n_reads = len(reads)
+    load()
+    check("a file that did not grow is not read", len(reads) == n_reads)
+    with real_open(csv, "w") as f:   # written again from its start (a segment of the same name recorded again)
+        f.write(head + row(3) + row(4))
+    fis, uts = load()
+    check("a file that got shorter is read again from its start", fis == [503, 504] and reads[-1] == len(head) + 2 * len(row(0)), (fis, reads[-1]))
+    # a slow disk under another night makes nobody wait here: the lock is the night's
+    other, got = replay.Night(night), []
+    other.refresh(max_age=0)
+    with other.__dict__.setdefault("csv_lock", threading.Lock()):
+        t = threading.Thread(target=lambda: got.append(load()))
+        t.start()
+        t.join(5)
+    check("reading the CSV of a night does not wait for another night", got and got[0][0] == [503, 504])
+    os.remove(csv)
+    n.segs[0].fis = n.segs[0].uts = None
+    n.segs[0].csv_size, n.segs[0].csv_pos = -1, 0
 
     # the route: g < 0 is the newest frame, and says how long each step took
     review.night_allowed = lambda folder: True   # (the folder of this test is no folder of nights)

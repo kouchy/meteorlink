@@ -20,7 +20,6 @@ As catalog.py, one command with sub-commands (it was server.py, with --set-opera
 import argparse
 import os
 import threading
-from http.server import ThreadingHTTPServer
 
 from meteorlink.campaign import nightctl
 from meteorlink.campaign import recordinghost
@@ -30,7 +29,7 @@ from meteorlink.machine import netconf
 from meteorlink.machine import sounds
 from meteorlink import roles
 
-from meteorlink.core import CFG, HERE, STATE_DIR, hold_lock
+from meteorlink.core import CFG, HERE, STATE_DIR, Server, hold_lock
 from meteorlink.campaign.disks import automount_loop, load as config_error, night_bases
 from meteorlink.campaign.status import SYSMON, build_status
 from meteorlink.web import Handler, ROLES
@@ -77,8 +76,7 @@ def main(argv=None):
     sounds.start()
     cpu.start()   # the choice "performance during the nights" follows the nights
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
-    srv = ThreadingHTTPServer((a.bind, a.port), Handler)
-    srv.daemon_threads = True
+    srv = Server((a.bind, a.port), Handler)
     _, err = config_error()
     print("MeteorLink Campaign on http://%s:%d/  (drivers %s, folders of the nights: %s)" % (
         a.bind, a.port, CFG["drivers_dir"], ", ".join(night_bases()) or "none yet, choose them in Machine > Disks and folders"), flush=True)

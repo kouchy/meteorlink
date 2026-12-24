@@ -137,7 +137,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
             add(name, "warn", "%s already contains %d raw segments: a new launch adds its files to this recording" % (where, segs), appends=where)
         return segs
 
-    procs = scan_procs()
+    procs = scan_procs(fresh=True)
     d, cam = drivers.camera(camera, fresh=True) if camera else (None, None)
     vals, err = drivers.check_settings(d, settings or {}) if d else ({}, None)
     rate = (drivers.rate_gb_h(d, vals or {}, cam) if d else None) or GB_PER_HOUR["Mono12p"]

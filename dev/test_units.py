@@ -403,5 +403,43 @@ class Load(unittest.TestCase):
         self.assertEqual(c.recent(), 3)
 
 
+class Processes(unittest.TestCase):
+    """campaign/procs.py: the status, the logs and the images of the live view all ask which programs run; the
+    command line of every process of the machine is read at most every 2 s, and at once before the camera is used."""
+
+    def test_viewer_looked_for_every_2_s(self):
+        from meteorlink.campaign import procs
+        walks, here = [], [{"pid": 7, "argv": ["/opt/pylon/bin/pylonviewer"], "start": 1.0}]
+        with mock.patch.object(procs, "VIEWERS", procs.Cached(2, lambda: (walks.append(1), [dict(v) for v in here])[1])), \
+                mock.patch.object(procs.nightctl, "runner_ids", lambda: []), mock.patch.object(procs, "preview_infos", lambda: []):
+            first = procs.scan_procs()
+            self.assertEqual((first["viewer"], len(walks)), (here, 1))
+            here.clear()                                       # the program closes
+            for _ in range(30):
+                self.assertEqual(procs.scan_procs({"pids": {}})["viewer"], first["viewer"])
+            self.assertEqual(len(walks), 1)                    # 31 requests, one walk through the processes
+            first["viewer"][0]["pid"] = 0                      # what a caller changes stays its own
+            self.assertEqual(procs.scan_procs()["viewer"][0]["pid"], 7)
+            self.assertEqual((procs.scan_procs(fresh=True)["viewer"], len(walks)), ([], 2))   # before the camera is used: now
+            self.assertEqual((procs.scan_procs()["viewer"], len(walks)), ([], 2))
+            procs.VIEWERS.t -= 2.1                             # 2 s later: looked at again
+            procs.scan_procs()
+            self.assertEqual(len(walks), 3)
+            procs.VIEWERS.t += 3600                            # the clock of the machine stepped back one hour (GPS, chrony)
+            procs.scan_procs(fresh=True)
+            self.assertEqual(len(walks), 4)                    # a fresh look is one whatever the clock says
+            procs.VIEWERS.t += 3600
+            procs.scan_procs()
+            self.assertEqual(len(walks), 5)                    # and what is kept does not last an hour
+
+    def test_those_that_use_the_camera_look_now(self):
+        import inspect
+        from meteorlink.campaign import camera, checks, launch
+        for mod in (camera, checks, launch):
+            src = inspect.getsource(mod)
+            self.assertIn("scan_procs(fresh=True)", src, mod.__name__)
+            self.assertNotIn("scan_procs()", src, mod.__name__)
+
+
 if __name__ == "__main__":
     unittest.main()

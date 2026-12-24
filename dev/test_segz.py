@@ -516,6 +516,22 @@ i = review.replay_info({"folder": [night]})
 assert i["total"] > 0 and i["live"] is False and i["simulated"] is False, i
 png, meta = review.replay_frame({"folder": [night], "g": ["0"]})
 assert png[:4] == b"\x89PNG" and meta["total"] == i["total"]
+# the live view asks whether the folder may be read for each image: a yes is kept 2 s, a no is never kept
+asked = []
+class H1(H):
+    def night_roots(self):
+        asked.append(1)
+        return H.night_roots(self)
+host.set_host(H1())
+review.ALLOWED.clear()
+assert all(review.night_allowed(night) for _ in range(50)) and len(asked) == 1, len(asked)
+assert not review.night_allowed("/not/a/night") and not review.night_allowed("/not/a/night") and len(asked) == 3, len(asked)
+review.ALLOWED[night] -= review.ALLOWED_S + 0.1
+assert review.night_allowed(night) and len(asked) == 4, len(asked)
+host.set_host(host.Host())   # the folder is no longer one of the nights: seen within ALLOWED_S
+review.ALLOWED[night] -= review.ALLOWED_S + 0.1
+assert not review.night_allowed(night) and not review.night_allowed(night)
+review.ALLOWED.clear()
 class H2(host.Host):   # a night recorded now into a folder of its own, outside the folders of the nights
     def night_roots(self): return []
     def running_night(self): return {"running": True, "out": night}

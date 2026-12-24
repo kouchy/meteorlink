@@ -60,7 +60,7 @@ def configure_camera(p):
     """POST /api/configure {camera, settings, save_name?, reset?}: <driver> configure, the settings that apply to the
     camera, nothing recorded; with reset (a driver with reset = true), its controls are first put back to their defaults; with save_name, the configuration the camera took is also saved in a file of the driver
     (configure --save, a manifest with save_file), in the configuration folder, listed then in its setting."""
-    procs = scan_procs()
+    procs = scan_procs(fresh=True)
     if procs["configure"]:
         return 409, {"error": "a configuration is in progress"}
     d, cam, path, err = _camera(p)
@@ -169,7 +169,7 @@ def start_preview(p):
     """POST /api/preview/start {camera, settings, minutes, compress}: <driver> preview into a folder in RAM. Each
     camera its own preview, several at once; the preview of this camera already running starts again with these
     settings."""
-    procs = scan_procs()
+    procs = scan_procs(fresh=True)
     if procs["configure"]:
         return 409, {"error": "camera busy (a configuration is running)"}
     d, cam, path, err = _camera(p)

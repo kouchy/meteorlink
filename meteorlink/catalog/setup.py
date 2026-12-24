@@ -18,11 +18,12 @@ import secrets
 import threading
 import tomllib
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 from meteorlink.catalog import accounts, admin
 from meteorlink.catalog import index as cindex
 from meteorlink.catalog import model, tomledit, web
+from meteorlink.core import Server
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # nothing that reads as something else (I L O 0 1)
 BODY_MAX = 32 * 1024
@@ -186,8 +187,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def server(folder, bind, port):
-    srv = ThreadingHTTPServer((bind, port), Handler)
-    srv.daemon_threads = True
+    srv = Server((bind, port), Handler)
     srv.folder, srv.code, srv.done, srv.once = os.path.abspath(folder), new_code(), threading.Event(), threading.Lock()
     return srv
 

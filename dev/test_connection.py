@@ -9,13 +9,13 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.dont_write_bytecode = True
 from meteorlink import web  # noqa: E402
+from meteorlink.core import Server  # noqa: E402
 from meteorlink.machine import cores  # noqa: E402
 
 CHECKS = [0, 0]
@@ -68,9 +68,32 @@ class Wire:
 JSON = ["Content-Type: application/json"]
 
 
+def test_waiting():
+    """A page opens 6 connections at once and the live view one per image: while the server is late to take them
+    (a machine busy with a night), they wait. With the 5 of the standard library the system dropped the next ones, and
+    the browser asked again one second later."""
+    srv = Server(("127.0.0.1", 0), web.Handler)   # (nothing takes the connections: serve_forever is not started)
+    held = []
+    try:
+        for _ in range(40):
+            c = socket.socket()
+            c.settimeout(0.5)
+            try:
+                c.connect(("127.0.0.1", srv.server_port))
+            except OSError:
+                c.close()
+                break
+            held.append(c)
+        check("40 connections wait while the server takes none (5 before)", len(held) == 40 and Server.request_queue_size >= 64, len(held))
+        check("its threads end with the program", srv.daemon_threads is True)
+    finally:
+        for c in held:
+            c.close()
+        srv.server_close()
+
+
 def test_connections(tmp):
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
-    srv.daemon_threads = True
+    srv = Server(("127.0.0.1", 0), web.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     port = srv.server_port
     with mock.patch.object(web, "STATE_DIR", tmp), mock.patch.dict(os.environ, XDG_CONFIG_HOME=tmp):
@@ -181,6 +204,7 @@ def test_connections(tmp):
     srv.server_close()
 
 
+test_waiting()
 with tempfile.TemporaryDirectory() as d:
     test_connections(d)
 print("%d checks, %d failed" % tuple(CHECKS))

@@ -71,12 +71,12 @@ def read_json(p):
 
 
 class Segment:
-    __slots__ = ("path", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t")
+    __slots__ = ("path", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t", "csv_pos")
 
     def __init__(self, path, utc0):
         self.path, self.utc0 = path, utc0
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
-        self.fis, self.uts, self.csv_size, self.csv_t = None, None, -1, 0.0
+        self.fis, self.uts, self.csv_size, self.csv_t, self.csv_pos = None, None, -1, 0.0, 0
 
 
 def _by_stem(night):
@@ -225,25 +225,38 @@ class Night:
             return
         if size == s.csv_size and s.fis is not None:
             return
-        fis, uts = array.array("q"), array.array("d")
-        with open(p, errors="replace") as f:
-            text = f.read()
-        # the CSV of the segment being written is flushed by blocks: its last line is often cut in the middle
-        # (a Frame_Index '7489' read as '74'): only complete lines are used
-        lines = text.split("\n")[1:-1]
-        for line in lines:
-            parts = line.split(",")
-            if len(parts) < 5 or not parts[4].strip():
-                continue
-            try:
-                u, fi = ut_to_ts(parts[0]), int(parts[3])
-            except (ValueError, IndexError):
-                continue
-            uts.append(u)
-            fis.append(fi)
-        s.fis, s.uts, s.csv_size = fis, uts, size
-        if fis:
-            s.first_fi = fis[0]
+        # The CSV of the segment being written grows: only its new lines are read (the whole file each second, up to
+        # 3000 lines, took 10 to 20 ms of every second of a live view on a Raspberry Pi 5). One reader at a time for
+        # a night (the lock is the night's: a slow disk under another night makes nobody wait here), and the arrays
+        # are replaced, not changed: who holds the ones of before reads them whole.
+        with self.__dict__.setdefault("csv_lock", threading.Lock()):
+            # first reading, or a file that got shorter: another one in its place, read from its start. (A longer
+            # file written in its place is not told apart: the driver never writes a segment twice, and the number
+            # of a file is no proof on exFAT, where it changes when the system forgets the file.)
+            if s.fis is None or size < s.csv_size:
+                fis, uts, pos = array.array("q"), array.array("d"), 0
+            else:
+                fis, uts, pos = array.array("q", s.fis), array.array("d", s.uts), s.csv_pos
+            with open(p, "rb") as f:
+                f.seek(pos)
+                data = f.read()
+            # flushed by blocks, its last line is often cut in the middle (a Frame_Index '7489' read as '74'): only
+            # complete lines are used, the rest is read again with what follows
+            end = data.rfind(b"\n") + 1
+            lines = data[:end].decode(errors="replace").split("\n")[:-1]
+            for line in lines[1:] if pos == 0 else lines:   # (the first line of the file: the names of the columns)
+                parts = line.split(",")
+                if len(parts) < 5 or not parts[4].strip():
+                    continue
+                try:
+                    u, fi = ut_to_ts(parts[0]), int(parts[3])
+                except (ValueError, IndexError):
+                    continue
+                uts.append(u)
+                fis.append(fi)
+            s.fis, s.uts, s.csv_size, s.csv_pos = fis, uts, size, pos + end
+            if fis:
+                s.first_fi = fis[0]
 
     def frame_utc(self, s, k):
         self._load_csv(s)

@@ -179,6 +179,10 @@ night["error"], night["error_id"], night["fmdt_state"]
 `current_nights()` gives the same for every runner Monitor shows. `procs.scan_procs()` takes the pids of the
 `run.json` of every runner (alive ones only), the previews from `previews/<id>.json` (a preview
 per camera, the id a hash of the camera key; `preview.json` of the versions before is still read).
+Pylon Viewer, which holds the camera, is the one program looked for by name among every process of the machine:
+that walk is most of the time of `scan_procs` (10 to 20 ms for 190 processes on a Raspberry Pi 5), and the status,
+the logs, the Viewer and the images of the live view all ask it. It is made every 2 s at most (`procs.VIEWERS`);
+what is about to use the camera (a start, a preview, the checks of Start) passes `fresh=True` and looks now.
 
 ### checks: before the start
 
@@ -261,8 +265,8 @@ raises an unacknowledged one again when Campaign starts.
 
 ### drivers, presets, fmdt, camera, live, logs
 
-- `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`), `probe` of each driver
-  (kept 10 s), `cameras()` for the page, `check`, `configure`, the settings file, the data rate of a set of settings.
+- `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`, and read again only
+  when the file changes: the status asks them at each refresh), `probe` of each driver (kept 10 s), `cameras()` for the page, `check`, `configure`, the settings file, the data rate of a set of settings.
 - `camnames`: the names of the cameras (`<config>/camera_names.json`), unique on the machine, fit to name a folder.
   `campresets`: the camera presets, named sets of settings of a driver.
 - `disks`: the folders of the nights and the disks (`campaign.toml`); `automount_loop`, a thread of

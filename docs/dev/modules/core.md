@@ -128,7 +128,12 @@ The same `Roles` class serves `dev/mock_server.py`, so the local demo behaves as
 
 ### web: the routes of Campaign
 
-`Handler` is a `BaseHTTPRequestHandler` served by a `ThreadingHTTPServer`: one thread per connection.
+`Handler` is a `BaseHTTPRequestHandler` served by `core.Server`, a `ThreadingHTTPServer`: one thread per connection,
+which ends with the program, and 128 connections may wait to be taken (`request_queue_size`). The 5 of the standard
+library are too few: a page opens 6 connections at once, and while a night is recorded the live view opens one per
+image (its thread is lowered and closes its connection, see below). When the thread
+that takes them was late, the system dropped the next ones and the browser asked again one second later
+(`nstat TcpExtListenOverflows` counts them). Catalog and its setup page use the same class.
 
 - **A connection serves several requests** (HTTP/1.1, `protocol_version`): a new connection for each image of the
   Viewer cost a handshake every time. So every answer says its length, or closes the connection. A connection silent
@@ -156,7 +161,8 @@ here (DNS rebinding). In open mode they are the only protection of the POSTs.
 
 What it must never do: hold the logic of a feature (it lives in `campaign`, `machine` or `recording`), open a POST
 route to observers by any other way than `OPEN_POST`, serve a path it has not checked (frames and clips go through
-`recording.review.night_allowed` and `clip_allowed`).
+`recording.review.night_allowed` and `clip_allowed`). `night_allowed` keeps a yes for 2 s (`ALLOWED_S`), never a no:
+the live view asks it for each image, and the answer walks through the folders of the nights and their disks.
 
 Adding a route takes one line in a table; the work is a function of the package that owns it. The routes that
 exist, with their parameters: [the HTTP API](../api.md). Two real routes:

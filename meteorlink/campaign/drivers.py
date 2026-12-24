@@ -6,6 +6,7 @@ The manifest and a settings file are checked by drivers/common/mldriver.py, the 
 here from its file: one reading of the contract for the drivers and for Campaign.
 """
 
+import copy
 import glob
 import importlib.util
 import json
@@ -18,6 +19,7 @@ import time
 from meteorlink.core import CFG, HERE, run
 
 _LIB = {}
+_MANIFESTS = {}       # path of a driver.toml -> ((its date, its size), manifest): read again when the file changes
 _LOCK = threading.Lock()
 _PROBE = {}          # driver -> (time, result)
 _TOOK = {}           # driver -> seconds its last probe took
@@ -51,13 +53,22 @@ def manifests():
         return res
     for d in names:
         path = os.path.join(drivers_dir(), d, "driver.toml")
-        if not os.path.isfile(path):
-            continue
         try:
-            m = lib().load_manifest(path)
-        except Exception as e:   # DriverError, or anything a broken file gives
-            res[d] = {"manifest": None, "dir": os.path.dirname(path), "binary": None, "error": str(e)}
+            st = os.stat(path)
+        except OSError:
             continue
+        # The status of the page asks the manifests each time, up to twice a second: a file is read and checked
+        # again only when it changed (4 ms each on a Raspberry Pi 5). A caller gets its own copy. An error is never
+        # kept: a file that could not be read for a moment is read at the next request.
+        hit = _MANIFESTS.get(path)
+        if not hit or hit[0] != (st.st_mtime_ns, st.st_size):
+            try:
+                hit = _MANIFESTS[path] = ((st.st_mtime_ns, st.st_size), lib().load_manifest(path))
+            except Exception as e:   # DriverError, or anything a broken file gives
+                _MANIFESTS.pop(path, None)
+                res[d] = {"manifest": None, "dir": os.path.dirname(path), "binary": None, "error": str(e)}
+                continue
+        m = copy.deepcopy(hit[1])
         if sys.platform not in m["platforms"]:
             continue
         res[m["name"]] = {"manifest": m, "dir": os.path.dirname(path),

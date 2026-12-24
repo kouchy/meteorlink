@@ -5,7 +5,7 @@ import os
 
 from meteorlink.campaign import nightctl
 from meteorlink.campaign.nightrun import alive
-from meteorlink.core import STATE_DIR, read_json
+from meteorlink.core import Cached, STATE_DIR, read_json
 
 try:
     CLK_TCK = os.sysconf("SC_CLK_TCK")
@@ -62,9 +62,29 @@ def info(pid, start=None):
     return {"pid": pid, "argv": proc_argv(pid), "start": proc_start(pid) or start}
 
 
-def scan_procs(run=None):
+def _viewers():
+    """The programs found by name among every process of the machine (Pylon Viewer, which holds the camera)."""
+    out = []
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not d.isdigit():
+            continue
+        argv = proc_argv(int(d))
+        low = " ".join(argv[:2]).lower()
+        if argv and ("pylonviewer" in low or "pylon viewer" in low):
+            out.append({"pid": int(d), "argv": argv, "start": proc_start(int(d))})
+    return out
+
+
+# Reading the command line of every process of the machine is most of the time of scan_procs (10 to 20 ms for 190
+# processes on a Raspberry Pi 5), and the status, the logs, the Viewer and the images of the live view all ask it:
+# kept 2 s. What is about to use the camera (a start, a preview, the checks of Start) asks for a fresh look.
+VIEWERS = Cached(2, _viewers)
+
+
+def scan_procs(run=None, fresh=False):
     """{run_night, acq, preview, configure, fmdt, gps, viewer}: lists of {pid, argv, start}. run_night is the night
-    runner, acq the camera driver (the names of the first versions, kept for the page)."""
+    runner, acq the camera driver (the names of the first versions, kept for the page). viewer is looked for among
+    every process at most every 2 s, or now with fresh."""
     res = {k: [] for k in ("run_night", "acq", "preview", "configure", "fmdt", "gps", "viewer")}
     runs = [run] if run is not None else [dict(nightctl.state(x), runner=x) for x in nightctl.runner_ids()]   # every runner
     for r in runs:
@@ -76,13 +96,7 @@ def scan_procs(run=None):
         res["preview"].append(dict(info(pv["pid"], pv.get("start")), preview=pv))
     if CONFIGURING["on"]:
         res["configure"].append({"pid": None, "argv": ["configure"], "start": None})
-    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
-        if not d.isdigit():
-            continue
-        argv = proc_argv(int(d))
-        low = " ".join(argv[:2]).lower()
-        if argv and ("pylonviewer" in low or "pylon viewer" in low):
-            res["viewer"].append({"pid": int(d), "argv": argv, "start": proc_start(int(d))})
+    res["viewer"] = [dict(v) for v in VIEWERS.get(0 if fresh else None)]
     return res
 
 

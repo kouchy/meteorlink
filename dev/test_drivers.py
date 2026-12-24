@@ -184,6 +184,47 @@ def test_manifests(tmp):
     return "%d settings, %d checks (v4l2)" % (len(m["settings"]), len(m["checks"]))
 
 
+def test_manifests_kept(tmp):
+    """The status of the page asks the manifests each time: a driver.toml is read and checked again only when it
+    changed, and each caller gets its own copy."""
+    from unittest import mock
+    from meteorlink.campaign import drivers
+    from meteorlink.core import CFG
+    for d in ("demo", "v4l2"):
+        shutil.copytree(os.path.join(ROOT, "drivers", d), os.path.join(tmp, d))
+    path, real, loads = os.path.join(tmp, "demo", "driver.toml"), drivers.lib().load_manifest, []
+    with mock.patch.dict(CFG, drivers_dir=tmp), mock.patch.dict(drivers._MANIFESTS, clear=True), \
+            mock.patch.object(drivers.lib(), "load_manifest", lambda p: (loads.append(os.path.basename(os.path.dirname(p))), real(p))[1]):
+        first = drivers.manifests()
+        assert sorted(first) == ["demo", "v4l2"] and sorted(loads) == ["demo", "v4l2"], (sorted(first), loads)
+        for _ in range(20):
+            again = drivers.manifests()
+        assert again == first and len(loads) == 2, loads                       # not read again
+        again["demo"]["manifest"]["settings"].clear()                            # what a caller changes stays its own
+        assert drivers.manifests() == first and drivers.get("demo")["manifest"]["settings"]
+        text = open(path).read()
+        with open(path, "w") as f:                                               # the file changes: read again
+            f.write(text.replace('name = "demo"', 'name = "demo"\n# a comment', 1))
+        assert drivers.manifests() == first and loads.count("demo") == 2, loads
+        with open(path, "w") as f:                                               # a wrong one: listed with its error
+            f.write(text.replace('name = "demo"', 'name = "demo', 1) + "\n")
+        bad = drivers.manifests()
+        assert bad["demo"]["manifest"] is None and bad["demo"]["error"] and loads.count("demo") == 3, (bad["demo"], loads)
+        assert drivers.manifests() == bad and loads.count("demo") == 4          # an error is not kept: read again each time
+        with open(path, "w") as f:                                               # mended: used again
+            f.write(text + "\n")
+        assert drivers.manifests()["demo"]["manifest"] == first["demo"]["manifest"] and loads.count("demo") == 5
+        # a file that cannot be read for a moment (too many files open) is read at the next request, though it did not change
+        with mock.patch.object(drivers.lib(), "load_manifest", mock.Mock(side_effect=drivers.lib().DriverError("cannot read"))), \
+                mock.patch.dict(drivers._MANIFESTS, clear=True):
+            assert drivers.manifests()["demo"]["manifest"] is None
+            keep = dict(drivers._MANIFESTS)
+        assert not keep, keep
+        shutil.rmtree(os.path.join(tmp, "v4l2"))                                 # a driver removed is no longer listed
+        assert sorted(drivers.manifests()) == ["demo"]
+    return "%d readings of driver.toml for 28 requests" % len(loads)
+
+
 def test_probe_never_waited_for(tmp):
     """drivers.probe_cached (the status of a night): the answer comes at once, the probe runs in the background, one at
     a time, and a slow one is not started again before ten times what it took."""

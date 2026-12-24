@@ -263,7 +263,7 @@ def _start_night(p):
     if any(n.get("runner") is None for n in busy):
         return 409, {"error": "the night of the runner of before records (%s): stop it first" % busy[0].get("out")}
     from meteorlink.campaign.procs import scan_procs
-    procs = scan_procs()
+    procs = scan_procs(fresh=True)
     if procs["configure"]:
         return 409, {"error": "camera configuration in progress"}
     if any((pr.get("preview") or {}).get("camera") == p.get("camera") for pr in procs["preview"]):

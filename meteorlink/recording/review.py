@@ -27,7 +27,27 @@ DET_CACHE_MAX = 8
 DET_LOCK = threading.Lock()  # one detections() pass at a time: concurrent requests wait for it, then use its result
 
 
+ALLOWED_S = 2   # a folder found allowed is not checked again for this long
+ALLOWED = {}    # folder -> when it was found allowed (time.monotonic)
+
+
 def night_allowed(folder):
+    """Whether the pages may read this folder: it is in a folder of the nights the host gives, or it is the folder of a
+    night being recorded. The live view asks it for each image, up to 30 times a second, and the answer costs a walk
+    through the folders of the nights and their disks (3 ms on a Raspberry Pi 5, a quarter of the time of an image):
+    a yes is kept ALLOWED_S seconds. A no is never kept."""
+    now = time.monotonic()
+    if now - ALLOWED.get(folder, -1e9) < ALLOWED_S:
+        return True
+    ok = _night_allowed(folder)
+    if ok:
+        if len(ALLOWED) > 64:
+            ALLOWED.clear()
+        ALLOWED[folder] = now
+    return ok
+
+
+def _night_allowed(folder):
     rp = os.path.realpath(folder)
     roots = [os.path.realpath(r) for r, _ in host.host().night_roots()]
     if any(rp.startswith(r + os.sep) for r in roots):

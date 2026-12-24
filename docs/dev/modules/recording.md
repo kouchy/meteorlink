@@ -401,6 +401,10 @@ first line of the picture, then see where the tracks are read from:
 
 - **Why two files and not the time.** A frame that was not stored leaves a hole in `Frame_Index`, not in `g`: a
   computation from the time and the frame rate would shift every object after the hole.
+- **The csv of the segment being written grows**: `Night._load_csv` looks at it once a second at most and reads only
+  its new lines (`Segment.csv_pos`); a last line cut in the middle waits for its end, and a file that got
+  shorter is read from its start. The arrays are replaced, not changed, so a request that
+  holds the ones of before reads them whole.
 - **A run that ended does not change**: its tracks are computed once and kept in memory (`EXACT_CACHE`), with their
   points read from `trajectories.json`, or from the per-frame logs the first time
   ([below](#the-points-of-a-track)).
