@@ -180,8 +180,8 @@ for gain in (0, 1):
           len(cmp_) < len(png))
 
 # segz: the inverse of split12p in pure Python, with numpy (by blocks) and with the C module, built here when there is a compiler
-native.unsplit12p = native.planes = native.bitplanes = None
-tmp, C, V, B, HOME = tempfile.mkdtemp(), None, None, None, os.path.dirname(native.LIBRARY)
+native.unsplit12p = native.planes = native.frame = native.bitplanes = None
+tmp, C, V, B, F, HOME = tempfile.mkdtemp(), None, None, None, None, os.path.dirname(native.LIBRARY)
 try:
     if shutil.which("cc"):
         so = os.path.join(tmp, "fastpix.so")
@@ -198,7 +198,8 @@ try:
         r = subprocess.run(cc + [so, "-DFASTPIX_ZSTD", os.path.join(HOME, "fastpix.c"), "-lzstd", "-lz"], capture_output=True, text=True)
         if r.returncode == 0:
             C, V = native.load(so)
-            check("the C module with zstd is built and accepted", C is not None and V is not None)
+            F = native.load_frame(so)
+            check("the C module with zstd is built and accepted", C is not None and V is not None and F is not None)
         else:
             print("no zstd library to build with: the decoding in one pass is not compared")
     else:
@@ -289,6 +290,47 @@ if V and segz.codec_available(segz.CODEC_ZSTD)[0]:
         check("view of a damaged frame: refused, and why is said; the others are shown", "CRC mismatch" in said and isinstance(r.view(2), segz.View))
         native.planes = None
         check("without the C module, view() is read()", isinstance(r.view(0), segz.Frame) and r.view(0) == raw[0])
+        # a frame stored as it is (Mono8, Mono16, Mono12p without its transform): decompressed once, in C, into the array shown
+        for fmt, bpp2, tr in (("Mono8", 2, None), ("Mono16", 4, None), ("Mono12p", 3, "identity")):
+            fb = w * h * bpp2 // 2
+            raw = [rnd.randbytes(fb), bytes(rnd.randrange(40) for _ in range(fb)), bytes(fb)]
+            p = os.path.join(tmp, "asis_%s.binz" % fmt)
+            wr = segz.Writer(p, w, h, fmt, fb, "zstd", transform=tr)
+            for d in raw:
+                wr.write(d)
+            wr.close()
+            r = segz.Reader(p)
+            images = lambda: [frames.display_image(r.view(k), w, h, fmt, g, 0, 255, True, "linear", f, pack)
+                              for k in range(3) for g in (0, 1, 4) for f in (1, 2) for pack in (None, "deflate")]
+            ref = images()
+            native.frame = F
+            check("view of a segment zstd of %s frames stored as they are: in one pass, the same bytes and images" % fmt,
+                  all(isinstance(r.view(k), segz.Pixels) and r.view(k).tobytes() == d and r.view(k).disk_ms is not None
+                      for k, d in enumerate(raw)) and images() == ref)
+            at = segz.Reader(p).all_offsets()[1]
+            with open(p, "r+b") as f:
+                f.seek(at + 8)
+                b = f.read(1)
+                f.seek(at + 8)
+                f.write(bytes([b[0] ^ 1]))
+            r, said = segz.Reader(p), ""
+            try:
+                r.view(1)
+            except segz.SegzError as e:
+                said = str(e)
+            check("... a damaged frame is refused, and why is said; the others are shown", "CRC mismatch" in said and isinstance(r.view(2), segz.Pixels))
+            native.frame = None
+            check("... without the C module, view() is read()", isinstance(r.view(0), segz.Frame) and r.view(0) == raw[0])
+        native.frame = F
+        fb = 15 * 15   # an odd number of pixels: the reference way of display_image takes the array as bytes
+        p = os.path.join(tmp, "odd.binz")
+        wr = segz.Writer(p, 15, 15, "Mono8", fb, "zstd")
+        d = rnd.randbytes(fb)
+        wr.write(d)
+        wr.close()
+        check("an image with an odd number of pixels is shown as from its bytes", isinstance(segz.Reader(p).view(0), segz.Pixels) and
+              frames.display_image(segz.Reader(p).view(0), 15, 15, "Mono8", 0, 0, 255, True, "linear", 1) == frames.display_image(d, 15, 15, "Mono8", 0, 0, 255, True, "linear", 1))
+        native.frame = None
     finally:
         shutil.rmtree(tmp)
 

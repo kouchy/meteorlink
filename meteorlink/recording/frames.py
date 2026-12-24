@@ -145,6 +145,8 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
     t0 = time.perf_counter()
     need = {"Mono8": n, "Mono12p": 3 * n // 2, "Mono12": 2 * n, "Mono16": 2 * n}.get(fmt)
     if np is None or need is None or n % 2 or len(data) < need:   # anything unusual: the reference way
+        if np is not None and isinstance(data, np.ndarray):
+            data = data.tobytes()   # (segz.Pixels)
         hi, lo = frame_to_hi_lo(data, w, h, fmt)
         img, stats = to_display(hi, lo, gain_pow, black, white, auto, stretch)
         img, w2, h2 = downscale(img, w, h, f)

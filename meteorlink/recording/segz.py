@@ -455,6 +455,14 @@ class View:
         return len(self.planes)
 
 
+if np is not None:
+    class Pixels(np.ndarray):
+        """A frame stored as it is, read for display only (Reader.view): its bytes, checked, in the numpy array the C
+        module decompressed them into (no copy), and disk_ms as in Frame."""
+        planes = None
+        disk_ms = None
+
+
 class Reader:
     """One compressed segment. Holds no open file. refresh() follows a file that grows: with a footer the frame count
     comes from it and the index is loaded at the first read; without, the records are scanned, from where the last
@@ -571,8 +579,18 @@ class Reader:
         return data
 
     def view(self, k):
-        """Frame k for display: a View when the C module can make one (zstd, split12p; checked as read() does), else what
-        read() gives. A damaged frame goes through read(), which says what is wrong."""
+        """Frame k for display: a View (zstd, split12p) or a Pixels (zstd, stored as it is) when the C module can make
+        one, checked as read() does, else what read() gives. A damaged frame goes through read(), which says what is
+        wrong."""
+        if native.frame and np is not None and self.codec == CODEC_ZSTD and not self.transform and self.fb:
+            t0 = time.perf_counter()
+            payload, crc = self.read_record(k)
+            disk_ms = round(1000 * (time.perf_counter() - t0), 2)
+            px = native.frame(payload, self.fb, crc)
+            if px is not None:
+                px = px.view(Pixels)
+                px.disk_ms = disk_ms
+                return px
         if native.planes and np is not None and self.codec == CODEC_ZSTD and self.transform == T_SPLIT12P:
             t0 = time.perf_counter()
             payload, crc = self.read_record(k)

@@ -112,4 +112,16 @@ int fastpix_planes(const uint8_t *payload, size_t n, uint8_t *planes, size_t t, 
     }
     return c == crc ? 0 : 2;
 }
+
+/* A frame stored as it is (transform 0: Mono8, Mono12, Mono16), checked: the zstd payload of a record is decompressed
+ * straight into out (size bytes) and its CRC-32 compared with crc, by pieces while they are still in the cache.
+ * 0: right; 1: zstd refuses the payload, or its size is another one; 2: the CRC differs. */
+int fastpix_frame(const uint8_t *payload, size_t n, uint8_t *out, size_t size, uint32_t crc) {
+    enum { PIECE = 1 << 20 }; /* a CRC call is limited to 4 GB by zlib */
+    uint32_t c = 0;
+    const size_t got = ZSTD_decompress(out, size, payload, n);
+    if (ZSTD_isError(got) || got != size) return 1;
+    for (size_t i = 0; i < size; i += PIECE) c = crc_of(c, out + i, size - i < PIECE ? size - i : PIECE);
+    return c == crc ? 0 : 2;
+}
 #endif

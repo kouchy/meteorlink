@@ -1,6 +1,6 @@
 """The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder).
 
-unsplit12p(), planes() and bitplanes() are None when they cannot be used: library not built, built from another version of fastpix.c
+unsplit12p(), planes(), frame() and bitplanes() are None when they cannot be used: library not built, built from another version of fastpix.c
 or for another processor, wrong on the small frame it is tried on; planes() alone when it was built without libzstd, or without numpy.
 segz.py then does the same work with Python and numpy."""
 
@@ -95,5 +95,36 @@ def load_bitplanes(path=LIBRARY):
     return bitplanes if bytes(bitplanes(px, b"hd")) == want and bytes(bitplanes(px[:0])) == b"\x00" else None
 
 
+def load_frame(path=LIBRARY):
+    """frame(payload, size, crc) of the library at path, None when it cannot be used (as load()): the frame of size bytes
+    a zstd payload holds, for a frame stored as it is (Mono8, Mono12, Mono16), in a numpy array the library writes once:
+    no copy of the frame is made. None when the payload is damaged or the CRC-32 of the frame is not crc."""
+    if np is None:
+        return None
+    try:
+        lib = ctypes.CDLL(path)
+        lib.fastpix_abi.argtypes, lib.fastpix_abi.restype = [], ctypes.c_int
+        if lib.fastpix_abi() != ABI:
+            return None
+        fn = lib.fastpix_frame
+    except (OSError, AttributeError):   # (built before this function, or without libzstd: the rest of it is still used)
+        return None
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+    fn.restype = ctypes.c_int
+
+    def frame(payload, size, crc):
+        out = np.empty(size, np.uint8)   # not filled with zeros first, as a bytearray would be
+        return out if fn(payload, len(payload), out.ctypes.data, size, crc) == 0 else None
+
+    # tried once: 200 bytes as a zstd frame that holds them uncompressed (one raw block, the last one; size on 1 byte)
+    small = bytes((7 * i + 3) & 0xFF for i in range(200))
+    stored = b"\x28\xb5\x2f\xfd\x20" + bytes([len(small)]) + (len(small) << 3 | 1).to_bytes(3, "little") + small
+    got = frame(stored, len(small), zlib.crc32(small))
+    good = got is not None and got.tobytes() == small and frame(stored, len(small), zlib.crc32(small) ^ 1) is None \
+        and frame(stored, len(small) + 1, zlib.crc32(small)) is None
+    return frame if good else None
+
+
 unsplit12p, planes = load()
+frame = load_frame()
 bitplanes = load_bitplanes()
