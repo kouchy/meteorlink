@@ -160,6 +160,9 @@ os.makedirs(os.path.join(d, "meteorlink", "install")); open(os.path.join(d, "met
 eq(M.install_step("sleep-off", here=os.path.join(d, "meteorlink"), home=d), "~/meteorlink/install/install.sh --profile campaign --only sleep-off", "installer under the home: ~")
 eq(M.install_step("audio-group", "audio-greeter", here=os.path.join(d, "my link"), home="/nowhere"),
    "'%s/my link/install/install.sh' --profile campaign --only audio-group,audio-greeter" % d, "a path with a space is quoted, several steps in one command")
+eq(M.check_step("~/meteorlink/install/install.sh --profile campaign --only audio-group,audio-greeter"),
+   "~/meteorlink/install/install.sh --check --profile campaign --only audio-group,audio-greeter", "the command that only checks a step")
+eq((M.check_step("systemctl status NetworkManager"), M.check_step(None)), (None, None), "no check for a command that is no step of the installer")
 eq(M.install_step("rdp", here=os.path.join(d, "none"), home=d), "install/install.sh --profile campaign --only rdp (from the folder of MeteorLink)", "no installer beside the code: as the documentation gives it")
 v = view(grdctl=S.GRDCTL.replace("Status: enabled", "Status: disabled"), system_unit=(3, "inactive\n"), system_enabled=(1, "disabled\n"),
          ss=S.SS.replace("LISTEN 0      5                  *:3389             *:*", ""))

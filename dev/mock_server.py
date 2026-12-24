@@ -2711,7 +2711,7 @@ def machine_status(w, now):
 
 def machine_checks(w):
     c = []
-    add = lambda name, ok, detail, fix=None, before=None, after=None: c.append({"name": name, "ok": ok, "detail": detail, "fix": fix, "fix_before": before, "fix_after": after})
+    add = lambda name, ok, detail, fix=None, before=None, after=None: c.append({"name": name, "ok": ok, "detail": detail, "fix": fix, "fix_check": fix and fix.replace(" --profile ", " --check --profile ", 1), "fix_before": before, "fix_after": after})
     step = lambda *st: "~/meteorlink/install/install.sh --profile campaign --only " + ",".join(st)   # as machine.install_step()
     add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked", step("sleep-off"))
     add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", step("linger"))

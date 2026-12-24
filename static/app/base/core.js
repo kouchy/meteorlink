@@ -59,19 +59,22 @@ export async function copyText(text, near) {
     return ok;
   }
 }
-// A command to run by hand, in its frame, with a button that copies the command alone; before / after: what to read
-// around it. A click on a [data-cmdcopy] of the page copies it (init), whatever the table that shows it.
-export function cmdBox(cmd, before, after) {
+// A command to run by hand, in its frame (before / after: what to read around it), and under it one button per
+// command to copy: the one that only checks (check: the same step of the installer with --check, it changes nothing),
+// and the command shown. A click on a [data-cmdcopy] of the page copies it (init), whatever the table that shows it.
+const cmdBtn = (cmd, label, title) => `<button class="btn sm cmdcp" type="button" data-cmdcopy="${esc(cmd)}" data-t="${esc(title)}" title="${esc(title)}"><ui-icon name="copy" size="sm"></ui-icon>${label}</button>`;
+export function cmdBox(cmd, {before, after, check} = {}) {
+  if (!cmd) return '';
   return (before ? `<span class="cmdnote">${esc(before)}</span>` : '') +
-    `<span class="cmdrow"><code class="cmd" title="Click to select the whole command">${esc(cmd)}</code>` +
-    `<button class="cmdcp" type="button" data-cmdcopy="${esc(cmd)}" title="Copy the command" aria-label="Copy the command"><ui-icon name="copy" size="sm"></ui-icon></button></span>` +
-    (after ? `<span class="cmdnote">${esc(after)}</span>` : '');
+    `<code class="cmd" title="Click to select the whole command">${esc(cmd)}</code>` + (after ? `<span class="cmdnote">${esc(after)}</span>` : '') +
+    '<span class="cmdbtns">' + (check ? cmdBtn(check, 'Copy the check (changes nothing)', 'Copies the command that only looks at this setting and prints its state: ' + check) : '') +
+    cmdBtn(cmd, check ? 'Copy the install command' : 'Copy the command', check ? 'Copies the command shown above, which puts this setting in place: it says what it will do and asks before each change' : 'Copies the command shown above') + '</span>';
 }
 async function cmdCopy(b) {
   const ok = await copyText(b.dataset.cmdcopy, b.parentNode), ic = b.querySelector('ui-icon');
   if (!b.isConnected) return;   // its table was written again meanwhile
   ic.setAttribute('name', ok ? 'check' : 'x'); b.title = ok ? 'Copied' : 'Cannot copy here: select the command';
-  setTimeout(() => { ic.setAttribute('name', 'copy'); b.title = 'Copy the command'; }, 1500);
+  setTimeout(() => { ic.setAttribute('name', 'copy'); b.title = b.dataset.t; }, 1500);
 }
 async function ntfCopy(id) {
   const x = (id[0] === 'a' ? NTF.cur : NTF.hist)[+id.slice(1)]; if (!x) return;

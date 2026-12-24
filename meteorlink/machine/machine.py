@@ -574,11 +574,17 @@ def install_step(*steps, here=None, home=None):
     return "%s --profile campaign --only %s" % (script, ",".join(steps))
 
 
+def check_step(cmd):
+    """The command that only looks at what a command of install_step() would put in place (--check: it changes
+    nothing and prints the state of these steps); None for any other command."""
+    return cmd.replace(" --profile ", " --check --profile ", 1) if cmd and "install.sh --profile " in cmd else None
+
+
 def checks():
     c = []
     def add(name, ok, detail, fix=None, before=None, after=None):
         # fix: the command alone (the page copies it as it is); before / after: what to read around it
-        c.append({"name": name, "ok": ok, "detail": detail, "fix": fix, "fix_before": before, "fix_after": after})
+        c.append({"name": name, "ok": ok, "detail": detail, "fix": fix, "fix_check": check_step(fix), "fix_before": before, "fix_after": after})
 
     rc, o = run(["systemctl", "is-enabled", "sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target"])
     st = o.split()
@@ -1201,7 +1207,7 @@ def net_view(facts, client=None, host=None, client_dev=None):
     def rows_of():
         c = []
         def add(key, name, level, value, detail=None, cmd=None):
-            c.append({"key": key, "name": name, "level": level, "value": value, "detail": detail, "cmd": cmd})
+            c.append({"key": key, "name": name, "level": level, "value": value, "detail": detail, "cmd": cmd, "cmd_check": check_step(cmd)})
         return c, add
 
     # ---- Wi-Fi ----

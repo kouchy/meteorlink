@@ -73,9 +73,8 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 .cmd { display: block; padding: var(--sp-1) var(--sp-2); background: var(--page); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   color: var(--text); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; cursor: text; }
 :root[data-theme="indoor"] .cmd { background: #00000059; }
-.cmdrow { display: flex; align-items: flex-start; gap: var(--sp-1); } .cmdrow .cmd { flex: 1; min-width: 0; }
-.cmdcp { flex: none; background: none; border: 0; padding: var(--sp-1); color: var(--text-muted); cursor: pointer; line-height: 1; }
-.cmdcp:hover, .cmdcp:focus-visible { color: var(--text-strong); }
+.cmdbtns { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+.cmdcp { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .cmdnote { display: block; color: var(--text-muted); font-size: var(--fs-sm); margin: var(--sp-1) 0; }
 #mixT td, #mixT th { padding: var(--sp-1) var(--sp-3); }
 #mixT select { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
