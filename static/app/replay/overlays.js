@@ -204,6 +204,32 @@ export async function rBitmap(buf, meta, tm) {
   return bmp;
 }
 export const packName = meta => meta.pack ? (meta.pack === 'zstd' ? (wasmUsed() ? 'zstd wasm' : 'zstd js') : meta.pack) : 'png';
+// What the browser says of each request of an image once it is over (Resource Timing): when the request really left,
+// when the first byte came back, the connection it had to open. The page only sees the time between its fetch and the
+// answer: a request the browser kept waiting (no connection free yet) would be counted as the network. netAsk gives
+// the object the timing is written in when it comes ({ms: request out to first byte back, with the connection opened
+// for it}, null until then, and for ever in a browser that does not say it).
+const NET_ASKED = [];
+function netAsk(url, t0) {
+  const net = {ms: null};
+  NET_ASKED.push({url: new URL(url, location.href).href, t0, net});
+  while (NET_ASKED.length > 64 || (NET_ASKED.length && t0 - NET_ASKED[0].t0 > 30000)) NET_ASKED.shift();   // aborted, never told
+  return net;
+}
+function netWatch() {
+  if (typeof PerformanceObserver === 'undefined') return;
+  try {
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries()) {
+        if (!e.name.includes('/api/replay/frame.png') || !e.requestStart || !e.responseStart) continue;   // no detail: not ours, or cut short
+        let k = -1;
+        NET_ASKED.forEach((a, i) => { if (a.url === e.name && Math.abs(a.t0 - e.startTime) < 20 && (k < 0 || Math.abs(a.t0 - e.startTime) < Math.abs(NET_ASKED[k].t0 - e.startTime))) k = i; });
+        if (k < 0) continue;
+        NET_ASKED.splice(k, 1)[0].net.ms = Math.max(0, e.responseStart - e.requestStart) + Math.max(0, e.connectEnd - e.connectStart);
+      }
+    }).observe({type: 'resource'});
+  } catch (e) { /* a browser without it: the bubble counts the whole wait as the network, as it says */ }
+}
 // one frame asked to the server: {bmp, meta, ms, kb}, or {net: true} (no answer), {aborted: true} (no longer
 // needed), {error}
 async function rLoad(g, signal) {
@@ -211,13 +237,13 @@ async function rLoad(g, signal) {
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
   if (pack()) q.set('pack', pack());
-  const t0 = performance.now();
+  const url = `/api/replay/frame.png?${rQuery()}&` + q, t0 = performance.now(), net = netAsk(url, t0);
   let r;
-  try { r = await fetch(`/api/replay/frame.png?${rQuery()}&` + q, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
+  try { r = await fetch(url, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
   if (!r.ok) return {error: (await r.json().catch(() => ({}))).error || r.status};
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
   try {
-    const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1};   // where the time went (navigate.js: the bubble of the refresh)
+    const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1, net};   // where the time went (the bubble of the refresh, rRateDetail)
     const bmp = await rBitmap(buf, meta, tm);
     return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000, tm};
   } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {error: 'the image cannot be read'}; }
@@ -411,7 +437,10 @@ function rRateDraw(el, fps, lvl, title) {
 }
 
 // The bubble of that number: where the time of one refresh goes, each step on average over the last refreshes. The
-// machine says its own steps with each image (meta.srv); what is left of the wait for the answer is the network.
+// machine says its own steps with each image (meta.srv), the browser when the request left and when its answer began
+// (netAsk): the network is what is left of that, and the rest of the wait was spent in the browser (a request kept
+// until a connection is free, an answer the page was too busy to take at once). A browser that says nothing of its
+// requests: the whole wait less the machine is counted as the network.
 export function rRatePop(open) {
   const p = $('#r_fpsPop'); if (p.hidden === !open) return;
   p.hidden = !open; $('#r_fps').setAttribute('aria-expanded', String(open));
@@ -423,7 +452,9 @@ function rRateDetail() {
   const avg = f => { const v = T.map(f).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const last = T[T.length - 1], srv = k => avg(t => t.srv ? t.srv[k] : null), comp = srv('compress'), packed = srv('pack'), read = srv('read'), disk = srv('disk'), which = RATE.play ? 'frame' : 'newest frame';
   const zip = last.pack === 'png' ? '' : last.pack.split(' ')[0];   // deflate, zstd
-  const onSrv = avg(t => t.srv ? ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0) : null);
+  const mach = t => t.srv ? ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0) : null, onSrv = avg(mach);
+  // the wait for the answer: the network (and the machine, when it does not say its steps), and what the browser kept
+  const timed = T.filter(t => t.net && t.net.ms != null).length * 2 >= T.length, out = t => timed ? (t.net.ms == null ? null : Math.min(t.wait, t.net.ms)) : t.wait;
   // the network: the size of an image, the speed it came at (its bytes over the time of its download, when that is long
   // enough to be measured), and what the images take of the network over time (their size, as often as they are asked)
   const kb = avg(t => t.kb), down = avg(t => t.down), link = down >= 1 ? 8 * kb / down : 0, used = 8 * kb * (RATE.done || 0) / 1000;   // Mbit/s
@@ -433,8 +464,9 @@ function rRateDetail() {
     ['machine', 'decompress it, check it (CRC)', disk == null ? null : Math.max(0, read - disk)], ['machine', 'count its pixels at 0', srv('zero')], ['machine', 'image: pixels, levels, scale', srv('image')],
     ['machine', comp == null ? 'make the PNG (deflate inside)' : 'bit planes', packed == null ? null : packed - (comp || 0)],
     ['machine', `compress (${zip})`, comp],
-    ['network', onSrv == null ? 'latency and machine (request out, first byte back)' : 'latency (request out, first byte back)', avg(t => Math.max(0, t.wait - (onSrv == null ? 0 : ['read', 'zero', 'image', 'pack'].reduce((a, k) => a + (t.srv[k] || 0), 0))))],
+    ['network', onSrv == null ? 'latency and machine (request out, first byte back)' : 'latency (request out, first byte back)', avg(t => out(t) == null ? null : Math.max(0, out(t) - (mach(t) || 0)))],
     ['network', `download (${kB(kb)}${link ? ' at ' + mbit(link) : ''})`, down],
+    ['this page', 'wait in the browser (request, answer)', timed ? avg(t => out(t) == null ? null : t.wait - out(t)) : null],
     ['this page', `decompress (${last.pack})`, avg(t => t.unzip)], ['this page', 'image from the bit planes', avg(t => t.build)], ['this page', 'decode the PNG', avg(t => t.png)],
     ['this page', 'draw', avg(t => t.draw)],
   ].filter(r => r[2] != null);
@@ -451,6 +483,7 @@ function rRateDetail() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  netWatch();
   $('#r_ovhide').onclick = () => ovHide(!OV.hide);
   new ResizeObserver(rFitCanvas).observe($('#r_imgBox'));
   new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again whenever its size changes, whatever the reason

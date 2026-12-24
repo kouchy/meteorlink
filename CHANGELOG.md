@@ -83,6 +83,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Start: a **custom output folder** is always a name inside the folder of the nights of the camera. A path that
+  begins with `/` or `~/` is refused (it was taken as it is): Campaign writes only in the folders chosen in Machine,
+  Disks and folders, and only in those open for writing. A name that leaves the folder through a link is refused too.
+  To record somewhere else, add the folder in Machine first.
+- Viewer, the bubble of the images per second: a new line **wait in the browser** (the time a request was held by the
+  browser before it left, and its answer before the page took it), measured with the Resource Timing of the browser.
+  The line **latency** no longer counts it: a browser that holds requests back was read as a slow network.
 - Start again in the folder of a night: the per-frame logs of FMDT its earlier launches left unpacked (a night ended
   by a shutdown) are packed during the new night, as a resume did. `tools/logz.py pack-night` by hand is only needed for
   a night that is not started again. A run another packing holds (`frame_logs.logz.part`) is left alone, and said.

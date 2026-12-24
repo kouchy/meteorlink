@@ -315,23 +315,31 @@ Details that matter when you change it:
 ### Where the time of an image goes
 
 A click on the images per second opens a bubble with the time of one refresh, step by step. The steps of the machine
-come with each image (`srv` of `X-Frame-Meta`), the page times its own, and what is left of the wait is counted as the
-network. The picture was measured on a Raspberry Pi 5 while it recorded a night of a simulated camera (2048 × 1536
+come with each image (`srv` of `X-Frame-Meta`) and the page times its own. For the wait between `fetch` and the
+answer, the page asks the browser (Resource Timing, a `PerformanceObserver` on the requests of `frame.png`): from the
+request sent to the first byte back, with the connection opened for it, less the steps of the machine, is the
+**latency**. The rest of the wait was spent in the browser, before the request left or before the page took the
+answer: the line **wait in the browser**. Without it a request the browser holds back (no connection free, a
+computer that is busy) would be read as a slow network. A browser that does not give these times: the whole wait less
+the machine is counted as the latency, and the line is not shown.
+
+The picture was measured on a Raspberry Pi 5 while it recorded a night of a simulated camera (2048 × 1536
 `Mono8`, 25 images per second, zstd) and FMDT detected:
 
 ![The bubble of the images per second: the time of one refresh on the machine, on the network and in the page](../../assets/screens/campaign-rate.webp){ width="100%" }
 
 | Where | Steps | Together |
 |---|---|---|
-| machine | read 0.4, decompress and check 11.9, image 1.8, bit planes 2.6, compress 0.6 | 17.3 ms |
-| network | latency 14.3, download of 12 kB 0.7 | 15.0 ms |
-| this page | decompress 0.3, image 1.1, draw 0.3 | 1.7 ms |
+| machine | read 0.1, decompress and check 4.6, image 1.0, bit planes 2.3, compress 0.8 | 8.8 ms |
+| network | latency 12.3, download of 12 kB 1.9 | 14.2 ms |
+| this page | wait in the browser 3.3, decompress 0.4, image 1.3, draw 0.3 | 5.3 ms |
 
-- An image took 34.1 ms on average and one was asked every 40 ms: 24 images per second were shown of the 25 asked, the
+- An image took 28.1 ms on average and one was asked every 40 ms: the 25 images per second asked were shown, the
   green check. Up to three are on their way at once, so one that takes longer than 40 ms does not stop the others.
-- What is long is what is worth making faster: here decompressing, and the latency of the link; the page takes 5 % of
-  the total.
-- 12 kB an image, 2.4 Mbit/s: a simulated sky compresses well. A real one, with its noise, takes more.
+- What is long is what is worth making faster: here the latency of the link, then decompressing.
+- The wait in the browser is small here. It comes in bursts: a few seconds later the same page showed 80 ms on that
+  line and 15 images per second, with the same machine and the same network.
+- 12 kB an image, 2.5 Mbit/s: a simulated sky compresses well. A real one, with its noise, takes more.
 
 ## Design tokens and themes
 

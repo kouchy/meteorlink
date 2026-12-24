@@ -120,6 +120,11 @@ In this picture a Raspberry Pi 5 records the demo camera (2048 × 1536 pixels, 2
 serves the image, and every frame is asked (*native*). Look for the longest bars, then at the last lines: the rate asked
 and the rate shown. The numbers change from one moment to the next. A step that was not done is not listed.
 
+One line is not a step of the image: **wait in the browser**. It is the time a request spent in your browser before
+it left for the machine, and the time its answer waited there before the page took it. A browser holds a request when
+it has no connection free, or when the computer is busy with something else. This time is yours, not the network's:
+the line **latency** counts only from the moment the request really left.
+
 The picture below gives the same steps in the order an image goes through them. Read the bubble with it: the longest
 bar is the step to act on.
 
@@ -131,6 +136,7 @@ bar is the step to act on.
 | **machine**: image, bit planes, compress | a smaller **Resolution** |
 | **network**: download | a smaller **Resolution**, another **Transfer compress**; a 5 GHz access point |
 | **network**: latency | come closer to the machine; fewer people asking a fast refresh |
+| **this page**: wait in the browser | a slower **refresh**; keep the page in front and close what loads the computer; another browser |
 | **this page**: decompress, image, draw | *zstd (wasm)*; a smaller **Resolution**; another browser or computer |
 | nothing stands out | a slower **refresh** |
 
