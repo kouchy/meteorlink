@@ -130,20 +130,20 @@ The same `Roles` class serves `dev/mock_server.py`, so the local demo behaves as
 
 `Handler` is a `BaseHTTPRequestHandler` served by `core.Server`, a `ThreadingHTTPServer`: one thread per connection,
 which ends with the program, and 128 connections may wait to be taken (`request_queue_size`). The 5 of the standard
-library are too few: a page opens 6 connections at once, and while a night is recorded the live view opens one per
-image (its thread is lowered and closes its connection, see below). When the thread
-that takes them was late, the system dropped the next ones and the browser asked again one second later
+library are too few: a page opens 6 connections at once, and several pages do. When the thread that takes them was
+late (a machine busy with a night), the system dropped the next ones and the browser asked again one second later
 (`nstat TcpExtListenOverflows` counts them). Catalog and its setup page use the same class.
 
 - **A connection serves several requests** (HTTP/1.1, `protocol_version`): a new connection for each image of the
   Viewer cost a handshake every time. So every answer says its length, or closes the connection. A connection silent
-  for 60 s is closed (`timeout`), and so is one whose request went wrong, or whose thread was lowered during a night
-  (see the next point): `end_headers` then sends `Connection: close`.
+  for 60 s is closed (`timeout`), and so is one whose request went wrong: `end_headers` then sends
+  `Connection: close`.
 - **GET** routes are the methods `get_*(self, q)` listed in the table `Handler.GET` (`q` is the query string parsed
   by `parse_qs`: every value is a list). They only read, so they are open to observers. Besides, only files of
   `static/ui` and `static/app` with a known type are served (`send_static`), and the sounds of the bank.
-- **The GET that decode images go through `GATE`** (`cores.Gate`): during a night they run at a low priority, a few
-  at a time, and one that waited 15 s for its turn is answered 503 (`cores.Busy`). The picture is in
+- **The GET that decode images go through `GATE`** (`cores.Gate`): during a night their work is handed to threads
+  of a low priority, a few at a time, while the thread of the request waits and keeps its connection; one whose
+  work was not taken within 15 s is answered 503 (`cores.Busy`). The picture is in
   [cores](machine.md#cores-the-acquisition-out-of-the-way-of-the-rest).
 - **POST** goes through fixed checks before any route, in the order of the picture below. `/api/auth/*` is answered
   by `roles.py`; on `/api/gt/*` the author is replaced by `ROLES.author()`. Then the table `routes` of `do_POST` maps

@@ -125,10 +125,9 @@ def disk_free_gb(path):
 
 class Server(ThreadingHTTPServer):
     """The web server of a program: one thread per connection, which ends with the program. Up to 128 connections wait
-    to be taken. The 5 of the standard library are not enough: a page opens 6 connections at once, and the live view
-    of a running night one per image (its thread is lowered for the night and closes its connection, web.py); when
-    the thread that takes them was late (a machine busy with a night), the system dropped the next ones, and the
-    browser asked again one second later."""
+    to be taken. The 5 of the standard library are not enough: a page opens 6 connections at once, and several pages
+    do; when the thread that takes them was late (a machine busy with a night), the system dropped the next ones,
+    and the browser asked again one second later."""
     daemon_threads = True
     request_queue_size = 128
 

@@ -102,40 +102,71 @@ def test_claims(tmp):
 def test_gate():
     night, now, top, lowered = [True], [0], [0], []
 
-    def work(gate):
-        with gate.heavy():
-            now[0] += 1
-            top[0] = max(top[0], now[0])
-            time.sleep(0.05)
-            now[0] -= 1
+    def piece():
+        now[0] += 1
+        top[0] = max(top[0], now[0])
+        time.sleep(0.05)
+        now[0] -= 1
+        return threading.get_ident()
 
     def crowd(gate, n=6):
-        top[0] = 0
-        th = [threading.Thread(target=work, args=(gate,)) for _ in range(n)]
+        top[0], who = 0, []
+        th = [threading.Thread(target=lambda: who.append(gate.run(piece))) for _ in range(n)]
         [t.start() for t in th]
         [t.join() for t in th]
-        return top[0]
-    with mock.patch.object(cores, "lower_thread", lambda: lowered.append(1)):
-        check("a night: one at a time, at a low priority", crowd(cores.Gate(lambda: night[0], 1)) == 1 and len(lowered) == 6)
+        return top[0], set(who), {t.ident for t in th}
+    with mock.patch.object(cores, "lower_thread", lambda: lowered.append(threading.get_ident())):
+        g = cores.Gate(lambda: night[0], 1)
+        most, who, asked = crowd(g)
+        check("a night: one at a time, by one thread of a low priority, never the thread that asks",
+              most == 1 and len(who) == 1 and not who & asked and lowered == list(who), (most, who, lowered))
+        check("that thread stays for the next image", crowd(g)[1] == who and len(lowered) == 1 and g.threads == 1, (lowered, g.threads))
+        g2 = cores.Gate(lambda: True, 3)
+        most, who, _ = crowd(g2, 9)
+        check("three at a time when the machine allows three", most == 3 and len(who) == 3 and g2.threads == 3, (most, who))
         lowered.clear()
-        check("no night: as they come", crowd(cores.Gate(lambda: False, 1)) > 1 and not lowered)
+        most, who, asked = crowd(cores.Gate(lambda: False, 1))
+        check("no night: as they come, by the thread that asks", most > 1 and who == asked and not lowered, (most, lowered))
         g = cores.Gate(lambda: True, 1)
         g.WAIT_S = 0.1
-        with g.heavy():
-            try:
-                with g.heavy():
-                    check("busy: said", False)
-            except cores.Busy:
-                check("busy: said", True)
-            with g.heavy(slot=False):
-                check("a video does not wait", True)
-        with g.heavy():
-            check("free again", g.n == 1)
+        hold, held = threading.Event(), threading.Event()
+        first = threading.Thread(target=lambda: g.run(lambda: (held.set(), hold.wait(10))))
+        first.start()
+        held.wait(5)
         try:
-            with g.heavy():
-                raise ValueError
-        except ValueError:
-            check("an error gives the place back", g.n == 0)
+            g.run(lambda: None)
+            check("busy: said", False)
+        except cores.Busy:
+            check("busy: said, and the work that waited is forgotten", not g.jobs)
+        lowered.clear()
+        name, ident = g.run(lambda: (threading.current_thread().name, threading.get_ident()), slot=False)
+        check("a video does not wait: a low thread of its own", name == "gate-alone" and lowered == [ident], (name, lowered))
+        hold.set()
+        first.join(5)
+        g.WAIT_S = 30              # (from here nothing is meant to be refused, however slow this machine)
+        check("free again", g.run(lambda: 7) == 7)
+        try:
+            g.run(lambda: 1 / 0)
+            check("an error comes back to who asked", False)
+        except ZeroDivisionError:
+            check("an error comes back to who asked, and the low thread goes on", g.run(lambda: 8) == 8 and g.threads == 1)
+        g.IDLE_S = 0.05
+        g.run(lambda: None)        # (the thread reads how long it may stay idle when it starts to wait)
+        for _ in range(100):
+            if g.threads == 0:
+                break
+            time.sleep(0.05)
+        ended, g.IDLE_S = g.threads == 0, 60
+        check("a low thread with nothing to do ends, another one comes when needed", ended and g.run(lambda: 9) == 9 and g.threads == 1, g.threads)
+        # a thread that cannot be started (the machine has no more): said, nothing left behind, and the next request works
+        g3 = cores.Gate(lambda: True, 1)
+        with mock.patch.object(threading.Thread, "start", mock.Mock(side_effect=RuntimeError("can't start new thread"))):
+            try:
+                g3.run(lambda: 1)
+                check("a low thread that cannot be started: the error is said", False)
+            except RuntimeError:
+                check("a low thread that cannot be started: the error is said, nothing is left waiting", not g3.jobs and g3.threads == 0, (g3.jobs, g3.threads))
+        check("and the next request is served", g3.run(lambda: 2) == 2 and g3.threads == 1)
 
 
 DRIVER = '''#!/usr/bin/env python3
@@ -256,9 +287,15 @@ def test_routes(tmp):
     with mock.patch.object(web, "STATE_DIR", tmp), mock.patch.dict(os.environ, XDG_CONFIG_HOME=tmp), mock.patch.object(web, "GATE", full):
         code, st = get("/api/machine/cores")
         check("GET /api/machine/cores", code == 200 and st["mode"] == "off" and st["cores"], st)
-        with mock.patch.object(cores, "lower_thread", lambda: None), full.heavy():
+        hold, held = threading.Event(), threading.Event()
+        with mock.patch.object(cores, "lower_thread", lambda: None):
+            busy = threading.Thread(target=lambda: full.run(lambda: (held.set(), hold.wait(20))))
+            busy.start()
+            held.wait(5)
             code, st = get("/api/replay/frame.png?folder=/x&g=1")
             check("an image while too many wait: 503, said", code == 503 and "try again" in st["error"], (code, st))
+            hold.set()
+            busy.join(5)
     srv.shutdown()
     srv.server_close()
 

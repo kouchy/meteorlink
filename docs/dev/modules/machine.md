@@ -397,18 +397,24 @@ any right and the same on ARM, Intel and AMD.
 #### The gate of the page
 
 During a night, ten people looking at images must slow their images down, not the night. `Gate` surrounds the
-routes of `web.py` that decode (`with GATE.heavy():`). Follow the picture from the top left.
+routes of `web.py` that decode (`GATE.run(fn, ...)`). Follow the picture from the top left.
 
-![A request that decodes: without a night it is served as it comes; during a night its thread is lowered to nice 10 and the idle disk class, then waits for a slot, one per four processors; with a slot it decodes and its connection is closed, after 15 seconds without one it answers 503](../../assets/diagrams/dev-machine-gate.svg){ width="100%" }
+![A request that decodes: without a night its own thread does the work as it comes; during a night the work is handed to a thread of a low priority, nice 10 and the idle disk class, one per four processors, while the request waits; when one takes it, it decodes and the request answers on a connection that is kept; after 15 seconds without one the request answers 503](../../assets/diagrams/dev-machine-gate.svg){ width="100%" }
 
-- **Low priority**: the thread of the request gets nice 10 and the idle class of the disk (`lower_thread()`); the
-  `ffmpeg` it starts inherits both.
-- **A few at a time**: one request per four processors decodes at a time (one on a Raspberry Pi 5, which has
-  four); the others wait up to 15 s (`WAIT_S`), then get a 503.
-- **Why the connection is closed**: a priority of a thread can be lowered but not raised back, and a connection
-  serves several requests with one thread (HTTP/1.1). So the answer of a lowered thread closes its connection
-  (`cores.lowered()`, read by `Handler.end_headers`) and the next request, which may be the status of the page, gets
-  a new thread.
+- **Low priority**: the work is done by a thread that has nice 10 and the idle class of the disk
+  (`lower_thread()`); the `ffmpeg` it starts inherits both.
+- **A few at a time**: one such thread per four processors (one on a Raspberry Pi 5, which has four), started when
+  first needed and ended after 60 s with nothing to do (`IDLE_S`). Work that no thread took within 15 s (`WAIT_S`)
+  is forgotten and its request gets a 503.
+- **Why another thread**: a priority of a thread can be lowered but not raised back, and a connection serves
+  several requests with one thread (HTTP/1.1), the next of which may be the status of the page. Lowering the thread
+  of the request therefore meant closing its connection: one new connection for each image of the live view during
+  a night. Handed over, the work is the only thing that is slow, and the connection is kept (400 images on a
+  Raspberry Pi 5: 400 connections before, 1 now; 17 to 15.5 ms per image on the machine itself, and the 7 ms of a
+  handshake over Wi-Fi no longer paid for each image). Should the thread of a request be lowered all the same,
+  `Handler.end_headers` still closes its connection (`cores.lowered()`).
+- **What is handed over** is a function and its arguments, never the request: the answer is written by the thread
+  of the request. An error raised by the work is raised again there.
 - **Whether a night runs** is asked at most every 2 s.
 
 | Route | Slot |
@@ -416,9 +422,9 @@ routes of `web.py` that decode (`with GATE.heavy():`). Follow the picture from t
 | `/api/frame.png`, `/api/replay/frame.png` | yes |
 | `/api/clip` (the conversion for the browser) | yes |
 | `/api/black/measure`, `/api/compress/estimate` | yes |
-| `/api/replay/info`, `/api/replay/video.mp4` | no: the low priority only (`heavy(slot=False)`) |
+| `/api/replay/info`, `/api/replay/video.mp4` | no: a low thread of its own (`run(..., slot=False)`) |
 
-A new route that decodes goes through `GATE.heavy()`.
+A new route that decodes goes through `GATE.run()`.
 
 #### A core per camera
 
@@ -531,7 +537,7 @@ Three threads feed this player:
 | A role of an interface, a rule of refusal | `netconf.validate` and `netconf.apply`; `static/app/machine.js` | `dev/test_netconf.py` (the rule), `dev/test_netconf_scenarios.py` (nothing else broke), on `dev/net_fake.py`; [the HTTP API](../api.md#machine) |
 | The time source | the read side in `timesource.py`, the write side in `system/meteorlink-timesource` (same night test), the install step `timesource` of `install/steps.sh`; `static/app/timesource.js` | `dev/test_timesource.py` (the root program in a fake `/etc`); `dev/test_install.sh` |
 | The mode of the processor | the read side and `sync()` in `cpu.py`, the write side in `system/meteorlink-cpu`, the install step `cpu` of `install/steps.sh`; `static/app/cpu.js` | `dev/test_cpu.py` (simulated files of cpufreq) |
-| A route that decodes images | `with GATE.heavy():` around it in `web.py` (`slot=False` when it already runs one at a time) | `dev/test_cores.py`, `dev/test_connection.py` |
+| A route that decodes images | `GATE.run(fn, ...)` in `web.py` (`slot=False` when it already runs one at a time) | `dev/test_cores.py`, `dev/test_connection.py` |
 | Which cores a camera may take | `cores.candidates`, `cores.claim`; the runner side in `campaign/nightrun.py` (`take_core`, `tend_cores`) | `dev/test_cores.py` |
 | The power of another kind of machine | a reader class in `system/meteorlink-power` (`ok`, `source`, `covers`, `measure()`) | `dev/test_power.py` |
 | A new sound | its synthesis and a line in `sounds.CATALOG`; `BANK_VERSION` + 1 so that the WAV files are rendered again | listen on the Machine tab of the demo (`dev/run.sh`) |

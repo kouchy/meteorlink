@@ -64,7 +64,7 @@ needs beyond Python; an empty one means nothing.
 
 | Suite | Checks | Needs |
 |---|---|---|
-| `dev/test_connection.py` | the connections of the dashboard: several requests on one, closed with the answer after a refused POST, a failure, an image decoded during a night, a silence | |
+| `dev/test_connection.py` | the connections of the dashboard: several requests on one, closed with the answer after a refused POST, a failure, a silence; kept by the images decoded during a night | |
 | `dev/test_roles.py` | the roles of Campaign (`meteorlink/roles.py`): the operator password and its file, the open mode, who may call a route, logins, wrong passwords counted per address | |
 | `dev/test_lock.py` | one Campaign per user: the lock `campaign.py serve` takes | |
 | `dev/phone_audit.js` | the page on a phone: opens every tab, lists what is wider than the screen or too small for a finger (`static/ui/phone.css`, `static/app/phone.js`) | by hand: pasted in the console of a browser 375 px wide |
@@ -74,7 +74,7 @@ needs beyond Python; an empty one means nothing.
 | Suite | Checks | Needs |
 |---|---|---|
 | `dev/test_cpu.py` | the speed of the processor: the root program and what the page reads, on simulated files (ARM, Intel, AMD); the mode Performance during nights, which the dashboard keeps itself | |
-| `dev/test_cores.py` | the cores kept for the cameras: the choice on simulated processors, the claims, the limit on the images decoded for the page; on Linux, real nights whose fake driver takes its core | |
+| `dev/test_cores.py` | the cores kept for the cameras: the choice on simulated processors, the claims, the images decoded for the page during a night (handed to low threads, a few at a time); on Linux, real nights whose fake driver takes its core | |
 | `dev/test_power.py` | the power of the machine: the root program and what Monitor shows, on simulated files | |
 | `dev/test_bluetooth.py` | pair, connect, disconnect and forget a Bluetooth device, against a fake `bluetoothctl` that behaves like bluez 5.85 (written by the test) | |
 | `dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab, on outputs recorded once (`dev/net_samples.py`) | |

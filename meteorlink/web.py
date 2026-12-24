@@ -86,8 +86,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def end_headers(self):
         """The connection is closed after this answer when the request asked for it, when something went wrong with it
-        (close_connection), or when its thread was lowered for a night (cores.lowered: it cannot be raised back, and
-        the next request of the connection may be the status of the page)."""
+        (close_connection), or if its thread was lowered (cores.lowered: it cannot be raised back, and the next
+        request of the connection may be the status of the page; the heavy work of a night is handed to other
+        threads, cores.Gate, so that this does not happen)."""
         if self.close_connection or cores.lowered():
             if not any(h.lower().startswith(b"connection:") for h in getattr(self, "_headers_buffer", ())):
                 self.send_header("Connection", "close")
@@ -284,14 +285,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_black_measure(self, q):
         """/api/black/measure: the dark end of the frames being acquired, to choose the black level of FMDT."""
-        with GATE.heavy():
-            res = black_measure((q.get("camera") or [None])[0] or None)
+        res = GATE.run(black_measure, (q.get("camera") or [None])[0] or None)
         return self.send_json(*res)
 
     def get_compress_estimate(self, q):
         """/api/compress/estimate: ratio and speed of the lossless codecs on the frames being acquired."""
-        with GATE.heavy():
-            res = compress_estimate((q.get("camera") or [None])[0] or None)
+        res = GATE.run(compress_estimate, (q.get("camera") or [None])[0] or None)
         return self.send_json(*res)
 
     def get_machine_net(self, q):
@@ -348,9 +347,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/replay/info?folder=: the timeline of a night, its frames and what FMDT detected (review.replay_info);
         404 for a folder that is not a night."""
         try:
-            with GATE.heavy(slot=False):
-                info = replay_info(q)
-            return self.send_json(200, info)
+            return self.send_json(200, GATE.run(replay_info, q, slot=False))
         except ValueError as e:
             return self.send_json(404, {"error": str(e)})
 
@@ -374,8 +371,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/replay/frame.png?folder=&g=: one frame of a night as the page shows it (g < 0: the newest one), its
         facts in the X-Frame-Meta header; with pack=deflate or pack=zstd its compact form (frames.planes_of, meta "pack")."""
         try:
-            with GATE.heavy():
-                png, meta = replay_frame(q)
+            png, meta = GATE.run(replay_frame, q)
         except (ValueError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
@@ -385,8 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         """/api/frame.png: the newest frame of the acquisition running (night or preview), its facts in X-Frame-Meta;
         with pack=deflate or pack=zstd its compact form (meta "pack"); 404 when nothing runs."""
         try:
-            with GATE.heavy():
-                png, meta = live_frame(q)
+            png, meta = GATE.run(live_frame, q)
         except (ValueError, KeyError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
@@ -413,8 +408,7 @@ class Handler(BaseHTTPRequestHandler):
                             os.remove(old)
                 fd, path = tempfile.mkstemp(dir=STATE_DIR, prefix=".video-", suffix=".mp4")
                 os.close(fd)
-                with GATE.heavy(slot=False):
-                    info = replay_video(q, path)
+                info = GATE.run(replay_video, q, path, slot=False)
             except (ValueError, OSError, RuntimeError) as e:
                 bad = isinstance(e, video.VideoError) or str(e).startswith("folder not allowed")
                 return self.send_json(400 if isinstance(e, video.VideoError) else 404 if bad else 503, {"error": str(e)})
@@ -436,8 +430,7 @@ class Handler(BaseHTTPRequestHandler):
         if q.get("fmt", ["web"])[0] == "orig":  # the file written by FMDT, as is
             return self.send_file(path, "video/mp4", {"Content-Disposition": 'attachment; filename="%s"' % name})
         try:
-            with GATE.heavy():
-                web = web_clip(path)
+            web = GATE.run(web_clip, path)
         except (OSError, RuntimeError) as e:
             return self.send_json(500, {"error": str(e)})
         return self.send_file(web, "video/mp4", {"Content-Disposition": 'inline; filename="%s"' % name})

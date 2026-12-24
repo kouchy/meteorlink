@@ -133,17 +133,35 @@ def test_connections(tmp):
         s, hd, body = w.ask("GET", "/api/machine/cores", headers=["Connection: close"])
         check("a request that asks to close", s.split()[1] == "200" and hd.get("connection") == ["close"] and w.closed(), (s, hd))
         w.close()
-        # the thread of a request lowered for a night cannot be raised back: it must not serve the next request
-        night = cores.Gate(lambda: True, 4)
-        low = threading.local()
+        # during a night an image is made by a thread of a low priority, not by the one of the request: the connection
+        # is kept, and serves the next requests at the priority it always had
+        night, low, made = cores.Gate(lambda: True, 4), threading.local(), []
+
+        def frame(q):
+            made.append((threading.current_thread().name, cores.lowered()))
+            raise ValueError("no such night")
         with mock.patch.object(web, "GATE", night), mock.patch.object(cores, "lower_thread", lambda: setattr(low, "on", True)), \
-                mock.patch.object(cores, "lowered", lambda: getattr(low, "on", False)):
+                mock.patch.object(cores, "lowered", lambda: getattr(low, "on", False)), mock.patch.object(web, "replay_frame", frame):
             w = Wire(port)
             s1, hd1, _ = w.ask("GET", "/api/machine/cores")
             s2, hd2, _ = w.ask("GET", "/api/replay/frame.png?folder=/x&g=1")
-            check("an image during a night (its thread lowered) closes the connection, the request before it did not",
-                  "connection" not in hd1 and s2.split()[1] == "404" and hd2.get("connection") == ["close"] and w.closed(), (hd1, s2, hd2))
+            s3, hd3, _ = w.ask("GET", "/api/replay/frame.png?folder=/x&g=2")
+            s4, hd4, _ = w.ask("GET", "/api/machine/cores")
+            check("images during a night: made by a low thread, and the connection is kept for what follows",
+                  [s.split()[1] for s in (s1, s2, s3, s4)] == ["200", "404", "404", "200"] and made == [("gate-low", True)] * 2
+                  and not any("connection" in h for h in (hd1, hd2, hd3, hd4)) and not w.closed(), (s2, hd2, s4, hd4, made))
             w.close()
+            # should the thread of a request be lowered all the same, it must not serve the next request
+            def lowers(q):   # an answer like any other (404), by a thread that lowered itself
+                cores.lower_thread()
+                raise ValueError("no such night")
+            with mock.patch.object(web, "replay_frame", lowers), mock.patch.object(web, "GATE", cores.Gate(lambda: False)):
+                w = Wire(port)
+                s1, hd1, _ = w.ask("GET", "/api/machine/cores")
+                s2, hd2, _ = w.ask("GET", "/api/replay/frame.png?folder=/x&g=1")
+                check("a request whose own thread was lowered closes the connection, the request before it did not",
+                      "connection" not in hd1 and s2.split()[1] == "404" and hd2.get("connection") == ["close"] and w.closed(), (hd1, s2, hd2))
+                w.close()
         w = Wire(port)
         s, hd, _ = w.ask("GET", "/api/replay/frame.png?folder=/x&g=1")
         check("an image outside a night keeps the connection", s.split()[1] == "404" and "connection" not in hd and not cores.lowered(), (s, hd))

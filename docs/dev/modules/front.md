@@ -247,9 +247,9 @@ machine):
 | **No forced layout**: the width of the image on the screen is measured once (`rShownW`) and kept until a `ResizeObserver` says the canvas changed | `getBoundingClientRect()` at every frame made the browser lay out the whole page on the spot | 4 ms per frame with the list of a night under the image |
 | One connection kept open (HTTP/1.1) instead of one per image | no handshake and no slow start of TCP for each image | 38 to 28 ms per image on a Wi-Fi link |
 
-Two limits of the last line, on the machine: a connection silent for 60 s is closed, and during a night (on Linux)
-the answer of an image closes its connection, because the thread that made it was lowered in priority and cannot be
-raised back for the next request (`meteorlink/web.py`, `end_headers`).
+One limit of the last line, on the machine: a connection silent for 60 s is closed. During a night too the
+connection is kept: the image is made by another thread, of a low priority, and not by the thread of the request
+([the gate of the page](machine.md#the-gate-of-the-page)).
 
 Frames are asked before they are needed. When a frame is shown, the 5 frames on each side of it are asked at once
 (`AROUND`), so that a step with the arrows is drawn immediately; up to 24 frames that came are kept (`CACHE_MAX`),

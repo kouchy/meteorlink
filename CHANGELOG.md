@@ -171,6 +171,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   which list it holds, and the machine sends only the tracks that came or changed since: 0.5 to 5 kB, whatever the
   length of the night. A page that opens the night, or comes back after the dashboard was started again, gets the
   whole list once.
+- Viewer following a night: the images of the live view keep one connection to the dashboard instead of opening a new
+  one for each image. During a night an image is made at a low priority, so that the night comes first; that
+  priority was given to the thread of the connection, which then had to be closed. The image is now made by another
+  thread, and the connection goes on: 400 images took 400 connections on a Raspberry Pi 5, and take 1; an image is
+  1.5 ms shorter on the machine itself (17 to 15.5 ms), and no longer pays the handshake of a new connection, about
+  7 ms on a Wi-Fi link.
 - Viewer following a night, on a small machine: an image is made a fifth faster (15.8 to 12.8 ms on a Raspberry
   Pi 5). For each image, the machine walked again through the folders of the nights and their disks to
   check that the folder may be read (a yes is now kept 2 s), and read again the whole file of the times of the

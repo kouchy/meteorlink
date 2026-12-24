@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 356" role="img" aria-labelledby="t d">
   <title id="t">The gate of the requests that decode, during a night</title>
-  <desc id="d">A request that decodes (a frame, the timeline of a night, a clip, a video, a measure) goes through Gate.heavy. The timeline and a video get the low priority only, without a slot. Without a night it is served as it comes. During a night its thread is lowered for ever (nice 10, disk class idle), then it waits for a slot: one request per four processors decodes at a time. With a slot it decodes and answers, and its connection is closed; without one after 15 seconds it answers 503.</desc>
+  <desc id="d">A request that decodes (a frame, the timeline of a night, a clip, a video, a measure) goes through Gate.run. Without a night the thread of the request does the work, as it comes. During a night the work is handed to a thread of a low priority (nice 10, disk class idle) while the thread of the request waits: one such thread per four processors, at least one. When one takes the work it decodes, and the request answers on a connection that is kept; when none took it after 15 seconds the request answers 503. The timeline and a video get a low thread of their own, without waiting.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -54,22 +54,22 @@
   <path class="ln" d="M480 94V134" marker-end="url(#a)"/>
   <text class="s" x="492" y="120">yes</text>
   <rect class="box" x="340" y="136" width="280" height="52" rx="6"/>
-  <text class="h" x="480" y="158" text-anchor="middle">The thread is lowered</text>
-  <text class="s" x="480" y="176" text-anchor="middle">nice 10, disk class idle: for ever</text>
+  <text class="h" x="480" y="158" text-anchor="middle">Handed to a low thread</text>
+  <text class="s" x="480" y="176" text-anchor="middle">nice 10, disk class idle; the request waits</text>
   <path class="ln" d="M480 188V228" marker-end="url(#a)"/>
   <rect class="wait" x="340" y="230" width="280" height="52" rx="6"/>
-  <text class="h" x="480" y="252" text-anchor="middle">A slot is free?</text>
+  <text class="h" x="480" y="252" text-anchor="middle">A low thread is free?</text>
   <text class="s" x="480" y="270" text-anchor="middle">one per 4 processors, at least one</text>
   <path class="ln" d="M620 256H698" marker-end="url(#a)"/>
   <text class="s" x="659" y="246" text-anchor="middle">yes</text>
   <rect class="app" x="700" y="230" width="280" height="52" rx="6"/>
-  <text class="h" x="840" y="252" text-anchor="middle">Decodes and answers</text>
-  <text class="s" x="840" y="270" text-anchor="middle">then its connection is closed</text>
+  <text class="h" x="840" y="252" text-anchor="middle">It decodes, the request answers</text>
+  <text class="s" x="840" y="270" text-anchor="middle">on its connection, which is kept</text>
   <path class="ln" d="M340 256H282" marker-end="url(#a)"/>
   <text class="s" x="311" y="246" text-anchor="middle">15 s</text>
   <rect class="bad" x="20" y="230" width="260" height="52" rx="6"/>
   <text class="h" x="150" y="252" text-anchor="middle">503</text>
   <text class="s" x="150" y="270" text-anchor="middle">try again in a moment</text>
-  <text class="s" x="20" y="318">The timeline (replay/info) and a video only get the low priority, without a slot: each already runs one at a time.</text>
-  <text class="s" x="20" y="336">A lowered thread cannot be raised back: this is why its connection is closed with its answer.</text>
+  <text class="s" x="20" y="318">The timeline (replay/info) and a video get a low thread of their own, without waiting: each already runs one at a time.</text>
+  <text class="s" x="20" y="336">A lowered thread cannot be raised back: the thread of the request is never lowered, so its connection serves what follows.</text>
 </svg>

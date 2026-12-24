@@ -14,6 +14,7 @@ without any right:
 A disk shared by the recording and by somebody who reads a night is shared whatever the cores.
 """
 
+import collections
 import contextlib
 import ctypes
 import json
@@ -277,8 +278,9 @@ def lowered():
 
 def lower_thread():
     """This thread, for ever: after the others for the processor (nice 10) and for the disk (class idle, followed by some
-    schedulers of Linux only). For a thread that serves one request, and ends with it: lowered() says so to the server,
-    which closes the connection of that request."""
+    schedulers of Linux only). For a thread that only does heavy work (Gate): never the one of a request, which serves
+    the next requests of its connection. Should one be lowered all the same, lowered() says so to the server, which
+    closes its connection."""
     if not sys.platform.startswith("linux"):   # elsewhere a priority is the one of the whole process
         return
     _LOW.on = True
@@ -294,14 +296,34 @@ class Busy(Exception):
     """Too many requests wait already."""
 
 
+class Job:
+    """A piece of work handed to another thread: its result or its error come back to who asked."""
+    __slots__ = ("fn", "args", "taken", "done", "result", "error")
+
+    def __init__(self, fn, args):
+        self.fn, self.args, self.taken, self.done, self.result, self.error = fn, args, False, threading.Event(), None, None
+
+    def do(self):
+        try:
+            self.result = self.fn(*self.args)
+        except BaseException as e:   # given back to the thread that asked, which raises it
+            self.error = e
+        finally:
+            self.done.set()
+
+
 class Gate:
-    """The heavy requests of the page. During a night they run at a low priority, `most` at a time (one for four
-    processors); without a night, as they come."""
+    """The heavy work of the page. Without a night the thread of the request does it, as it comes. During a night it
+    is handed to threads of a low priority, `most` at a time (one for four processors), and the thread of the request
+    waits for the result: that thread keeps its own priority, so its connection goes on serving the next requests
+    (lowering it instead meant a new connection for each image: a priority cannot be raised back)."""
     WAIT_S = 15
+    IDLE_S = 60   # a low thread with nothing to do for this long ends
 
     def __init__(self, night, most=None):
         self.night, self.most = night, most or max(1, (os.cpu_count() or 1) // 4)
-        self.cond, self.n, self.asked, self.is_night = threading.Condition(), 0, -1e9, False
+        self.cond, self.jobs, self.threads, self.idle = threading.Condition(), collections.deque(), 0, 0
+        self.asked, self.is_night = -1e9, False
 
     def _night(self):
         now = time.monotonic()
@@ -310,23 +332,56 @@ class Gate:
             self.is_night = bool(self.night())
         return self.is_night
 
-    @contextlib.contextmanager
-    def heavy(self, slot=True):
-        """slot=False: only the low priority, for what already runs one at a time."""
-        night = self._night()
-        if night:
-            lower_thread()
+    def run(self, fn, *args, slot=True):
+        """fn(*args): its result, or the error it raised. Busy when, during a night, no low thread took it within
+        WAIT_S. slot=False: a low thread of its own, for what already runs one at a time (it waits for nobody)."""
+        if not self._night():
+            return fn(*args)
+        job = Job(fn, args)
         if not slot:
-            yield
-            return
-        with self.cond:
-            if night and not self.cond.wait_for(lambda: self.n < self.most, self.WAIT_S):
-                raise Busy("a night is being recorded and other people are reading images: try again in a moment")
-            self.n += 1
-        try:
-            yield
-        finally:
+            threading.Thread(target=self._alone, args=(job,), daemon=True, name="gate-alone").start()
+        else:
             with self.cond:
-                self.n -= 1
-                self.cond.notify()
+                if len(self.jobs) >= self.idle and self.threads < self.most:
+                    # (a thread that cannot be started, the machine having no more of them, raises here: nothing
+                    # is queued and nothing counted, so the next request tries again)
+                    threading.Thread(target=self._low, daemon=True, name="gate-low").start()
+                    self.threads += 1
+                self.jobs.append(job)
+                self.cond.notify_all()
+                end = time.monotonic() + self.WAIT_S
+                while not job.taken:
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        self.jobs.remove(job)
+                        raise Busy("a night is being recorded and other people are reading images: try again in a moment")
+                    self.cond.wait(left)
+        job.done.wait()
+        if job.error is not None:
+            raise job.error
+        return job.result
 
+    @staticmethod
+    def _alone(job):
+        lower_thread()
+        job.do()
+
+    def _low(self):
+        """A thread of a low priority: the work that waits, one piece after the other."""
+        lower_thread()
+        while True:
+            with self.cond:
+                end = time.monotonic() + self.IDLE_S
+                while not self.jobs:
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        self.threads -= 1
+                        return
+                    self.idle += 1
+                    self.cond.wait(left)
+                    self.idle -= 1
+                job = self.jobs.popleft()
+                job.taken = True
+                self.cond.notify_all()   # who waits for its work to be taken
+            job.do()
+            job = None   # an image, or an error and what it holds, is not kept while this thread waits for the next
