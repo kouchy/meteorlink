@@ -124,6 +124,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer: the live image of a night written compressed by the demo or the V4L2 driver follows the camera again. On
+  a disk with large blocks (exFAT: 1 MB), frames that compress well reached the file 30 at a time, and the live
+  image showed one image per second ("0.8 fps of 25"); every frame is now written at once.
 - Viewer: another source chosen while a night was playing no longer shows "Unexpected error in the page: … info is
   null"; the playback that was waiting for a frame looked at the night it had just lost.
 - Viewer: after a choice made with the mouse in a list of the tab (source, speed, resolution, transfer…), the

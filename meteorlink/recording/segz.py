@@ -386,6 +386,10 @@ class Writer:
         payload = compress(self.codec, forward(self.transform, frame), self.level)
         # header and payload in one write: a reader never sees a record header without knowing where the record ends
         self.f.write(RECORD.pack(REC_MAGIC, len(payload), zlib.crc32(frame), len(self.offsets)) + payload)
+        # every frame leaves for the file at once: the buffer of Python has the size of a block of the file system
+        # (1 MB on an exFAT disk), and frames that compress well (35 kB) only reached the disk 30 at a time, so the
+        # live image of a night followed it at one image per second
+        self.f.flush()
         self.offsets.append(self.pos)
         self.pos += RECORD.size + len(payload)
         self.payload_bytes += len(payload)

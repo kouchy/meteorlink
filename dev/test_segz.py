@@ -267,8 +267,8 @@ def test_growing_file(tmp):
     w.flush()
     assert r.refresh() == 0 and segz.frame_count(p) == 0
     for k, f in enumerate(frames):
-        w.write(f)
-        w.flush()
+        w.write(f)   # (no flush asked: a frame written is a frame a reader finds, whatever the buffer of the file)
+        assert os.path.getsize(p) == w.pos, "a frame written must be in the file at once"
         assert segz.frame_count(p) == k + 1 and segz.latest_frame(p) == (k, f) and not r.complete
         with open(p, "ab") as g:      # the next record half written by the acquisition
             g.write(struct.pack("<4sIII", segz.REC_MAGIC, 5000, 0, k + 1) + b"\x55" * 100)
