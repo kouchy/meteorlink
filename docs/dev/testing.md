@@ -45,6 +45,7 @@ camera, FMDT, the disks, NetworkManager and LDAP: none touches a recorded night 
 | `$PY -B dev/test_clipenc.py` | the relay that encodes the clips of FMDT aside (`campaign/clipenc/ffmpeg`), with a slow stand-in for ffmpeg: FMDT is not kept waiting, same clip, one encoding at a time, a video too long for the memory goes directly | |
 | `$PY -B dev/test_optional.py` | the pre-flight checks and the time source on machines with and without a GPS, chrony, FMDT | |
 | `$PY -B dev/test_connection.py` | the connections of the dashboard: several requests on one, closed with the answer after a refused POST, a failure, an image decoded during a night, a silence | |
+| `$PY -B dev/test_wasm.py` | `static/app/vendor/zstd.wasm` run in Node.js: the grey image it makes of the compact form of a frame, for every shape of frame, and what it refuses (needs Node.js and Python 3.14, else says it did not run) | |
 | `$PY -B dev/test_cores.py` | the cores kept for the cameras: the choice on simulated processors, the claims, the limit on the images decoded for the page; on Linux, real nights whose fake driver takes its core (about 1 min) | |
 | `$PY -B dev/test_power.py` | the power of the machine: the root program and what Monitor shows, on simulated files | |
 | `$PY -B dev/test_bluetooth.py` | pair, connect, disconnect and forget a Bluetooth device, against a fake `bluetoothctl` that behaves like bluez 5.85 (written by the test) | |

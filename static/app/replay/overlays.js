@@ -97,15 +97,41 @@ function drawPop(open) { const p = $('#r_drawPop'); p.hidden = !open; $('#r_draw
 export const packSel = () => $('#r_pack') ? $('#r_pack').value : '';   // '', deflate, zstd (decoded in JavaScript), zstd-wasm
 export const pack = () => { const v = packSel(); return v === 'deflate' && typeof DecompressionStream !== 'function' ? '' : v === 'zstd-wasm' ? 'zstd' : v; };   // asked to the server
 let ZSTD = null, ZWASM = null;   // fzstd (app/vendor/fzstd.js), the decoder of app/vendor/zstd.wasm (dev/zstd_wasm): loaded once
+// zstd.wasm cannot be used in this browser (no WebAssembly, the file did not come, it was refused): said once it has
+// failed to load, and the frames asked as "zstd (wasm)" are then unpacked in JavaScript, as "zstd (js)" does
+let WASM_OFF = typeof WebAssembly !== 'object';
+export const wasmUsed = () => packSel() === 'zstd-wasm' && !WASM_OFF;
 const unzstd = async buf => (await (ZSTD || (ZSTD = import('../vendor/fzstd.js')))).decompress(new Uint8Array(buf));
-async function unzstdWasm(buf) {   // zd_in: where the frame goes, zd_run: its size once decoded (< 0: an error), zd_out: where it is
-  const x = await (ZWASM || (ZWASM = WebAssembly.instantiateStreaming(fetch(new URL('../vendor/zstd.wasm', import.meta.url))).then(r => r.instance.exports)));
-  const src = new Uint8Array(buf), p = x.zd_in(src.length);
+// The module, loaded once (null: it cannot be). Its file is asked without the cache of the browser deciding alone: a
+// page of a newer version must not keep the module of an older one.
+function wasm() {
+  if (!ZWASM) ZWASM = (async () => {
+    const r = await fetch(new URL('../vendor/zstd.wasm', import.meta.url), {cache: 'no-cache'});
+    if (!r.ok) throw new Error('zstd.wasm: ' + r.status);
+    return (await WebAssembly.instantiate(await r.arrayBuffer())).instance.exports;
+  })().catch(e => { console.warn('zstd.wasm cannot be used, the frames are unpacked in JavaScript:', e); WASM_OFF = true; return null; });
+  return ZWASM;
+}
+// A zstd frame through the module. zd_in: where the frame goes, zd_run: its size once decoded (< 0: an error), zd_out:
+// where it is, zd_image: its grey pixels when it is the compact form of w x h pixels (0: it is not).
+// Returns the ImageData (tm.unzip, tm.build so far), null when the module cannot be used. Nothing is awaited between
+// zd_in and the copy out of the memory of the module: another frame cannot come in between.
+async function wasmImage(buf, w, h, tm) {
+  const x = await wasm();
+  if (!x) return null;
+  const t0 = performance.now(), src = new Uint8Array(buf), p = x.zd_in(src.length);
   if (!p) throw new Error('zstd: no memory');
   new Uint8Array(x.memory.buffer, p, src.length).set(src);
   const n = x.zd_run(src.length);
   if (n < 0) throw new Error('zstd error ' + n);
-  return new Uint8Array(x.memory.buffer, x.zd_out(), n).slice();   // a copy: the next frame reuses the memory
+  const t1 = performance.now();
+  if (tm) tm.unzip = t1 - t0;
+  if (!x.zd_image) return planesImage(new Uint8Array(x.memory.buffer, x.zd_out(), n), w, h);   // a module of before zd_image
+  const q = x.zd_image(w * h);
+  if (!q) throw new Error('bad compact frame');
+  const img = new ImageData(w, h);
+  img.data.set(new Uint8Array(x.memory.buffer, q, 4 * w * h));   // a copy: the next frame reuses the memory
+  return img;
 }
 let SPREAD = null;   // the 8 bits of a byte of a plane -> 8 bytes of 0 / 1, as two little endian words (made once)
 function spread() {
@@ -114,11 +140,9 @@ function spread() {
   for (let v = 0; v < 256; v++) for (let k = 0; k < 8; k++) if (v & (0x80 >> k)) { if (k < 4) lo[v] |= 1 << (8 * k); else hi[v] |= 1 << (8 * (k - 4)); }
   return (SPREAD = [lo, hi]);
 }
-export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of its two steps (unzip, build)
-  const t0 = performance.now();
-  const d = how === 'zstd' ? await (packSel() === 'zstd-wasm' ? unzstdWasm(buf) : unzstd(buf))
-    : new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  const t1 = performance.now();
+// The grey pixels (an ImageData of w x h) of a compact form once inflated: its bit planes back into the values, the
+// values through its table of levels. In JavaScript; zd_image of zstd.wasm does the same.
+function planesImage(d, w, h) {
   const n = w * h, size = (n + 7) >> 3, used = d[256], [lo, hi] = spread();
   const vals = new Uint8Array(size * 8), v32 = new Uint32Array(vals.buffer);
   let k = 257;
@@ -132,6 +156,17 @@ export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of 
   for (let v = 0; v < 256; v++) lut[v] = (0xFF000000 | (d[v] << 16) | (d[v] << 8) | d[v]) >>> 0;
   const img = new ImageData(w, h), o32 = new Uint32Array(img.data.buffer);
   for (let i = 0; i < n; i++) o32[i] = lut[vals[i]];
+  return img;
+}
+export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of its two steps (unzip, build)
+  const t0 = performance.now();
+  let img = how === 'zstd' && wasmUsed() ? await wasmImage(buf, w, h, tm) : null, t1 = t0 + (tm && tm.unzip || 0);
+  if (!img) {   // deflate, zstd (js), or a browser where the module cannot be used
+    const d = how === 'zstd' ? await unzstd(buf)
+      : new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    t1 = performance.now();
+    img = planesImage(d, w, h);
+  }
   const bmp = await createImageBitmap(img);
   if (tm) { tm.unzip = t1 - t0; tm.build = performance.now() - t1; }
   return bmp;
@@ -143,7 +178,7 @@ export async function rBitmap(buf, meta, tm) {
   tm.png = performance.now() - t;
   return bmp;
 }
-export const packName = meta => meta.pack ? (meta.pack === 'zstd' ? (packSel() === 'zstd-wasm' ? 'zstd wasm' : 'zstd js') : meta.pack) : 'png';
+export const packName = meta => meta.pack ? (meta.pack === 'zstd' ? (wasmUsed() ? 'zstd wasm' : 'zstd js') : meta.pack) : 'png';
 // one frame asked to the server: {bmp, meta, ms, kb}, or {net: true} (no answer), {aborted: true} (no longer
 // needed), {error}
 async function rLoad(g, signal) {

@@ -6,8 +6,12 @@
  *   zd_run(n)  decompress the n bytes of zd_in: the size of the result, or a negative number (-1: no content size
  *              in the frame, -2: no memory, -3: invalid data)
  *   zd_out()   the address of the result
+ *   zd_image(n) the grey image of n pixels (4 bytes each: R, G, B, 255) of the result of zd_run, when that result is the
+ *              compact form of a frame (meteorlink/recording/frames.py planes_of: the 256 levels, the byte of the bit
+ *              planes used, then each plane): its address, or 0 (not that form for n pixels, or no memory). What
+ *              rUnpack of overlays.js does in JavaScript, twice as fast: the page falls back on it.
  *
- * The heap only grows: the decoder context is made once, the two buffers are made again only when a larger frame
+ * The heap only grows: the decoder context is made once, the three buffers are made again only when a larger frame
  * comes (the old one is lost; the largest frame of a page bounds it all). */
 #define ZSTD_STATIC_LINKING_ONLY
 #include <stddef.h>
@@ -39,8 +43,8 @@ int memcmp(const void *a, const void *b, size_t n) {
 }
 
 static ZSTD_DCtx *dctx;
-static unsigned char *inb, *outb;
-static size_t in_cap, out_cap;
+static unsigned char *inb, *outb, *imgb;
+static size_t in_cap, out_cap, out_len, img_cap;
 
 __attribute__((export_name("zd_in"))) unsigned char *zd_in(size_t n) {
     if (n > in_cap) { inb = malloc(n); in_cap = inb ? n : 0; }
@@ -53,5 +57,33 @@ __attribute__((export_name("zd_run"))) long zd_run(size_t n) {
     if (size > out_cap) { outb = malloc(size); out_cap = outb ? size : 0; if (!outb) return -2; }
     if (!dctx && !(dctx = ZSTD_createDCtx())) return -2;
     size_t r = ZSTD_decompressDCtx(dctx, outb, out_cap, inb, n);
+    out_len = ZSTD_isError(r) ? 0 : r;
     return ZSTD_isError(r) ? -3 : (long)r;
+}
+
+static unsigned long long spread[256];   /* the 8 bits of a byte, the top one first -> 8 bytes of 0 / 1, the first one lowest */
+
+__attribute__((export_name("zd_image"))) unsigned char *zd_image(size_t n) {
+    typedef unsigned int u32;
+    typedef unsigned long long u64;
+    const unsigned char *d = outb, *pl[8];
+    u32 lut[256], bit[8], np = 0;
+    size_t size = (n + 7) >> 3;
+    if (!n || n > 0x08000000 || out_len < 257) return 0;
+    for (u32 b = 0; b < 8; b++)
+        if (d[256] & (0x80u >> b)) { pl[np] = d + 257 + np * size; bit[np++] = 0x80u >> b; }
+    if (out_len != 257 + np * size) return 0;
+    if (32 * size > img_cap) { imgb = malloc(32 * size); img_cap = imgb ? 32 * size : 0; if (!imgb) return 0; }
+    if (!spread[128])
+        for (u32 v = 0; v < 256; v++)
+            for (u32 k = 0; k < 8; k++) if (v & (0x80u >> k)) spread[v] |= 1ull << (8 * k);
+    for (u32 v = 0; v < 256; v++) lut[v] = 0xFF000000u | ((u32)d[v] << 16) | ((u32)d[v] << 8) | d[v];
+    u32 *o = (u32 *)imgb;   /* (16-byte aligned by malloc; the whole last byte of the planes is written) */
+    for (size_t q = 0; q < size; q++, o += 8) {
+        u64 v = 0;
+        for (u32 i = 0; i < np; i++) v |= spread[pl[i][q]] * bit[i];
+        o[0] = lut[v & 255]; o[1] = lut[(v >> 8) & 255]; o[2] = lut[(v >> 16) & 255]; o[3] = lut[(v >> 24) & 255];
+        o[4] = lut[(v >> 32) & 255]; o[5] = lut[(v >> 40) & 255]; o[6] = lut[(v >> 48) & 255]; o[7] = lut[v >> 56];
+    }
+    return imgb;
 }

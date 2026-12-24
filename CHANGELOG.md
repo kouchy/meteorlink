@@ -76,6 +76,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Viewer: with the transfer "zstd (wasm)", the image is rebuilt from its bit planes by the WebAssembly module that
+  already decompressed it, no longer in JavaScript: 12.7 to 8.2 ms per image of 1920 x 1200 in the page (Chrome on a
+  laptop). A browser where the module cannot be used (no WebAssembly, the file refused) unpacks in JavaScript as
+  before, and says so in its console.
 - Campaign: a browser keeps its connections to the dashboard open (HTTP/1.1) instead of opening one for each request.
   An image of the Viewer no longer pays a handshake and the slow start of TCP each time: 10 ms less per image measured on a
   Wi-Fi link (38 to 28 ms), and fewer long waits. A connection silent for 60 s is closed.

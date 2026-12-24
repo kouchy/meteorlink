@@ -34,7 +34,7 @@ as published, each with its licence:
 | What | Where | Version, licence | Why |
 |---|---|---|---|
 | fzstd | `static/app/vendor/fzstd.js`, `fzstd.LICENSE` | 0.1.1, MIT | a zstd decoder in JavaScript, for the frames the viewer asks packed with zstd (Image ▾ Transfer compress: zstd (js)) |
-| zstd | `static/app/vendor/zstd.wasm`, `zstd.LICENSE` | 1.5.7, BSD; the decoder only, built by `dev/zstd_wasm/build.sh` from the published sources | the same in WebAssembly (zstd (wasm)) |
+| zstd | `static/app/vendor/zstd.wasm`, `zstd.LICENSE` | 1.5.7, BSD; the decoder only, built by `dev/zstd_wasm/build.sh` from the published sources, with our `zd_image` (the image of a frame from its bit planes, `dev/zstd_wasm/zstd_wasm.c`) | the same in WebAssembly (zstd (wasm)) |
 | Lucide | `static/ui/icons.js` (a subset, notice in the file) | 1.92.0, ISC | the icons |
 | Natural Earth | `static/catalog/world.js` (land 1:110m, made by `dev/world_map.py`) | 4.1.0, public domain | the map of the Catalog without a tile server |
 | A duck | in `static/app/sounds.js`, read by `meteorlink/machine/sounds.py` | freesound 418509, CC0 | one of the alert sounds |
