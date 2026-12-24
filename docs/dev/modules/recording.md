@@ -404,6 +404,10 @@ first line of the picture, then see where the tracks are read from:
 - **A run that ended does not change**: its tracks are computed once and kept in memory (`EXACT_CACHE`), with their
   points read from `trajectories.json`, or from the per-frame logs the first time
   ([below](#the-points-of-a-track)).
+- **A run still going on is asked again every 5 s** by the page that follows the night, and a night is often one
+  long run. A track that has ended is placed once and kept with the night (`night._placed`, `_place`): only the
+  tracks FMDT still follows, and those whose last frames are not stored yet, are placed again. Without it the cost
+  of each request grew with the night, and the images of the live view waited for it (one interpreter, one lock).
 - **The approximate marker** ends 5.5 s before the last write of the clip (`CLIP_LAG_S`) and is 10 frames long; the
   page draws it hollow. It goes as soon as an exact track of the same number is known.
 

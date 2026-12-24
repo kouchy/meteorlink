@@ -157,6 +157,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer following a night: the live view no longer stalls every 5 s, more and more as the night goes on. The page
+  asks for the detections of the running night every 5 s, and the machine placed every point of every track on the
+  timeline again each time: 150 ms after 15 minutes on a Raspberry Pi 5, growing with the night, during which the
+  images waited. A track that has ended is now placed once (30 ms, the same whatever the length of the night).
 - Monitor during a night: the status no longer waits for the camera driver to look for its cameras (every 10 s it
   made the page wait as long as the probe took: 2 to 4 s with the demo driver on a Raspberry Pi 5, where each video of
   the playlist is asked about). The look is made in the background, and no more often than ten times what it takes.

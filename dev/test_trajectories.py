@@ -114,6 +114,83 @@ def rebuilt(run, budget=20000):
     return r
 
 
+def placed_once():
+    """The page asks the detections of a running night every 5 s: a track that has ended is placed on the timeline
+    once, not at each request (replay._detections). A night made of what that function asks, nothing on a disk."""
+    print("a run still going on: a track that has ended is placed on the timeline once")
+    from unittest import mock
+
+    class Paths:
+        def run_dirs(self, launch=None):
+            return ["/none/L_run_1"]
+
+        def clip_files(self, pattern=None):
+            return []
+
+    class Index:
+        def fi(self, block, session, frame):
+            return 1000 + frame          # the frame of FMDT -> the Frame_Index of the acquisition
+
+    class Night:
+        folder, segs, paths, fidx = "/none", [], Paths(), Index()
+
+        def __init__(self):
+            self.calls, self.stored = 0, 1200    # Frame_Index below `stored` are in the segments
+
+        def refresh(self, max_age=1.0):
+            pass
+
+        def launches(self):
+            return [("L", 0.0)]
+
+        def g_from_fi(self, lutc, nxt, fi):
+            self.calls += 1
+            return fi - 1000 if fi < self.stored else None
+
+    class Reader:
+        tracks = []
+
+        def finished(self, clip_tids, min_len=None, no_clips=False):
+            return [dict(t, pts=list(t["pts"])) for t in self.tracks], 0
+
+    line = lambda f0, f1: [(f, 10.0 + f, 20.0) for f in range(f0, f1 + 1)]
+    tr = lambda tid, typ, f0, f1, **k: dict({"tid": tid, "type": typ, "f0": f0, "f1": f1, "pts": line(f0, f1), "mag": 3.0}, **k)
+    night, rd = Night(), Reader()
+    rd.tracks = [tr(1, "meteor", 10, 40), tr(2, "noise", 20, 150), tr(3, "star", 5, 190, ongoing=True)]
+    with mock.patch.object(replay, "_exact_run", lambda *a: None), mock.patch.object(replay, "frame_log_reader", lambda d: rd), \
+            mock.patch.object(replay.layout, "run_writes_clips", lambda d: False):
+        first, n1 = replay.detections(night), night.calls
+        again, n2 = replay.detections(night), night.calls - n1
+        check("the same detections at the second request", again == first and [t["tid"] for t in first] == [3, 1, 2], [t["tid"] for t in first])
+        check("only the track still followed is placed again (%d lookups, then %d)" % (n1, n2), 0 < n2 < n1 / 2 and set(night._placed) == {("L", 1, 1), ("L", 1, 2)},
+              (n1, n2, list(night._placed)))
+        check("a noise track is sent with %d points at most, a meteor with all of them" % replay.PTS_SENT,
+              len(first[2]["pts"]) == replay.PTS_SENT and len(first[1]["pts"]) == 31 and first[1]["pts"][0] == [10, 20.0, 20.0])
+        kept = dict(night._placed)
+        night._placed.clear()
+        check("placed again from nothing: the same", replay.detections(night) == first and night._placed == kept)
+        again[1]["clip"] = "changed by the caller"
+        check("what a caller changes in its copy is not kept", "clip" not in replay.detections(night)[1])
+        # a track whose last frames are not stored yet is not kept: it is placed again once they are
+        rd.tracks.append(tr(4, "meteor", 180, 230))
+        part = next(t for t in replay.detections(night) if t["tid"] == 4)
+        check("a track whose end is not stored yet: its points so far, not kept", part["gend"] == 199 and len(part["pts"]) == 20 and ("L", 1, 4) not in night._placed,
+              (part["gend"], len(part["pts"])))
+        night.stored = 2000
+        whole = next(t for t in replay.detections(night) if t["tid"] == 4)
+        check("... placed again once it is, whole, and kept", whole["gend"] == 230 and len(whole["pts"]) == 51 and ("L", 1, 4) in night._placed)
+        # the same track read further by the logs (a longer one under the same id): placed again
+        rd.tracks[1] = tr(2, "noise", 20, 170)
+        check("a track the logs give longer is placed again", next(t for t in replay.detections(night) if t["tid"] == 2)["gend"] == 170)
+        rd.tracks[2] = tr(3, "star", 5, 260)   # no longer followed: kept from now on
+        n0 = night.calls
+        end = replay.detections(night)
+        n1 = night.calls - n0
+        replay.detections(night)
+        check("once every track has ended, nothing is placed again (%d lookups, then %d)" % (n1, night.calls - n0 - n1), n1 > 0 and night.calls - n0 - n1 == 0
+              and "ongoing" not in next(t for t in end if t["tid"] == 3))
+
+
 def main():
     base = tempfile.mkdtemp(prefix="mltraj_")
     replay.set_traj_dir(replay.TRAJ_IN_RUN)
@@ -259,6 +336,7 @@ def main():
         shutil.rmtree(logs)
         r = rebuilt(run, 500)
         check("log folder removed: read from frame_logs.logz, the same", r.complete and r.from_packed == 1000 and traj(run) == ref3, (r.complete, r.next))
+        placed_once()
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("\n%d checks, %d failed" % (CHECKS[0], CHECKS[1]))

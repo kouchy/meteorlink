@@ -215,9 +215,9 @@ class Night:
 
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
     def _load_csv(self, s):
-        p = segz.csv_path(s.path)
         if s.fis is not None and time.time() - s.csv_t < 1.0:
             return  # checked less than 1 s ago: no stat per call (thousands of calls per detections() pass)
+        p = segz.csv_path(s.path)
         s.csv_t = time.time()
         try:
             size = os.path.getsize(p)
@@ -1000,6 +1000,39 @@ def progress(folder):
     return {"frac": p[0], "what": p[1]} if p and time.time() - p[2] < 30 else None
 
 
+def _place(night, li, lutc, nxt, launch, run, t):
+    """One track read from the per-frame logs of a run still going on, placed on the timeline of the night: (track,
+    whole), or (None, False) when its first frame is not stored. whole: its end and every one of its points were found
+    (the last frames of a track may not be in the index of FMDT or in the segments yet: it is placed again later)."""
+    fb, fe = night.fidx.fi(li, run, t["f0"]), night.fidx.fi(li, run, t["f1"])
+    gb = night.g_from_fi(lutc, nxt, fb) if fb is not None else None
+    ge = night.g_from_fi(lutc, nxt, fe) if fe is not None else gb
+    if gb is None:
+        return None, False
+    end_found = fe is not None and ge is not None
+    src = t["pts"] if t["type"] == "meteor" else _thin(t["pts"], PTS_SENT * 2)
+    pts = []
+    for f, x, y in src:
+        fi = night.fidx.fi(li, run, f)
+        g = night.g_from_fi(lutc, nxt, fi) if fi is not None else None
+        if g is not None:
+            pts.append([g, round(x, 1), round(y, 1)])
+    whole = end_found and len(pts) == len(src) and not (pts and pts[-1][0] > ge)
+    if ge is None or (pts and pts[-1][0] > ge):   # last frames not yet in the FMDT index: last point
+        ge = pts[-1][0] if pts else gb
+    tr = {"tid": t["tid"], "type": t["type"], "gbeg": gb, "gend": ge,
+          "launch": launch, "run": run, "approx": False, "source": "frame logs", "pts": pts,
+          "fbeg": t["f0"], "fend": t["f1"]}
+    tr.update({m: t[m] for m in MEASURES if t.get(m) is not None})
+    if t.get("ongoing"):
+        tr["ongoing"] = True
+    if pts:
+        tr.update(xbeg=pts[0][1], ybeg=pts[0][2], xend=pts[-1][1], yend=pts[-1][2])
+    if tr["type"] != "meteor" and len(pts) > PTS_SENT:   # as the end of _detections does: done once for a kept track
+        tr["pts"] = _thin(pts, PTS_SENT)
+    return tr, whole
+
+
 def detections(night, ext_margin=15):
     try:
         return _detections(night, ext_margin)
@@ -1056,28 +1089,21 @@ def _detections(night, ext_margin=15):
                 continue
             rd = frame_log_reader(d)
             done, _ = rd.finished(set(clips.get(run, {})), no_clips=not layout.run_writes_clips(d))
+            # A track that has ended is placed on the timeline once: the page asks this list again every 5 s during a
+            # night, and placing every point of every track each time took longer and longer (and kept the images of
+            # the live view waiting). Kept with the night, as long as the track read from the logs stays the same.
+            placed = night.__dict__.setdefault("_placed", {})
             for t in done:
-                gb, ge = night.fidx.fi(li, run, t["f0"]), night.fidx.fi(li, run, t["f1"])
-                gb = night.g_from_fi(lutc, nxt, gb) if gb is not None else None
-                ge = night.g_from_fi(lutc, nxt, ge) if ge is not None else gb
-                if gb is None:
-                    continue
-                pts = []
-                for f, x, y in (t["pts"] if t["type"] == "meteor" else _thin(t["pts"], PTS_SENT * 2)):
-                    fi = night.fidx.fi(li, run, f)
-                    g = night.g_from_fi(lutc, nxt, fi) if fi is not None else None
-                    if g is not None:
-                        pts.append([g, round(x, 1), round(y, 1)])
-                if ge is None or (pts and pts[-1][0] > ge):   # last frames not yet in the FMDT index: last point
-                    ge = pts[-1][0] if pts else gb
-                tr = {"tid": t["tid"], "type": t["type"], "gbeg": gb, "gend": ge,
-                      "launch": launch, "run": run, "approx": False, "source": "frame logs", "pts": pts,
-                      "fbeg": t["f0"], "fend": t["f1"]}
-                tr.update({m: t[m] for m in MEASURES if t.get(m) is not None})
-                if t.get("ongoing"):
-                    tr["ongoing"] = True
-                if pts:
-                    tr.update(xbeg=pts[0][1], ybeg=pts[0][2], xend=pts[-1][1], yend=pts[-1][2])
+                key, same = (launch, run, t["tid"]), (t["f0"], t["f1"], t["type"], len(t["pts"]))
+                kept = placed.get(key)
+                if kept and kept[0] == same:
+                    tr = dict(kept[1])
+                else:
+                    tr, whole = _place(night, li, lutc, nxt, launch, run, t)
+                    if tr is None:
+                        continue
+                    if whole and not t.get("ongoing"):
+                        placed[key] = (same, dict(tr))
                 c = clips.get(run, {}).get(t["tid"])
                 if c:
                     tr.update(clip=os.path.basename(c[0]), mid=c[1])
