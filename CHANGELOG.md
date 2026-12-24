@@ -119,6 +119,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer: after a choice made with the mouse in a list of the tab (source, speed, resolution, transfer…), the
+  shortcuts (space, n, arrows…) go to the viewer again; the list kept the keyboard.
 - Viewer: the images of a recorded night no longer wait behind the labels. With the tab open on a night that has
   labels, the page asked for the whole ground truth at every refresh, and each answer kept the machine busy (0.2 s on
   a Raspberry Pi 5 for 335 segments and 269 labels) with no image leaving it meanwhile: at a refresh of 0.5 s the

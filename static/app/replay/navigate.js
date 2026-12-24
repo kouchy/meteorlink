@@ -111,6 +111,13 @@ export function init() {
   $('#r_prevm').onclick = () => rJumpMeteor(-1);
   $('#r_src').onchange = () => rSelect($('#r_src').value);
   $('#r_refresh').onclick = () => rLoadSources(rSrcValue());
+  // A list of the tab (source, speed, resolution…) gives the keyboard back once a choice is made in it with the mouse:
+  // it kept the focus, and space, n or the arrows went to the list instead of the viewer. A choice made with the keys
+  // of the list itself (Tab to it, then the arrows) leaves the focus there, to go on choosing.
+  let keyed = false;
+  $('#tab-replay').addEventListener('pointerdown', () => { keyed = false; }, true);
+  $('#tab-replay').addEventListener('keydown', e => { if (e.target.tagName === 'SELECT') keyed = true; }, true);
+  $('#tab-replay').addEventListener('change', e => { if (e.target.tagName === 'SELECT' && !keyed) e.target.blur(); });
   ['#r_scale', '#r_gain', '#r_stretch', '#r_auto', '#r_pack'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? up.fetchPreview() : rFetch(R.g));
   (() => { const el = $('#r_hidefp'); el.checked = store('ov_r_hidefp') === '1';
     el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); rMeteorNav(); }; })();
