@@ -1,8 +1,7 @@
 # Tests and local demos
 
-Everything below runs on a laptop (macOS or Linux): no camera, no [FMDT](https://github.com/alsoc/fmdt), no LDAP server. The suites
-were last run together on Python 3.15 (macOS); Python 3.11 is the oldest version the code is written for
-(`tomllib`).
+Everything below runs on a laptop (macOS or Linux): no camera, no [FMDT](https://github.com/alsoc/fmdt), no LDAP server. Python 3.11
+is the oldest version the code is written for (`tomllib`); GitHub runs the suites on 3.11 and on 3.14.
 
 ## Set up
 
@@ -26,7 +25,8 @@ $PY -B dev/test_segz.py        # one suite; -B: no __pycache__ written in the re
 ```
 
 It prints one line per check or per test and its last line is the verdict: `N checks, M failed`,
-`N tests, M failed`, `N passed, M failed` or `M failure(s)`. The exit status is 0 only when nothing failed. Every
+`N tests, M failed`, `N passed, M failed` or `M failure(s)` (`dev/test_units.py`, made with `unittest`: `OK` or
+`FAILED`). The exit status is 0 only when nothing failed. Every
 suite works in temporary folders and with stand-ins for the camera, FMDT, the disks, NetworkManager and LDAP: none
 touches a recorded night or the system.
 
@@ -51,8 +51,8 @@ needs beyond Python; an empty one means nothing.
 
 | Suite | Checks | Needs |
 |---|---|---|
-| `dev/test_drivers.py` | the camera drivers: the demo driver on small videos made by ffmpeg, the V4L2 driver on a fake sysfs and fake `ffmpeg`, `ffprobe`, `v4l2-ctl`, its direct reader on a fake kernel, the Basler driver around a fake `basler_meteor_night`; the folders written, segments (raw, zstd, lz4) read back, `.csv`, session file, status lines, FMDT stream, signals, exit statuses (about 1 min) | ffmpeg (without it: the tests on videos are marked `skip`) |
-| `dev/test_nightrun.py` | the night runner with fake drivers and a fake FMDT: to its end, stopped, a driver that fails or refuses, the FMDT crash loop given up, live values and pause, a crash of the runner (resumed), a reboot (resumed or not; a disk and a camera that come late, a disk that never comes, a stop while waiting), a shutdown, the per-frame logs packed after each run, the time log, without FMDT (about 3 min) | |
+| `dev/test_drivers.py` | the camera drivers: the demo driver on small videos made by ffmpeg, the V4L2 driver on a fake sysfs and fake `ffmpeg`, `ffprobe`, `v4l2-ctl`, its direct reader on a fake kernel, the Basler driver around a fake `basler_meteor_night`; the folders written, segments (raw, zstd, lz4) read back, `.csv`, session file, status lines, FMDT stream, signals, exit statuses | ffmpeg (without it: the tests on videos are marked `skip`) |
+| `dev/test_nightrun.py` | the night runner with fake drivers and a fake FMDT: to its end, stopped, a driver that fails or refuses, the FMDT crash loop given up, live values and pause, a crash of the runner (resumed), a reboot (resumed or not; a disk and a camera that come late, a disk that never comes, a stop while waiting), a shutdown, the per-frame logs packed after each run, the time log, without FMDT (a long suite: one test waits about 30 s between the starts of FMDT, as a real night does) | |
 | `dev/test_clipenc.py` | the relay that encodes the clips of FMDT aside (`campaign/clipenc/ffmpeg`), with a slow stand-in for ffmpeg: FMDT is not kept waiting, same clip, one encoding at a time, a video too long for the memory goes directly | |
 | `dev/test_disks.py` | the disks and folders of the nights (`lsblk` and `udisksctl` simulated) | |
 | `dev/test_units.py` | the state of the systemd units (Logs), the disk of a night that is not mounted, a last night deleted since, the GPS receiver found by the installer (on pseudo terminals) | |
@@ -73,7 +73,7 @@ needs beyond Python; an empty one means nothing.
 | Suite | Checks | Needs |
 |---|---|---|
 | `dev/test_cpu.py` | the speed of the processor: the root program and what the page reads, on simulated files (ARM, Intel, AMD); the mode Performance during nights, which the dashboard keeps itself | |
-| `dev/test_cores.py` | the cores kept for the cameras: the choice on simulated processors, the claims, the limit on the images decoded for the page; on Linux, real nights whose fake driver takes its core (about 1 min) | |
+| `dev/test_cores.py` | the cores kept for the cameras: the choice on simulated processors, the claims, the limit on the images decoded for the page; on Linux, real nights whose fake driver takes its core | |
 | `dev/test_power.py` | the power of the machine: the root program and what Monitor shows, on simulated files | |
 | `dev/test_bluetooth.py` | pair, connect, disconnect and forget a Bluetooth device, against a fake `bluetoothctl` that behaves like bluez 5.85 (written by the test) | |
 | `dev/test_timesource.py`, `dev/test_machine_net.py` | the time source and the network parsers of the Machine tab, on outputs recorded once (`dev/net_samples.py`) | |
@@ -93,34 +93,37 @@ needs beyond Python; an empty one means nothing.
 
 | Suite | Checks | Needs |
 |---|---|---|
-| `dev/test_install.sh` | `install.sh` and `uninstall.sh` without root and without Ubuntu: a fake root, a fake home and stub commands that keep a small state, so that a second run sees what the first one did; the C module of the decoding built, then removed (about 30 s). `KEEP=1` keeps the temporary folder | bash (the 3.2 of macOS is enough) |
+| `dev/test_install.sh` | `install.sh` and `uninstall.sh` without root and without Ubuntu: a fake root, a fake home and stub commands that keep a small state, so that a second run sees what the first one did; the C module of the decoding built, then removed. `KEEP=1` keeps the temporary folder | bash (the 3.2 of macOS is enough) |
 
 ### Everything at once
 
 Stopping at the first suite that fails:
 
 ```bash
-for t in dev/test_*.py; do $PY -B "$t" > /tmp/out.txt 2>&1 || { echo "FAILED: $t"; tail -5 /tmp/out.txt; break; }; done
+for t in dev/test_*.py; do
+  $PY -B "$t" > /tmp/out.txt 2>&1 || { echo "FAILED: $t"; tail -5 /tmp/out.txt; break; }
+done
 dev/test_install.sh && node dev/test_layer.mjs
 ```
 
 On GitHub, `.github/workflows/tests.yml` runs the two static checks and pyflakes (no warning is allowed), every
-`dev/test_*.py`, `dev/test_install.sh` and `dev/test_layer.mjs` on each push and pull request: on Ubuntu, with ffmpeg,
+`dev/test_*.py`, `dev/test_install.sh` and `dev/test_layer.mjs` on each push and pull request, except when only the
+documentation changed (`docs/`, `*.md`, `zensical.toml`, `requirements-docs.txt`): on Ubuntu, with ffmpeg,
 Node.js and the zstd library (for the C module), on Python 3.11 (the oldest the code is written for) and 3.14 (the
 one of the field machine). Run those of what you changed before you push.
 
 ## Static checks
 
 ```bash
-python3 dev/check_names.py      # Python (package and drivers/): names defined nowhere, imports against the layers, cycles
-python3 dev/check_page.py       # the scripts of the Campaign page and the modules it imports (shared with the Catalog)
+python3 dev/check_names.py      # Python: names defined nowhere, layers, cycles of imports
+python3 dev/check_page.py       # the scripts of the Campaign page and the modules it imports
 ```
 
 Both end with `0 problem(s)` when all is well. `check_names.py` needs nothing. GitHub also runs pyflakes
 (`python -m pyflakes campaign.py catalog.py nightrun.py tools meteorlink drivers dev`), which must say nothing.
 `check_page.py` needs Node.js (it stops without it) and runs the TypeScript compiler as a checker through
-`npx --yes -p typescript@5`, which downloads it the first time: this is the one command of this page that needs the
-network.
+`npx --yes -p typescript@5`, which downloads it the first time: apart from `pip install`, it is the only check of this page that
+needs the network.
 
 | Command | What it does |
 |---|---|

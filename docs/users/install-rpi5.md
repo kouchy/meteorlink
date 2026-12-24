@@ -16,12 +16,15 @@ machine we use to show it.
     **Tried**: a Raspberry Pi 5 with 8 GB of memory, Ubuntu Server 26.04 LTS (64-bit), Campaign installed with
     `install/install.sh --profile campaign`, FMDT built by the installer, nights of the demo camera (2048 × 1536,
     25 frames/s, compressed with zstd) recorded on an external USB SSD (exFAT), and the Viewer following the running
-    night at the rate of the camera through the Wi-Fi of the Pi, with a compact transfer of the images.
+    night at the rate of the camera through Wi-Fi, with a compact transfer of the images. The camera and the disk
+    held 25 frames/s with the detection running (without the clips of the meteors), nothing was dropped, and the
+    processor was about half busy. The videos compress far better than a real sky: do not read these numbers as a
+    promise for a real camera.
 
-    **Not tried**: a real Basler camera recording on the Pi together with the USB SSD. An earlier trial ended with a
-    power problem on the USB ports: hence the [powered hub](#what-you-need) below, recommended for a disk and a
-    camera together. We give no frame rate for a real camera on the Pi. Only this configuration was tried: this
-    page says nothing of another board, nor of the Desktop edition of Ubuntu on a Pi.
+    **Not tried**: a night of a real camera on the Pi. No Basler camera has recorded on it together with the USB SSD.
+    An earlier trial ended with a power problem on the USB ports: hence the [powered hub](#what-you-need) below,
+    recommended for a disk and a camera together. Only this configuration was tried: this page says nothing of another
+    board, nor of the Desktop edition of Ubuntu on a Pi.
 
 The ten steps, in one picture: the first row prepares the Pi, the second installs MeteorLink and uses it. The blue
 boxes are runs of the installer.
@@ -78,6 +81,9 @@ reader. The screens below are those of the Imager, not ours: their names may cha
     ssh USER@ADDRESS
     ```
 
+    The first time, `ssh` asks *Are you sure you want to continue connecting*: type `yes`. Then type the password of
+    step 1: **nothing shows while you type it**, this is normal. `sudo` does the same below.
+
 **Check**: you get a prompt on the Pi, and these two commands answer `aarch64` and `Ubuntu 26.04` (with or without
 a third number):
 
@@ -85,6 +91,9 @@ a third number):
 uname -m
 grep PRETTY_NAME /etc/os-release
 ```
+
+**If not**: `ssh` does not answer in the first minutes, wait and try again. *Permission denied*: the user name or the
+password is not the one given to the Imager; when in doubt, write the card again.
 
 ## 3. Update the system
 
@@ -110,7 +119,7 @@ install/install.sh --check --profile campaign
 ```
 
 Keep this place: the installer puts FMDT next to it (`~/software/fmdt`), where MeteorLink looks for it. Every command
-below is typed in `~/software/meteorlink`.
+below is typed in `~/software/meteorlink`, unless a step starts with another `cd`.
 
 `--check` changes **nothing** and never calls `sudo`. It prints one line per step of the installation: its name,
 whether it is required, recommended or optional, its state and a detail.
@@ -131,16 +140,18 @@ install/install.sh --profile campaign --only network-manager
 This is what a step of the installer looks like: its name and title, its state, then a question.
 
 ```text
-[network-manager] NetworkManager in charge of the network (…) (recommended, dangerous)
+[network-manager] NetworkManager in charge (…) (recommended, dangerous)
     missing: package network-manager missing (…)
-    DANGER: at the next boot the network of this machine is run by NetworkManager
-    instead of systemd-networkd. Nothing changes before. […]
+    DANGER: at the next boot the network of this machine is run by
+    NetworkManager instead of systemd-networkd. […]
     Install it? Type yes to go on:
 ```
 
 1. Type `yes` in full (the step is one of the *dangerous* ones: ++enter++ alone refuses it).
 2. `sudo` asks for your password. Every command is printed before it runs: `#` with sudo, `$` as your user.
-3. Reboot:
+3. Read the summary. It says that the state of the step *is now 'differs'*, and lists it among the steps *that are not
+   installed*. **This is expected**: the change waits for the reboot.
+4. Reboot:
 
     ```bash
     sudo reboot
@@ -155,6 +166,9 @@ step 2, and connect with `ssh`.
 cd ~/software/meteorlink
 install/install.sh --check --profile campaign --only network-manager
 ```
+
+**If not**: `differs` means that the Pi has not rebooted since. `missing` means that the step was refused: run it again,
+and type the whole word `yes`. No address to be found: a screen and a keyboard on the Pi, then `ip -br addr`.
 
 ## 6. Second run: install
 
@@ -183,9 +197,9 @@ What to answer on the Pi, step by step:
 | `packages`, `more-packages`, `build-tools` | ++enter++ | Python, numpy, ffmpeg (the demo camera needs it), the compilers |
 | `decoder` | ++enter++ | a small C module that prepares the images of the Viewer: on this Pi a frame of 2048 × 1536 is decompressed and checked in about 5 ms, against 17 ms without it |
 | `pylon`, `basler-build`, `usbfs` | ++enter++ (*no*) | Basler cameras only: see [Going further](#going-further) |
-| `fmdt-src`, `fmdt-build` | ++enter++ | FMDT, the detection. The build is long on a Pi; let it finish |
+| `fmdt-src`, `fmdt-build` | ++enter++ | FMDT, the detection. The build is long on a Pi. Come back to it: the next steps ask questions, and `sudo` may want your password again |
 | `video-group` | ++enter++ | USB webcams opened by the service |
-| `gps`, `chrony-gps` | ++enter++ (*no*) without a receiver | the clock then follows Internet servers. With a receiver: [the questions](install-campaign.md#4-install) |
+| `gps`, `chrony-gps` | ++enter++ (*no*) without a receiver | the clock then follows Internet servers. With a receiver: ++enter++ for `gps`, the word `yes` for `chrony-gps`, then [the questions](install-campaign.md#4-install) |
 | `timesource`, `cpu` | ++enter++ | the time source and the speed of the processor, chosen from the Machine tab |
 | `power` | **`y`** | the watts of the board in the *Power* tile of Monitor. Optional, so its default is *no* |
 | `linger`, `service` | ++enter++; extra arguments: ++enter++ (none) | the dashboard starts at boot, and a night survives the end of your SSH session |
@@ -205,6 +219,9 @@ What to answer on the Pi, step by step:
 network (the name of the machine), the name of the connection (`meteorlink-ap`), the address of the Pi on that network
 (`10.42.0.1/24`). Then choose a **passphrase** of 8 to 63 characters, typed twice and never shown: you will type it
 on your phone. Last, *Start the access point now?* wants the word `yes`; ++enter++ leaves it for the next boot.
+
+*The two entries differ* or *it must have 8 to 63 characters*: the step says FAILED and the run goes on. Let it finish,
+then do the two steps again: `install/install.sh --profile campaign --only wifi-ap,net-roles`.
 
 **The questions of `net-roles`.**
 
@@ -237,6 +254,8 @@ cd ~/software/meteorlink
 install/install.sh --check --sudo --profile campaign
 ```
 
+`ssh` asks its *yes/no* question again, because the name is new to your computer: type `yes`.
+
 `--sudo` lets the check **read** four rules a user cannot read (it still changes nothing); without it the steps
 `polkit-disks`, `polkit-net`, `timesource` and `cpu` say `unknown`.
 
@@ -246,19 +265,18 @@ install/install.sh --check --sudo --profile campaign
 ??? example "What the check prints on the Pi (shortened)"
 
     ```text
-    STEP          NEEDED      STATE      DETAIL
-    packages      required    installed  packages python3
-    decoder       optional    installed  …/meteorlink/recording/fastpix.so
-    fmdt-build    recommended installed  …/fmdt/build/bin/fmdt-detect-opt-no-fail
-    power         optional    installed  meteorlink-power.service (…)
-    linger        required    installed  /var/lib/systemd/linger/USER
-    service       required    installed  meteorlink-campaign.service enabled, active
-    hostname      recommended installed  meteorlink: dashboard http://meteorlink.local, …
-    wifi-ap       optional    installed  connection 'meteorlink-ap': SSID meteorlink,
-                                         interface wlan0, address 10.42.0.1/24, started at boot
-    mdns          recommended installed  meteorlink.local answered on every network (IPv4)
-    http-port     recommended installed  port 80 sent to 8765, from every network: …
-    firewall      optional    installed  ufw is not active: no port to open
+    STEP        NEEDED      STATE     DETAIL
+    packages    required    installed packages python3
+    decoder     optional    installed …/fastpix.so
+    fmdt-build  recommended installed …/fmdt-detect-opt-no-fail
+    power       optional    installed meteorlink-power.service (…)
+    linger      required    installed …/linger/USER
+    service     required    installed … enabled, active
+    hostname    recommended installed meteorlink: dashboard …
+    wifi-ap     optional    installed connection 'meteorlink-ap': …
+    mdns        recommended installed meteorlink.local answered …
+    http-port   recommended installed port 80 sent to 8765, …
+    firewall    optional    installed ufw is not active: …
 
     every required step that could be checked is installed
     ```
@@ -283,13 +301,24 @@ the screen:
 
 ![MeteorLink Campaign on a phone: the Monitor tab, the tabs as a bar at the bottom](../assets/screens/campaign-phone.webp){ width="320" }
 
-Then protect it. Until an operator password is set, everyone who opens the page can start and stop a night:
+**If not**: try `http://ADDRESS:8765/`, with the address you use for `ssh`. It opens: only the name fails on this device,
+keep the address. It does not: on the Pi, `systemctl --user status meteorlink-campaign` says why.
+
+**Then protect it.** Until an operator password is set, everyone who opens the page can start and stop a night. On the
+Pi:
 
 ```bash
 python3 campaign.py set-operator-password
 ```
 
-See [operators and observers](multi-user.md#operators-and-observers).
+**And log in**, because the page now takes everyone for an *observer*, you included: the Start tab is hidden and the
+Machine tab has no settings. Steps 9 and 10 need an operator:
+
+1. In the header of the page, click the button that reads *observer* (on a phone, only its icon shows).
+2. Type the **Operator password** and **Your name** (any; it signs your labels), then click **Log in**.
+
+**Check**: the button reads your name, and the Start tab is there. Log in again after each restart of the dashboard or
+of the Pi ([operators and observers](multi-user.md#operators-and-observers)).
 
 ## 9. Choose where the nights go
 
@@ -300,15 +329,25 @@ Plug the SSD into a **blue** (USB 3) port of the Pi, or into the powered hub. In
    itself*): it will be mounted at every boot and whenever it is plugged in.
 2. Under **Folders of the nights**, click **Add a folder…**. In the window, go to the SSD, type a name for a new
    folder, **Make it here**, then **Use this folder**.
-3. Click **☆** on its line. It becomes **★**: Start records there.
+3. Nothing more: the first folder added is the one Start records in. A **green star** at the start of its line says so.
+   If you add others later, click the star button of the one you want (it needs *write* ticked).
+4. Under **Time zone of the site**, choose yours and click **Save**. A night is named after the date of its evening
+   there; without a choice the zone of the Pi counts (UTC in the picture).
 
-![Machine, Disks and folders: the folders of the nights, the one Start uses marked with a star, and the external disks with their Mount and Unmount buttons](../assets/screens/campaign-machine.webp){ width="100%" }
+The picture shows a Pi with two folders. The second one has the green star; the first has no star, because *write* is
+not ticked: the Viewer reads it, Start never records in it. The disk is mounted, so its button is **Unmount**.
+
+![Machine, Disks and folders: two folders of the nights, the one Start uses with a green star; the time zone of the site; the external disk, mounted, with automatic ticked and the button Unmount](../assets/screens/campaign-machine.webp){ width="100%" }
 
 Campaign mounts the disk under `/run/media/USER/<label of the disk>`. It knows the disk by its identity, not by the
 port: plug it in elsewhere, the folder is found again.
 
 **Check**: the line of the folder says `ok` with its free space, and **Machine → Pre-flight checks** shows the folder
 of the nights writable, with the hours it holds.
+
+**If not**: no **Mount** nor **Add a folder…** button, you are an observer: log in (step 8). The disk is not in the list:
+unplug it, plug it into another port, and click **Refresh**. *NotAuthorized*:
+`install/install.sh --profile campaign --only polkit-disks`.
 
 !!! warning "Unmount before you unplug"
     Click **Unmount** before unplugging the SSD, and do not cut the power of the Pi while it records. An exFAT disk
@@ -327,7 +366,8 @@ minute:
 ```bash
 mkdir -p ~/.config/meteorlink/drivers/demo
 cd ~/.config/meteorlink/drivers/demo
-ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=25 -t 60 -pix_fmt gray -c:v ffv1 pattern.mkv
+ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=25 \
+    -t 60 -pix_fmt gray -c:v ffv1 pattern.mkv
 cat > pattern.toml << 'EOF'
 [[camera]]
 name = "Pattern"
@@ -343,22 +383,39 @@ The playlist says: one camera named *Pattern*, one video, next to the file. It i
 **Check**: this prints the camera *Pattern*, with no line `"problem"`:
 
 ```bash
-~/software/meteorlink/drivers/demo/meteorlink-demo probe --search ~/.config/meteorlink/drivers/demo
+cd ~/software/meteorlink
+drivers/demo/meteorlink-demo probe \
+    --search ~/.config/meteorlink/drivers/demo
 ```
 
-**Start the night**, in the **Start** tab. The form numbers its sections itself:
+**Start the night**, in the **Start** tab (log in first if you do not see it: step 8). The form numbers its sections
+itself; the camera of the picture is another playlist, *Demo videos*:
 
-![The Start tab: Destination (1), Duration (2), Camera (3), then Detection and Options](../assets/screens/campaign-start.webp){ width="100%" }
+![The Start tab: Destination (1), Duration (2) and Camera (3), then the line Mode: SIMULATED NIGHT and the Start button](../assets/screens/campaign-start.webp){ width="100%" }
 
 1. In **3 Camera**, click **Look again**, and choose *Pattern* in the list **Camera**.
 2. In **2 Duration**, type `5` in *or duration (min, in place of the stop time)*.
 3. Leave the rest. The line above the button reads *Mode: SIMULATED NIGHT · … · no real camera · data in …*, with the
    folder on your SSD.
-4. Click **▶ Start the SIMULATED night**. A window shows the pre-flight checks and what will be recorded; confirm.
+4. Click **▶ Start the SIMULATED night**. A window shows the pre-flight checks and what will be recorded.
+   Warnings are normal here: *SIMULATED, not an observation* is always there, and the clock on Internet or a GPS without
+   a fix may add theirs. Click **Start the SIMULATED night** again to confirm. A red error, on the other hand, says what
+   to put right first.
 
-The page goes to **Monitor**: the state of the night is in the header with the time left, and the tiles say what the
-camera gives, what is written on the disk, what FMDT does and how the Pi is doing
-([Watch a night](campaign/watch.md)). A test pattern holds no meteor: the detection has nothing to find.
+The page goes to **Monitor**. This is a Raspberry Pi 5 during a night of the demo camera, with videos of meteors:
+
+![Monitor on a Raspberry Pi 5 during a simulated night, with six numbered marks: the header, Stop night, the tiles of the acquisition, of the detection and of the machine, the curves of the last hours](../assets/screens/campaign-monitor-numbered.webp){ width="100%" }
+
+What you should see:
+
+- the header (1) says **RUNNING**, with the time left; **Stop night** (2) ends it before;
+- *Camera* and *Disk write* (3) give the same rate, 25 here: every frame is on the disk;
+- *FMDT* (4) is *on*, and *dropped* stays at 0;
+- *CPU* (5) is under 90 %: 47 % here, without the clips of the meteors. *GPS* may say *no fix*, or not be there: the
+  clock follows Internet.
+
+Your test pattern holds no meteor: whatever *Meteors* counts is not one. Every tile is explained in
+[Watch a night](campaign/watch.md).
 
 **Watch it live**, in the **Viewer** tab:
 
@@ -367,11 +424,15 @@ camera gives, what is written on the disk, what FMDT does and how the Pi is doin
 1. **Source** (1): the running night, under *Current night (running now)*.
 2. **● Live** (2) follows the newest frame.
 3. The refresh (3) is how often a new image is asked.
-4. The images per second (4), with a mark: a green check when the rate asked is held. Click the number to see where
-   the time of one image goes.
+4. The images per second (4), with a mark: a green check when the rate asked is held. The picture asks for the rate of
+   the camera (*native*, 25) and shows 24. Click the number to see
+   [where the time of one image goes](viewer.md#where-the-time-goes).
 
 **Check**: after 5 minutes the header no longer says that a night runs, and the Viewer lists the night under
 *Simulated nights (demo camera, emulator)*: you can replay it ([The viewer](viewer.md)).
+
+**If not**: *Pattern* is not in the list of the cameras, click **Look again** and read what is written under the list. The
+night stops at once: the **Logs** tab says why. No detection: `install/install.sh --check --only fmdt-build`.
 
 Campaign has no button that deletes a night. A trial takes room on the SSD: delete its folder yourself
 (`<folder of the nights>/<night>/<camera>`) when you no longer want it.
@@ -380,7 +441,7 @@ Campaign has no button that deletes a night. A trial takes room on the SSD: dele
 
 | You want | Do |
 |---|---|
-| **A real camera** | [Cameras and dependencies](cameras.md). Plug the camera **and** the SSD into the powered hub. For a Basler camera: install the pylon SDK for **ARM 64 bit** ([how](install-campaign.md#2-install-the-sdk-of-the-camera-if-it-needs-one)), then `install/install.sh --profile campaign --only pylon,basler-build,usbfs`. Start with a short night and watch the frame rate in Monitor |
+| **A real camera** | Not tried yet for a night on the Pi: you would be among the first. [Cameras and dependencies](cameras.md). Plug the camera **and** the SSD into the powered hub. For a Basler camera: install the pylon SDK for **ARM 64 bit** ([how](install-campaign.md#2-install-the-sdk-of-the-camera-if-it-needs-one)), then `install/install.sh --profile campaign --only pylon,basler-build,usbfs`. Start with a short night and watch the frame rate in Monitor |
 | **To know what the USB ports carry** | the *Power* tile of Monitor adds up what the USB devices may ask; when it turns orange, or when Start warns about it, use the hub ([Read Monitor](campaign/watch.md#read-monitor)) |
 | **The time in the field** | a USB GPS receiver, the steps `gps` and `chrony-gps`, then **Machine → Chrony** ([Time in MeteorLink](time.md#the-clock-of-the-machine)) |
 | **A faster Pi during the nights** | **Machine → Processor**, mode **Performance during nights**: full speed from the start of a night to its end, Automatic the rest of the time ([The processor](campaign/prepare.md#the-processor)) |

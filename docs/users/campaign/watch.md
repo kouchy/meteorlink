@@ -14,17 +14,20 @@ centre (🔔) calls you when it is not.
 
 ## Read Monitor
 
-Each tile has a mark beside its name: a check when all is well, a triangle for a warning, an octagon for an error. The
-marks say the same as the colours, which look alike under a red light.
+A tile that has something to judge has a mark beside its name: a check when all is well, a triangle for a warning, an
+octagon for an error. The marks say the same as the colours, which look alike under a red light.
 
 When several cameras record, choose the one shown with the buttons above the tiles. The tiles of the machine are the
 same for every camera.
 
 !!! example "Reading the picture above"
-    It was taken on a Raspberry Pi 5 that records the demo camera. *Camera* and *Disk write* give the same rate: every
-    frame is on the disk. Two tiles carry a triangle: *FMDT*, which dropped a part of the frames it was sent, and *CPU*,
-    above 90 %. The Pi is at its limit for the detection on images of this size; the recording itself is complete, and
-    the detection can be run again later on the recorded frames.
+    It was taken on a Raspberry Pi 5 that records the demo camera (2048 × 1536 pixels, 25 frames per second).
+    *Camera* and *Disk write* give the same rate, *Gaps* are at 0 and *FMDT* dropped nothing: every frame is on the
+    disk, and every frame was analysed. Three tiles have no mark, because there is nothing to judge: *Meteors*; *Pixels at 0*, as the
+    camera is simulated; *GPS*, which has no fix, but the clock follows Internet here.
+
+    The demo videos compress about 90 times. The frames of a real sky compress far less: the disk and the processor then
+    have more to do.
 
 ### Acquisition
 
@@ -32,8 +35,8 @@ The camera and the disk: mark 3 of the picture.
 
 | Tile | All is well when |
 |---|---|
-| **Camera** | the frame rate is the one asked. The tile warns under 20 images per second |
-| **Gaps / err / overflow** | no gap and no overflow in the last 5 minutes. A gap is a frame the camera did not give; an overflow is a frame lost because the disk did not follow |
+| **Camera** | the frame rate is the one asked. The tile warns under 20 frames per second |
+| **Gaps / err / overflow** | all three are at 0 since the start. An octagon: a gap or an overflow in the last 5 minutes. A triangle: an error, or an older loss. A gap is a frame the camera did not give; an overflow is a frame lost because the disk did not follow |
 | **Disk write** | it follows the rate of the camera. The tile also gives the gigabytes written per hour, and the gain of the compression |
 | **RAM pool free** | more than half of the pool is free. The pool holds the frames while the disk is slow for a moment |
 | **Pixels at 0** | under 1 %. Above, the camera cuts the dark half of the noise of the sky: [calibrate the black level](start.md#black-level) |
@@ -45,7 +48,7 @@ Mark 4 of the picture.
 | Tile | All is well when |
 |---|---|
 | **FMDT** | it drops no frame, and is not restarted |
-| **Meteors** | nothing to check: the meteors found since the start, in the last hour and in the last 10 minutes |
+| **Meteors** | nothing to check: the meteors found since this start (*this launch*), in the whole folder, in the last hour and in the last 10 minutes |
 
 ### Machine
 
@@ -53,9 +56,9 @@ Mark 5 of the picture.
 
 | Tile | All is well when |
 |---|---|
-| **Disk free** | the hours left on the disk of the night go beyond the end of the night |
+| **Disk free** | the hours left on the disk of the night go beyond the end of the night, and the internal disk has 10 GB or more. An octagon: less than 1 h left |
 | **Clock** | it says *sync*, on the source chosen in Machine → Chrony |
-| **GPS** | it has a 3D fix. Without a fix, it is an error only when the clock follows the GPS. No receiver: no tile |
+| **GPS** | it has a 3D fix: it knows its position and the time. Without a fix, it is an error only when the clock follows the GPS. No receiver: no tile |
 | **CPU** | under 90 %, and not too hot |
 | **Power** | the supply is good, and the USB devices ask no more than the ports give |
 | **RAM used** | 2 GB or more are available |
@@ -102,8 +105,8 @@ Monitor shows numbers. To see the image of a camera that records, open the **Vie
 | red exclamation mark | under 60 % | click the number: it says where the time goes |
 
 A faster refresh is more work for the machine that records, and more traffic on its Wi-Fi: each image is made for you.
-When the mark is not green, choose a slower refresh, a smaller **Resolution** or a compact **Transfer** in
-**Image ▾**. The steps of an image and the bubble of the number are explained in
+When the mark is not green, choose a slower refresh, a smaller **Resolution** or another
+**Transfer compress** in **Image ▾**. The steps of an image and the bubble of the number are explained in
 [The viewer](../viewer.md#images-per-second).
 
 A night started again in the folder of the night shown is followed live at once: nothing to choose again.
@@ -125,7 +128,8 @@ In the bell, the button beside a message copies its text.
 | *disk …: about … of recording left … BEFORE the planned end* | the free space will not last until the end | end earlier, or stop a camera that shares the disk |
 | *RAW RECORDING DISABLED* | the disk is full or refuses the writes: the frames are no longer recorded, the detection alone goes on | free some space, or stop and start again on another disk |
 | *DISK LOST*, *DISK READ-ONLY* | the disk is no longer mounted, or no longer written: nothing is recorded | check its cable and its power supply |
-| *clock NOT synchronized*, *GPS LOST* | no fix: the frames are recorded, their time is less sure | give the receiver a clear view of the sky |
+| *clock NOT synchronized* | the clock lost its source: the frames are recorded, their time is less sure | clock on the GPS: give the receiver a clear view of the sky. On Internet: check the connection of the machine |
+| *GPS LOST* | no fix any more: the clock goes on alone and drifts slowly | give the receiver a clear view of the sky |
 | *camera frame gaps*, *RAM pool overflow* | frames are lost: the machine, the USB link or the disk does not follow | close what runs beside; check the port is USB 3 |
 | *FMDT too slow: … frames dropped* | the detection misses frames; they are all recorded | a faster [processor mode](prepare.md#the-processor), or leave it |
 
@@ -159,3 +163,5 @@ Choose the log in the **Log** list: the console of FMDT, the log of the acquisit
 
 Under **systemd services**, a night that is over is *inactive*, which is normal; *failed* is not. Attach the logs when
 you [report a problem](https://github.com/kouchy/meteorlink/issues).
+
+Next, the night over: [Review it](review.md).

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
+  <title id="t">How the page learns that a night starts</title>
+  <desc id="d">Every page asks /api/status at each refresh period. sourcesFollow compares the folders of the cameras that record with those of the answer before. When they differ and the Viewer shows a recorded night, rLoadSources asks the list again. On another tab nothing is asked: the list is read when the Viewer opens. Then: the source shown is kept; if it is a finished night that records again in the same folder, it is opened again, live; if a camera preview was shown and stopped, the night replaces it.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="419" rx="12"/>
+  <rect class="box" x="24" y="24" width="300" height="76" rx="6"/>
+  <text class="h" x="174" y="49" text-anchor="middle">poll (monitor/status.js)</text>
+  <text class="s" x="174" y="67" text-anchor="middle">/api/status at each refresh</text>
+  <text class="s" x="174" y="85" text-anchor="middle">the period chosen in the settings</text>
+  <rect class="box" x="350" y="24" width="300" height="76" rx="6"/>
+  <text class="h" x="500" y="49" text-anchor="middle">sourcesFollow</text>
+  <text class="s" x="500" y="67" text-anchor="middle">the folders that record now</text>
+  <text class="s" x="500" y="85" text-anchor="middle">compared with the answer before</text>
+  <rect class="app" x="676" y="24" width="300" height="76" rx="6"/>
+  <text class="h" x="826" y="49" text-anchor="middle">rLoadSources</text>
+  <text class="s" x="826" y="67" text-anchor="middle">/api/replay/sources</text>
+  <text class="s" x="826" y="85" text-anchor="middle">the Source list is written again</text>
+  <path class="ln" d="M324 62H348" marker-end="url(#a)"/>
+  <path class="ln" d="M650 62H674" marker-end="url(#a)"/>
+  <text class="s" x="24" y="136">They differ, the Viewer is the tab shown, and its source is a night: the list is asked. On another tab, nothing: it is asked</text>
+  <text class="s" x="24" y="154">when the Viewer opens (rOnEnter). What is shown then depends on the source:</text>
+  <path class="ln" d="M826 100V176H174V194" marker-end="url(#a)"/>
+  <path class="ln" d="M500 176V194" marker-end="url(#a)"/>
+  <path class="ln" d="M826 176V194" marker-end="url(#a)"/>
+  <rect class="box" x="24" y="196" width="300" height="76" rx="6"/>
+  <text class="h" x="174" y="221" text-anchor="middle">Another night is shown</text>
+  <text class="s" x="174" y="239" text-anchor="middle">nothing moves: the new night</text>
+  <text class="s" x="174" y="257" text-anchor="middle">is only added to the list</text>
+  <rect class="ok" x="350" y="196" width="300" height="76" rx="6"/>
+  <text class="h" x="500" y="221" text-anchor="middle">The same folder records again</text>
+  <text class="s" x="500" y="239" text-anchor="middle">opened again (rOpen): R.info</text>
+  <text class="s" x="500" y="257" text-anchor="middle">says live, the newest frame follows</text>
+  <rect class="ok" x="676" y="196" width="300" height="76" rx="6"/>
+  <text class="h" x="826" y="221" text-anchor="middle">The preview of a camera</text>
+  <text class="s" x="826" y="239" text-anchor="middle">it stopped for the night:</text>
+  <text class="s" x="826" y="257" text-anchor="middle">the night takes its place</text>
+  <text class="h" x="24" y="312">Then, while the night shown is live</text>
+  <rect class="box" x="24" y="328" width="460" height="64" rx="6"/>
+  <text class="h" x="254" y="356" text-anchor="middle">rLoadInfo, at each refresh of the page</text>
+  <text class="s" x="254" y="374" text-anchor="middle">segments, detections, number of frames; one request at a time</text>
+  <rect class="box" x="516" y="328" width="460" height="64" rx="6"/>
+  <text class="h" x="746" y="356" text-anchor="middle">rLiveLoop, at each refresh of the image</text>
+  <text class="s" x="746" y="374" text-anchor="middle">the newest frame; its answer also gives the number of frames</text>
+</svg>

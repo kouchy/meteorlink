@@ -9,7 +9,7 @@ Campaign, and the page of a session in MeteorLink Catalog.
 2. How the image is shown, and what is drawn over it: **Image ▾**, **Draw ▾**, **Hide**.
 3. The playback bar: play, one frame at a time, the previous and the next object.
 4. The timeline of the night.
-5. The objects of the timeline: their colours and, further down the page, their list.
+5. The list of the objects of the timeline. The legend above it gives their colours.
 6. The ground truth: the labels, the video, the proposals.
 
 ## Find a meteor
@@ -22,8 +22,9 @@ The list **Objects on this timeline** holds every meteor: click a line to go to 
 objects listed, **Columns ▾** the columns.
 
 !!! tip "The keys do nothing?"
-    The keys of the viewer do not work while the cursor is in a text field. After a choice made with the mouse in a list
-    (Source, Speed, refresh…), they go to the viewer again at once. All the keys: ++question++ in the page, or
+    The keys of the viewer do not work while the cursor is in a text field, nor just after you tick a box or move a
+    slider: click the image to give them back. After a choice made with the mouse in a list (Source, Speed, refresh…),
+    they go to the viewer again at once. All the keys: ++question++ in the page, or
     [Keyboard shortcuts](shortcuts.md).
 
 ## The timeline
@@ -36,8 +37,11 @@ The timeline (4) shows the whole night, then as little of it as you wish.
 | zoom | the wheel, or ++arrow-up++ / ++arrow-down++ |
 | see the whole night again | double-click, or ++d++ |
 
-It has two lanes: above, what **FMDT detected** (meteors in orange); below, the **ground truth**, the labels made by
-people, each class in its colour. The legend under the timeline gives the colours.
+It has two lanes. The legend under the timeline gives the colours.
+
+- Above, what **FMDT detected**: the meteors are orange, with a strip in the colour of their label once somebody has
+  labelled them. A reviewed night looks green, as in the picture.
+- Below, the **ground truth**: the labels made by people, each class in its colour.
 
 The background is striped: one stripe per file of the recording (two minutes each, unless you changed it), with the UTC
 time of its start. The timeline counts frames: a moment that was not recorded takes no room on it, the times under the
@@ -64,7 +68,7 @@ The choices of **Image ▾**:
 With **Transfer compress**, the machine sends the image in a compact form that the page puts back together: the same
 image, in fewer bytes.
 
-| Transfer | What is sent |
+| Transfer compress | What is sent |
 |---|---|
 | *none* | a PNG image |
 | *deflate* | the compact form, about 1.5 times smaller than the PNG |
@@ -97,6 +101,8 @@ The **number** beside it is what is really shown, with a mark:
 | yellow triangle | 60 to 90 % | at the limit |
 | red exclamation mark | under 60 % | far from the rate asked |
 
+Just after a change, a dot and "–" say that the page is still counting.
+
 A live view cannot show more new images than the camera makes: asked faster, it is held at the rate of the camera. The
 rate asked is in the tooltip of the number.
 
@@ -107,9 +113,10 @@ images.
 
 ![The bubble of the images per second: the steps of the machine, of the network and of the page, with their milliseconds and a bar for each](../assets/screens/campaign-rate.webp){ width="100%" }
 
-In this picture a Raspberry Pi 5 records and detects while it serves the image: decompressing the frame is the slow
-step (121 ms of 214), the network and the page take almost nothing. At one image per second the rate is held all the
-same: the mark is a green check. A step that was not done is not listed.
+In this picture a Raspberry Pi 5 records the demo camera (2048 × 1536 pixels, 25 frames per second) and detects while it
+serves the image. Every frame is asked (*native*) and nearly all are shown: the mark is a green check. One refresh takes
+about 34 ms in all. Two steps take most of it: the latency of the network, the longest, and the decompression of the
+frame on the machine. A step that was not done is not listed.
 
 The picture below gives the same steps in the order an image goes through them. Read the bubble with it: the longest
 bar is the step to act on.
@@ -120,7 +127,7 @@ bar is the step to act on.
 |---|---|
 | **machine**: read, decompress | build the C module (below); choose the *Performance* mode of the [processor](campaign/prepare.md#the-processor) |
 | **machine**: image, bit planes, compress | a smaller **Resolution** |
-| **network**: download | a smaller **Resolution**, a compact **Transfer**; a 5 GHz access point |
+| **network**: download | a smaller **Resolution**, another **Transfer compress**; a 5 GHz access point |
 | **network**: latency | come closer to the machine; fewer people asking a fast refresh |
 | **this page**: decompress, image, draw | *zstd (wasm)*; a smaller **Resolution**; another browser or computer |
 | nothing stands out | a slower **refresh** |
@@ -129,7 +136,8 @@ With *Transfer compress* on *none*, the steps 5 and 6 are one, *make the PNG*, a
 the steps 9 and 10.
 
 The C module is a small optional part of the installer that does the slow steps of the machine. On a Raspberry Pi 5 it
-decompresses and checks a frame in about 5 ms instead of 17. To build it (it needs the C compiler of the step
+decompressed and checked a frame of the demo camera in about 5 ms instead of 17 (measured in December 2026). The time
+varies with what else the machine does: the bubble above shows more. To build it (it needs the C compiler of the step
 `build-tools`):
 
 ```bash

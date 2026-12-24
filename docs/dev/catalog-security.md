@@ -20,8 +20,9 @@ function.
 | A file is changed safely | `admin.set_field`, `admin.declare_version`, `tomledit.write` | `test_admin` |
 | The first visitor is not the admin | `setup.new_code`, `setup.same_code` | `dev/test_manage.py` |
 | Datasets stay inside the data folders | `manage.browse`, `manage.add`, `model.in_roots` | `dev/test_manage.py` |
-| The site runs no command | `admin.add_request`; `runner.claim`, `runner.session_folder` | `dev/test_runner.py` |
-| One visitor cannot take it all | `quota.Daily`, `download.Limits`, the semaphores of `web.py` | `test_downloads`, `test_proposals` |
+| The site never runs FMDT | `admin.add_request`; `runner.claim`, `runner.session_folder` | `dev/test_runner.py` |
+| No text of a visitor is a command | `video.settings`, `video.make`, `formats/video.py` ([below](#the-programs-the-site-starts)) | `dev/test_video.py` (the settings refused) |
+| One visitor cannot take it all | `quota.Daily`, `download.Limits`, the semaphores of `web.py` | `test_downloads`, `test_proposals`, in part ([Bounded work](#bounded-work)) |
 | No address is kept | `proposals.place_of`, `quota.Daily.place` | `test_proposals` |
 
 The tests named without a file are functions of `dev/test_catalog.py`.
@@ -33,8 +34,10 @@ The tests named without a file are functions of `dev/test_catalog.py`.
 The readers open the recordings for reading only, and compute nothing into the nights: the tracks shown are those
 the recording left. The site writes in two places only:
 
-- the **catalog folder**: descriptions edited by the validators (`datasets/`), chosen thumbnails, requests of computation
-  (`requests/`), proposals (`proposals/`), settings, roles, logs;
+- the **catalog folder**: the descriptions edited by the validators (`datasets/`), three keys of `catalog.toml` (`title`,
+  `summary`, `url`: `admin.set_site`), the descriptions of the datasets removed (`removed/`), the thumbnails chosen, the
+  requests of computation (`requests/`), the proposals (`proposals/`), the settings, the roles, the names the accounts
+  chose (`people.json`), the logs;
 - the **cache**: the index, the extracts and videos waiting to be sent, the daily counts.
 
 The server refuses to start when the catalog folder or the cache is inside one of the `data_roots`
@@ -129,7 +132,7 @@ The page shows or hides buttons for comfort; the **server** decides.
   64 kB at most; `runner.run` checks the settings again).
 - **Every change is said.** A write ends with a line of the audit log (`admin.audit`); when the line cannot be written,
   the action answers an error.
-- **The site never runs a command.** FMDT is run by the runner (`catalog.py run-requests`), a program apart, which
+- **The site never runs FMDT.** The runner does (`catalog.py run-requests`), a program apart, which
   may run under its own account: a site taken over gets no more than the right to put valid requests in a queue of
   fifty ([The runner of the requests](../users/catalog/runner.md)). The runner takes the folder of a session from
   the index and refuses it outside its own data roots (`runner.session_folder`), builds the command from numbers and
@@ -143,6 +146,39 @@ The page shows or hides buttons for comfort; the **server** decides.
 **Why.** Anything the page does, a script can do without the page. The only proof of a role is what the front server
 says, on a connection it alone can make.
 
+### The programs the site starts
+
+The server starts `ffmpeg` and `ffprobe` itself, and nothing else. The picture shows the three ways that lead to
+a program; only the last one, FMDT, leaves the site for another process, the runner.
+
+![A video asked goes through the queue of the videos to ffmpeg; a dataset of format video is read by ffprobe and ffmpeg; a run of FMDT goes through the requests folder to the runner, a separate program](../assets/diagrams/dev-catalog-programs.svg){ width="100%" }
+
+| What it starts | When | Limits |
+|---|---|---|
+| `ffmpeg -encoders` (`video.encoder`) | once, the first time a page asks whether videos can be made | 20 s |
+| `ffmpeg … -i pipe:0 … -f mp4 <file>`, through `nice -n 10` when there is one (`video.make`) | a video of the queue. The frames are written on its standard input, the file is in `cache/videos/` | `videos.workers` at a time (1 by default, 4 at most), `videos.max_frames` frames (1500 at most), 1920 × 1200 pixels, `-threads 2`, killed after 300 s |
+| `ffprobe … <file>` (`formats/video.py`, `probe_file`) | a session of a dataset of format `video` is opened. What it says is kept while the file does not change | 60 s; 300 s when the frames must be counted |
+| `ffmpeg … -i <file> … -` (`formats/video.py`, `File`) | a frame of such a session is shown, or drawn in a thumbnail or a video | 32 frames and 64 MB at a time; given up after 60 s, looked at between two frames |
+
+What is in the arguments:
+
+- they are a **list**, given to `subprocess` without a shell: a space, a quote or a `;` in a name is only a character;
+- from the visitor: the numbers `video.settings` and `video.plan` checked (they become a size and a rate; the gain, the
+  levels and the crop are applied in Python, before ffmpeg), and the host name of the address written in the metadata when
+  `url` is not set in `catalog.toml` (`Handler.base_url` takes a host name only);
+- from the descriptions: the title, the licence and the owners, each in one `-metadata key=value`, on one line and cut at
+  300 characters;
+- the files: the video files of the session folder, by their whole path or with `./` before the name (`_arg`), so that a
+  name starting with `-` is never an option; the file written has a name made by the server.
+
+What ffmpeg says on its errors is never sent: the visitor reads *this video could not be made*.
+
+**Why in the site, when FMDT is not?** A video is short, bounded, and a visitor waits for it; a run of FMDT lasts for
+hours and its options are chosen by a person. **What it costs:** ffmpeg decodes the files of a dataset of format
+`video` under the account of the site. Publish only files you trust, and keep ffmpeg up to date.
+
+`catalog.py fingerprint` and `index`, in a terminal, read such a dataset with the same two programs.
+
 ### Bounded work
 
 A public site must not be stopped by one visitor, nor fill its disks.
@@ -150,7 +186,7 @@ A public site must not be stopped by one visitor, nor fill its disks.
 | What | Bound | Where |
 |---|---|---|
 | frames decoded at the same time | 4 | `web.DECODERS` |
-| sessions read at the same time | 2; the answer of a session made once and kept | `web.SESSIONS`, `web.BODIES` |
+| sessions read at the same time | 2; the answer of a session made once and kept | `web.SESSIONS`, `web.READ`, `web.BODIES` |
 | extracts | 2 made at a time, 4 made or being sent, one per address at a time, 20 per address in ten minutes | `download.py`, `downloads.extracts_per_10min` |
 | one extract | 2 GB of frames by default (10 GB at most), its weight checked before it is made | `downloads.extract_max_gb` |
 | the disk of the cache | an extract is refused (503) when less than four times its size and 2 GB are free | `Handler.get_extract` |
@@ -162,6 +198,11 @@ A public site must not be stopped by one visitor, nor fill its disks.
 | the body of a `POST` | sent within 30 seconds in all | `web.BODY_DEADLINE` |
 | a connection that sends nothing | closed after 30 seconds | `Handler.timeout` |
 | an address | 2000 characters, 20 parameters | `Handler.do_GET` |
+
+The tests cover the daily limit of the downloads, the extracts per ten minutes and their largest size, the videos per
+visitor, per day and their length, the proposals per day, the full queue of the proposals and the time given to a body. **No
+test covers** the semaphores (`DECODERS`, `SESSIONS`, `EXTRACTS`, `SENDING`, `FILES`), the files per ten minutes, the slow
+downloads that are cut, nor the free space of the disk of the cache: check these by hand when you change them.
 
 A **place** is an IPv4 address, or the `/56` of an IPv6 address (what a provider gives one home), or the IPv4 address
 within an IPv6 one (mapped, 6to4, Teredo). What a download needs is held when it starts and given back at its end,
@@ -177,7 +218,7 @@ so that downloads at the same time cannot pass the daily limit together. A refus
   The counts are forgotten at 00:00 UTC.
 - **The download log says what, not who**: no address, no name ([Logs of the Catalog](../users/catalog-logs.md)).
 - **The logs and the proposals are closed** to the other accounts of the machine: folders `0750`, files `0640`
-  (`download.log_file`).
+  (`download.log_file` for the logs; `proposals._lock` and `proposals._write` for the proposals).
 - **The e-mail and the comment of a proposal** are seen by the validators and the admins only: never published, never in the audit log,
   never in the file for MeteorLink Campaign.
 - **Names.** The names of the annotators are published only when `names.publish_annotators` says so; a name may be
@@ -193,7 +234,8 @@ so that downloads at the same time cannot pass the daily limit together. A refus
 
 ### The answers themselves
 
-The answers with a body carry these headers (a file sent as a download: the first two); a redirection or a 304, 405 or 416 carries none:
+A page or a JSON answer carries these headers; a file, an extract or a video, the first two; a redirection, a 304, a 405
+or a 416, none:
 
 | Header | Value | Why |
 |---|---|---|

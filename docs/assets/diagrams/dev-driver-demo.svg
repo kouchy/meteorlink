@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 372" role="img" aria-labelledby="t d">
+  <title id="t">How the demo driver paces the frames of a playlist</title>
+  <desc id="d">ffmpeg decodes the video of the playlist and gives the next frame, frame k. Its time is t0 plus k divided by the frame rate, t0 being the time of the first frame. Early: the driver waits until that time. Late by one second or less: the frame is given at once, and the next ones catch up. Late by more than one second: the clock starts again from now, and the log says that decoding is slower than the frame rate. The frame is then given with the counter k and the simulated clock k divided by the frame rate. At the end of a video ffmpeg starts on the next one; after the last video, loop = true goes back to the first and loop = false ends the acquisition with status 0.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="371" rx="12"/>
+  <rect class="box" x="20" y="60" width="190" height="64" rx="6"/>
+  <text class="h" x="115" y="79.5" text-anchor="middle">ffmpeg</text>
+  <text class="s" x="115" y="96.5" text-anchor="middle">decodes one video</text>
+  <text class="s" x="115" y="113.5" text-anchor="middle">of the playlist</text>
+  <rect class="app" x="260" y="60" width="190" height="64" rx="6"/>
+  <text class="h" x="355" y="79.5" text-anchor="middle">Frame k is ready</text>
+  <text class="s" x="355" y="96.5" text-anchor="middle">its time:</text>
+  <text class="c" x="355" y="113.5" text-anchor="middle">t0 + k / fps</text>
+  <path class="ln" d="M210 92H258" marker-end="url(#a)"/>
+  <rect class="ok" x="510" y="20" width="250" height="44" rx="6"/>
+  <text class="h" x="635" y="38" text-anchor="middle">Early</text>
+  <text class="s" x="635" y="55" text-anchor="middle">wait until its time</text>
+  <rect class="wait" x="510" y="74" width="250" height="44" rx="6"/>
+  <text class="h" x="635" y="92" text-anchor="middle">Late by 1 s or less</text>
+  <text class="s" x="635" y="109" text-anchor="middle">give it now: the next ones catch up</text>
+  <rect class="bad" x="510" y="128" width="250" height="60" rx="6"/>
+  <text class="h" x="635" y="145.5" text-anchor="middle">Late by more than 1 s</text>
+  <text class="s" x="635" y="162.5" text-anchor="middle">give it now; t0 starts again,</text>
+  <text class="s" x="635" y="179.5" text-anchor="middle">and a (WW) line says it</text>
+  <path class="ln" d="M450 92H480V42H508" marker-end="url(#a)"/>
+  <path class="ln" d="M480 92V96H508" marker-end="url(#a)"/>
+  <path class="ln" d="M480 96V158H508" marker-end="url(#a)"/>
+  <rect class="app" x="810" y="56" width="170" height="80" rx="6"/>
+  <text class="h" x="895" y="83.5" text-anchor="middle">Frame given</text>
+  <text class="s" x="895" y="100.5" text-anchor="middle">counter: k</text>
+  <text class="s" x="895" y="117.5" text-anchor="middle">camera clock: k / fps</text>
+  <path class="ln" d="M760 42H785V96H808" marker-end="url(#a)"/>
+  <path class="ln" d="M760 96H785"/>
+  <path class="ln" d="M760 158H785V96"/>
+  <rect class="group" x="20" y="214" width="960" height="138" rx="8"/>
+  <text class="s" x="36" y="238">At the end of a video</text>
+  <rect class="box" x="40" y="254" width="250" height="64" rx="6"/>
+  <text class="h" x="165" y="273.5" text-anchor="middle">Another video follows</text>
+  <text class="s" x="165" y="290.5" text-anchor="middle">ffmpeg starts on it;</text>
+  <text class="s" x="165" y="307.5" text-anchor="middle">k and the clock go on</text>
+  <rect class="box" x="375" y="254" width="250" height="64" rx="6"/>
+  <text class="h" x="500" y="273.5" text-anchor="middle">The last one, loop = true</text>
+  <text class="s" x="500" y="290.5" text-anchor="middle">the first video again;</text>
+  <text class="s" x="500" y="307.5" text-anchor="middle">k and the clock go on</text>
+  <rect class="ok" x="710" y="254" width="250" height="64" rx="6"/>
+  <text class="h" x="835" y="273.5" text-anchor="middle">The last one, loop = false</text>
+  <text class="s" x="835" y="290.5" text-anchor="middle">the input is over: exit 0,</text>
+  <text class="s" x="835" y="307.5" text-anchor="middle">the night is finished</text>
+  <path class="ln" d="M190 254V126" marker-end="url(#a)"/>
+  <path class="ln" d="M500 254V200H190"/>
+  <text class="s" x="40" y="340">realtime = false: no waiting, the frames come as fast as ffmpeg decodes (tests).</text>
+</svg>

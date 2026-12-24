@@ -20,10 +20,10 @@ Everything that reads a recorded night, shared by Campaign and the Catalog: the 
 | [`meteorlink.recording.segz`](#meteorlink.recording.segz) | Lossless compressed raw segments (seg_<UTC>.binz): reference reader / writer and command line tool. |
 | [`meteorlink.recording.video`](#meteorlink.recording.video) | A video of frames a..b of a night, as the viewer shows them (display settings of the page, crop, reduction), encoded by ffmpeg in an MP4 file. |
 | [`meteorlink.recording.formats`](#meteorlink.recording.formats) | Readers of the recording formats: one module per format, all with the same small interface. |
-| [`meteorlink.recording.formats.rms`](#meteorlink.recording.formats.rms) | Reader of the recordings of RMS, the software of the Global Meteor Network: a folder of FF files (FF_*.fits, or the older FF*.bin), each the summary of a block of frames (256 by default) in four images of 8 bits, and FTPdetectinfo_*.txt, the meteors RMS detected. |
-| [`meteorlink.recording.formats.rms_write`](#meteorlink.recording.formats.rms_write) | Writing in the formats of RMS (the software of the Global Meteor Network), so that its tools open our frames and our labels without a conversion: FF files (a block of frames summarised in four 8-bit images, MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL) and an FTPdetectinfo file (the meteors, their points frame by frame). |
-| [`meteorlink.recording.formats.segments`](#meteorlink.recording.formats.segments) | Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz (the same, compressed without loss: docs/segment-format.md), with the session_*.json written by the acquisition (image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame. |
-| [`meteorlink.recording.formats.video`](#meteorlink.recording.formats.video) | Videos: a folder of video files (H.264, H.265, MPEG-1/4, MJPEG, FFV1, AVI Y800, ...), read through ffmpeg (ffprobe for what each file holds). |
+| [`formats.rms`](#meteorlink.recording.formats.rms) | Reader of the recordings of RMS, the software of the Global Meteor Network: a folder of FF files (FF_*.fits, or the older FF*.bin), each the summary of a block of frames (256 by default) in four images of 8 bits, and FTPdetectinfo_*.txt, the meteors RMS detected. |
+| [`formats.rms_write`](#meteorlink.recording.formats.rms_write) | Writing in the formats of RMS (the software of the Global Meteor Network), so that its tools open our frames and our labels without a conversion: FF files (a block of frames summarised in four 8-bit images, MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL) and an FTPdetectinfo file (the meteors, their points frame by frame). |
+| [`formats.segments`](#meteorlink.recording.formats.segments) | Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz (the same, compressed without loss: docs/segment-format.md), with the session_*.json written by the acquisition (image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame. |
+| [`formats.video`](#meteorlink.recording.formats.video) | Videos: a folder of video files (H.264, H.265, MPEG-1/4, MJPEG, FFV1, AVI Y800, ...), read through ffmpeg (ffprobe for what each file holds). |
 
 ## How it fits together
 
@@ -58,8 +58,8 @@ flowchart TB
 ```
 
 `fmdtparams` and `formats.rms_write` stand apart: the first is the one copy of the bounds of the FMDT settings
-(used by `campaign.presets`, `campaign.options`, `campaign.fmdt`, `campaign.nightrun`, `catalog.admin`,
-`catalog.runner`), the second writes RMS files for the downloads of the
+(used by `campaign.presets`, `options`, `fmdt`, `nightrun` and `status`, and by `catalog.admin`, `runner` and
+`web`), the second writes RMS files for the downloads of the
 Catalog.
 
 **What the package must never do.** Import anything but itself and `meteorlink.core` (`dev/check_names.py` refuses
@@ -125,9 +125,7 @@ recognises the folder.
 does it at the price of one `stat` for the live image), locates frame `g` (`locate(g)` → index of the segment, the
 segment, frame in it) and reads it: `frame(g)` gives its original bytes, `view(g)` what is fastest to display
 ([below](#a-frame-from-the-disk-to-the-bytes-sent)). `replay.detections(night)` places the
-FMDT runs on that timeline: exact for the runs that ended (`tracks.txt` and `fmdt_index.csv`), and for a run still
-going on, exact from the per-frame logs of FMDT when the application follows them (`set_follow(True)`, Campaign),
-else approximate from the time of the clip files. `rmsnight.night_of(folder)` returns a `Night` for
+tracks of FMDT on that timeline ([below](#a-detection-from-fmdt-to-the-timeline)). `rmsnight.night_of(folder)` returns a `Night` for
 our segments, an `RmsNight` or a `VideoNight` for the others, so the page shows them all the same way.
 
 `recording.review` holds what the routes call: `replay_sources`, `replay_info`, `replay_frame`, `replay_video` and the
@@ -188,13 +186,27 @@ st.delete(e["id"], author="Bob")
 st.undo(author="Ada")       # the label is back as it was; the history says who undid
 ```
 
+**The undo.** The history is a file that only grows: an undo is one more line, never a line removed. Nothing else is
+kept about the undo: `Store._stacks` reads the lines again from the first and rebuilds two stacks. Read the picture
+line by line; each line changes the stacks on its right:
+
+![Seven lines of a history and the two stacks after each: add, update and delete go to the changes that can be undone; an undo moves the last one to the changes that can be redone; a redo brings it back; a new change empties the second stack](../../assets/diagrams/dev-recording-undo.svg){ width="100%" }
+
+- Everything survives a restart of the server, and two people see the same undo.
+- `undo(seq)` refuses when `seq` is not the next change to undo: somebody else labelled meanwhile, and their change
+  must not be undone by mistake. Without `seq`, the last change is undone, whoever made it.
+- The labels are written first, the history line after. When the labels cannot be written, no line is added and the
+  file is read again.
+
+What the page keeps of it is in [Front end](front.md#undo-in-the-page).
+
 `proposal.proposal(doc, night, current, size)` compares a file of labels (a visitor's of the Catalog, or another
 ground truth) with the labels of a night and returns what is new, changed or the same. It writes nothing: Campaign
 accepts the differences through `gt_save`, so every accepted object is signed and undoable.
 
 ### fmdtparams: the settings of FMDT, checked once
 
-The four settings an operator may change (`FMDT_PARAMS`: key, variable of the old `run_night.sh`, option of FMDT, bounds,
+The four settings an operator may change (`FMDT_PARAMS`: key, a variable name nothing reads any more, option of FMDT, bounds,
 integer or not), and their check, shared by Campaign and the Catalog: a value reaches a command line only as a
 number within its bounds. The other options are checked the same way: `check_fmdt_more` (`FMDT_MORE`, numbers with
 bounds) and `check_fmdt_extra` (free options, at most `EXTRA_MAX` = 300 characters of a small alphabet, each one
@@ -248,9 +260,9 @@ frame; a frame the C module refuses goes through `Reader.read`, which says what 
 
 Why a C module (`fastpix.c`, loaded by `native.py` through ctypes):
 
-- **One pass over the memory.** On a Raspberry Pi 5 the memory, not the processor, limits the images per second.
+- **No copy.** On a small machine the memory, not the processor, limits the images per second.
   `fastpix_frame` decompresses straight into the array the image is made from (`np.empty`: not filled with zeros
-  first) and computes the CRC by pieces of 1 MB while they are still in the cache. `fastpix_planes` decompresses into
+  first), then computes the CRC over that array: no copy of the frame is made. `fastpix_planes` decompresses into
   the planes; the CRC is the one of the original frame, so the frame is rebuilt by pieces of 8192 pairs of pixels in
   a small buffer, only to be checked, and thrown away.
 - **The other threads run meanwhile.** A call through ctypes releases the lock of the interpreter: several images
@@ -262,15 +274,18 @@ Why a C module (`fastpix.c`, loaded by `native.py` through ctypes):
   same kind. On x86-64 Linux with GCC, each loop exists in two versions (AVX2 and plain) and the right one is chosen
   when the library is loaded.
 
-Measured on a Raspberry Pi 5:
+Measured on a Raspberry Pi 5, before and after the module:
 
 | What | With the C module | Without |
 |---|---|---|
-| a compressed `Mono12p` frame decompressed and checked for display | 5 ms | about 20 ms |
 | a compressed `Mono8` frame, during a night | 5 ms | 17 ms |
-| the bit planes of an image for the page | 4 ms | 14 ms |
 | a full 1920 × 1200 image ready | 15 ms | 24 ms |
 | the same when the page asks four at once, each | 10 ms | 35 ms |
+
+These times grow with what else the machine does. In the
+[picture of the front end page](front.md#where-the-time-of-an-image-goes), also taken on a Raspberry Pi 5, while it
+recorded and FMDT detected, *decompress it, check it (CRC)* takes 11.9 ms on average: compare two versions of the code
+under the same load only.
 
 The module is optional. `native.py` loads `fastpix.so` when the installer built it (step `decoder`), refuses a
 library built from another version of the file (`fastpix_abi()` must be `native.ABI`, 2 today) and tries each
@@ -324,12 +339,12 @@ out[j * len + g] = (uint8_t)((((x >> shift[j]) & 0x0101010101010101ULL) * 0x8040
 
 | Choice | Why |
 |---|---|
-| bit planes rather than a PNG | the same image in about 1.5 times fewer bytes with deflate, which matters on the Wi-Fi of a field machine |
-| zstd level 1 rather than deflate | 10 to 25 % smaller than deflate on the frames of the Geminids 2026, and 4 to 10 times faster to make |
+| bit planes rather than a PNG | the same image in fewer bytes (about 1.5 times with deflate), which matters on the Wi-Fi of a field machine |
+| zstd level 1 rather than deflate | measured on the frames of the Geminids 2026: 10 to 25 % smaller than deflate, 4 to 10 times faster to make |
 | the levels sent as a table | the planes do not depend on the levels: a dark sky keeps its few planes whatever the display settings |
 
-zstd is offered when Python has it (`compression.zstd`, Python 3.14 or newer); the compact form needs numpy. Without
-them the answer is a PNG, the same pixels (`dev/test_display.py` compares them).
+zstd is offered when Python has it (`compression.zstd`, Python 3.14 or newer); the compact form needs numpy. When
+`pack=zstd` is asked and cannot be made, the answer is a PNG, not deflate: the same pixels (`dev/test_display.py` compares them).
 
 ### Following a segment that grows
 
@@ -350,27 +365,60 @@ For this to follow the camera, a frame must reach the file as soon as it is writ
 record header and the payload in one `write` (a reader never sees a header without knowing where the record ends),
 then **flushes after every frame**. Without the flush, Python kept the frames in a buffer of the size of a block of
 the file system: 1 MB on an exFAT disk. Frames that compress well (35 kB) reached the disk 30 at a time, and the
-live image showed one image per second of a camera at 25.
+live image of a camera at 25 images per second moved about once a second.
 
 The live image is asked up to the frame rate of the camera, so the night itself is followed cheaply too.
 `Night.refresh()` reads every session file and looks at every segment; `Night.refresh_tail()` looks at the last
 segment only, one `stat`, and falls back on `refresh()` (at most every 0.1 s) when that segment did not grow: a new
 segment may have started. `dev/test_live_tail.py` checks that every frame written is seen at once.
 
+## A detection, from FMDT to the timeline
+
+FMDT numbers the frames it received, run by run; the page needs `g`, the number of a frame since the start of the
+night. `replay.detections` makes the translation through two files the acquisition writes. Follow the example of the
+first line of the picture, then see where the tracks are read from:
+
+![FMDT frame 340 of run 2 is Frame_Index 7118 in fmdt_index.csv, row 1115 of the csv of its segment, frame 7115 of the timeline; tracks come from tracks.txt for a run that ended, from the per-frame logs for a run in progress, else from the time of the clip](../../assets/diagrams/dev-recording-placing.svg){ width="100%" }
+
+- **Why two files and not the time.** A frame that was not stored leaves a hole in `Frame_Index`, not in `g`: a
+  computation from the time and the frame rate would shift every object after the hole.
+- **A run that ended does not change**: its tracks are computed once and kept in memory (`EXACT_CACHE`), with their
+  points read from `trajectories.json`, or from the per-frame logs the first time.
+- **The approximate marker** ends 5.5 s before the last write of the clip (`CLIP_LAG_S`) and is 10 frames long; the
+  page draws it hollow. It goes as soon as an exact track of the same number is known.
+
 ## How detections and labels are paired
 
-The statistics and the colours of the list rest on it. One to one, the closest pair
-first, so that two objects seen at once (two meteors, a meteor and a plane) stay apart. A label made from a
-detection stays tied to it; otherwise both must overlap in time (5 frames of margin) and be less than 100 px apart
-at the same frames. Tracks linked by hand (**Link tracks**) always win over this pairing, and the pieces of one
-meteor that FMDT cut count as one true positive. `fmdt-check` does its own matching and ignores the links.
+Which track is which label? The colours of the timeline and of the list, the statistics (true and false positives,
+missed) and **Next to review** all rest on the answer. The page computes it (`gtPairs` of
+`static/app/replay/groundtruth.js`); nothing of it is stored. Follow the three steps, then the example with two objects
+in the sky at once:
+
+![Three steps: links made by hand, a distance for each pair left, the closest pair first. Example: T3-G2 at 8 px and T4-G3 at 12 px are paired, T4-G2 and T3-G3 are skipped because both are taken](../../assets/diagrams/dev-recording-pairing.svg){ width="100%" }
+
+1. **Links made by hand** (**Link tracks**, the field `links` of a label) always win. A label may hold several tracks:
+   a meteor FMDT cut in pieces counts as one true positive. A track taken away by hand (`unlinks`) is never paired
+   with that label again.
+2. **A distance for each pair left** (`gtDist`). Both must be there at the same time, with 5 frames of margin. The
+   distance is the mean of the two measured at the first and at the last frame they share, each object moving on the
+   straight line between its two points; more than 100 px apart (`GT_PX`), they are no pair. A label made from this very track (`origin`) gets -1: always first. When a point is missing, 1 000 000:
+   paired by time alone, after all the others.
+3. **The closest pair first**: one track for one label. That order is what keeps two meteors, or a meteor and a plane,
+   apart when they are seen together.
+
+A night may hold 20 000 tracks with the stars and the noise: the labels are put in buckets of 3000 frames, so that a
+track is compared with the labels of its own moment only.
+
+`fmdt-check` pairs on its own: the file **fmdt-check file** gives it (`groundtruth.fmdt_lines`) holds the class, the
+frames and the two points of each label, not the links. `proposal.py` pairs the labels of two files in the same spirit
+(its docstring says the rules).
 
 ## Where to change what
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
 | A new format reader | `formats/<name>.py` (`Reader` with `name`, `description`, `probe`, `open`; a `Session`); `NAMES` and `_MODULES` in `formats/__init__.py`; for the viewer, a `PiecesNight` in `rmsnight.py` and `night_of`; in the Catalog, `VIEWER_FORMATS` / `EXTRACT_FORMATS` of `catalog/web.py` | a `dev/test_<name>.py` with a fixture made on the fly (as `dev/rms_fixture.py`); [Formats](../../users/formats.md), [The Python package](../../users/python.md) |
-| A change of the segment or log format | the specification first, then `tools/segz.py` / `tools/logz.py` (and the acquisition, which writes them) | `dev/test_segz.py`, `dev/test_logz.py` (damaged files too); `docs/segment-format.md`, `docs/fmdt-log-format.md` |
+| A change of the segment or log format | the specification first, then `recording/segz.py` / `recording/logz.py` (the files of `tools/` only call them), and for the segments the C++ writer `drivers/basler/segz.hpp` | `dev/test_segz.py`, `dev/test_logz.py` (damaged files too); `docs/segment-format.md`, `docs/fmdt-log-format.md` |
 | Something the viewer needs from the application | a method of `host.Host` with an answer for "nothing", then `campaign/recordinghost.py` and `CatalogHost` in `catalog/web.py` | `python3 dev/check_names.py` (the layers) |
 | A new field of a label | `review.gt_save` (checked and copied field by field), `groundtruth.Store`; `proposal.FIELDS` if a proposal may carry it | `dev/test_proposal.py`; the page `static/app/replay/groundtruth.js` |
 | A new class of label | `groundtruth.CLASSES` (keys 1-6 follow its order), the colours of `overlay.CLASS_RGB` and of the page | [Keyboard shortcuts](../../users/shortcuts.md) |

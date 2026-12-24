@@ -5,11 +5,12 @@ Before the night, in the light: where to record, what the clock follows, and a c
 | | Do | Where |
 |---|---|---|
 | 1 | plug the disk in, choose the folder of the nights | [Machine → Disks and folders](#disks-and-folders) |
-| 2 | choose what the clock follows: the GPS in the field | Machine → Chrony ([Time in MeteorLink](../time.md#the-clock-of-the-machine)) |
+| 2 | choose what the clock follows: the GPS in the field | [Machine → Chrony](#the-clock) |
 | 3 | focus and frame each camera | [Viewer → Camera preview](#focus-and-frame-the-camera-preview) |
 | 4 | read the checks: nothing in red | [Machine → Pre-flight checks](#check-the-machine) |
 
-The **Machine** tab is the last one of the page. An observer sees the state of the machine there, without its settings
+The **Machine** tab is the last one of the page. All this needs an operator: if the header reads *observer*, click it and
+log in first. An observer sees the state of the machine, without its settings
 ([Several people at once](../multi-user.md)).
 
 ## Check the machine
@@ -32,7 +33,7 @@ The sections of the tab, in the order of the bar at its top:
 | Pre-flight checks | see whether a night can start |
 | Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
 | Processor | choose the speed of the processor, and keep cores for the cameras ([below](#the-processor)) |
-| Chrony | choose what the clock follows: **GPS** in the field, or **Internet**. Not during a night |
+| Chrony | choose what the clock follows: **GPS** in the field, or **Internet** ([below](#the-clock)) |
 | Audio output, Bluetooth | choose the speaker of the machine; pair a speaker, a keyboard or a mouse |
 | Sounds | choose a sound for each meteor, error or warning, played by the machine or by your browser |
 | File indexer | keep it off during a night: it is costly |
@@ -54,12 +55,13 @@ In **Machine → Disks and folders**:
 1. Plug the disk in. Under **External disks**, click **Mount** if it is not mounted. Tick *automatic* to have it mounted
    by itself from now on.
 2. Click **Add a folder…** and choose (or make) the folder.
-3. Click ☆ on the folder Start should use. It becomes **★**, and every camera records there unless you choose another
-   folder for it in Start.
+3. Click the star (☆) of the folder Start should use: it turns green. Every camera records there unless you choose
+   another folder for it in Start. No star on the line? Tick *write* first. The first folder you add has the green star
+   already.
 
 | In the list of the folders | Meaning |
 |---|---|
-| **★** | the folder Start records in |
+| green star (**★**) | the folder Start records in |
 | *write* ticked | Start may record in it. Unticked, the Viewer only reads it |
 | ✕ | takes the folder out of the list. Nothing is deleted on the disk |
 
@@ -79,25 +81,49 @@ system.
 **Time zone of the site.** A night is named after the date of its evening where you observe. Choose the time zone there
 if it is not the one of the machine, then **Save** ([The name of a night](../time.md#the-name-of-a-night)).
 
+## The clock
+
+Every frame is dated by the clock of the machine. The program *chrony* keeps it right, by following one source.
+
+![Machine, Chrony: the sources available with the one chosen, the buttons GPS and Internet, the Internet servers, then what chrony says of each source](../../assets/screens/campaign-chrony.webp){ width="100%" }
+
+1. In **Machine → Chrony**, beside **Follow**, click **GPS** in the field, or **Internet** where there is a connection.
+   The choice cannot change during a night.
+2. Read **Available sources**: the source marked *chosen* must also be *followed now*. In the picture, Internet is; the
+   GPS has no reception, which does not matter there.
+3. In Monitor, the tile *Clock* must say *sync* before you start a night.
+
+More, such as the offset of a GPS receiver to measure once: [Time in MeteorLink](../time.md#the-clock-of-the-machine).
+
 ## Focus and frame: the camera preview
 
-In the **Viewer** tab, set **Source** to *Camera preview*, choose the camera in **Camera ▾**, then **▶ Start preview**.
-Nothing is recorded, and the preview stops by itself after the minutes chosen (10 by default).
+In the **Viewer** tab, set **Source** to *Camera preview*, choose the camera in the list **Camera: … ▾** above
+the image, then click **▶ Start preview**. Nothing is recorded, and the preview stops by itself after the minutes chosen
+(10 by default).
 
 1. **Focus** on a bright star or a far light, at resolution 1/1 (**Image ▾**).
 2. **Set the exposure and the gain** in the *Camera settings* panel, then **↻ Restart the preview** to see them.
-   **Apply & read back** writes them into the camera and shows the values it took. **↺ Reset** puts them back to their
-   defaults.
+   Repeat until the image is right.
 3. **Name the camera** (*Name of this camera*, then **Save the name**): East, Zenith, Roof webcam… The name is that of
    its folder in every night, so give it before its first night.
 4. **Save the preset** to find these settings again in Start.
+5. Click **■ Stop preview**, or let it stop by itself.
+
+Three buttons of the *Camera settings* are grey while the preview of the camera runs. Stop it to use them:
+
+| Button | What it does |
+|---|---|
+| **Apply & read back** | writes the settings into the camera and shows the values it took |
+| **↺ Reset** | puts the settings back to their defaults, in the camera too |
+| **Apply & save** | writes them too, then saves the whole configuration of the camera in a file whose name you give (only for a camera whose driver has such files: Basler, below) |
 
 Several cameras can be previewed at once. A camera that records a night has no preview: watch it in *Current night*,
 with **● Live** ([Watch a night](watch.md#see-the-sky-live)).
 
 ??? note "A Basler camera and its `.pfs`"
-    **Apply & save** also saves the whole configuration of the camera in a new `.pfs` file. The field **Camera file
-    (.pfs)** then offers it, here and in Start. A camera preset holds the fields of the page, the `.pfs` among them.
+    A `.pfs` is the file in which the software of Basler (pylon) keeps every setting of a camera. **Apply & save**,
+    preview stopped, writes a new one under the name you give. The field **Camera file (.pfs)** then offers it, here and
+    in Start. A camera preset holds the fields of the page, the `.pfs` among them.
 
 ## The processor
 
@@ -146,6 +172,11 @@ other programs of the machine may still use the core.
 **Machine → Network** shows each interface, what it is for (it serves a network, or joins one), the devices connected
 and which one brings Internet.
 
+![Machine, Network: what brings Internet, how this page is reached, then one line per interface with its role, its address and its link](../../assets/screens/campaign-network.webp){ width="100%" }
+
+In the picture (a Raspberry Pi 5), the Ethernet port joins a network and brings Internet, and the Wi-Fi is the access
+point. The line marked *you* is the one your page comes through: a change there may cut you off for a moment.
+
 | In the section | What it does |
 |---|---|
 | **Change…** | makes the Wi-Fi an access point or joins a network; sets the role of an Ethernet port |
@@ -189,3 +220,5 @@ machine. Under each command, two buttons:
 
 Paste it in a terminal on the machine (over SSH, for example). The same buttons are under the commands of the
 *Remote desktop* section and of the window of the Wi-Fi (**Details**).
+
+Next: [Start a night](start.md).

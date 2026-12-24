@@ -92,10 +92,10 @@ export const up = {
   updActions() {},        // availability.js: every button that cannot work now is disabled and says why
   roleDenied() {},        // roles.js: an observer was refused, say it once
   ...
-  gtApi() { return null; },     // a page keeps the ground truth itself (path, body) -> Promise of the server's answer; null: the server. Catalog: the visitor's own labels
-  gtExport() { return false; }, // ... and downloads it itself (true: done). Catalog: the visitor's own labels
-  headers() { return {}; },     // headers of every request of api() (Catalog: the role the page says, with --dev-roles)
-  infoQuery() { return ''; },   // more of the query of /api/replay/info ('&k=v'). Catalog: the tracks of a run instead of the night's
+  gtApi() { return null; },     // the page answers for the labels itself; null: the server
+  gtExport() { return false; }, // ... and downloads them itself (true: done)
+  headers() { return {}; },     // headers of every request of api()
+  infoQuery() { return ''; },   // more of the query of /api/replay/info
 };
 ```
 
@@ -127,8 +127,9 @@ core(); palLoad(); panels(); groundtruth(); overlays(); navigate();
 ## The viewer: its modules and the state `R`
 
 The viewer of a recorded night (`static/app/replay`) is ten modules around one object, `R` of `source.js`: the
-source shown, what the server said of it, the frame shown. In the picture, the modules on the left write `R`, the
-ones on the right read it; an arrow between two layers means "imports".
+source shown, what the server said of it, the frame shown. In the picture, an arrow towards `source.js`
+is a module that writes `R`, the arrow that leaves it a module that draws from it (all of them read it); an arrow
+between two layers means "imports".
 
 ![The layers of the browser side: the tabs of Campaign and the pages of the Catalog import app/replay, whose modules write and read the state R of source.js, and app/replay imports app/base](../../assets/diagrams/dev-front-modules.svg){ width="100%" }
 
@@ -136,9 +137,9 @@ ones on the right read it; an arrow between two layers means "imports".
 |---|---|---|
 | `src` | the source shown: `{kind: 'night', folder}`, `{kind: 'catalog', d, s, readonly}` or `{kind: 'preview'}` | `rOpen` (`groundtruth.js`) |
 | `info` | the answer of `/api/replay/info`: frames, segments (`bands`), frame rate, `live`, the tracks detected | `rLoadInfo` (`load.js`); `preview.js` for a camera |
-| `g`, `img`, `meta` | the frame shown: its number on the timeline, its pixels, its facts (`X-Frame-Meta`) | `rShow` (`overlays.js`) |
-| `v0`, `v1` | the part of the timeline in view | `load.js`, `navigate.js` (zoom, drag) |
-| `follow`, `playing` | the newest frame of a running night is followed; a playback runs | `overlays.js`, `load.js` |
+| `g`, `img`, `meta` | the frame shown: its number on the timeline, its pixels, its facts (`X-Frame-Meta`) | `rShow` (`overlays.js`); `g` also by `rSeek`, `load.js` and a drag on the timeline (`navigate.js`) |
+| `v0`, `v1` | the part of the timeline in view | `load.js`, `navigate.js` (zoom), `overlays.js` |
+| `follow`, `playing` | the newest frame of a running night is followed; a playback runs | `overlays.js`, `load.js`, `navigate.js`, `groundtruth.js` |
 | `req` | counts the frames asked: an answer that is no longer the last one asked is not drawn | `rFetch`, the playback (`overlays.js`) |
 
 `R` is one object, exported once and changed in place: no setter is needed, and the modules of `replay/` may import
@@ -155,11 +156,59 @@ Three rules keep the answers in order, because several requests are always on th
   come (`R.infoBusy`), and the labels of a recorded night every 2 s at most: each answer keeps the machine busy,
   and no image leaves it meanwhile.
 
+## How the page learns of a new night
+
+The server never calls the page: the page asks. One request, `/api/status`, is asked at each refresh period (⚙, 5 s
+unless changed); the rest follows from what changed in its answer. Read the first line from left to right, then what
+happens to the source shown:
+
+![The status is asked at each refresh; when the folders that record have changed, the Source list is asked again. Another night shown: nothing moves. The same folder records again: opened again, live. A preview that stopped: the night takes its place](../../assets/diagrams/dev-front-new-night.svg){ width="100%" }
+
+- **The person decides what is shown.** Somebody who labels last night is not thrown into the one that starts: the new
+  night only appears in the Source list. The Viewer opened with no source yet takes the running night, else the
+  preview when it runs, else the first of the list.
+- **The same folder, recorded again**, is another case: the page holds a finished night (`R.info.live` false) whose
+  folder is in the list as running, so it is opened again.
+- `rLoadInfo` never moves the frame shown, unless the newest one is followed (`R.follow`). It keeps the end of the
+  timeline in view when it was in view.
+
+## The timeline
+
+`draw.js` draws the timeline on one canvas. It has one rule, the first line of the picture; every marker, band and line
+is placed with it, and a click is placed back with its inverse (`navigate.js`):
+
+![The timeline: segments as bands of two colours, a lane for the meteors of FMDT, a lane for the labels, a lane for the stars and noise; objects at the same time are stacked in rows; a line marks the frame shown](../../assets/diagrams/dev-front-timeline.svg){ width="100%" }
+
+- **Zoom and move only change `v0` and `v1`.** The wheel zooms by 1.4 and keeps the frame under the pointer in place;
+  the smallest view is 50 frames.
+- **A click** near an object goes 5 frames before it starts, so that the start is seen. On stacked markers, the row
+  under the pointer decides; between the lanes, the shortest object near the pointer wins: it is the hardest to aim at.
+- **A name** is written only where it covers no marker and no other name: after its marker, else before, else inside,
+  else nowhere.
+- **Stars and noise** may be 20 000 markers: they are drawn in two batches, one per colour.
+
+## Undo in the page
+
+The server keeps the whole history of the labels
+([how it is read](recording.md#groundtruth-and-proposal-labels-made-by-hand)). The page adds a limit: Ctrl + Z must
+undo what *this person* just did *here*. `GT.undo` holds the `seq` of the last 10 changes made in this page
+(`GT_WINDOW`) since the source was opened; Ctrl + Z sends the last one.
+
+1. The server undoes it when it is still the last change of the file. The page then goes to the object and selects it.
+2. If somebody else changed the labels meanwhile, the server refuses. The page says so, empties its two lists and reads
+   the labels again.
+3. When the page made no change yet, Ctrl + Z does nothing. The button ↶ offers to undo the last change of the file, and
+   asks first.
+
+In the Catalog the same functions work on the visitor's own labels: `up.gtApi` answers in place of the server
+([below](#the-catalogs-pages)).
+
 ## A frame, from the answer to the canvas
 
 How the machine makes the answer is in
 [Recording](recording.md#a-frame-from-the-disk-to-the-bytes-sent). This is what the page does with it; read the
-picture from top to bottom, one column per choice of **Image ▾ Transfer compress**.
+picture from top to bottom, one column per way to unpack
+(**Image ▾ Transfer compress** has four choices: two of them share the middle column).
 
 ![A frame in the page: fetched by rLoad, then unpacked by zstd.wasm, by JavaScript or as a PNG by the browser, into an ImageData or an ImageBitmap that rPaint puts on the canvas](../../assets/diagrams/dev-front-frame-page.svg){ width="100%" }
 
@@ -172,15 +221,17 @@ picture from top to bottom, one column per choice of **Image ▾ Transfer compre
 
 The default is zstd (wasm) where the browser has WebAssembly, else deflate; the choice is remembered (`r_pack`). The
 two decoders are loaded the first time a frame needs them. When `zstd.wasm` cannot be used (no WebAssembly, the file
-did not come or was refused), the page says so once in its console and unpacks in JavaScript, as zstd (js) does.
+did not come or was refused), the page says so once in its console and unpacks in JavaScript, as zstd (js) does. When
+it is the *server* that has no zstd (Python before 3.14) or no numpy, it sends a PNG whatever the page asked: the page
+reads which form came in `pack` of `X-Frame-Meta`, not in its own choice.
 
-The measures are those of images of 1920 × 1200 in Chrome on a laptop, except the last line (a Wi-Fi link to the
+Measured on images of 1920 × 1200 in Chrome on a laptop, except the last line (measured on a Wi-Fi link to the
 machine):
 
 | Choice | Why | Measure |
 |---|---|---|
 | The pixels are rebuilt by the module that decompressed them (`zd_image`), not in JavaScript | the planes are already in the memory of the module; one loop writes the 4 bytes of each pixel | from 11.9 to about 5.3 ms per image in the page (decompress 1.6 to 0.9, image 10.3 to 3.3, drawing 1 ms more) |
-| **No `ImageBitmap`** of a compact form: the `ImageData` is kept and put on the canvas when the frame is shown | making a bitmap is one more copy of the image by the browser | that copy took 4 ms, longer than everything else the page does to the frame |
+| **No `ImageBitmap`** of a compact form: the `ImageData` is kept and put on the canvas when the frame is shown | making a bitmap is one more copy of the image by the browser | that copy took 4 ms, about as long as everything else the page does to the frame |
 | `putImageData` when the image has the size of the canvas (Resolution 1/1); else a canvas kept for that (`STAGE`), then `drawImage` enlarged | one copy and no scaling at full resolution; the enlarged frame is staged once and reused when only the drawings over it change | with the next line: a frame drawn in 1 ms instead of 5.5 |
 | **No forced layout**: the width of the image on the screen is measured once (`rShownW`) and kept until a `ResizeObserver` says the canvas changed | `getBoundingClientRect()` at every frame made the browser lay out the whole page on the spot | 4 ms per frame with the list of a night under the image |
 | One connection kept open (HTTP/1.1) instead of one per image | no handshake and no slow start of TCP for each image | 38 to 28 ms per image on a Wi-Fi link |
@@ -191,7 +242,8 @@ raised back for the next request (`meteorlink/web.py`, `end_headers`).
 
 Frames are asked before they are needed. When a frame is shown, the 5 frames on each side of it are asked at once
 (`AROUND`), so that a step with the arrows is drawn immediately; up to 24 frames that came are kept (`CACHE_MAX`),
-under a key made of the source, the display settings and the frame number.
+under a key made of the source, the display settings and the frame number. A change of the settings changes the key:
+no old image can come back.
 
 ## Live, playback and the images per second
 
@@ -208,14 +260,22 @@ decodes. Images are shown in the order asked. Follow the six requests of the pic
   `LIVE.shown`).
 
 **Playback.** `rPlayLoop` of `overlays.js` keeps the speed of the night: each frame has the moment it must be
-shown. Frames are asked ahead, at most `PIPE` = 4 at once, each early enough to be there in time (the time a frame
-takes to come is measured as the playback goes). A frame that comes late is shown at once and the next ones are
-asked further on: frames are skipped, the clock of the night is kept.
+shown. Frames are asked ahead and shown in order. In the picture frame 9 takes 300 ms instead of 100; see how the loop
+catches up:
 
-**The images per second.** In the picture below, a running night is the source (1) and **Live** (2) follows its
-newest frame; **refresh** (3) is the rate asked. The button beside it (4) shows what the page really displays, in
-images per second, with a mark. The line under the timeline gives the size, the transfer and the time of the image
-shown (here `12 kB zstd wasm · 44 ms`).
+![A playback at 25 frames per second: frame 8 comes early and waits for its time; frame 9 is late; frames 10 to 12, already there, are shown at once after it; frame 13 is late, 14 and 15 are skipped, 16 and 17 are shown in time](../../assets/diagrams/dev-front-playback.svg){ width="100%" }
+
+1. A frame is asked early enough to be there in time: its moment, less the time a frame takes to come (`lat`), less one
+   refresh and 10 ms. `lat` is measured as the playback goes (0.8 × the old value + 0.2 × the last frame).
+2. At most `PIPE` = 4 frames are on their way or waiting.
+3. A frame that comes early waits for its moment; one that comes late is shown at once.
+4. The next frame asked is the one after, or, when the playback is late, the first that can still come in time: frames
+   are skipped, the clock of the night is kept.
+
+**The images per second.** In the picture below (a Raspberry Pi 5 recording a simulated camera), a running night is the
+source (1) and **Live** (2) follows its newest frame; **refresh** (3) is the rate asked. The button beside it (4)
+shows what the page really displays, in images per second, with a mark. The line under the timeline gives the size, the transfer and the time of the image
+shown (here `12 kB zstd wasm · 34 ms`).
 
 ![The Viewer following a running night: the source (1), Live (2), refresh (3) and the images per second with its mark (4)](../../assets/screens/campaign-live-numbered.webp){ width="100%" }
 
@@ -225,26 +285,47 @@ image (`rNew` compares the segment and the frame number).
 
 ![The measure of the images per second: refreshes and new images over the window, the rate shown, and the three marks at 60 % and 90 % of the rate asked](../../assets/diagrams/dev-front-rate.svg){ width="100%" }
 
-| Mark | When | Meaning |
+The mark follows the **worse of two ratios**: the new images shown against the rate asked, and the refreshes that ended
+against the refreshes asked.
+
+| Mark | The worse of the two | Meaning |
 |---|---|---|
-| green check | 90 % of the rate asked, or more | the rate asked is held |
+| green check | 90 % or more | the rate asked is held |
 | yellow triangle | 60 % to 90 % | at the limit |
 | red exclamation mark | below 60 % | not held |
 | grey dot | fewer than 5 refreshes, or less than 60 % of the window | not judged yet |
 
 Details that matter when you change it:
 
-- A live view cannot show more new images than the camera makes. Asked faster, it is compared with the frame rate
-  of the camera, not with the refresh.
+- A live view cannot show more new images than the camera makes. Asked faster, its new images are compared with the
+  frame rate of the camera. Its refreshes are still compared with the refresh asked: a live view that shows every
+  image of the camera may carry a yellow triangle.
 - When the refreshes themselves come slower than asked (under 87 %), an image takes longer to come than the
   period. The tooltip then says how long and what to choose (a slower refresh, a smaller Resolution, a Transfer
   compress), and a notification says it once per choice when it lasts 2 s.
 - The number has a place of constant width (one decimal, 999.9 at most) and is drawn again every 0.5 s at most:
   nothing moves around it.
-- A click opens a bubble with the time of one refresh, step by step: the steps of the machine come with each image
-  (`srv` of `X-Frame-Meta`), the page times its own, and what is left of the wait is the network.
+
+### Where the time of an image goes
+
+A click on the images per second opens a bubble with the time of one refresh, step by step. The steps of the machine
+come with each image (`srv` of `X-Frame-Meta`), the page times its own, and what is left of the wait is counted as the
+network. The picture was measured on a Raspberry Pi 5 while it recorded a night of a simulated camera (2048 × 1536
+`Mono8`, 25 images per second, zstd) and FMDT detected:
 
 ![The bubble of the images per second: the time of one refresh on the machine, on the network and in the page](../../assets/screens/campaign-rate.webp){ width="100%" }
+
+| Where | Steps | Together |
+|---|---|---|
+| machine | read 0.4, decompress and check 11.9, image 1.8, bit planes 2.6, compress 0.6 | 17.3 ms |
+| network | latency 14.3, download of 12 kB 0.7 | 15.0 ms |
+| this page | decompress 0.3, image 1.1, draw 0.3 | 1.7 ms |
+
+- An image took 34.1 ms on average and one was asked every 40 ms: 24 images per second were shown of the 25 asked, the
+  green check. Up to three are on their way at once, so one that takes longer than 40 ms does not stop the others.
+- What is long is what is worth making faster: here decompressing, and the latency of the link; the page takes 5 % of
+  the total.
+- 12 kB an image, 2.4 Mbit/s: a simulated sky compresses well. A real one, with its noise, takes more.
 
 ## Design tokens and themes
 
@@ -302,7 +383,7 @@ pictogram characters still written by older code (`▶`, `🗑`, `⚠`…) with 
 |---|---|
 | `$(sel)`, `esc(s)` | `querySelector`; HTML-escape a value before putting it in a template |
 | `api(path, body?)` | `GET`, or `POST` of JSON when `body` is given; **never throws**: `{error}` when the server cannot be reached or refuses; adds `up.headers()` |
-| `notify(level, msg, ms?)` | a toast at the top right (`info`, `ok`, `warn`, `error`), also kept in the notification centre of Campaign |
+| `notify(level, msg, ms?)` | a toast at the top right (`info`, `ok`, `warn`, `error`), also kept in the notification center of Campaign |
 | `ask({title, html, yes, no, danger})` | the confirmation dialog, a `Promise<boolean>` |
 | `setDis(sel, reason)` | disable a control and say why in its tooltip; `''` enables it again |
 | `busy(btn, fn)` | one request at a time per button |
@@ -315,11 +396,11 @@ Real uses, from `machine.js` and `availability.js`:
 $('#mcIdxFlush').onclick = () => busy($('#mcIdxFlush'), async () => {
   if (!await ask({title: 'Empty the indexer cache?', danger: true, yes: 'Delete', html: …})) return;
   …
-  if (r.error) notify('error', 'Indexer: ' + r.error); else if (!r.cancel) notify('ok', 'Indexer cache emptied: ' + fmtBytes(r.freed_bytes) + ' freed');
+  if (r.error) notify('error', 'Indexer: ' + r.error); else …
 ```
 
 ```js
-setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : cpv ? 'the preview of this camera is running: stop it first' : noCam));
+setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : …));
 ```
 
 The Catalog imports `ask`, `notify` and `init as chrome` from `/app/base/core.js`; its own pages use small
@@ -333,7 +414,7 @@ change it with `history.pushState`, and `route()` draws the view:
 
 ```js
 if (p[0] === 'd' && /^v[1-9]\d{0,3}$/.test(p[2] || '')) await versionView(p[1], +p[2].slice(1));
-else if (p[0] === 'd' && p[2]) { const g = new URLSearchParams(location.search).get('g'); await sessionView(p[1], p[2], g === null ? null : +g || 0, me); }
+else if (p[0] === 'd' && p[2]) { …; await sessionView(p[1], p[2], …, me); }   // ?g=<frame>
 else if (p[0] === 'd' && p[1]) await datasetView(p[1]);
 else if (p[0] === 'c' && p[1] && !p[2]) await groupView('campaign', p[1]);
 else if (p[0] === 'e' && p[1] && !p[2]) await groupView('event', p[1]);
@@ -350,7 +431,8 @@ from the server is written through `esc()`: no description is ever HTML.
 **The visitor's own labels** (`catalog/layer.js`). A visitor may label a session without an account. The labels
 are kept in the browser (IndexedDB, database `meteorlink-catalog`, one entry per dataset/session) and never sent.
 The viewer edits them as it edits a ground truth: `viewer.js` gives `up.gtApi`, and `layer.answer(path, body, ctx)`
-(`ctx`: the dataset and session shown) answers `/api/gt`, `/api/gt/save`, `/delete`, `/undo`, `/redo` in the same form as the server of Campaign. The
+(`ctx`: the dataset and session shown) answers `/api/gt`, `/api/gt/save`, `/delete`, `/undo`, `/redo` in the same form
+as the server of Campaign, with a history of its own (200 changes per session). The
 visitor exports them as a file, imports one, or starts from a copy of the published labels. `node dev/test_layer.mjs`
 tests it with an in-memory IndexedDB.
 
@@ -360,7 +442,7 @@ They are plain HTML links placed in time, so the keyboard and screen readers rea
 bubble for the item under the pointer or the focus, and a zoom (buttons, or Ctrl/⌘ + wheel).
 
 **The map** (`catalog/map.js`). `placesMap()` shows where the campaigns and datasets were recorded: Web Mercator,
-dragged with the mouse or a finger, zoomed with its buttons. Tiles come from the `[map]` address of
+dragged with the mouse or a finger, zoomed with its buttons or Ctrl/⌘ + wheel. Tiles come from the `[map]` address of
 `catalog.toml` (the only other image source the CSP allows); without one, it draws the land of Natural Earth 1:110m
 (`catalog/world.js`, public domain, made by `dev/world_map.py`) under a grid. The pins are HTML.
 
@@ -372,11 +454,17 @@ side. Without WebGL, `makeGlobe()` returns `null` and the flat map stays.
 ## What the browser keeps
 
 Nothing a night needs is kept in the browser: a page can be closed at any time. `localStorage` holds only the
-comfort of one browser: the theme and the interface size (`ui_settings`), and in Campaign the choices of the Start
-form and of the viewer (display settings, opacity of what is drawn, compression of the transfer of the frames, the
-two refresh choices, live and playback), all through `store` of `base/theme.js`; the settings of a camera and its
-FMDT preset are kept **per camera**. The Catalog also keeps the visitor's own
-labels (IndexedDB, below).
+comfort of one browser:
+
+| Page | What is kept |
+|---|---|
+| both | the theme and the interface size (`ui_settings`); the display choices of the viewer: compression of the transfer, the two refresh choices, opacity of what is drawn, layout of the panels, filters of the list |
+| Campaign | the refresh period of the page; the choices of the Start form (the FMDT preset is kept **per camera**); the name that signs the labels in open mode (`op_name`); the sounds; red light and dimming |
+| Catalog | its own `catalog_*` keys: the labels shown, the name and e-mail typed with a proposal, the view of the map; with `--dev-roles`, the role and the account played |
+
+Most go through `store` of `base/theme.js`, which never throws when the browser refuses its storage; some modules
+(`start/form.js`, `start/camera.js`, `video.js`, the Catalog's pages) call `localStorage` themselves. The visitor's own
+labels are not there but in IndexedDB ([above](#the-catalogs-pages)).
 
 ## Adding a module or a file
 

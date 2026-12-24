@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
+  <title id="t">From a frame of FMDT to a frame of the timeline</title>
+  <desc id="d">FMDT counts the frames it received. The file fmdt_index.csv gives, for a frame of an FMDT run, the Frame_Index of the camera. The csv beside each segment gives the row of that Frame_Index, so the frame k of the segment. The number g on the timeline is the first frame of the segment plus k. Example: FMDT frame 340 of run 2 is Frame_Index 7118; three frames of its segment were never written, so it is frame 1115 of the segment, which starts at 6000 on the timeline: g is 7115. Three sources of tracks: tracks.txt of a finished run and the per-frame logs of a run in progress are exact; the time of a clip file is approximate.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="419" rx="12"/>
+  <text class="h" x="24" y="40">The way of one frame</text>
+  <rect class="box" x="24" y="56" width="220" height="80" rx="6"/>
+  <text class="h" x="134" y="83" text-anchor="middle">FMDT</text>
+  <text class="s" x="134" y="101" text-anchor="middle">frame 340 of run 2</text>
+  <text class="s" x="134" y="119" text-anchor="middle">what FMDT counted</text>
+  <rect class="box" x="268" y="56" width="220" height="80" rx="6"/>
+  <text class="h" x="378" y="83" text-anchor="middle">Frame_Index 7118</text>
+  <text class="c" x="378" y="101" text-anchor="middle">fmdt_index.csv</text>
+  <text class="s" x="378" y="119" text-anchor="middle">what the acquisition counted</text>
+  <rect class="box" x="512" y="56" width="220" height="80" rx="6"/>
+  <text class="h" x="622" y="83" text-anchor="middle">frame k = 1115</text>
+  <text class="c" x="622" y="101" text-anchor="middle">seg_….csv</text>
+  <text class="s" x="622" y="119" text-anchor="middle">the row of that Frame_Index</text>
+  <rect class="app" x="756" y="56" width="220" height="80" rx="6"/>
+  <text class="h" x="866" y="83" text-anchor="middle">g = 7115</text>
+  <text class="s" x="866" y="101" text-anchor="middle">6000 + 1115</text>
+  <text class="s" x="866" y="119" text-anchor="middle">a frame of the timeline</text>
+  <path class="ln" d="M244 96H266" marker-end="url(#a)"/>
+  <path class="ln" d="M488 96H510" marker-end="url(#a)"/>
+  <path class="ln" d="M732 96H754" marker-end="url(#a)"/>
+  <text class="s" x="24" y="164">g = the first frame of the segment on the timeline (Night.starts) + k. Here the segment starts at 6000, and</text>
+  <text class="s" x="24" y="182">3 frames were never written: Frame_Index goes on counting, g does not. A frame not stored has no g.</text>
+  <text class="h" x="24" y="226">Where the tracks come from</text>
+  <rect class="ok" x="24" y="242" width="300" height="94" rx="6"/>
+  <text class="h" x="174" y="267" text-anchor="middle">A run that ended</text>
+  <text class="c" x="174" y="285" text-anchor="middle">tracks.txt</text>
+  <text class="s" x="174" y="303" text-anchor="middle">every track, placed as above</text>
+  <text class="s" x="174" y="321" text-anchor="middle">exact</text>
+  <rect class="ok" x="350" y="242" width="300" height="94" rx="6"/>
+  <text class="h" x="500" y="267" text-anchor="middle">A run in progress</text>
+  <text class="s" x="500" y="285" text-anchor="middle">per-frame logs of FMDT (set_follow)</text>
+  <text class="s" x="500" y="303" text-anchor="middle">finished tracks, placed as above</text>
+  <text class="s" x="500" y="321" text-anchor="middle">exact</text>
+  <rect class="wait" x="676" y="242" width="300" height="94" rx="6"/>
+  <text class="h" x="826" y="267" text-anchor="middle">Only its clip is known</text>
+  <text class="s" x="826" y="285" text-anchor="middle">time of the clip file - 5.5 s</text>
+  <text class="s" x="826" y="303" text-anchor="middle">the last frame of the meteor</text>
+  <text class="s" x="826" y="321" text-anchor="middle">approximate: a hollow marker</text>
+  <text class="s" x="24" y="366">The first source that has the track is used, from left to right. The approximate marker is replaced by the exact</text>
+  <text class="s" x="24" y="384">one when the logs or tracks.txt give it. Without set_follow (the Catalog), the middle one is not read.</text>
+</svg>

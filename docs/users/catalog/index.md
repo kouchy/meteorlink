@@ -3,8 +3,11 @@
 A web site where recorded nights are browsed, replayed, downloaded and cited. Anyone may visit it; the people of your
 organisation sign in to describe the data and to decide what visitors propose.
 
-![The home page of the Catalog: a timeline of the datasets, a map of the places, then the list](../../assets/screens/catalog-home-light.webp#only-light){ width="100%" }
-![The home page of the Catalog: a timeline of the datasets, a map of the places, then the list](../../assets/screens/catalog-home-dark.webp#only-dark){ width="100%" }
+![The home page of the Catalog: figures of the whole site, the timeline of the datasets, then the map of the places](../../assets/screens/catalog-home-light.webp#only-light){ width="100%" }
+![The home page of the Catalog: figures of the whole site, the timeline of the datasets, then the map of the places](../../assets/screens/catalog-home-dark.webp#only-dark){ width="100%" }
+
+The pictures of these pages come from a demonstration, with made-up data: the badge *DEMO* and the button *Visitor* of
+its header are not on a real site.
 
 ## You are…
 

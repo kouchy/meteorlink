@@ -10,10 +10,11 @@ on the Wi-Fi of the machine, without Internet, on a phone as on a laptop.
 
 === "Outdoor theme"
 
-    ![The same Monitor tab in the Outdoor theme, nearly black, for the observing site](../../assets/screens/campaign-monitor-outdoor.webp){ width="100%" }
+    ![The same Monitor tab in the Outdoor theme with the red light on: dim and all in red, for the observing site](../../assets/screens/campaign-monitor-outdoor.webp){ width="100%" }
 
 The screenshots of this guide were made on a Raspberry Pi 5 that records the demo camera, in the *Indoor* theme. The
-page starts in the *Outdoor* theme, made for the dark: change it in ⚙.
+first time you open it, the page is dim and all in red: the *Outdoor* theme, with its red light on, keeps your eyes used
+to the dark. In daylight, choose *Indoor* in [⚙](#the-settings).
 
 !!! tip "No camera, no sky?"
     Everything can be tried with videos played as a camera: [Without a camera](start.md#without-a-camera).
@@ -30,8 +31,8 @@ page starts in the *Outdoor* theme, made for the dark: change it in ⚙.
 ## Which machine
 
 MeteorLink Campaign runs on Linux, on **x86-64** (a PC, a mini PC) and on **ARM64**. It is used on an x86-64 mini PC with
-Basler cameras, and tried on a **Raspberry Pi 5** (8 GB of memory, Ubuntu Server 26.04): a small and cheap machine to
-discover it. On that Pi, a night of the demo camera (2048 × 1536 pixels, 25 images per second) is recorded, and the
+a Basler camera, and tried on a **Raspberry Pi 5** (8 GB of memory, Ubuntu Server 26.04): a small and cheap machine to
+discover it. On that Pi, a night of the demo camera (2048 × 1536 pixels, 25 frames per second) is recorded, and the
 Viewer follows it live over the Wi-Fi at the rate of the camera.
 
 A real camera and a USB disk together have not been tried yet on the Pi without a hub that has its own power supply:
@@ -50,7 +51,11 @@ The dashboard starts with the machine. From a browser:
 | on the desktop of the machine, or its remote desktop | `http://localhost:8765/` |
 | connected by SSH only | `ssh -L 8765:localhost:8765 USER@NAME.local`, then `http://localhost:8765/` |
 
-`NAME` is the name given to the machine at the installation.
+`NAME` is the name given to the machine at the installation. The address without a port needs the installer step
+`http-port`; without it, type `http://NAME.local:8765/`.
+
+Look at your role, at the right of the header. If it reads *observer*, a password protects the machine: click it and log
+in to prepare or start a night ([Several people at once](../multi-user.md#operators-and-observers)).
 
 If the page does not answer, restart the dashboard on the machine. This never stops a night:
 
@@ -87,6 +92,7 @@ The header is always there. From left to right:
 - A button you cannot use now is grey, and its tooltip says why.
 - **OFFLINE**, in red, means the page gets no answer from the dashboard. The night goes on, and the page recovers by
   itself.
+- On a phone, **?**, the full screen button and the text of your role are not shown.
 - In 🔔, the button beside a message copies its text: useful to
   [report a problem](https://github.com/kouchy/meteorlink/issues).
 
@@ -99,7 +105,7 @@ They are kept in your browser: each person has their own.
 | **Theme** | *Outdoor*: nearly black, for the observing site. *Indoor*: more contrast, for a lit room |
 | **Interface size** | the size of everything: text, buttons, icons |
 | **Refresh every** | how often the page asks the machine for news: 0.5, 1, 2, 5 or 10 s. Shorter is more work for the machine |
-| **Night vision** | *Outdoor* theme only: the brightness of the page, and **red**, which shows everything in red to keep your eyes used to the dark |
+| **Night vision** | *Outdoor* theme only. **Brightness**: 55 % at first. **Red light**: everything in red, to keep your eyes used to the dark; on at first |
 | **Sounds** | a sound at each error and at each meteor, played by the machine or by your browser |
 
 ## On a phone
@@ -113,7 +119,7 @@ sheets.
 |---|---|
 | a long press on a button or a value | its explanation (what a mouse shows by hovering) |
 | one finger on the timeline of the Viewer | moves in the night |
-| two fingers on the timeline | zoom |
+| two fingers on the timeline | zoom, unless **Wheel zoom** is off |
 | two quick taps on the timeline | the whole night |
 
 Labelling objects in the image still needs a mouse.

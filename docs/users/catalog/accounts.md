@@ -38,15 +38,27 @@ In `catalog.toml`:
 
 ```toml
 [accounts]
-header = "X-Remote-User"                        # the header the front server sets
-ldap = "ldap://ldap.example.org"                # the groups of a login: posixGroup entries with memberUid = the login
-groups_base = "ou=Groups,dc=example,dc=org"     # (the directory gives no memberOf; an anonymous search is enough)
-rescue_admin = "jdoe"                           # always an admin, whatever roles.toml says: nobody is ever locked out
-proxy_secret_file = "proxy.secret"              # a secret (16+ characters, chmod 600) the front server sends in X-Catalog-Proxy
-ldap_ca = "/etc/ssl/certs/lab-ca.pem"           # with ldaps://: the directory is checked (else its answers are not authenticated)
-login_url = "/login"                            # where the front server signs in and out (links in the header of the page)
+# the header the front server sets
+header = "X-Remote-User"
+# always an admin, whatever roles.toml says: nobody is ever locked out
+rescue_admin = "jdoe"
+# the secret the front server sends in X-Catalog-Proxy
+# (16 characters or more, chmod 600)
+proxy_secret_file = "proxy.secret"
+
+# the directory, and the certificate it is checked with
+ldap = "ldaps://ldap.example.org"
+ldap_ca = "/etc/ssl/certs/lab-ca.pem"
+# the groups of a login: posixGroup entries with memberUid = the login
+# (an anonymous search is enough)
+groups_base = "ou=Groups,dc=example,dc=org"
+# optional, the names of the members: posixAccount entries,
+# uid = the login, cn or displayName
+users_base = "ou=Users,dc=example,dc=org"
+
+# where the front server signs in and out: links in the header of the page
+login_url = "/login"
 logout_url = "/logout"
-users_base = "ou=Users,dc=example,dc=org"       # optional: the names of the members (posixAccount uid=<login>, cn or displayName)
 ```
 
 Make the shared secret, a file only the Catalog reads:
@@ -87,33 +99,43 @@ anyone could say they are admin. An example for Apache 2.4, tried on a test mach
 
 ??? example "Apache"
     ```apache
-    # mod_authnz_ldap, mod_auth_form, mod_session_cookie, mod_session_crypto, mod_headers, mod_proxy_http
+    # modules: mod_authnz_ldap, mod_auth_form, mod_session_cookie,
+    # mod_session_crypto, mod_headers, mod_proxy_http, mod_reqtimeout
     ProxyPreserveHost On
     RequestHeader unset X-Remote-User early
     RequestHeader unset X-Catalog-Proxy early
     RequestHeader set X-Remote-User "expr=%{REMOTE_USER}"
     RequestHeader set X-Catalog-Proxy "the secret of proxy.secret"
-    RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"   # SET, never passed on: the limits per address count on it
-    RequestHeader unset X-Forwarded-Proto early        # give url in catalog.toml instead
+    # SET, never passed on: the limits per address count on it
+    RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"
+    # give url in catalog.toml instead
+    RequestHeader unset X-Forwarded-Proto early
     RequestHeader unset X-Catalog-Role early
     RequestHeader unset X-Catalog-Login early
-    RequestReadTimeout header=10-20,MinRate=500 body=10,MinRate=500   # mod_reqtimeout: a slow body never holds the catalog
-    LimitRequestBody 8388608                            # a proposal of labels: 6 MB at most
-    # and MaxRequestWorkers (mpm) to bound the connections: the catalog makes a thread for each
+    # a slow body never holds the catalog
+    RequestReadTimeout header=10-20,MinRate=500 body=10,MinRate=500
+    # a proposal of labels: 6 MB at most
+    LimitRequestBody 8388608
+    # and MaxRequestWorkers (mpm) to bound the connections:
+    # the catalog makes a thread for each
     <LocationMatch "^/(?!dologin|login)">
       AuthType form
       AuthName meteorlink
       AuthFormProvider ldap
       AuthLDAPURL "ldaps://ldap.example.org/ou=Users,dc=example,dc=org?uid"
-      AuthLDAPRemoteUserAttribute uid           # the uid of the entry, whatever case was typed
+      # the uid of the entry, whatever case was typed
+      AuthLDAPRemoteUserAttribute uid
       Session On
       SessionCookieName session path=/;Secure;HttpOnly;SameSite=Strict
-      SessionCryptoPassphrase "a long secret"    # mandatory: else the cookie holds the password in clear
+      # mandatory: else the cookie holds the password in clear
+      SessionCryptoPassphrase "a long secret"
       SessionMaxAge 28800
       <If "%{HTTP_COOKIE} =~ /(^|;) *session=./"> Require valid-user </If>
-      <Else> Require all granted </Else>         # a visitor without a session: public, no login
+      # a visitor without a session: public, no login
+      <Else> Require all granted </Else>
     </LocationMatch>
-    # /login: the form of mod_auth_form (AuthFormLoginRequiredLocation, /dologin: its handler); /logout: SessionMaxAge -1
+    # /login: the form of mod_auth_form (AuthFormLoginRequiredLocation;
+    # /dologin: its handler); /logout: SessionMaxAge -1
     ```
 
     `RequestHeader set ... env=REMOTE_USER` does not work: use `expr=`, as above.
@@ -140,7 +162,7 @@ directory). Then sign in: your name and your role are at the top of the page.
 | it refuses to start: *proxy_secret_file is needed* | `[accounts]` without `proxy_secret_file` |
 | *WARNING: ldap3 is missing*; the members of a group are readers | the package `python3-ldap3` is not installed |
 | *NOTE: … is not encrypted* | the directory is read with `ldap://`: see below |
-| a person does not have the role of a group | the group was just changed (10 minutes), or the directory does not answer: **Accounts and roles** says it, and **Read again** asks it now |
+| a person does not have the role of a group | the group was just changed: wait ten minutes, or restart the service (**Read again** refreshes only the list shown). Or the directory does not answer: **Accounts and roles** says it |
 | you are signed in, and still a visitor | the front server does not send the secret, or not the header named by `header` |
 
 !!! warning "Use `ldaps://`"

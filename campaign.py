@@ -12,7 +12,7 @@ Python 3.11 or newer and numpy. Serves a single page (static/index.html) and a s
   - monitor: parses acquisition.log status lines, FMDT runs, meteor clips, disk autonomy, clock and GPS
   - stop: asks the runner to stop (the driver closes its segments, FMDT writes its tracks), then shows the summary
   - camera: the camera drivers of drivers/ (docs/dev/camera-drivers.md): configure, and a live view (latest frame of
-    the segment being written, or a short preview in RAM when no night is running)
+    the segment being written, or a short preview in RAM for a camera that does not record)
 
 As catalog.py, one command with sub-commands (it was server.py, with --set-operator-password as an option).
 """

@@ -32,7 +32,7 @@ What to remember of the table of the steps, further down:
 |---|---|
 | **Required**, both profiles | `packages`, `linger`, `service` |
 | **Dangerous**: they print a warning, want the word `yes`, and are never run by `--yes` | `chrony-gps`, `network-manager`, `hostname`, `wifi-ap`, `net-roles`, `firewall` |
-| **To run again after an update** that changed their source (`--check` then says `differs`); no root | `decoder`, `basler-build` |
+| **To run again after an update** that changed their source (`--check` then says `differs`) | without root: `decoder`, `basler-build`; with root: `timesource`, `cpu`, `power` |
 | **Without root**: the step never calls sudo | `decoder`, `pylon`, `basler-build`, `fmdt-src`, `fmdt-build`, `linger`, `service`, `wifi-ap`, `net-roles`, `bt-audio-user`, `indexer-off` |
 | Only with a **graphical interface** | `rdp`, `rfkill-udev`, `audio-greeter`, `indexer-off` |
 | Only **without** a graphical interface | `bluetooth`, `audio` |
@@ -41,11 +41,12 @@ What to remember of the table of the steps, further down:
 
 A step left out of a whole run can still be asked for by its name (`--only`).
 
-The C module of the Viewer is the usual case of a step to run again. After an update that changed
+A step to run again asks *Reconfigure it?*, and *Replace it?* for each file copied to the system: both default to *no*,
+answer `y`. The C module of the Viewer is the usual case. After an update that changed
 `meteorlink/recording/fastpix.c`:
 
 ```bash
-install/install.sh --profile campaign --only decoder    # no root; answer y
+install/install.sh --profile campaign --only decoder
 systemctl --user restart meteorlink-campaign.service
 ```
 

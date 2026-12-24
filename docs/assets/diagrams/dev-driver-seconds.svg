@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 432" role="img" aria-labelledby="t d">
+  <title id="t">acquire during a night, second by second</title>
+  <desc id="d">Three rows, the night runner, the driver and the files, and five moments. At 0 s the runner starts acquire with --out, --settings, --camera and the FIFO, then starts FMDT; the driver opens the camera and writes session_UTC.json, the settings and the first segment. At 8 s the driver still lives: the night is running; it takes every frame, and the .bin and .csv grow. Every 10 s the driver writes a status line, kept in acquisition.log; Campaign raises an error when none comes for 35 s. Every 120 s the driver closes the segment and opens the next. At the end the runner sends SIGTERM and waits 240 s at most; the driver empties its memory, closes everything, writes summary_UTC.txt and exits with 0.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="431" rx="12"/>
+  <text class="h" x="186" y="32" text-anchor="middle">0 s</text>
+  <text class="s" x="186" y="50" text-anchor="middle">the start</text>
+  <text class="h" x="362" y="32" text-anchor="middle">8 s</text>
+  <text class="s" x="362" y="50" text-anchor="middle">still there</text>
+  <text class="h" x="538" y="32" text-anchor="middle">Every 10 s</text>
+  <text class="s" x="538" y="50" text-anchor="middle">a sign of life</text>
+  <text class="h" x="714" y="32" text-anchor="middle">Every 120 s</text>
+  <text class="s" x="714" y="50" text-anchor="middle">a new segment</text>
+  <text class="h" x="890" y="32" text-anchor="middle">The end</text>
+  <text class="s" x="890" y="50" text-anchor="middle">SIGTERM</text>
+  <rect class="group" x="12" y="64" width="976" height="104" rx="8"/>
+  <text class="h" x="22" y="112">Night</text>
+  <text class="h" x="22" y="130">runner</text>
+  <rect class="group" x="12" y="180" width="976" height="104" rx="8"/>
+  <text class="h" x="22" y="237">Driver</text>
+  <rect class="group" x="12" y="296" width="976" height="104" rx="8"/>
+  <text class="h" x="22" y="344">Files</text>
+  <text class="s" x="22" y="362">in --out</text>
+  <rect class="app" x="104" y="74" width="164" height="84" rx="6"/>
+  <text class="h" x="186" y="103.5" text-anchor="middle">starts acquire</text>
+  <text class="s" x="186" y="120.5" text-anchor="middle">with the settings and</text>
+  <text class="s" x="186" y="137.5" text-anchor="middle">the FIFO, then FMDT</text>
+  <rect class="app" x="280" y="74" width="164" height="84" rx="6"/>
+  <text class="h" x="362" y="103.5" text-anchor="middle">night running</text>
+  <text class="s" x="362" y="120.5" text-anchor="middle">an exit 1 before this:</text>
+  <text class="s" x="362" y="137.5" text-anchor="middle">the start is refused</text>
+  <rect class="app" x="456" y="74" width="164" height="84" rx="6"/>
+  <text class="h" x="538" y="103.5" text-anchor="middle">Campaign reads it</text>
+  <text class="s" x="538" y="120.5" text-anchor="middle">none for 35 s:</text>
+  <text class="s" x="538" y="137.5" text-anchor="middle">an error in Monitor</text>
+  <rect class="app" x="808" y="74" width="164" height="84" rx="6"/>
+  <text class="h" x="890" y="103.5" text-anchor="middle">sends SIGTERM</text>
+  <text class="s" x="890" y="120.5" text-anchor="middle">240 s later at most,</text>
+  <text class="s" x="890" y="137.5" text-anchor="middle">kills the driver</text>
+  <rect class="box" x="104" y="190" width="164" height="84" rx="6"/>
+  <text class="h" x="186" y="219.5" text-anchor="middle">opens the camera</text>
+  <text class="s" x="186" y="236.5" text-anchor="middle">cannot: exit 1,</text>
+  <text class="s" x="186" y="253.5" text-anchor="middle">no frame written</text>
+  <rect class="box" x="280" y="190" width="164" height="84" rx="6"/>
+  <text class="h" x="362" y="219.5" text-anchor="middle">takes every frame</text>
+  <text class="s" x="362" y="236.5" text-anchor="middle">to the disk, and</text>
+  <text class="s" x="362" y="253.5" text-anchor="middle">in 8 bits to FMDT</text>
+  <rect class="box" x="456" y="190" width="164" height="84" rx="6"/>
+  <text class="h" x="538" y="219.5" text-anchor="middle">one status line</text>
+  <text class="s" x="538" y="236.5" text-anchor="middle">grabbed=… gaps=…</text>
+  <text class="s" x="538" y="253.5" text-anchor="middle">on its stderr</text>
+  <rect class="box" x="632" y="190" width="164" height="84" rx="6"/>
+  <text class="h" x="714" y="219.5" text-anchor="middle">next segment</text>
+  <text class="s" x="714" y="236.5" text-anchor="middle">closes the pair,</text>
+  <text class="s" x="714" y="253.5" text-anchor="middle">opens another</text>
+  <rect class="box" x="808" y="190" width="164" height="84" rx="6"/>
+  <text class="h" x="890" y="219.5" text-anchor="middle">stops, exits 0</text>
+  <text class="s" x="890" y="236.5" text-anchor="middle">writes what waits in</text>
+  <text class="s" x="890" y="253.5" text-anchor="middle">RAM, closes the FIFO</text>
+  <rect class="box" x="104" y="306" width="164" height="84" rx="6"/>
+  <text class="c" x="186" y="335.5" text-anchor="middle">session_*.json</text>
+  <text class="c" x="186" y="352.5" text-anchor="middle">camera_config*</text>
+  <text class="s" x="186" y="369.5" text-anchor="middle">the first seg_* pair</text>
+  <rect class="box" x="280" y="306" width="164" height="84" rx="6"/>
+  <text class="c" x="362" y="335.5" text-anchor="middle">seg_*.bin, .csv</text>
+  <text class="s" x="362" y="352.5" text-anchor="middle">grow with each frame:</text>
+  <text class="s" x="362" y="369.5" text-anchor="middle">read while written</text>
+  <rect class="box" x="456" y="306" width="164" height="84" rx="6"/>
+  <text class="c" x="538" y="344" text-anchor="middle">acquisition.log</text>
+  <text class="s" x="538" y="361" text-anchor="middle">grows by one line</text>
+  <rect class="box" x="632" y="306" width="164" height="84" rx="6"/>
+  <text class="c" x="714" y="335.5" text-anchor="middle">seg_*.bin, .csv</text>
+  <text class="s" x="714" y="352.5" text-anchor="middle">a new pair, named by its</text>
+  <text class="s" x="714" y="369.5" text-anchor="middle">first frame</text>
+  <rect class="box" x="808" y="306" width="164" height="84" rx="6"/>
+  <text class="c" x="890" y="335.5" text-anchor="middle">summary_*.txt</text>
+  <text class="s" x="890" y="352.5" text-anchor="middle">the last segment</text>
+  <text class="s" x="890" y="369.5" text-anchor="middle">is whole</text>
+  <path class="ln" d="M186 158V188" marker-end="url(#a)"/>
+  <path class="ln" d="M890 158V188" marker-end="url(#a)"/>
+  <path class="ln" d="M538 188V158" marker-end="url(#a)"/>
+  <path class="ln" d="M186 274V304" marker-end="url(#a)"/>
+  <path class="ln" d="M362 274V304" marker-end="url(#a)"/>
+  <path class="ln" d="M538 274V304" marker-end="url(#a)"/>
+  <path class="ln" d="M714 274V304" marker-end="url(#a)"/>
+  <path class="ln" d="M890 274V304" marker-end="url(#a)"/>
+  <text class="s" x="20" y="420">Times of the night runner and defaults of the driver (--status-s 10, --segment-s 120); the columns are not to scale.</text>
+</svg>

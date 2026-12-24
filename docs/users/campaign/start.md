@@ -1,7 +1,10 @@
 # Start a night
 
 The **Start** tab, from top to bottom. For a usual night, most fields already hold the right value: read the line above
-the button, and start. Only operators see this tab ([Several people at once](../multi-user.md)).
+the button, and start.
+
+No **Start** tab? Only operators see it: click *observer* in the header and log in
+([Several people at once](../multi-user.md)).
 
 ![The Start tab: the sections Destination (1), Duration (2) and Camera (3), numbered by the form itself](../../assets/screens/campaign-start.webp){ width="100%" }
 
@@ -34,13 +37,17 @@ The picture shows what happens after the click, and the three titles the confirm
 4. Confirm, or **Cancel**: cancelling starts nothing and leaves the form as it was.
 5. The page goes to [Monitor](watch.md), and a notification gives the folder of the night.
 
-![The confirmation of Start: the pre-flight checks at the top, then the table of what will be recorded](../../assets/screens/campaign-start-confirm.webp){ width="100%" }
+In the picture below, a night of the demo camera on a Raspberry Pi 5: four warnings and no failed check, so the title is the
+plain *Start the night?*. The clock on Internet, the GPS without a fix and the simulated camera are normal for such a
+try. The first warning says that the disk would not hold the whole night if nothing were compressed.
+
+![The confirmation of Start: SIMULATED NIGHT, four warnings, then the table of what will be recorded, Cancel and Start the SIMULATED night](../../assets/screens/campaign-start-confirm.webp){ width="100%" }
 
 | Title of the confirmation | Why | Button that starts |
 |---|---|---|
 | **Start the night?** (several cameras: *Start 2 cameras?*) | every check passed, or there are only warnings | the same words as the Start button |
-| **Add to a folder that exists already?** | the folder already holds a recording ([below](#a-folder-that-exists-already)) | **Add to the existing recording** |
-| **Start anyway?** | at least one check failed | **Start despite the failed checks** |
+| **Add to a folder that exists already?** | no check failed, and the folder already holds a recording ([below](#a-folder-that-exists-already)) | **Add to the existing recording** |
+| **Start anyway?** | at least one check failed, whatever the folder holds | **Start despite the failed checks** |
 
 After *Start anyway?*, the night may still be refused: with a clock that is not synchronized, for example, a real
 camera does not start (see [Options](#options)). A notification says why.
@@ -69,7 +76,8 @@ is listed only while it records.
 ### A folder that exists already
 
 When the folder chosen (the night of this camera, or the custom output folder) already holds a recording, the top of
-the confirmation says so and its title becomes **Add to a folder that exists already?**.
+the confirmation names it and its title becomes **Add to a folder that exists already?**. If a check failed too, the
+title is **Start anyway?**: read the line at the top, which still names the folder.
 
 - **Add to the existing recording**: the new acquisition is added to it. Nothing is erased, and the Viewer shows both
   one after the other, as one night. This is what you want after a night that stopped by itself, or to go on after a
@@ -116,9 +124,10 @@ dark (night sky, or the cap on), click **Calibrate the black level**: it takes a
 should then read 0 %.
 
 ??? note "Segment length, RAM frame pool"
-    Leave them empty unless you have a reason. The recording is cut in files of 120 s (10 to 3600 s); the pool holds
-    the frames in memory while the disk is slow for a moment. The note beside it says how many seconds it holds. On a
-    small machine (a Raspberry Pi), take less: Start refuses a pool that leaves too little memory to the rest.
+    Leave them empty unless you have a reason. The recording is cut in files, the segments, of 120 s (10 to 3600 s).
+    The RAM frame pool holds the frames in memory while the disk is slow for a moment. The note beside it
+    says how many seconds it holds. On a small machine (a Raspberry Pi), take less: Start refuses a pool that leaves too
+    little memory to the rest.
 
 ## Choose the detection
 
@@ -164,3 +173,5 @@ Without the option the night ends there, and a notification says so.
 
 Such a night is marked *simulated* everywhere. It is the way to try MeteorLink Campaign on a Raspberry Pi 5, or on any
 machine, before a camera is there.
+
+Next: [Watch the night](watch.md).

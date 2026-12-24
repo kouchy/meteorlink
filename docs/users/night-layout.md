@@ -2,14 +2,16 @@
 
 A night is one folder that holds **everything** about it: what each camera produced, how it was recorded, the time
 references, what [FMDT](https://github.com/alsoc/fmdt) detected and the ground truth. It can be copied, archived or
-published as it is: no file of a night names a path outside of it.
+published as it is: nothing outside of the folder is needed to read it. (Some of its text files do name folders of the
+machine that recorded it: [before you publish a night](#before-you-publish-a-night).)
 
 | You want to | Read |
 |---|---|
 | find a file of a night, or know who wrote it | [The tree](#the-tree) |
 | know where Campaign will write, or record somewhere else | [Where Campaign writes a night](#where-campaign-writes-a-night) |
 | record again into a folder that holds a recording | [Adding to a folder that exists already](#adding-to-a-folder-that-exists-already) |
-| open a night recorded before December 2026 | [Moving an older night into layout 3](#moving-an-older-night-into-layout-3) |
+| copy a night to another computer or to a server | [Take a night to another computer](#take-a-night-to-another-computer) |
+| open a night of an older layout (no `night.json` in it) | [Moving an older night into layout 3](#moving-an-older-night-into-layout-3) |
 
 The folder is the same whatever machine recorded it, an x86-64 PC or an ARM64 board such as a Raspberry Pi 5: a night
 is copied from one to the other and read there as it is.
@@ -74,8 +76,9 @@ The folder of a camera, file by file. `<time>` is the UTC time of the first fram
 |---|---|---|
 | `camera.json` | the night runner, at each launch | which camera recorded: driver, name, model, serial number, simulated or not |
 | `fmdt_preset.json` | the night runner | the FMDT preset of the night (when the detection is on) |
-| `camera_config.<ext>` | the driver | the settings asked (`.pfs` for Basler, `.toml` else) |
-| `camera_config_applied.<ext>` | the driver | the settings as the camera took them |
+| `camera_config.toml` | the driver | the settings asked in Start |
+| `camera_config.pfs` | the Basler driver | the `.pfs` file loaded in the camera, when one was given |
+| `camera_config_applied.<ext>` | the driver | the settings as the camera took them (`.pfs` for Basler, `.toml` else) |
 
 **`time/`**: how right the clock was ([The time log](#the-time-log)). The night runner writes it, except
 `clock_sync.csv`.
@@ -101,11 +104,11 @@ The folder of a camera, file by file. `<time>` is the UTC time of the first fram
 A few rules that hold for the whole tree:
 
 - **`recording/`**, not `frames/`: an event camera produces a stream of events, not frames.
-- **Recorded, then produced**: `recording/`, `acquisition/`, `config/` and `time/` never change once the night is
-  over. `fmdt/live/` is completed after it (`frame_logs.logz` when the packing ends, `trajectories.json` when the
-  night is first opened in the Viewer); `ground_truth/` changes with every label.
-- **Paths**: a path written in a file of the night is relative to the folder of its camera, except
-  `log_path.txt`, which names a folder of the internal disk.
+- **Recorded, then produced**: `recording/`, `acquisition/`, `config/` and `time/` never change once the night is over,
+  except `night_runner.log`, which grows until the last logs of FMDT are packed. `fmdt/live/` is completed after it
+  (`frame_logs.logz` when the packing ends, `trajectories.json` when the night is first opened in the Viewer);
+  `ground_truth/` changes with every label.
+- **Paths**: a reader finds every file from the folder of the camera, never by a path of the machine.
 
 ### One run of FMDT
 
@@ -123,9 +126,19 @@ start is a run, with its folder `fmdt/live/<launch>_run_<n>/`.
 
 **Per-frame logs.** FMDT writes one small file per frame, too many for the data disk: during the night they go to
 the internal disk, and `log_path.txt` says where. Once a run has ended, the night runner packs them in
-`frame_logs.logz` and verifies it (the folder on the internal disk is left as it is). A shutdown of the machine
-leaves the last runs unpacked: the next launch of the same night packs them, and `tools/logz.py pack-night` does it
-by hand.
+`frame_logs.logz` and verifies it (the folder on the internal disk is left as it is). The diagram shows who packs a
+run, by what happens to the night: only the last case asks something of you.
+
+![Who packs the per-frame logs of a run. The run ends during the night: the night runner. The night ends: a process of its own, which goes on after the night. The machine restarts and the night resumes by itself: the night runner. The machine restarts and the night does not resume: you, with tools/logz.py pack-night](../assets/diagrams/data-log-packing.svg){ width="100%" }
+
+When the night runner alone crashes, the night resumes by itself. After a restart of the machine, it does so only when
+**Restart acquisition automatically after reboot** was ticked in Start and its end is not past. Pressing Start again in
+the same night is a new start, not a resume: the runs left unpacked before it stay so. Pack them by hand on the machine
+that recorded them, from the folder of MeteorLink:
+
+```bash
+python3 tools/logz.py pack-night <night>
+```
 
 ### The time log
 
@@ -182,8 +195,9 @@ Three things you choose make the path of a recording:
 
 ![The Start tab: the sections Destination (1), Duration (2) and Camera (3), numbered by the form itself](../assets/screens/campaign-start.webp){ width="100%" }
 
-In the screenshot, section **1** holds **Night (folder)** and **Custom output folder**; section **3** holds the name
-of the camera and its **Folder of the nights**.
+In the screenshot, section **1** holds **Night (folder)** and **Custom output folder**. Section **3** begins with the
+camera; scroll down in it for the field **Name (its folder in the night)** and for **Folder of the nights**. The bar at
+the bottom says where the files will go: *data in …*.
 
 - **The time zone of the site** is chosen in **Machine → Disks and folders** (empty: the one of the machine); only
   the names of the nights use it ([The name of a night](time.md#the-name-of-a-night)).
@@ -209,8 +223,8 @@ that are written (bottom).
 Campaign refuses, with a message that says why:
 
 - a name that leaves the folder of the nights (`../elsewhere`);
-- a name that begins with the name of a night (`2026-12-13`, `2026-12-13/East`): choose that night in **Night
-  (folder)** instead, or another name;
+- a name whose first folder is the name of a night (`2026-12-13`, `2026-12-13/East`): choose that night in **Night
+  (folder)** instead, or another name (`2026-12-13-test` is accepted);
 - a name, when the folder of the nights cannot be written now (a disk that is not there);
 - a custom output folder with several cameras: it is the folder of **one** camera. Start several cameras in a night.
 
@@ -248,6 +262,55 @@ a night starts again by itself after a power cut (**Restart acquisition automati
 Campaign refuses to add when the folder was recorded by **another camera** (its `config/camera.json` names it): two
 cameras never share a folder. Give the camera another name, or another folder.
 
+## Take a night to another computer
+
+A night is a plain folder: any tool that copies folders will do.
+
+1. **Wait for the end.** The night is over, and every folder of `fmdt/live/` holds a `frame_logs.logz`. A run without
+   one still has its per-frame logs on the internal disk of the machine: [pack it](#one-run-of-fmdt) before you leave.
+2. **Copy the whole folder `<night>/`**, under the same name. Either carry the disk: click **Unmount** in **Machine →
+   Disks and folders**, unplug it, plug it into the other computer. Or copy through the network, from the other
+   computer:
+
+    ```bash
+    rsync -rt --progress \
+        <user>@<machine>:<folder of the nights>/<night> \
+        <destination>/
+    ```
+
+    Put a path that holds spaces between quotes. Interrupted, the same command goes on with the files that are missing.
+
+3. **Compare the copy with the original**, while you still have both. It compares the content of every
+   file, copies nothing, and lists those that differ or are missing in the copy. No line: the copy is complete and exact.
+
+    ```bash
+    rsync -rcn --itemize-changes \
+        <user>@<machine>:<folder of the nights>/<night>/ \
+        <destination>/<night>/
+    ```
+
+4. Later, without the original, check the compressed frames on their own, from the folder of MeteorLink:
+
+    ```bash
+    python3 tools/segz.py verify <destination>/<night>
+    ```
+
+    Each frame is decoded and compared with its checksum. Only the `.binz` files have one: a `.bin`, a `.csv` or a label
+    cannot be checked this way, which is why step 3 matters.
+
+To take **one camera** only, copy its whole folder `<night>/<camera>/`. Do not copy `recording/` alone: the size of the
+image and the pixel format are in `acquisition/session_*.json`, and the times in the `.csv` files.
+
+### Before you publish a night
+
+Some files say something about the machine or the site. No reader of the frames needs them:
+
+| File | What it tells |
+|---|---|
+| `acquisition/acquisition.log`, `acquisition/night_runner.log` | the command lines of the night, with folders of the machine |
+| `command.txt`, `log_path.txt` of each run of FMDT | the folders of the program, of the night, of the per-frame logs |
+| `time/gps_<launch>.json` | what the GPS said, which can include the **position of the site** |
+
 ## `night.json`
 
 ```json
@@ -273,7 +336,8 @@ alone, without `night.json`.
 
 `tools/night.py migrate` moves a night of layout 2 into the folder of its camera, and a night of layout 1 (every file
 at the root: `13/`, `12/`) first into the folders of layout 2, renaming it after its date, then into the folder of its
-camera. It only **renames, on the same disk**: nothing is copied and the segments are not read, so it takes seconds.
+camera. It **renames, on the same disk**: the segments are neither copied nor read, so it takes seconds. From layout 1
+it also rewrites `session_*.json` and removes each `log_path.txt`; a journal keeps their former content for `--undo`.
 
 1. Look at what would be done; nothing is written:
 
@@ -299,7 +363,8 @@ camera. It only **renames, on the same disk**: nothing is copied and the segment
   `tools/night.py migrate --camera NAME NIGHT1 NIGHT2`.
 - **Layout 2 to 3**: every entry of the night moves into `<camera>/`, `night.json` is written; the journal
   `layout3_migration.json` at the root of the night lets `--undo` put it back (refused once another camera has
-  recorded into the night, or once anything was written in the folder of the camera since, a label for instance).
+  recorded into the night, or once a new file or folder has appeared directly in the folder of the camera:
+  `ground_truth/`, made by a first label, for instance).
   The copy of the ground truth that Campaign keeps aside is now kept per camera of each night.
 
 ### From layout 1 to layout 2
@@ -328,3 +393,5 @@ camera. It only **renames, on the same disk**: nothing is copied and the segment
   taken. Before the first change the whole plan, with the former content of every file it rewrites or removes, is
   written in `layout_migration.json` at the root of the night: interrupted, the command run again finishes the
   migration, and `--undo` goes back from any point.
+
+Next: read the frames of a night [from Python](python.md), or see how far [its times](time.md) can be trusted.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 380" role="img" aria-labelledby="t d">
   <title id="t">From the click on Start to a running night</title>
-  <desc id="d">The button Start the night of the Start tab runs the pre-flight checks for each camera, then shows a confirmation: the checks, then what will be recorded. Its title tells the case: Start the night? when every check passed or only warned; Add to a folder that exists already? when the folder already holds a recording; Start anyway? when a check failed. Cancel starts nothing and leaves the form as it was. Once confirmed, the page goes to Monitor, whose header says RUNNING; the page can then be closed.</desc>
+  <desc id="d">The button Start the night of the Start tab runs the pre-flight checks for each camera, then shows a confirmation: the checks, then what will be recorded. Its title tells the case: Start the night? when every check passed or only warned; Add to a folder that exists already? when the folder already holds a recording; Start anyway? when a check failed, even if the folder holds a recording. Cancel starts nothing and leaves the form as it was. Once confirmed, the page goes to Monitor, whose header says RUNNING; the page can then be closed.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -56,7 +56,7 @@
   <text class="s" x="735" y="58" text-anchor="middle">confirm</text>
   <text class="s" x="870" y="118" text-anchor="middle">the page can then be closed</text>
   <rect class="group" x="330" y="136" width="510" height="226" rx="8"/>
-  <text class="s" x="346" y="158">The title of the confirmation tells the case</text>
+  <text class="s" x="346" y="158">The title of the confirmation tells the case; a failed check comes first</text>
   <rect class="ok" x="346" y="170" width="320" height="52" rx="6"/>
   <text class="h" x="506" y="201" text-anchor="middle">Start the night?</text>
   <rect class="wait" x="346" y="232" width="320" height="52" rx="6"/>

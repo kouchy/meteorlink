@@ -62,9 +62,9 @@ On **Ubuntu Server**, one more run and one more reboot come between steps 3 and 
 - [ ] If you need to connect a Basler camera, an account on the Basler web site to download the camera SDK (free,
       under the Basler licence).
 
-!!! tip "Not sure? Nothing below changes anything until you answer *yes*"
-    `--check` and `--dry-run` are read-only. Every change asks first, and the default answer is always the one that
-    keeps what is there.
+!!! tip "Not sure? The installer asks before each change"
+    `--check` and `--dry-run` are read-only. Every change asks first. ++enter++ installs a missing step that is required
+    or recommended; it never replaces what is there.
 
 ## On Ubuntu Server (Raspberry Pi 5)
 
@@ -94,7 +94,7 @@ What is different from a desktop:
   it brings BlueZ, and the section **Bluetooth** of the Machine tab appears, to search and pair a keyboard, a mouse or
   a speaker (a keyboard that asks for a code to be typed is paired with `bluetoothctl` in a terminal);
 - no sound on the machine until the optional step `audio` is installed (`--only audio`): it brings PipeWire and
-  WirePlumber, and the section **Audio output of the machine** of the Machine tab appears. A Bluetooth speaker needs
+  WirePlumber, and the section **Audio output** of the Machine tab appears. A Bluetooth speaker needs
   both steps; the HDMI output or a USB sound card also need the step `audio-group` and a reboot. Without `audio` the
   alerts are played by your browser only;
 - after the step `power-key`, a short press of the power button does nothing; switch the machine off with
@@ -155,8 +155,8 @@ adapts to what the machine has:
 | `timesource`, `cpu`, `polkit-disks`, `polkit-net` | their section of the Machine tab only shows, and says which step lets it change things |
 
 The installer marks a step **recommended** when a machine in the field is better with it (the default answer is *yes*),
-and **optional** otherwise. Some optional steps are proposed with *yes* when the machine shows they are of use: those
-of the GPS with a serial device plugged in, those of the Basler cameras with such a camera or its SDK, `decoder` once
+and **optional** otherwise. Some optional steps are proposed with *yes* when the machine shows they are of use:
+`gps` with a serial device plugged in, those of the Basler cameras with such a camera or its SDK, `decoder` once
 there is a compiler.
 
 ## 3. See where the machine stands
@@ -166,29 +166,29 @@ install/install.sh --check --profile campaign
 ```
 
 This changes **nothing**. It prints one line per step: its name, whether it is required, recommended or optional,
-its state, and a detail. On a fresh machine almost everything is `missing`:
+its state, and a detail. On a fresh machine almost everything is `missing`, but for Python, which Ubuntu brings:
 
 ??? example "What a fresh machine looks like"
 
     ```text
-    MeteorLink install: profile campaign, user observer, system Ubuntu 26.04 LTS, dashboard in /home/observer/software/meteorlink
-    STEP               NEEDED      STATE      DETAIL
-    packages           required    missing    packages to install: python3
-    more-packages      recommended missing    packages to install: python3-numpy python3-zstandard python3-lz4 ffmpeg git udisks2 usbutils v4l-utils iw iproute2 dnsmasq-base
-    build-tools        recommended missing    packages to install: build-essential cmake libopencv-dev libzstd-dev zlib1g-dev
-    decoder            optional    missing    no /home/observer/software/meteorlink/meteorlink/recording/fastpix.so: the frames are decoded by Python, more slowly
-    pylon              optional    installed  /opt/pylon/bin/pylon-config, version …
-    basler-build       optional    missing    no /home/observer/software/meteorlink/drivers/basler/basler_meteor_night
-    fmdt-src           recommended missing    no /home/observer/software/fmdt (would be cloned from https://github.com/alsoc/fmdt.git, branch develop)
-    gps                optional    missing    packages missing: gpsd gpsd-clients
+    MeteorLink install: profile campaign, user observer, …
+    STEP           NEEDED      STATE     DETAIL
+    packages       required    installed packages python3
+    more-packages  recommended missing   packages to install: …
+    build-tools    recommended missing   packages to install: …
+    decoder        optional    missing   no …/fastpix.so: …
+    pylon          optional    installed /opt/pylon/bin/pylon-config, …
+    basler-build   optional    missing   no …/basler_meteor_night
+    fmdt-src       recommended missing   no /home/observer/software/fmdt …
+    gps            optional    missing   packages missing: gpsd …
     ...
-    linger             required    missing    linger is off for observer: the service would not start at boot, and logging out of every session could kill a night
+    linger         required    missing   linger is off for observer: …
     ...
-    wifi-ap            optional    missing    no NetworkManager connection in access point mode
-    firewall           optional    installed  ufw is not active: no port to open
+    wifi-ap        optional    missing   no NetworkManager connection …
+    firewall       optional    installed ufw is not active: …
     ...
-    N recommended step(s) missing or different: MeteorLink runs without them and says what it then leaves out
-    N required step(s) missing or different: install/install.sh --profile campaign (interactive; nothing is replaced without a confirmation)
+    N recommended step(s) missing or different: …
+    N required step(s) missing or different: …
     ```
 
 | State | Means | What the installation will do |
@@ -207,7 +207,8 @@ install/install.sh --profile campaign
 ```
 
 For each step in turn, the script shows its state and asks. Answer with ++enter++ to take the default. When a step
-needs root, `sudo` asks for your password once, and every command it runs is printed before it runs.
+needs root, `sudo` asks for your password (again after a long step, such as the build of FMDT), and every command it runs
+is printed before it runs.
 
 You will be asked, in this order:
 
@@ -238,14 +239,15 @@ happens for `/etc/hosts` (step `hostname`), `/etc/default/gpsd` (step `gps`), th
     **leaves the Wi-Fi network it is on**: an SSH session through Wi-Fi is cut), `net-roles` (each connection it makes
     is started only after it) and `firewall`. Do them from the console or through the cable. `--yes` never runs them.
 
-Optional steps are proposed with *no*. Those worth a `y`:
+Optional steps are proposed with *no*. Those worth a *yes* (`y`, or the whole word where the table says so):
 
 | Step | Say yes when |
 |---|---|
 | `power` | you want the watts in the *Power* tile of Monitor: the board of a Raspberry Pi 5, or the processor of an Intel or AMD machine |
 | `wifi-country` | the machine has a Wi-Fi card: the radio then uses the channels and the power of your country, and the access point may go to the 5 GHz band. Restart the machine afterwards |
-| `wifi-ap`, `net-roles` | the machine is to be reached in the field through its own Wi-Fi |
-| `gps`, `chrony-gps` | a GPS receiver gives the time (proposed with *yes* when a serial device is plugged in) |
+| `wifi-ap`, `net-roles` (the word `yes`) | the machine is to be reached in the field through its own Wi-Fi |
+| `gps` | a GPS receiver is plugged in (the default is then *yes*) |
+| `chrony-gps` (the word `yes`) | the clock is to follow that GPS |
 | `bluetooth`, `audio` | on a machine without a graphical interface: a Bluetooth keyboard or speaker, the sounds played by the machine |
 
 ??? example "What a step looks like (the GPS)"
@@ -293,7 +295,7 @@ installed*. What you refused stays `missing`: recommended and optional steps are
 (`polkit-disks`, `polkit-net`, `timesource`, `cpu`) stay `unknown`. Another line still `missing` or `differs`: run
 `install.sh --only THAT-STEP` and read what it says.
 
-Later, the dashboard shows the same settings in **Machine → Machine configuration**. For each one that is not as
+Later, the dashboard shows the same settings in **Machine → Configuration**. For each one that is not as
 expected it gives two commands to copy and run yourself in a terminal: one that only looks (`--check`), one that puts
 the setting in place. The dashboard never runs them.
 
@@ -317,17 +319,19 @@ and gpsd corrects some models). It is measured once per receiver, with Internet:
 | the same, when the name does not resolve | `http://10.42.0.1:8765/` |
 
 The dashboard starts by itself at boot (step `service`). Then protect it: until an operator password is
-set, everyone who opens the page can start and stop a night.
+set, everyone who opens the page can start and stop a night. On the machine:
 
 ```bash
 python3 campaign.py set-operator-password
 ```
 
-See [operators and observers](multi-user.md#operators-and-observers).
+From then on the page takes everyone for an *observer*, you included, without the Start tab nor the settings of the
+Machine tab. To go on, **log in**: click the button *observer* in the header, type the **Operator password** and **Your
+name**, then **Log in** ([operators and observers](multi-user.md#operators-and-observers)).
 
 ## 7. Prepare the first night
 
-In the dashboard, tab **Machine**:
+In the dashboard, logged in as operator, tab **Machine**:
 
 1. **[Disks and folders](campaign/prepare.md#disks-and-folders)**: choose the folder where the nights will be
    recorded, on an internal or an external disk (plug an external one in and mount it first).
@@ -344,20 +348,25 @@ machine.
 ```bash
 cd ~/software/meteorlink
 git pull
-install/install.sh --check       # a new version may bring a new step, or ask to build a part again
-scripts/start_dashboard.sh       # restarts the dashboard; never stops a running night
+install/install.sh --check
+scripts/start_dashboard.sh
 ```
 
-Two parts of MeteorLink are compiled on the machine. When their source changed, `--check` says `differs` (*older
-than its source: rebuild*), and the step builds them again, without root:
+`--check` says whether the new version brings a step, or asks to do one again. The last command restarts the dashboard,
+and never stops a running night. The operators log in again.
+
+Two parts of MeteorLink are compiled on the machine, and three programs are copied where only root can write. When an
+update changed one of them, its step says `differs`. Run it again:
 
 | `--check` says `differs` for | Run | Then |
 |---|---|---|
 | `decoder` (the C module of the Viewer, `fastpix.c`) | `install/install.sh --profile campaign --only decoder` | restart the dashboard: `scripts/start_dashboard.sh` |
 | `basler-build` (the acquisition program of the Basler cameras) | `install/install.sh --profile campaign --only basler-build` | nothing: the next night uses it |
+| `timesource`, `cpu`, `power` (the programs behind the Machine tab and the *Power* tile; root) | `install/install.sh --profile campaign --only timesource,cpu,power` | nothing |
 
-Answer `y` to its question: the default is *no* for something that is already there. Until the module is built again
-the Viewer shows the same images: Python does what the old module cannot, more slowly.
+The default answer is *no* for something that is already there: answer `y` to *Reconfigure it?*, and, for the three
+programs of root, `y` again to *Replace it?*. Until the module of the Viewer is built again,
+it shows the same images: Python does what the old module cannot, more slowly.
 
 ## When something goes wrong
 

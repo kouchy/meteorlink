@@ -257,8 +257,11 @@ In the Start tab of Campaign, the list **Compression** of a camera offers what i
 | Choice in Start | What is written |
 |---|---|
 | `none (.bin)` | a plain `.bin`: no `.binz` at all |
-| `lossless zstd (.binz)` | codec 1, level 1, with the transform of the table of section 2 |
-| `lossless lz4, fast (.binz)` | codec 2, acceleration 1, with the transform of that table |
+| `lossless zstd (.binz)` | codec 1, level 1 |
+| `lossless lz4, fast (.binz)` | codec 2, acceleration 1 |
+
+The transform is the one of the table of section 2 for a Basler camera, and always 0 (identity) for the `Mono8` of the
+`demo` and `v4l2` drivers.
 
 zstd is the choice by default when the driver has it. Another zstd level (1 to 19) can be asked with `compress_level`
 of `/api/start`; the Start tab has no field for it.
@@ -286,10 +289,14 @@ Nothing already written is ever modified. Three rules make the file readable whi
   empty for long: readers accept a file shorter than its header (they see no frame yet), but they look for it.
 - **The head of a record and its payload are written together**, so that a reader never sees a record whose end it
   cannot find.
-- **Every record is handed to the file as soon as it is ready**, not kept in a buffer of the program. A buffer has the
-  size of a block of the file system (1 MB on an exFAT disk): frames that compress to 35 kB then reach the file 30 at
-  a time, and a live view that reads the latest frame shows about one image per second for a camera at 25 images per
-  second. The reference writer flushes after each frame.
+- **Every record is handed to the file as soon as it is ready**, not kept in a buffer of the program. Such a buffer can
+  have the size of a block of the file system (1 MB on an exFAT disk): small frames then reach the file 30 at a time,
+  and a live view that reads the latest frame shows about one image per second (seen in December 2026, with a camera
+  at 25 frames/s). The reference writer flushes after each frame.
+
+A flush gives the record to the system, not yet to the disk. After a crash of the program, every flushed record is in
+the file. After a power cut, the last ones may be missing: the drivers force a segment to the disk only when they close
+it.
 
 ## 5. Reading a file that is not closed, recovery
 
@@ -439,16 +446,27 @@ successful `verify --against` is left to you.
   cannot be stored, so the round trip would not be exact).
 - **`verify`** fails on a file without footer; `--allow-unclosed` checks it up to its last complete frame.
   `--against` also compares every byte with the raw segment: give a `.bin` for one segment, a folder for several.
-- **`recover`** writes a new file of the same name: `--out` is another folder than the one of the damaged file.
+- **`recover`** writes a new file of the same name: `--out` is another folder than the one of the damaged file. Give it
+  the damaged files, not a whole folder: a file that is already closed is reported as an error (*nothing to recover*),
+  and the exit status is then 1. `info` says which files are `NOT CLOSED`.
 
 The usual sequence to compress a night recorded as `.bin`, then free the space:
 
-```
-python3 tools/segz.py compress <night> --jobs 4
-python3 tools/segz.py verify <night> --against <night>/<camera>/recording
-```
+1. Compress every camera of the night:
 
-Remove the `.bin` files only when `verify` ends with *every byte compared with the raw file*.
+    ```
+    python3 tools/segz.py compress <night> --jobs 4
+    ```
+
+2. Compare with the raw files, **one camera at a time**: `--against` is one folder, and each camera has its own.
+
+    ```
+    python3 tools/segz.py verify <night>/<camera> \
+            --against <night>/<camera>/recording
+    ```
+
+3. Remove the `.bin` files of that camera by hand, only when `verify` ends with *every byte compared with the raw
+   file*. Keep the `.csv` files: they hold the times.
 
 ## 10. A test vector
 

@@ -14,10 +14,12 @@ try it on.
 On the field machine the dashboard is a systemd **user** service, started at boot:
 
 ```bash
-install/install.sh --profile campaign --only service   # once: writes and enables meteorlink-campaign.service
-scripts/start_dashboard.sh             # restarts it (after an update); never stops a running night
-scripts/start_dashboard.sh stop        # stops the dashboard only
-scripts/start_dashboard.sh status      # or: journalctl --user -u meteorlink-campaign -f
+# once: writes and enables meteorlink-campaign.service
+install/install.sh --profile campaign --only service
+
+scripts/start_dashboard.sh          # restarts it (after an update); never stops a running night
+scripts/start_dashboard.sh stop     # stops the dashboard only
+scripts/start_dashboard.sh status   # or: journalctl --user -u meteorlink-campaign -f
 ```
 
 Anywhere else, start it by hand: `python3 campaign.py serve`. One runs per user: a second one is refused, and names
@@ -30,7 +32,7 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 | `--config` | the folders of the nights and the disks, chosen in **Machine → Disks and folders** | `~/.config/meteorlink/campaign.toml` |
 | `--base` | one more folder of the nights, for this run only (written first by Start, never saved) | none |
 | `--drivers-dir` | the camera drivers, one folder each with its `driver.toml` | `drivers/` of MeteorLink |
-| `--fmdt-bin` | the FMDT program | `../fmdt/build/bin/fmdt-detect-opt-no-fail`, next to the folder of MeteorLink |
+| `--fmdt-bin` | the FMDT program | `fmdt-detect-opt-no-fail`, in `../fmdt/build/bin/` (next to the folder of MeteorLink) |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
 | `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | the folder named by the environment variable `METEORLINK_DEMO_DIR` when it is set, else `drivers/demo/playlists` |
 | `-v` | one line per request | off |
@@ -41,16 +43,16 @@ Campaign is two kinds of processes: the dashboard, one for the machine, and a ni
 In the picture, look at what crosses the gap between the two grey groups: only files and signals. Nothing of a
 night lives in the dashboard.
 
-![Browsers talk in HTTP to campaign.py serve, one process with the HTTP server, the monitor of the machine SYSMON and five watch threads; each camera that records has its own systemd unit with the night runner, the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; the driver, FMDT and the runner write the folder of the night, which the HTTP server only reads, except the labels](../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
+![Browsers talk in HTTP to campaign.py serve, one process with the HTTP server, the monitor of the machine SYSMON and five watchers; each camera that records has its own systemd unit with the night runner, which starts the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; the driver, FMDT and the runner write the folder of the night, which the HTTP server only reads, except the labels](../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
 
 The threads `campaign.py serve` starts, beside one thread per connection of a browser:
 
-| Thread | Looks every | Does |
+| Watcher | Looks every | Does |
 |---|---|---|
 | `SYSMON` (`status.SysMonitor`) | 5 s, or as often as a page asks (0.5 s at least) | measures the machine; reads the temperature every second; keeps Campaign off the cores of the cameras |
 | `machine` | 10 s | connects the preferred Bluetooth speaker again; follows the order of the audio outputs |
 | `netconf` | 15 s | applies the order of the sources of Internet; follows the source in use |
-| `sounds` | 5 s and 0.25 s | plays the sound of a new alert, of a new meteor clip |
+| `sounds` (several threads) | 5 s and 0.25 s | plays the sound of a new alert, of a new meteor; keeps a Bluetooth speaker awake |
 | `cpu` | 5 s | follows the mode *Performance during nights* |
 | `automount` | 10 s | mounts the known disks marked *automatic* that come |
 
@@ -83,6 +85,11 @@ each can be stopped alone.
 
 The runner is named after the camera, in lower case: `east`, `geminids-west`.
 
+The picture shows two cameras that record at the same time. Read each column from top to bottom: nothing crosses from
+one to the other, so one camera can fail, or be stopped, without the other. What they share is at the bottom.
+
+![Two columns, one per camera: a state folder with the plan and the state, a systemd unit with the night runner, the camera driver and FMDT, and a folder in the night; below, what they share: night.json, the clock, the file of the claimed cores and the encoding of the clips](../assets/diagrams/dev-campaign-cameras.svg){ width="100%" }
+
 - **What a runner does.** It starts the camera driver, FMDT and the time log (the clock every minute, the GPS),
   restarts FMDT when it ends, and stops the driver at the end of the night.
 - **What does not stop it.** Closing the browser, restarting or a crash of the dashboard, losing the RDP / SSH
@@ -103,12 +110,12 @@ The picture shows the life of one night. The rounded boxes of the grey group are
 
 | State | Means |
 |---|---|
-| *starting* | the runner checks, waits for the disk, the camera or the clock, starts the driver |
+| *starting* | the runner checks, starts the driver; a night resumed also [waits](#after-a-reboot) for its disk, its camera, the clock |
 | *running* | the driver has lived 8 s or more: it records |
 | *stopping* | the driver closes its segments, FMDT writes its tracks |
-| *finished* | its end, or stopped |
+| *finished* | its end, or stopped, or the end of the input of the camera (a demo playlist without loop) |
 | *refused* | a check or the driver refused to start: nothing recorded |
-| *failed* | the driver stopped while recording, or the machine restarted and the night was not to be resumed |
+| *failed* | the driver stopped while recording; or the machine restarted and the night was not to be resumed, or could not be |
 | *interrupted* | a shutdown: resumed at the next start when the night is to be resumed |
 
 ## What a start goes through
@@ -130,6 +137,14 @@ other two refuse.
    **Start even if the clock is not synchronized** was ticked or the camera is simulated. The page waits up to 25 s
    for its answer.
 
+The next picture is the first step in detail. At the top, how the checks choose the question the page asks. At the
+bottom, why **Start despite the failed checks** exists: some failed checks stop nothing, the others are refused by the
+second or the third part all the same.
+
+![A click on Start asks the pre-flight checks of each camera: an error gives Start anyway?, a folder that holds a recording gives Add to a folder that exists already?, else Start the night?; below, the failed checks sorted by who refuses them: nobody, POST /api/start, or the night runner](../assets/diagrams/dev-campaign-preflight.svg){ width="100%" }
+
+With several cameras, the last question is *Start 2 cameras?*.
+
 Two rules of the destination:
 
 - **A folder that already holds a recording** (the same camera, the same night, started again) is not refused: the
@@ -144,8 +159,9 @@ Each step in detail: [launch and nightctl](modules/campaign.md#launch-and-nightc
 
 ## The folders and the disks: `campaign.toml`
 
-**Machine → Disks and folders** writes this file. A folder on an external disk is kept as the UUID of the disk and the
-path inside it.
+**Machine → Disks and folders** writes this file. A folder on an external disk is kept as the UUID of its file system
+and the path inside it, not as a path of the machine: the place where a disk is mounted changes with its label, and
+two disks may have the same label.
 
 ```toml
 # ~/.config/meteorlink/campaign.toml (written by the page; edit it by hand only while Campaign is stopped)
@@ -157,7 +173,7 @@ default = true                    # the one Start offers first
 
 [[folders]]
 path = "/data/archive/nights"     # no disk: an absolute path
-write = false                     # Replay only
+write = false                     # the Viewer only reads it
 
 [[disks]]
 uuid = "5E2C-91A0"
@@ -165,12 +181,19 @@ label = "FIELD-SSD"               # as it was when added
 automount = true
 ```
 
+The picture shows how such an entry becomes a path again, each time the folders are read (`disks.folders`). The box
+at the right of each question is the state the page shows when the answer is no.
+
+![An entry with the UUID of a disk and a path: is a disk with this UUID plugged in, is it mounted, is the folder there, can it be written; each no gives a state: not plugged in, not mounted, missing, read-only; else ok](../assets/diagrams/dev-campaign-disks.svg){ width="100%" }
+
+A folder without `disk` only answers the last two questions.
+
 ## Where detections are read from during a night
 
 During a night, a meteor is placed on the timeline once its track is finished (from the per-frame logs of FMDT,
 4 to 8 s after the meteor); before that it is outlined, from the time of its clip. When the run ends, `tracks.txt`
 is used. The positions of each track are kept in `trajectories.json` of the run; when that file is missing for a
-finished run (a night copied without it), Replay builds it again from the packed per-frame logs
+finished run (a night copied without it), the Viewer builds it again from the packed per-frame logs
 (`frame_logs.logz`).
 
 ## What each control does exactly
@@ -181,15 +204,25 @@ The user guide says how to use the page; here are the exact rules, limits and fi
 
 - Back by themselves: the dashboard, gpsd, chrony, the USB memory setting. Wait for the GPS fix and the clock sync.
 - A night that was running comes back only if it was started with **Restart acquisition automatically after
-  reboot** (Start, section 5): the night runner starts again at boot, in the same night folder (a new launch). It
-  waits for the disk of the night to be mounted (up to 15 min: the dashboard mounts it when it starts), then for the
-  camera to be seen by its driver (up to 5 min), then for the clock (up to 10 min), and goes on until the planned end;
-  Monitor says what it waits for. If the disk or the camera does not come, the night stops with an error in the
-  notification centre. Without the option the night ends, with an error in the notification centre: start it again
-  from Start.
+  reboot** (Start, section 5). Without the option the night ends, with an error in the notification center: start it
+  again from Start.
 - An external disk is mounted by GNOME only when a desktop session is open. The dashboard mounts the known disks
   marked *automatic* at start and whenever they are plugged in (**Machine → Disks and folders**); without a desktop
   session this needs the polkit rule of the install step `polkit-disks`.
+
+The picture shows what the night runner does when systemd starts it again, after a reboot or after a crash of its own
+(`Runner.decide`, then `Runner.main`). First three questions, then three waits, one after the other.
+
+![The runner started again: a night over already is left; one stopped or whose end is less than 60 seconds away is finished; after a restart of the machine without the option it is failed; else the runner waits for the disk, 15 minutes at most, the camera, 5 minutes, and the clock, 10 minutes, then records in the same folder](../assets/diagrams/dev-campaign-resume.svg){ width="100%" }
+
+- **Why wait at all.** At boot the runner may start before the dashboard has mounted the disk, before the camera is
+  seen on the USB bus, and before chrony has a source. Monitor says what it waits for.
+- **Why the clock is different.** A night without its disk or its camera records nothing: it fails, with an error in
+  the notification center. A night with a doubtful clock is still worth having: it records, and its log says so.
+- **While it waits**, **Stop night** ends the night. A wait for the disk or the camera also gives up when the planned
+  end is less than 60 s away: the night has failed.
+- **A night just started waits for none of the three**: what is missing is refused at once, while somebody is there
+  to put it right.
 
 ### The blocks of the Machine tab
 
@@ -231,11 +264,11 @@ connected) is under **Details**, on the line of the Wi-Fi.
 
 - **Folders of the nights.** Each one holds night folders (`<folder>/<night>/<camera>`, a night being named after the
   date of its evening, `2026-12-13`, and holding a folder per camera, named after it: [The folder of a
-  night](../users/night-layout.md)). Replay reads them all; Start records
-  in the one marked ★ unless another one is chosen in its list, and only in those ticked *write*. **Add a folder…**
-  opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can also be
-  made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found again
-  wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
+  night](../users/night-layout.md)). The Viewer reads them all; Start records
+  in the default one (the green ★) unless another one is chosen in its list, and only in those ticked *write*. **Add a
+  folder…** opens a folder browser (the home folder, each external disk, the whole machine), where a new folder can
+  also be made. A folder on an external disk is kept as the UUID of the disk plus the path inside it: it is found
+  again wherever the disk is mounted next time (another label, a second disk of the same name). Taking a folder out of
   the list deletes nothing; it is refused while the night records in it. A folder on the disk of the system is
   accepted as any other (the check says *internal disk, shared with the system*); a folder whose own disk is not
   mounted is refused, so that a night never fills the disk of the system by mistake.
@@ -251,14 +284,20 @@ connected) is under **Details**, on the line of the Wi-Fi.
   it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
   again until it is unplugged. A disk is known by the UUID of its file system, not by its label; **Forget** takes a
   known disk that is not plugged in out of the list.
-- **A disk cut while it was written.** exFAT and FAT have no journal, and only the kernel log says that a volume was not
-  properly unmounted. Campaign therefore mounts them read-only first, reads that log (groups `adm` or
-  `systemd-journal`), and mounts them again for writing when it says nothing; else they stay read-only, with an alert,
-  until **Allow writing…**. A disk found already mounted (by the desktop, or before Campaign was restarted) is looked up
-  in that log from the moment it was plugged in: alert, but it is left as it is mounted. A log that cannot be read says
-  nothing.
+- **A disk cut while it was written.** exFAT and FAT have no journal: writing on damaged tables can lose the files that
+  are still there, and only the kernel log says that a volume was not properly unmounted. Hence the look before
+  writing drawn below (`disks._mount`).
 - Without a desktop session (at boot, over SSH) udisks needs the polkit rule of the install step `polkit-disks`,
   which lets the user of the dashboard mount any external disk.
+
+![Mounting a disk: one with a journal is mounted for writing; an exFAT or FAT one is first mounted read-only, and mounted again for writing only when the kernel log does not say that it was not properly unmounted; else it stays read-only until Allow writing](../assets/diagrams/dev-campaign-mount.svg){ width="100%" }
+
+Two limits of this look:
+
+- The kernel log is read by the members of the groups `adm` or `systemd-journal`. A log that cannot be read says
+  nothing, and the disk is mounted for writing.
+- A disk found already mounted (by the desktop, or before Campaign was restarted) is looked up in that log from the
+  moment it was plugged in. Campaign raises the alert, but leaves the disk as it is mounted.
 
 ### The camera preview, the presets and the names
 
@@ -289,9 +328,9 @@ For a Basler camera, a `.pfs` (Apply & save) is the configuration written into t
 fields of the page, the `.pfs` among them.
 
 **Name of this camera** (same panel): a name of your own for the camera chosen, on this machine (East, Zenith, Roof
-webcam…), saved in `~/.config/meteorlink/camera_names.json`. It is shown in the camera lists and in Monitor and written
-in the night (`config/camera.json`). It names the folder of the camera in each night (`<night>/<name>/`): give it
-before the first night of the camera, so that all its nights use the same folder. Unique on the machine (case
+webcam…), saved in `~/.config/meteorlink/camera_names.json`. It is shown in the camera lists and in Monitor and
+written in the night (`config/camera.json`). It names the folder of the camera in each night (`<night>/<name>/`): give
+it before the first night of the camera, so that all its nights use the same folder. Unique on the machine (case
 ignored); letters, digits, space `_ . -`, 40 at most. Empty: the camera's own name (a demo camera of a playlist, the
 user-defined name of a Basler camera, set in pylon Viewer), else a name made of its model and serial number.
 
@@ -345,7 +384,7 @@ list offers first the presets made for the model of the camera. Those shipped wi
 options are checked while typing against the `--help` of FMDT: an unknown option, a missing value, or one the night
 sets itself (input, output, logs) refuses the save. The preset used is copied into the night
 (`config/fmdt_preset.json`). A camera whose driver cannot feed FMDT (`fmdt = false` in its manifest) records without
-detection: Start says so, and a warning stays in the notification centre during the night.
+detection: Start says so, and a warning stays in the notification center during the night.
 
 **Several cameras.** Each camera records its own night, in its folder `<night>/<its name>/`, with its own runner.
 Above the sections Camera and Detection, a tab per camera to start, and **+ Add a camera** last: it adds a tab with
@@ -374,7 +413,7 @@ by the kernel for memory), when the CPU stays above 90 % for a minute, or above 
 
 **When the night stops by itself.** If the camera driver fails (camera unplugged, program crash, disk error), the
 night runner stops the night, without starting it again: **THE NIGHT STOPPED** is raised as an error in the
-notification centre, with what the driver said, and its sound repeats until someone acknowledges it (opening the
+notification center, with what the driver said, and its sound repeats until someone acknowledges it (opening the
 bell, or the button of the mixer). Not acknowledged, it is raised again when Campaign starts again; acknowledged, it
 stays as a warning until the next night. FMDT is restarted when it ends; when it ends after less than a minute five
 times in a row (a crash loop), the runner gives it up (the same error) and the raw recording goes on:
@@ -401,6 +440,10 @@ starts is ours:
 2. It returns at once: FMDT goes back to its frames.
 3. The real `ffmpeg` encodes them in the background with the very options FMDT gave, one clip at a time on the
    machine, at the lowest priority.
+
+In the picture, compare how long FMDT reads no frame (the middle box of its line), before and after.
+
+![Two time lines: FMDT alone waits 2 to 5 seconds for ffmpeg and the driver drops frames; with clipenc/ffmpeg first in the PATH, FMDT gives its frames to memory and reads on, while the real ffmpeg encodes the clip in the background](../assets/diagrams/dev-campaign-clips.svg){ width="100%" }
 
 The clip is the same file, a few seconds later. FMDT itself is not changed: it gives one frame of the clip per frame
 it reads, so only the encoder kept it waiting.
@@ -433,11 +476,18 @@ changed. Keys: [shortcuts](../users/shortcuts.md#meteor-clip-player).
 
 Module `meteorlink/roles.py` (server), `static/app/roles.js` (page).
 
+The picture shows how a browser goes from one role to the other, and what each role may ask of the server. At the
+left, the machine where no operator password was ever set.
+
+![Without a password everybody is operator; with one, a browser arrives as an observer, becomes an operator with the password and a free name, and an observer again by logging out, after 24 hours unseen, when the dashboard restarts or when somebody changes the password; an observer may use every GET and three POST routes](../assets/diagrams/dev-campaign-roles.svg){ width="100%" }
+
 - A browser is known by a random token in a cookie (`HttpOnly`: the page script never sees it; `SameSite=Strict`:
   another site cannot make the browser act with it).
 - Each login and each logout gives a **new token**: the token used before the login is never promoted.
 - The sessions live in the **memory** of the dashboard. After a restart, the operators are observers again and the
   page says so. An operator not seen for 24 hours logs in again.
+- A **name** stays taken for 2 minutes after its operator was last seen (a page in a background tab is slowed down by
+  the browser); then somebody else can take it, and the old session ends.
 - The password is stored as a salted hash (scrypt, else PBKDF2) in
   `~/.local/state/meteorlink/operator_password.json`, mode `0600`. It is never logged nor returned.
 - Five wrong passwords from one address within a minute, sent one after the other or all at once: that address is
@@ -467,11 +517,15 @@ The server side is `meteorlink/recording/groundtruth.py` (class `Store`) and `me
 
 ### Where the labels are
 
+In `<night>/<camera>/ground_truth/`:
+
 | File | What |
 |---|---|
-| `<night>/<camera>/ground_truth/ground_truth.json` | the labels of the camera for that night (one entry per object) |
-| `<night>/<camera>/ground_truth/ground_truth.history.jsonl` | every change, one JSON line each, never rewritten |
-| `~/.local/state/meteorlink/ground_truth/night_<name>.json` | a copy on the internal disk, with its own history |
+| `ground_truth.json` | the labels of the camera for that night (one entry per object) |
+| `ground_truth.history.jsonl` | every change, one JSON line each, never rewritten |
+
+A copy, with its own history, is kept on the internal disk: `night_<name>.json` in
+`~/.local/state/meteorlink/ground_truth/`.
 
 A label carries `author` (who saved it last) and `created_by` (who made it). Every history line carries `seq` (its
 number), `time_utc`, `action` (`add`, `update`, `delete`, `undo`, `redo`); an add, update or delete carries the label

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 350" role="img" aria-labelledby="t d">
+  <title id="t">Who packs the per-frame logs of a run of FMDT</title>
+  <desc id="d">Four cases. The run ends during the night: the night runner packs it. The night ends: a process of its own packs the runs left, after the night. The machine restarts and the night resumes by itself: the night runner packs the runs left. The machine restarts and the night does not resume: pack them by hand with tools/logz.py pack-night.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="349" rx="12"/>
+  <text class="h" x="20" y="36">What happens</text>
+  <text class="h" x="400" y="36">Who packs frame_logs.logz</text>
+  <text class="h" x="760" y="36">Result</text>
+  <rect class="ok" x="20" y="54" width="320" height="52" rx="6"/>
+  <text class="h" x="180" y="76" text-anchor="middle">The run ends during the night</text>
+  <text class="s" x="180" y="94" text-anchor="middle">FMDT stopped, or was started again</text>
+  <path class="ln" d="M340 80H398" marker-end="url(#a)"/>
+  <rect class="box" x="400" y="54" width="300" height="52" rx="6"/>
+  <text class="h" x="550" y="76" text-anchor="middle">The night runner</text>
+  <text class="s" x="550" y="94" text-anchor="middle">one run at a time, at a low priority</text>
+  <path class="ln" d="M700 80H758" marker-end="url(#a)"/>
+  <rect class="ok" x="20" y="124" width="320" height="52" rx="6"/>
+  <text class="h" x="180" y="146" text-anchor="middle">The night ends</text>
+  <text class="s" x="180" y="164" text-anchor="middle">planned end, or Stop night</text>
+  <path class="ln" d="M340 150H398" marker-end="url(#a)"/>
+  <rect class="box" x="400" y="124" width="300" height="52" rx="6"/>
+  <text class="h" x="550" y="146" text-anchor="middle">A process of its own</text>
+  <text class="s" x="550" y="164" text-anchor="middle">it goes on after the night</text>
+  <path class="ln" d="M700 150H758" marker-end="url(#a)"/>
+  <rect class="wait" x="20" y="194" width="320" height="52" rx="6"/>
+  <text class="h" x="180" y="216" text-anchor="middle">The machine restarts, the night resumes</text>
+  <text class="s" x="180" y="234" text-anchor="middle">Restart automatically… is ticked</text>
+  <path class="ln" d="M340 220H398" marker-end="url(#a)"/>
+  <rect class="box" x="400" y="194" width="300" height="52" rx="6"/>
+  <text class="h" x="550" y="216" text-anchor="middle">The night runner</text>
+  <text class="s" x="550" y="234" text-anchor="middle">all the runs left, once resumed</text>
+  <path class="ln" d="M700 220H758" marker-end="url(#a)"/>
+  <rect class="bad" x="20" y="264" width="320" height="52" rx="6"/>
+  <text class="h" x="180" y="286" text-anchor="middle">The machine restarts, no resume</text>
+  <text class="s" x="180" y="304" text-anchor="middle">not ticked, or the end is past</text>
+  <path class="ln" d="M340 290H398" marker-end="url(#a)"/>
+  <rect class="app" x="400" y="264" width="300" height="52" rx="6"/>
+  <text class="h" x="550" y="286" text-anchor="middle">You</text>
+  <text class="s" x="550" y="304" text-anchor="middle">tools/logz.py pack-night &lt;night&gt;</text>
+  <path class="ln" d="M700 290H758" marker-end="url(#a)"/>
+  <rect class="group" x="760" y="54" width="220" height="262" rx="8"/>
+  <text class="c" x="870" y="160" text-anchor="middle">fmdt/live/&lt;run&gt;/</text>
+  <text class="c" x="870" y="180" text-anchor="middle">frame_logs.logz</text>
+  <text class="s" x="870" y="208" text-anchor="middle">verified against the text files,</text>
+  <text class="s" x="870" y="224" text-anchor="middle">which are left as they are</text>
+</svg>

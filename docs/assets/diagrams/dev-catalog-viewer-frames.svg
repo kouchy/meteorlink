@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="t d">
   <title id="t">How the viewer of a session gets its frames</title>
-  <desc id="d">The page asks /api/replay/info once, then /api/replay/frame.png for each frame, naming the dataset and the session by their ids. Catalog.session turns the ids into a folder of the index, or answers 404 when the dataset is not public, its format has no viewer, or the folder became a link. The information is read once and answered as JSON without any path. A frame waits for one of four decoders, then review.replay_frame reads it from its segment and answers a PNG, or the pixels packed with a header X-Frame-Meta.</desc>
+  <desc id="d">The page asks /api/replay/info once, then /api/replay/frame.png for each frame, naming the dataset and the session by their ids. Catalog.session turns the ids into a folder of the index, or answers 404 when the dataset is not visible to who asks, its format has no viewer, or the folder became a link. The information is read once and answered as JSON without any path. A frame waits for one of four decoders, then review.replay_frame reads it from its segment and answers a PNG, or the pixels packed with a header X-Frame-Meta.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -53,7 +53,7 @@
   <rect class="wait" x="325" y="60" width="160" height="190" rx="6"/>
   <text class="h" x="405" y="112" text-anchor="middle">Catalog.session</text>
   <text class="s" x="405" y="136" text-anchor="middle">d, s → a folder</text>
-  <text class="s" x="405" y="154" text-anchor="middle">public? a viewer</text>
+  <text class="s" x="405" y="154" text-anchor="middle">visible? a viewer</text>
   <text class="s" x="405" y="172" text-anchor="middle">format? not a link?</text>
   <text class="s" x="405" y="196" text-anchor="middle">else 404</text>
   <rect class="box" x="515" y="60" width="200" height="52" rx="6"/>

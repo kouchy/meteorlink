@@ -16,7 +16,8 @@ Everybody who opens the page is an observer. To act:
 2. Give the **operator password** and a **name**, then log in.
 3. The button now reads your name. *Log out*, in the same bubble, makes you an observer again.
 
-The name signs your labels, so two operators connected at the same time cannot have the same one.
+The name signs your labels, so two operators cannot have the same one at the same time. A name stays taken for
+2 minutes after its operator leaves.
 
 The header also shows how many people are connected; its bubble names the operators.
 
@@ -38,7 +39,9 @@ example:
 python3 campaign.py set-operator-password
 ```
 
-It takes effect at once, without a restart. An empty password goes back to the open mode.
+The password has 4 to 128 characters. It takes effect at once, without a restart. From then on you are an observer too:
+click *observer* in the header and log in before you prepare or start a night. The same command with an empty password
+goes back to the open mode.
 
 Afterwards, an operator may change or remove the password from the page (role button, **Change password…**, **Remove
 password…**).
@@ -73,7 +76,7 @@ at the next refresh of that page: within about 5 seconds, with the refresh of �
 | Two people save at the same moment | both changes are kept |
 | Two people edit **the same label** | the last one saved wins; the version before stays in the history |
 | ++ctrl+z++ | undoes your own changes only, and is refused if somebody changed the labels since |
-| Who did what | each label says who made it and who changed it last; the history keeps every change |
+| Who did what | each label says who made it and who changed it last; the history keeps every change. Without a password (*open*), give your name in the role bubble: otherwise your labels are not signed |
 
 The simplest way to share the work is to take a part of the night each.
 

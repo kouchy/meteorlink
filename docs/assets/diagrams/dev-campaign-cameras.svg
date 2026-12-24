@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-labelledby="t d">
+  <title id="t">Two cameras side by side: one runner and one systemd unit each</title>
+  <desc id="d">POST /api/start with two cameras starts them one after the other. Each camera has its own state folder with plan.json and run.json, its own systemd unit with a night runner, a camera driver and FMDT, and its own folder in the night. They share only the night.json of the night, the file of the claimed cores, the clock, and the encoding of the clips, one at a time on the machine. Monitor reads the run.json of each.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="559" rx="12"/>
+  <rect class="app" x="260" y="20" width="480" height="52" rx="6"/>
+  <text class="c" x="500.0" y="42" text-anchor="middle">POST /api/start {"cameras": [East, West]}</text>
+  <text class="s" x="500.0" y="60" text-anchor="middle">launch.start_several: one after the other, each with its own result</text>
+  <path class="ln" d="M400 72V92H255V112" marker-end="url(#a)"/>
+  <rect class="box" x="40" y="114" width="430" height="52" rx="6"/>
+  <text class="c" x="255.0" y="136" text-anchor="middle">&lt;state&gt;/nights/east/</text>
+  <text class="s" x="255.0" y="154" text-anchor="middle">plan.json, run.json, stop.json...</text>
+  <rect class="group" x="20" y="186" width="470" height="206" rx="8"/>
+  <text class="s" x="36" y="208">meteorlink-night@east.service</text>
+  <path class="ln" d="M255 166V218" marker-end="url(#a)"/>
+  <rect class="app" x="105" y="220" width="300" height="52" rx="6"/>
+  <text class="h" x="255.0" y="242" text-anchor="middle">Night runner</text>
+  <text class="s" x="255.0" y="260" text-anchor="middle">the only parent of the two others</text>
+  <path class="ln" d="M150 272V318" marker-end="url(#a)"/>
+  <path class="ln" d="M360 272V318" marker-end="url(#a)"/>
+  <rect class="box" x="40" y="320" width="200" height="52" rx="6"/>
+  <text class="h" x="140.0" y="342" text-anchor="middle">Camera driver</text>
+  <text class="s" x="140.0" y="360" text-anchor="middle">frames of this camera</text>
+  <rect class="box" x="270" y="320" width="200" height="52" rx="6"/>
+  <text class="h" x="370.0" y="342" text-anchor="middle">FMDT</text>
+  <text class="s" x="370.0" y="360" text-anchor="middle">its preset, its values</text>
+  <path class="ln dash" d="M240 346H268" marker-end="url(#a)"/>
+  <path class="ln" d="M255 392V418" marker-end="url(#a)"/>
+  <rect class="box" x="40" y="420" width="430" height="52" rx="6"/>
+  <text class="c" x="255.0" y="442" text-anchor="middle">&lt;folder&gt;/2026-12-13/East/</text>
+  <text class="s" x="255.0" y="460" text-anchor="middle">recording/, fmdt/, acquisition/, time/, config/</text>
+  <path class="ln" d="M600 72V92H745V112" marker-end="url(#a)"/>
+  <rect class="box" x="530" y="114" width="430" height="52" rx="6"/>
+  <text class="c" x="745.0" y="136" text-anchor="middle">&lt;state&gt;/nights/west/</text>
+  <text class="s" x="745.0" y="154" text-anchor="middle">plan.json, run.json, stop.json...</text>
+  <rect class="group" x="510" y="186" width="470" height="206" rx="8"/>
+  <text class="s" x="526" y="208">meteorlink-night@west.service</text>
+  <path class="ln" d="M745 166V218" marker-end="url(#a)"/>
+  <rect class="app" x="595" y="220" width="300" height="52" rx="6"/>
+  <text class="h" x="745.0" y="242" text-anchor="middle">Night runner</text>
+  <text class="s" x="745.0" y="260" text-anchor="middle">the only parent of the two others</text>
+  <path class="ln" d="M640 272V318" marker-end="url(#a)"/>
+  <path class="ln" d="M850 272V318" marker-end="url(#a)"/>
+  <rect class="box" x="530" y="320" width="200" height="52" rx="6"/>
+  <text class="h" x="630.0" y="342" text-anchor="middle">Camera driver</text>
+  <text class="s" x="630.0" y="360" text-anchor="middle">frames of this camera</text>
+  <rect class="box" x="760" y="320" width="200" height="52" rx="6"/>
+  <text class="h" x="860.0" y="342" text-anchor="middle">FMDT</text>
+  <text class="s" x="860.0" y="360" text-anchor="middle">its preset, its values</text>
+  <path class="ln dash" d="M730 346H758" marker-end="url(#a)"/>
+  <path class="ln" d="M745 392V418" marker-end="url(#a)"/>
+  <rect class="box" x="530" y="420" width="430" height="52" rx="6"/>
+  <text class="c" x="745.0" y="442" text-anchor="middle">&lt;folder&gt;/2026-12-13/West/</text>
+  <text class="s" x="745.0" y="460" text-anchor="middle">recording/, fmdt/, acquisition/, time/, config/</text>
+  <rect class="zone" x="20" y="492" width="960" height="48" rx="8"/>
+  <text class="s" x="500" y="512" text-anchor="middle">Shared: night.json of the night, the clock, the file of the claimed cores,</text>
+  <text class="s" x="500" y="530" text-anchor="middle">and the encoding of the clips, one at a time on the machine</text>
+</svg>

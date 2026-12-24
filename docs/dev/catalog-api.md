@@ -11,15 +11,16 @@ MeteorLink Campaign are in [its own page](api.md).
 | Methods | `GET` and `HEAD` everywhere. `POST` only on the routes marked `POST` below. Anything else: 405, `Allow: GET, HEAD` |
 | Names | a dataset, a session, a campaign and an event are named by their **ids** (`d=`, `s=`, `id=`), never by a path |
 | Not visible | a dataset that is not public for who asks is in no answer; its addresses answer 404 `{"error": "not found"}` |
+| A role too low | a `POST`: 403 `{"error": "for a validator only"}`. A `GET` for the team: 404, as if the route did not exist |
 | Errors | JSON `{"error": "..."}`. 400 a bad parameter, 404 nothing of that name, 429 and 503 try later (`Retry-After`), 500 `internal error` (never a traceback nor a path) |
 | Limits of an address | longer than 2000 characters: 414. More than 20 parameters: 400 |
 | A `POST` | JSON only (`Content-Type: application/json`, else 415); an `Origin` that is not the site: 403; a size limit (400); 30 s to arrive (408) |
-| Headers of every answer | `X-Content-Type-Options: nosniff`, a `Content-Security-Policy`, `Referrer-Policy: same-origin` |
+| Headers | a page or JSON: `X-Content-Type-Options: nosniff`, a `Content-Security-Policy`, `Referrer-Policy: same-origin`. A file, an extract or a video: the first two. A redirection, 304, 405, 416: none of them |
 
 **Who** may call a route is one of the five roles, lowest first: visitor, reader, annotator, validator, admin
 (`accounts.CAN`; [Roles](../users/catalog/roles.md)). The routes "with roles" exist only where roles exist: the
 `[accounts]` of `catalog.toml`, or `--dev-roles` in development. On a site without roles they answer 404 (`GET`) or 405
-(`POST`).
+(`POST`), except `POST /api/me/name`, which answers 403: nobody is signed in.
 
 ## Pages
 
@@ -57,7 +58,7 @@ Open to every visitor.
 The page of a session is the viewer of MeteorLink Campaign: it asks the same routes as on Campaign, with ids in the
 place of a folder. The picture shows the way of the two requests it makes most.
 
-![The browser asks the information once and each frame; the server turns the ids into a folder, limits the decoders to four, and answers JSON or the pixels](../assets/diagrams/dev-catalog-viewer-frames.svg){ width="100%" }
+![The browser asks the information once and each frame; the server turns the ids into a folder when the dataset is visible to who asks, limits the decoders to four, and answers JSON or the pixels](../assets/diagrams/dev-catalog-viewer-frames.svg){ width="100%" }
 
 | `GET` | Parameters | Answer |
 |---|---|---|
@@ -89,7 +90,7 @@ Open to every visitor, within the limits of the day ([Downloads](catalog-interna
 | `GET /api/ground_truth.json` | `d`, `s` | the published labels as JSON |
 | `GET /api/gt/export` | `d`, `s` | the published labels as an fmdt-check / fmdt-visu `--gt-path` file |
 
-The two `POST` of the videos are the only ones a site without roles answers.
+The two `POST` of the videos are the only ones that do something on a site without roles.
 
 ## With roles: for everyone
 

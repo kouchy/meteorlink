@@ -23,7 +23,7 @@ Three programs share the catalog folder. The recordings are read by all three an
 | Program | Reads | Writes |
 |---|---|---|
 | `catalog.py index`, `fingerprint` | the descriptions, the recordings | `cache/index.json`, `cache/fingerprints.json` |
-| `catalog.py serve` (the site) | the index, the recordings, `settings.toml`, `roles.toml` | the descriptions, `settings.toml` and `roles.toml` when a page changes them; `thumbnails/`, `proposals/`, `requests/`, `removed/`, `people.json`, `logs/`, `cache/` |
+| `catalog.py serve` (the site) | the index, the recordings, `settings.toml`, `roles.toml` | the descriptions, `catalog.toml` (title, summary, address), `settings.toml` and `roles.toml` when a page changes them; `thumbnails/`, `proposals/`, `requests/`, `removed/`, `people.json`, `logs/`, `cache/` |
 | `catalog.py run-requests` (the runner) | `requests/`, the index, the recordings | `runs/`, the state of each request |
 
 The site loads the index once, and again when its file changes (`Catalog.fresh`, looked at every 5 s): it never walks the data folders
@@ -38,42 +38,44 @@ The home page shows the datasets in time, over whole years: a campaign is a band
 its `end` stretched to its recordings (the same period on its page), holding its datasets; a dataset of no campaign stands alone, in
 orange; the events (showers) are shaded behind, from their `start` to their `end`. The pointer or the focus on one of
 them shows a bubble (the thumbnail and the figures of a dataset; the place, the team and the datasets of a campaign;
-the dates of an event); a click opens the page of the dataset or of the campaign, a click on an event shows its
-datasets in the list. On a touch screen, a first touch shows the bubble (never over the item) and a second one opens.
+the dates of an event), never over the item. A click, or a touch, on a dataset or a campaign keeps the bubble open with
+its links: its page, its campaign, and *Show on the map*, which centres the map on its place (that of its campaign when
+the dataset has none of its own) and marks it for 8 seconds. Escape, a click elsewhere or a second click on the item closes
+it. A click on an event shows its datasets in the list, a second one shows them all again; on a touch screen its first
+touch shows the bubble only.
 The `start` and `end` of an event or a campaign are dates (`2026-12-13`, without quotes): `check` refuses others. The filters of the
 list fade what they leave out. Zoom with the buttons or ⌘/Ctrl + wheel, from the whole period to the hours of a night.
 
 The page of a campaign has its own timeline: one line per dataset, its nights on it, a click opening the viewer of
-that night. A campaign is shown only if one of its datasets is public.
+that night (on a touch screen: a first touch shows the bubble, a second one opens). A campaign is shown only if one of its datasets is public.
 
 ### The map of the places
 
 On the home page and on the page of a campaign or an event (`static/catalog/map.js`):
 the campaigns that say where they were, and the datasets whose `[position]` says it (on the home page, those whose
 campaign has no coordinates; on the page of a campaign, its datasets: the stations of a triangulation). Places
-closer than a few pixels at the zoom shown are one pin, which lists them. Dragged with the mouse or a finger, zoomed
-with its buttons, Ctrl / ⌘ + wheel or + and − (the wheel alone scrolls the page). With the tiles of `[map]` it is a
+closer than 18 pixels at the zoom shown are one pin with their number, which lists them when clicked; a click on a pin
+of one place opens its page. Dragged with the mouse or a finger (or moved with the arrow keys), zoomed with its buttons,
+Ctrl / ⌘ + wheel or + and − (the wheel alone scrolls the page). With the tiles of `[map]` it is a
 map; without, a grid of latitudes and longitudes in the same projection (Mercator). *Places* frames the map on the
 places, *World* shows the whole world, *3D* the Earth as a globe (WebGL, drawn by the page: `globe.js`), turned with
 the mouse, the places on the side seen; the choice is kept for the next pages. The bar under the map sets its
 height (dragged, or ↑ / ↓; a double-click: its usual height), kept for each map. On the home page the map shows the places of the period
 the timeline above shows (zoomed or scrolled; *All*: every place), and says how many of them it shows. When none
-is in that period it says so on the map. A click on a dataset or a campaign of the timeline opens its bubble and
-keeps it, with its links: its page, its campaign, and *Show on the map*, which centres the map on its place (that of
-its campaign when the dataset has none of its own) and marks it a while. Escape or a click elsewhere closes it. Without tiles, the land under the grid
-and on the globe is Natural Earth 1:110m (public domain, `static/catalog/world.js`, made by `dev/world_map.py`).
+is in that period it says so on the map. Without tiles, the land under the grid and on the globe is Natural Earth 1:110m (public domain, `static/catalog/world.js`, made by `dev/world_map.py`).
 
 ### The viewer of a session
 
 The picture shows how a frame comes to the page: by the ids of the dataset and the session, never by a path.
 
-![The browser asks the information once and each frame; the server turns the ids into a folder, limits the decoders to four, and answers JSON or the pixels](../assets/diagrams/dev-catalog-viewer-frames.svg){ width="100%" }
+![The browser asks the information once and each frame; the server turns the ids into a folder when the dataset is visible to who asks, limits the decoders to four, and answers JSON or the pixels](../assets/diagrams/dev-catalog-viewer-frames.svg){ width="100%" }
 
 1. The page `/d/<dataset>/<session>` mounts the viewer (`static/catalog/viewer.js`, `open()`), with the source
    `{kind: 'catalog', d, s}`.
 2. `/api/replay/info?d=&s=` gives what the viewer needs of the session. `Catalog.session` finds the folder in the index;
-   `Handler.read_session` reads it, two sessions at a time at most (`web.SESSIONS`), and keeps the answer of
-   `/api/session` while the index does not change (`web.BODIES`, 8 answers).
+   `Handler.read_session` reads it, two sessions at a time at most (`web.SESSIONS`), and keeps what it read while the
+   index does not change (`web.READ`, 6 sessions). The whole answer of `/api/session`, the other route that reads a
+   session, is kept too (`web.BODIES`, 8 answers).
 3. `/api/replay/frame.png?d=&s=&g=` gives one frame. Its parameters must be numbers (400 otherwise), four frames are
    decoded at a time (`web.DECODERS`; 503 when none is free within 20 s), and `review.replay_frame` reads the frame
    from its segment: the code MeteorLink Campaign runs, given the folder.
@@ -155,7 +157,7 @@ role (visitor, annotator, validator, admin): anyone may then be admin, for devel
 
 ## Downloads
 
-A night weighs terabytes: nothing makes it into an archive on demand. The *Download* menu of the viewer offers:
+A night weighs from hundreds of gigabytes to a few terabytes: nothing makes it into an archive on demand. The *Download* menu of the viewer offers:
 
 - **an extract**: the frames of the object selected with a second on each side (or two seconds around the frame
   shown, or the range typed), at most 2 GB of frames (`downloads.extract_max_gb` of the settings). It is a ZIP holding a session
@@ -250,7 +252,7 @@ is shown on the site. What is kept is checked: the dataset and the session, the 
 their frames (in the session), their points, the times of their frames and a note of one line (300 characters);
 nothing else of the file. The address of the visitor is not kept: only a hash keyed by `proposals/.key` (made once,
 0600), to see that several proposals come from one place. Limits: `proposals.visitor_daily` a day per place (10 by default; an account:
-`proposals.account_daily`), 30 tries per address and hour (counted once the request is read), 20 waiting under one
+`proposals.account_daily`), 30 tries per address and hour (counted before the body is read), 20 waiting under one
 name, 20 from one place, 300 waiting in all, 600 files kept (decided ones
 included: a validator removes them), 6 MB a request, 4 MB a proposal as kept. A place is the IPv4 address, or for
 IPv6 its /56 (what a provider gives one home), or the IPv4 address within it (mapped, 6to4, Teredo). Names and notes
@@ -264,7 +266,7 @@ more objects than `proposals.max_objects` (stars included), or, stars left out (
 objects starting within ten seconds. When the queue holds `waiting_max` proposals, nobody can propose until a validator
 has decided some: the page says so before the dialog (`/api/quota?p=1`, the count read at most every 10 s), the
 server refuses any that comes all the same, and the labels stay in the browser of the visitor (*Export* saves them).
-The tries of an address and its daily limit are counted before the body of a proposal is read, two are read at once at
+The tries of an address and its daily limit are checked first, two bodies are parsed at once at
 most, and a body is at most what `max_objects` objects take; the summaries of the queue are kept in memory while their
 files do not change. Comparing a proposal with the published labels looks at a bounded number of labels per object
 (`recording/proposal.py`: CANDIDATES, WALK) and finds the twins of a file by cells of the tolerances: 10 000 stars take
@@ -326,7 +328,7 @@ The picture shows the three levels, and exactly what goes through SHA-256 at eac
 | a session | `fingerprint.session_fp` | its pieces in order, its image size and format, the files its reader set aside |
 | a set: a dataset, or one of its versions | `fingerprint.combine` | the fingerprints of its sessions; neither their names nor their order |
 
-Computing them reads everything once (about an hour per night on 8 cores). `catalog.py fingerprint` does it, in one
+Computing them reads everything once (about an hour for a night of a 1920 × 1200 camera, on 8 cores). `catalog.py fingerprint` does it, in one
 process per core (`--jobs`), and keeps the result per piece in `cache/fingerprints.json`, with the size and date of
 each file: a piece that did not change is not read again (`fingerprint.known`). The cache is saved every minute, so it
 can be stopped and started again; it never writes in the data.
@@ -389,7 +391,7 @@ As much as possible is administered where a visitor looks, in the colour of the 
   (`/api/admin/fmdt/preview`, built by `runner.command` as the runner builds it), or what is wrong. *Draw its tracks
   live* (checked by default for a session of an hour or less): FMDT then writes a log per frame, slower on a long
   session. The same form is on *Administration > Computations*, for any session. The request waits in `requests/`, fifty at most (the site refuses more, the runner looks at no
-  more), for [the runner](../users/catalog/runner.md): the site never runs a command. Both panels are placed like
+  more), for [the runner](../users/catalog/runner.md): the site never runs FMDT. Both panels are placed like
   those of the viewer: under the timeline, or left or right of the image; panels stacked at one side are parted by
   bars to drag (the share of the height of the two panels around each bar; double-click: equal shares), kept by the
   browser;
@@ -487,11 +489,13 @@ on the whole session:
   --vid-in-path` and the pipe, the four settings of the request, its more settings and its FMDT_EXTRA (checked again:
   the file of the queue is only a file), `--log-path` with live tracks, and the fixed options of the
   night (`--opts`, by default those of the nights of 2026 without their videos: `--mtn-no-reg --trk-all --trk-angle 10
-  --mrp-s-min 6`). FMDT keeps the first occurrence of an option: the more settings of a request override those;
-- when it starts, and each time it looks at the queue, the runner asks its FMDT `--version` and `--help` and writes
-  `runs/runner.json` (program, version line, tag, commits since, commit, sha256 of the program, its options and
-  whether each takes a value, its fixed options, the time): what the site shows before a run is asked, and what
-  FMDT_EXTRA is checked against (again by the runner, with its own reading);
+  --mrp-s-min 6`). FMDT keeps the first occurrence of an option (`src/common/args.c` of FMDT stops at the first one it
+  finds): the more settings of a request override those;
+- when it starts, the runner asks its FMDT `--version` and `--help`, once (`runner.probe`): after a new build of FMDT,
+  start the runner again. It writes the answer in `runs/runner.json` (program, version line, tag, commits since, commit,
+  sha256 of the program, its options and whether each takes a value, its fixed options, the time), and writes it again
+  with a new time at each look at the queue: the time says that it is alive. This is what the site shows before a run is
+  asked, and what FMDT_EXTRA is checked against (again by the runner, with its own reading);
 - while FMDT runs, every 2 s, the runner writes `runs/<id>/live.json`, which the site shows to the visitors of the
   session: how far FMDT went and its meteors, from the line FMDT writes on its stderr for each frame (at no cost);
   with live tracks (`--log-path runs/<id>/.live`), the meteors of the tracks table of its newest complete log (with
@@ -540,7 +544,8 @@ found to be masked, even an older one with parentheses that do not close.
 
 *Administration > Accounts and roles* also lists **who is in the groups** of the roles (those of `roles.toml` and the
 three `meteorlink_*`), with their names when `users_base` is given and the role each one gets; read from the
-directory at most every ten minutes (*Read again*: now).
+directory at most every ten minutes (*Read again*: now). This list and the groups that give a role are two caches
+(`Accounts.members`, `Accounts.groups`, ten minutes each): *Read again* renews the first only.
 
 **A simulated directory for the demonstration.** With `serve --dev-roles`, `directory.dev.toml` in the catalog folder
 is loaded into an LDAP directory in memory (ldap3, with the usual structure: `posixGroup` entries and `memberUid`) and searched by the very
@@ -565,12 +570,15 @@ none is a reader, as a visitor. The groups made for it in the LDAP are `meteorli
 changes the file there (the file before kept as `roles.toml.bak`, comments kept):
 
 ```toml
-[admin]                              # versions, datasets added and removed, settings, roles, logs
+# versions, datasets added and removed, settings, roles, logs
+[admin]
 users = ["jdoe"]
 groups = ["meteorlink_admin"]
-[validator]                          # descriptions, thumbnails, proposals, FMDT again on a session
+# descriptions, thumbnails, proposals, FMDT again on a session
+[validator]
 groups = ["meteorlink_validator"]
-[annotator]                          # proposes labels under the login, with the limits of an account
+# proposes labels under the account
+[annotator]
 groups = ["meteorlink_annotator"]
 ```
 
@@ -593,11 +601,11 @@ A reader is an account in no role: it has the rights of a visitor, the limits of
 reserved to its groups.
 
 Each role has a colour; what a role adds to a page is drawn with a line of that colour and a badge with its name, so
-that an authenticated user sees what a visitor does not.
+that a signed-in user sees what a visitor does not.
 
 The file is read again when it changes; one that cannot be used is never taken (the last good one stays, its error is
 shown to the admins on `/admin`, *Accounts and roles*). The groups of a login are kept 10 minutes; when the directory does not
-answer, the login has its own roles only, and the admins see why. `ldap3` reads the directory
+answer, the groups known before are used, and a login not seen before has its own roles only; the admins see why. `ldap3` reads the directory
 (`python3-ldap3` on Ubuntu; requirements.txt): without it a role given to a group is given to nobody, those given to
 logins hold. `--dev-roles` and `[accounts]` never go together.
 The audit log names the login that acted.
@@ -660,8 +668,8 @@ the last blocks kept (256 MB at most a session). In a container with an index (M
 seeks first; a transport stream (`.ts`, `.mts`, `.m2ts`) or a bare stream (`.h264`, `.h265`, `.mjpeg`) has none and
 ffmpeg's seek lands on the wrong frame there: such a file is decoded from its start, its process kept to read on
 (going back starts again), exact but slower on long files. What ffprobe says of a file is kept while it does not
-change. ffmpeg and ffprobe must be installed (`apt install ffmpeg`); they get their arguments as a list, never
-through a shell, and a name starting with `-` is given with its folder. Colour videos are read as their gray.
+change. ffmpeg and ffprobe must be installed (`apt install ffmpeg`); how they are started, and within which limits:
+[The programs the site starts](catalog-security.md#the-programs-the-site-starts). Colour videos are read as their gray.
 
 An FF file of RMS is the summary of a block of frames (256 by default) in four 8-bit images: the largest value of
 each pixel, the frame where it came, the mean without it, the standard deviation. `rms.py` reads the layout of

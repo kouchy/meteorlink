@@ -28,14 +28,13 @@ small C module of the Viewer) is built on the machine itself by the installer.
 | Machine | Processor | What it did |
 |---|---|---|
 | an Intel mini PC | x86-64 | recorded the Geminids 2026 with a Basler camera |
-| a Raspberry Pi 5 (8 GB, Ubuntu Server) | ARM64 | the small, cheap demonstrator: nights of the demo camera (2048 × 1536 at 25 frames/s) recorded on a USB SSD, followed live in the Viewer through its own Wi-Fi |
+| a Raspberry Pi 5 (8 GB, Ubuntu Server) | ARM64 | the small, cheap demonstrator: nights of the demo camera (2048 × 1536 at 25 frames/s) recorded on a USB SSD with the detection running, nothing dropped, and followed live in the Viewer over Wi-Fi. No real camera has recorded a night on it yet |
 
 What changes on a Raspberry Pi:
 
 - Ubuntu **Server** is the edition tried there: the installation takes two runs with a reboot between them
   ([why](install-campaign.md#on-ubuntu-server-raspberry-pi-5)).
-- Its USB ports give little current. A disk and a camera together go through a **powered USB hub**; a real camera
-  recording together with the USB SSD has not been tried yet on the Pi
+- Its USB ports give little current. A disk and a camera together go through a **powered USB hub**
   ([what was tried](install-rpi5.md)).
 - A Basler camera needs the pylon SDK for **ARM 64 bit** instead of x86 64 bit; the installer says which one.
 
@@ -58,7 +57,7 @@ four states, each state has its question and its default answer, and the step ru
 
 Only three steps are **required** (`packages`, `linger`, `service`). The others are **recommended** (the default
 answer is *yes*) or **optional** (*no*, unless the machine shows that the step is of use: a GPS receiver or a Basler
-camera plugged in). MeteorLink runs without them and says what it then leaves out.
+camera plugged in, a compiler for `decoder`). MeteorLink runs without them and says what it then leaves out.
 
 ## Desktop or Server edition
 
@@ -71,10 +70,12 @@ one it is on and leaves out what only a desktop needs (the remote desktop, the G
 
 ## Python packages only
 
-On the field machine, `install.sh` installs the packages from Ubuntu (`python3-numpy`, ...). Anywhere else, in a
-virtual environment of its own:
+On the field machine, `install.sh` installs the packages from Ubuntu (`python3-numpy`, ...). Anywhere else, get
+MeteorLink, then install them in a virtual environment of its own:
 
 ```bash
+git clone https://github.com/kouchy/meteorlink
+cd meteorlink
 python3 -m venv ~/.venvs/meteorlink
 ~/.venvs/meteorlink/bin/pip install -r requirements.txt
 ```

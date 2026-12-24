@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-labelledby="t d">
   <title id="t">The folder of a night</title>
-  <desc id="d">A night is a folder named after the date of its evening. It holds night.json and one folder per camera. The folder of a camera holds recording (segments and frame times, written by the camera driver), acquisition (session, summary and logs), config (the camera, the FMDT preset, the camera settings), time (chrony and GPS records, written by the night runner), fmdt (one folder per run, meteor clips) and ground_truth (the labels, written by Replay).</desc>
+  <desc id="d">A night is a folder named after the date of its evening. It holds night.json and one folder per camera. The folder of a camera holds recording (segments and frame times, written by the camera driver), acquisition (session, summary and logs), config (the camera, the FMDT preset, the camera settings), time (chrony and GPS records, written by the night runner), fmdt (one folder per run, meteor clips) and ground_truth (the labels, written by the Viewer).</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }

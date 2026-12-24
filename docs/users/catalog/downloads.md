@@ -1,7 +1,7 @@
 # Download
 
-A night weighs hundreds of gigabytes. Most of the time you want one meteor: the **Download** menu of the viewer, at the
-top right of a session, is made for that. No account is needed.
+A night weighs from hundreds of gigabytes to a few terabytes. Most of the time you want one meteor: the **Download**
+menu of the viewer, at the top right of a session, is made for that. No account is needed.
 
 ## What to choose
 
@@ -55,14 +55,27 @@ to measure.
 
 ## The whole session
 
-Click **Copy the wget command** (or *curl* on Windows) and paste it in a terminal. It takes every file, and goes on where
-it stopped if you run it again:
+Click **Copy the wget command** (**Copy the curl command** on Windows) and paste it in a terminal. It takes every
+file, and goes on where it stopped if you run it again:
 
-=== "Linux, macOS"
+=== "Linux"
 
     ```bash
-    wget -x -nH --cut-dirs=1 -c -i "https://SITE/api/manifest?d=DATASET&s=SESSION"
+    wget -x -nH --cut-dirs=1 -c \
+      -i "https://SITE/api/manifest?d=DATASET&s=SESSION"
     ```
+
+=== "macOS"
+
+    A Mac has `curl`, not `wget`:
+
+    ```bash
+    curl -s "https://SITE/api/manifest?d=DATASET&s=SESSION&fmt=curl" \
+      | curl -K -
+    ```
+
+    To have it ready to copy, choose **curl** under **Download** on the page of the dataset: from then on the menu of the
+    viewer gives the curl command too.
 
 === "Windows"
 
@@ -96,6 +109,7 @@ They keep the site usable by everyone; the administrator may change them
 | Videos in a day | 10 for a visitor, 50 for an account |
 | Extracts in ten minutes | 20 from one address |
 
-When the site is busy it says when to try again, and a download tool waits by itself.
+When the site is busy or a limit is reached, the page says when to try again. A download tool stopped that way loses
+nothing: run the same command again later, it goes on where it stopped.
 
 The content of each file and the exact limits: [Inside the Catalog](../../dev/catalog-internals.md#downloads).

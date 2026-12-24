@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
   <title id="t">How a Reader follows a segment that grows</title>
-  <desc id="d">Top: a segment being written holds its header of 64 bytes, then whole records, then a record that is not entirely there yet. Reader.refresh walks the records from where the last scan stopped, and a record counts only when it is entirely in the file. Bottom: a closed segment ends with an index of the offsets of the records and a footer of 32 bytes. Reader.refresh reads the footer, which gives the number of frames and where the index is; the index is read at the first frame asked.</desc>
+  <desc id="d">Top: a segment being written holds its header of 64 bytes, then whole records, then a record that is not entirely there yet. Reader.refresh walks the records from where the last scan stopped (the end of the last whole record), and a record counts only when it is entirely in the file. Bottom: a closed segment ends with an index of the offsets of the records and a footer of 32 bytes. Reader.refresh reads the footer, which gives the number of frames and where the index is; the index is read at the first frame asked.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -52,7 +52,7 @@
   <rect class="zone" x="594" y="56" width="150" height="44" rx="6"/>
   <text class="s" x="669" y="83" text-anchor="middle">record n: not whole</text>
   <text class="s" x="79" y="118" text-anchor="middle">64 bytes</text>
-  <path class="ln" d="M468 150V104" marker-end="url(#a)"/>
+  <path class="ln" d="M592 150V104" marker-end="url(#a)"/>
   <text class="s" x="24" y="168">_scan_pos: where the last scan stopped. refresh() goes on from there when the size of the file changed:</text>
   <text class="s" x="24" y="186">16 bytes of record header (magic, payload size, CRC, frame number), then the payload is jumped over.</text>
   <text class="s" x="24" y="204">A record counts when all its payload is in the file: the writer sends each frame to the file at once.</text>
@@ -69,7 +69,7 @@
   <text class="c" x="595" y="293" text-anchor="middle">index: 8 + 8 n bytes</text>
   <rect class="app" x="724" y="266" width="150" height="44" rx="6"/>
   <text class="c" x="799" y="293" text-anchor="middle">footer: 32 bytes</text>
-  <path class="ln" d="M787 328C720 352 640 352 590 316" marker-end="url(#a)"/>
+  <path class="ln" d="M799 310C799 340 595 340 595 314" marker-end="url(#a)"/>
   <text class="s" x="24" y="360">refresh() reads the footer alone: the number of frames, where the index is, the CRC of the index.</text>
   <text class="s" x="24" y="378">The index (the offset of every record) is read at the first frame asked; damaged, the records are walked.</text>
 </svg>

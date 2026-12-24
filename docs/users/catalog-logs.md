@@ -23,12 +23,12 @@ The files, one by one:
 | `runs/<request>/run.json` | the runner | the request, the command, the levels used, frames, times, exit code |
 | `runs/runner.json` | the runner | the FMDT program it runs (version, commit, SHA-256, options) and when it last looked at the queue. Rewritten at every look |
 | `cache/quota.json` | the site | what each place used today (keyed hashes, no address). Forgotten at 00:00 UTC |
-| standard output and error | `catalog.py serve` | its start and its errors; with `-v`, one line per request. To the terminal, or the journal of systemd |
+| standard output and error | `catalog.py serve` | its start, or why it refuses to start; with `-v`, one line per request. To the terminal, or the journal of systemd |
 
 ## Who may read them
 
 `logs/` is created with mode `0750` and each log with mode `0640`: readable by the account of the catalog and its
-group only, never by the other accounts of the machine (the audit names the authenticated users and the places that
+group only, never by the other accounts of the machine (the audit names the signed-in users and the places that
 proposed labels). The site shows the last 500 lines of the audit (**Audit log**), and what was downloaded per dataset
 (**Downloads**), on *Administration*, to the admins only.
 
@@ -72,21 +72,36 @@ When the index could not be updated after an edit, the line also says `"index": 
 ```
 
 `what` is `file` (a file of a session, `range: true` for a part of it, as `wget -c` asks), `extract` (frames in a
-zip) or `video`. A line that cannot be written never stops a download.
+zip) or `video`. The line of a video does not say its dataset: the tab **Downloads** counts the videos together, on the
+row `?`. A line that cannot be written never stops a download.
 
 ## Reading them
 
 ```bash
-tail -f CATALOG/logs/audit.jsonl | jq -c '{utc, who, action}'              # follow the actions
-jq -r 'select(.action|startswith("dataset.")) | [.utc,.who,.action,.dataset] | @tsv' CATALOG/logs/audit.jsonl
-jq -s 'group_by(.dataset) | map({dataset: .[0].dataset, GB: (map(.bytes)|add/1e9)})' CATALOG/logs/downloads.jsonl
+# follow the actions
+tail -f CATALOG/logs/audit.jsonl | jq -c '{utc, who, action}'
+
+# who changed the datasets
+jq -r 'select(.action | startswith("dataset."))
+       | [.utc, .who, .action, .dataset] | @tsv' \
+  CATALOG/logs/audit.jsonl
+
+# gigabytes per dataset (null: the videos)
+jq -s 'group_by(.dataset)
+       | map({dataset: .[0].dataset, GB: (map(.bytes) | add / 1e9)})' \
+  CATALOG/logs/downloads.jsonl
 ```
 
 ## The server's own output
 
-`catalog.py serve` prints its start and its errors on the standard error. With `-v` it also prints one line per
-request (the address of the connection, the path, the status), as `http.server` does: useful while testing, too
-much on a public site, where the front server (nginx) keeps the access log.
+| What | Where | When |
+|---|---|---|
+| the address of the site, what is weak in its accounts, the code of a first installation | standard output | at each start |
+| `error: …`, why it refuses to start | standard error | at a start that fails |
+| a line per request (the address of the connection, the path, the status), and the errors met while answering | standard error | with `-v` only |
+
+Without `-v`, a request that fails leaves no line: start the site with it to find out why a page answers
+`internal error`. It is too much for every day on a public site, where the front server keeps the access log.
 
 The installer runs it as a service of your user, `meteorlink-catalog`; its output is then in the journal:
 

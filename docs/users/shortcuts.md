@@ -18,8 +18,11 @@ The five keys to know first:
     Where a table says ++ctrl++, the ++cmd++ key works too. The other keys are the same.
 
 !!! tip "When the keys do nothing"
-    The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, and nothing with
-    ++ctrl++, ++cmd++ or ++alt++ held, except undo and redo. A list in which you chose with the mouse (Source, Speed,
+    The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, nor just after you tick a
+    box or move a slider (*auto-advance*, *Auto levels*…): click the image to give them back. With ++ctrl++, ++cmd++ or
+    ++alt++ held, only undo and redo work.
+
+    A list in which you chose with the mouse (Source, Speed,
     refresh, Resolution…) gives the keyboard back at once. A list reached with ++tab++ and changed with its own arrows
     keeps the keyboard, to go on choosing: click the image to leave it.
 
@@ -79,9 +82,9 @@ The five keys to know first:
 | ++ctrl+y++ | redo, same as ++ctrl+shift+z++ |
 | drag a handle of the selected label in the image | the square (start) or round (end) point slides along the line of the object; the label then starts or ends at the frame shown |
 | ++shift++ + drag a handle | moves the point freely (position only) |
-| ++shift++ + click on ◀ or ▶ of the playback bar | 25 steps, as ++shift+arrow-left++ / ++shift+arrow-right++ |
+| ++shift++ + click on ‹ or › of the playback bar | 25 steps, as ++shift+arrow-left++ / ++shift+arrow-right++ |
 | drag an end of the selected label in the ground truth lane | its first or last frame |
-| ++esc++ | closes the *Image* and *Draw* panels, the *Show*, *Columns*, *Stats* lists and the bubble of the images per second when one is open; in Campaign also the list of the cameras (**Camera ▾**, above the image of a preview) |
+| ++esc++ | closes the *Image* and *Draw* panels, the *Show*, *Columns*, *Stats* lists and the bubble of the images per second when one is open; in Campaign also the list of the cameras (**Camera: … ▾**, above the image of a preview). Except for the bubble, it also unselects the object or leaves the aim |
 | a click on the images per second | opens its bubble: where the time of a refresh goes; a click elsewhere closes it |
 | a click elsewhere | closes the list of the cameras |
 
@@ -107,12 +110,12 @@ instead of *Objects and ground truth*:
 | left click in the image | on an object: select it (what it is: the ground truth panel) |
 | ++q++ / ++esc++ | unselect (++esc++ leaves the full screen first) |
 
-Keys of the Catalog viewer only, for authenticated users:
+Keys of the Catalog viewer only, for signed-in users:
 
 | Keys | When | What |
 |---|---|---|
-| ++y++ | a proposal of labels is open | accept this object, then the next one |
-| ++x++ | a proposal of labels is open | refuse this object, then the next one |
+| ++y++ | a proposal of labels is open (validators) | accept this object, then the next one |
+| ++x++ | a proposal of labels is open (validators) | refuse this object, then the next one |
 | ++shift+"["++ / ++shift+"]"++ (the keys that type `{` / `}`) | the *Thumbnail* panel is shown | start / end of the thumbnail = the frame shown |
 
 ++"["++ and ++"]"++ alone keep their meaning: the ends of a label.
@@ -139,7 +142,7 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 |---|---|
 | a long press on a button or a value | its explanation (what a mouse shows by hovering); a short tap does it too on what is not a control |
 | one finger on the timeline of the Viewer | go to this frame, travel along the night |
-| two fingers on the timeline, spread or pinched | zoom in / out |
+| two fingers on the timeline, spread or pinched | zoom in / out, unless **Wheel zoom** is off |
 | two quick taps on the timeline | the whole timeline |
 
 ## Other parts of MeteorLink Campaign

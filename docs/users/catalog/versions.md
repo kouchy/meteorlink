@@ -9,8 +9,8 @@ The picture shows the whole life of a dataset. The first row is done once; the s
 
 ## Declare one
 
-1. **Compute the fingerprints**, on the server. It reads every recording once, about an hour per night on 8 cores; you
-   may stop it and start it again, it goes on where it stopped:
+1. **Compute the fingerprints**, on the server. It reads every recording once: count about an hour for a night of a
+   1920 × 1200 camera, on 8 cores. You may stop it and start it again, it goes on where it stopped:
 
     ```bash
     ./catalog.py fingerprint CATALOG

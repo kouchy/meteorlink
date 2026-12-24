@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="t d">
+  <title id="t">One setting, from the manifest to the camera</title>
+  <desc id="d">The table fps of driver.toml gives its label, unit, min, max, default and help. The answer of probe may narrow it for one camera, in its key limits. From both, Campaign builds the field Frame rate (frames/s) of Start and of the Viewer. Campaign checks the value typed against the manifest, the plan of the night keeps it, and the night runner writes it in camera_settings.toml. The driver gets this file with --settings, checks it again, and reads settings fps. A field left empty is not written: the driver takes the default.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="329" rx="12"/>
+  <text class="s" x="20" y="34">driver.toml</text>
+  <rect class="box" x="20" y="46" width="210" height="124" rx="6"/>
+  <text class="c" x="125" y="70" text-anchor="middle">[[settings]]</text>
+  <text class="c" x="125" y="87" text-anchor="middle">name = "fps"</text>
+  <text class="c" x="125" y="104" text-anchor="middle">label = "Frame rate"</text>
+  <text class="c" x="125" y="121" text-anchor="middle">unit = "frames/s"</text>
+  <text class="c" x="125" y="138" text-anchor="middle">min = 1  max = 100</text>
+  <text class="c" x="125" y="155" text-anchor="middle">default = 25</text>
+  <text class="s" x="20" y="212">answer of probe (optional)</text>
+  <rect class="box" x="20" y="224" width="210" height="56" rx="6"/>
+  <text class="c" x="125" y="248" text-anchor="middle">"limits": {"fps": …}</text>
+  <text class="s" x="125" y="265" text-anchor="middle">what this camera takes</text>
+  <text class="s" x="280" y="64">Campaign: Start and Viewer</text>
+  <rect class="app" x="280" y="76" width="200" height="64" rx="6"/>
+  <text class="h" x="380" y="95.5" text-anchor="middle">Frame rate (frames/s)</text>
+  <text class="s" x="380" y="112.5" text-anchor="middle">a number from 1 to 100;</text>
+  <text class="s" x="380" y="129.5" text-anchor="middle">empty: 25</text>
+  <text class="s" x="530" y="64">camera_settings.toml</text>
+  <rect class="box" x="530" y="76" width="200" height="64" rx="6"/>
+  <text class="c" x="630" y="95.5" text-anchor="middle">fps = 30.0</text>
+  <text class="s" x="630" y="112.5" text-anchor="middle">written by the night runner,</text>
+  <text class="s" x="630" y="129.5" text-anchor="middle">an empty field is left out</text>
+  <text class="s" x="780" y="64">The driver</text>
+  <rect class="app" x="780" y="76" width="200" height="64" rx="6"/>
+  <text class="c" x="880" y="95.5" text-anchor="middle">settings["fps"]</text>
+  <text class="s" x="880" y="112.5" text-anchor="middle">checked again, then used</text>
+  <text class="s" x="880" y="129.5" text-anchor="middle">by open() and read()</text>
+  <path class="ln" d="M230 108H278" marker-end="url(#a)"/>
+  <path class="ln" d="M230 252H380V142" marker-end="url(#a)"/>
+  <path class="ln" d="M480 108H528" marker-end="url(#a)"/>
+  <path class="ln" d="M730 108H778" marker-end="url(#a)"/>
+  <rect class="bad" x="530" y="196" width="200" height="64" rx="26"/>
+  <text class="h" x="630" y="215.5" text-anchor="middle">Refused</text>
+  <text class="s" x="630" y="232.5" text-anchor="middle">out of range, wrong type:</text>
+  <text class="s" x="630" y="249.5" text-anchor="middle">nothing is started</text>
+  <path class="ln" d="M480 126H504V228H528" marker-end="url(#a)"/>
+  <text class="s" x="780" y="164">given with --settings</text>
+  <text class="s" x="280" y="304">The page knows no camera: every field comes from the manifest, narrowed by what probe says of the camera.</text>
+</svg>

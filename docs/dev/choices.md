@@ -10,8 +10,9 @@ Each table gives the choice, then its reason; where a choice was made for speed,
 
 MeteorLink Campaign is the same code on x86-64 and on ARM64. It was used during the Geminids 2026 on an x86-64
 mini PC with a Basler camera, and it is tried on a **Raspberry Pi 5** (8 GB, 4 cores, Ubuntu Server 26.04,
-Python 3.14): the small, cheap machine that shows what the software asks of a computer. Many measures of this page
-were made on it: it is the slowest machine Campaign is tried on.
+Python 3.14): the small, cheap machine that shows what the software asks of a computer. The measures of
+this page say on which machine they were made: they compare two ways of doing the same work there, they do not promise
+a speed elsewhere.
 
 | Choice | Why |
 |---|---|
@@ -25,7 +26,7 @@ were made on it: it is the slowest machine Campaign is tried on.
 |---|---|
 | Python 3.11+, servers on `http.server` (`ThreadingHTTPServer`) | in every Ubuntu; no framework to install, upgrade or learn; a route is a method that reads a request and writes an answer |
 | numpy as the only required package of the Catalog; Campaign runs with Python alone and uses numpy when it is there | fast frame reading and images; packaged by Ubuntu (`python3-numpy`), so the field machine needs no `pip` |
-| one optional C file (`recording/fastpix.c`), called through ctypes | on a Raspberry Pi 5, a compressed `Mono12p` frame is decompressed and checked for display in 5 ms instead of about 20 (a `Mono8` frame, during a night: 5 ms instead of 17), its bit planes for the page are made in 4 ms instead of 14, and the other threads run meanwhile. There the memory limits the images per second, not the processor: four images made at once took 35 ms each with numpy, 10 ms with this file, which reads and writes each image once. Plain C, vectorized by the compiler; built by the installer (step `decoder`), tried when it is loaded, and Python and numpy do the same work without it. [How it is used](modules/recording.md#a-frame-from-the-disk-to-the-bytes-sent) |
+| one optional C file (`recording/fastpix.c`), called through ctypes | measured on a Raspberry Pi 5: a compressed `Mono8` frame is decompressed and checked in 5 ms instead of 17 during a night, a whole 1920 × 1200 image is ready in 15 ms instead of 24, and in 10 ms instead of 35 when the page asks four at once. Each image is written once in memory, and the other threads run meanwhile. Plain C, vectorized by the compiler; built by the installer (step `decoder`), tried when it is loaded, and Python and numpy do the same work without it. [How it is used](modules/recording.md#a-frame-from-the-disk-to-the-bytes-sent) |
 | Every other package optional, and said in `requirements.txt` | `zstandard` before Python 3.14 (zstd is in the standard library from 3.14), `lz4`, `ldap3` for the accounts of the Catalog: a feature that lacks its package says so, the rest works |
 | Processes and files, not a database | a night is a folder that can be copied and read without MeteorLink; the state of a server is in JSON files written atomically (temporary file, then rename) |
 | TOML for every file a person edits | the standard library reads it (`tomllib`); what the site changes is changed in the text of the file (`catalog/tomledit.py`), so that the comments an admin wrote stay |
@@ -39,28 +40,29 @@ were made on it: it is the slowest machine Campaign is tried on.
 | One stylesheet of **design tokens** (`static/ui/tokens.css`) | every colour and size is a variable; themes are sets of values: *outdoor* (nearly black, for the eyes at night), *indoor*, *light* |
 | Every length in `rem` | "Interface size" scales the whole interface at once |
 | Icons inlined from Lucide (ISC) | one file, no request, the colour of the text |
-| WebGL for the globe, Canvas 2D for the frames | no library; a frame is drawn from the 8-bit image the server makes of it with the display settings of the page (gain, levels, curve, resolution) |
+| WebGL for the globe, Canvas 2D for the frames | no library; the server makes an 8-bit image of a frame (gain, resolution); its levels and curve are in the pixels of a PNG, and in a table the page applies for the compact form (below) |
 
 ## The path of an image, from the disk to the screen
 
 The Viewer shows a night at the frame rate of the camera, live too, from a small machine over Wi-Fi. Each step of
 that path was measured, then changed. The whole path, with its pictures:
 [on the machine](modules/recording.md#a-frame-from-the-disk-to-the-bytes-sent),
-[in the page](modules/front.md#a-frame-from-the-answer-to-the-canvas).
+[in the page](modules/front.md#a-frame-from-the-answer-to-the-canvas); the times of every step together, during a night:
+[the bubble of the images per second](modules/front.md#where-the-time-of-an-image-goes).
 
 | Choice | Why | Measure |
 |---|---|---|
-| A frame stored as it is (`Mono8`, `Mono12`, `Mono16`) is decompressed and checked in C, straight into the array the image is made from (`fastpix_frame`) | no copy, the CRC while the bytes are in the cache | Raspberry Pi 5, during a night: 5 ms instead of 17 |
-| A `Mono12p` frame is stored split (`split12p`), and only its planes are decompressed for display (`fastpix_planes`) | the plane of the high bits is the image shown; the frame is rebuilt by small pieces only to check its CRC | Raspberry Pi 5: 5 ms instead of about 20 |
-| The image is sent as **bit planes** with its table of levels, compressed, instead of a PNG | a dark sky uses few values, so few planes; the planes are made in C in one pass | deflate: about 1.5 times fewer bytes than the PNG; the planes in 4 ms instead of 14 |
-| **zstd** level 1 for that transfer, offered when Python has it (3.14) | smaller and quicker to make than deflate | 10 to 25 % smaller on the frames of the Geminids 2026, 4 to 10 times faster to make |
-| The page decompresses zstd in **WebAssembly** (`zstd.wasm`), and the same module rebuilds the pixels (`zd_image`); JavaScript does the same when the module cannot be used | the planes are already in the memory of the module | 1920 × 1200, Chrome on a laptop: 11.9 to about 5.3 ms per image in the page |
-| **No `ImageBitmap`** of such an image: its pixels go straight to the canvas (`putImageData`) | a bitmap is one more copy by the browser | that copy took 4 ms for 1920 × 1200 |
-| The page does not ask the browser for the size of the image at every frame | the question made the browser lay out the whole page, list of the night included | a frame drawn in 1 ms instead of 5.5 |
-| The dashboard keeps the connections of a browser open (HTTP/1.1) | no handshake and no slow start of TCP for each image | 38 to 28 ms per image on a Wi-Fi link |
-| Images are asked ahead: 4 at once in a playback, 3 for the live image | the machine makes one while another travels | a playback showed 15 images per second of 24.8 when one was asked at a time |
+| A frame stored as it is (`Mono8`, `Mono12`, `Mono16`) is decompressed and checked in C, straight into the array the image is made from (`fastpix_frame`) | no copy of the frame, and one call for the two steps | measured on a Raspberry Pi 5 during a night: 5 ms instead of 17 |
+| A `Mono12p` frame is stored split (`split12p`), and only its planes are decompressed for display (`fastpix_planes`) | the plane of the high bits is the image shown; the frame is rebuilt by small pieces only to check its CRC | not measured alone |
+| The image is sent as **bit planes** with its table of levels, compressed, instead of a PNG | a dark sky uses few values, so few planes; the planes are made in C in one pass | about 1.5 times fewer bytes than the PNG with deflate; measured on a Raspberry Pi 5, a 1920 × 1200 image is ready in 15 ms with the planes made in C, 24 without |
+| **zstd** level 1 for that transfer, offered when Python has it (3.14) | smaller and quicker to make than deflate | measured on the frames of the Geminids 2026: 10 to 25 % smaller, 4 to 10 times faster to make |
+| The page decompresses zstd in **WebAssembly** (`zstd.wasm`), and the same module rebuilds the pixels (`zd_image`); JavaScript does the same when the module cannot be used | the planes are already in the memory of the module | measured in Chrome on a laptop, 1920 × 1200: from 11.9 to about 5.3 ms per image in the page |
+| **No `ImageBitmap`** of such an image: its pixels go straight to the canvas (`putImageData`) | a bitmap is one more copy by the browser | that copy took 4 ms for 1920 × 1200 (`overlays.js`, `rUnpack`) |
+| The page does not ask the browser for the size of the image at every frame | the question made the browser lay out the whole page, list of the night included | measured in Chrome on a laptop, 1920 × 1200, with the line above: a frame drawn in 1 ms instead of 5.5 |
+| The dashboard keeps the connections of a browser open (HTTP/1.1) | no handshake and no slow start of TCP for each image | measured on a Wi-Fi link: from 38 to 28 ms per image |
+| Images are asked ahead: 4 at once in a playback, 3 for the live image | the machine makes one while another travels | measured with a Raspberry Pi and a Wi-Fi link: a playback showed 15 images per second of 24.8 when one was asked at a time |
 | A compressed segment is **flushed after every frame** by its writer (`segz.Writer`) | the buffer of Python has the size of a block of the file system, 1 MB on an exFAT disk: frames of 35 kB reached the file 30 at a time | the live image followed a camera at 25 images per second at one image per second |
-| The labels of a night are asked every 2 s at most, and found by the name of their segment | each answer kept the machine busy, with no image leaving it meanwhile | 0.2 s per answer on a Raspberry Pi 5 for 335 segments and 269 labels; five times faster now |
+| The labels of a night are asked every 2 s at most, and found by the name of their segment | each answer kept the machine busy, with no image leaving it meanwhile | measured on a Raspberry Pi 5, 335 segments and 269 labels: 0.2 s per answer before, five times faster now |
 
 ## A night comes before the page
 
@@ -69,8 +71,8 @@ Nothing a person does in the page may cost a frame of the camera.
 | Choice | Why |
 |---|---|
 | The night runs in its own systemd unit, apart from the dashboard | the page, or the dashboard itself, may stop: the night goes on ([Inside Campaign](campaign-internals.md#a-night-does-not-depend-on-the-page)) |
-| During a night, the images and videos the page asks are made at a low priority, one at a time for four processors (`machine/cores.py`) | many people connected do not delay the frames of the camera |
-| The clips of the meteors are encoded aside (`campaign/clipenc/ffmpeg`, put before ffmpeg in the `PATH` of FMDT) | FMDT waited 2 to 5 s for each clip on a Raspberry Pi 5 and read no frame meanwhile; it now goes on at once, and the clip is the same file a few seconds later |
+| During a night, the images and videos the page asks are made at a low priority: the images one at a time for four processors (`machine/cores.py`), the videos one at a time (`VIDEO_LOCK` of `web.py`) | many people connected do not delay the frames of the camera |
+| The clips of the meteors are encoded aside (`campaign/clipenc/ffmpeg`, put before ffmpeg in the `PATH` of FMDT) | measured on a Raspberry Pi 5, FMDT waited 2 to 5 s for each clip and read no frame meanwhile; it now goes on at once, and the clip is the same file a few seconds later |
 | The mode **Performance during nights** of the processor is kept by the dashboard (`machine/cpu.py`), not by the root program | the root program of the install step `cpu` knows two modes and is used as it is: the dashboard asks it for Performance when a night starts and for Automatic when it ends. No new install step, nothing more runs as root |
 | A core may be kept for each camera (Machine, Processor; off by default) | a frame that nobody takes is lost: the part of the driver that takes the frames has a physical core of its own, and FMDT, the packing and Campaign stay on the others |
 

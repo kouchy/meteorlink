@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="t d">
+  <title id="t">The pre-flight checks: which question the page asks, and what a failed check changes</title>
+  <desc id="d">A click on Start asks GET /api/preflight for each camera. A check in error gives the question Start anyway?; else a check that carries appends gives Add to a folder that exists already?; else Start the night?. When the operator goes on despite an error, three things may happen. Nothing refuses: the GPS has no fix, one hour or less is left on the disk, a preview of the camera runs. POST /api/start refuses: the folder cannot be written, the night is in layout 2, the camera is not seen or records already, a setting or a check of the driver is wrong. The night runner refuses: the clock is not synchronized, the disk of a custom output folder is not mounted.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="499" rx="12"/>
+  <rect class="box" x="20" y="82" width="180" height="52" rx="6"/>
+  <text class="h" x="110.0" y="104" text-anchor="middle">Start is clicked</text>
+  <text class="s" x="110.0" y="122" text-anchor="middle">one tab per camera</text>
+  <path class="ln" d="M200 108H238" marker-end="url(#a)"/>
+  <rect class="app" x="240" y="82" width="230" height="52" rx="6"/>
+  <text class="c" x="355.0" y="104" text-anchor="middle">GET /api/preflight</text>
+  <text class="s" x="355.0" y="122" text-anchor="middle">checks.preflight, per camera</text>
+  <path class="ln" d="M470 108H500V46H628" marker-end="url(#a)"/>
+  <path class="ln" d="M470 108H628" marker-end="url(#a)"/>
+  <path class="ln" d="M500 108V170H628" marker-end="url(#a)"/>
+  <rect class="bad" x="630" y="20" width="350" height="52" rx="6"/>
+  <text class="h" x="805.0" y="42" text-anchor="middle">Start anyway?</text>
+  <text class="s" x="805.0" y="60" text-anchor="middle">the button: Start despite the failed checks</text>
+  <text class="s" x="564" y="39" text-anchor="middle">an error</text>
+  <rect class="wait" x="630" y="82" width="350" height="52" rx="6"/>
+  <text class="h" x="805.0" y="104" text-anchor="middle">Add to a folder that exists already?</text>
+  <text class="s" x="805.0" y="122" text-anchor="middle">the button: Add to the existing recording</text>
+  <text class="s" x="564" y="101" text-anchor="middle">else appends</text>
+  <rect class="ok" x="630" y="144" width="350" height="52" rx="6"/>
+  <text class="h" x="805.0" y="166" text-anchor="middle">Start the night?</text>
+  <text class="s" x="805.0" y="184" text-anchor="middle">the warnings are listed</text>
+  <text class="s" x="564" y="163" text-anchor="middle">else</text>
+  <rect class="group" x="20" y="222" width="960" height="258" rx="8"/>
+  <text class="h" x="36" y="248">A check in error, and the operator goes on all the same</text>
+  <rect class="ok" x="40" y="264" width="300" height="52" rx="6"/>
+  <text class="h" x="190.0" y="286" text-anchor="middle">Nothing refuses it</text>
+  <text class="s" x="190.0" y="304" text-anchor="middle">the night starts</text>
+  <text class="s" x="190" y="344" text-anchor="middle">the GPS has no fix</text>
+  <text class="s" x="190" y="368" text-anchor="middle">1 h or less left on the disk</text>
+  <text class="s" x="190" y="392" text-anchor="middle">a preview of this camera runs</text>
+  <text class="s" x="190" y="416" text-anchor="middle">(the start stops it)</text>
+  <rect class="bad" x="350" y="264" width="300" height="52" rx="6"/>
+  <text class="h" x="500.0" y="286" text-anchor="middle">POST /api/start refuses</text>
+  <text class="s" x="500.0" y="304" text-anchor="middle">400 or 409, nothing is started</text>
+  <text class="s" x="500" y="344" text-anchor="middle">the folder cannot be written</text>
+  <text class="s" x="500" y="368" text-anchor="middle">the night is in layout 2</text>
+  <text class="s" x="500" y="392" text-anchor="middle">the camera is not seen, or records</text>
+  <text class="s" x="500" y="416" text-anchor="middle">a setting outside the manifest</text>
+  <text class="s" x="500" y="440" text-anchor="middle">a check of the driver in error</text>
+  <rect class="bad" x="660" y="264" width="300" height="52" rx="6"/>
+  <text class="h" x="810.0" y="286" text-anchor="middle">The night runner refuses</text>
+  <text class="s" x="810.0" y="304" text-anchor="middle">status refused, nothing recorded</text>
+  <text class="s" x="810" y="344" text-anchor="middle">the clock is not synchronized</text>
+  <text class="s" x="810" y="368" text-anchor="middle">(unless the start was forced)</text>
+  <text class="s" x="810" y="392" text-anchor="middle">the disk of a custom output</text>
+  <text class="s" x="810" y="416" text-anchor="middle">folder is not mounted</text>
+</svg>

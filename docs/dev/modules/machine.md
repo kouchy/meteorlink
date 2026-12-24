@@ -77,13 +77,14 @@ sounds.start()
 cpu.start()   # the choice "performance during the nights" follows the nights
 ```
 
-Four of these lines start a thread that watches something for the whole life of Campaign:
+Four of these lines start something that watches for the whole life of Campaign (one thread each, several for the
+sounds):
 
 | Started by | Looks every | What for |
 |---|---|---|
 | `machine.start()` | 10 s | the preferred Bluetooth speaker, connected again; the order of the audio outputs |
 | `netconf.start()` | 15 s | the order of the sources of Internet, the source in use |
-| `sounds.start()` | 5 s and 0.25 s | new alerts; new meteor clips of the running night |
+| `sounds.start()` | 5 s and 0.25 s | new alerts; new meteors of the running nights; a Bluetooth speaker kept awake |
 | `cpu.start()` | 5 s | the mode *Performance during nights* |
 
 They are drawn with the rest of Campaign in
@@ -138,9 +139,12 @@ reads them, and the `parse_*` functions are pure:
 ```python
 from meteorlink.machine import machine
 
-facts = machine.net_gather()                                         # nmcli, iw, ip, ss, grdctl: named fields only
-dev = machine.client_iface(machine.net_run, "10.42.0.12")            # the interface this browser comes through
-view = machine.net_view(facts, client="10.42.0.12", host="10.42.0.1:8765", client_dev=dev)   # what the page shows
+# nmcli, iw, ip, ss, grdctl: named fields only
+facts = machine.net_gather()
+# the interface this browser comes through
+dev = machine.client_iface(machine.net_run, "10.42.0.12")
+# what the page shows
+view = machine.net_view(facts, client="10.42.0.12", host="10.42.0.1:8765", client_dev=dev)
 ```
 
 `view["net"]` lists the interfaces (`ifaces_view`): `kind` is `ethernet`, `wifi`, `usb` (a phone shared by USB, found
@@ -183,9 +187,12 @@ change that stays.
 ```python
 from meteorlink.machine import netconf
 
-netconf.apply({"iface": "enp3s0", "role": "server", "address": "10.44.0.1/24"}, client="10.42.0.57")
-netconf.confirm()          # keep it; netconf.undo() puts it back now; nothing: NetworkManager undoes it at 120 s
-netconf.status()           # {"pending": {..., "remaining_s"}, "last": {"what", "outcome"}, "rescue", "rollback_s"}
+netconf.apply({"iface": "enp3s0", "role": "server", "address": "10.44.0.1/24"},
+              client="10.42.0.57")
+# keep it; netconf.undo() puts it back now; neither: NetworkManager undoes it at 120 s
+netconf.confirm()
+# {"pending": {..., "remaining_s"}, "last": {"what", "outcome"}, "rescue", "rollback_s"...}
+netconf.status()
 ```
 
 #### What is refused before anything runs
@@ -236,9 +243,9 @@ cases:
   place of its profile, unless that profile is the one in use and the clone is not (the clone is deleted).
 - A profile bound to another interface, or in use on one, is never taken from it.
 
-The connections made are `meteorlink-<interface>` and `meteorlink-wifi-<network>` (a short hash added when two
-names of networks give the same profile name). A network that already has a client profile (made by the installer or
-by hand) is joined with that one.
+The connections made are `meteorlink-<interface>` (an Ethernet port), `meteorlink-<interface>-ap` (a new access point)
+and `meteorlink-wifi-<network>` (a short hash added when two names of networks give the same profile name). A network
+that already has a client profile (made by the installer or by hand) is joined with that one.
 
 #### Wi-Fi: the known networks and the access point
 
@@ -295,6 +302,11 @@ When several interfaces reach Internet (a cable, a Wi-Fi, a phone), the operator
 interfaces kept in `~/.config/meteorlink/internet.json`. `usb` stands for any phone shared by USB, found by its
 driver (`rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…) since its interface name changes with the phone; a USB
 Ethernet adapter on `cdc_ether`/`cdc_ncm` counts as one too.
+
+Linux already chooses between several default routes: it takes the one of lowest metric. So the order needs no switch
+of our own, only the right metrics. The picture shows four interfaces, three of them in the order.
+
+![Four interfaces with a default route: enp3s0, wlan0 and usb, in the order, have the metrics 20, 25 and 30; enp4s0, left out, keeps the 100 of NetworkManager; Linux takes the lowest metric that has a route](../../assets/diagrams/dev-machine-inet-order.svg){ width="100%" }
 
 The watcher of `netconf` applies it every 15 s (never while a change is being made or waits, nor while
 NetworkManager holds a checkpoint):
@@ -369,7 +381,8 @@ is a time line: the band is the mode of the processor, the green bar under it th
   the processor is not in the mode the choice wants: this is what puts *automatic* back when the night ends, or
   after a restart of Campaign with no night.
 - A change the root program refuses is not asked again for 5 minutes (`RETRY_S`).
-- "A night runs" is read from the processes (`timesource.night_running()`), the same test as the root programs.
+- "A night runs" is read from the processes (`timesource.night_running()`), the same test as the root program of the
+  time source. The root program of the processor does not look: `cpu.change` is what refuses.
 
 ### cores: the acquisition out of the way of the rest
 
@@ -485,18 +498,23 @@ st = timesource.state()              # and what chronyc sees; st["can_change"], 
 code, answer = timesource.change({"mode": "gps", "servers": None})   # POST /api/machine/timesource
 ```
 
-`campaign/checks.py` uses `config()` too: the clock check of the pre-flight warns when the GPS is not the source
-chosen.
+`campaign/checks.py` uses `config()` too: on a machine that has a GPS, the clock check of the pre-flight warns when the
+GPS is not the source chosen.
 
 ### sounds: one bank, played by the machine and by the browsers
 
 Every sound is rendered once to a WAV file (numpy) in `STATE_DIR/sounds`; the browsers load the same files
 (`/api/sounds/<id>.wav`), so the machine and the pages play the same sound. On the machine, a PipeWire stream
 (`pw-cat`) opens on demand, starts with a short silence (a Bluetooth speaker that was idle loses the start of a
-sound), and closes after 25 s without sound. Two threads decide what to play: one reads the status of the dashboard
-(`status_fn`) every 5 s for new alerts, the other the `fmdt/meteor_clips/` folder of the running night every 0.25 s,
-so a meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds.json`) is set from the Machine
-tab.
+sound), and closes after 25 s without sound. The mixer (`sounds.json`) is set from the Machine tab.
+
+Three threads feed this player:
+
+| Thread | Every | Plays |
+|---|---|---|
+| `_status_loop` | 5 s | the new alerts, read from the status of the dashboard (`status_fn`); an error repeats until it is acknowledged |
+| `_clip_loop` | 0.25 s | the meteors: the new files of `fmdt/meteor_clips/` of each camera that records or, for a run without clips, the meteors FMDT counts. A meteor sounds a few tenths of a second after FMDT's decision |
+| `_keep_awake_loop` | 5 s | a signal nobody hears, for a Bluetooth speaker on battery that would switch itself off, when nothing was played for the time chosen |
 
 ## Where to change what
 

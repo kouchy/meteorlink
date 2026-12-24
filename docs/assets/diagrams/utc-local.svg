@@ -84,7 +84,7 @@
   <text class="s" x="924" y="216" text-anchor="middle">09:00</text>
   <path class="ln dash" d="M456 166V201"/>
   <text class="s" x="448" y="182" text-anchor="end">13 December</text><text class="s" x="476" y="182">14 December</text>
-  <path class="ln dash" d="M820 82V178M820 210V292"/><text class="s" x="830" y="122">08:00 local: next folder</text>
+  <path class="ln dash" d="M820 82V178M820 222V292"/><text class="s" x="830" y="122">08:00 local: next folder</text>
   <rect class="ok" x="40" y="244" width="772" height="44" rx="6"/><text class="c" x="370" y="271" text-anchor="middle">folder 2026-12-13/</text>
   <rect class="group" x="828" y="244" width="152" height="44" rx="6"/><text class="c" x="904" y="271" text-anchor="middle">2026-12-14/</text>
   <path class="ln" d="M466 124V322" marker-end="url(#a)"/>

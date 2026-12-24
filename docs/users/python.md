@@ -19,8 +19,13 @@ given; a ground truth `Store` writes its file, its history (`.history.jsonl`) an
     ```bash
     git clone https://github.com/kouchy/meteorlink
     export PYTHONPATH=$PWD/meteorlink
-    pip install numpy zstandard   # zstandard: before Python 3.14 only
+    python3 -m venv ~/.venvs/meteorlink
+    . ~/.venvs/meteorlink/bin/activate
+    # zstandard: before Python 3.14 only
+    pip install numpy zstandard
     ```
+
+    In a new terminal, type the `export` line (from the same folder) and the line that ends with `activate` again.
 
     Python 3.11 or newer, on any machine: the package is plain Python, the same on x86-64 and on ARM64 (a Raspberry
     Pi 5). numpy is optional for reading (without it, `pixels()` gives an `array.array`); the `.binz` and `.logz`
@@ -148,7 +153,7 @@ for t in s.tracks():
 ```
 
 `gbeg` and `gend` are frames of the session. For MeteorLink segments, `fbeg` and `fend` are the frames of FMDT, and
-`pts` (`[frame, x, y]` per frame) is there only when the trajectories of the run were saved
+`pts` (points `[frame, x, y]`, 40 at most for a star or noise) is there only when the trajectories of the run were saved
 ([Recording formats](formats.md#tracks-and-ground-truth)).
 
 A `tracks.txt` of FMDT read on its own, frames of FMDT:
@@ -205,7 +210,8 @@ rec = "/data/nights/2026-12-13/East/recording"
 r = segz.Reader(rec + "/seg_20261213_200000.000000.binz")
 n = r.refresh()     # complete frames now
 print(n, r.complete, r.w, r.h, r.fmt, r.fb)
-data = r.read(0)    # the original bytes of frame 0, checked against its CRC
+# the original bytes of frame 0, checked against its CRC
+data = r.read(0)
 ```
 
 `r.complete` is `False` while the file has no footer: it is being written, or was cut by a crash. To follow a file
@@ -271,9 +277,9 @@ logz.verify("frame_logs.logz", logs)
 ## Command line tools
 
 Three scripts of the folder `tools/` of the repository
-([tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md)); they never delete nor overwrite a
-file. `segz.py` and `logz.py` take the folder of a camera or a whole night (every camera of it). Each prints its
-options with `--help`.
+([tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md)); `segz.py` and
+`logz.py` never delete nor overwrite a file, and take the folder of a camera or a whole night (every camera of it).
+`night.py` moves the files of a night, and keeps a journal to undo it. Each prints its options with `--help`.
 
 `python3 tools/segz.py`, the compressed segments ([every option](../segment-format.md#9-command-line)):
 
@@ -283,7 +289,7 @@ options with `--help`.
 | `compress SRC...` | `seg_*.bin` to `seg_*.binz` (`--codec zstd` by default, `lz4` or `none`), next to the source or in `--out DIR`; `--jobs N`, `--verify` |
 | `decompress SRC...` | `seg_*.binz` to `seg_*.bin`, byte for byte the original; `--out DIR`, `--jobs N` |
 | `verify SRC...` | decode every frame and check its CRC. `--against RAW` also compares with the raw segment, or with the folder that holds the raw segments of the same names (the `recording/` folder itself); `--allow-unclosed`, `--jobs N` |
-| `recover SRC... --out DIR` | a closed copy of a segment that was not closed (crash) |
+| `recover FILE... --out DIR` | a closed copy of a segment that was not closed (crash); a closed one is an error |
 | `bench` | speed of this Python implementation on synthetic dark frames |
 
 `python3 tools/logz.py`, the FMDT per-frame logs ([every option](../fmdt-log-format.md#4-the-command-line)):
@@ -311,6 +317,8 @@ python3 tools/segz.py verify NIGHT/East --against RAW/East/recording
 python3 tools/logz.py cat frame_logs.logz 1200
 python3 tools/logz.py info frame_logs.logz
 ```
+
+See also: [Recording formats](formats.md), what each reader gives; [Time](time.md), how far a time can be trusted.
 
 ## Reference
 

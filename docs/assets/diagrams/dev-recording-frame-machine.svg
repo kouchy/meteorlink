@@ -54,7 +54,7 @@
   <text class="s" x="500" y="171" text-anchor="middle">gives Pixels: a numpy array, no copy</text>
   <rect class="box" x="680" y="110" width="300" height="76" rx="6"/>
   <text class="h" x="830" y="135" text-anchor="middle">Reader.read (Python)</text>
-  <text class="s" x="830" y="153" text-anchor="middle">lz4, no codec, or no C module</text>
+  <text class="s" x="830" y="153" text-anchor="middle">lz4, no codec, bit planes, no C module</text>
   <text class="s" x="830" y="171" text-anchor="middle">gives a Frame: the original bytes</text>
   <path class="ln" d="M170 186V206H830V186"/>
   <path class="ln" d="M500 186V226" marker-end="url(#a)"/>
@@ -68,7 +68,7 @@
   <text class="s" x="270" y="363" text-anchor="middle">table of levels + bit planes, then zstd level 1 or deflate</text>
   <rect class="box" x="520" y="320" width="420" height="58" rx="6"/>
   <text class="h" x="730" y="345" text-anchor="middle">A PNG</text>
-  <text class="s" x="730" y="363" text-anchor="middle">no pack asked, or no numpy: deflate level 1 inside</text>
+  <text class="s" x="730" y="363" text-anchor="middle">no pack asked, no numpy, or no zstd here when asked</text>
   <path class="ln" d="M270 378V398H730V378"/>
   <path class="ln" d="M500 398V408" marker-end="url(#a)"/>
   <rect class="box" x="250" y="410" width="500" height="52" rx="6"/>

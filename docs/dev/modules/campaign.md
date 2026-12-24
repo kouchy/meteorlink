@@ -1,7 +1,8 @@
 # meteorlink.campaign: driving a night
 
 What starts, watches and stops a night of observation on the machine with the camera(s): the cameras through their
-drivers, the night runner, [FMDT](https://github.com/alsoc/fmdt) and its presets, the checks before the start, the status, the logs.
+drivers, the night runner, [FMDT](https://github.com/alsoc/fmdt) and its presets, the checks before the start, the
+status, the logs.
 
 | Module | Role |
 |---|---|
@@ -45,7 +46,7 @@ three browsers at once: the night does not notice.
 The first picture shows who runs where. Look at the two grey groups: the process of Campaign on the left, the unit
 of one camera on the right, and between them only files and signals.
 
-![Browsers talk in HTTP to campaign.py serve, which holds the HTTP server, the monitor of the machine and five watch threads; each camera that records has its own systemd unit with the night runner, the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; both sides meet in the folder of the night](../../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
+![Browsers talk in HTTP to campaign.py serve, which holds the HTTP server, the monitor of the machine and five watchers; each camera that records has its own systemd unit with the night runner, which starts the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; both sides meet in the folder of the night](../../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
 
 The runner starts the camera driver (`<driver> acquire`), which writes the raw segments and feeds FMDT through a
 FIFO. It starts and restarts FMDT, records the GPS and the clock (the time log, `time/chrony_<launch>.csv`, a line
@@ -55,10 +56,11 @@ a minute), and writes its state in `run.json`. Plan and state of a runner are in
 |---|---|---|
 | `plan.json` | Campaign, at Start | everything the night needs: folder, end, camera, settings, FMDT |
 | `run.json` | the runner | its status, its pids, what it waits for, its error |
-| `stop.json` | Campaign | this plan must stop (then SIGTERM; a second one forces) |
+| `stop.json` | Campaign | this plan must stop (then SIGTERM). A second Stop signals nothing; **Force the stop** (`force`) sends a second SIGTERM, which kills the driver |
 | `end_override.json` | Campaign | the end of the night, moved; read all along |
 | `fmdt_live.json` | Campaign | new values for FMDT (then SIGUSR1: FMDT alone restarts) |
 | `fmdt_paused` | Campaign | FMDT is paused (then SIGUSR1) |
+| `camera_settings.toml` | the runner | the settings of the camera, given to the driver |
 
 SIGUSR2 asks the runner to try again an FMDT it gave up.
 
@@ -102,8 +104,8 @@ driver and of FMDT, in a unit of its own, so a restart of the service cannot tou
 the runner can give: `current_night()` is rebuilt at every call from `plan.json` and `run.json`. Put a value of the
 page on a command line unchecked: the settings are checked against the manifest of the driver
 (`drivers.check_settings`) and written in a settings file, the FMDT options against `fmdt-detect --help`
-(`presets.check_fmdt_options`). Know a camera: what is camera-specific is in its driver. Open the camera while a
-night runs. Write in a night folder: the driver, FMDT and the runner do (the ground truth is `recording`'s).
+(`presets.check_fmdt_options`). Know a camera: what is camera-specific is in its driver. Open a camera that
+records. Write in a night folder: the driver, FMDT and the runner do (the ground truth is `recording`'s).
 
 ## The main modules
 
@@ -116,8 +118,8 @@ of the choices common to all; one start after the other, each with its own resul
 
 For each camera, `_start_night` does this, in order:
 
-1. **Refuses what cannot be** (409): the camera records already, or is being configured. A preview of that camera
-   is stopped.
+1. **Refuses what cannot be** (409): the camera records already, or a camera is being configured. A preview of that
+   camera is stopped.
 2. **Builds the plan** (`plan_of`), or says why not (400):
     - the destination: the folder of the nights (the one sent, else the default one of `disks`), the night and, in
       it, the folder of the camera (its name, `camnames`: layout 3); or a custom output folder
@@ -129,12 +131,18 @@ For each camera, `_start_night` does this, in order:
     - the codec (one of those the driver writes) and the recording options, each within its bounds;
     - the FMDT preset, or no detection: asked, a driver with `fmdt = false`, or FMDT not built;
     - the cores a camera may take (`cores.config()`), copied in the plan.
+
+    Two refusals protect a night that exists: one in layout 2 (it has no folder per camera, `night.py migrate` first),
+    and a folder that holds the recording of another camera (`other_camera`: a name given since to another camera).
+    The plan built, 409 when its folder is being recorded by another camera, or when its runner records.
 3. **Forgets the end of the night before** (`set_end_override(rid, None)`), and puts the processor in
    *performance* when that mode is chosen (`cpu.sync(night=True)`).
 4. **Starts the runner**: `nightctl.start(plan, rid)` writes `plan.json` and the unit of the runner `rid`, and
    starts it.
 5. **Waits** up to 25 s (`wait_started`) for the runner to say `running`, or why it refused (400 with
-   `"refused": true`). A night that waits for its disk or its clock after that is still starting.
+   `"refused": true`). No answer in 25 s: the start is accepted with the status `starting`, and Monitor
+   tells the rest. A night just started waits for nothing; only a night resumed waits for its disk, its camera and
+   the clock ([After a reboot](../campaign-internals.md#after-a-reboot)).
 
 A start is guarded three times, by three different parts. Read the picture from left to right: the first guard only
 advises, the other two refuse.
@@ -155,10 +163,14 @@ and stops the driver itself at the end of the night, so that the end holds even 
 ```python
 from meteorlink.campaign.night import current_night
 
-night, procs, state = current_night()        # the first night Monitor shows; current_night(rid): the one of a runner
-night["running"], night["status"], night["out"], night["end"]   # from plan.json and run.json
-night["error"], night["error_id"], night["fmdt_state"]           # a failure, FMDT given up
-[p["pid"] for p in procs["fmdt"]]                                # procs: run_night (the runner), acq, preview, configure, fmdt, gps, viewer
+# the first night Monitor shows; current_night(rid): the one of a runner
+night, procs, state = current_night()
+# from plan.json and run.json
+night["running"], night["status"], night["out"], night["end"]
+# a failure, FMDT given up
+night["error"], night["error_id"], night["fmdt_state"]
+# procs: run_night (the runner), acq (the driver), preview, configure, fmdt, gps, viewer
+[p["pid"] for p in procs["fmdt"]]
 ```
 
 `current_nights()` gives the same for every runner Monitor shows. `procs.scan_procs()` takes the pids of the
@@ -183,7 +195,8 @@ per camera, the id a hash of the camera key; `preview.json` of the versions befo
 
 The Machine tab shows them (**Pre-flight checks**); before a start the page lists them in its confirmation. The
 server does not refuse a start because of them: `start_night` has its own refusals
-([above](#launch-and-nightctl-start-and-stop-a-night)).
+([above](#launch-and-nightctl-start-and-stop-a-night)). Which failed check is refused later, and by whom, is drawn in
+[Inside Campaign](../campaign-internals.md#what-a-start-goes-through).
 
 A check is one call of `add()` inside `preflight()`. A command goes through `core.run` (it never raises: a missing
 program is an answer, rc 127); a check also polled by the status is wrapped in `core.Cached`.
@@ -194,6 +207,16 @@ program is an answer, rc 127); a check also polled by the status is wrapped in `
 (`acqlog`), FMDT runs and meteors, disks and their autonomy, clock, GPS, load of the machine (`SysMonitor`, a
 thread), the paths of **Files & folders** (`paths_info`; `past_paths(folder)`, `GET /api/paths?folder=`, gives those
 of an acquisition recorded before) and the **alerts**.
+
+The picture says where the number of each tile comes from. Read it line by line: a tile is never fresher than the
+source at its left, however often the page asks.
+
+![Seven sources read by build_status and the tiles they give: plan.json and run.json the header; acquisition.log the camera, the gaps, the disk write, the RAM pool and FMDT; the newest frame the pixels at 0; the clips or the count of FMDT the meteors; the folders the free disk; chronyc and gpspipe the clock and the GPS; the thread SYSMON the processor, the power and the memory](../../assets/diagrams/dev-campaign-status.svg){ width="100%" }
+
+So the frame rate of the tile *Camera* is the mean between the last two status lines of the driver, about 10 s, even
+on a page refreshed every second. `camera_status()` makes the block of one camera, `build_status()` calls it for each
+one shown and adds what belongs to the machine: the hours left on a disk divide its free space by the rates of **all**
+the cameras that write on it.
 
 - **How often.** Every page asks it every 5 s, or as chosen in ⚙ *Refresh every*, and says so (`?every=`).
   `SysMonitor` measures as often as the fastest page open (0.5 s at least, 5 s when nobody asks), and passes it on
@@ -207,13 +230,18 @@ of an acquisition recorded before) and the **alerts**.
 - **The same thread** keeps Campaign off the cores claimed by the cameras (`cores.Follower`).
 
 An alert is one call, with a stable `key` when its text carries numbers that change (the page flashes, the speaker
-sounds, only for a new key):
+sounds, only for a new key). The alerts of one camera are in `camera_alerts()`, those of the machine in
+`build_status()`:
 
 ```python
-            if acq["gaps_5min"] > 0:
-                alert("error", "camera frame gaps: +%d in the last 5 min (total %d)" % (acq["gaps_5min"], last["gaps"]),
-                      key="gaps|5")
+# camera_alerts()
+if acq["gaps_5min"] > 0:
+    alert("error", "camera frame gaps: +%d in the last 5 min (total %d)"
+          % (acq["gaps_5min"], last["gaps"]), key="gaps|5")
 ```
+
+In `camera_alerts()`, `alert` adds the runner to the key (`gaps|5@east`), and the name of the camera to the message when
+several are shown: the same trouble on two cameras is two alerts. Only the keys `night-failed|...` stay as they are.
 
 A failure of the night or FMDT given up has the key `night-failed|<error_id>`: an error until acknowledged
 (`/api/sounds/ack` also writes `acknowledged.json` through `nightctl.acknowledge`), then a warning; `sounds.py`
@@ -232,19 +260,20 @@ raises an unacknowledged one again when Campaign starts.
 - `fmdt`: `apply_fmdt_live` (writes `fmdt_live.json`, then SIGUSR1 to the runner: FMDT ends cleanly and starts again
   with the new values, the recording goes on), `fmdt_pause`, `fmdt_retry`, the runs of FMDT and their terminal
   output for the Logs tab.
-- `camera`: `<driver> configure`, and the preview, a short acquisition in `/dev/shm` when no night runs. `live`: the
-  latest frame being written, pixels at 0, black level, estimate of the compression.
+- `camera`: `<driver> configure`, and the preview, a short acquisition in `/dev/shm` of a camera that does not
+  record (one per camera, several at once). `live`: the latest frame being written, pixels at 0, black level, estimate
+  of the compression.
 - `logs`: the Logs tab (acquisition, night runner, preview, FMDT runs). `units`: the systemd units shown there
   (`GET /api/units`), read only with `systemctl show`.
-- `recordinghost`: `install()`, called by `campaign.py`, gives `recording` a `CampaignHost` (the nights are on the disks,
-  one may be running) and lets it follow the per-frame logs of FMDT.
+- `recordinghost`: `install()`, called by `campaign.py`, gives `recording` a `CampaignHost` (the nights are on the
+  disks, one may be running) and lets it follow the per-frame logs of FMDT.
 
 ## Where to change what
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
 | A new check before the start | `preflight()` in `checks.py` (`add(name, level, detail)`) | the same check, simulated, in `preflight()` of `dev/mock_server.py`; [Campaign](../campaign-internals.md) |
-| A new alert of the Monitor tab | `build_status()` in `status.py` (`alert(level, msg, key)`) | the `problems` scenario of `dev/mock_server.py`; [Campaign](../campaign-internals.md) |
+| A new alert of the Monitor tab | in `status.py`, `alert(level, msg, key)`: in `camera_alerts()` for a camera, in `build_status()` for the machine | the `problems` scenario of `dev/mock_server.py`; [Campaign](../campaign-internals.md) |
 | A new field of the Start form | `launch.plan_of` (check it, put it in the plan), `nightrun.py` (use it), `launch.defaults()`; `static/app/start/form.js`, and `static/app/start/tabs.js` when each camera has its own value | `start_night` and `defaults` of `dev/mock_server.py`; `dev/test_nightrun.py` |
 | A new camera | a driver in `drivers/` ([Camera drivers](../camera-drivers.md)): nothing in Campaign | `dev/test_drivers.py` |
 | A new setting of FMDT in the presets | `presets.check`, `nightrun.start_fmdt`, the editor of `static/app/start/presets.js` | `dev/test_nightrun.py` |
@@ -257,10 +286,11 @@ raises an unacknowledged one again when Campaign starts.
 
 The night runner has its own tests (`dev/test_nightrun.py`, fake drivers and a fake FMDT), and so have the disks
 and folders (`dev/test_disks.py`), the units (`dev/test_units.py`) and the clips encoded aside
-(`dev/test_clipenc.py`): none needs a camera ([Tests and local demos](../testing.md#the-test-suites)). What only the machine can tell (a real camera, a real
-disk, systemd) is tried on it. The routes are exercised against the simulated machine of `dev/mock_server.py` (same
-JSON shapes) and by the [regression bench](../testing.md#the-regression-bench-of-the-interface);
-`dev/snapshot_api.py` compares every read-only answer of the real dashboard before and after a change.
+(`dev/test_clipenc.py`): none needs a camera ([Tests and local demos](../testing.md#the-test-suites)). What only the
+machine can tell (a real camera, a real disk, systemd) is tried on it. The routes are exercised against the simulated
+machine of `dev/mock_server.py` (same JSON shapes) and by the [regression
+bench](../testing.md#the-regression-bench-of-the-interface); `dev/snapshot_api.py` compares every read-only answer of
+the real dashboard before and after a change.
 
 ## Reference
 

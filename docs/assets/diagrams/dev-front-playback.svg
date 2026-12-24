@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" role="img" aria-labelledby="t d">
+  <title id="t">A playback: frames asked ahead, one of them late</title>
+  <desc id="d">Frames of 25 per second, each 100 ms to come. Frame 8 comes at 260 ms and waits for its time, 320. Frame 9 is slow and comes at 500 instead of 360: it is shown at once, late, then 10, 11 and 12, which had come meanwhile. Four frames were on their way or waiting, so none was asked from 320 to 500 ms. At 500 the loop asks 13, then jumps to 16, the first frame that can come in time: 14 and 15 are skipped. Frame 16 is shown at its time, 640.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="439" rx="12"/>
+  <path class="zone" d="M170 52V372"/>
+  <text class="s" x="170" y="392" text-anchor="middle">200 ms</text>
+  <path class="zone" d="M320 52V372"/>
+  <text class="s" x="320" y="392" text-anchor="middle">300 ms</text>
+  <path class="zone" d="M470 52V372"/>
+  <text class="s" x="470" y="392" text-anchor="middle">400 ms</text>
+  <path class="zone" d="M620 52V372"/>
+  <text class="s" x="620" y="392" text-anchor="middle">500 ms</text>
+  <path class="zone" d="M770 52V372"/>
+  <text class="s" x="770" y="392" text-anchor="middle">600 ms</text>
+  <path class="zone" d="M920 52V372"/>
+  <text class="s" x="920" y="392" text-anchor="middle">700 ms</text>
+  <text class="h" x="24" y="34">25 frames per second, 100 ms for a frame to come, frame 9 late</text>
+  <text class="s" x="24" y="73">frame 8</text>
+  <rect class="app" x="110" y="56" width="150" height="24" rx="4"/>
+  <text class="s" x="118" y="73">on its way</text>
+  <rect class="wait" x="260" y="56" width="90" height="24" rx="4"/>
+  <text class="s" x="268" y="73">waits</text>
+  <rect class="ok" x="350" y="56" width="82" height="24" rx="4"/>
+  <text class="s" x="358" y="73">in time</text>
+  <text class="s" x="24" y="105">frame 9</text>
+  <rect class="app" x="170" y="88" width="450" height="24" rx="4"/>
+  <text class="s" x="178" y="105">on its way</text>
+  <rect class="bad" x="620" y="88" width="72" height="24" rx="4"/>
+  <text class="s" x="628" y="105">late</text>
+  <text class="s" x="24" y="137">frame 10</text>
+  <rect class="app" x="230" y="120" width="150" height="24" rx="4"/>
+  <text class="s" x="238" y="137">on its way</text>
+  <rect class="wait" x="380" y="120" width="240" height="24" rx="4"/>
+  <text class="s" x="388" y="137">waits</text>
+  <rect class="bad" x="620" y="120" width="72" height="24" rx="4"/>
+  <text class="s" x="628" y="137">late</text>
+  <text class="s" x="24" y="169">frame 11</text>
+  <rect class="app" x="290" y="152" width="150" height="24" rx="4"/>
+  <text class="s" x="298" y="169">on its way</text>
+  <rect class="wait" x="440" y="152" width="180" height="24" rx="4"/>
+  <text class="s" x="448" y="169">waits</text>
+  <rect class="bad" x="620" y="152" width="72" height="24" rx="4"/>
+  <text class="s" x="628" y="169">late</text>
+  <text class="s" x="24" y="201">frame 12</text>
+  <rect class="app" x="350" y="184" width="150" height="24" rx="4"/>
+  <text class="s" x="358" y="201">on its way</text>
+  <rect class="wait" x="500" y="184" width="120" height="24" rx="4"/>
+  <text class="s" x="508" y="201">waits</text>
+  <rect class="bad" x="620" y="184" width="72" height="24" rx="4"/>
+  <text class="s" x="628" y="201">late</text>
+  <text class="s" x="24" y="233">frame 13</text>
+  <rect class="app" x="620" y="216" width="150" height="24" rx="4"/>
+  <text class="s" x="628" y="233">on its way</text>
+  <rect class="bad" x="770" y="216" width="72" height="24" rx="4"/>
+  <text class="s" x="778" y="233">late</text>
+  <text class="s" x="24" y="265">frame 14</text>
+  <text class="s" x="628" y="265">skipped: too late</text>
+  <text class="s" x="24" y="297">frame 15</text>
+  <text class="s" x="628" y="297">skipped: too late</text>
+  <text class="s" x="24" y="329">frame 16</text>
+  <rect class="app" x="620" y="312" width="150" height="24" rx="4"/>
+  <text class="s" x="628" y="329">on its way</text>
+  <rect class="wait" x="770" y="312" width="60" height="24" rx="4"/>
+  <rect class="ok" x="830" y="312" width="82" height="24" rx="4"/>
+  <text class="s" x="838" y="329">in time</text>
+  <text class="s" x="24" y="361">frame 17</text>
+  <rect class="app" x="620" y="344" width="150" height="24" rx="4"/>
+  <text class="s" x="628" y="361">on its way</text>
+  <rect class="wait" x="770" y="344" width="120" height="24" rx="4"/>
+  <text class="s" x="778" y="361">waits</text>
+  <rect class="ok" x="890" y="344" width="82" height="24" rx="4"/>
+  <text class="s" x="898" y="361">in time</text>
+  <text class="s" x="24" y="418">At most 4 on their way or waiting (PIPE). In time: shown at the moment the clock of the night gives it.</text>
+</svg>

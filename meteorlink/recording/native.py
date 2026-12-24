@@ -22,7 +22,8 @@ def load(path=LIBRARY):
     """(unsplit12p, planes) of the library at path, None for what cannot be used:
     unsplit12p(bytes) -> bytearray, the frame of these planes;
     planes(payload, size, crc) -> memoryview, the planes of the frame of size bytes a zstd payload holds, None when the
-    payload is damaged or the CRC-32 of the frame is not crc."""
+    payload is damaged or the CRC-32 of the frame is not crc (None too without numpy, or when the library was built
+    without zstd)."""
     try:
         lib = ctypes.CDLL(path)
         lib.fastpix_abi.argtypes, lib.fastpix_abi.restype = [], ctypes.c_int

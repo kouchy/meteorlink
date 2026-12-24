@@ -30,7 +30,7 @@ local time is UTC + 1 h in winter and UTC + 2 h in summer.
 | the names of the files (`seg_20261213_173000.123456.binz`) | UTC |
 | the time of each frame, the detections, the labels, the logs of the night | UTC |
 | the header of the page of Campaign | both, each named |
-| **Stop at**, in Start and in Monitor | UTC or local, as you choose beside the field |
+| **Stop at** in Start, **New end time** in Monitor | UTC or local, as you choose beside the field |
 | the folder of a night (`2026-12-13/`) | the date of the evening, local time of the site |
 
 !!! warning "`Local_UT` is in UTC"
@@ -67,14 +67,15 @@ Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp
 | Column | What it holds |
 |---|---|
 | `Local_UT` | the UTC time of the frame on the clock of the machine, to the microsecond: `YYYYmmdd_HHMMSS.uuuuuu`. **The time every reader uses** |
-| `Hardware_BlockID` | the number the camera gives the frame. A jump is a frame that was lost before it reached the machine |
+| `Hardware_BlockID` | the number the camera gives the frame. A jump is a frame that was lost before it reached the machine. With V4L2 through ffmpeg it is the count of the driver itself: a loss does not show |
 | `Status` | `OK` |
 | `Frame_Index` | the number of the frame since the driver started |
 | `Camera_Timestamp` | the clock of the camera itself, which starts from any value: good to measure the time between two frames, not to date them |
 
 Two things follow:
 
-- **`Local_UT` is a little late**, by the delay of the camera and of its cable, the same for every frame.
+- **`Local_UT` is a little late**, by the delay of the camera, of its cable and of the program that receives the frame.
+  This delay is not measured and may vary a little: for the time *between* two frames, prefer `Camera_Timestamp`.
 - **It is as right as the clock of the machine was at that moment.** This is why the clock must be synchronized before
   the night, and why the night keeps a record of it.
 
@@ -120,8 +121,8 @@ The diagram shows the two sources and, under the clock, the files a night keeps 
 
 ### The offset of the GPS
 
-A USB receiver gives its time a little late, always by the same amount: up to a few tenths of a second. Measure it once
-for your receiver, by comparing it with Internet:
+A USB receiver gives its time a little late, by an amount that depends on the receiver. Measure it once for yours, by
+comparing it with Internet:
 [Measure the offset of the GPS](install-campaign.md#measure-the-offset-of-the-gps).
 
 ## Can the time of a night be trusted?
@@ -137,8 +138,5 @@ To check a night:
 2. Open `time/chrony_<launch>.csv` in a spreadsheet and look at the column `system_offset_s`: how far the clock was
    from its source, in seconds, minute by minute. `ref_name` says which source was followed at each minute.
 3. A night resumed after a power cut has one such pair of files per launch: look at each.
-
-The time of a frame is read when it reaches the machine, so it also includes the short delay of the camera and its
-cable ([The time of a frame](#the-time-of-a-frame)).
 
 Every file of `time/` is described in [The time log](night-layout.md#the-time-log).

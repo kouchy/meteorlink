@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">The order of the Internet sources is a metric</title>
+  <desc id="d">The order chosen is enp3s0, wlan0, usb. The watcher gives their default routes the metrics 20, 25 and 30, below the 100 and 600 of NetworkManager. An interface left out, enp4s0, keeps 100. Linux uses the default route of lowest metric: the cable, and the Wi-Fi when the cable is unplugged.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="299" rx="12"/>
+  <rect class="ok" x="20" y="60" width="225" height="76" rx="6"/>
+  <text class="c" x="132.5" y="85" text-anchor="middle">enp3s0</text>
+  <text class="h" x="132.5" y="103" text-anchor="middle">metric 20</text>
+  <text class="s" x="132.5" y="121" text-anchor="middle">1st in the order</text>
+  <path class="ln" d="M132 136V178"/>
+  <rect class="box" x="265" y="60" width="225" height="76" rx="6"/>
+  <text class="c" x="377.5" y="85" text-anchor="middle">wlan0</text>
+  <text class="h" x="377.5" y="103" text-anchor="middle">metric 25</text>
+  <text class="s" x="377.5" y="121" text-anchor="middle">2nd: the Wi-Fi, a client</text>
+  <path class="ln dash" d="M377 136V178"/>
+  <rect class="box" x="510" y="60" width="225" height="76" rx="6"/>
+  <text class="c" x="622.5" y="85" text-anchor="middle">usb</text>
+  <text class="h" x="622.5" y="103" text-anchor="middle">metric 30</text>
+  <text class="s" x="622.5" y="121" text-anchor="middle">3rd: any phone</text>
+  <path class="ln dash" d="M622 136V178"/>
+  <rect class="box" x="755" y="60" width="225" height="76" rx="6"/>
+  <text class="c" x="867.5" y="85" text-anchor="middle">enp4s0</text>
+  <text class="h" x="867.5" y="103" text-anchor="middle">metric 100</text>
+  <text class="s" x="867.5" y="121" text-anchor="middle">not in the order</text>
+  <path class="ln dash" d="M867 136V178"/>
+  <text class="s" x="500" y="40" text-anchor="middle">nmcli device modify &lt;interface&gt; ipv4.route-metric, looked at every 15 s</text>
+  <path class="ln dash" d="M132 178H867"/>
+  <path class="ln" d="M500 178V208" marker-end="url(#a)"/>
+  <rect class="app" x="250" y="210" width="500" height="60" rx="6"/>
+  <text class="h" x="500.0" y="236" text-anchor="middle">Linux takes the lowest metric that has a route</text>
+  <text class="s" x="500.0" y="254" text-anchor="middle">enp3s0 now; wlan0 when its cable is unplugged</text>
+</svg>

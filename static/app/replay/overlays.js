@@ -168,7 +168,7 @@ function planesImage(d, w, h) {
   return img;
 }
 // A compact form unpacked: its ImageData, which rPaint puts on the canvas when the frame is shown. No ImageBitmap is made of
-// it: for 1920 x 1200 that copy by the browser took longer (4 ms) than everything this page does to the frame.
+// it: for 1920 x 1200 that copy by the browser took 4 ms, about as long as everything this page does to the frame.
 export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of its two steps (unzip, build)
   const t0 = performance.now();
   let img = how === 'zstd' && wasmUsed() ? await wasmImage(buf, w, h, tm) : null, t1 = t0 + (tm && tm.unzip || 0);

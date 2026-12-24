@@ -6,15 +6,30 @@ You need nothing but a browser: no account, nothing to install.
 
 The home page shows the datasets **in time**, then **on a map**, then as a list.
 
-- **On the timeline**, each campaign is a band of colour that holds its datasets; the meteor showers are shaded behind.
-  Point at an item to see what it is, click it to keep its card open, with its links. Zoom with the buttons, or
-  ++ctrl++ + wheel (++cmd++ on a Mac), from several years down to one night. **All** shows the whole period again.
-- **On the map**, each pin is a place of observation. It follows the timeline: zoom on a month, and only the places of
-  that month stay. **Places**, **World** and **3D** choose what the map shows; *3D* is a globe you turn.
-- **In the list**, the search box and the filters (*All events*, *All campaigns*) keep what interests you. **Cards** and
-  **Table** are two ways to show it.
+**On the timeline**, each campaign is a band of colour that holds its datasets; the events (a meteor shower, most
+often) are shaded behind.
 
-On a phone, touch an item once to see its card, a second time to open it.
+| You want to | Do this |
+|---|---|
+| know what an item is | point at it: its card appears |
+| open a dataset or a campaign | click it: its card stays, with its links (its page, its campaign, **Show on the map**) |
+| keep the datasets of one shower | click the name of the shower: the list below shows only those. Click again to undo |
+| zoom, from several years down to one night | the buttons, or ++ctrl++ + wheel (++cmd++ on a Mac). Zoomed, it scrolls sideways; **All** shows the whole period again |
+
+**On the map**, each pin is a place of observation; a pin with a number stands for several places close together, and
+a click lists them. Drag the map to move it, zoom as on the timeline. The map follows the timeline: zoom on a month
+there, and only the places of that month stay. **Places** frames the pins, **World** shows the whole world, **3D** is
+a globe you turn.
+
+**In the list**, the search box and the filters (*All events*, *All campaigns*) keep what interests you. **Cards** and
+**Table** are two ways to show it; in the table, a click on the head of a column sorts by it.
+
+!!! tip "On a phone or a tablet"
+    Touch a dataset or a campaign of the timeline: its card opens, with its links. Touch elsewhere to close it. For a
+    shower, the first touch shows its card and the second one filters the list.
+
+The page of a campaign has a timeline of its own, one line per dataset: a click on a night opens it in the viewer (on a
+phone, the second touch).
 
 ## Read the page of a dataset
 
@@ -37,11 +52,13 @@ Lower on the page, **Instrument and context** gives the sensor, the optics, the 
 
 ## Look at a night
 
-![The viewer of a session: the image, the timeline under it, the list of the objects](../../assets/screens/catalog-viewer-light.webp#only-light){ width="100%" }
-![The viewer of a session: the image, the timeline under it, the list of the objects](../../assets/screens/catalog-viewer-dark.webp#only-dark){ width="100%" }
+![The viewer of a session: the image with a labelled meteor, the playback bar, then the timeline](../../assets/screens/catalog-viewer-light.webp#only-light){ width="100%" }
+![The viewer of a session: the image with a labelled meteor, the playback bar, then the timeline](../../assets/screens/catalog-viewer-dark.webp#only-dark){ width="100%" }
 
 The [viewer](../viewer.md) plays the night in your browser. It is the viewer of MeteorLink Campaign, with the labels
-read only.
+read only. In the picture, the meteor *G1* is drawn over the image, from its first point to its last, and in green on the
+timeline under it; the vertical line is the frame shown. Lower on the page, **Objects on this timeline** lists every
+object: a click on one goes to it.
 
 | Key | What it does |
 |---|---|

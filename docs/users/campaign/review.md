@@ -28,16 +28,29 @@ A label is a first and a last frame, a point on each, and a class: `meteor`, `fa
 
 ![Labelling: a detection of FMDT is watched then given a class; a meteor FMDT missed is added with two clicks; both give a label, saved in the ground truth file](../../assets/diagrams/campaign-labelling.svg){ width="100%" }
 
-Labelling changes the night: it is for the operators ([Several people at once](../multi-user.md)), with a mouse.
+Labelling changes the night: it is for the operators, with a mouse. If the header reads *observer*, click it and log in
+([Several people at once](../multi-user.md)).
+
+Everything is around the image, in the **Ground truth** panel and in the list of the objects:
+
+![The Viewer on a reviewed night, a labelled meteor selected, with six numbered marks on the list of the objects and on the Ground truth panel](../../assets/screens/campaign-groundtruth-numbered.webp){ width="100%" }
+
+1. The list of the objects: click a line to select one.
+2. The class of the object selected, with its key.
+3. **Add object here**: for a meteor FMDT missed.
+4. **Video…**: a video of the object ([Make a video](../viewer.md#make-a-video)).
+5. **Proposal…**: labels made elsewhere ([below](#labels-made-elsewhere)).
+6. Where the panel sits: left of the image, under it, or right.
 
 ### Go through the detections
 
 1. Press ++u++: the viewer goes to the next detection nobody has judged, a little before it starts.
 2. Watch it (++space++), then press its class: ++1++ meteor, ++2++ false positive, ++3++ plane, ++4++ satellite,
    ++5++ star, ++6++ other. The label takes the frames and the two points of the detection.
-3. Press ++u++ again. With *auto-advance* ticked, the next one comes by itself.
+3. Press ++u++ again. With *auto-advance* ticked, the next one comes by itself. After ticking it, click an
+   empty place of the image: the keys do nothing while the box keeps the keyboard.
 
-The bar of the **Ground truth** panel says how far you are: *12 / 40 reviewed*.
+The bar of the **Ground truth** panel says how far you are: *12 / 40 reviewed*. In the picture, the night is *all done*.
 
 ### Add a meteor FMDT missed
 
@@ -58,7 +71,7 @@ Select it first: click it in the image, on the timeline or in the list.
 | change its class | ++1++ … ++6++ |
 | change its first or last frame | go to the frame, then ++"["++ or ++"]"++; or drag its ends in the timeline |
 | place a point again | ++s++ (start) or ++e++ (end), then click the object in the image |
-| move a point | drag the square (start) or the round (end) handle: it slides along the line of the object |
+| move a point | drag the square (start) or the round (end) handle: it slides along the line of the object, and the label then starts or ends at the frame shown. With ++shift++, the point moves freely and the frames do not change |
 | say that several FMDT tracks are one object | ++k++, click them, then ++q++ |
 | add a remark | the **Note** field |
 | delete it | ++del++ |
@@ -80,9 +93,13 @@ link them (++k++): they then count as one. The exact rule:
 ## Labels made elsewhere
 
 **Proposal…** compares a file of labels, such as one [proposed from the Catalog](../catalog/proposals.md), with the ground
-truth of this night. You accept or refuse its objects one by one; nothing is written before.
+truth of this night. You accept or refuse its objects one by one, or accept all those left at once (**Accept the …
+left**); nothing is written before.
 
 ## After the review
 
-The files of the night, labels included, are described in [The folder of a night](../night-layout.md). To publish it, see
-[Publish a dataset](../catalog/describe.md).
+| You want to | Read |
+|---|---|
+| copy the night to another computer or a server | [Take a night to another computer](../night-layout.md#take-a-night-to-another-computer) |
+| know its files, labels included | [The folder of a night](../night-layout.md) |
+| publish it | [Publish a dataset](../catalog/describe.md) |

@@ -9,8 +9,8 @@ Read the picture from left to right: each role has the rights of those before it
 | What | From the role |
 |---|---|
 | Browse, replay, download, propose labels under a name | visitor |
-| See the datasets reserved to one's groups | reader |
-| Propose labels under one's account, with its larger limits | annotator |
+| See the datasets reserved to one's groups; have the larger limits of an account | reader |
+| Propose labels under one's account | annotator |
 | Decide the proposals of labels | validator |
 | Change the descriptions and the thumbnails | validator |
 | Run the detection again with other settings | validator |
@@ -37,9 +37,16 @@ On **Administration → Accounts and roles**, an admin gives a role to a person 
 2. Click **Save**. The change is taken at once, without a restart; the file before the change is kept beside it
    (`roles.toml.bak`).
 
-A person with several roles has the highest one. A person in none is a reader. Lower on the page, **Members of the
-groups** lists who is in each group, as the directory says it (**Read again** asks it now, else every ten minutes), and
-**What each role may do** is the table above, as the server applies it.
+A person with several roles has the highest one. A person in none is a reader. Lower on the page:
+
+- **Members of the groups** lists who is in each group, as the directory says it. The list is read every ten minutes;
+  **Read again** refreshes it now.
+- **What each role may do** gives the rights the server checks. It has no column for the reader, who has those of a
+  visitor.
+
+!!! note "Someone was just added to a group of the directory"
+    Their role comes within ten minutes: the site keeps the groups of each person that long. **Read again** refreshes the
+    list only, it does not give the role sooner; restarting the service does.
 
 The login written as `rescue_admin` in `catalog.toml` is always an admin: it cannot be changed from the page.
 

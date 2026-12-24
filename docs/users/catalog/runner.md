@@ -33,8 +33,9 @@ It works on the nights of MeteorLink Campaign (`format = "meteorlink-segments"`)
 7. Click **Run FMDT on this session**.
 
 The request waits in a queue, seen in **Administration → Computations** (*Queue of requests*): its state is *waiting*,
-*running*, then *done* or *failed* with the reason. A waiting request can be taken back with **Cancel**. The same tab
-asks a run on any session (**Ask FMDT again**), and gives the files of each run: *tracks*, *run*, *log*, *settings*.
+*running*, then *done*, or *failed* with the reason. **Cancel** takes back a request that still waits: it is then
+*cancelled*. The same tab asks a run on any session (**Ask FMDT again**), and gives the files of each run: *tracks*,
+*run*, *log*, *settings*.
 
 While it runs, every visitor of the session sees a bar, *FMDT is running on this session*, with how far it is and how
 many meteors it found so far.
@@ -50,7 +51,7 @@ admins.
 
 ## Set up the program that runs them
 
-The site itself never runs a command. A separate program, **the runner**, takes the requests, one at a time:
+The site itself never runs FMDT. A separate program, **the runner**, takes the requests, one at a time:
 
 ```bash
 ./catalog.py run-requests CATALOG --fmdt /path/to/fmdt-detect-opt-no-fail

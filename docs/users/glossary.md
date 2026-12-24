@@ -50,7 +50,7 @@ Acquisition
 
 Folder of the nights
 :   A folder you choose, on an internal or an external disk, in which the nights are recorded and read:
-    `<folder of the nights>/<night>/<camera>`. There may be several; the one marked ★ in **Machine → Disks and
+    `<folder of the nights>/<night>/<camera>`. There may be several; the one with a green star in **Machine → Disks and
     folders** is where Start records, unless another one is chosen for a camera. See
     [Disks and folders](campaign/prepare.md#disks-and-folders).
 
@@ -74,6 +74,13 @@ Launch
 Camera driver
 :   The program through which Campaign talks to one kind of camera: `basler`, `v4l2` (webcams), `demo` (videos).
     See [Cameras and dependencies](cameras.md).
+
+pylon, `.pfs`
+:   *pylon* is the software of Basler that its cameras need, downloaded from the Basler web site. A `.pfs` file holds the
+    settings of a Basler camera. See [Basler cameras](cameras.md#basler-cameras).
+
+RAM frame pool
+:   The memory where the frames of a camera wait when the disk is slow for a moment (tile *RAM pool free* of Monitor).
 
 Demo camera, playlist
 :   The demo camera plays videos as if a camera gave them (driver `demo`). Each one is a playlist: a small TOML file
@@ -109,6 +116,10 @@ Time source, time log
 :   The time source is what the clock of the machine follows, chosen in **Machine → Chrony**: the **GPS** or
     **Internet** servers. The time log is what a night keeps of it in `time/`: the state of the clock every minute and
     what the GPS said. See [the time log](night-layout.md#the-time-log).
+
+chrony, gpsd
+:   Two programs of Linux. *chrony* keeps the clock of the machine on its time source; *gpsd* reads the GPS receiver
+    and gives its time to chrony.
 
 Shift
 :   How many bits a 12-bit value is shifted right to make the 8-bit frame FMDT reads. Written in the session file
@@ -169,6 +180,10 @@ Role of a network interface
     is a *client* of one (a box, a known Wi-Fi, a phone shared by USB). See
     [The network](campaign/prepare.md#the-network).
 
+NetworkManager
+:   The program of Linux that runs the network: the access point, the roles, the Machine tab go through it. Ubuntu
+    Server uses another one until the installer step `network-manager`.
+
 Way back in
 :   The one network interface, chosen at the installation, that the Machine tab never changes: whatever is tried on
     the others, the machine can still be reached through it. See [Install the field machine](install-campaign.md).
@@ -187,7 +202,8 @@ Dedicated core
 
 Operator, observer
 :   In MeteorLink Campaign, an operator may start and stop a night, change the settings and save labels; an
-    observer may look at everything but modify nothing. See
+    observer looks at the night, the recordings and the state of the machine, and changes nothing: no Start tab, no
+    settings in Machine. Once a password is set, everyone is an observer until they log in. See
     [Several people at once](multi-user.md#operators-and-observers).
 
 Visitor, reader, annotator, validator, admin
@@ -263,6 +279,14 @@ Manifest
 Decoder (the C module)
 :   A small program in C, built on the machine by the installer step `decoder`, that prepares the images of the
     Viewer faster than Python does. Optional: without it the images are the same, and slower to come.
+
+systemd, service
+:   *systemd* is the program of Ubuntu that starts the others. A *service* is a program it starts at boot and starts
+    again after a crash, such as the dashboard.
+
+polkit
+:   The part of Ubuntu that decides who may do what without the password of root. The installer writes a few narrow
+    rules for it, so that the page can mount a disk or change the network.
 
 Linger
 :   A setting of systemd that starts the services of a user at boot, without anyone logged in, and keeps them

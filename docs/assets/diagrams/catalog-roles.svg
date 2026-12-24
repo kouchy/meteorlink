@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 216" role="img" aria-labelledby="t d">
   <title id="t">The five roles of the Catalog</title>
-  <desc id="d">From left to right: visitor, reader, annotator, validator, admin. Each role has the rights of the roles on its left and adds its own. A visitor browses, replays, downloads and proposes labels. A reader also sees the datasets reserved to their groups. An annotator proposes under their account. A validator decides the proposals, changes descriptions and thumbnails, runs the detection again. An admin declares versions, adds and removes datasets, changes settings and roles, reads the logs.</desc>
+  <desc id="d">From left to right: visitor, reader, annotator, validator, admin. Each role has the rights of the roles on its left and adds its own. A visitor browses, replays, downloads and proposes labels. A reader also sees the datasets reserved to their groups, and has the larger limits of an account. An annotator proposes under their account. A validator decides the proposals, changes descriptions and thumbnails, runs the detection again. An admin declares versions, adds and removes datasets, changes settings and roles, reads the logs.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -60,6 +60,7 @@
   <text class="s" x="295" y="112" text-anchor="middle">an account, no role</text>
   <text class="s" x="295" y="130" text-anchor="middle">+ the datasets reserved</text>
   <text class="s" x="295" y="148" text-anchor="middle">to their groups</text>
+  <text class="s" x="295" y="166" text-anchor="middle">+ larger limits</text>
   <text class="s" x="495" y="112" text-anchor="middle">+ proposals sent</text>
   <text class="s" x="495" y="130" text-anchor="middle">under their account</text>
   <text class="s" x="685" y="112" text-anchor="middle">+ decide the proposals</text>

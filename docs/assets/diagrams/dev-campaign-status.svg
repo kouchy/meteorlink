@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 516" role="img" aria-labelledby="t d">
+  <title id="t">Where each tile of Monitor comes from</title>
+  <desc id="d">GET /api/status calls build_status, which reads seven sources. plan.json and run.json give the header. acquisition.log gives the tiles Camera, Gaps, Disk write, RAM pool free and FMDT. The newest frame gives Pixels at 0. The clips, or what FMDT counts, give Meteors. The folders of the nights give Disk free. chronyc and gpspipe, kept for some seconds, give Clock and GPS. The thread SYSMON gives CPU, Power and RAM used.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="515" rx="12"/>
+  <rect class="group" x="360" y="16" width="280" height="484" rx="8"/>
+  <text class="h" x="170" y="40" text-anchor="middle">What is read</text>
+  <text class="c" x="500" y="40" text-anchor="middle">build_status()</text>
+  <text class="h" x="830" y="40" text-anchor="middle">Where it is shown</text>
+  <rect class="box" x="20" y="56" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="77" text-anchor="middle">plan.json, run.json</text>
+  <text class="s" x="170.0" y="95" text-anchor="middle">of each runner</text>
+  <rect class="app" x="376" y="56" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="77" text-anchor="middle">night.current_nights</text>
+  <text class="s" x="500.0" y="95" text-anchor="middle">read at every call</text>
+  <rect class="box" x="680" y="56" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="77" text-anchor="middle">Header and tabs</text>
+  <text class="s" x="830.0" y="95" text-anchor="middle">state, end of the night</text>
+  <path class="ln" d="M320 81H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 81H678" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="120" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="141" text-anchor="middle">acquisition.log</text>
+  <text class="s" x="170.0" y="159" text-anchor="middle">a status line every 10 s</text>
+  <rect class="app" x="376" y="120" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="141" text-anchor="middle">acqlog.LogParser</text>
+  <text class="s" x="500.0" y="159" text-anchor="middle">the new bytes only</text>
+  <rect class="box" x="680" y="120" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="141" text-anchor="middle">Camera, gaps, Disk write</text>
+  <text class="s" x="830.0" y="159" text-anchor="middle">RAM pool free, FMDT</text>
+  <path class="ln" d="M320 145H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 145H678" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="184" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="205" text-anchor="middle">Newest frame on the disk</text>
+  <text class="s" x="170.0" y="223" text-anchor="middle">the segment being written</text>
+  <rect class="app" x="376" y="184" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="205" text-anchor="middle">live.black_clip</text>
+  <text class="s" x="500.0" y="223" text-anchor="middle">one frame every 20 s</text>
+  <rect class="box" x="680" y="184" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="214" text-anchor="middle">Pixels at 0</text>
+  <path class="ln" d="M320 209H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 209H678" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="248" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="269" text-anchor="middle">Clips, stderr.log of FMDT</text>
+  <text class="s" x="170.0" y="287" text-anchor="middle">in fmdt/ of the camera</text>
+  <rect class="app" x="376" y="248" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="269" text-anchor="middle">night.meteors_info</text>
+  <text class="s" x="500.0" y="287" text-anchor="middle">clips, or what FMDT counts</text>
+  <rect class="box" x="680" y="248" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="278" text-anchor="middle">Meteors</text>
+  <path class="ln" d="M320 273H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 273H678" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="312" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="333" text-anchor="middle">Folders of the nights</text>
+  <text class="s" x="170.0" y="351" text-anchor="middle">campaign.toml, lsblk, statvfs</text>
+  <rect class="app" x="376" y="312" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="333" text-anchor="middle">disks.folders</text>
+  <text class="s" x="500.0" y="351" text-anchor="middle">free space / rates of the cameras</text>
+  <rect class="box" x="680" y="312" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="333" text-anchor="middle">Disk free</text>
+  <text class="s" x="830.0" y="351" text-anchor="middle">GB and hours left</text>
+  <path class="ln" d="M320 337H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 337H678" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="376" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="397" text-anchor="middle">chronyc, gpspipe</text>
+  <text class="s" x="170.0" y="415" text-anchor="middle">the two tools of the clock</text>
+  <rect class="app" x="376" y="376" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="397" text-anchor="middle">checks.CLOCK, checks.GPS</text>
+  <text class="s" x="500.0" y="415" text-anchor="middle">10 s; 20 s, in the background</text>
+  <rect class="box" x="680" y="376" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="406" text-anchor="middle">Clock, GPS</text>
+  <path class="ln" d="M320 401H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 401H678" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="440" width="300" height="50" rx="6"/>
+  <text class="h" x="170.0" y="461" text-anchor="middle">/proc, /sys, power file</text>
+  <text class="s" x="170.0" y="479" text-anchor="middle">CPU, memory, temperature</text>
+  <rect class="app" x="376" y="440" width="248" height="50" rx="6"/>
+  <text class="c" x="500.0" y="461" text-anchor="middle">SYSMON (a thread)</text>
+  <text class="s" x="500.0" y="479" text-anchor="middle">every 0.5 to 5 s</text>
+  <rect class="box" x="680" y="440" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="461" text-anchor="middle">CPU, Power, RAM used</text>
+  <text class="s" x="830.0" y="479" text-anchor="middle">CPU: mean of 10 s</text>
+  <path class="ln" d="M320 465H374" marker-end="url(#a)"/>
+  <path class="ln" d="M624 465H678" marker-end="url(#a)"/>
+</svg>

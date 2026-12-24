@@ -12,7 +12,7 @@ to do.
 | **A reserved dataset does not show** | for whoever may not see it, its address answers as if it never existed |
 | **Every right is checked by the server** | hiding a button is a comfort, never the protection |
 | **The site reads no other folder** | the data folders and the accounts are changed on the machine only, never from the pages, even by an admin |
-| **The site runs no command** | a detection asked from a page is run by [another program](catalog/runner.md), which you start |
+| **No visitor makes the server run a command of theirs** | the site starts two programs only, `ffmpeg` and `ffprobe`, for the videos ([below](#the-programs-the-server-starts)). A detection is run by [another program](catalog/runner.md), which you start |
 | **One visitor cannot take it all** | downloads, videos and proposals are limited, per visitor and per day |
 | **Visitors stay anonymous** | their address is never kept by the Catalog, and the log of the downloads names nobody |
 | **A new server is set up by you only** | the page of the first installation asks for a code printed on the machine, another one at each start |
@@ -40,6 +40,18 @@ tried on a production server. With accounts, start from [the example for Apache]
     - [ ] `--bind` is left alone: the site listens on the machine, the front server on the Internet.
     - [ ] The [program that runs the detection](catalog/runner.md) has an account of its own, and `--data-root`.
     - [ ] You read what `catalog.py serve` prints when it starts: it says what is missing.
+
+## The programs the server starts
+
+| Program | Started by | For |
+|---|---|---|
+| `ffmpeg` | the site | the videos visitors ask: one at a time by default, a minute of frames at most, stopped after 5 minutes |
+| `ffprobe`, `ffmpeg` | the site | reading a dataset whose format is `video` |
+| FMDT | [the runner](catalog/runner.md), never the site | a detection asked by a validator |
+
+The site writes the arguments itself and gives them one by one, never through a shell. Of what a visitor sends, only
+values it has checked get there. Without `ffmpeg` on the server, the site works and offers no video. The exact commands:
+[The programs the site starts](../dev/catalog-security.md#the-programs-the-site-starts).
 
 ## Known limits
 

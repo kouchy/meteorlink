@@ -2,7 +2,8 @@
 
 [FMDT](https://github.com/alsoc/fmdt), when asked (`--log-path`), writes one small text file per frame: `00000.txt`,
 `00001.txt`, ... (the frame number on five digits at least), each about 12 kB: the regions of interest of the frame,
-their matches with the previous frame, the tracks. A night is about **a million files and 11 to 13 GB**.
+their matches with the previous frame, the tracks. A night is about **a million files and 11 to 13 GB**
+(the sizes and times of this page were measured on nights of December 2026).
 
 Such a folder cannot live with the night on a removable disk: on exFAT every file takes a whole cluster (1 MiB on a
 4 TB disk) and a folder has no index. A `.logz` file holds the same texts, **without any loss**, in one file per run
@@ -176,8 +177,9 @@ python3 tools/logz.py unpack frame_logs.logz --out <new folder>
 
 **During a night recorded by Campaign, nothing to do.** The night runner packs each run once it has ended (one at a
 time, at a low priority), and hands the runs left at the end of the night to a process of its own. A run left unpacked
-by a shutdown is packed by the next launch of the same night. The commands below are for the nights recorded before,
-and for a run still left unpacked.
+by a shutdown is packed when the night resumes by itself (**Restart acquisition automatically after reboot**), not by a
+new Start: use `pack-night` then ([who packs a run](users/night-layout.md#one-run-of-fmdt)). The commands below are for
+that case, and for the nights recorded before.
 
 **One folder of logs into one file, and the proof that nothing was lost:**
 
@@ -222,8 +224,10 @@ nothing: it reads the `trajectories.json` the recording left.
 from meteorlink.recording import logz
 
 r = logz.Reader("frame_logs.logz")
-print(r.frames, r.complete)   # frames held; False while the file has no footer
-text = r.read(1998)           # bytes of 01998.txt, or None: this frame has no log
+# frames held; complete is False while there is no footer
+print(r.frames, r.complete)
+# the bytes of 01998.txt, or None: this frame has no log
+text = r.read(1998)
 for frame, text in r:         # every frame, in order
     ...
 

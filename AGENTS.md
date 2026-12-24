@@ -32,9 +32,9 @@ python3 dev/check_page.py           # the scripts of the page of Campaign and th
 python3 -B dev/test_catalog.py      # and the test suite of what you changed (see docs/dev/testing.md)
 ```
 
-Every suite ends with its verdict (`N checks, M failed`, `N tests, M failed`, `N passed, M failed` or
-`M failure(s)`) and exits with 0 only when nothing failed. Do not commit while one fails; do not weaken a check to
-make it pass. `check_page.py` needs Node.js.
+Every suite ends with its verdict (`N checks, M failed`, `N tests, M failed`, `N passed, M failed`,
+`M failure(s)`, or the `OK` / `FAILED` of `unittest` for `dev/test_units.py`) and exits with 0 only when nothing
+failed. Do not commit while one fails; do not weaken a check to make it pass. `check_page.py` needs Node.js.
 
 ## Conventions
 

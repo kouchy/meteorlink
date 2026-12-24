@@ -50,11 +50,11 @@ it gets.
 | 413, 415 | a body over 25 MB; a body that is not `application/json` |
 | 429 | too often: wrong passwords, two changes of the time source within 10 s |
 | 500 | an exception, or a tool of the machine that failed (`udisksctl`, `pkexec`...) |
-| 503 | busy: during a night too many requests decode images at once, or another video is being made |
+| 503 | busy: during a night too many requests decode images at once, or another video is being made. Also the login, when the password file cannot be read |
 
 A browser keeps its connections open (HTTP/1.1). The server closes one after 60 s of silence, after a `POST`
-refused before its body was read (the first three rows of the picture), after an exception, and after a request it
-served at a low priority during a night
+refused before its body was read (415, the 403 of another site, 413), after an exception in a `GET`, and after a
+request it served at a low priority during a night
 ([the gate](modules/machine.md#cores-the-acquisition-out-of-the-way-of-the-rest)).
 
 ## The page itself
@@ -77,7 +77,7 @@ served at a low priority during a night
 | `POST /api/start/check` | `options` or `fmdt_live`; `more` | check FMDT options typed by hand: `{"issues": [...]}`. Changes nothing (open to observers) |
 | `POST /api/stop` | `runner`, or `runners: [...]`, or `all: true`; `escalate` | stop a night; `escalate`: **Force the stop** of a night that is stopping. Answers `{"ok", "signalled", "runners"}`; 409 when no night runs |
 | `POST /api/night/end` | `runner`; `until` or `reset: true` | move the end of a night, earlier or later (at least 30 s away, 48 h at most), or back to the planned end. `until` is UTC, written `2026-12-21T05:45:00` |
-| `GET /api/paths` | `folder` | the rows of **Files & folders** for an acquisition recorded before: `{"write": [{"what", "path", "info"}], "read": [], "past": true, "planned": false, "folder", "night"}`; 400 for a folder that Replay may not read |
+| `GET /api/paths` | `folder` | the rows of **Files & folders** for an acquisition recorded before: `{"write": [{"what", "path", "info"}], "read": [], "past": true, "planned": false, "folder", "night"}`; 400 for a folder that the Viewer may not read |
 | `GET /api/log` | `which`, `n`, `run`, `runner`, `camera` | the Logs tab. `which`: `acq`, `console`, `preview`, `fmdt`, `fmdt_err` or `fmdt_out`; `n`: lines (200, 5000 at most); `run`: an FMDT run; `camera`: the camera of a preview |
 | `GET /api/units` | | the systemd units of the campaign: `{"systemd", "units": [{"unit", "user", "what", "active", "sub", "result", "enabled", "restarts", "since", "level"}]}`: the dashboard, the night of each camera, gpsd, chrony, NetworkManager |
 | `POST /api/sounds/ack` | | acknowledge the alerts: a night that stopped by itself is no longer an error |
@@ -130,15 +130,26 @@ asks (0.5 s at least) for as long as it goes on asking (`SysMonitor`, see
 | `segment_s`, `ram_mb`, `min_free_gb` | the length of a segment (10 to 3600 s), the RAM frame pool (64 MB to 80 % of the memory, 1.5 GB left), the free space to keep on the disk; absent: the driver's |
 | `fmdt_preset` or `fmdt_off` | its FMDT preset, or no detection |
 | `compress_level` | optional, 1 to 19: the level of zstd or the acceleration of lz4, given to the driver (`--compress-level`); 1 when absent. No field of Start sets it |
-| `cameras` | several cameras at once: one object per camera with the keys from `camera` to `compress_level`, on top of the common ones; a bare key (`"driver:id"`) takes the choices of the last night of that camera |
+| `cameras` | several cameras at once: one object per camera with the keys from `camera` to `compress_level`, on top of the common ones; or a bare key, `"driver:id"` (see below) |
+
+A bare key in `cameras` takes the settings and the FMDT preset of the last night of that camera; everything else
+(codec, segment length, RAM pool, folder) comes from the common keys. A camera that never recorded gets the defaults
+of its driver and the preset made for its model (else the common one). The bare key of the top-level `camera` takes
+the common `settings` and `fmdt_preset`.
 
 For one camera the answer is `{"ok", "out", "runner", "camera_name", "status", "waiting", "fmdt", "fmdt_why_off",
 "console_log"}`. With `cameras` it is `{"ok", "started", "results": [{"camera", "code", "out" or "error", ...}],
 "out", "error"}`: each camera says whether it started, and the status is 200 as soon as one did.
 
-Refusals: 409 when a start is already in progress, when the camera records already or is being configured, when
-its folder is being recorded by another camera; 400 when the plan cannot be built or the night runner refused
-(`"refused": true`). What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start-goes-through).
+| Refusal | When |
+|---|---|
+| 409 | a start is already in progress; the camera records already; a camera is being configured; the folder is being recorded by another camera |
+| 400 | the plan cannot be built, or the night runner refused (`"refused": true`) |
+| 500 | the runner could not be started (its unit cannot be written, systemd refuses) |
+
+With `cameras`, the status is 400 when none started, whatever the reasons: the code of each camera is in `results`
+(only a start already in progress is a 409 for all).
+What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start-goes-through).
 
 ## Cameras, preview, FMDT
 
@@ -162,7 +173,7 @@ its folder is being recorded by another camera; 400 when the plan cannot be buil
 | `POST /api/fmdt/pause` | `runner`, `paused` | stop FMDT, or start it again; the recording goes on |
 | `POST /api/fmdt/retry` | `runner` | try FMDT again after it was given up |
 
-## Replay and ground truth
+## The Viewer and the ground truth
 
 `folder` is the folder of a camera in a night (or a night of an older layout), as `/api/replay/sources` lists it.
 
@@ -172,7 +183,7 @@ its folder is being recorded by another camera; 400 when the plan cannot be buil
 | `GET /api/replay/info` | `folder`, `all=1` | the timeline of a night: frames, segments, what FMDT detected (the meteors; `all=1`: every track); 404 for a folder that is not a night |
 | `GET /api/replay/progress` | `folder` | how far the opening of a night is, while `info` is awaited |
 | `GET /api/replay/frame.png` | `folder`, `g`; the [display settings](#frames-png-or-packed) | frame `g` of the timeline; negative: the newest one (live) |
-| `GET /api/replay/video.mp4` | `folder`, `a`, `b`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b`, as an attachment. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made. One video at a time (503); refused from another site |
+| `GET /api/replay/video.mp4` | `folder`, `a`, `b`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b` (1500 at most), as an attachment. `scale` is 1 when absent. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made. One video at a time (503); refused from another site |
 | `GET /api/gt` | `folder` | the ground truth: the labels, their history, whether undo and redo are possible |
 | `GET /api/gt/export` | `folder` | the same as a file for `fmdt-check` (`--gt-path`), as an attachment |
 | `POST /api/gt/save` | `folder`, `entry` | add or change a label. `entry`: `{id?, class, gbeg, gend, xbeg, ybeg, xend, yend, note, links, unlinks, origin, fmdt}`, frames of the timeline |
@@ -193,7 +204,7 @@ The two frame routes take the same display settings and answer the same way.
 | `gain` | digital gain, a power of two, 0 to 4 | 0 |
 | `auto` | `1`: levels chosen from the frame | 1 |
 | `black`, `white` | the levels, 0 to 255, when `auto=0` | 0, 255 |
-| `stretch` | the curve | `linear` |
+| `stretch` | the curve: `linear`, `sqrt` or `log` | `linear` |
 | `pack` | `deflate` or `zstd`: the compact form | a PNG |
 
 Without `pack` the answer is a PNG. With `pack=deflate` or `pack=zstd` it is the pixels as bit planes compressed
@@ -229,7 +240,7 @@ milliseconds each step took on the machine (`read`, `disk`, `image`, `pack`).
 | `GET /api/machine` | | the blocks of the Machine tab: file indexer, audio outputs, Bluetooth, preferences |
 | `GET /api/machine/checks` | | the configuration of the machine, checked read only: `{"checks": [...]}` |
 | `GET /api/machine/cpu` | | the mode and the frequencies of the processor, what can be chosen, `nights` (the mode *Performance during nights* is chosen) |
-| `POST /api/machine/cpu` | `mode`, `max_khz` | `mode`: `automatic`, `performance` or `nights`; `max_khz`: one of `freqs`, or `null` for the full speed. During a night only the full speed can be asked (409) |
+| `POST /api/machine/cpu` | `mode`, `max_khz` | `mode`: `automatic`, `performance` or `nights`; `max_khz`: one of `freqs`, or `null` for the full speed. During a night `automatic` and any limit of frequency are refused (409) |
 | `GET /api/machine/cores` | | the cores, the choice, those the next nights would take, those in use |
 | `POST /api/machine/cores` | `mode`, `cores` | `mode`: `off`, `automatic` or `manual`; `cores`: ids, for `manual`. For the nights started after it |
 | `GET /api/machine/timesource` | | the time source chosen and what chrony sees |
@@ -255,9 +266,9 @@ asks before it sends it again.
 | `role` of `apply` | Its other keys |
 |---|---|
 | `server` (Ethernet) | `address` (as `10.43.0.1/24`, the default) |
-| `client` (Ethernet) | `method`: `dhcp` (the default), or a fixed address with `address`, `gateway`, `dns` |
-| `ap` (Wi-Fi) | `ssid`, `psk`, `band` (`bg`: 2.4 GHz, `a`: 5 GHz), `channel`, `width`; `force`: a 5 GHz channel the radio forbids |
-| `client` (Wi-Fi) | `ssid`, `security`, `psk`, `hidden`; `known`: a network already known |
+| `client` (Ethernet) | `method`: `dhcp` (the default), or `manual`: a fixed address, with `address`, `gateway`, `dns` |
+| `ap` (Wi-Fi) | `ssid`, `psk`, `band` (`bg`: 2.4 GHz, `a`: 5 GHz), `channel`, `width` (`auto`, `20`, `40`, `80`), `address` (`10.42.0.1/24` by default); `force`: a 5 GHz channel the radio forbids |
+| `client` (Wi-Fi) | `ssid`, `security` (`psk`: WPA2, `sae`: WPA3 only, `open`), `psk`, `hidden`; `known`: a network already known |
 
 #### The change that waits
 

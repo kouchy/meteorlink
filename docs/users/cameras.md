@@ -38,8 +38,8 @@ the first rate of the manifest: set the size and the rate to get the real one.
 !!! info "x86-64 and ARM64"
     Campaign runs on a PC (x86-64) and on an ARM64 board; the programs that are compiled are built on the machine
     by the installer. On a **Raspberry Pi 5**, the nights recorded so far are those of the demo
-    camera. The Basler driver is built there too, but a Basler camera recording together with the USB SSD has not
-    been tried yet: [what was tried](install-rpi5.md). The USB ports of a Raspberry Pi give little current: plug a
+    camera. The Basler driver is built there too, but no real camera has recorded a night on it yet:
+    [what was tried](install-rpi5.md). The USB ports of a Raspberry Pi give little current: plug a
     disk and a camera into a hub that has its own power supply.
 
 ## The demo camera
@@ -101,7 +101,7 @@ To use one:
 | Camera | Status | Settings file |
 |---|---|---|
 | Basler ace acA1920-40um (USB 3, 1920 × 1200, IMX249) | **used for the Geminids 2026** | `configs/acA1920-40um_meteor.pfs` |
-| Basler ace acA2040-55um (USB 3, 2048 × 1536) | settings written, not tried at night | `configs/acA2040-55um_meteor.pfs` |
+| Basler ace acA2040-55um (USB 3, 2048 × 1536) | settings written; MeteorLink has not recorded a night with it. The demo videos come from this model (Geminids 2025, recorded with other software) | `configs/acA2040-55um_meteor.pfs` |
 | Other Basler monochrome cameras (pylon) | should work: to be tried | a `.pfs` of your own |
 
 The *Camera file (.pfs)* setting of the Start tab is `auto` by default: the file of the model of the camera when

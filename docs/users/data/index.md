@@ -22,20 +22,22 @@ program.
 |---|---|
 | find a file of a night: what each folder holds, and who writes it | [The folder of a night](../night-layout.md#the-tree) |
 | know where Campaign writes, record in a folder of your own, or add to a folder that exists | [Where Campaign writes a night](../night-layout.md#where-campaign-writes-a-night) |
+| copy a night to another computer or a server, and check the copy | [Take a night to another computer](../night-layout.md#take-a-night-to-another-computer) |
 | know in which time the files are, and how far to trust it | [Time](../time.md) |
 | move a night recorded by an older version into the current layout, and back | [Moving an older night](../night-layout.md#moving-an-older-night-into-layout-3) |
 | know which formats MeteorLink reads (its own segments, RMS, videos) and how a folder is recognised | [Recording formats](../formats.md) |
 | write a reader of the raw segments in another language | [Raw segments (.bin, .binz)](../../segment-format.md) |
 | read or write the per-frame logs of FMDT packed in one file | [FMDT per-frame logs (.logz)](../../fmdt-log-format.md) |
-| open a session in Python: frames, tracks, ground truth, command line tools | [The Python package](../python.md) |
+| open a session (the folder of one camera) in Python: frames, tracks, ground truth, command line tools | [The Python package](../python.md) |
 | publish recorded nights as datasets | [MeteorLink Catalog](../catalog/index.md) |
 
 Three things hold for every file of a night:
 
 - **Nothing is lost.** A compressed segment gives back the bytes the camera sent, and each frame carries a checksum
   that proves it. The packed logs of FMDT give back the text files, byte for byte.
-- **A night is readable while it is recorded, and after a crash.** A segment is valid at each moment; what a crash
-  cuts is the frame being written, never the ones before.
+- **A night is readable while it is recorded, and after a crash.** A segment is valid at each moment: when a program
+  crashes, only the frame being written is lost. A **power cut** can cost more: the last frames of the current segment,
+  which the system had not yet put on the disk. The segments closed before were forced to the disk.
 - **The files do not depend on the machine.** Campaign runs on x86-64 PCs and on ARM64 boards (it was tried on a
-  Raspberry Pi 5); a night recorded on one is copied to the other and read there as it is, by MeteorLink or by the
-  Python package alone.
+  Raspberry Pi 5); a night recorded on one is [copied to the other](../night-layout.md#take-a-night-to-another-computer)
+  and read there as it is, by MeteorLink or by the Python package alone.

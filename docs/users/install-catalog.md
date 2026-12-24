@@ -26,9 +26,11 @@ account.
 mkdir -p ~/software && cd ~/software
 git clone https://github.com/kouchy/meteorlink
 cd meteorlink
-install/install.sh --check --profile catalog     # what is there, what is missing; changes nothing
+install/install.sh --check --profile catalog
 install/install.sh --profile catalog
 ```
+
+The first run of the script only looks: what is there, what is missing. The second one installs.
 
 Three steps are required, and the installer asks before each:
 
@@ -42,17 +44,22 @@ Three steps are required, and the installer asks before each:
 (empty is fine: it listens on `127.0.0.1:8080`). The service starts at once: while that folder has no `catalog.toml`,
 it shows the page of step 2.
 
-The optional steps ([FMDT](https://github.com/alsoc/fmdt) to run detections from the site, SSH, firewall…) are proposed after, and can be added later
-with `--only`. The FMDT steps only fetch and build FMDT: the program that runs the requests
+The optional steps ([FMDT](https://github.com/alsoc/fmdt) to run detections from the site, SSH, firewall…) are proposed
+in the same run, most of them with *no* as the default, and can be added later with `--only`. The FMDT steps only fetch and build FMDT: the program that runs the requests
 (`catalog.py run-requests`, [The runner](catalog/runner.md)) is started by you, no service is installed for it.
+
+The site reads recordings that are **on this server**, or on a disk it can read. A night comes from the field machine with
+its disk (**Unmount** it first), or by a copy of its whole folder ([how](night-layout.md#take-a-night-to-another-computer)).
 
 ## 2. Set up the catalog from your browser
 
 The site listens on the server only. From your computer, through SSH:
 
 ```bash
-ssh -L 8080:127.0.0.1:8080 you@server    # then open http://localhost:8080/ on your computer
+ssh -L 8080:127.0.0.1:8080 you@server
 ```
+
+Leave it open, and open `http://localhost:8080/` on your computer.
 
 The page asks for a **code**, printed on the server only, so that nobody else can set up your site:
 
@@ -80,18 +87,23 @@ The catalog folder holds the descriptions, apart from the data. Two files are en
 `~/catalog/catalog.toml`
 ```toml
 title = "Meteor datasets"
-data_roots = ["/srv/meteors"]       # where the recordings are (one folder or several); the paths below are relative to it
+# where the recordings are: one folder or several
+data_roots = ["/srv/meteors"]
 ```
 
 `~/catalog/datasets/cam1-2026.toml` (its name is its address on the site: `/d/cam1-2026`)
 ```toml
 title = "Camera 1, December 2026"
-format = "meteorlink-segments"      # recordings of MeteorLink Campaign (also: rms-ff, video)
-path = "cam1"                       # relative to one of data_roots
+# recordings of MeteorLink Campaign (also: rms-ff, video)
+format = "meteorlink-segments"
+# relative to one of data_roots
+path = "cam1"
 
-[[sessions]]                        # one continuous recording: a night of one camera
+# one continuous recording: a night of one camera
+[[sessions]]
 id = "12"
-path = "12"                         # relative to the path of the dataset
+# relative to the path of the dataset
+path = "12"
 ```
 
 A session is **one recording of one camera**. For a night recorded by Campaign, which holds a folder per camera
@@ -104,10 +116,14 @@ page of the dataset: see [The catalog folder](catalog/describe.md#the-catalog-fo
 ## 4. Check and index
 
 ```bash
-./catalog.py check ~/catalog         # reads the descriptions, says what is wrong; writes nothing
-./catalog.py fingerprint ~/catalog   # optional now, long: the fingerprints that make a version citable
-./catalog.py index ~/catalog         # opens every session (read only), writes ~/catalog/cache/index.json
+./catalog.py check ~/catalog
+./catalog.py fingerprint ~/catalog
+./catalog.py index ~/catalog
 ```
+
+- `check` reads the descriptions and says what is wrong; it writes nothing.
+- `fingerprint` makes the fingerprints that let a version be cited. It is long, and can wait.
+- `index` opens every session (read only) and writes `~/catalog/cache/index.json`, which the site needs.
 
 `check` names each mistake and where it is:
 
@@ -126,13 +142,15 @@ After a change of `catalog.toml`, start it again:
 
 ```bash
 systemctl --user restart meteorlink-catalog
-systemctl --user status meteorlink-catalog       # active (running)
-journalctl --user -u meteorlink-catalog -f      # what it prints
+systemctl --user status meteorlink-catalog
+journalctl --user -u meteorlink-catalog -f
 ```
 
+`status` must say *active (running)*; `journalctl` shows what the server prints.
+
 It starts at boot and comes back after a crash. It does not need a restart when the index changes.
-To change its folder or its port, run `install.sh --profile catalog --only service` again: it
-shows the difference and asks before writing.
+To change its folder or its port, run `install/install.sh --profile catalog --only service` again, and answer `y` to
+*Install it again?*, then to *Replace it?* once it has shown the difference: both default to *no*.
 
 What the site itself records (actions of the signed-in users, downloads, runs of FMDT) goes to plain files of the catalog
 folder: [The logs of the Catalog](catalog-logs.md).
@@ -154,6 +172,6 @@ folder: [The logs of the Catalog](catalog-logs.md).
 | `check`: *cannot be read: no segment with a session_*.json* | `path` of the dataset or of the session does not lead to a recorded night | check `data_roots`, `path` and the session `path`; `ls` the folder |
 | `check`: *unknown key* | a typing mistake in a description | the message names the file and the key |
 | the site shows nothing new | the index was made before the change | `./catalog.py index ~/catalog` |
-| the page asks for a code | there is no `catalog.toml` yet in the folder of the service | step 2; if you have a catalog elsewhere, give its folder: `install.sh --profile catalog --only service` |
+| the page asks for a code | there is no `catalog.toml` yet in the folder of the service | step 2; if you have a catalog elsewhere, give its folder: `install.sh --profile catalog --only service` (`y` to both questions) |
 | *Address already in use* | something else listens on 8080 | `install.sh --profile catalog --only service`, extra arguments `--port 8081`; the same port in the front server |
 | the members of a group are readers | `python3-ldap3` is missing | `install.sh --profile catalog --only packages`; the server says why when it starts |

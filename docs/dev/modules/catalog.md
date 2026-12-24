@@ -62,7 +62,8 @@ cache inside one of `data_roots`, `recording` is told to write no trajectories (
 `dev/test_catalog.py` checks that the data are byte-identical after a walk through every address. Walk the data
 while answering a visitor (the site reads the index). Send a path of the server (a visitor names a dataset and a
 session by their ids; an error says no path). Show a dataset that is not public, anywhere, to an account outside
-its groups. Run a command from the site (FMDT runs in the runner).
+its groups. Run FMDT from the site (it runs in the runner), nor give a visitor's text to a program: the site starts only
+`ffmpeg` and `ffprobe` ([The programs the site starts](../catalog-security.md#the-programs-the-site-starts)).
 
 ## The main modules
 
@@ -77,13 +78,16 @@ reader finds (frames, times, sizes, labels, objects for the search) and the fing
 ```python
 from meteorlink.catalog import index
 
-idx = index.build(catalog, say=print)    # reads only; raises model.DescriptionError with the file and the key
-index.write(idx)                         # <cache>/index.json, written atomically
-idx, mtime = index.read(catalog)         # what the site loads (web.Catalog.load)
+# reads only; raises model.DescriptionError with the file and the key
+idx = index.build(catalog, say=print)
+index.write(idx)                     # <cache>/index.json, written atomically
+idx, mtime = index.read(catalog)     # what the site loads (web.Catalog.load)
 for oid, d in sorted(idx["datasets"].items()):
-    print(oid, index.status(d))          # e.g. "<fingerprint> = version 2", or a line saying a version must be declared
+    # "<fingerprint> = version 2", or a line saying a version must be declared
+    print(oid, index.status(d))
     if d["fingerprint"] and not d["version_now"]:
-        print(index.suggest(d))          # the [[versions]] block to add to datasets/<id>.toml
+        # the [[versions]] block to add to datasets/<id>.toml
+        print(index.suggest(d))
 ```
 
 ### web: the site
@@ -123,24 +127,28 @@ A route for authenticated users that writes takes one line in `POST_NEEDS`, whic
 checks it (`admin_body`), whatever the page shows, and the action goes to the audit log:
 
 ```python
-# accounts.py: the lowest role that may, and what it is (shown on Administration > Accounts and roles)
-CAN = {..., "version": ("admin", "declare a version of a dataset: its recordings as they are, to be cited"), ...}
+# accounts.py: the lowest role that may, and what it is
+# (shown on Administration > Accounts and roles)
+CAN = {..., "version": ("admin", "declare a version of a dataset..."), ...}
 
 # web.py, class Handler
     POST_NEEDS = {..., "/api/admin/version": "version", ...}
 
     def post_admin(self, path):
-        body = self.admin_body(4096, need=accounts.CAN[self.POST_NEEDS[path]][0])   # simplified: the size depends on the route
+        # simplified: the size depends on the route
+        body = self.admin_body(4096, need=accounts.CAN[self.POST_NEEDS[path]][0])
         if body is None:
-            return                                       # refused, and already answered (405, 403, 415, 400...)
+            return     # refused, and already answered (405, 403, 415, 400...)
         c = self.cat()
         ...
             if path == "/api/admin/version":
                 d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
                 if not d:
                     return self.not_found()
-                v = admin.declare_version(c.folder, d["id"], body.get("note"), self.who(), ...)   # writes the audit line
-                c.load()                                 # the index changed: every page shows it at once
+                # writes the file, the index and the audit line
+                v = admin.declare_version(c.folder, d["id"], body.get("note"),
+                                          self.who(), ...)
+                c.load()     # the index changed: every page shows it at once
                 return self.send_json(200, {"ok": True, "version": v})
 ```
 
@@ -163,8 +171,9 @@ groups. `rescue_admin` in `catalog.toml` is always an admin. With `serve --dev-r
 ```python
 from meteorlink.catalog import accounts
 
-accounts.at_least("validator", "annotator")      # True
-accounts.CAN["fmdt"]                             # ('validator', 'ask FMDT again on a session, with other settings')
+accounts.at_least("validator", "annotator")     # True
+accounts.CAN["fmdt"]
+# ('validator', 'ask FMDT again on a session, with other settings')
 ```
 
 ### download, proposals, videojobs: what visitors take and send
@@ -178,8 +187,8 @@ videos one after the other. Each has its limits in `settings.SPEC`, counted per 
 ### admin and runner: the administration
 
 `admin` changes a description field by field (the TOML file read back must be the old one with that field only
-changed, else nothing is written), declares versions, and puts FMDT requests in `requests/`. The site never runs a
-command: `runner` (`catalog.py run-requests`), under an account that reads the data and writes only in `runs/` and
+changed, else nothing is written), declares versions, and puts FMDT requests in `requests/`. The site never runs
+FMDT: `runner` (`catalog.py run-requests`), under an account that reads the data and writes only in `runs/` and
 `requests/`, takes them one at a time, sends the frames of the session to FMDT as the acquisition did during the
 night, and writes `tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json` in `runs/<request id>/`. See
 [The runner of the requests](../catalog-internals.md#the-runner-of-the-requests).

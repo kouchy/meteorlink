@@ -3,54 +3,53 @@
 ## The repository
 
 ```text
-meteorlink/                 the repository
-  campaign.py               MeteorLink Campaign: serve (the dashboard of the night), set-operator-password
-  catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
-  nightrun.py               the night runner, started by Campaign in its own systemd unit; the code is campaign/nightrun.py
-  tools/                    command line tools, each a thin entry point into the package (tools/README.md)
-    segz.py                 the compressed raw segments (.binz); the code is recording/segz.py
-    logz.py                 the FMDT per-frame logs (.logz); the code is recording/logz.py
-    night.py                the folder of a night: migrate (layout 1 or 2 to layout 3); the code is recording/layout.py
-  meteorlink/               the Python package
-    core.py                   shared state and helpers: configuration, JSON files written atomically, commands
-    roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes (docs/dev/api.md)
-    recording/                reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
-      fastpix.c  native.py      the slow steps of the decoding, in C (optional: built by install.sh, loaded by native.py)
-    campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
-      clipenc/ffmpeg            put before ffmpeg in the PATH of FMDT: its clips are encoded aside, FMDT does not wait
-    machine/                  the computer itself: network and its roles, audio, sounds, time source, processor and
-                              the cores kept for the cameras, power
-    catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner
-  static/                   the browser side, served as it is (no build step)
-    ui/                       design tokens, shared styles, icons, settings (both applications)
-    app/                      Campaign; app/base and app/replay are shared with the Catalog
-      vendor/                   third-party code kept in the repository: the zstd decoders (docs/dev/choices.md)
-    catalog/                  the Catalog's own pages: home, timeline, map, globe, viewer, first installation
-    index.html  catalog.html  the two pages
-  drivers/                  camera drivers (separate programs, docs/dev/camera-drivers.md)
-    common/mldriver.py        the shared part of the drivers written in Python
-    basler/                   Basler cameras: basler_meteor_night (C++, pylon) and its driver
-    demo/  v4l2/              videos played as a camera; USB webcams on Linux
-  presets/fmdt/             the FMDT presets shipped with MeteorLink, one JSON file each
-  dev/                      tests, static checks, demo servers, regression bench (docs/dev/testing.md)
-    zstd_wasm/                the source of static/app/vendor/zstd.wasm and the script that builds it
-    regress/                  the regression bench of the interface
-  docs/                     this documentation, in Markdown; assets/diagrams (SVG) and assets/screens (screenshots)
-  zensical.toml             the configuration of the documentation site (Zensical)
-  includes/abbreviations.md the acronyms and their tooltips, added to every page of the documentation
-  overrides/main.html       the one change to the theme of the documentation: the title of its home page
-  install/                  installation of a machine (Ubuntu 26.04), and its removal
-  scripts/start_dashboard.sh  Campaign as a service of the user: install, start, stop, status, logs
-  system/                   service files, the root programs of the time source, of the processor and of the power
-                            measure, the chrony script for the NTP servers a network gives, an nginx example
-  .github/                  the workflows (tests; this documentation, built and published), issue and pull request templates
-  requirements.txt          the Python packages besides the standard library, each with its reason
-  requirements-docs.txt     what builds the documentation site
-  README.md  CHANGELOG.md  CONTRIBUTING.md  AGENTS.md  LICENSE  SECURITY.md  CODE_OF_CONDUCT.md  CITATION.cff
+campaign.py               MeteorLink Campaign: serve, set-operator-password
+catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
+nightrun.py               the night runner, started by Campaign in its own systemd unit
+tools/                    command line tools, thin entry points into the package
+  segz.py                 compressed raw segments (.binz)
+  logz.py                 FMDT per-frame logs (.logz)
+  night.py                the folder of a night: migrate to layout 3
+meteorlink/               the Python package
+  core.py                 configuration, JSON files written atomically, commands
+  roles.py  web.py        Campaign: roles, HTTP routes (docs/dev/api.md)
+  recording/              reads a recorded night (shared by both applications)
+    segz.py  logz.py      the code of the two tools above; layout.py: of night.py
+    fastpix.c  native.py  the slow steps of the decoding, in C (optional)
+  campaign/               drives a night: drivers, night runner, FMDT, checks, status
+    clipenc/ffmpeg        encodes the clips of FMDT aside, so that FMDT does not wait
+  machine/                the computer: network, audio, time source, processor, power
+  catalog/                MeteorLink Catalog: index, site, accounts, proposals, runner
+static/                   the browser side, served as it is (no build step)
+  index.html              the page of Campaign
+  catalog.html            the page of the Catalog
+  ui/                     design tokens, styles, icons, settings (both applications)
+  app/                    Campaign; base/ and replay/ are shared with the Catalog
+    vendor/               third-party code: the zstd decoders (docs/dev/choices.md)
+  catalog/                the Catalog's own pages
+drivers/                  camera drivers, separate programs (docs/dev/camera-drivers.md)
+  common/mldriver.py      the shared part of the drivers written in Python
+  basler/                 Basler cameras: basler_meteor_night (C++, pylon), its driver
+  demo/  v4l2/            videos played as a camera; USB webcams on Linux
+presets/fmdt/             the FMDT presets shipped, one JSON file each
+dev/                      tests, checks, demo servers (docs/dev/testing.md)
+  zstd_wasm/              the source of static/app/vendor/zstd.wasm, and its build script
+  regress/                the regression bench of the interface
+docs/                     this documentation; assets/diagrams, assets/screens
+zensical.toml             the configuration of the documentation site (Zensical)
+includes/abbreviations.md the acronyms and their tooltips, on every page
+overrides/main.html       the one change to the theme: the title of the home page
+install/                  installation of a machine (Ubuntu 26.04), and its removal
+scripts/start_dashboard.sh  Campaign as a service of the user
+system/                   service files, the programs run as root, an nginx example
+.github/                  the workflows, the issue and pull request templates
+requirements.txt          the Python packages besides the standard library, and why
+requirements-docs.txt     what builds the documentation site
 ```
 
-Two things are made on a machine and are not in the repository: `meteorlink/recording/fastpix.so`, the C module
-built by the installer, and `site/`, the documentation site once built.
+Three things are made on a machine and are not in the repository: `meteorlink/recording/fastpix.so`, the C module
+built by the installer; `basler_meteor_night` and `bin2binz` in `drivers/basler/`, built by its `Makefile`; and
+`site/`, the documentation site once built.
 
 ## Layers
 
@@ -99,8 +98,11 @@ tool. `dev/check_page.py` checks the layers of the browser side. Run both before
 short example; a function's docstring says what it gives and what it refuses. Comments explain the reason of a
 choice, a limit, a case that once went wrong.
 
-**Data are read-only.** Nothing in MeteorLink writes in a recorded night except the acquisition, [FMDT](https://github.com/alsoc/fmdt) during the
-night and the ground truth store. A reader opens files for reading only; the Catalog writes only in its own folder.
+**Data are read-only.** While a night is recorded, the night runner and what it starts (the driver,
+[FMDT](https://github.com/alsoc/fmdt), the packing of its logs) write in its folder. Afterwards the applications write
+only two things there, both by Campaign: the ground truth (`ground_truth/`), and `trajectories.json` next to an FMDT
+run, the tracks read once from its per-frame logs. The recorded frames are never changed; the tools a person runs
+(`tools/`) are apart. A reader opens files for reading only; the Catalog writes only in its own folder.
 `dev/test_catalog.py` checks that the data folder is byte-identical after a walk through every address of the
 Catalog; Campaign has no such test yet.
 

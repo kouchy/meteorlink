@@ -13,9 +13,9 @@ Two ways lead to the same files. Take the one you like, or mix them:
 | 3. Check and index | `./catalog.py check`, `index` | done by the site when it adds a dataset |
 | 4. Complete the description | edit the file | the pencils of the page of the dataset (validator) |
 
-The site column needs accounts ([Accounts](accounts.md)): without them the pages change no description, and everything
-is done in the terminal. What follows is the way of the terminal; the way of the site is in
-[Add and remove datasets](administration.md#add-and-remove-datasets).
+Apart from the first installation, the site column needs accounts ([Accounts](accounts.md)): without them the pages
+change no description, and steps 2 to 4 are done in the terminal. What follows is the way of the terminal; the way of
+the site is in [Add and remove datasets](administration.md#add-and-remove-datasets).
 
 ## 1. Say where the recordings are
 
@@ -24,8 +24,10 @@ is done in the terminal. What follows is the way of the terminal; the way of the
 ```toml
 title = "Meteor datasets"
 summary = "One line shown above the list."
-data_roots = ["/mnt/raid1/meteors"]   # one folder or several
-url = "https://meteors.example.org"  # the public address of the site
+# where the recordings are: one folder or several
+data_roots = ["/mnt/raid1/meteors"]
+# the public address of the site
+url = "https://meteors.example.org"
 ```
 
 The site reads nothing outside `data_roots`. With several disks, name them all:
@@ -62,11 +64,16 @@ and readable.
 ## 3. Check, then index
 
 ```bash
-./catalog.py check  CATALOG     # says what is wrong, and where; writes nothing
-./catalog.py index  CATALOG     # reads the recordings once; the site shows the result by itself
+# says what is wrong, and where; writes nothing
+./catalog.py check CATALOG
+# reads the recordings; the site shows the result by itself
+./catalog.py index CATALOG
 ```
 
-`CATALOG` is the catalog folder. Run `index` again each time you add recordings or change a file by hand: the site reads
+`CATALOG` is the catalog folder. **The dataset is now online**, for everyone unless its file says otherwise
+(`visibility`, [below](#a-dataset-all-its-keys)).
+
+Run `index` again each time you add recordings or change a file by hand: the site reads
 the new index without a restart.
 
 | `check` says | What to do |
@@ -79,7 +86,8 @@ the new index without a restart.
 ## 4. Complete it on the page
 
 Open the page of the dataset, signed in as a validator or an admin: a pencil stands beside what you can change. The site
-updates your file and keeps its comments.
+updates your file and keeps its comments. Without accounts, write the same things in the file
+([all its keys](#a-dataset-all-its-keys)), then run `index`.
 
 1. **Title and summary**: the pencils at the top of the page.
 2. **The licence**, in **Identifiers**: the dialog *Licence of this dataset* explains each one (CC-BY-4.0, CC0-1.0,
@@ -103,7 +111,7 @@ first session. To choose it yourself:
    **Time colours** (blue first, red last: it shows the direction).
 5. **Preview**, then **Use as thumbnail**. **Back to the default**, on the page of the dataset, forgets the choice.
 
-The dataset is now online. To let publications cite it, [declare a version](versions.md).
+To let publications cite the dataset for good, [declare a version](versions.md).
 
 ## Reference
 
@@ -126,7 +134,12 @@ Everything the site knows and writes is here, apart from the recordings.
 | `runs/` | the results of the detections run again (written by [the runner](runner.md)) |
 | `removed/` | the descriptions of the datasets taken off the site, to put them back |
 | `logs/` | [who changed what, what was downloaded](../catalog-logs.md) |
-| `cache/` | made by the commands and the site; can be deleted, then run `index` again |
+| `cache/` | made by the commands and the site: the index, the fingerprints, the counts of the day |
+
+!!! warning "Deleting `cache/` costs a long computation"
+    Nothing is lost for good, but the fingerprints go with it, and without them the site no longer recognises the versions.
+    Stop the site, delete the folder, run `./catalog.py fingerprint CATALOG` (long: it reads every recording again), then
+    `./catalog.py index CATALOG`, and start the site.
 
 An id is made of lower-case letters, digits and `-`, 64 characters at most, and starts with a letter or a digit. To
 rename a dataset, rename its file and add the old name to `former_ids`: the old address goes on working. A key that is
@@ -159,16 +172,16 @@ model = "Basler acA1920-40um"        # any key you like, shown as written
 [optics]
 focal_mm = 12
 [position]                           # latitude and longitude (degrees, WGS84)
-latitude = 43.74                     # put the dataset on the map
-longitude = -0.30
+latitude = 43.5                      # put the dataset on the map
+longitude = 0.0                      # (invented values)
 
 [[sessions]]                         # one continuous recording: a night, a flight
 id = "12"
-path = "12"                          # relative to the path of the dataset
+path = "2026-12-12/East"             # relative to the path of the dataset
 title = "Night of 12 December"       # optional
 [[sessions]]
 id = "13"
-path = "13"
+path = "2026-12-13/East"
 
 [[versions]]                         # optional: see Versions
 version = 1
@@ -191,8 +204,8 @@ summary = "The field machine and its Basler cameras, under a new Moon."
 start = 2026-12-11
 end = 2026-12-15
 place = "Somewhere dark"
-latitude = 44.64                     # optional, both or neither (degrees, WGS84):
-longitude = 5.90                     # the campaign on the map of the places
+latitude = 45.0                      # optional, both or neither (degrees, WGS84):
+longitude = 5.0                      # the campaign on the map (invented values)
 team = ["A", "B"]
 publications = ["..."]
 ```

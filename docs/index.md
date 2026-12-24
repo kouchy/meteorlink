@@ -7,11 +7,12 @@ hide: [navigation, toc]
 
 **Record meteor cameras through the night, review what was detected, and publish the recordings as citable
 datasets.** MeteorLink is two web applications that share one Python package and one interface. The field
-application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 5** is enough for a station.
+application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 5** runs the whole of it, tried so far
+with the demo camera.
 
 <div class="ml-carousel" role="region" aria-roledescription="carousel" aria-label="Screenshots of MeteorLink" tabindex="0">
 <div class="ml-viewport"><div class="ml-slides">
-<figure class="ml-slide" role="group" aria-roledescription="slide" data-title="Campaign: The night as it goes"><img src="assets/screens/campaign-monitor.webp" alt="The Monitor tab of MeteorLink Campaign during a night: tiles of the camera, the disk, FMDT, the meteors, the clock, the GPS, and curves of the last hours" width="2560" height="1600" loading="eager"><figcaption><b><span class="ml-tag">Campaign</span>The night as it goes</b>Camera and disk rates, losses, what FMDT detects, the hours of recording left on the disk, the clock on the GPS: refreshed every 5 s, on any phone or laptop on the Wi-Fi of the machine.</figcaption></figure>
+<figure class="ml-slide" role="group" aria-roledescription="slide" data-title="Campaign: The night as it goes"><img src="assets/screens/campaign-monitor.webp" alt="The Monitor tab of MeteorLink Campaign during a night: tiles of the camera, the disk, FMDT, the meteors, the clock, the GPS, and curves of the last hours" width="2560" height="1600" loading="eager"><figcaption><b><span class="ml-tag">Campaign</span>The night as it goes</b>Camera and disk rates, losses, what FMDT detects, the hours of recording left on the disk, the clock and the GPS: refreshed every 5 s, on any phone or laptop on the Wi-Fi of the machine.</figcaption></figure>
 <figure class="ml-slide" role="group" aria-roledescription="slide" data-title="Campaign: Start a night"><img src="assets/screens/campaign-start.webp" alt="The Start tab: the night and its folder, when it stops, the camera chosen through its driver, and the bar that says what will be recorded and where" width="2560" height="1600" loading="lazy"><figcaption><b><span class="ml-tag">Campaign</span>Start a night</b>The folder, the stop time, one tab per camera with its settings and its detection: the machine is checked before the night starts, and the night goes on by itself when the page is closed.</figcaption></figure>
 <figure class="ml-slide" role="group" aria-roledescription="slide" data-title="Campaign: The Viewer, replay and labelling"><img src="assets/screens/campaign-viewer.webp" alt="The Viewer tab on a recorded night: a star field with a labelled meteor, the timeline of the detections and of the labels, and the list of the objects" width="2560" height="1600" loading="lazy"><figcaption><b><span class="ml-tag">Campaign</span>The Viewer: replay and labelling</b>Any recorded night, frame by frame, and the running one live: the meteors FMDT found are on the timeline, and the ground truth is labelled by hand, by several people at once.</figcaption></figure>
 <figure class="ml-slide" role="group" aria-roledescription="slide" data-title="Campaign: Disks and folders"><img src="assets/screens/campaign-machine.webp" alt="The Disks and folders section of the Machine tab: two folders of the nights and an external disk with its state and free space" width="2560" height="1600" loading="lazy"><figcaption><b><span class="ml-tag">Campaign</span>Disks and folders</b>Where the nights are recorded and read: external disks mounted from the page, automatically if you wish, and folders chosen with a browser, found again wherever the disk is mounted.</figcaption></figure>
@@ -52,7 +53,7 @@ application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 
     How a night is stored, the formats of the frames and of the detection logs, and the Python package that reads
     them, with or without MeteorLink.
 
-    [:lucide-arrow-right: The folder of a night](users/night-layout.md)
+    [:lucide-arrow-right: Data on disk](users/data/index.md)
 
 -   :lucide-code: **Contribute**
 
@@ -70,19 +71,22 @@ application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 
 === "Try it, no camera"
 
     ```bash
-    git clone https://github.com/kouchy/meteorlink && cd meteorlink
-    dev/run.sh                      # http://127.0.0.1:8765/
+    git clone https://github.com/kouchy/meteorlink
+    cd meteorlink
+    dev/run.sh
     ```
 
-    The real page of MeteorLink Campaign, with a simulated night that grows with the clock, its meteors and its
-    labels. Nothing is installed; `dev/run.sh --scenario running` (or `finished`, `idle`, `problems`) picks the
-    situation. More: [Tests and local demos](dev/testing.md#local-demos).
+    Then open `http://127.0.0.1:8765/`: the real page of MeteorLink Campaign, with a simulated night that grows with
+    the clock, its meteors and its labels. Nothing is installed; `dev/run.sh --scenario running` (or `finished`,
+    `idle`, `problems`) picks the situation. More: [Tests and local demos](dev/testing.md#local-demos).
 
 === "Install the field machine"
 
     ```bash
-    install/install.sh --check                  # where the machine stands; changes nothing
-    install/install.sh --profile campaign       # asks before each step
+    # where the machine stands; changes nothing
+    install/install.sh --check
+    # asks before each step
+    install/install.sh --profile campaign
     ```
 
     Ubuntu 26.04 on an x86-64 PC or on an ARM64 board, one or several cameras, a disk with room for the nights,
@@ -94,7 +98,8 @@ application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 
 
     ```bash
     install/install.sh --profile catalog
-    ./catalog.py check ~/catalog && ./catalog.py index ~/catalog
+    ./catalog.py check ~/catalog
+    ./catalog.py index ~/catalog
     ```
 
     Two small files describe a dataset; the site never writes in the recordings:
@@ -105,8 +110,10 @@ application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 
     ```python
     from meteorlink.recording import formats
 
-    s = formats.open_session("/data/nights/2026-12-13/East")   # the folder of a camera in a night
-    pix = s.pixels(0)               # the first frame, as 16-bit values
+    # the folder of a camera in a night
+    s = formats.open_session("/data/nights/2026-12-13/East")
+    # the first frame, as 16-bit values
+    pix = s.pixels(0)
     ```
 
     No server needed: [The Python package](users/python.md).

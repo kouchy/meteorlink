@@ -94,9 +94,9 @@ The pixel format and the compression are chosen in Start, among what the driver 
 ### Frames
 
 The segments of the folder are put end to end in time order: frame `i` of the session is frame `k` of one segment.
-In the diagram, follow frame 1620 of a session down to its segment, its bytes and its time.
+In the diagram, follow frame 3120 of a session down to its segment, its bytes and its time.
 
-![A session of three segments: frame 1620 of the session is frame 120 of the second segment; its bytes are record 120 of the .binz and its time is row 120 of the .csv. A stop of the recording between two segments is a jump of time, not of frame number](../assets/diagrams/data-session-frames.svg){ width="100%" }
+![A session of three segments: frame 3120 of the session is frame 120 of the second segment; its bytes are record 120 of the .binz and its time is row 120 of the .csv. A stop of the recording between two segments is a jump of time, not of frame number](../assets/diagrams/data-session-frames.svg){ width="100%" }
 
 `segments()` lists them as `(first frame, frames, UTC of the first frame, file name)`: a stop of the recording shows
 as a jump of time between two segments. The same holds for a new acquisition
@@ -134,8 +134,8 @@ Nothing changes in what is read: the same bytes, the same checks. Without the mo
 another version or another processor), the same work is done by Python and numpy, more slowly, and nothing has to be
 set.
 
-On a Raspberry Pi 5, a frame of a demo-camera night (2048 x 1536 `Mono8`, zstd) is decompressed and checked for the
-Viewer in about 5 ms with the module, 17 ms without. To build it again after an update:
+Measured on a Raspberry Pi 5 (December 2026): a frame of a demo-camera night (2048 x 1536 `Mono8`, zstd) is decompressed
+and checked for the Viewer in about 5 ms with the module, 17 ms without. To build it again after an update:
 
 ```bash
 install/install.sh --profile campaign --only decoder
@@ -154,14 +154,15 @@ nearest.
 ### Tracks and ground truth
 
 `tracks()` places on the frames of the session the tracks of every FMDT run of the folder that has ended
-(`fmdt/live/<launch>_run_<N>/tracks.txt`), through `fmdt/live/fmdt_index.csv` (FMDT frame to acquisition frame).
-Each track gives `tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the session),
-`xbeg`, `ybeg`, `xend`, `yend`, `launch`, `run`, `approx`. `pts` (one `[frame, x, y]` per frame) is there only when
-the trajectories of the run were saved (`trajectories.json` in the run folder); otherwise a track is its two ends.
-The package never writes that file by itself: Campaign does, from the per-frame logs or from `frame_logs.logz`.
+(`fmdt/live/<launch>_run_<N>/tracks.txt`), through `fmdt/live/fmdt_index.csv` (FMDT frame to acquisition frame). Each
+track gives `tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the
+session), `xbeg`, `ybeg`, `xend`, `yend`, `launch`, `run`, `approx`. `pts` is there only when the trajectories of the
+run were saved (`trajectories.json` in the run folder); otherwise a track is its two ends. It holds points
+`[frame, x, y]`: every frame of a meteor (thinned after its first 300 points), and 40 points at most, spread in time,
+for a star or noise. The package never writes `trajectories.json` by itself: Campaign does, from the per-frame logs or from `frame_logs.logz`.
 For a run without tracks (still running, or crashed), the meteors of its clips are added with `approx: True`, placed
-from the time of the clip file: they have `tid`, `type`, `gbeg`, `gend`, `launch`, `run`, `clip`, but no positions
-nor FMDT frames.
+from the time of the clip file: they have `tid`, `type`, `gbeg`, `gend`, `launch`, `run`, `clip`, but no positions nor
+FMDT frames.
 
 `ground_truth()` gives the entries of `ground_truth.json` as written; `objects()` gives them placed on the session,
 numbered G1, G2... by their first frame (see [the Python package](python.md#ground-truth)).
@@ -268,8 +269,9 @@ Frames are decoded by ffmpeg as **8-bit gray** (`Mono8`): a colour video is read
 32 frames at a time (64 MB at most), and the last blocks are kept in memory (256 MB at most per session).
 
 The number of frames of a file is the one written in it; else its packets are counted; else it is its duration
-times its frame rate. When fewer frames can be decoded than counted (a count from the duration), a frame asked past
-the last one decoded gives that last one.
+times its frame rate. When fewer frames can be decoded than counted (a count from the duration), a frame asked just
+past the last one decoded gives that last one (within the same block of 32 frames); further on, it is an error
+(`IndexError`).
 
 ### Time
 

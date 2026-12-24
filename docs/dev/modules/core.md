@@ -76,12 +76,15 @@ What it must never do: import another module of MeteorLink, or name a disk, a ni
 import os
 from meteorlink.core import STATE_DIR, Cached, read_json, run, write_json
 
-rc, out = run(["chronyc", "tracking"], timeout=5)   # (127, "chronyc: not found") on a laptop: no exception
-plan = read_json(os.path.join(STATE_DIR, "nights", "east", "plan.json"), {}) or {}   # {} when this runner never started
-write_json(os.path.join(STATE_DIR, "example.json"), {"night": plan.get("night")})   # temporary file, then os.replace
+# (127, "chronyc: not found") on a laptop: no exception
+rc, out = run(["chronyc", "tracking"], timeout=5)
+# {} when this runner never started
+plan = read_json(os.path.join(STATE_DIR, "nights", "east", "plan.json"), {}) or {}
+# a temporary file, then os.replace
+write_json(os.path.join(STATE_DIR, "example.json"), {"night": plan.get("night")})
 
 CLOCK = Cached(10, lambda: run(["chronyc", "tracking"], timeout=5))
-CLOCK.get()                                         # chronyc runs at most once every 10 s (thread safe)
+CLOCK.get()   # chronyc runs at most once every 10 s (thread safe)
 ```
 
 ### roles: operator and observer
@@ -89,7 +92,8 @@ CLOCK.get()                                         # chronyc runs at most once 
 Two roles. Everybody arrives as **observer** (reads everything); one becomes **operator** with the operator
 password and a name, unique among the connected operators, which signs the ground truth labels. Several operators
 may work at once (see [Multi-user](../../users/multi-user.md)). No password defined is the *open mode*: everybody
-can do everything.
+can do everything. How a browser goes from one role to the other is drawn in
+[Inside Campaign](../campaign-internals.md#operators-and-sessions).
 
 - **Default-deny**: `Roles.may()` lets a POST through only for an operator, or when its path is in `OPEN_POST`
   (log in, log out, the check of the Start form, which changes nothing). A new POST route is protected without
