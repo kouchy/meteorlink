@@ -330,8 +330,9 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #r_info:empty { display: none; }   /* no image (a camera without preview): no empty status line */
 /* beside the refresh of the live image: the images this page really shows per second, a warning when the refresh asked is not held */
 .transport .tgrp .btn.rfps, .btn.rfps { font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.transport .tgrp .btn.rfps.warn, .btn.rfps.warn { color: var(--warn); font-weight: 700; }
-.rfps ui-icon { vertical-align: -.15em; }
+.rfps ui-icon { vertical-align: -.15em; margin-right: var(--sp-1); color: var(--muted); }
+.rfps.ok ui-icon { color: var(--ok); } .rfps.warn ui-icon { color: var(--warn); } .rfps.bad ui-icon { color: var(--err); }
+.rfps .rfpsn { display: inline-block; min-width: 5ch; text-align: right; }   /* 999.9: the place of the number never changes */
 /* its bubble: where the time of one refresh goes, a line per step (machine, network, this page), a bar for its share */
 /* fixed columns: a value that goes from 0.8 to 999.9 ms moves nothing */
 .pop.rfpspop { padding: var(--sp-3); gap: var(--sp-2); font-size: var(--fs-xs); width: 35rem; max-width: calc(100vw - 1rem); box-sizing: border-box; white-space: normal; }

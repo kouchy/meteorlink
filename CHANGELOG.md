@@ -84,6 +84,15 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Viewer: the images per second keep the same place whatever their value (one decimal, 999.9 at most), after a mark:
+  a green check when the rate asked is held (90 % or more), a yellow triangle at the limit (60 %), a red exclamation
+  mark below. A live view asked faster than the camera is held at the rate of the camera. The rate asked is in the
+  tooltip and in the bubble, no longer after the number.
+- Viewer: a compressed frame stored as it is (`Mono8`, `Mono12`, `Mono16`) is decompressed and checked by the C
+  module, straight into the array the image is made from, with no copy: on a Raspberry Pi 5 during a night, 5 ms
+  instead of 17 (*decompress it, check it* in the times of the Viewer). Only `Mono12p` frames went that way. The
+  module must be built again: `install/install.sh --profile campaign --only decoder` (no root); until then nothing
+  changes.
 - Start: a custom output folder that begins with neither / nor ~/ is a name inside the folder of the nights chosen
   for the camera (it was relative to the folder the service runs in); it never leaves that folder and cannot be the
   name of a night. The list "Night" is greyed while a custom output folder is typed, since it replaces the night.

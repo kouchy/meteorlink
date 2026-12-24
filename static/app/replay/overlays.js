@@ -376,25 +376,38 @@ export function rRate(on, asked, period, play) {   // play: a playback (period: 
   if (now - RATE.drawn < 500) return;
   RATE.drawn = now; RATE.play = !!play;
   const d = RATE.d, want = 1000 / period;
-  if (d.length < 2) return rRateDraw(el, '', '', '');
+  if (d.length < 2) return rRateDraw(el, null, '', 'Images shown per second by this page: not measured yet.');
   const stale = now - d[d.length - 1] > 3 * (d[d.length - 1] - d[0]) / (d.length - 1);   // no new image for a while: counted up to now
   const shown = stale ? 1000 * (d.length - 1) / (now - d[0]) : mean(d), done = mean(RATE.c);
   RATE.want = want; RATE.shown = shown; RATE.done = done; rRateDetail();
   const full = RATE.c.length >= 5 && now - RATE.c[0] >= 0.6 * win, late = RATE.isLate = full && done < 0.87 * want;
   const took = RATE.t.length ? Math.round(RATE.t.reduce((a, t) => a + tmTotal(t), 0) / RATE.t.length) : 0;
-  if (!late) { RATE.late = 0; return rRateDraw(el, fpsTxt(shown), '', `Images shown per second by this page, over the last seconds (${play ? 'the playback' : 'the refresh'} asks ${fpsTxt(want).replace(' fps', '')} per second). Click: where the time of a refresh goes, step by step.`); }
+  // the mark before the number: held (90 % of what is asked or more), at the limit (60 %), not held. A live view
+  // cannot show more new images than the camera makes: asked faster than that, it is held at the rate of the camera.
+  const cap = !play && R.info && R.info.live && R.info.fps ? Math.min(want, R.info.fps) : want;
+  const held = Math.min(shown / cap, done / want), lvl = !full ? '' : held >= 0.9 ? 'ok' : held >= 0.6 ? 'warn' : 'bad';
+  const asks = `${play ? 'the playback' : 'the refresh'} asks ${fpsTxt(want).replace(' fps', '')} per second`, click = ' Click: where the time of a refresh goes, step by step.';
+  if (!late) {
+    RATE.late = 0;
+    return rRateDraw(el, shown, lvl, lvl === 'warn' || lvl === 'bad' ? `This page shows ${fpsTxt(shown).replace(' fps', '')} new images per second (${asks}): ${lvl === 'bad' ? 'far from the rate asked' : 'at the limit of the rate asked'}. The refreshes come in time, not all of them bring a new image.` + click
+      : `Images shown per second by this page, over the last seconds (${asks}).` + (lvl ? ' The rate asked is held.' : '') + click);
+  }
   const tips = ['a slower refresh'].concat(+$('#r_scale').value < 4 ? ['a smaller Resolution (Image ▾)'] : [], packSel() ? [] : ['a Transfer compress (Image ▾)'], play ? ['a slower Speed'] : []);
   const why = (play ? `The playback asks ${fpsTxt(want).replace(' fps', '')} images per second and this page shows ${fpsTxt(shown).replace(' fps', '')}: the images come too slowly, frames are skipped to keep the speed of the night.`
     : `The refresh asked (${fpsTxt(want).replace(' fps', '')} per second) is not held: an image takes about ${took} ms to come (${LIVE_PIPE} on their way at once at most), this page shows ${fpsTxt(shown).replace(' fps', '')} per second.`) + ` Choose ${tips.join(tips.length > 2 ? ', ' : ' or ').replace(/, ([^,]*)$/, ' or $1')}. Click the number beside the refresh: where the time goes, step by step.`;
-  rRateDraw(el, `${fpsTxt(shown)} of ${fpsTxt(want).replace(' fps', '')}`, 'warn', why);
+  rRateDraw(el, shown, lvl === 'bad' ? 'bad' : 'warn', why);
   RATE.late = RATE.late || now;
   if (RATE.told !== key && now - RATE.late >= 2000) { RATE.told = key; notify('warn', why, 12000); }   // said once per choice, when it lasts
 }
-function rRateDraw(el, txt, lvl, title) {
+// The button of the rate: a mark (RATE_IC), then the number in a place of constant width (999.9 at most, one decimal),
+// so that nothing moves around it when the number or the mark changes. fps '': hidden; null: not measured yet.
+const RATE_IC = {ok: 'check', warn: 'triangle-alert', bad: 'circle-alert', '': 'circle-dot'};
+function rRateDraw(el, fps, lvl, title) {
+  const txt = fps === '' ? '' : fps === null ? '–' : Math.min(999.9, fps).toFixed(1);
   const k = txt + '|' + lvl + '|' + title; if (k === RATE.txt) return;
   if (!txt) rRatePop(false);
   RATE.txt = k; el.hidden = !txt; el.className = 'btn rfps' + (lvl ? ' ' + lvl : ''); el.title = title;
-  el.innerHTML = (lvl ? '<ui-icon name="triangle-alert" size="sm"></ui-icon> ' : '') + txt;
+  el.innerHTML = `<ui-icon name="${RATE_IC[lvl]}" size="sm"></ui-icon><span class="rfpsn">${txt}</span> fps`;
 }
 
 // The bubble of that number: where the time of one refresh goes, each step on average over the last refreshes. The
