@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 350" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
   <title id="t">Who packs the per-frame logs of a run of FMDT</title>
-  <desc id="d">Four cases. The run ends during the night: the night runner packs it. The night ends: a process of its own packs the runs left, after the night. The machine restarts and the night resumes by itself: the night runner packs the runs left. The machine restarts and the night does not resume: pack them by hand with tools/logz.py pack-night.</desc>
+  <desc id="d">Five cases. The run ends during the night: the night runner packs it. The night ends: a process of its own packs the runs left, after the night. The machine restarts and the night resumes by itself: the night runner packs the runs left. The night does not resume by itself: pack them by hand with tools/logz.py pack-night. A packing fails: the same command, by hand.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -37,7 +37,7 @@
       <path class="ah" d="M0 0 10 5 0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" x="0.5" y="0.5" width="999" height="349" rx="12"/>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="419" rx="12"/>
   <text class="h" x="20" y="36">What happens</text>
   <text class="h" x="400" y="36">Who packs frame_logs.logz</text>
   <text class="h" x="760" y="36">Result</text>
@@ -66,16 +66,24 @@
   <text class="s" x="550" y="234" text-anchor="middle">all the runs left, once resumed</text>
   <path class="ln" d="M700 220H758" marker-end="url(#a)"/>
   <rect class="bad" x="20" y="264" width="320" height="52" rx="6"/>
-  <text class="h" x="180" y="286" text-anchor="middle">The machine restarts, no resume</text>
-  <text class="s" x="180" y="304" text-anchor="middle">not ticked, or the end is past</text>
+  <text class="h" x="180" y="286" text-anchor="middle">The night does not resume by itself</text>
+  <text class="s" x="180" y="304" text-anchor="middle">not ticked, the end is past, or Start again</text>
   <path class="ln" d="M340 290H398" marker-end="url(#a)"/>
   <rect class="app" x="400" y="264" width="300" height="52" rx="6"/>
   <text class="h" x="550" y="286" text-anchor="middle">You</text>
   <text class="s" x="550" y="304" text-anchor="middle">tools/logz.py pack-night &lt;night&gt;</text>
   <path class="ln" d="M700 290H758" marker-end="url(#a)"/>
-  <rect class="group" x="760" y="54" width="220" height="262" rx="8"/>
-  <text class="c" x="870" y="160" text-anchor="middle">fmdt/live/&lt;run&gt;/</text>
-  <text class="c" x="870" y="180" text-anchor="middle">frame_logs.logz</text>
-  <text class="s" x="870" y="208" text-anchor="middle">verified against the text files,</text>
-  <text class="s" x="870" y="224" text-anchor="middle">which are left as they are</text>
+  <rect class="bad" x="20" y="334" width="320" height="52" rx="6"/>
+  <text class="h" x="180" y="356" text-anchor="middle">A packing fails</text>
+  <text class="s" x="180" y="374" text-anchor="middle">night_runner.log says "not packed"</text>
+  <path class="ln" d="M340 360H398" marker-end="url(#a)"/>
+  <rect class="app" x="400" y="334" width="300" height="52" rx="6"/>
+  <text class="h" x="550" y="356" text-anchor="middle">You</text>
+  <text class="s" x="550" y="374" text-anchor="middle">tools/logz.py pack-night &lt;night&gt;</text>
+  <path class="ln" d="M700 360H758" marker-end="url(#a)"/>
+  <rect class="group" x="760" y="54" width="220" height="332" rx="8"/>
+  <text class="c" x="870" y="196" text-anchor="middle">fmdt/live/&lt;run&gt;/</text>
+  <text class="c" x="870" y="216" text-anchor="middle">frame_logs.logz</text>
+  <text class="s" x="870" y="244" text-anchor="middle">verified against the text files,</text>
+  <text class="s" x="870" y="260" text-anchor="middle">which are left as they are</text>
 </svg>

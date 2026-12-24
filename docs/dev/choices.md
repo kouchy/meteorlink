@@ -89,8 +89,8 @@ as published, each with its licence:
 | Natural Earth | `static/catalog/world.js` (land 1:110m, made by `dev/world_map.py`) | 4.1.0, public domain | the map of the Catalog without a tile server |
 | A duck | in `static/app/sounds.js`, read by `meteorlink/machine/sounds.py` | freesound 418509, CC0 | one of the alert sounds |
 
-The Python side has none: numpy and the optional packages are installed, not copied. [FMDT](https://github.com/alsoc/fmdt) and the pylon SDK are
-separate programs, built or installed on the machine.
+The Python side has none: numpy and the optional packages are installed, not copied.
+[FMDT](https://github.com/alsoc/fmdt) and the pylon SDK are separate programs, built or installed on the machine.
 
 ## Data formats of our own, documented
 

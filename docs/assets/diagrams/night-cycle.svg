@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
   <title id="t">The cycle of a night</title>
-  <desc id="d">The Start tab, then the pre-flight checks, then the plan of the night start a night runner per camera. The runner goes from starting to running, stopping and finished. A check or a driver that refuses gives refused; a driver that stops while recording gives failed; a shutdown gives interrupted, which is resumed at the next start. FMDT is started again when it ends, and given up after five quick failures in a row.</desc>
+  <desc id="d">The Start tab, then the pre-flight checks, then the plan of the night start a night runner per camera. The runner goes from starting to running, stopping and finished. A check or a driver that refuses gives refused; a driver that stops while recording gives failed; a shutdown gives interrupted. A night interrupted, or cut while it was running by a crash or a power cut, is resumed in the same folder; after a restart of the machine, only when that was asked at Start. FMDT is started again when it ends, and given up after five quick failures in a row.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -80,7 +80,8 @@
   <path class="ln" d="M555 224V266" marker-end="url(#a)"/>
   <path class="ln" d="M735 224V266" marker-end="url(#a)"/>
   <path class="ln dash" d="M735 320V344H462V246H410V226" marker-end="url(#a)"/>
-  <text class="s" x="598" y="362" text-anchor="middle">resumed in the same folder: a new launch</text>
+  <path class="ln dash" d="M515 224V246H462"/>
+  <text class="s" x="598" y="362" text-anchor="middle">resumed in the same folder after a crash, or a restart of the machine if asked at Start</text>
   <path class="ln" d="M530 172C530 140 580 140 580 170" marker-end="url(#a)"/>
   <text class="s" x="555" y="100" text-anchor="middle">FMDT is started again when it ends;</text>
   <text class="s" x="555" y="117" text-anchor="middle">after 5 quick failures in a row it is</text>

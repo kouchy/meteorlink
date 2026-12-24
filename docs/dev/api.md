@@ -50,6 +50,7 @@ it gets.
 | 413, 415 | a body over 25 MB; a body that is not `application/json` |
 | 429 | too often: wrong passwords, two changes of the time source within 10 s |
 | 500 | an exception, or a tool of the machine that failed (`udisksctl`, `pkexec`...) |
+| 502 | NetworkManager does not answer, or a change of the network failed |
 | 503 | busy: during a night too many requests decode images at once, or another video is being made. Also the login, when the password file cannot be read |
 
 A browser keeps its connections open (HTTP/1.1). The server closes one after 60 s of silence, after a `POST`

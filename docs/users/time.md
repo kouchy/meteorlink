@@ -115,7 +115,7 @@ the buttons **GPS** and **Internet**:
 
 This is the same on every machine Campaign runs on, an x86-64 PC or an ARM64 board such as a Raspberry Pi 5.
 
-The diagram shows the two sources and, under the clock, the files a night keeps of them:
+The diagram shows the two sources and, on the right, the files a night keeps of them:
 
 ![The time sources of the machine, and what a night keeps of them](../assets/diagrams/time-sources.svg){ width="100%" }
 

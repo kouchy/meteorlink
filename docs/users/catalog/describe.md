@@ -93,11 +93,10 @@ updates your file and keeps its comments. Without accounts, write the same thing
 2. **The licence**, in **Identifiers**: the dialog *Licence of this dataset* explains each one (CC-BY-4.0, CC0-1.0,
    ODbL-1.0…), or takes *Another licence*.
 3. **How to cite**, the **DOI** and the **owners**: their pencils.
-4. **Instrument and context**: **Edit** turns the panels *Sensor*, *Optics*, *Settings* and *Position* into fields;
-   **Add** writes a new key, **Preview** shows the panels as a visitor sees them. A latitude and a longitude in
-   *Position* put the dataset on the map.
-5. **Event** and **Campaign**, in the same section once **Edit** is on: *Event of this dataset* and *Campaign of this
-   dataset* choose among those of the catalog, or *none*. To make a new one, write its file in `events/` or `campaigns/`
+4. **Instrument and context**: the panels *Sensor*, *Optics*, *Settings* and *Position* are fields. Change a value, or
+   write a new key and click **Add**. **Preview** shows the panels as a visitor sees them; the button then reads
+   **Edit**, and comes back to the fields. A latitude and a longitude in *Position* put the dataset on the map.
+5. **Event** and **Campaign**, in the same section: *Event of this dataset* and *Campaign of this dataset* choose among those of the catalog, or *none*. To make a new one, write its file in `events/` or `campaigns/`
    ([below](#a-campaign-an-event)), then run `./catalog.py index CATALOG`.
 
 **The thumbnail.** The site picks the first labelled meteor, with its whole trail; without any, the middle frame of the
@@ -158,7 +157,7 @@ summary = "Two nights at the maximum."
 format = "meteorlink-segments"       # meteorlink-segments, rms-ff or video
 path = "station-b/2026-12"
 event = "geminids-2026"              # optional: events/geminids-2026.toml
-campaign = "geminids-2026-ground"    # optional: campaigns/geminids-2026-ground.toml
+campaign = "geminids-2026-ground"    # optional: campaigns/<the same>.toml
 platform = "ground"                  # ground | aircraft | balloon | satellite
 license = "CC-BY-4.0"
 doi = "10.xxxx/xxxxx"
@@ -175,7 +174,7 @@ focal_mm = 12
 latitude = 43.5                      # put the dataset on the map
 longitude = 0.0                      # (invented values)
 
-[[sessions]]                         # one continuous recording: a night, a flight
+[[sessions]]                         # one recording: a night, a flight
 id = "12"
 path = "2026-12-12/East"             # relative to the path of the dataset
 title = "Night of 12 December"       # optional
@@ -204,8 +203,8 @@ summary = "The field machine and its Basler cameras, under a new Moon."
 start = 2026-12-11
 end = 2026-12-15
 place = "Somewhere dark"
-latitude = 45.0                      # optional, both or neither (degrees, WGS84):
-longitude = 5.0                      # the campaign on the map (invented values)
+latitude = 45.0                      # optional, both or neither: the campaign
+longitude = 5.0                      # on the map (WGS84; invented values)
 team = ["A", "B"]
 publications = ["..."]
 ```
@@ -252,3 +251,5 @@ What each holds: [Recording formats](../formats.md).
 | `fingerprint CATALOG` | prepares a [version](versions.md); long, can be stopped and started again (`--jobs N`: processes) |
 | `serve CATALOG` | the site, on `http://127.0.0.1:8080/` (`--port`, `--bind` to change; `-v`: a line per request) |
 | `run-requests CATALOG --fmdt FMDT` | the program that [runs the detection again](runner.md) |
+
+Next: [declare a version](versions.md), so that publications can cite the dataset.

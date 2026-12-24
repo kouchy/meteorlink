@@ -366,7 +366,7 @@ const tmTotal = t => t.wait + t.down + (t.unzip || 0) + (t.build || 0) + (t.png 
 const mean = a => a.length < 2 ? 0 : 1000 * (a.length - 1) / (a[a.length - 1] - a[0]);   // events per second
 export function rRate(on, asked, period, play) {   // play: a playback (period: ms between two frames shown at this speed)
   const el = $('#r_fps'), now = performance.now();
-  const key = [period, play ? 'play' : 'live', R.src && R.src.kind, $('#c_cam').value, $('#r_scale').value, packSel()].join('|');
+  const key = [period, play ? 'play' : 'live', R.src && R.src.kind, ($('#c_cam') || {}).value, $('#r_scale').value, packSel()].join('|');   // #c_cam: the camera of a preview (Campaign only: the Catalog has none)
   if (!on || document.hidden || key !== RATE.key) { RATE.key = key; RATE.late = 0; RATE.c = []; RATE.d = []; RATE.t = []; RATE.n = R.nnew || 0; RATE.drawn = 0; if (!on) { rRateDraw(el, '', '', ''); rRatePop(false); } if (!on || document.hidden) return; }
   if (!asked) return;
   const win = Math.max(3000, 6 * period);

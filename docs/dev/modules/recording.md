@@ -1,6 +1,9 @@
 # meteorlink.recording: reading a night
 
-Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports only itself and `meteorlink.core`, and never writes in a night (except the ground truth store, in its own files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run).
+Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the
+replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports
+only itself and `meteorlink.core`. It never writes in a night, with two exceptions: the ground truth store, in its own
+files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run.
 
 | Module | Role |
 |---|---|
@@ -28,7 +31,8 @@ Everything that reads a recorded night, shared by Campaign and the Catalog: the 
 ## How it fits together
 
 Two ways into a recording. The **viewer** (`recording.review`, behind the routes `/api/replay/*` and `/api/gt*` of both
-applications) opens the folder of a camera (`<night>/<camera>/`, or a night of layout 2) as a *night*, a timeline of frames numbered `g` with its detections and labels. The
+applications) opens the folder of a camera (`<night>/<camera>/`, or a night of layout 2) as a *night*, a timeline of
+frames numbered `g` with its detections and labels. The
 **readers** (`formats`) open a folder as a *session* with a small fixed interface: the Catalog indexes and
 fingerprints through them, and users read their data with them ([The Python package](../../users/python.md)).
 
@@ -59,15 +63,15 @@ flowchart TB
 
 `fmdtparams` and `formats.rms_write` stand apart: the first is the one copy of the bounds of the FMDT settings
 (used by `campaign.presets`, `options`, `fmdt`, `nightrun` and `status`, and by `catalog.admin`, `runner` and
-`web`), the second writes RMS files for the downloads of the
-Catalog.
+`web`), the second writes RMS files for the downloads of the Catalog.
 
 **What the package must never do.** Import anything but itself and `meteorlink.core` (`dev/check_names.py` refuses
 it): what it needs from an application comes through `host`. Read a folder the host did not give
-(`review.night_allowed`, `clip_allowed`). Write in a recording (apart from the command line tools `tools/segz.py` / `tools/logz.py`, run by a user), with two exceptions decided by the application: the
-ground truth store (`ground_truth/ground_truth.json` and its `.history.jsonl` in the folder of the camera, saved by Campaign only), and
-`trajectories.json` next to an FMDT run when the application calls `replay.set_traj_dir(replay.TRAJ_IN_RUN)`
-(Campaign does, the Catalog never). A reader of `formats` writes nothing, ever.
+(`review.night_allowed`, `clip_allowed`). Write in a recording (apart from the command line tools `tools/segz.py` /
+`tools/logz.py`, run by a user), with two exceptions decided by the application: the ground truth store
+(`ground_truth/ground_truth.json` and its `.history.jsonl` in the folder of the camera, saved by Campaign only), and
+`trajectories.json` next to an FMDT run when the application calls `replay.set_traj_dir(replay.TRAJ_IN_RUN)` (Campaign
+does, the Catalog never). A reader of `formats` writes nothing, ever.
 
 ## The main modules
 
@@ -136,11 +140,12 @@ are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is ind
 ### layout: where the files of a night are
 
 Nothing else in the package builds a path inside a night: `layout.Paths(folder)` gives the folders of a camera
-(`p.recording`, `p.acquisition`, `p.config`, `p.time`, `p.runs` for `fmdt/live`, `p.clips` for
-`fmdt/meteor_clips`, `p.ground_truth`) and two files (`p.fmdt_index`, `p.gt_file`); a flat folder (a night of
-layout 1, an extract of the Catalog) is read as it is: everything at its root, the FMDT runs in `fmdt/`, the clips in `meteors/`. `layout.cameras_of(night)` lists the folders of the cameras of a night of layout 3,
-`layout.night_name(start_utc, tz)` names a night after the date of its evening. The module is also the code of
-`tools/night.py migrate` ([Night layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
+(`p.recording`, `p.acquisition`, `p.config`, `p.time`, `p.runs` for `fmdt/live`, `p.clips` for `fmdt/meteor_clips`,
+`p.ground_truth`) and two files (`p.fmdt_index`, `p.gt_file`); a flat folder (a night of layout 1, an extract of the
+Catalog) is read as it is: everything at its root, the FMDT runs in `fmdt/`, the clips in `meteors/`.
+`layout.cameras_of(night)` lists the folders of the cameras of a night of layout 3, `layout.night_name(start_utc, tz)`
+names a night after the date of its evening. The module is also the code of `tools/night.py migrate` ([Night
+layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
 
 ```python
 from meteorlink.recording import layout
@@ -152,9 +157,10 @@ for cam in layout.cameras_of("/data/nights/2026-12-13"):     # [] for a night of
 ### segz and logz: the reference implementations of the formats
 
 `segz` reads and writes the compressed segments (`.binz`), `logz` the packed FMDT per-frame logs (`.logz`); both are
-also command line tools (`tools/segz.py`, `tools/logz.py`: [tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md)). The specifications, not the code, are the reference:
-[raw segments](../../segment-format.md), [per-frame logs](../../fmdt-log-format.md). A file without its footer (being
-written, or cut by a crash) stays readable: its records are scanned.
+also command line tools (`tools/segz.py`, `tools/logz.py`:
+[tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md)). The specifications, not the code,
+are the reference: [raw segments](../../segment-format.md), [per-frame logs](../../fmdt-log-format.md). A file without
+its footer (being written, or cut by a crash) stays readable: its records are scanned.
 
 ```python
 from meteorlink.recording import segz
@@ -181,7 +187,7 @@ from meteorlink.recording import groundtruth
 st = groundtruth.store(os.path.join(tempfile.mkdtemp(), "ground_truth.json"))
 e = st.put({"class": "meteor", "seg_beg": "seg_20261213_221500.000000.bin", "k_beg": 412,
             "seg_end": "seg_20261213_221500.000000.bin", "k_end": 455}, author="Ada")
-e["num"]                    # 1: shown as G1, never given twice
+e["num"]                    # 1: its number in the file, never given twice
 st.delete(e["id"], author="Bob")
 st.undo(author="Ada")       # the label is back as it was; the history says who undid
 ```
@@ -198,7 +204,20 @@ line by line; each line changes the stacks on its right:
 - The labels are written first, the history line after. When the labels cannot be written, no line is added and the
   file is read again.
 
-What the page keeps of it is in [Front end](front.md#undo-in-the-page).
+What the page keeps of the undo is in [Front end](front.md#undo-in-the-page).
+
+The number the Viewer shows (G1, G2…) is not `num`: it is the rank of the label in time (`review.GtContext.markers`), so
+it changes when an earlier object is labelled. The history, the undo and the links use `id`, which never changes.
+
+**The frame of a label.** `g` counts the frames of the folder: it moves when a segment is added before. So `g` is
+computed at each reading (`Night.label_g`) from what does not move. Follow the two questions, then see the same label
+found twice:
+
+![A label holds the name of its segment, the index of the frame in it and the UTC time. A segment of this name, .bin or .binz, that holds the index gives the exact frame; else a segment that holds the time gives the frame at that time; else the label is not shown but stays in the file. Example: the same label at g 3412, then at g 6412 after a segment was added before and its own was compressed](../../assets/diagrams/dev-recording-label-frame.svg){ width="100%" }
+
+- **`.bin` or `.binz`**: names are compared without their extension (`segz.stem`), and compression keeps every frame at
+  its index.
+- **Never the nearest frame**: a label whose frames are not here would land on another object.
 
 `proposal.proposal(doc, night, current, size)` compares a file of labels (a visitor's of the Catalog, or another
 ground truth) with the labels of a night and returns what is new, changed or the same. It writes nothing: Campaign
@@ -378,14 +397,36 @@ FMDT numbers the frames it received, run by run; the page needs `g`, the number 
 night. `replay.detections` makes the translation through two files the acquisition writes. Follow the example of the
 first line of the picture, then see where the tracks are read from:
 
-![FMDT frame 340 of run 2 is Frame_Index 7118 in fmdt_index.csv, row 1115 of the csv of its segment, frame 7115 of the timeline; tracks come from tracks.txt for a run that ended, from the per-frame logs for a run in progress, else from the time of the clip](../../assets/diagrams/dev-recording-placing.svg){ width="100%" }
+![FMDT frame 340 of run 2 is Frame_Index 7118 in fmdt_index.csv, row 1115 of the csv of its segment, frame 7115 of the timeline; tracks come from tracks.txt for a run that ended, from the per-frame logs for a run in progress or crashed, else from the time of the clip](../../assets/diagrams/dev-recording-placing.svg){ width="100%" }
 
 - **Why two files and not the time.** A frame that was not stored leaves a hole in `Frame_Index`, not in `g`: a
   computation from the time and the frame rate would shift every object after the hole.
 - **A run that ended does not change**: its tracks are computed once and kept in memory (`EXACT_CACHE`), with their
-  points read from `trajectories.json`, or from the per-frame logs the first time.
+  points read from `trajectories.json`, or from the per-frame logs the first time
+  ([below](#the-points-of-a-track)).
 - **The approximate marker** ends 5.5 s before the last write of the clip (`CLIP_LAG_S`) and is 10 frames long; the
   page draws it hollow. It goes as soon as an exact track of the same number is known.
+
+### The points of a track
+
+`tracks.txt` gives two points per track. The others are in the per-frame logs of FMDT, up to a million small files for
+a night: they are read once, then kept. Read the three places from left to right, then how the third one fills the two
+others:
+
+![Three places in order: the memory, trajectories.json of a run that ended, the per-frame logs read in the background from the files NNNNN.txt or from frame_logs.logz. Once every frame is read, the tracks are saved in trajectories.json and kept in memory; until then a track is a straight line. A run has ended when tracks.txt has the closing lines of FMDT, or when the folder of the next run exists](../../assets/diagrams/dev-recording-trajectories.svg){ width="100%" }
+
+- **Only a whole reading is saved.** `frame_logs.logz` is read only when it is closed (its footer is there): a file cut
+  short would give tracks that stop early, for good. One case escapes: in a run that ended, a frame file missing in
+  the middle ends the reading there, and what was read is saved. Delete `trajectories.json` once the logs are complete
+  again.
+- **A long track is thinned**: every frame for its first 300 points, then one in 25, and one in 50, 100… each time it
+  reaches 1500 points. A meteor lasts a few dozen frames and keeps them all; a star or noise is
+  saved and sent with 40 at most.
+
+The logs also hold what FMDT did not say in time: the start of a track. Look at where the number T3 appears, then follow
+the dashed arrows back:
+
+![Six frames of one object: FMDT gives it the number T3 at frame 123 only; the associations between regions lead back to frame 120, where the track really starts](../../assets/diagrams/dev-recording-walkback.svg){ width="100%" }
 
 ## How detections and labels are paired
 
@@ -397,21 +438,22 @@ in the sky at once:
 ![Three steps: links made by hand, a distance for each pair left, the closest pair first. Example: T3-G2 at 8 px and T4-G3 at 12 px are paired, T4-G2 and T3-G3 are skipped because both are taken](../../assets/diagrams/dev-recording-pairing.svg){ width="100%" }
 
 1. **Links made by hand** (**Link tracks**, the field `links` of a label) always win. A label may hold several tracks:
-   a meteor FMDT cut in pieces counts as one true positive. A track taken away by hand (`unlinks`) is never paired
-   with that label again.
+   a meteor FMDT cut in pieces counts as one true positive. Such a label may still get one more track in step 3: unlink
+   that track when it is wrong. A track taken away by hand (`unlinks`) is never paired with that label again.
 2. **A distance for each pair left** (`gtDist`). Both must be there at the same time, with 5 frames of margin. The
    distance is the mean of the two measured at the first and at the last frame they share, each object moving on the
-   straight line between its two points; more than 100 px apart (`GT_PX`), they are no pair. A label made from this very track (`origin`) gets -1: always first. When a point is missing, 1 000 000:
-   paired by time alone, after all the others.
+   straight line between its two points; more than 100 px apart (`GT_PX`), they are no pair. A label made from this very
+   track (`origin`) gets -1: always first. When a point is missing, 1 000 000: paired by time alone, after all the
+   others.
 3. **The closest pair first**: one track for one label. That order is what keeps two meteors, or a meteor and a plane,
    apart when they are seen together.
 
 A night may hold 20 000 tracks with the stars and the noise: the labels are put in buckets of 3000 frames, so that a
 track is compared with the labels of its own moment only.
 
-`fmdt-check` pairs on its own: the file **fmdt-check file** gives it (`groundtruth.fmdt_lines`) holds the class, the
-frames and the two points of each label, not the links. `proposal.py` pairs the labels of two files in the same spirit
-(its docstring says the rules).
+`fmdt-check` pairs on its own: the file **fmdt-check file** gives it (`groundtruth.fmdt_lines`) holds each label that
+has its two points: its type (meteor, star, else noise), its frames and its points; not the links. `proposal.py` pairs
+the labels of two files in the same spirit (its docstring says the rules).
 
 ## Where to change what
 

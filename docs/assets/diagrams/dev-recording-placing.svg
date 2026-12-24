@@ -67,9 +67,9 @@
   <text class="s" x="174" y="303" text-anchor="middle">every track, placed as above</text>
   <text class="s" x="174" y="321" text-anchor="middle">exact</text>
   <rect class="ok" x="350" y="242" width="300" height="94" rx="6"/>
-  <text class="h" x="500" y="267" text-anchor="middle">A run in progress</text>
+  <text class="h" x="500" y="267" text-anchor="middle">In progress, or crashed</text>
   <text class="s" x="500" y="285" text-anchor="middle">per-frame logs of FMDT (set_follow)</text>
-  <text class="s" x="500" y="303" text-anchor="middle">finished tracks, placed as above</text>
+  <text class="s" x="500" y="303" text-anchor="middle">tracks finished, or long ones going on</text>
   <text class="s" x="500" y="321" text-anchor="middle">exact</text>
   <rect class="wait" x="676" y="242" width="300" height="94" rx="6"/>
   <text class="h" x="826" y="267" text-anchor="middle">Only its clip is known</text>

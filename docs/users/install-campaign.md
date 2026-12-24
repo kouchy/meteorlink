@@ -8,8 +8,8 @@ This page takes a fresh Ubuntu machine to a working MeteorLink Campaign, one ste
 type, what you should see, and what to do when it does not go as planned. The [reference of the
 scripts](install-reference.md) has every detail; you should not need it to get through.
 
-The machine may be a PC (**x86-64**) or an **ARM64** board: Campaign is used on an Intel mini PC and on a
-Raspberry Pi 5. For a Raspberry Pi 5 taken out of its box, [Raspberry Pi 5, step by step](install-rpi5.md) follows the
+The machine may be a PC (**x86-64**) or an **ARM64** board: Campaign is used on an Intel mini PC with a Basler camera, and
+was tried on a Raspberry Pi 5 with the demo camera. For a Raspberry Pi 5 taken out of its box, [Raspberry Pi 5, step by step](install-rpi5.md) follows the
 same route from the writing of its card to a first night.
 
 ## What you are building
@@ -304,11 +304,13 @@ the setting in place. The dashboard never runs them.
 A receiver without a pulse per second gives the time with a constant error of its own (its serial output comes late,
 and gpsd corrects some models). It is measured once per receiver, with Internet:
 
-1. In **Machine → Chrony**, choose **Internet** as the time source, and wait 10 minutes with a GPS fix.
+1. In **Machine → Chrony**, choose **Internet** as the time source, confirm, and wait 10 minutes with a GPS
+   fix.
 2. Read the line `GPS` of `chronyc sources`: the number before the brackets is the error left, for example `+142ms`.
-3. Add it, with its sign, to the present offset (here `0.0` + `0.142` = `0.142`): `install/install.sh --only
-   chrony-gps`, then type the sum.
-4. Choose **GPS** again as the time source.
+3. Add it, with its sign, to the present offset: here `0.0` + `0.142` = `0.142`.
+4. Run `install/install.sh --only chrony-gps`. Answer `y` to *Install it again?*, then the word `yes`; type the sum; then
+   `y` to each *Replace it?*. With ++enter++ there, the old offset stays.
+5. In **Machine → Chrony**, check that **GPS** is the time source again; if not, choose it and confirm.
 
 ## 6. Open the dashboard
 

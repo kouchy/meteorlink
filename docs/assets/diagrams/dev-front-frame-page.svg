@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 452" role="img" aria-labelledby="t d">
   <title id="t">A frame in the page: from the answer to the canvas</title>
-  <desc id="d">rLoad fetches the frame; its body comes as an ArrayBuffer and its facts in the X-Frame-Meta header. Three ways to its pixels, by the choice Transfer compress: zstd (wasm) decompresses and builds the pixels in the WebAssembly module; deflate and zstd (js) decompress with DecompressionStream or fzstd, then planesImage builds the pixels in JavaScript; none is a PNG decoded by the browser with createImageBitmap. The first two give an ImageData, of which no ImageBitmap is made; the PNG gives an ImageBitmap. rPaint puts an ImageData of the size of the canvas with putImageData, a smaller one through a canvas kept for that and drawImage, and an ImageBitmap with drawImage. rDrawImage then draws the objects over the image.</desc>
+  <desc id="d">rLoad fetches the frame; its body comes as an ArrayBuffer and its facts in the X-Frame-Meta header. Three ways to its pixels, by the choice Transfer compress: zstd (wasm) decompresses and builds the pixels in the WebAssembly module; deflate and zstd (js) decompress with DecompressionStream or fzstd, then planesImage builds the pixels in JavaScript; none is a PNG decoded by the browser with createImageBitmap. The first two give an ImageData, of which no ImageBitmap is made; the PNG gives an ImageBitmap. rPaint puts an ImageData of the size of the canvas with putImageData, a smaller one through a canvas kept for that and drawImage, and an ImageBitmap with drawImage. rDrawImage calls rPaint, then draws the objects over the image.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -68,10 +68,10 @@
   <path class="ln" d="M335 272V304" marker-end="url(#a)"/>
   <path class="ln" d="M830 272V304" marker-end="url(#a)"/>
   <rect class="box" x="20" y="306" width="960" height="76" rx="6"/>
-  <text class="h" x="500" y="328" text-anchor="middle">rPaint</text>
+  <text class="h" x="500" y="328" text-anchor="middle">rDrawImage: first rPaint puts the image on the canvas</text>
   <text class="s" x="335" y="349" text-anchor="middle">ImageData of the size of the canvas: putImageData, one copy, no scaling</text>
   <text class="s" x="335" y="367" text-anchor="middle">smaller (Resolution 1/2, 1/4): a canvas kept for that, then drawImage enlarged</text>
   <text class="s" x="830" y="358" text-anchor="middle">ImageBitmap: drawImage</text>
   <path class="ln" d="M500 382V406" marker-end="url(#a)"/>
-  <text x="500" y="428" text-anchor="middle">rDrawImage: the image on the canvas, then the objects drawn over it</text>
+  <text x="500" y="428" text-anchor="middle">then rDrawImage draws the objects over it</text>
 </svg>

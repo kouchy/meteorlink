@@ -1,7 +1,8 @@
 """Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame,
 and place FMDT detections on the night timeline.
 
-A night folder (layout 2: docs/users/night-layout.md; layout.Paths says where each file is) holds:
+The folder of a camera (<night>/<camera> in layout 3, the night itself in layout 2: docs/users/night-layout.md;
+layout.Paths says where each file is) holds:
   recording/seg_<UTC>.bin / .csv      raw frames (frame_bytes each) + one CSV row per frame, with the columns
                             Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp; only Local_UT (column 0)
                             and Frame_Index (column 3) are read, a row without its fifth column is not complete yet

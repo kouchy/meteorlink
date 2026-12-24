@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 416" role="img" aria-labelledby="t d">
   <title id="t">What the timeline draws</title>
-  <desc id="d">The part v0 to v1 of the frames is drawn over the width of the canvas: x = (g - v0) / (v1 - v0) x width. Segments are bands in two alternate colours. The upper lane holds the meteors FMDT detected, the lower lane the labels, and a third lane the stars and noise when asked. Objects at the same time are stacked: each goes to the first row that is free. A line marks the frame shown.</desc>
+  <desc id="d">The part v0 to v1 of the frames is drawn over the width of the canvas: x = (g - v0) / (v1 - v0) x width. Segments are bands in two alternate colours. The upper lane holds the meteors FMDT detected, the lower lane the labels, and a third lane the stars and noise when asked. Objects at the same time are stacked: each goes to the first row that is free. The number of rows is one for the whole night: a single overlap makes every marker of the lane thinner, also those that are alone. A line marks the frame shown.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -37,7 +37,7 @@
       <path class="ah" d="M0 0 10 5 0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="415" rx="12"/>
   <text class="c" x="24" y="36">x = (g - v0) / (v1 - v0) × width</text>
   <text class="c" x="150" y="64">v0</text>
   <text class="c" x="960" y="64" text-anchor="end">v1</text>
@@ -53,14 +53,14 @@
   <text class="s" x="24" y="256">when ticked</text>
   <path class="ln" d="M150 146H960"/>
   <path class="ln" d="M150 210H960"/>
-  <rect class="wait" x="200" y="82" width="110" height="56" rx="3"/>
-  <text class="s" x="255.0" y="114.5" text-anchor="middle">T1</text>
+  <rect class="wait" x="200" y="82" width="110" height="26" rx="3"/>
+  <text class="s" x="255.0" y="99.5" text-anchor="middle">T1</text>
   <rect class="wait" x="520" y="82" width="130" height="26" rx="3"/>
   <text class="s" x="585.0" y="99.5" text-anchor="middle">T3</text>
   <rect class="wait" x="590" y="112" width="120" height="26" rx="3"/>
   <text class="s" x="650.0" y="129.5" text-anchor="middle">T4</text>
-  <rect class="ok" x="196" y="152" width="122" height="52" rx="3"/>
-  <text class="s" x="257.0" y="182.5" text-anchor="middle">G1</text>
+  <rect class="ok" x="196" y="152" width="122" height="24" rx="3"/>
+  <text class="s" x="257.0" y="168.5" text-anchor="middle">G1</text>
   <rect class="ok" x="516" y="152" width="130" height="24" rx="3"/>
   <text class="s" x="581.0" y="168.5" text-anchor="middle">G2</text>
   <rect class="ok" x="586" y="180" width="126" height="24" rx="3"/>
@@ -71,7 +71,8 @@
   <path class="ln" d="M560 74V288"/>
   <text class="s" x="566" y="304">R.g, the frame shown</text>
   <text class="s" x="150" y="304">a band: a segment</text>
-  <text class="s" x="24" y="336">Objects seen at once are stacked: sorted by first frame, each takes the first row that is free (rRows), and the lane is</text>
-  <text class="s" x="24" y="354">shared between the rows. Pairs do not have to be in line: a label often starts before its track.</text>
-  <text class="s" x="24" y="378">Drawn once per refresh of the screen at most (requestAnimationFrame), however many moves the mouse sends.</text>
+  <text class="s" x="24" y="336">Objects seen at once are stacked: sorted by first frame, each takes the first row that is free (rRows). The lane is</text>
+  <text class="s" x="24" y="354">shared between the rows, the same number for the whole night: one overlap makes every marker thinner, also T1 and G1.</text>
+  <text class="s" x="24" y="372">T1, T3, T4 are names for this picture: a marker of FMDT bears the name of its label (G1), with a strip in its colour.</text>
+  <text class="s" x="24" y="396">Drawn once per refresh of the screen at most (requestAnimationFrame), however many moves the mouse sends.</text>
 </svg>

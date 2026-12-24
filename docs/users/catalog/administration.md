@@ -4,21 +4,28 @@ Most of the work is done where a visitor looks: a pencil on the [page of a datas
 panel in the viewer. The rest is on **Administration**, in the header once you are signed in as a validator or an admin.
 Anyone else reads *For the team only.*
 
-| Tab | For | Who |
-|---|---|---|
-| **Datasets** | find a dataset and its description | validator, admin |
-| **Add and remove** | [put a dataset on the site, or take it off](#add-and-remove-datasets) | admin |
-| **Proposals** | [decide the labels proposed](roles.md#decide-the-proposals) | validator, admin |
-| **Computations** | ask and follow the [detections run again](runner.md) | validator, admin |
-| **Downloads** | what was downloaded, dataset by dataset | admin |
-| **Settings** | the title of the site and [the limits below](#settings) | admin |
-| **Accounts and roles** | [who may do what](roles.md#give-a-role) | admin |
-| **Audit log** | [who changed what, and when](../catalog-logs.md#the-audit-log): the last 500 lines | admin |
+The picture shows the page as an admin sees it, with its first tab open. A validator has the tabs 1, 3 and 4 only.
+
+![The page Administration of an admin: eight numbered tabs, then a timeline to choose a dataset and the description of the one chosen](../../assets/screens/catalog-administration-numbered-light.webp#only-light){ width="100%" }
+![The page Administration of an admin: eight numbered tabs, then a timeline to choose a dataset and the description of the one chosen](../../assets/screens/catalog-administration-numbered-dark.webp#only-dark){ width="100%" }
+
+| | Tab | For | Who |
+|---|---|---|---|
+| **1** | **Datasets** | choose a dataset on the timeline and change its description; **Open its page** for the rest | validator, admin |
+| **2** | **Add and remove** | [put a dataset on the site, or take it off](#add-and-remove-datasets) | admin |
+| **3** | **Proposals** | [decide the labels proposed](roles.md#decide-the-proposals) | validator, admin |
+| **4** | **Computations** | ask and follow the [detections run again](runner.md) | validator, admin |
+| **5** | **Downloads** | what was downloaded, dataset by dataset | admin |
+| **6** | **Settings** | the title of the site and [the limits below](#settings) | admin |
+| **7** | **Accounts and roles** | [who may do what](roles.md#give-a-role) | admin |
+| **8** | **Audit log** | [who changed what, and when](../catalog-logs.md#the-audit-log): the last 500 lines | admin |
 
 The tabs exist only on a site with [accounts](accounts.md). A validator sees the proposals and the computations of the
 datasets they may see, never those of a dataset reserved to another group.
 
 ## Add and remove datasets
+
+On the tab **Add and remove** (2).
 
 ### Add a dataset
 
@@ -54,7 +61,7 @@ terminal. Someone who takes over an admin account cannot make the site read anot
 
 ## Settings
 
-The panel **The site**, at the top of the tab, holds the title, the line under it and the public address of the site.
+On the tab **Settings** (6), the panel **The site**, at the top, holds the title, the line under it and the public address of the site.
 **Save** writes each one in `catalog.toml`, the rest of the file as it was.
 
 Under it, four panels hold the limits: **Downloads**, **Videos**, **Proposals of labels**, **Names of the people**. Each
@@ -132,3 +139,5 @@ The most useful ones:
     # ["Jane Doe"]
     withdrawn = []
     ```
+
+Next: [give the roles](roles.md#give-a-role), or read what a [public site](../security.md) asks of you.

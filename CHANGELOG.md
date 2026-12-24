@@ -143,6 +143,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Catalog: the viewer of a session no longer shows "Unexpected error in the page" when it opens and when a playback
+  starts (the images per second of the Viewer asked for the list of cameras of Campaign, which the Catalog has not).
+- Documentation: every page read again against the code, with diagrams of the design choices and algorithms, numbered
+  screenshots of Campaign taken on a Raspberry Pi 5, and a page that takes a Raspberry Pi 5 from the Ubuntu Server
+  image to a first night (`docs/users/install-rpi5.md`). Texts of the pages and of the installer that no longer
+  matched the code are corrected (the names of the dangerous steps, "connected = seen in the last 25 s").
 - Viewer: a night started again in the folder of the night shown (the same name) is followed live at once; the
   Live button only came back after another source was chosen.
 - Viewer: the live image of a night written compressed by the demo or the V4L2 driver follows the camera again. On

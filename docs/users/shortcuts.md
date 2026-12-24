@@ -60,7 +60,7 @@ The five keys to know first:
 | ++a++ | add an object at this frame |
 | left click in the image | on an object: select it; while aiming (++s++, ++e++, ++k++): place the point, or pick the track |
 | ++"["++ / ++"]"++ | first / last frame of the selected label = this frame |
-| ++s++ / ++e++ | place the start / end point in the image (then click it): the cursor is a square for the start, a circle for the end |
+| ++s++ / ++e++, then a click in the image | place the start / end point (the cursor is a square / a circle). The label then starts / ends at the frame shown: go to that frame first |
 | ++k++ | link FMDT tracks to the selected label (then click the markers) |
 | ++del++ | delete the selected label |
 | ++q++ / ++esc++ | unselect, or leave the aim (in full screen ++esc++ leaves the full screen first: use ++q++) |

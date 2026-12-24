@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-labelledby="t d">
+  <title id="t">How a label finds its frame again</title>
+  <desc id="d">A label keeps the name of its segment, the index of the frame in it, and the UTC time. label_g asks two questions. Is there a segment of this name, whatever its extension, that holds this index? Then the frame is the start of the segment plus the index. Else, does a segment hold this time? Then the frame at that time. Else the label is not shown, but stays in the file. Below, an example: frame 412 of the segment 221500 is frame 3412 of the timeline; later an earlier segment has been added and the segment compressed; the same label is found at frame 6412.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="469" rx="12"/>
+  <rect class="app" x="24" y="24" width="230" height="112" rx="6"/>
+  <text class="h" x="139" y="57.5" text-anchor="middle">In ground_truth.json</text>
+  <text class="c" x="139" y="75.5" text-anchor="middle">seg_…221500….bin</text>
+  <text class="c" x="139" y="93.5" text-anchor="middle">k = 412</text>
+  <text class="c" x="139" y="111.5" text-anchor="middle">utc = 22:15:16.48</text>
+  <path class="ln" d="M254 80H278" marker-end="url(#a)"/>
+  <rect class="box" x="280" y="42" width="330" height="76" rx="6"/>
+  <text class="h" x="445" y="66.5" text-anchor="middle">A segment of this name holds frame k?</text>
+  <text class="s" x="445" y="84.5" text-anchor="middle">the name without .bin or .binz</text>
+  <text class="s" x="445" y="102.5" text-anchor="middle">0 ≤ k &lt; number of its frames</text>
+  <rect class="ok" x="676" y="42" width="300" height="76" rx="6"/>
+  <text class="h" x="826" y="75.5" text-anchor="middle">g = start of the segment + k</text>
+  <text class="s" x="826" y="93.5" text-anchor="middle">exact, whatever was added before it</text>
+  <path class="ln" d="M610 80H674" marker-end="url(#a)"/>
+  <text class="s" x="642" y="72" text-anchor="middle">yes</text>
+  <path class="ln" d="M445 118V146" marker-end="url(#a)"/>
+  <text class="s" x="455" y="137">no</text>
+  <rect class="box" x="280" y="148" width="330" height="58" rx="6"/>
+  <text class="h" x="445" y="172.5" text-anchor="middle">A segment holds this time?</text>
+  <text class="s" x="445" y="190.5" text-anchor="middle">± 0.5 s around the segment</text>
+  <rect class="ok" x="676" y="148" width="300" height="58" rx="6"/>
+  <text class="h" x="826" y="172.5" text-anchor="middle">The frame at that time</text>
+  <text class="s" x="826" y="190.5" text-anchor="middle">start + time since it × frame rate</text>
+  <path class="ln" d="M610 177H674" marker-end="url(#a)"/>
+  <text class="s" x="642" y="169" text-anchor="middle">yes</text>
+  <path class="ln" d="M445 206V234" marker-end="url(#a)"/>
+  <text class="s" x="455" y="225">no</text>
+  <rect class="wait" x="280" y="236" width="696" height="46" rx="6"/>
+  <text class="h" x="628" y="254.5" text-anchor="middle">Not shown, and the page says how many</text>
+  <text class="s" x="628" y="272.5" text-anchor="middle">it stays in the file: its frames may only be missing here, a night being copied</text>
+  <text class="h" x="24" y="318">The same label, before and after</text>
+  <text class="s" x="24" y="352">When labelled</text>
+  <text class="s" x="24" y="416">Later: one more</text>
+  <text class="s" x="24" y="432">segment, compressed</text>
+  <rect class="group" x="406" y="332" width="240" height="40" rx="3"/>
+  <text class="c" x="416" y="349">seg_…221300….bin</text>
+  <text class="s" x="416" y="365">g from 0</text>
+  <rect class="group" x="650" y="332" width="240" height="40" rx="3"/>
+  <text class="c" x="692" y="349">seg_…221500….bin</text>
+  <text class="s" x="692" y="365">g from 3000</text>
+  <rect class="group" x="162" y="400" width="240" height="40" rx="3"/>
+  <text class="c" x="172" y="417">seg_…221100….bin</text>
+  <text class="s" x="172" y="433">g from 0</text>
+  <rect class="group" x="406" y="400" width="240" height="40" rx="3"/>
+  <text class="c" x="416" y="417">seg_…221300….bin</text>
+  <text class="s" x="416" y="433">g from 3000</text>
+  <rect class="group" x="650" y="400" width="240" height="40" rx="3"/>
+  <text class="c" x="692" y="417">seg_…221500….binz</text>
+  <text class="s" x="692" y="433">g from 6000</text>
+  <path class="ln" d="M683 328V376"/>
+  <path class="ln" d="M683 396V444"/>
+  <text class="h" x="900" y="356">g 3412</text>
+  <text class="h" x="900" y="424">g 6412</text>
+  <text class="s" x="24" y="458">Segments of 3000 frames. g is computed at each reading; the file keeps only what does not change when files are added.</text>
+</svg>

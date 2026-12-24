@@ -29,8 +29,9 @@ The Catalog listens on its own machine only (`127.0.0.1:8080`). In front of it, 
 | **the headers of the login set or emptied by itself**, never passed on from the visitor | else anyone says who they are |
 | long time limits, without buffering, for `/api/extract`, `/api/video/file` and `/f/` | the large downloads last |
 
-`system/nginx-catalog.conf` does all this, for a site without accounts: adapt the name and the certificates. It was not yet
-tried on a production server. With accounts, start from [the example for Apache](catalog/accounts.md#3-set-up-the-front-server).
+`system/nginx-catalog.conf` does all this, for a site without accounts: adapt the name and the certificates. It was
+not yet tried on a production server. With accounts, start from [the example for
+Apache](catalog/accounts.md#3-set-up-the-front-server).
 
 !!! danger "Before opening the site"
     - [ ] The data are mounted read-only for the account of the site, if you can.

@@ -1,6 +1,8 @@
 # meteorlink.catalog: the Catalog
 
-MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, the site, the accounts, the downloads, the proposals of labels, the administration and the runner of requests. It never imports `meteorlink.campaign` nor `meteorlink.machine`.
+MeteorLink Catalog: the model of the descriptions, the index, the fingerprints, the site, the accounts, the downloads,
+the proposals of labels, the administration and the runner of requests. It never imports `meteorlink.campaign` nor
+`meteorlink.machine`.
 
 | Module | Role |
 |---|---|
@@ -51,10 +53,11 @@ flowchart LR
   web -- "CatalogHost" --> recording["recording: the viewer"]
 ```
 
-The commands of `catalog.py`: `check` builds the index without writing it and says where each dataset stands
-against its versions; `fingerprint` reads every frame once (`fingerprint.compute`, kept in the cache); `index`
-builds and writes the index; `serve` loads it (`web.prepare`) and serves the site; `run-requests` runs the queue of
-[FMDT](https://github.com/alsoc/fmdt) requests (`runner.serve`), as a program apart (on a public site, under an account of its own).
+The commands of `catalog.py`: `check` builds the index without writing it and says where each dataset stands against
+its versions; `fingerprint` reads every frame once (`fingerprint.compute`, kept in the cache); `index` builds and
+writes the index; `serve` loads it (`web.prepare`) and serves the site; `run-requests` runs the queue of
+[FMDT](https://github.com/alsoc/fmdt) requests (`runner.serve`), as a program apart (on a public site, under an
+account of its own).
 
 **What the package must never do.** Import `meteorlink.campaign` or `meteorlink.machine` (the Catalog runs on a
 server with no camera; `dev/check_names.py` refuses it). Write in the data: `model.load` refuses a catalog folder or a
@@ -103,19 +106,21 @@ the ids name.
 ![A request passes the front server, then the checks of who asks, of the role, of what is visible and of the files, before the data are read](../../assets/diagrams/dev-catalog-request.svg){ width="100%" }
 
 `Handler` answers GET and HEAD from the table `Handler.GET` (`get_*(self, q)`, `q` from `parse_qs`), and the pages
-`/d/`, `/c/`, `/e/`, `/h/`, `/f/` apart. The routes that write for authenticated users, and the proposals of labels, exist only
-where roles exist (`roles_on()`: `[accounts]` in `catalog.toml`, or `--dev-roles`); elsewhere they answer 405 as any
-unknown POST. A body must be JSON, from a page of this site, within a size and a time (`json_body`). The answers
-carry a Content-Security-Policy; an error is `{"error": ...}`, never a traceback nor a path.
+`/d/`, `/c/`, `/e/`, `/h/`, `/f/` apart. The routes that write for authenticated users, and the proposals of labels,
+exist only where roles exist (`roles_on()`: `[accounts]` in `catalog.toml`, or `--dev-roles`); elsewhere they answer
+405 as any unknown POST. A body must be JSON, from a page of this site, within a size and a time (`json_body`). The
+answers carry a Content-Security-Policy; an error is `{"error": ...}`, never a traceback nor a path.
 
 A GET route reads through the view and copies only listed fields (`PUBLIC_DATASET`, `PUBLIC_SESSION`):
 
 ```python
     def get_dataset(self, q):
-        c = self.cat()                                   # what this request may see
-        d = c.dataset(q.get("id", [""])[0])              # by its id, or a former id
+        c = self.cat()     # what this request may see
+        # by its id, or a former id
+        d = c.dataset(q.get("id", [""])[0])
         if not d:
-            return self.not_found()                      # absent and not visible look the same
+            # absent and not visible look the same
+            return self.not_found()
         out = {k: d[k] for k in PUBLIC_DATASET if k in d}
         ...
         self.send_json(200, out)
@@ -123,8 +128,8 @@ A GET route reads through the view and copies only listed fields (`PUBLIC_DATASE
     GET = {..., "/api/dataset": get_dataset, ...}
 ```
 
-A route for authenticated users that writes takes one line in `POST_NEEDS`, which names a right of `accounts.CAN`; the server
-checks it (`admin_body`), whatever the page shows, and the action goes to the audit log:
+A route for authenticated users that writes takes one line in `POST_NEEDS`, which names a right of `accounts.CAN`; the
+server checks it (`admin_body`), whatever the page shows, and the action goes to the audit log:
 
 ```python
 # accounts.py: the lowest role that may, and what it is
@@ -136,13 +141,14 @@ CAN = {..., "version": ("admin", "declare a version of a dataset..."), ...}
 
     def post_admin(self, path):
         # simplified: the size depends on the route
-        body = self.admin_body(4096, need=accounts.CAN[self.POST_NEEDS[path]][0])
+        need = accounts.CAN[self.POST_NEEDS[path]][0]
+        body = self.admin_body(4096, need=need)
         if body is None:
             return     # refused, and already answered (405, 403, 415, 400...)
         c = self.cat()
         ...
             if path == "/api/admin/version":
-                d = c.dataset(body.get("d") if isinstance(body.get("d"), str) else "")
+                d = c.dataset(body.get("d"))   # its type checked first
                 if not d:
                     return self.not_found()
                 # writes the file, the index and the audit line
@@ -227,12 +233,13 @@ says afterwards whether the recordings are still those. See [The fingerprint](..
 
 ## What the tests check
 
-`python3 dev/test_catalog.py` (in the virtual environment of the README, for the composite images) builds a small catalog, indexes and serves it, and checks the descriptions, what
-the site shows, what it refuses, and that the data folder is byte-identical (names, sizes, dates, contents) after
-the index and a walk through every address, with the data made read-only for the walk.
-The same goes for the downloads (an extract read back by `formats.open_session`, frame by frame) and the
-administration (a field changed in a description file, its comments kept), and the proposals of labels (what is
-kept of a file and what is refused, the limits, nothing public, the differences, the file for Campaign, the states).
+`python3 dev/test_catalog.py` (in the virtual environment of the README, for the composite images) builds a small
+catalog, indexes and serves it, and checks the descriptions, what the site shows, what it refuses, and that the data
+folder is byte-identical (names, sizes, dates, contents) after the index and a walk through every address, with the
+data made read-only for the walk. The same goes for the downloads (an extract read back by `formats.open_session`,
+frame by frame) and the administration (a field changed in a description file, its comments kept), and the proposals
+of labels (what is kept of a file and what is refused, the limits, nothing public, the differences, the file for
+Campaign, the states).
 
 `python3 dev/test_accounts.py` (with ldap3) checks the accounts on a mock directory of the usual
 structure: roles.toml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then

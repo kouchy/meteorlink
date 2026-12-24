@@ -158,11 +158,11 @@ nearest.
 track gives `tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the
 session), `xbeg`, `ybeg`, `xend`, `yend`, `launch`, `run`, `approx`. `pts` is there only when the trajectories of the
 run were saved (`trajectories.json` in the run folder); otherwise a track is its two ends. It holds points
-`[frame, x, y]`: every frame of a meteor (thinned after its first 300 points), and 40 points at most, spread in time,
-for a star or noise. The package never writes `trajectories.json` by itself: Campaign does, from the per-frame logs or from `frame_logs.logz`.
-For a run without tracks (still running, or crashed), the meteors of its clips are added with `approx: True`, placed
-from the time of the clip file: they have `tid`, `type`, `gbeg`, `gend`, `launch`, `run`, `clip`, but no positions nor
-FMDT frames.
+`[frame, x, y]`: every frame of a meteor (thinned after its first 300 points), and 40 points at most, spread in time, for a star
+or noise. The package never writes `trajectories.json` by itself: Campaign does, from the per-frame logs or from
+`frame_logs.logz`. For a run without tracks (still running, or crashed), the meteors of its clips are added with
+`approx: True`, placed from the time of the clip file: they have `tid`, `type`, `gbeg`, `gend`, `launch`, `run`,
+`clip`, but no positions nor FMDT frames.
 
 `ground_truth()` gives the entries of `ground_truth.json` as written; `objects()` gives them placed on the session,
 numbered G1, G2... by their first frame (see [the Python package](python.md#ground-truth)).

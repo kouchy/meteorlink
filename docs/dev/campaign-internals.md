@@ -43,7 +43,11 @@ Campaign is two kinds of processes: the dashboard, one for the machine, and a ni
 In the picture, look at what crosses the gap between the two grey groups: only files and signals. Nothing of a
 night lives in the dashboard.
 
-![Browsers talk in HTTP to campaign.py serve, one process with the HTTP server, the monitor of the machine SYSMON and five watchers; each camera that records has its own systemd unit with the night runner, which starts the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; the driver, FMDT and the runner write the folder of the night, which the HTTP server only reads, except the labels](../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
+![Browsers talk in HTTP to campaign.py serve, one process with the HTTP server, the monitor of the machine SYSMON and five watchers; each camera that records has its own systemd unit with the night runner, which starts the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; the driver, FMDT and the runner write the folder of the night, which the HTTP server only reads, except the labels and trajectories.json, which it writes](../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
+
+Two things are not in the picture, since they belong to no night: Campaign also starts the driver for a moment to ask
+it something (`probe`, `check`, `configure`), and a camera preview (`<driver> preview`) runs in a session of its own
+and writes in `/dev/shm`.
 
 The threads `campaign.py serve` starts, beside one thread per connection of a browser:
 
@@ -104,9 +108,9 @@ one to the other, so one camera can fail, or be stopped, without the other. What
 The unit of before (`meteorlink-night.service`, one camera) is disabled at the first start of a runner.
 
 The picture shows the life of one night. The rounded boxes of the grey group are the states its runner writes in
-`run.json`.
+`run.json`; the dashed line is a night that goes on after its runner was cut.
 
-![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted](../assets/diagrams/night-cycle.svg){ width="100%" }
+![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted; a night interrupted, or cut while running, goes back to starting in the same folder](../assets/diagrams/night-cycle.svg){ width="100%" }
 
 | State | Means |
 |---|---|
@@ -114,9 +118,13 @@ The picture shows the life of one night. The rounded boxes of the grey group are
 | *running* | the driver has lived 8 s or more: it records |
 | *stopping* | the driver closes its segments, FMDT writes its tracks |
 | *finished* | its end, or stopped, or the end of the input of the camera (a demo playlist without loop) |
-| *refused* | a check or the driver refused to start: nothing recorded |
+| *refused* | a check or the driver refused the first start: nothing recorded. A night resumed that cannot start is *failed* |
 | *failed* | the driver stopped while recording; or the machine restarted and the night was not to be resumed, or could not be |
-| *interrupted* | a shutdown: resumed at the next start when the night is to be resumed |
+| *interrupted* | a clean shutdown: resumed at the next start when the night is to be resumed |
+
+A power cut or a crash of the runner leaves no time to write a state: `run.json` still says *running*. The next runner
+compares the `boot_id` kept there with that of the machine, to know which of the two it was
+([After a reboot](#after-a-reboot)).
 
 ## What a start goes through
 
@@ -139,7 +147,8 @@ other two refuse.
 
 The next picture is the first step in detail. At the top, how the checks choose the question the page asks. At the
 bottom, why **Start despite the failed checks** exists: some failed checks stop nothing, the others are refused by the
-second or the third part all the same.
+second or the third part all the same. The case of pylon Viewer is the one to know: the night is *running*, but the
+driver records nothing until the camera is let go.
 
 ![A click on Start asks the pre-flight checks of each camera: an error gives Start anyway?, a folder that holds a recording gives Add to a folder that exists already?, else Start the night?; below, the failed checks sorted by who refuses them: nobody, POST /api/start, or the night runner](../assets/diagrams/dev-campaign-preflight.svg){ width="100%" }
 
@@ -211,10 +220,14 @@ The user guide says how to use the page; here are the exact rules, limits and fi
   session this needs the polkit rule of the install step `polkit-disks`.
 
 The picture shows what the night runner does when systemd starts it again, after a reboot or after a crash of its own
-(`Runner.decide`, then `Runner.main`). First three questions, then three waits, one after the other.
+(`Runner.decide`, then `Runner.main`). First three questions, then three waits with one check between them.
 
-![The runner started again: a night over already is left; one stopped or whose end is less than 60 seconds away is finished; after a restart of the machine without the option it is failed; else the runner waits for the disk, 15 minutes at most, the camera, 5 minutes, and the clock, 10 minutes, then records in the same folder](../assets/diagrams/dev-campaign-resume.svg){ width="100%" }
+![The runner started again: a night over already is left; one stopped or whose end is less than 60 seconds away is finished; after a restart of the machine without the option it is failed; else the runner waits for the disk, 15 minutes at most, checks that the driver and FMDT are there, waits for the camera, 5 minutes, and the clock, 10 minutes, then records in the same folder](../assets/diagrams/dev-campaign-resume.svg){ width="100%" }
 
+- **A crash needs no option.** The option is only asked for when the machine restarted: a runner that crashed goes on
+  with its night in any case.
+- **A night planned that never began** (the machine restarted before its runner wrote anything) is *failed* at once:
+  start it again from Start.
 - **Why wait at all.** At boot the runner may start before the dashboard has mounted the disk, before the camera is
   seen on the USB bus, and before chrony has a source. Monitor says what it waits for.
 - **Why the clock is different.** A night without its disk or its camera records nothing: it fails, with an error in
@@ -415,9 +428,16 @@ by the kernel for memory), when the CPU stays above 90 % for a minute, or above 
 night runner stops the night, without starting it again: **THE NIGHT STOPPED** is raised as an error in the
 notification center, with what the driver said, and its sound repeats until someone acknowledges it (opening the
 bell, or the button of the mixer). Not acknowledged, it is raised again when Campaign starts again; acknowledged, it
-stays as a warning until the next night. FMDT is restarted when it ends; when it ends after less than a minute five
-times in a row (a crash loop), the runner gives it up (the same error) and the raw recording goes on:
-**↻ Try FMDT again** in Monitor tries again.
+stays as a warning until the next night.
+
+**When FMDT ends by itself.** The recording does not depend on FMDT, so the runner starts it again. The question is how
+to tell an accident from a program that can never run (a wrong option, a missing library). The time it lived answers:
+follow the left of the picture for an accident, the bottom right for a crash loop.
+
+![When FMDT ends: asked for, or after 60 seconds or more, it is started again after 1.5 seconds; after less, it is started again after 2, 4, 8 then 16 seconds; the fifth quick failure in a row gives it up, the recording going on, until Try FMDT again is clicked](../assets/diagrams/dev-campaign-fmdt-restarts.svg){ width="100%" }
+
+An FMDT given up raises the same kind of error as a night that stopped. The wait doubles so that a crash loop does not
+load the machine, and one run of a minute is enough to forget the failures before it (`Runner.fmdt_ended`).
 
 **Stop night** (header) ends the night cleanly: the driver closes its segments, FMDT writes its tracks and the summary
 appears in Monitor. When several cameras record, **Stop nights…** asks which ones (the one shown in Monitor is
@@ -425,6 +445,19 @@ ticked), or all of them; the others go on. While it stops, the button becomes **
 offers to **force the stop**: the camera driver is killed at once (the segment being written may be cut). A driver
 that has not ended 4 min after the stop is killed by the night runner anyway. The end of the night works in the same
 way: the runner stops the driver cleanly at the time set.
+
+**What the runner does at the end** (`Runner.finish`). At the left of the picture, the order in which things are closed:
+each step waits for the one that feeds it, and each wait has a limit. At the right, how the last status is chosen: the
+first question answered yes gives it.
+
+![Left, the driver is stopped, FMDT reads to its end, the last clips are encoded, the time log is closed and the per-frame logs are handed over to be packed; right, the status: interrupted when the system stopped the night, else finished, else refused when the driver refused the first start, else failed](../assets/diagrams/dev-campaign-night-end.svg){ width="100%" }
+
+- **A stop hides no failure.** When the driver failed by itself and **Stop night** was clicked just after, the night is
+  *failed*: a stop counts only when the driver ended because of it, or with the exit code 0.
+- **The end time wins over an exit code**: a driver that did not end cleanly at the planned end still gives *finished*,
+  with its exit code in the outcome.
+- **The packing goes to a unit of its own** (`meteorlink-pack-…`), so that the night is over without waiting for it.
+  During a shutdown there is no time for it: the resume packs what is left, or `tools/logz.py pack-night` by hand.
 
 ### The meteor clips are encoded aside
 
@@ -592,7 +625,7 @@ in the file, whoever made it.
 | two changes at the same moment are both kept, one after the other | two edits of the same label are not merged: the last save wins |
 | every change is in the history, with who made it and when | the labels of the others appear only when the page asks (about 5 s) |
 | an undo never undoes another change than the one the page meant | |
-| the numbers G1, G2... are given once and never reused, even after a delete | |
+| the `id` and the `num` of a label in the file are given once and never reused, even after a delete (the G1, G2... shown are ranks in time, and move) | |
 | the file is never half-written, and never replaced by an empty one | |
 | the labels are signed by the server, not by the page | |
 | a note being typed stays as it is (text and caret) when the labels of the others arrive, and goes into any save of its label made before it is saved | |

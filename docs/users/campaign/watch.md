@@ -75,7 +75,8 @@ optional install step `power`; without a sensor the tile says *Not detected*.
 !!! warning "A Raspberry Pi, a disk and a camera on its USB ports"
     On a Raspberry Pi 4 or 5 the tile also adds up what the USB devices may ask, which is not a measure: click the value
     for the detail of each device. When it turns into a warning, plug the disk or the camera into a hub that has its own
-    power supply. A real camera recording on a USB disk has not been tried on the Pi without such a hub: use one.
+    power supply. No real camera has recorded a night on the Pi yet, and an earlier trial with a USB disk ended with a power problem
+    on its USB ports: use such a hub.
 
 A **Preview** tile joins them while a camera preview runs, with the time it has left.
 
@@ -119,7 +120,13 @@ the time of its clip, then filled once FMDT has finished its track.
 The bell flashes, and an alert says what and for which camera. When a night stops by itself, the sound repeats until
 someone opens the bell. Turn the sounds on in ⚙ → Sounds; a browser plays them only once you clicked in the page.
 
-In the bell, the button beside a message copies its text.
+Click the bell to open it. At the top, *Active now*: the alerts of this moment. Under it, the history, with the time of
+each message in UTC. The button at the right of a message copies its text.
+
+![The notification centre open over Monitor: one alert under Active now, then the history with its times, and a copy button beside each message](../../assets/screens/campaign-notifications.webp){ width="100%" }
+
+Not every alert is a fault. The one in the picture recalls that the clock follows Internet and not the GPS: normal at
+home, to change before a night in the field. These ask you to act:
 
 | The alert says | What happened | What to do |
 |---|---|---|

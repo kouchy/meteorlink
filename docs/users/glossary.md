@@ -186,7 +186,8 @@ NetworkManager
 
 Way back in
 :   The one network interface, chosen at the installation, that the Machine tab never changes: whatever is tried on
-    the others, the machine can still be reached through it. See [Install the field machine](install-campaign.md).
+    the others, the machine can still be reached through it. See
+    [Change the way back in](campaign/prepare.md#change-the-way-back-in).
 
 Automatic, Performance, Performance during nights
 :   The three modes of **Machine → Processor**. *Automatic*: the processor slows down when there is little to do.

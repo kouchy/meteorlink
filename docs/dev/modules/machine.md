@@ -201,8 +201,9 @@ netconf.status()
 
 - an unknown interface, or a role the interface cannot take;
 - **the way back in** chosen at the installation (`~/.config/meteorlink/network.toml`, step `net-roles`; HTTP 403);
-- an address that is not private, or that overlaps a network the machine is already on (or the network of the
-  profile of another interface that serves or has a fixed address: a port without its cable has no address yet);
+- on a network the machine serves (an Ethernet port that serves, the access point), an address that is not private;
+- an address that overlaps a network the machine is already on (or the network of the profile of another interface
+  that serves or has a fixed address: a port without its cable has no address yet);
 - an address no machine can have (loopback, link-local, multicast);
 - a fixed address on a network the machine is already on; a router off the network, or that is not another machine;
 - an SSID over 32 bytes; a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits);
@@ -228,10 +229,14 @@ Then, around the change itself:
 
 #### Profiles: changed in place, or cloned
 
-A checkpoint restores only the profile **active** on its device, and deletes the profiles made after it. Hence two
-cases:
+A checkpoint restores only the profile **active** on its device, and deletes the profiles made after it. So what is
+changed must be either the active profile, or a new one. In the picture, follow the column of your case down to its
+two ends, Keep and Undo.
+
+![Three cases: the profile in use is changed in place and restored by an undo; an existing profile not in use is cloned, the clone replacing it when kept and deleted when undone; without a profile one is made, and deleted when undone](../../assets/diagrams/dev-machine-net-profiles.svg){ width="100%" }
 
 - The profile active now is changed in place.
+- Without a profile, one is made (`nmcli connection add`).
 - Another existing one (the access point while the Wi-Fi is a client) is **cloned** (`<name>~new`), and the clone
   is changed and started, so that NetworkManager deletes it if the change is undone. Once kept, the old profile is
   deleted and the clone takes its name, only when the deletion went through (never two profiles of one name).
@@ -420,7 +425,7 @@ A new route that decodes goes through `GATE.heavy()`.
 Off by default (**Machine → Processor → Cores of the cameras**). The picture shows a processor of four cores, such
 as a Raspberry Pi 5: the last core is given to the camera, and the four steps below it say how.
 
-![On four cores, core 0 is never given, cores 1 and 2 are shared by FMDT, Campaign and the rest, and core 3 holds only the thread of the driver that takes the frames; the runner claims the core, tells the driver, the driver moves its thread, and everything else is kept off every 5 seconds](../../assets/diagrams/dev-machine-cores.svg){ width="100%" }
+![On four cores, core 0 is not given in automatic mode, cores 1 and 2 are shared by FMDT, Campaign and the rest, and core 3 holds only the thread of the driver that takes the frames; the runner claims the core, tells the driver, the driver moves its thread, and everything else is kept off every 5 seconds](../../assets/diagrams/dev-machine-cores.svg){ width="100%" }
 
 - **The choice** is in `~/.config/meteorlink/cores.json` (`off`, `automatic` or `manual` with a list), and copied in
   the plan of a night when it starts: it holds for the nights started after it.

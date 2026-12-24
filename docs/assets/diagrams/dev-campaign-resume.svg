@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 552" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 618" role="img" aria-labelledby="t d">
   <title id="t">A night resumed: what the runner decides, then what it waits for</title>
-  <desc id="d">systemd starts the runner again 5 seconds after a crash, or at boot. The runner ends at once when the night is over already. It writes finished when the night was stopped meanwhile or when its end is less than 60 seconds away, and failed when the machine restarted without the option to resume. Otherwise it waits for the disk of the night, 15 minutes at most, then for the camera, 5 minutes at most: the night fails when one does not come. It waits for the clock 10 minutes at most, then records anyway. A new launch then goes on in the same folder.</desc>
+  <desc id="d">systemd starts the runner again 5 seconds after a crash, or at boot. The runner ends at once when the night is over already. It writes finished when the night was stopped meanwhile or when its end is less than 60 seconds away, and failed when the machine restarted without the option to resume. Otherwise it waits for the disk of the night, 15 minutes at most, checks that the driver and FMDT are there, then waits for the camera, 5 minutes at most: the night fails when one is missing. It waits for the clock 10 minutes at most, then records anyway. A new launch then goes on in the same folder.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -37,7 +37,7 @@
       <path class="ah" d="M0 0 10 5 0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" x="0.5" y="0.5" width="999" height="551" rx="12"/>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="617" rx="12"/>
   <rect class="app" x="20" y="20" width="560" height="50" rx="6"/>
   <text class="h" x="300.0" y="41" text-anchor="middle">systemd starts the runner again</text>
   <text class="s" x="300.0" y="59" text-anchor="middle">5 s after a crash, or when the machine starts</text>
@@ -77,25 +77,34 @@
   <path class="ln" d="M580 309H678" marker-end="url(#a)"/>
   <text class="s" x="629" y="302" text-anchor="middle">too long</text>
   <path class="ln" d="M300 334V348" marker-end="url(#a)"/>
-  <rect class="wait" x="20" y="350" width="560" height="50" rx="6"/>
-  <text class="h" x="300.0" y="371" text-anchor="middle">Waits for the camera, 5 min at most</text>
-  <text class="s" x="300.0" y="389" text-anchor="middle">probe of its driver, every 5 s</text>
+  <rect class="box" x="20" y="350" width="560" height="50" rx="6"/>
+  <text class="h" x="300.0" y="371" text-anchor="middle">Is something missing?</text>
+  <text class="s" x="300.0" y="389" text-anchor="middle">Runner.check: the driver, FMDT, the disk</text>
   <rect class="bad" x="680" y="350" width="300" height="50" rx="6"/>
   <text class="h" x="830.0" y="371" text-anchor="middle">failed</text>
-  <text class="s" x="830.0" y="389" text-anchor="middle">the night could not resume</text>
+  <text class="s" x="830.0" y="389" text-anchor="middle">its error says what</text>
   <path class="ln" d="M580 375H678" marker-end="url(#a)"/>
-  <text class="s" x="629" y="368" text-anchor="middle">too long</text>
+  <text class="s" x="629" y="368" text-anchor="middle">yes</text>
   <path class="ln" d="M300 400V414" marker-end="url(#a)"/>
   <rect class="wait" x="20" y="416" width="560" height="50" rx="6"/>
-  <text class="h" x="300.0" y="437" text-anchor="middle">Waits for the clock, 10 min at most</text>
-  <text class="s" x="300.0" y="455" text-anchor="middle">chronyc tracking says it is synchronized</text>
-  <rect class="wait" x="680" y="416" width="300" height="50" rx="6"/>
-  <text class="h" x="830.0" y="437" text-anchor="middle">It records anyway</text>
-  <text class="s" x="830.0" y="455" text-anchor="middle">said in night_runner.log</text>
+  <text class="h" x="300.0" y="437" text-anchor="middle">Waits for the camera, 5 min at most</text>
+  <text class="s" x="300.0" y="455" text-anchor="middle">probe of its driver, every 5 s</text>
+  <rect class="bad" x="680" y="416" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="437" text-anchor="middle">failed</text>
+  <text class="s" x="830.0" y="455" text-anchor="middle">the night could not resume</text>
   <path class="ln" d="M580 441H678" marker-end="url(#a)"/>
   <text class="s" x="629" y="434" text-anchor="middle">too long</text>
   <path class="ln" d="M300 466V480" marker-end="url(#a)"/>
-  <rect class="ok" x="20" y="482" width="560" height="50" rx="6"/>
-  <text class="h" x="300.0" y="503" text-anchor="middle">A new launch, in the same folder</text>
-  <text class="s" x="300.0" y="521" text-anchor="middle">Runner.main: the driver, FMDT, the time log</text>
+  <rect class="wait" x="20" y="482" width="560" height="50" rx="6"/>
+  <text class="h" x="300.0" y="503" text-anchor="middle">Waits for the clock, 10 min at most</text>
+  <text class="s" x="300.0" y="521" text-anchor="middle">chronyc tracking says it is synchronized</text>
+  <rect class="wait" x="680" y="482" width="300" height="50" rx="6"/>
+  <text class="h" x="830.0" y="503" text-anchor="middle">It records anyway</text>
+  <text class="s" x="830.0" y="521" text-anchor="middle">said in night_runner.log</text>
+  <path class="ln" d="M580 507H678" marker-end="url(#a)"/>
+  <text class="s" x="629" y="500" text-anchor="middle">too long</text>
+  <path class="ln" d="M300 532V546" marker-end="url(#a)"/>
+  <rect class="ok" x="20" y="548" width="560" height="50" rx="6"/>
+  <text class="h" x="300.0" y="569" text-anchor="middle">A new launch, in the same folder</text>
+  <text class="s" x="300.0" y="587" text-anchor="middle">Runner.main: the driver, FMDT, the time log</text>
 </svg>

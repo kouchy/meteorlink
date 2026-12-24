@@ -95,8 +95,8 @@ new name is a new folder.
 The line under the fields says how much this camera writes per hour, how many hours the disk holds and how much the night
 needs.
 
-**Folder of the nights.** The one marked ★ in [Machine](prepare.md#disks-and-folders), unless you choose another one
-here. Your choice holds for this camera until you choose the ★ again.
+**Folder of the nights.** The one with the green star in [Machine](prepare.md#disks-and-folders), unless you choose
+another one here. Your choice holds for this camera until you choose the one with the star again.
 
 !!! warning "Use a USB 3 port and cable"
     A Basler camera on USB 2 cannot carry its frames: Start refuses it.
@@ -146,7 +146,12 @@ the detection can be run later.
 tab at once, and each camera is then recorded on its own: one can be stopped while the others go on. Two cameras may
 write on two disks.
 
-To add a camera to those that already record, start it alone, in a tab of its own.
+To add a camera while others already record:
+
+1. Click **+ Add a camera** and choose the new one.
+2. Remove the tabs of the cameras that record (**×** on the tab): Start is refused while one of them is there. This does
+   not stop their night.
+3. Start.
 
 ## Options
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-labelledby="t d">
   <title id="t">The processes and threads of MeteorLink Campaign</title>
-  <desc id="d">Browsers talk in HTTP to campaign.py serve, one process that holds the HTTP server (one thread per connection), the thread SYSMON that measures the machine, and five watchers: machine, netconf, sounds, cpu and automount. Each camera that records has its own systemd unit, meteorlink-night@runner.service, with the night runner, which starts the camera driver, FMDT and the time log; the driver gives its frames to FMDT through a FIFO. Campaign asks the runner through files (plan.json, stop.json, end_override.json, fmdt_live.json, fmdt_paused) and signals, and reads run.json. The driver, FMDT and the runner write the folder of the night; the HTTP server only reads it, except the labels.</desc>
+  <desc id="d">Browsers talk in HTTP to campaign.py serve, one process that holds the HTTP server (one thread per connection), the thread SYSMON that measures the machine, and five watchers: machine, netconf, sounds, cpu and automount. Each camera that records has its own systemd unit, meteorlink-night@runner.service, with the night runner, which starts the camera driver, FMDT and the time log; the driver gives its frames to FMDT through a FIFO. Campaign asks the runner through files (plan.json, stop.json, end_override.json, fmdt_live.json, fmdt_paused) and signals, and reads run.json. The driver, FMDT and the runner write the folder of the night; the HTTP server only reads it, except the labels and the file trajectories.json of each FMDT run, which it writes.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -93,9 +93,9 @@
   <text class="c" x="622" y="304" text-anchor="middle">SIGUSR2</text>
   <rect class="group" x="200" y="388" width="780" height="62" rx="8"/>
   <text class="h" x="590" y="412" text-anchor="middle">The folder of the night, on the disk of the nights</text>
-  <text class="s" x="590" y="432" text-anchor="middle">segments (driver), tracks and clips (FMDT), logs and time/ (runner), labels (HTTP server)</text>
+  <text class="s" x="590" y="432" text-anchor="middle">segments (driver), tracks and clips (FMDT), logs and time/ (runner), labels, trajectories.json (HTTP server)</text>
   <path class="ln" d="M847 356V386" marker-end="url(#a)"/>
   <text class="s" x="858" y="376">write</text>
   <path class="ln dash" d="M365 356V386" marker-end="url(#a)"/>
-  <text class="s" x="376" y="376">read; write the labels only</text>
+  <text class="s" x="376" y="376">read; write the labels and trajectories.json</text>
 </svg>

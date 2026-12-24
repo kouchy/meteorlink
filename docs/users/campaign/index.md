@@ -35,8 +35,8 @@ a Basler camera, and tried on a **Raspberry Pi 5** (8 GB of memory, Ubuntu Serve
 discover it. On that Pi, a night of the demo camera (2048 × 1536 pixels, 25 frames per second) is recorded, and the
 Viewer follows it live over the Wi-Fi at the rate of the camera.
 
-A real camera and a USB disk together have not been tried yet on the Pi without a hub that has its own power supply:
-see the [Power tile](watch.md#machine).
+No real camera has recorded a night on the Pi yet. An earlier trial with a USB disk ended with a power problem on its
+USB ports: use a hub that has its own power supply, and see the [Power tile](watch.md#machine).
 
 Nothing installed yet? Follow [Install the field machine](../install-campaign.md), or
 [Raspberry Pi 5, step by step](../install-rpi5.md) from an empty Pi; then [Cameras and dependencies](../cameras.md).

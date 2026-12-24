@@ -994,7 +994,7 @@ the processor mode *Performance during nights*, Campaign sets the processor just
 
 The picture shows a night from the click on Start to its end, with the states of the runner:
 
-![The cycle of a night: Start, the pre-flight checks, the plan, the states of the night runner](../assets/diagrams/night-cycle.svg){ width="100%" }
+![The cycle of a night: Start, the pre-flight checks, the plan, the states of the night runner, and the resume in the same folder after a crash, or after a restart of the machine when that was asked at Start](../assets/diagrams/night-cycle.svg){ width="100%" }
 
 Everything goes through files of `<state>/nights/<runner>/` (`~/.local/state/meteorlink/nights/east/`), written
 atomically (`<state>/night/`: the one runner of before, still read):
@@ -1024,17 +1024,18 @@ run in `fmdt/live/<launch>_run_<N>/`, its per-frame logs on the internal disk). 
 driver has lived 8 s, then `running`: a driver that refuses at once makes the start fail in the page. Its own log is
 `acquisition/night_runner.log`.
 
-- **FMDT** is started again each time it ends while the driver runs. An end after less than 60 s is a quick failure:
-  the next start waits 2^k s; after 5 in a row FMDT is **given up** (`fmdt.state = "given_up"`, an error in Campaign
-  until acknowledged); SIGUSR2 to the runner (Monitor, **↻ Try FMDT again**) tries again. Its options: the 4 settings
-  (of the live values, else the preset), the live options, the numeric `more` of the preset, then its options; FMDT
-  keeps the first occurrence of an option. `fmdt_shift = "auto"` is 2 for the `Mono12*` formats, else the driver's.
-  A preset with **Clip of each meteor** unticked gives FMDT no clip to write. With clips, the runner puts
-  `meteorlink/campaign/clipenc/` first in the `PATH` of FMDT, so that each clip is encoded aside and FMDT goes on
-  reading frames ([Campaign: how it works](campaign-internals.md)).
+- **FMDT** is started again each time it ends while the driver runs. An end after less than 60 s, not asked for, is a
+  quick failure: after the k-th in a row the next start waits 2^k s; at the 5th FMDT is **given up** (`fmdt.state =
+  "given_up"`, an error in Campaign until acknowledged); SIGUSR2 to the runner (Monitor, **↻ Try FMDT again**) tries
+  again. Its options: the 4 settings (of the live values, else the preset), the live options, the numeric `more` of
+  the preset, then its options; FMDT keeps the first occurrence of an option. `fmdt_shift = "auto"` is 2 for the
+  `Mono12*` formats, else the driver's. A preset with **Clip of each meteor** unticked gives FMDT no clip to write.
+  With clips, the runner puts `meteorlink/campaign/clipenc/` first in the `PATH` of FMDT, so that each clip is encoded
+  aside and FMDT goes on reading frames ([Campaign: how it works](campaign-internals.md)).
 - **The driver** ends with status 0 at its end time: the night is `finished`. Status 1 within its first 8 s of the first
-  launch: `refused`. Any other end (status 1 or 2 later, a crash, a signal): `failed`, with the last `(EE)` lines of
-  its log as the error. The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
+  launch: `refused`. Any other end that nobody asked for (status 1 or 2 later, a crash, a signal): `failed`, with the last `(EE)` lines of
+  its log as the error. After a Stop or at the end time the night is `finished` whatever the status; at the end time
+  the outcome gives the exit code. The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
   error (`refused` too), repeated by sound until acknowledged. What decides is how the driver ended: a stop or a
   shutdown that comes while FMDT finishes changes nothing.
 - **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
@@ -1066,6 +1067,9 @@ driver has lived 8 s, then `running`: a driver that refuses at once makes the st
   `meteorlink-pack-<runner>-<launch>`), so that the runner ends at once; on a resume, the runs of the launches before
   that are not packed yet are packed first.
 - **A driver with `fmdt = false`**: the night records without FMDT (`fmdt.why_off`), a warning in Campaign.
+
+The restarts of FMDT and the end of a night (what is waited for, how the status is chosen) are drawn in
+[Inside Campaign](campaign-internals.md).
 
 `dev/test_nightrun.py` runs the runner with fake drivers and a fake FMDT: end of the night, stop, failure, refusal,
 the FMDT crash loop, live values and pause, a crash of the runner, a reboot (with a disk and a camera that come late,

@@ -165,6 +165,8 @@ folder: [The logs of the Catalog](catalog-logs.md).
 - **What stays private**: a dataset with `visibility = ["group"]` exists only for the accounts of that group. See
   [Security](security.md).
 
+Next: [describe and publish a dataset](catalog/describe.md).
+
 ## When something goes wrong
 
 | What you see | Why | What to do |

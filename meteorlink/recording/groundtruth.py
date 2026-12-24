@@ -2,7 +2,8 @@
 
 One JSON file per store, written atomically (temporary file + rename), with a copy on the internal disk and an
 append-only history (<name>.history.jsonl) that makes every change undoable:
-  - a night:          <night folder>/ground_truth.json            (frames located by raw segment + frame in segment + UTC)
+  - a night:          <camera folder>/ground_truth/ground_truth.json (layout.Paths.gt_file; at the root of a night of
+                      layout 1)                               (frames located by raw segment + frame in segment + UTC)
   - the demo videos:  <state dir>/ground_truth/demo_videos.json   (frames located by video name + frame in video)
 
 An entry is a time window (first and last frame) and two points (where the object is on the first and on the last
@@ -42,7 +43,7 @@ class Store:
         self.path, self.backup, self.header = path, backup, header or {}
         self.lock = threading.RLock()
         self.entries, self.sig = [], None
-        self.next_num = 1  # short number shown to the user (G1, G2, ...): never given twice, even after a delete
+        self.next_num = 1  # stored number of a label: never given twice, even after a delete (the Viewer shows the rank in time: review.py)
 
     # --- files ---------------------------------------------------------------------------------------------------- #
     @property

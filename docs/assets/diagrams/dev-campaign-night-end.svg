@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
+  <title id="t">The end of a night: what the runner closes, then the status it writes</title>
+  <desc id="d">Left, in order: the driver is asked to stop with SIGTERM, and killed after 240 seconds or by force; once it has ended the status is stopping and its core is given back; FMDT reads to its end, 180 seconds at most; the last clips are encoded, 60 seconds at most; the time log is closed; the per-frame logs are handed over to a unit that packs them. Right, the status: interrupted when the system stopped the night; else finished when the driver exited with 0, was stopped from Campaign, or the end time came; else refused when the driver refused to start at the first launch; else failed.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="999" height="423" rx="12"/>
+  <text class="h" x="250" y="32" text-anchor="middle">What is closed, in order</text>
+  <text class="h" x="755" y="32" text-anchor="middle">The status, written last</text>
+  <rect class="app" x="20" y="46" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="68" text-anchor="middle">The driver is asked to stop: SIGTERM</text>
+  <text class="s" x="250" y="86" text-anchor="middle">Stop night, the end time, a shutdown; killed after 240 s, or by force</text>
+  <rect class="box" x="20" y="108" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="130" text-anchor="middle">The driver has ended, asked or by itself</text>
+  <text class="s" x="250" y="148" text-anchor="middle">status stopping; its core is given back</text>
+  <path class="ln" d="M250 96V106" marker-end="url(#a)"/>
+  <rect class="wait" x="20" y="170" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="192" text-anchor="middle">FMDT reads to its end, 180 s at most</text>
+  <text class="s" x="250" y="210" text-anchor="middle">the driver closed the FIFO; then FMDT is stopped</text>
+  <path class="ln" d="M250 158V168" marker-end="url(#a)"/>
+  <rect class="wait" x="20" y="232" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="254" text-anchor="middle">The last clips are encoded, 60 s at most</text>
+  <text class="s" x="250" y="272" text-anchor="middle">not waited for when the stop is forced</text>
+  <path class="ln" d="M250 220V230" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="294" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="316" text-anchor="middle">The time log is closed</text>
+  <text class="s" x="250" y="334" text-anchor="middle">a last line of the clock, chrony_end_&lt;launch&gt;.txt</text>
+  <path class="ln" d="M250 282V292" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="356" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="378" text-anchor="middle">The per-frame logs of FMDT are handed over</text>
+  <text class="s" x="250" y="396" text-anchor="middle">a unit of its own packs them; not during a shutdown</text>
+  <path class="ln" d="M250 344V354" marker-end="url(#a)"/>
+  <rect class="box" x="530" y="46" width="270" height="50" rx="6"/>
+  <text class="h" x="665" y="68" text-anchor="middle">Stopped by the system?</text>
+  <text class="s" x="665" y="86" text-anchor="middle">SIGTERM, no stop.json, before its end</text>
+  <rect class="wait" x="850" y="46" width="130" height="50" rx="25"/>
+  <text class="h" x="915" y="76" text-anchor="middle">interrupted</text>
+  <path class="ln" d="M800 71H848" marker-end="url(#a)"/>
+  <text class="s" x="824" y="64" text-anchor="middle">yes</text>
+  <path class="ln" d="M665 96V137" marker-end="url(#a)"/>
+  <text class="s" x="675" y="121">no</text>
+  <rect class="box" x="530" y="139" width="270" height="50" rx="6"/>
+  <text class="h" x="665" y="161" text-anchor="middle">Exit code 0, stopped, or its end?</text>
+  <text class="s" x="665" y="179" text-anchor="middle">stopped: stop.json, and the driver ended by it</text>
+  <rect class="ok" x="850" y="139" width="130" height="50" rx="25"/>
+  <text class="h" x="915" y="169" text-anchor="middle">finished</text>
+  <path class="ln" d="M800 164H848" marker-end="url(#a)"/>
+  <text class="s" x="824" y="157" text-anchor="middle">yes</text>
+  <path class="ln" d="M665 189V230" marker-end="url(#a)"/>
+  <text class="s" x="675" y="214">no</text>
+  <rect class="box" x="530" y="232" width="270" height="50" rx="6"/>
+  <text class="h" x="665" y="254" text-anchor="middle">Did the driver refuse to start?</text>
+  <text class="s" x="665" y="272" text-anchor="middle">exit code 1, first launch, under 8 s</text>
+  <rect class="bad" x="850" y="232" width="130" height="50" rx="25"/>
+  <text class="h" x="915" y="262" text-anchor="middle">refused</text>
+  <path class="ln" d="M800 257H848" marker-end="url(#a)"/>
+  <text class="s" x="824" y="250" text-anchor="middle">yes</text>
+  <path class="ln" d="M665 282V323" marker-end="url(#a)"/>
+  <text class="s" x="675" y="307">no</text>
+  <rect class="bad" x="600" y="325" width="130" height="50" rx="25"/>
+  <text class="h" x="665" y="355" text-anchor="middle">failed</text>
+  <path class="ln" d="M480 381H505V71H528" marker-end="url(#a)"/>
+</svg>

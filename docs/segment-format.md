@@ -12,7 +12,7 @@ you do not need it:
 
 | To | Use |
 |---|---|
-| read the frames of a night in Python | `meteorlink.formats.open_session` ([From Python](users/python.md)) |
+| read the frames of a night in Python | `meteorlink.recording.formats.open_session` ([From Python](users/python.md)) |
 | read one `.binz` file, or write one | `meteorlink.recording.segz` ([From Python](users/python.md#a-segment-file-directly)) |
 | check, compress, decompress, repair files | `tools/segz.py` ([section 9](#9-command-line)) |
 
@@ -36,8 +36,7 @@ reverse. Offsets are absolute, from the start of the file, on 64 bits. `CRC-32` 
 Read the diagram from top to bottom on its left: it is the file from its first byte to its last. On its right, one
 record is enlarged.
 
-![A .binz file: a header of 64 bytes, one record per frame, then an index and a footer written when the file is
-closed. A record is a head of 16 bytes followed by the compressed frame.](assets/diagrams/data-binz-layout.svg){ width="100%" }
+![A .binz file: a header of 64 bytes, one record per frame, then an index and a footer written when the file is closed. A record is a head of 16 bytes followed by the compressed frame.](assets/diagrams/data-binz-layout.svg){ width="100%" }
 
 | Part | Size in bytes | Offset in the file |
 |---|---|---|
@@ -385,7 +384,8 @@ The original `.bin` is `read_frame(S, 0) + read_frame(S, 1) + ... + read_frame(S
 The reader of MeteorLink is this pseudo-code in Python. For the frames it shows, it also has a small module in C
 (`meteorlink/recording/fastpix.c`, built by the step `decoder` of the installer) that undoes split12p, and that
 decompresses a frame and checks its CRC in one pass. The module is optional and changes nothing to the format: without
-it the same frames are read by the Python code, more slowly ([Reading the frames faster](users/formats.md#reading-the-frames-faster)).
+it the same frames are read by the Python code, more slowly ([Reading the frames
+faster](users/formats.md#reading-the-frames-faster)).
 
 ## 7. Versioning rules
 

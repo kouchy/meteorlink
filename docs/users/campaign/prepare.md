@@ -61,7 +61,7 @@ In **Machine → Disks and folders**:
 
 | In the list of the folders | Meaning |
 |---|---|
-| green star (**★**) | the folder Start records in |
+| green star | the folder Start records in |
 | *write* ticked | Start may record in it. Unticked, the Viewer only reads it |
 | ✕ | takes the folder out of the list. Nothing is deleted on the disk |
 
@@ -87,8 +87,8 @@ Every frame is dated by the clock of the machine. The program *chrony* keeps it 
 
 ![Machine, Chrony: the sources available with the one chosen, the buttons GPS and Internet, the Internet servers, then what chrony says of each source](../../assets/screens/campaign-chrony.webp){ width="100%" }
 
-1. In **Machine → Chrony**, beside **Follow**, click **GPS** in the field, or **Internet** where there is a connection.
-   The choice cannot change during a night.
+1. In **Machine → Chrony**, beside **Follow**, click **GPS** in the field, or **Internet** where there is a connection,
+   and confirm. The choice cannot change during a night.
 2. Read **Available sources**: the source marked *chosen* must also be *followed now*. In the picture, Internet is; the
    GPS has no reception, which does not matter there.
 3. In Monitor, the tile *Clock* must say *sync* before you start a night.
@@ -163,8 +163,8 @@ The detection, the compression and the page stay on the other cores.
 | **Chosen** | you choose the cores; the first one goes to the first camera started |
 
 The choice is for the nights started after it, and the camera driver must know how to use a core (the Basler driver
-does). In our trial on a Raspberry Pi 5 the low priority was enough, and a dedicated core brought nothing more: try it on
-a short night before you rely on it. It does not help when the memory or the disk is what slows the machine down. The
+does). In a short trial on a Raspberry Pi 5 with a simulated camera, the low priority was enough and a dedicated core brought
+nothing more: try it on a short night with your camera before you rely on it. It does not help when the memory or the disk is what slows the machine down. The
 other programs of the machine may still use the core.
 
 ## The network
@@ -185,10 +185,30 @@ point. The line marked *you* is the one your page comes through: a change there 
 
 !!! tip "You cannot lock yourself out"
     A change is undone by itself after 2 minutes unless you click to keep it. And the *way back in* chosen at the
-    installation is never changed.
+    installation is never changed: its line has a lock in place of **Change…**
+    ([to change it all the same](#change-the-way-back-in)).
 
 The machine cannot be an access point and join a Wi-Fi at the same time: when a known network is in reach it is joined,
 else the access point comes back.
+
+### Change the way back in
+
+With the answers the installer proposes, the way back in is often the Wi-Fi access point. Its line then reads *way back
+in*, with a lock and no **Change…** button. To change it from the page, take the protection away first. In a terminal on
+the machine, in the folder of MeteorLink:
+
+```bash
+install/install.sh --profile campaign --only net-roles
+```
+
+1. *Install it again?*: answer `y`, then type the word `yes`.
+2. Role of each interface: type `keep`, and it stays as it is now. (++enter++ would take your last answer to the
+   installer, which undoes a change made since from the page. With another answer than `keep`, the step also asks
+   whether to start the connection now: that cuts a session that goes through it.)
+3. *Interface kept as the way back in*: type `none`, or the name of another interface that serves a network.
+
+In **Machine → Network**, click **Refresh**: the button **Change…** is there. With `none`, only the 2 minutes protect
+you. Run the step again to choose a way back in once the change is made.
 
 ### 2.4 GHz or 5 GHz
 
@@ -199,7 +219,8 @@ faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of
 1. Set the country of the radio first, so that it uses the channels and the power your country allows; some cards
    refuse 5 GHz without it: `install/install.sh --optional --only wifi-country`. Then restart the machine: a Raspberry
    Pi lists the channels of the new country only after a restart.
-2. In **Change…**, choose the band and a channel. Every 5 GHz channel is listed. Those the card does not allow in the
+2. On the line of the Wi-Fi, click **Change…** (a lock instead? [The way back in](#change-the-way-back-in)), then choose
+   the band and a channel. Every 5 GHz channel is listed. Those the card does not allow in the
    country of its radio, and those shared with the radars (52 to 144), are marked: the page warns you and asks you to
    **force** the change, which the card may still refuse.
 3. For a width of 40 or 80 MHz, choose the lower channel of a pair (36, 44, 52...): the page refuses the upper one,

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 384" role="img" aria-labelledby="t d">
+  <title id="t">What the runner does when FMDT ends during a night</title>
+  <desc id="d">When an FMDT run ends, or could not start, its per-frame logs are queued for packing. If the end was asked for less than 15 seconds ago, or if the run lived 60 seconds or more, the count of failures goes back to 0 and FMDT starts again after 1.5 seconds. Otherwise the count grows by one and FMDT starts again after 2, 4, 8, then 16 seconds. At the fifth failure in a row FMDT is given up: an error is shown and the recording goes on. The button Try FMDT again puts the count back to 0. While FMDT is paused it is not started.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="999" height="383" rx="12"/>
+  <rect class="app" x="360" y="20" width="280" height="52" rx="6"/>
+  <text class="h" x="500" y="42" text-anchor="middle">FMDT runs</text>
+  <text class="s" x="500" y="60" text-anchor="middle">each start is a new run folder</text>
+  <rect class="box" x="360" y="106" width="280" height="52" rx="6"/>
+  <text class="h" x="500" y="128" text-anchor="middle">The run ends</text>
+  <text class="s" x="500" y="146" text-anchor="middle">or could not start; its logs get packed</text>
+  <rect class="box" x="360" y="192" width="280" height="52" rx="6"/>
+  <text class="h" x="500" y="214" text-anchor="middle">Asked for, or lived 60 s or more?</text>
+  <text class="s" x="500" y="232" text-anchor="middle">asked: new values or a pause, under 15 s ago</text>
+  <rect class="box" x="360" y="278" width="280" height="52" rx="6"/>
+  <text class="h" x="500" y="300" text-anchor="middle">One failure more: the 5th in a row?</text>
+  <text class="s" x="500" y="318" text-anchor="middle">each run lived less than 60 s</text>
+  <path class="ln" d="M500 72V104" marker-end="url(#a)"/>
+  <path class="ln" d="M500 158V190" marker-end="url(#a)"/>
+  <path class="ln" d="M500 244V276" marker-end="url(#a)"/>
+  <text class="s" x="510" y="264">no</text>
+  <rect class="ok" x="50" y="192" width="240" height="52" rx="6"/>
+  <text class="h" x="170" y="214" text-anchor="middle">Failures back to 0</text>
+  <text class="s" x="170" y="232" text-anchor="middle">started again after 1.5 s</text>
+  <path class="ln" d="M360 218H292" marker-end="url(#a)"/>
+  <text class="s" x="326" y="211" text-anchor="middle">yes</text>
+  <rect class="wait" x="50" y="278" width="240" height="52" rx="6"/>
+  <text class="h" x="170" y="300" text-anchor="middle">Waits 2, 4, 8, then 16 s</text>
+  <text class="s" x="170" y="318" text-anchor="middle">twice as long after each failure</text>
+  <path class="ln" d="M360 304H292" marker-end="url(#a)"/>
+  <text class="s" x="326" y="297" text-anchor="middle">no</text>
+  <path class="ln" d="M50 304H24V46H358" marker-end="url(#a)"/>
+  <path class="ln" d="M170 192V46"/>
+  <rect class="bad" x="720" y="278" width="250" height="52" rx="6"/>
+  <text class="h" x="845" y="300" text-anchor="middle">Given up</text>
+  <text class="s" x="845" y="318" text-anchor="middle">an error; the recording goes on</text>
+  <path class="ln" d="M640 304H718" marker-end="url(#a)"/>
+  <text class="s" x="678" y="297" text-anchor="middle">yes</text>
+  <rect class="app" x="720" y="192" width="250" height="52" rx="6"/>
+  <text class="h" x="845" y="214" text-anchor="middle">Try FMDT again, in Monitor</text>
+  <text class="s" x="845" y="232" text-anchor="middle">SIGUSR2: failures back to 0</text>
+  <path class="ln dash" d="M845 278V246" marker-end="url(#a)"/>
+  <path class="ln" d="M845 192V46H642" marker-end="url(#a)"/>
+  <text class="s" x="500" y="360" text-anchor="middle">Paused from Campaign (the file fmdt_paused is there): none of these starts happens until the pause ends.</text>
+</svg>

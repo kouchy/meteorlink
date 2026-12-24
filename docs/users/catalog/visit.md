@@ -16,8 +16,8 @@ often) are shaded behind.
 | keep the datasets of one shower | click the name of the shower: the list below shows only those. Click again to undo |
 | zoom, from several years down to one night | the buttons, or ++ctrl++ + wheel (++cmd++ on a Mac). Zoomed, it scrolls sideways; **All** shows the whole period again |
 
-**On the map**, each pin is a place of observation; a pin with a number stands for several places close together, and
-a click lists them. Drag the map to move it, zoom as on the timeline. The map follows the timeline: zoom on a month
+**On the map**, each pin is a place of observation: a click opens the page of its dataset or campaign. A pin with a
+number stands for several places close together, and a click lists them. Drag the map to move it, zoom as on the timeline. The map follows the timeline: zoom on a month
 there, and only the places of that month stay. **Places** frames the pins, **World** shows the whole world, **3D** is
 a globe you turn.
 

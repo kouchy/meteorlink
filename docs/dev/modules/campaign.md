@@ -46,7 +46,7 @@ three browsers at once: the night does not notice.
 The first picture shows who runs where. Look at the two grey groups: the process of Campaign on the left, the unit
 of one camera on the right, and between them only files and signals.
 
-![Browsers talk in HTTP to campaign.py serve, which holds the HTTP server, the monitor of the machine and five watchers; each camera that records has its own systemd unit with the night runner, which starts the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; both sides meet in the folder of the night](../../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
+![Browsers talk in HTTP to campaign.py serve, which holds the HTTP server, the monitor of the machine and five watchers; each camera that records has its own systemd unit with the night runner, which starts the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; the driver, FMDT and the runner write the folder of the night, where the HTTP server writes only the labels and trajectories.json](../../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
 
 The runner starts the camera driver (`<driver> acquire`), which writes the raw segments and feeds FMDT through a
 FIFO. It starts and restarts FMDT, records the GPS and the clock (the time log, `time/chrony_<launch>.csv`, a line
@@ -66,7 +66,7 @@ SIGUSR2 asks the runner to try again an FMDT it gave up.
 
 The second picture is the life of one night: the states the runner goes through, in `run.json`.
 
-![The cycle of a night: the Start tab, the pre-flight checks, the plan, the states of the night runner](../../assets/diagrams/night-cycle.svg){ width="100%" }
+![The cycle of a night: the Start tab, the pre-flight checks, the plan, the states of the night runner; a night interrupted, or cut while running, starts again in the same folder](../../assets/diagrams/night-cycle.svg){ width="100%" }
 
 The contract of the drivers and the files of the runner: [Camera drivers](../camera-drivers.md); what is written in
 the night: [Night layout](../../users/night-layout.md); the routes: [the HTTP API](../api.md).
@@ -105,7 +105,8 @@ the runner can give: `current_night()` is rebuilt at every call from `plan.json`
 page on a command line unchecked: the settings are checked against the manifest of the driver
 (`drivers.check_settings`) and written in a settings file, the FMDT options against `fmdt-detect --help`
 (`presets.check_fmdt_options`). Know a camera: what is camera-specific is in its driver. Open a camera that
-records. Write in a night folder: the driver, FMDT and the runner do (the ground truth is `recording`'s).
+records. Write in a night folder: the driver, FMDT and the runner do. The two files the dashboard writes there are
+`recording`'s: the ground truth, and `trajectories.json` in the folder of a finished FMDT run.
 
 ## The main modules
 
@@ -157,6 +158,8 @@ because it may start much later, alone, after a reboot.
 `nightctl.stop(rid)` writes `stop.json` and sends SIGTERM to the runner, which stops the driver cleanly.
 `set_night_end(p)` moves the end of one runner, earlier or later (`end_override.json`): the runner reads it all along
 and stops the driver itself at the end of the night, so that the end holds even while the dashboard is down.
+What is closed then, in which order, and how the last status is chosen:
+[Alerts, failures and stops](../campaign-internals.md#alerts-failures-and-stops).
 
 ### night and procs: the state, read again every time
 
@@ -218,6 +221,15 @@ on a page refreshed every second. `camera_status()` makes the block of one camer
 one shown and adds what belongs to the machine: the hours left on a disk divide its free space by the rates of **all**
 the cameras that write on it.
 
+The next picture is the last line of the one above in detail: how `SysMonitor` turns counters into numbers. At the
+top, who sets the pace and who uses the result; at the bottom, the same readings used twice, over 10 s and over 5 s.
+
+![The pages say how often they ask, the shortest period sets how often the counters are read; the tiles show the difference with 10 seconds ago, the curves get one point every 5 seconds, the alerts look at a minute of points and at the temperature of 30 seconds](../../assets/diagrams/dev-campaign-measures.svg){ width="100%" }
+
+Why counters: those of Linux only grow, so the difference between two readings is the exact mean of what happened
+between them, however many readings there were. A page that asks twice a second makes the tile move sooner, not jump
+more.
+
 - **How often.** Every page asks it every 5 s, or as chosen in ⚙ *Refresh every*, and says so (`?every=`).
   `SysMonitor` measures as often as the fastest page open (0.5 s at least, 5 s when nobody asks), and passes it on
   to `meteorlink-power`.
@@ -259,7 +271,8 @@ raises an unacknowledged one again when Campaign starts.
   preset, `save`, `delete`, `listing` for the page.
 - `fmdt`: `apply_fmdt_live` (writes `fmdt_live.json`, then SIGUSR1 to the runner: FMDT ends cleanly and starts again
   with the new values, the recording goes on), `fmdt_pause`, `fmdt_retry`, the runs of FMDT and their terminal
-  output for the Logs tab.
+  output for the Logs tab. What the runner does when FMDT ends is drawn in
+  [Inside Campaign](../campaign-internals.md#alerts-failures-and-stops).
 - `camera`: `<driver> configure`, and the preview, a short acquisition in `/dev/shm` of a camera that does not
   record (one per camera, several at once). `live`: the latest frame being written, pixels at 0, black level, estimate
   of the compression.

@@ -137,7 +137,7 @@ between two layers means "imports".
 |---|---|---|
 | `src` | the source shown: `{kind: 'night', folder}`, `{kind: 'catalog', d, s, readonly}` or `{kind: 'preview'}` | `rOpen` (`groundtruth.js`) |
 | `info` | the answer of `/api/replay/info`: frames, segments (`bands`), frame rate, `live`, the tracks detected | `rLoadInfo` (`load.js`); `preview.js` for a camera |
-| `g`, `img`, `meta` | the frame shown: its number on the timeline, its pixels, its facts (`X-Frame-Meta`) | `rShow` (`overlays.js`); `g` also by `rSeek`, `load.js` and a drag on the timeline (`navigate.js`) |
+| `g`, `img`, `meta` | the frame shown: its number on the timeline, its pixels, its facts (`X-Frame-Meta`) | `rShow` (`overlays.js`); `g` also by `rSeek`, `load.js` and a drag on the timeline (`navigate.js`); `img` and `meta` also by `preview.js` for a camera |
 | `v0`, `v1` | the part of the timeline in view | `load.js`, `navigate.js` (zoom), `overlays.js` |
 | `follow`, `playing` | the newest frame of a running night is followed; a playback runs | `overlays.js`, `load.js`, `navigate.js`, `groundtruth.js` |
 | `req` | counts the frames asked: an answer that is no longer the last one asked is not drawn | `rFetch`, the playback (`overlays.js`) |
@@ -150,8 +150,9 @@ Three rules keep the answers in order, because several requests are always on th
 
 - **An answer for another source is dropped.** `rLoadInfo` keeps the source it asked for and compares it with
   `R.src` when the answer comes; `rFetch` compares `R.info`.
-- **A frame that is no longer needed is cancelled.** Each request has its `AbortController`; `rCancel` stops the
-  ones that have not come when the page moves elsewhere or the display settings change.
+- **A frame that is no longer needed is cancelled.** Each frame asked by its number has its `AbortController`;
+  `rCancel` stops the ones that have not come when the page moves elsewhere or the display settings change. The live
+  image has none: one that comes after a newer one is dropped, not cancelled.
 - **One slow request never piles up.** The list of a running night is asked again only when the answer before has
   come (`R.infoBusy`), and the labels of a recorded night every 2 s at most: each answer keeps the machine busy,
   and no image leaves it meanwhile.
@@ -160,13 +161,16 @@ Three rules keep the answers in order, because several requests are always on th
 
 The server never calls the page: the page asks. One request, `/api/status`, is asked at each refresh period (⚙, 5 s
 unless changed); the rest follows from what changed in its answer. Read the first line from left to right, then what
-happens to the source shown:
+happens to the source shown; a camera preview has its own way, on the left:
 
-![The status is asked at each refresh; when the folders that record have changed, the Source list is asked again. Another night shown: nothing moves. The same folder records again: opened again, live. A preview that stopped: the night takes its place](../../assets/diagrams/dev-front-new-night.svg){ width="100%" }
+![The status is asked at each refresh; when the folders that record have changed, the Source list is asked again. Another night shown: nothing moves. The same folder records again: opened again, live. A preview shown in the Viewer, when no preview runs any more and a night does: the night takes its place, without sourcesFollow](../../assets/diagrams/dev-front-new-night.svg){ width="100%" }
 
 - **The person decides what is shown.** Somebody who labels last night is not thrown into the one that starts: the new
   night only appears in the Source list. The Viewer opened with no source yet takes the running night, else the
   preview when it runs, else the first of the list.
+- **A preview gives way to the night only under the eyes of the person**: the Viewer must be the tab shown when the
+  preview stops (`render` of `monitor/status.js`). From another tab, as when the night is started from Start, the
+  preview stays the source and the night is chosen in the Source list.
 - **The same folder, recorded again**, is another case: the page holds a finished night (`R.info.live` false) whose
   folder is in the list as running, so it is opened again.
 - `rLoadInfo` never moves the frame shown, unless the newest one is followed (`R.follow`). It keeps the end of the
@@ -177,12 +181,14 @@ happens to the source shown:
 `draw.js` draws the timeline on one canvas. It has one rule, the first line of the picture; every marker, band and line
 is placed with it, and a click is placed back with its inverse (`navigate.js`):
 
-![The timeline: segments as bands of two colours, a lane for the meteors of FMDT, a lane for the labels, a lane for the stars and noise; objects at the same time are stacked in rows; a line marks the frame shown](../../assets/diagrams/dev-front-timeline.svg){ width="100%" }
+![The timeline: segments as bands of two colours, a lane for the meteors of FMDT, a lane for the labels, a lane for the stars and noise; objects at the same time are stacked in rows, as many for the whole night; a line marks the frame shown](../../assets/diagrams/dev-front-timeline.svg){ width="100%" }
 
 - **Zoom and move only change `v0` and `v1`.** The wheel zooms by 1.4 and keeps the frame under the pointer in place;
   the smallest view is 50 frames.
-- **A click** near an object goes 5 frames before it starts, so that the start is seen. On stacked markers, the row
-  under the pointer decides; between the lanes, the shortest object near the pointer wins: it is the hardest to aim at.
+- **A click** on a meteor of FMDT goes 5 frames before the object starts (before its label, when it has one), so that
+  the start is seen; on a label, to its first frame; on a star or noise, to the frame clicked. On stacked markers, the
+  row under the pointer decides. Between the lanes, the shortest object near the pointer wins, 5 frames before it: it
+  is the hardest to aim at.
 - **A name** is written only where it covers no marker and no other name: after its marker, else before, else inside,
   else nowhere.
 - **Stars and noise** may be 20 000 markers: they are drawn in two batches, one per colour.
@@ -272,10 +278,10 @@ catches up:
 4. The next frame asked is the one after, or, when the playback is late, the first that can still come in time: frames
    are skipped, the clock of the night is kept.
 
-**The images per second.** In the picture below (a Raspberry Pi 5 recording a simulated camera), a running night is the
-source (1) and **Live** (2) follows its newest frame; **refresh** (3) is the rate asked. The button beside it (4)
-shows what the page really displays, in images per second, with a mark. The line under the timeline gives the size, the transfer and the time of the image
-shown (here `12 kB zstd wasm · 34 ms`).
+**The images per second.** In the picture below (a Raspberry Pi 5 recording a simulated camera), a running night is
+the source (1) and **Live** (2) follows its newest frame; **refresh** (3) is the rate asked. The button beside it (4)
+shows what the page really displays, in images per second, with a mark. The line under the timeline gives the size,
+the transfer and the time of the image shown (here `12 kB zstd wasm · 34 ms`).
 
 ![The Viewer following a running night: the source (1), Live (2), refresh (3) and the images per second with its mark (4)](../../assets/screens/campaign-live-numbered.webp){ width="100%" }
 
@@ -492,5 +498,6 @@ labels are not there but in IndexedDB ([above](#the-catalogs-pages)).
 - **The regression bench** (`dev/regress/`) runs the page of a reference commit and of the working tree on the
   demo server, operates every control of every tab of Campaign, and compares the requests sent and the script
   errors: see `dev/regress/README.md` and [Tests and local demos](../testing.md).
-- **Look at it** in the demos (`dev/run.sh`, `catalog.py serve … --dev-roles`), in **every theme** (Outdoor and Indoor in Campaign; Light, Dark and Night in the Catalog) and at a
-  large and a small interface size: the bench does not look at the screen.
+- **Look at it** in the demos (`dev/run.sh`, `catalog.py serve … --dev-roles`), in **every theme** (Outdoor and Indoor
+  in Campaign; Light, Dark and Night in the Catalog) and at a large and a small interface size: the bench does not
+  look at the screen.

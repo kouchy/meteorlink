@@ -70,9 +70,9 @@ Select it first: click it in the image, on the timeline or in the list.
 |---|---|
 | change its class | ++1++ … ++6++ |
 | change its first or last frame | go to the frame, then ++"["++ or ++"]"++; or drag its ends in the timeline |
-| place a point again | ++s++ (start) or ++e++ (end), then click the object in the image |
+| place a point again | go to the first frame of the object, press ++s++, click it in the image; for the end: its last frame, ++e++, click. The label then starts or ends at the frame shown |
 | move a point | drag the square (start) or the round (end) handle: it slides along the line of the object, and the label then starts or ends at the frame shown. With ++shift++, the point moves freely and the frames do not change |
-| say that several FMDT tracks are one object | ++k++, click them, then ++q++ |
+| say that several FMDT tracks are one object | ++k++, click them, then ++q++. Tick *Stars & noise* in **Draw ▾** to see them all |
 | add a remark | the **Note** field |
 | delete it | ++del++ |
 | undo, redo | ++ctrl+z++, ++ctrl+shift+z++ (your last 10 changes) |

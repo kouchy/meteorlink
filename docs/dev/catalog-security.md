@@ -61,21 +61,23 @@ started again once `catalog.toml` exists (`setup.needed`), and never with `--dev
 ### Datasets added from the site stay inside the data folders
 
 Only an admin adds or removes a dataset (`manage.py`, the right `datasets` of `accounts.CAN`). The page lists the
-sub-folders of `data_roots`, no link followed, nothing above (`manage.browse`: 500 folders at most in one answer); this is
-the only answer that names folders of the machine. A new description goes through the same checks as
-one written by hand, with the whole catalog (a recording that belongs to another dataset, perhaps under embargo, is
+sub-folders of `data_roots`, no link followed, nothing above (`manage.browse`: 500 folders at most in one answer);
+this is the only answer that names folders of the machine. A new description goes through the same checks as one
+written by hand, with the whole catalog (a recording that belongs to another dataset, perhaps under embargo, is
 refused), and who sees it must be said: nothing becomes public by omission. Removing asks the id twice
-(`manage.remove`) and moves the description to `removed/`: no route deletes a description, and none touches a recording.
-The id of a removed dataset is not given to another one (`manage.add` refuses it). With `--dev-roles`, where anyone may say admin,
-these routes answer the machine itself only.
+(`manage.remove`) and moves the description to `removed/`: no route deletes a description, and none touches a
+recording. The id of a removed dataset is not given to another one (`manage.add` refuses it). With `--dev-roles`,
+where anyone may say admin, these routes answer the machine itself only.
 
 ### A request names ids, never a path
 
-A dataset and a session are asked by their **ids** (`model.ID_RE`: lower-case letters, digits and `-`), looked up in the
-index (`Catalog.session`). Every path of the index was checked by `catalog.py index`: it stays under one of the
+A dataset and a session are asked by their **ids** (`model.ID_RE`: lower-case letters, digits and `-`), looked up in
+the index (`Catalog.session`). Every path of the index was checked by `catalog.py index`: it stays under one of the
 `data_roots` (`model.inside`, `model.in_roots`: no `..`, no link that leads out, no whole path elsewhere), one folder
-belongs to one session, and a session folder that holds a link leading out of it is not indexed (`model.strangers`). A relative path that exists under several of them is refused, so that the recordings published
-are never a matter of order. `data_roots` can be changed on the machine only: no route writes it. A session whose folder was replaced by a link since the index was built is not served (`Catalog.session` compares its real path with the one of the index).
+belongs to one session, and a session folder that holds a link leading out of it is not indexed (`model.strangers`). A
+relative path that exists under several of them is refused, so that the recordings published are never a matter of
+order. `data_roots` can be changed on the machine only: no route writes it. A session whose folder was replaced by a
+link since the index was built is not served (`Catalog.session` compares its real path with the one of the index).
 
 The files follow the same rule:
 
@@ -114,13 +116,15 @@ The page shows or hides buttons for comfort; the **server** decides.
   (`accounts.from_catalog`), unless `catalog.toml` says in words that any process of the machine may say any login (a
   test machine). `accounts.startup_notes` prints what is weak: no `ldap3`, a directory read without encryption, a
   server that listens on another address than the machine.
-- **What they may do.** Each route for authenticated users names what it needs: in `Handler.POST_NEEDS`, a key of the one table
-  `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](../users/catalog/roles.md)). The role comes from `roles.toml` and the
-  LDAP groups; a `roles.toml` that cannot be read is never taken (the last good one stays).
-- **From this site only.** A `POST` that carries the `Origin` of another site is refused (`Handler.same_site`
-  compares it with the `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON
-  (`Content-Type: application/json`) and stay under a size fixed per route (`Handler.json_body`: 4 kB by default, 64 kB
-  for the roles and a new dataset, 512 kB for the decisions of a proposal, 6 MB at most for a proposal). Only `GET`, `HEAD` and `POST` exist; any other method answers `405`.
+- **What they may do.** Each route for authenticated users names what it needs: in `Handler.POST_NEEDS`, a key of the
+  one table `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do
+  what](../users/catalog/roles.md)). The role comes from `roles.toml` and the LDAP groups; a `roles.toml` that cannot
+  be read is never taken (the last good one stays).
+- **From this site only.** A `POST` that carries the `Origin` of another site is refused (`Handler.same_site` compares
+  it with the `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON (`Content-Type: application/json`)
+  and stay under a size fixed per route (`Handler.json_body`: 4 kB by default, 64 kB for the roles and a new dataset,
+  512 kB for the decisions of a proposal, 6 MB at most for a proposal). Only `GET`, `HEAD` and `POST` exist; any other
+  method answers `405`.
 - **What is kept is checked.** A description is written only if the file read back is the old one with that one
   change (`admin.set_field`, `admin.set_table_key`, `admin.set_site`, `admin.declare_version`; the same in
   `Settings.set` and `accounts.set_role`), and the new file takes the place of the old one in one step
@@ -158,7 +162,7 @@ a program; only the last one, FMDT, leaves the site for another process, the run
 | `ffmpeg -encoders` (`video.encoder`) | once, the first time a page asks whether videos can be made | 20 s |
 | `ffmpeg … -i pipe:0 … -f mp4 <file>`, through `nice -n 10` when there is one (`video.make`) | a video of the queue. The frames are written on its standard input, the file is in `cache/videos/` | `videos.workers` at a time (1 by default, 4 at most), `videos.max_frames` frames (1500 at most), 1920 × 1200 pixels, `-threads 2`, killed after 300 s |
 | `ffprobe … <file>` (`formats/video.py`, `probe_file`) | a session of a dataset of format `video` is opened. What it says is kept while the file does not change | 60 s; 300 s when the frames must be counted |
-| `ffmpeg … -i <file> … -` (`formats/video.py`, `File`) | a frame of such a session is shown, or drawn in a thumbnail or a video | 32 frames and 64 MB at a time; given up after 60 s, looked at between two frames |
+| `ffmpeg … -i <file> … -` (`formats/video.py`, `File`) | a frame of such a session is shown, or drawn in a thumbnail or a video | 32 frames and 64 MB at a time; given up after 60 s, looked at between two frames. A file without index (`.ts`, `.h264`…: `NO_INDEX_RE`) keeps its `ffmpeg` open between two requests: one process per file read, **their number not bounded**, until its session is let go (`review.get_night` keeps seven at most) |
 
 What is in the arguments:
 
@@ -200,9 +204,10 @@ A public site must not be stopped by one visitor, nor fill its disks.
 | an address | 2000 characters, 20 parameters | `Handler.do_GET` |
 
 The tests cover the daily limit of the downloads, the extracts per ten minutes and their largest size, the videos per
-visitor, per day and their length, the proposals per day, the full queue of the proposals and the time given to a body. **No
-test covers** the semaphores (`DECODERS`, `SESSIONS`, `EXTRACTS`, `SENDING`, `FILES`), the files per ten minutes, the slow
-downloads that are cut, nor the free space of the disk of the cache: check these by hand when you change them.
+visitor, per day and their length, the proposals per day, the full queue of the proposals and the time given to a
+body. **No test covers** the semaphores (`DECODERS`, `SESSIONS`, `EXTRACTS`, `SENDING`, `FILES`), the files per ten
+minutes, the slow downloads that are cut, nor the free space of the disk of the cache: check these by hand when you
+change them.
 
 A **place** is an IPv4 address, or the `/56` of an IPv6 address (what a provider gives one home), or the IPv4 address
 within an IPv6 one (mapped, 6to4, Teredo). What a download needs is held when it starts and given back at its end,
@@ -219,8 +224,8 @@ so that downloads at the same time cannot pass the daily limit together. A refus
 - **The download log says what, not who**: no address, no name ([Logs of the Catalog](../users/catalog-logs.md)).
 - **The logs and the proposals are closed** to the other accounts of the machine: folders `0750`, files `0640`
   (`download.log_file` for the logs; `proposals._lock` and `proposals._write` for the proposals).
-- **The e-mail and the comment of a proposal** are seen by the validators and the admins only: never published, never in the audit log,
-  never in the file for MeteorLink Campaign.
+- **The e-mail and the comment of a proposal** are seen by the validators and the admins only: never published, never
+  in the audit log, never in the file for MeteorLink Campaign.
 - **Names.** The names of the annotators are published only when `names.publish_annotators` says so; a name may be
   withdrawn on its owner's request (`names.withdrawn`). Every label that leaves the site goes through one function
   (`Handler.read_session`), which applies these settings; the credit of a visitor in a note is masked by

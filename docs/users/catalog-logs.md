@@ -37,12 +37,19 @@ proposed labels). The site shows the last 500 lines of the audit (**Audit log**)
 `logs/audit.jsonl` is never rewritten, only appended to. An action is written **once done**; if it cannot be
 written, the action reports an error to the admin. Every line has `utc` (the time, UTC), `who` (the login, or
 `visitor`; with `--dev-roles`, the role followed by `(dev roles)`) and `action`, then what the action changed, often as
-`before` and `after`:
+`before` and `after`. Three actions, shown here over several
+lines (each is one line in the file):
 
 ```json
-{"utc":"2026-12-19T14:02:11Z","who":"alice","action":"dataset.title","dataset":"gem26-b12","before":"Camera B","after":"Geminids 2026, camera B"}
-{"utc":"2026-12-19T14:05:40Z","who":"alice","action":"dataset.version","dataset":"gem26-b12","version":1,"fingerprint":"sha256:…","note":"First release"}
-{"utc":"2026-12-19T15:30:02Z","who":"visitor","action":"proposal.add","proposal":"p…","dataset":"gem26-b12","session":"12","name":"Jo","count":3,"place":"…"}
+{"utc":"2026-12-19T14:02:11Z", "who":"alice",
+ "action":"dataset.title", "dataset":"gem26-b12",
+ "before":"Camera B", "after":"Geminids 2026, camera B"}
+{"utc":"2026-12-19T14:05:40Z", "who":"alice",
+ "action":"dataset.version", "dataset":"gem26-b12", "version":1,
+ "fingerprint":"sha256:…", "note":"First release"}
+{"utc":"2026-12-19T15:30:02Z", "who":"visitor",
+ "action":"proposal.add", "proposal":"p…", "dataset":"gem26-b12",
+ "session":"12", "name":"Jo", "count":3, "place":"…"}
 ```
 
 | Action | When |
@@ -63,12 +70,18 @@ When the index could not be updated after an edit, the line also says `"index": 
 
 ## The download log
 
-`logs/downloads.jsonl` says **what is used**, never who: no address and no name.
+`logs/downloads.jsonl` says **what is used**, never who: no address and no name. Three downloads (each is one
+line in the file):
 
 ```json
-{"utc":"2026-12-19T16:10:03Z","what":"file","dataset":"gem26-b12","session":"12","file":"seg_20261213_200000.000000.binz","bytes":1073741824}
-{"utc":"2026-12-19T16:12:45Z","what":"extract","dataset":"gem26-b12","session":"12","first":1200,"last":1450,"fmt":"binz","bytes":48213456}
-{"utc":"2026-12-19T16:20:00Z","what":"video","fmt":"mp4","bytes":5230112}
+{"utc":"2026-12-19T16:10:03Z", "what":"file",
+ "dataset":"gem26-b12", "session":"12",
+ "file":"seg_20261213_200000.000000.binz", "bytes":1073741824}
+{"utc":"2026-12-19T16:12:45Z", "what":"extract",
+ "dataset":"gem26-b12", "session":"12", "first":1200, "last":1450,
+ "fmt":"binz", "bytes":48213456}
+{"utc":"2026-12-19T16:20:00Z", "what":"video", "fmt":"mp4",
+ "bytes":5230112}
 ```
 
 `what` is `file` (a file of a session, `range: true` for a part of it, as `wget -c` asks), `extract` (frames in a
@@ -112,3 +125,6 @@ journalctl --user -u meteorlink-catalog -f
 With accounts, the first lines say how the login reaches the site and what is missing (the secret, `python3-ldap3`, the
 encryption of the directory): read them after each change of `[accounts]`. On a new server, the same journal gives
 the code of the first installation.
+
+See also: [Security of a public site](security.md), and the
+[administration pages](catalog/administration.md) that show the audit log and the downloads.

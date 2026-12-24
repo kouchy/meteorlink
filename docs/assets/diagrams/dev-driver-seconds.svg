@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 432" role="img" aria-labelledby="t d">
   <title id="t">acquire during a night, second by second</title>
-  <desc id="d">Three rows, the night runner, the driver and the files, and five moments. At 0 s the runner starts acquire with --out, --settings, --camera and the FIFO, then starts FMDT; the driver opens the camera and writes session_UTC.json, the settings and the first segment. At 8 s the driver still lives: the night is running; it takes every frame, and the .bin and .csv grow. Every 10 s the driver writes a status line, kept in acquisition.log; Campaign raises an error when none comes for 35 s. Every 120 s the driver closes the segment and opens the next. At the end the runner sends SIGTERM and waits 240 s at most; the driver empties its memory, closes everything, writes summary_UTC.txt and exits with 0.</desc>
+  <desc id="d">Three rows, the night runner with Campaign, the driver and the files, and five moments. At 0 s the runner starts acquire with --out, --settings, --camera and the FIFO, then starts FMDT; the driver opens the camera and writes session_UTC.json, the settings and the first segment. At 8 s the driver still lives: the night is running; it takes every frame, and the .bin and .csv grow. Every 10 s the driver writes a status line, kept in acquisition.log; Campaign raises an error when none comes for 35 s. Every 120 s the driver closes the segment and opens the next. At the end the runner sends SIGTERM and waits 240 s at most; the driver empties its memory, closes everything, writes summary_UTC.txt and exits with 0.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -49,8 +49,9 @@
   <text class="h" x="890" y="32" text-anchor="middle">The end</text>
   <text class="s" x="890" y="50" text-anchor="middle">SIGTERM</text>
   <rect class="group" x="12" y="64" width="976" height="104" rx="8"/>
-  <text class="h" x="22" y="112">Night</text>
-  <text class="h" x="22" y="130">runner</text>
+  <text class="h" x="22" y="104">Night</text>
+  <text class="h" x="22" y="121">runner,</text>
+  <text class="h" x="22" y="138">Campaign</text>
   <rect class="group" x="12" y="180" width="976" height="104" rx="8"/>
   <text class="h" x="22" y="237">Driver</text>
   <rect class="group" x="12" y="296" width="976" height="104" rx="8"/>

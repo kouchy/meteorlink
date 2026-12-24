@@ -188,7 +188,8 @@ The installer goes through its steps in order. For each one it shows the state, 
 
 When a file of the system exists and differs from what the step writes, the difference is shown and the installer asks
 *Replace it (a backup is made next to it first)?* with **no** as the default. Answer `y`. It happens for `/etc/hosts`
-(step `hostname`), for the configuration of Avahi (step `mdns`) and, with a GPS, for `/etc/default/gpsd`.
+(step `hostname`), for the configuration of Avahi (step `mdns`) and, with a GPS, for `/etc/default/gpsd` (step `gps`) and
+the servers of chrony (step `chrony-gps`).
 
 What to answer on the Pi, step by step:
 
@@ -230,7 +231,8 @@ then do the two steps again: `install/install.sh --profile campaign --only wifi-
 3. *Interface kept as the way back in*: ++enter++ takes the access point. The Machine tab will then never change the
    Wi-Fi of the Pi, so that you can always come back through it. Type `none` instead if you want to change the access
    point from the page later (its band, its channel): a change made there is undone by itself after 2 minutes unless
-   you keep it.
+   you keep it. You can also change your mind later
+   ([Change the way back in](campaign/prepare.md#change-the-way-back-in)).
 
 The run ends with a **Summary**: what was done, skipped or failed, then **What to do next**. Read it: it lists the
 reboot, and the test of each thing installed.
@@ -424,8 +426,8 @@ Your test pattern holds no meteor: whatever *Meteors* counts is not one. Every t
 1. **Source** (1): the running night, under *Current night (running now)*.
 2. **● Live** (2) follows the newest frame.
 3. The refresh (3) is how often a new image is asked.
-4. The images per second (4), with a mark: a green check when the rate asked is held. The picture asks for the rate of
-   the camera (*native*, 25) and shows 24. Click the number to see
+4. The images per second (4), with a mark: a green check when the rate asked is held. The picture asks for every
+   frame of the camera (*native*, 25 per second). Click the number to see
    [where the time of one image goes](viewer.md#where-the-time-goes).
 
 **Check**: after 5 minutes the header no longer says that a night runs, and the Viewer lists the night under
@@ -445,7 +447,7 @@ Campaign has no button that deletes a night. A trial takes room on the SSD: dele
 | **To know what the USB ports carry** | the *Power* tile of Monitor adds up what the USB devices may ask; when it turns orange, or when Start warns about it, use the hub ([Read Monitor](campaign/watch.md#read-monitor)) |
 | **The time in the field** | a USB GPS receiver, the steps `gps` and `chrony-gps`, then **Machine → Chrony** ([Time in MeteorLink](time.md#the-clock-of-the-machine)) |
 | **A faster Pi during the nights** | **Machine → Processor**, mode **Performance during nights**: full speed from the start of a night to its end, Automatic the rest of the time ([The processor](campaign/prepare.md#the-processor)) |
-| **A faster Wi-Fi** | the access point on the 5 GHz band, in **Machine → Network** ([The network](campaign/prepare.md#the-network)) |
+| **A faster Wi-Fi** | the access point on the 5 GHz band ([2.4 GHz or 5 GHz](campaign/prepare.md#24-ghz-or-5-ghz)). If it is the way back in, the answer ++enter++ of step 6, [free it first](campaign/prepare.md#change-the-way-back-in) |
 | **To switch the Pi off** | `sudo systemctl poweroff`, then unplug it. After the step `power-key`, a short press of the button does nothing |
 | **To update MeteorLink** | [Update](install-campaign.md#update) |
 | **To undo the installation** | `install/uninstall.sh` asks before each removal and never touches the nights ([Installer reference](install-reference.md)) |

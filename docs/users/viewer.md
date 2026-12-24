@@ -57,7 +57,11 @@ stripes jump.
 | **Wheel zoom** | switches the zoom of the timeline with the wheel off, when it zooms while you scroll the page |
 | **⛶** | the image alone, in full screen |
 
-The choices of **Image ▾**:
+The choices of **Image ▾**, here opened over the live view of a simulated night on a Raspberry Pi 5. The mark beside the
+images per second is yellow: with a gain of ×8 the Pi takes longer to prepare each image, and the rate asked (every
+frame) is no longer quite held.
+
+![The Image menu open in the Viewer: Resolution, Gain, Curve, Auto levels and Transfer compress](../assets/screens/campaign-image-menu.webp){ width="100%" }
 
 | Choice | Values | Use it to |
 |---|---|---|
@@ -114,9 +118,8 @@ images.
 ![The bubble of the images per second: the steps of the machine, of the network and of the page, with their milliseconds and a bar for each](../assets/screens/campaign-rate.webp){ width="100%" }
 
 In this picture a Raspberry Pi 5 records the demo camera (2048 × 1536 pixels, 25 frames per second) and detects while it
-serves the image. Every frame is asked (*native*) and nearly all are shown: the mark is a green check. One refresh takes
-about 34 ms in all. Two steps take most of it: the latency of the network, the longest, and the decompression of the
-frame on the machine. A step that was not done is not listed.
+serves the image, and every frame is asked (*native*). Look for the longest bars, then at the last lines: the rate asked
+and the rate shown. The numbers change from one moment to the next. A step that was not done is not listed.
 
 The picture below gives the same steps in the order an image goes through them. Read the bubble with it: the longest
 bar is the step to act on.

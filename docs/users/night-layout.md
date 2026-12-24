@@ -2,8 +2,8 @@
 
 A night is one folder that holds **everything** about it: what each camera produced, how it was recorded, the time
 references, what [FMDT](https://github.com/alsoc/fmdt) detected and the ground truth. It can be copied, archived or
-published as it is: nothing outside of the folder is needed to read it. (Some of its text files do name folders of the
-machine that recorded it: [before you publish a night](#before-you-publish-a-night).)
+published as it is: nothing outside of the folder is needed to read it. (Some of its files name
+the machine, the camera or people: [before you publish a night](#before-you-publish-a-night).)
 
 | You want to | Read |
 |---|---|
@@ -11,6 +11,7 @@ machine that recorded it: [before you publish a night](#before-you-publish-a-nig
 | know where Campaign will write, or record somewhere else | [Where Campaign writes a night](#where-campaign-writes-a-night) |
 | record again into a folder that holds a recording | [Adding to a folder that exists already](#adding-to-a-folder-that-exists-already) |
 | copy a night to another computer or to a server | [Take a night to another computer](#take-a-night-to-another-computer) |
+| give a night to others: what it says of you | [Before you publish a night](#before-you-publish-a-night) |
 | open a night of an older layout (no `night.json` in it) | [Moving an older night into layout 3](#moving-an-older-night-into-layout-3) |
 
 The folder is the same whatever machine recorded it, an x86-64 PC or an ARM64 board such as a Raspberry Pi 5: a night
@@ -127,14 +128,15 @@ start is a run, with its folder `fmdt/live/<launch>_run_<n>/`.
 **Per-frame logs.** FMDT writes one small file per frame, too many for the data disk: during the night they go to
 the internal disk, and `log_path.txt` says where. Once a run has ended, the night runner packs them in
 `frame_logs.logz` and verifies it (the folder on the internal disk is left as it is). The diagram shows who packs a
-run, by what happens to the night: only the last case asks something of you.
+run, by what happens to the night: only the last two cases (**You**) ask something of you.
 
-![Who packs the per-frame logs of a run. The run ends during the night: the night runner. The night ends: a process of its own, which goes on after the night. The machine restarts and the night resumes by itself: the night runner. The machine restarts and the night does not resume: you, with tools/logz.py pack-night](../assets/diagrams/data-log-packing.svg){ width="100%" }
+![Who packs the per-frame logs of a run. The run ends during the night: the night runner. The night ends: a process of its own, which goes on after the night. The machine restarts and the night resumes by itself: the night runner. The night does not resume by itself: you, with tools/logz.py pack-night. A packing fails: you, with the same command](../assets/diagrams/data-log-packing.svg){ width="100%" }
 
 When the night runner alone crashes, the night resumes by itself. After a restart of the machine, it does so only when
 **Restart acquisition automatically after reboot** was ticked in Start and its end is not past. Pressing Start again in
-the same night is a new start, not a resume: the runs left unpacked before it stay so. Pack them by hand on the machine
-that recorded them, from the folder of MeteorLink:
+the same night is a new start, not a resume: the runs left unpacked before it stay so. A packing may also fail: the run
+then has no `frame_logs.logz`, and a line `(WW) per-frame logs of FMDT … not packed` in `acquisition/night_runner.log`
+often says so. In both cases, pack by hand on the machine that recorded the night, from the folder of MeteorLink:
 
 ```bash
 python3 tools/logz.py pack-night <night>
@@ -160,8 +162,8 @@ The file is written when **Time log** is ticked in Start (it is by default), wha
 Internet servers. The GPS files are written with it on a machine that has `gpspipe` (a machine set up with a GPS).
 `chrony_start_*.txt` and `chrony_end_*.txt` are written at every launch, ticked or not, when the machine has chrony.
 
-The diagram shows where each file of `time/` comes from: follow the arrows from the sources (top) to the files
-(bottom).
+The diagram shows where each file of `time/` comes from: follow the arrows from the sources (left) to the files
+(right).
 
 ![The time sources of the machine and the files of time/](../assets/diagrams/time-sources.svg){ width="100%" }
 
@@ -303,13 +305,27 @@ image and the pixel format are in `acquisition/session_*.json`, and the times in
 
 ### Before you publish a night
 
-Some files say something about the machine or the site. No reader of the frames needs them:
+Some files say something about the machine, the site, the camera or the people who labelled. Change them **in the copy**
+you publish, never in the original:
 
-| File | What it tells |
-|---|---|
-| `acquisition/acquisition.log`, `acquisition/night_runner.log` | the command lines of the night, with folders of the machine |
-| `command.txt`, `log_path.txt` of each run of FMDT | the folders of the program, of the night, of the per-frame logs |
-| `time/gps_<launch>.json` | what the GPS said, which can include the **position of the site** |
+| File | What it tells | In the copy |
+|---|---|---|
+| `acquisition/acquisition.log`, `acquisition/night_runner.log` | the command lines of the night, with folders of the machine; the serial number of the camera | remove |
+| `command.txt`, `log_path.txt`, `stderr.log` of each run of FMDT | the folders of the program, of the night, of the per-frame logs | remove |
+| `tracks.txt` of each run of FMDT | the same folders, in the lines that begin with `#` at its head | **keep**: it holds the tracks. Delete the lines that begin with `#` |
+| `time/gps_<launch>.json` | what the GPS said, which can include the **position of the site** | remove |
+| `config/camera.json` | the serial number of the camera | remove |
+| `acquisition/session_*.json` | the serial number: `camera_serial`, and `camera_id` (a Basler camera, a USB camera that has one) | **keep**: the readers need it. Empty these two values (`""`) |
+| `ground_truth/ground_truth.json` | who made and last changed each label (`created_by`, `author`); a note may name who proposed it | keep for the labels; take the names out |
+| `ground_truth/ground_truth.history.jsonl` | who made each change (`author`) | remove |
+
+The name of the folder of the camera may hold the serial number too: a camera you never named gets its model and its
+serial number as a name.
+
+[MeteorLink Catalog](catalog/index.md) gives its visitors none of these files as they are: it serves the segments, their
+times and a session file made anew, without serial number. It shows who made the labels only when
+[a setting](catalog/administration.md#settings) says so. The name of a visitor whose proposal was accepted, written in
+the note of the label, is shown unless another setting hides it (`names.publish_proposers`).
 
 ## `night.json`
 

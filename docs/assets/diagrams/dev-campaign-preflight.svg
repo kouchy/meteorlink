@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="t d">
   <title id="t">The pre-flight checks: which question the page asks, and what a failed check changes</title>
-  <desc id="d">A click on Start asks GET /api/preflight for each camera. A check in error gives the question Start anyway?; else a check that carries appends gives Add to a folder that exists already?; else Start the night?. When the operator goes on despite an error, three things may happen. Nothing refuses: the GPS has no fix, one hour or less is left on the disk, a preview of the camera runs. POST /api/start refuses: the folder cannot be written, the night is in layout 2, the camera is not seen or records already, a setting or a check of the driver is wrong. The night runner refuses: the clock is not synchronized, the disk of a custom output folder is not mounted.</desc>
+  <desc id="d">A click on Start asks GET /api/preflight for each camera. A check in error gives the question Start anyway?; else a check that carries appends gives Add to a folder that exists already?; else Start the night?. When the operator goes on despite an error, three things may happen. Nothing refuses: the GPS has no fix, one hour or less is left on the disk, a preview of the camera runs, pylon Viewer is open. POST /api/start refuses: the folder cannot be written, the night is in layout 2, the camera is not seen or records already, a setting or a check of the driver is wrong. The night runner refuses: the clock is not synchronized, the disk of a custom output folder is not mounted.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -69,6 +69,8 @@
   <text class="s" x="190" y="368" text-anchor="middle">1 h or less left on the disk</text>
   <text class="s" x="190" y="392" text-anchor="middle">a preview of this camera runs</text>
   <text class="s" x="190" y="416" text-anchor="middle">(the start stops it)</text>
+  <text class="s" x="190" y="440" text-anchor="middle">pylon Viewer is open (the driver tries</text>
+  <text class="s" x="190" y="464" text-anchor="middle">the camera again every 5 s)</text>
   <rect class="bad" x="350" y="264" width="300" height="52" rx="6"/>
   <text class="h" x="500.0" y="286" text-anchor="middle">POST /api/start refuses</text>
   <text class="s" x="500.0" y="304" text-anchor="middle">400 or 409, nothing is started</text>

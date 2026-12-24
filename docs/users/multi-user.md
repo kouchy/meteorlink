@@ -14,7 +14,7 @@ Everybody who opens the page is an observer. To act:
 
 1. Click the role button in the header: it reads *observer*.
 2. Give the **operator password** and a **name**, then log in.
-3. The button now reads your name. *Log out*, in the same bubble, makes you an observer again.
+3. The button now reads your name. Click it to find *Log out*, which makes you an observer again.
 
 The name signs your labels, so two operators cannot have the same one at the same time. A name stays taken for
 2 minutes after its operator leaves.
@@ -25,7 +25,7 @@ The header also shows how many people are connected; its bubble names the operat
 |---|---|
 | **Start** tab | does not see it |
 | **Machine** tab | sees the state of the machine (checks, disks, processor, clock, network, configuration), without its settings |
-| a button that changes something | sees it dimmed; a click on it offers to log in |
+| a button that changes something | is most often dimmed; a click offers to log in, and nothing is changed |
 
 All of it comes back as soon as the observer logs in.
 

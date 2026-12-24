@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
   <title id="t">How the page learns that a night starts</title>
-  <desc id="d">Every page asks /api/status at each refresh period. sourcesFollow compares the folders of the cameras that record with those of the answer before. When they differ and the Viewer shows a recorded night, rLoadSources asks the list again. On another tab nothing is asked: the list is read when the Viewer opens. Then: the source shown is kept; if it is a finished night that records again in the same folder, it is opened again, live; if a camera preview was shown and stopped, the night replaces it.</desc>
+  <desc id="d">Every page asks /api/status at each refresh period. sourcesFollow compares the folders of the cameras that record with those of the answer before. When they differ and the Viewer shows a recorded night, rLoadSources asks the list again. On another tab nothing is asked: the list is read when the Viewer opens. Then: the source shown is kept; if it is a finished night that records again in the same folder, it is opened again, live; A camera preview shown in the Viewer is another way, without sourcesFollow: when no preview runs any more and a night does, render asks the list with no source to keep, and the night takes its place.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -52,23 +52,27 @@
   <text class="s" x="826" y="85" text-anchor="middle">the Source list is written again</text>
   <path class="ln" d="M324 62H348" marker-end="url(#a)"/>
   <path class="ln" d="M650 62H674" marker-end="url(#a)"/>
-  <text class="s" x="24" y="136">They differ, the Viewer is the tab shown, and its source is a night: the list is asked. On another tab, nothing: it is asked</text>
-  <text class="s" x="24" y="154">when the Viewer opens (rOnEnter). What is shown then depends on the source:</text>
-  <path class="ln" d="M826 100V176H174V194" marker-end="url(#a)"/>
-  <path class="ln" d="M500 176V194" marker-end="url(#a)"/>
-  <path class="ln" d="M826 176V194" marker-end="url(#a)"/>
-  <rect class="box" x="24" y="196" width="300" height="76" rx="6"/>
-  <text class="h" x="174" y="221" text-anchor="middle">Another night is shown</text>
-  <text class="s" x="174" y="239" text-anchor="middle">nothing moves: the new night</text>
-  <text class="s" x="174" y="257" text-anchor="middle">is only added to the list</text>
-  <rect class="ok" x="350" y="196" width="300" height="76" rx="6"/>
-  <text class="h" x="500" y="221" text-anchor="middle">The same folder records again</text>
-  <text class="s" x="500" y="239" text-anchor="middle">opened again (rOpen): R.info</text>
-  <text class="s" x="500" y="257" text-anchor="middle">says live, the newest frame follows</text>
+  <text class="s" x="250" y="124">They differ, the Viewer is the tab shown and its source is a night: the list</text>
+  <text class="s" x="250" y="142">is asked, the source shown is kept. On another tab, nothing: it is asked when</text>
+  <text class="s" x="250" y="160">the Viewer opens (rOnEnter).</text>
+  <path class="ln" d="M40 100V194" marker-end="url(#a)"/>
+  <text class="s" x="50" y="124">A preview is shown: no preview</text>
+  <text class="s" x="50" y="142">runs any more, a night does, and</text>
+  <text class="s" x="50" y="160">the Viewer is the tab shown</text>
+  <path class="ln" d="M826 100V194" marker-end="url(#a)"/>
+  <path class="ln" d="M826 176H500V194" marker-end="url(#a)"/>
+  <rect class="ok" x="24" y="196" width="300" height="76" rx="6"/>
+  <text class="h" x="174" y="221" text-anchor="middle">The night takes its place</text>
+  <text class="s" x="174" y="239" text-anchor="middle">render calls rLoadSources itself,</text>
+  <text class="s" x="174" y="257" text-anchor="middle">with no source to keep</text>
+  <rect class="box" x="350" y="196" width="300" height="76" rx="6"/>
+  <text class="h" x="500" y="221" text-anchor="middle">Another night is shown</text>
+  <text class="s" x="500" y="239" text-anchor="middle">nothing moves: the new night</text>
+  <text class="s" x="500" y="257" text-anchor="middle">is only added to the list</text>
   <rect class="ok" x="676" y="196" width="300" height="76" rx="6"/>
-  <text class="h" x="826" y="221" text-anchor="middle">The preview of a camera</text>
-  <text class="s" x="826" y="239" text-anchor="middle">it stopped for the night:</text>
-  <text class="s" x="826" y="257" text-anchor="middle">the night takes its place</text>
+  <text class="h" x="826" y="221" text-anchor="middle">The same folder records again</text>
+  <text class="s" x="826" y="239" text-anchor="middle">opened again (rOpen): R.info</text>
+  <text class="s" x="826" y="257" text-anchor="middle">says live, the newest frame follows</text>
   <text class="h" x="24" y="312">Then, while the night shown is live</text>
   <rect class="box" x="24" y="328" width="460" height="64" rx="6"/>
   <text class="h" x="254" y="356" text-anchor="middle">rLoadInfo, at each refresh of the page</text>
