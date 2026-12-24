@@ -205,9 +205,12 @@ export function init() {
     const nBad = all.flat().filter(c => c.level === 'error').length, real = blocks.filter(b => b.real).length;
     const bad = common.filter(c => c.level === 'error'), warn = common.filter(c => c.level === 'warn');
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
+    const adds = [...new Set(all.flat().filter(c => c.appends).map(c => c.appends))];   // folders that already hold a recording
     const where = [...new Set(tabs.map(x => (x.base || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
     const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc(where.join(' and ') || 'the chosen folder')}`
       : `SIMULATED NIGHT · no real camera`}</div>` +
+      (adds.length ? `<p class="lvl warn"><b>${adds.length > 1 ? 'These folders exist already' : 'This folder exists already'} and ${adds.length > 1 ? 'hold' : 'holds'} a recording:</b> ${adds.map(a => `<span class="mono">${esc(a)}</span>`).join(', ')}. ` +
+        `The new acquisition is added to it: nothing is erased, the Viewer shows both one after the other, as one night. For a night of its own, cancel and give another name.</p>` : '') +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table>${pfRows(bad)}</table>` : '') +
       (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
       (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
@@ -216,8 +219,8 @@ export function init() {
       row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
       blocks.map(b => b.html).join('');
-    if (!await ask({title: nBad ? 'Start anyway?' : many ? `Start ${tabs.length} cameras?` : 'Start the night?', html, danger: nBad > 0,
-                    yes: nBad ? 'Start despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
+    if (!await ask({title: nBad ? 'Start anyway?' : adds.length ? 'Add to a folder that exists already?' : many ? `Start ${tabs.length} cameras?` : 'Start the night?', html, danger: nBad > 0,
+                    yes: nBad ? 'Start despite the failed checks' : adds.length ? 'Add to the existing recording' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;
     fd.settings = tabs[cur].settings || {};
     if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, segment_s: x.segment_s,

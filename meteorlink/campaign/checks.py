@@ -127,8 +127,14 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     from meteorlink.campaign.nightctl import has_systemd
     checks = []
 
-    def add(name, level, detail):
-        checks.append({"name": name, "level": level, "detail": detail})
+    def add(name, level, detail, **more):
+        checks.append(dict({"name": name, "level": level, "detail": detail}, **more))
+
+    def appends(name, where):   # a folder that already holds a recording: the page asks before it adds to it ("appends")
+        segs = len(segz.list_segments(os.path.join(where, "recording")))
+        if segs:
+            add(name, "warn", "%s already contains %d raw segments: a new launch adds its files to this recording" % (where, segs), appends=where)
+        return segs
 
     procs = scan_procs()
     d, cam = drivers.camera(camera, fresh=True) if camera else (None, None)
@@ -153,6 +159,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         lvl, h = room(free)
         add("Output folder", "error" if why else lvl, why or "%s, on the disk mounted at %s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
             % (out, nightrun.mount_of(out) or "?", free or 0, total or 0, h, what, rate, "" if hours is None else " (needed: %.1f h)" % hours))
+        appends("Output folder (not empty)", out)
     fl = [] if out else [f for f in folders() if f["write"]]
     chosen = None if out else write_folder(folder) if folder else default_folder()
     for f in fl:   # the chosen folder of the nights (checked), the others for information
@@ -179,9 +186,8 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
                 "migrate --camera NAME puts them in the folder of their camera first" % root)
             continue
         nd = os.path.join(root, cname) if root and cname else None
-        segs = len(segz.list_segments(os.path.join(nd, "recording"))) if nd else 0
-        if segs:
-            add("Night folder %s" % n, "warn", "%s already contains %d raw segments (a new launch appends)" % (nd, segs))
+        if nd and appends("Night folder %s" % n, nd):
+            pass
         elif root and cname:
             add("Night folder %s" % n, "ok", "%s" % nd)
     simulated = bool(cam and cam.get("simulated"))

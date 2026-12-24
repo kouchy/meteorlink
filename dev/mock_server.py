@@ -1867,7 +1867,8 @@ def preflight(w, now, q):
         add("Folder of the nights", "error", "%s cannot be written now" % (want or "the default folder"))
     nf = w.nights.get("%s/%s" % (chosen["path"], night)) if chosen else None
     if nf:
-        add("Night folder %s" % night, "warn", "%s already contains %d raw segments (a new launch appends)" % (nf.folder, nf.nseg(nf.total(now))))
+        checks.append({"name": "Night folder %s" % night, "level": "warn", "appends": nf.folder, "detail":
+                       "%s already contains %d raw segments: a new launch adds its files to this recording" % (nf.folder, nf.nseg(nf.total(now)))})
     c, g = clock_state(w), gps_state(w, now)
     ok_clock = c["follows_choice"] and c["chosen"] == "gps"
     add("Clock (chrony)", "ok" if ok_clock else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"

@@ -28,7 +28,7 @@ CLOCK = {"ok": True, "available": True, "leap": "Normal", "reference": "x", "off
 FIX, NO_FIX, NO_GPSD = {"available": True, "mode": 3, "fix": "3D fix"}, {"available": True, "mode": 1, "fix": "no fix"}, {"available": False, "mode": 0, "fix": "no data"}
 
 
-def levels(tmp, clock, gps, set_up, fmdt=True):
+def levels(tmp, clock, gps, set_up, fmdt=True, out=None):
     """{check: level} of the pre-flight on a machine with this clock, this GPS, and FMDT or not."""
     prog = os.path.join(tmp, "fmdt")
     if fmdt:
@@ -42,6 +42,8 @@ def levels(tmp, clock, gps, set_up, fmdt=True):
                 k: [] for k in ("viewer", "acq", "run_night", "configure", "preview")}), \
             mock.patch.dict(CFG, fmdt_bin=prog), \
             mock.patch.object(checks, "folders", lambda: []), mock.patch.object(checks, "default_folder", lambda: None):
+        if out:
+            return checks.preflight(out=out)
         return {c["name"]: c["level"] for c in checks.preflight()}
 
 
@@ -80,8 +82,21 @@ def test_timesource():
         check("a GPS set up: it can be chosen", timesource.change({"mode": "gps"})[0] == 200)
 
 
+def test_appends(tmp):
+    out = os.path.join(tmp, "night")
+    adds = lambda: [c for c in levels(tmp, CLOCK, FIX, True, out=out) if c.get("appends")]
+    os.makedirs(os.path.join(out, "recording"))
+    check("a custom output folder that is empty: nothing is said", adds() == [])
+    with open(os.path.join(out, "recording", "seg_20260101_000000.000000.bin"), "wb") as f:
+        f.write(b"x")
+    a = adds()
+    check("a custom output folder that holds a recording: a warning the page asks about", len(a) == 1 and a[0]["level"] == "warn"
+          and a[0]["appends"] == out and "already contains 1 raw segments" in a[0]["detail"], a)
+
+
 with tempfile.TemporaryDirectory() as d:
     test_preflight(d)
+    test_appends(d)
 test_timesource()
 print("%d checks, %d failed" % tuple(CHECKS))
 sys.exit(1 if CHECKS[1] else 0)

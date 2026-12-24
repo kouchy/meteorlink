@@ -84,6 +84,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Start: a folder that already holds a recording is said at the top of the confirmation, which then asks *Add to a
+  folder that exists already?* (button *Add to the existing recording*). A custom output folder is checked too; only
+  the folder of a night was, as one warning among the others.
+- Viewer: the images per second are more compact (no frame, smaller), to stay on the line of Live and refresh.
 - Viewer: the images per second keep the same place whatever their value (one decimal, 999.9 at most), after a mark:
   a green check when the rate asked is held (90 % or more), a yellow triangle at the limit (60 %), a red exclamation
   mark below. A live view asked faster than the camera is held at the rate of the camera. The rate asked is in the
@@ -140,6 +144,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer: a night started again in the folder of the night shown (the same name) is followed live at once; the
+  Live button only came back after another source was chosen.
 - Viewer: the live image of a night written compressed by the demo or the V4L2 driver follows the camera again. On
   a disk with large blocks (exFAT: 1 MB), frames that compress well reached the file 30 at a time, and the live
   image showed one image per second ("0.8 fps of 25"); every frame is now written at once.

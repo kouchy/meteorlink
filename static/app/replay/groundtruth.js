@@ -393,7 +393,9 @@ export async function rLoadSources(keep) {
   const prevOn = ST && ST.preview && ST.preview.running;
   const shown = ST && ST.night && ST.night.running && ST.night.out, live = S.nights.find(n => n.running && n.folder === shown);   // the camera of Monitor
   const pick = keep && opts.find(o => o.v === keep) ? keep : (S.running ? 'night:' + (live ? live.folder : S.running) : (prevOn ? 'preview' : (opts[0] || {}).v));
-  if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick) await rSelect(pick); }
+  // the night shown, finished when it was opened, runs again (a night started in the same folder): opened again, live
+  const again = R.src && R.src.kind === 'night' && R.info && !R.info.live && S.nights.some(n => n.running && n.folder === R.src.folder);
+  if (pick) { sel.value = pick; if (!R.src || rSrcValue() !== pick || again) await rSelect(pick); }
 }
 // what the Source list says of a night (everything the old "Source:" bar said, + the disk holding it)
 export function rNightTxt(n, total) {

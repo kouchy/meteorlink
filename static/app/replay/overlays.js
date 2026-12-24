@@ -407,7 +407,7 @@ function rRateDraw(el, fps, lvl, title) {
   const k = txt + '|' + lvl + '|' + title; if (k === RATE.txt) return;
   if (!txt) rRatePop(false);
   RATE.txt = k; el.hidden = !txt; el.className = 'btn rfps' + (lvl ? ' ' + lvl : ''); el.title = title;
-  el.innerHTML = `<ui-icon name="${RATE_IC[lvl]}" size="sm"></ui-icon><span class="rfpsn">${txt}</span> fps`;
+  el.innerHTML = `<ui-icon name="${RATE_IC[lvl]}" size="sm"></ui-icon><span class="rfpsn">${txt}</span>fps`;
 }
 
 // The bubble of that number: where the time of one refresh goes, each step on average over the last refreshes. The
