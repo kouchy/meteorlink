@@ -158,6 +158,8 @@ function planesImage(d, w, h) {
   for (let i = 0; i < n; i++) o32[i] = lut[vals[i]];
   return img;
 }
+// A compact form unpacked: its ImageData, which rStage makes drawable when the frame is shown. No ImageBitmap is made of
+// it: for 1920 x 1200 that copy by the browser took longer (4 ms) than everything this page does to the frame.
 export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of its two steps (unzip, build)
   const t0 = performance.now();
   let img = how === 'zstd' && wasmUsed() ? await wasmImage(buf, w, h, tm) : null, t1 = t0 + (tm && tm.unzip || 0);
@@ -167,11 +169,20 @@ export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of 
     t1 = performance.now();
     img = planesImage(d, w, h);
   }
-  const bmp = await createImageBitmap(img);
   if (tm) { tm.unzip = t1 - t0; tm.build = performance.now() - t1; }
-  return bmp;
+  return img;
 }
-// The image of an answer: a compact form (unpacked here) or a PNG (decoded by the browser); tm receives the ms it took
+// What drawImage takes for the frame being shown: an ImageBitmap as it is (a PNG), the pixels of a compact form put on
+// a canvas kept for that, one for the page: only the frame shown is on it, the others wait as pixels.
+let STAGE = null;
+export function rStage(img) {
+  if (!(img instanceof ImageData)) return img;
+  if (!STAGE) STAGE = document.createElement('canvas');
+  if (STAGE.width !== img.width || STAGE.height !== img.height) { STAGE.width = img.width; STAGE.height = img.height; }
+  STAGE.getContext('2d').putImageData(img, 0, 0);
+  return STAGE;
+}
+// The image of an answer: a compact form (unpacked here, pixels for rStage) or a PNG (decoded by the browser); tm receives the ms it took
 export async function rBitmap(buf, meta, tm) {
   if (meta.pack === 'deflate' || meta.pack === 'zstd') return rUnpack(buf, meta.dw, meta.dh, meta.pack, tm);
   const t = performance.now(), bmp = await createImageBitmap(new Blob([buf], {type: 'image/png'}));
@@ -229,7 +240,7 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
 export function rNew(meta) { const id = [meta.segment, meta.frame_in_segment, meta.frame, meta.g].join('#'); if (id !== R.shownId) { R.shownId = id; R.nnew = (R.nnew || 0) + 1; } }
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
-  R.img = f.bmp; R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
+  R.img = rStage(f.bmp); R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
   if (meta.total && meta.total > I.total) { I.total = meta.total; if (R.follow) R.v1 = Math.max(R.v1, I.total); }
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })

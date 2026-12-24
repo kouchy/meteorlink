@@ -1,7 +1,7 @@
 import {$, api, busy, esc, notify, placePop, sleep, ST} from './base/core.js';
 import {camBusy, PV_STOPPING, pvOf, updActions} from './availability.js';
 import {poll} from './monitor/status.js';
-import {pack, packName, rBitmap, rFitCanvas, rNew} from './replay/overlays.js';
+import {pack, packName, rBitmap, rFitCanvas, rNew, rStage} from './replay/overlays.js';
 import {dockAdd} from './replay/panels.js';
 import {R} from './replay/source.js';
 import {camOf, setValues} from './start/drivers.js';
@@ -55,7 +55,7 @@ export async function rFetchPreview() {
     const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1}, img = await rBitmap(buf, meta, tm), t3 = performance.now();
     if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key || seq < PVQ.shown) return;   // (a newer one is already shown)
     PVQ.shown = seq;
-    R.img = img; R.meta = meta; rNew(meta); if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
+    R.img = rStage(img); R.meta = meta; rNew(meta); if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
     const c = $('#r_img'), b = R.img;
     if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; rFitCanvas(); }
     const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(b, 0, 0);   // (a night may have left its scale: draw.js)
