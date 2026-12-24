@@ -1096,16 +1096,17 @@ def cpu_state(w, now):
     return {"model": "Simulated Processor 8-Core", "cores": 16, "temp_c": 58.0 if c["mode"] == "performance" else 49.0, "available": True,
             "can_change": True, "why_not": "", "mode": c["mode"], "governors": ["performance" if c["mode"] == "performance" else "powersave"],
             "drivers": ["amd-pstate-epp"], "cur_khz": cur, "min_khz": 400000, "max_khz": top, "limit_khz": limit,
-            "freqs": list(range(400000, top + 1, 100000)), "kept": c["kept"], "night": bool(w.run)}
+            "freqs": list(range(400000, top + 1, 100000)), "kept": c["kept"], "night": bool(w.run), "nights": bool(c.get("nights"))}
 
 
 def cpu_change(w, now, p):
     st, khz = cpu_state(w, now), p.get("max_khz")
-    if p.get("mode") not in ("automatic", "performance") or khz is not None and khz not in st["freqs"]:
-        return 400, {"error": "mode: automatic or performance; max_khz: null or one of the frequencies offered"}
-    if st["night"] and (p["mode"], khz) != ("performance", None):
+    if p.get("mode") not in ("automatic", "performance", "nights") or khz is not None and khz not in st["freqs"]:
+        return 400, {"error": "mode: automatic, performance or nights; max_khz: null or one of the frequencies offered"}
+    if st["night"] and (p["mode"] == "automatic" or khz is not None):
         return 409, {"error": "a night is running: the processor is not slowed down during a night"}
-    w.machine["cpu"] = {"mode": p["mode"], "max_khz": khz, "kept": {"mode": p["mode"], "max_khz": khz}}
+    mode = ("performance" if st["night"] else "automatic") if p["mode"] == "nights" else p["mode"]   # (as cpu.change: the mode of now)
+    w.machine["cpu"] = {"mode": mode, "max_khz": khz, "kept": {"mode": mode, "max_khz": khz}, "nights": p["mode"] == "nights"}
     return 200, cpu_state(w, now)
 
 

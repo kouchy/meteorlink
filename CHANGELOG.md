@@ -8,6 +8,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- Machine > Processor: a third mode, **Performance during nights**: the processor is set to Performance at full
+  speed just before a night starts and back to Automatic when it ends (within a few seconds). No new install step:
+  the root program of the step `cpu` is used as it is.
 - Machine: two buttons under each command of the installer to run by hand (Machine configuration, network, RDP):
   one copies the command that only looks at the setting (`--check`, it changes nothing), the other the command
   that puts it in place. What was written around a command ("then reboot the machine") is now beside it,

@@ -234,6 +234,12 @@ the program asks it instead of writing the governor. The choice is kept in `/etc
 system had set at boot, and set again at each boot by `meteorlink-cpu.service`. Tried on a Raspberry Pi 5; the Intel and
 AMD cases are tested on simulated files only (`dev/test_cpu.py`).
 
+A third choice, *performance during nights*, is kept by the dashboard itself (`cpu_nights.json` in its state
+folder), not by the root program: `sync()` asks that program for *performance* at full speed just before a night starts
+(`launch.py`), and a thread started by `campaign.py` looks every 5 s whether the processor is in the mode the choice
+wants, which puts *automatic* back when the night ends (or after a restart with no night). A change the root program
+refuses is not asked again for 5 minutes.
+
 ### cores: the acquisition out of the way of the rest
 
 `meteorlink/machine/cores.py` has two protections, without any right and the same on ARM, Intel and AMD.

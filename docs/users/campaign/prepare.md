@@ -73,10 +73,13 @@ with **● Live**.
 - **Automatic**: it slows down when there is little to do. This is what the system does by itself.
 - **Performance**: it stays at its highest frequency. The Viewer and the detection answer faster on a small machine (a
   Raspberry Pi); the machine heats more and uses more power.
+- **Performance during nights**: Performance from just before a night starts to its end, Automatic the rest of the
+  time (it comes back within a few seconds after the night). For a machine that stays on between the nights.
 - **Highest frequency**: a limit, for a machine that gets too hot or runs on a battery. Try it on a short night first: a
   slower processor may lose frames.
 
-The choice is kept when the machine restarts. During a night, only the full speed can be chosen.
+The choice is kept when the machine restarts. During a night, only the full speed can be chosen. With *Performance during
+nights*, the limit only holds between the nights: a night always runs at full speed.
 
 ### When several people look at the page
 

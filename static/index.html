@@ -328,10 +328,11 @@
   <h2><ui-icon name="cpu"></ui-icon>Processor</h2>
   <p class="note"><b>Automatic</b>: the processor slows down when there is little to do, as the system does by itself.
     <b>Performance</b>: it stays at its highest frequency; the machine answers faster, heats more and uses more power
-    (think of it on a battery). The choice is kept when the machine restarts.</p>
+    (think of it on a battery). <b>Performance during nights</b>: Performance from the start of a night to its end,
+    Automatic the rest of the time. The choice is kept when the machine restarts.</p>
   <table class="chk" id="cpuNow"><tr><td class="muted">—</td></tr></table>
   <div class="row" id="cpuSet" hidden><span>Mode</span>
-    <span class="seg" role="group" aria-label="Mode of the processor" id="cpuMode"><button type="button" data-cpu="automatic" data-op>Automatic</button><button type="button" data-cpu="performance" data-op>Performance</button></span>
+    <span class="seg" role="group" aria-label="Mode of the processor" id="cpuMode"><button type="button" data-cpu="automatic" data-op>Automatic</button><button type="button" data-cpu="performance" data-op>Performance</button><button type="button" data-cpu="nights" data-op title="Performance while a night runs (set before the camera starts), Automatic as soon as none runs">Performance during nights</button></span>
     <span id="cpuMaxL" style="margin-left:12px" title="The processor never goes above it. In Performance it stays at it">Highest frequency</span>
     <select id="cpuMax" aria-labelledby="cpuMaxL" data-op></select></div>
   <p class="note warnc" id="cpuWarn" hidden></p>

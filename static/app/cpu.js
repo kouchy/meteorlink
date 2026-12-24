@@ -26,8 +26,8 @@ function cpuRender() {
   $('#cpuWhy').textContent = s.can_change ? (s.night ? 'A night is running: only the full speed can be chosen.' : '') : s.why_not;
   if (!s.available) return;
   $('#cpuMode').querySelectorAll('[data-cpu]').forEach(b => {
-    b.setAttribute('aria-pressed', String(b.dataset.cpu === s.mode));
-    setDis(b, !s.can_change ? s.why_not : s.night && b.dataset.cpu !== 'performance' ? 'a night is running' : '');
+    b.setAttribute('aria-pressed', String(b.dataset.cpu === (s.nights ? 'nights' : s.mode)));
+    setDis(b, !s.can_change ? s.why_not : s.night && b.dataset.cpu === 'automatic' ? 'a night is running' : '');
   });
   const sel = $('#cpuMax');
   const opts = [...s.freqs].reverse().map(k => `<option value="${k}">${k === s.max_khz ? 'full speed: ' : ''}${ghz(k)}</option>`).join('')
@@ -35,7 +35,8 @@ function cpuRender() {
   if (opts !== CP.opts) { CP.opts = opts; sel.innerHTML = opts; }
   if (document.activeElement !== sel) sel.value = String(s.limit_khz);
   setDis(sel, !s.can_change ? s.why_not : s.night ? 'a night is running' : '');
-  const warn = s.mode === 'other' ? 'The governor of Linux is neither automatic nor performance: choose one of the two.'
+  const warn = s.nights ? (s.mode === (s.night ? 'performance' : 'automatic') ? '' : `Performance during nights: the processor is not yet in the mode of ${s.night ? 'a night' : 'the time between two nights'}; it is set again within a few seconds.`)
+    : s.mode === 'other' ? 'The governor of Linux is neither automatic nor performance: choose one of the two.'
     : s.limit_khz < s.max_khz ? `Limited to ${ghz(s.limit_khz)}: the detection and the compression of a night may not keep up.`
     : !s.kept && s.mode === 'performance' ? 'Not chosen from this page: it is forgotten when the machine restarts. Click Performance to keep it.' : '';
   $('#cpuWarn').textContent = warn; $('#cpuWarn').hidden = !warn;
@@ -74,7 +75,7 @@ async function coresSend(mode, cores) {
 async function cpuSend(mode, khz) {
   const s = CP.st, r = await api('/api/machine/cpu', {mode, max_khz: khz === s.max_khz ? null : khz});
   if (r.error) notify('error', r.error, 10000);
-  else { CP.st = r; notify('ok', `Processor: ${mode}, up to ${ghz(khz)}`); }
+  else { CP.st = r; notify('ok', mode === 'nights' ? `Processor: performance during the nights, automatic${khz < s.max_khz ? ' up to ' + ghz(khz) : ''} otherwise` : `Processor: ${mode}, up to ${ghz(khz)}`); }
   $('#cpuMax').blur(); cpuRender();
 }
 
@@ -91,7 +92,7 @@ export function init() {
   };
   $('#cpuMode').querySelectorAll('[data-cpu]').forEach(b => b.onclick = () => busy(b, async () => {
     const s = CP.st, mode = b.dataset.cpu;
-    if (!s || (mode === s.mode && s.kept && s.kept.mode === mode)) return;
+    if (!s || (mode === 'nights' ? s.nights : !s.nights && mode === s.mode && s.kept && s.kept.mode === mode)) return;
     await cpuSend(mode, s.night ? s.max_khz : s.limit_khz);
   }));
   $('#cpuMax').onchange = async () => {
@@ -100,6 +101,6 @@ export function init() {
       'It heats less and uses less power, but the detection and the compression of a night may no longer keep up: <b>frames can be lost</b>. Try it on a short night first.'})) {
       $('#cpuMax').blur(); cpuRender(); return;
     }
-    await cpuSend(s.mode === 'performance' ? 'performance' : 'automatic', khz);
+    await cpuSend(s.nights ? 'nights' : s.mode === 'performance' ? 'performance' : 'automatic', khz);   // (nights: the limit of the time between two nights)
   };
 }

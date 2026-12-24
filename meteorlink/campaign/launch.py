@@ -17,7 +17,7 @@ from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, custom_out, default_folder, folders, night_dir, write_folder
 from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
-from meteorlink.machine import cores
+from meteorlink.machine import cores, cpu
 from meteorlink.recording import layout
 
 START_LOCK = threading.Lock()
@@ -277,6 +277,10 @@ def _start_night(p):
     if any(n.get("runner") == rid for n in busy):
         return 409, {"error": "the runner %s records already" % rid}
     set_end_override(rid, None)
+    try:
+        cpu.sync(night=True)   # "performance during the nights": before the camera starts (the watch of cpu.py undoes it if the start fails)
+    except Exception as e:
+        print("processor: %s" % e, flush=True)
     plan_id, err = nightctl.start(plan, rid)
     if err:
         return 500, {"error": err}

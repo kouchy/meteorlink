@@ -169,6 +169,60 @@ with mock.patch.object(cpu, "state", lambda: dict(real_state(r), **base)), \
     n = len(calls)
     check("during a night: only the full speed", cpu.change({"mode": "automatic"})[0] == 409 and cpu.change({"mode": "performance", "max_khz": 1800000})[0] == 409
           and len(calls) == n and cpu.change({"mode": "performance"})[0] == 200)
+    check("during a night: the nights choice is performance at once", cpu.change({"mode": "nights"})[0] == 200 and calls[-1][-2:] == ["performance", "full"]
+          and cpu.change({"mode": "nights", "max_khz": 1800000})[0] == 409)
+
+print("performance during the nights")
+tmp = tempfile.mkdtemp()
+calls, night = [], {"on": False}
+
+
+def helper(c, timeout):   # the root program: writes what is asked in the simulated machine
+    calls.append(c[3:])
+    for q in cpu.policies(r):
+        put(r, os.path.relpath(q["path"], r) + "/scaling_governor", "performance" if c[3] == "performance" else "ondemand")
+        put(r, os.path.relpath(q["path"], r) + "/scaling_max_freq", q["max_khz"] if c[4] == "full" else c[4])
+    return 0, '{"ok": true}'
+
+
+r = machine(pi())
+put(r, cpu.HELPER.lstrip("/"), "")
+real_state, real_speed = cpu.state, cpu.speed
+with mock.patch.object(cpu, "PREF", os.path.join(tmp, "state", "cpu_nights.json")), mock.patch.object(cpu, "HELPER", os.path.join(r, cpu.HELPER.lstrip("/"))), \
+        mock.patch.object(cpu, "state", lambda: dict(real_state(r), night=night["on"], can_change=True, why_not="", nights=cpu.nights_pref() is not None)), \
+        mock.patch.object(cpu, "speed", lambda root=None, pols=None: real_speed(root or r, pols)), mock.patch.object(cpu.timesource, "night_running", lambda: night["on"]), \
+        mock.patch.object(cpu, "_run", helper):
+    check("not chosen: the watch asks nothing", cpu.sync() is False and cpu.sync(night=True) is False and not calls and not cpu.state()["nights"])
+    c, st = cpu.change({"mode": "nights"})
+    check("chosen with no night: automatic now, and kept by the dashboard", c == 200 and st["nights"] and st["mode"] == "automatic"
+          and calls == [["automatic", "full"]] and cpu.nights_pref() == {"max_khz": None})
+    check("no night: the watch has nothing to change", cpu.sync() is False and len(calls) == 1)
+    check("a night is about to start: performance at full speed, before the camera", cpu.sync(night=True) is True
+          and calls[-1] == ["performance", "full"] and real_speed(r)["mode"] == "performance")
+    night["on"] = True
+    check("during the night: nothing more is asked", cpu.sync() is False and len(calls) == 2)
+    night["on"] = False
+    check("the night ended: automatic again", cpu.sync() is True and calls[-1] == ["automatic", "full"] and real_speed(r)["mode"] == "automatic")
+    c, st = cpu.change({"mode": "nights", "max_khz": 1800000})
+    check("a limit outside the nights is kept...", c == 200 and cpu.nights_pref() == {"max_khz": 1800000} and calls[-1] == ["automatic", "1800000"])
+    night["on"] = True
+    check("... and lifted for a night, then set again", cpu.sync() is True and calls[-1] == ["performance", "full"]
+          and not night.update(on=False) and cpu.sync() is True and calls[-1] == ["automatic", "1800000"])
+    put(r, "sys/devices/system/cpu/cpufreq/policy0/scaling_governor", "performance")   # the machine restarted during a night: the root program set performance again
+    check("after a restart with no night: the watch puts automatic back", cpu.sync() is True and calls[-1] == ["automatic", "1800000"])
+    n = len(calls)
+    with mock.patch.object(cpu, "_run", lambda c, timeout: (126, "not authorized")):
+        night["on"] = True
+        check("the root program refuses: said once, not asked again at once", cpu.sync() is False and cpu.sync() is False and cpu.SYNC["failed"] > 0)
+    check("... nor by the watch before a while", cpu.sync() is False and len(calls) == n)
+    cpu.SYNC["failed"] = 0
+    night["on"] = False
+    c, st = cpu.change({"mode": "performance"})
+    check("another mode chosen: the choice of the nights is forgotten", c == 200 and not st["nights"] and cpu.nights_pref() is None
+          and cpu.sync() is False and calls[-1] == ["performance", "full"])
+    with open(cpu.PREF, "w") as f:
+        f.write("not json")
+    check("a file that is not a choice is ignored", cpu.nights_pref() is None and cpu.sync() is False)
 
 print("%d checks, %d failed" % tuple(CHECKS))
 sys.exit(1 if CHECKS[1] else 0)

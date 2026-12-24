@@ -24,6 +24,7 @@ from http.server import ThreadingHTTPServer
 
 from meteorlink.campaign import nightctl
 from meteorlink.campaign import recordinghost
+from meteorlink.machine import cpu
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
 from meteorlink.machine import sounds
@@ -74,6 +75,7 @@ def main(argv=None):
     sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
     machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
     sounds.start()
+    cpu.start()   # the choice "performance during the nights" follows the nights
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     srv = ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.daemon_threads = True
