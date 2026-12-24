@@ -150,3 +150,21 @@ body { background: var(--ml-page-bg); background-attachment: fixed; }
 .ml-zoom { border: 0; padding: 0; margin: auto; max-width: none; max-height: none; overflow: hidden; background: transparent; cursor: zoom-out; }
 .ml-zoom::backdrop { background: var(--md-default-bg-color); opacity: .96; }
 .ml-zoom div.mermaid { cursor: zoom-out; outline: none; }
+
+/* ---- a phone: a diagram or a screenshot of a whole page keeps a size at which its text reads, and slides sideways in
+   its own frame, rather than being shrunk to the width of the screen (12 px of a 1000 px diagram would be 4 px).
+   A tap still shows it whole (GLightbox). The page itself never scrolls sideways. ---- */
+@media (max-width: 44.99em) {
+  .md-typeset p:has(> a > img[src*="/assets/diagrams/"]), .md-typeset p:has(> img[src*="/assets/diagrams/"]),
+  .md-typeset p:has(> a > img[src*="/assets/screens/"][width="100%"]) {
+    overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    border: 1px solid var(--ml-border); border-radius: .6rem;
+  }
+  .md-typeset p:has(> a > img[src*="/assets/diagrams/"])::before, .md-typeset p:has(> img[src*="/assets/diagrams/"])::before,
+  .md-typeset p:has(> a > img[src*="/assets/screens/"][width="100%"])::before {
+    content: "\2194  slide sideways \00B7  tap to see it whole"; display: block; position: sticky; left: 0;
+    padding: .15rem .5rem; font-size: .6rem; color: var(--md-default-fg-color--light);
+  }
+  .md-typeset p > a > img[src*="/assets/diagrams/"], .md-typeset p > img[src*="/assets/diagrams/"] { width: 760px; max-width: none; }
+  .md-typeset p > a > img[src*="/assets/screens/"][width="100%"] { width: 860px; max-width: none; }
+}

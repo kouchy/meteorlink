@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" role="img" aria-labelledby="t d">
+  <title id="t">The checks a request passes</title>
+  <desc id="d">A request first meets the front server, which brings HTTPS and limits, sets X-Real-IP and cleans the login headers. Then Accounts.login says who asks: the peer must be this machine and the proxy secret must match. Then can() and POST_NEEDS say whether the role is enough. Then hidden() answers 404 for a dataset this account may not see. Then ids, never a path, name the files through Catalog.session and download.file_path. The data are only read. A POST also passes json_body.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="249" rx="12"/>
+  <rect class="zone" x="25" y="40" width="140" height="52" rx="6"/>
+  <text class="h" x="95" y="62" text-anchor="middle">Front server</text>
+  <text class="s" x="95" y="80" text-anchor="middle">HTTPS, limits</text>
+  <text class="s" x="95" y="116" text-anchor="middle">sets X-Real-IP,</text>
+  <text class="s" x="95" y="134" text-anchor="middle">cleans the login headers</text>
+  <rect class="wait" x="187" y="40" width="140" height="52" rx="6"/>
+  <text class="h" x="257" y="62" text-anchor="middle">Who asks?</text>
+  <text class="s" x="257" y="80" text-anchor="middle">Accounts.login</text>
+  <text class="s" x="257" y="116" text-anchor="middle">peer is this machine,</text>
+  <text class="s" x="257" y="134" text-anchor="middle">proxy secret matches</text>
+  <rect class="wait" x="349" y="40" width="140" height="52" rx="6"/>
+  <text class="h" x="419" y="62" text-anchor="middle">May they?</text>
+  <text class="s" x="419" y="80" text-anchor="middle">can(), POST_NEEDS</text>
+  <text class="s" x="419" y="116" text-anchor="middle">the server decides,</text>
+  <text class="s" x="419" y="134" text-anchor="middle">never the page</text>
+  <rect class="wait" x="511" y="40" width="140" height="52" rx="6"/>
+  <text class="h" x="581" y="62" text-anchor="middle">Do they see it?</text>
+  <text class="s" x="581" y="80" text-anchor="middle">hidden(), else 404</text>
+  <text class="s" x="581" y="116" text-anchor="middle">a reserved dataset</text>
+  <text class="s" x="581" y="134" text-anchor="middle">exists for its groups</text>
+  <rect class="wait" x="673" y="40" width="140" height="52" rx="6"/>
+  <text class="h" x="743" y="62" text-anchor="middle">Which files?</text>
+  <text class="s" x="743" y="80" text-anchor="middle">ids, never a path</text>
+  <text class="s" x="743" y="116" text-anchor="middle">Catalog.session,</text>
+  <text class="s" x="743" y="134" text-anchor="middle">download.file_path</text>
+  <rect class="ok" x="835" y="40" width="140" height="52" rx="6"/>
+  <text class="h" x="905" y="62" text-anchor="middle">The data</text>
+  <text class="s" x="905" y="80" text-anchor="middle">only read</text>
+  <text class="s" x="905" y="116" text-anchor="middle">links refused,</text>
+  <text class="s" x="905" y="134" text-anchor="middle">nothing written</text>
+  <path class="ln" d="M165 66H185" marker-end="url(#a)"/>
+  <path class="ln" d="M327 66H347" marker-end="url(#a)"/>
+  <path class="ln" d="M489 66H509" marker-end="url(#a)"/>
+  <path class="ln" d="M651 66H671" marker-end="url(#a)"/>
+  <path class="ln" d="M813 66H833" marker-end="url(#a)"/>
+  <text class="s" x="500" y="180" text-anchor="middle">A POST also passes json_body: from this site (Origin), application/json, a size limit, 30 s to arrive.</text>
+  <text class="s" x="500" y="200" text-anchor="middle">What it writes is read back before the file is replaced, then said in the audit log.</text>
+  <text class="s" x="500" y="226" text-anchor="middle">nginx or Apache does the first step; every other step is in meteorlink/catalog/.</text>
+</svg>

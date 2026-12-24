@@ -196,7 +196,7 @@ export function init() {
       Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), b: () => R.info && rTotal() && rSeek(0),   // b = begin: the first frame
       u: () => gtReviewNext(1), U: () => gtReviewNext(-1), '?': () => keysHelp(),
       Delete: gtDelete, Backspace: gtDelete}[e.key] || (() => {
-        const cl = GT.data && GT.data.classes[+e.key - 1];   // 1-5: class of the selected label, or verdict on the selected detection
+        const cl = GT.data && GT.data.classes[+e.key - 1];   // 1-6: class of the selected label, or verdict on the selected detection
         return cl && (GT.sel ? () => gtSave({...GT.sel, class: cl}) : GT.trk ? () => gtLabelTrack(cl) : null);
       })();
     if ((e.metaKey || e.ctrlKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {   // Ctrl / Cmd + Z: undo; + Shift (or Ctrl+Y): redo

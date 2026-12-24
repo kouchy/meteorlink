@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-labelledby="t d">
+  <title id="t">The modules of the viewer around the state R</title>
+  <desc id="d">Three layers. At the bottom app/base: core, hooks, theme, refresh, datetime. In the middle app/replay, around the object R of source.js: groundtruth.js opens a source and keeps the labels, load.js fills R.info, overlays.js asks for the frames and fills R.img, R.meta and R.g, navigate.js handles the keys, the mouse and the live loop, draw.js draws the image and the timeline from R, and list.js, panels.js, markup.js and video.js make the rest of the tab. At the top the tabs of Campaign and the pages of the Catalog, which import replay and give the hooks of hooks.js.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="469" rx="12"/>
+  <rect class="group" x="20" y="20" width="590" height="62" rx="8"/>
+  <text class="h" x="315" y="46" text-anchor="middle">the rest of static/app: the tabs of Campaign</text>
+  <text class="s" x="315" y="66" text-anchor="middle">main.js, shell.js, preview.js, proposal.js, video.js, monitor/, start/ …</text>
+  <rect class="group" x="630" y="20" width="350" height="62" rx="8"/>
+  <text class="h" x="805" y="46" text-anchor="middle">static/catalog</text>
+  <text class="s" x="805" y="66" text-anchor="middle">viewer.js mounts the same viewer</text>
+  <rect class="zone" x="20" y="104" width="960" height="268" rx="8"/>
+  <text class="s" x="36" y="126">static/app/replay: shows and labels a recorded night</text>
+  <rect class="app" x="380" y="206" width="240" height="66" rx="6"/>
+  <text class="h" x="500" y="226" text-anchor="middle">source.js</text>
+  <text class="s" x="500" y="244" text-anchor="middle">R: the state of the viewer</text>
+  <text class="s" x="500" y="262" text-anchor="middle">src, info, g, img, meta, follow …</text>
+  <rect class="box" x="40" y="140" width="280" height="58" rx="6"/>
+  <text class="h" x="180" y="165" text-anchor="middle">groundtruth.js</text>
+  <text class="s" x="180" y="183" text-anchor="middle">rOpen: R.src; GT: the labels</text>
+  <rect class="box" x="40" y="210" width="280" height="58" rx="6"/>
+  <text class="h" x="180" y="235" text-anchor="middle">load.js</text>
+  <text class="s" x="180" y="253" text-anchor="middle">rLoadInfo: R.info, the view v0..v1</text>
+  <rect class="box" x="40" y="280" width="280" height="74" rx="6"/>
+  <text class="h" x="180" y="304" text-anchor="middle">overlays.js</text>
+  <text class="s" x="180" y="322" text-anchor="middle">asks the frames: R.img, R.meta, R.g</text>
+  <text class="s" x="180" y="340" text-anchor="middle">playback, images per second</text>
+  <rect class="box" x="680" y="140" width="280" height="58" rx="6"/>
+  <text class="h" x="820" y="165" text-anchor="middle">navigate.js</text>
+  <text class="s" x="820" y="183" text-anchor="middle">keys, mouse, zoom, the live loop</text>
+  <rect class="box" x="680" y="210" width="280" height="58" rx="6"/>
+  <text class="h" x="820" y="235" text-anchor="middle">draw.js</text>
+  <text class="s" x="820" y="253" text-anchor="middle">reads R: the image, the timeline</text>
+  <rect class="box" x="680" y="280" width="280" height="74" rx="6"/>
+  <text class="h" x="820" y="304" text-anchor="middle">list.js, panels.js</text>
+  <text class="h" x="820" y="322" text-anchor="middle">markup.js, video.js</text>
+  <text class="s" x="820" y="340" text-anchor="middle">the list, the panels, the HTML</text>
+  <path class="ln" d="M320 169H350V222H378" marker-end="url(#a)"/>
+  <path class="ln" d="M320 239H378" marker-end="url(#a)"/>
+  <path class="ln" d="M320 317H350V256H378" marker-end="url(#a)"/>
+  <path class="ln" d="M680 169H650V222H622" marker-end="url(#a)"/>
+  <path class="ln" d="M622 239H678" marker-end="url(#a)"/>
+  <text class="s" x="350" y="300" text-anchor="middle">write R</text>
+  <text class="s" x="650" y="300" text-anchor="middle">reads R</text>
+  <rect class="group" x="20" y="392" width="960" height="62" rx="8"/>
+  <text class="h" x="500" y="418" text-anchor="middle">static/app/base: core.js, hooks.js, theme.js, refresh.js, datetime.js</text>
+  <text class="s" x="500" y="438" text-anchor="middle">helpers and the hooks up.*: what replay/ asks of the page above it, given by main.js or by catalog/viewer.js</text>
+  <path class="ln" d="M315 82V102" marker-end="url(#a)"/>
+  <path class="ln" d="M805 82V102" marker-end="url(#a)"/>
+  <path class="ln" d="M500 372V390" marker-end="url(#a)"/>
+</svg>

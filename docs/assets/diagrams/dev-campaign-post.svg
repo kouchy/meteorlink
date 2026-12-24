@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
+  <title id="t">What a POST goes through before its route</title>
+  <desc id="d">A POST is checked in a fixed order. Its Content-Type must be application/json, else 415. Its Origin, when sent, and its Host must be this machine, else 403. Its body must be at most 25 MB and a JSON object, else 413 or 400. Its sender must be an operator, unless the path is in roles.OPEN_POST, else 403 with need operator. Then the route is looked up: 404 when unknown, 500 when its function raises. Only then the function of the route runs and answers a code and an object.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="423" rx="12"/>
+  <rect class="box" x="20" y="24" width="560" height="52" rx="6"/>
+  <text class="h" x="300" y="46" text-anchor="middle">Content-Type is application/json</text>
+  <text class="s" x="300" y="64" text-anchor="middle">a form of another site cannot send it</text>
+  <path class="ln" d="M580 50H648" marker-end="url(#a)"/>
+  <text class="s" x="614" y="42" text-anchor="middle">else</text>
+  <rect class="bad" x="650" y="24" width="330" height="52" rx="6"/>
+  <text class="h" x="815" y="55" text-anchor="middle">415</text>
+  <path class="ln" d="M300 76V90" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="92" width="560" height="52" rx="6"/>
+  <text class="h" x="300" y="114" text-anchor="middle">Origin and Host are this machine</text>
+  <text class="s" x="300" y="132" text-anchor="middle">another site, or a name that points here</text>
+  <path class="ln" d="M580 118H648" marker-end="url(#a)"/>
+  <text class="s" x="614" y="110" text-anchor="middle">else</text>
+  <rect class="bad" x="650" y="92" width="330" height="52" rx="6"/>
+  <text class="h" x="815" y="123" text-anchor="middle">403</text>
+  <path class="ln" d="M300 144V158" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="160" width="560" height="52" rx="6"/>
+  <text class="h" x="300" y="182" text-anchor="middle">The body: 25 MB at most, a JSON object</text>
+  <text class="s" x="300" y="200" text-anchor="middle">never more read into memory</text>
+  <path class="ln" d="M580 186H648" marker-end="url(#a)"/>
+  <text class="s" x="614" y="178" text-anchor="middle">else</text>
+  <rect class="bad" x="650" y="160" width="330" height="52" rx="6"/>
+  <text class="h" x="815" y="191" text-anchor="middle">413, 400</text>
+  <path class="ln" d="M300 212V226" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="228" width="560" height="52" rx="6"/>
+  <text class="h" x="300" y="250" text-anchor="middle">An operator, or a path of OPEN_POST</text>
+  <text class="s" x="300" y="268" text-anchor="middle">default-deny: a new route is protected</text>
+  <path class="ln" d="M580 254H648" marker-end="url(#a)"/>
+  <text class="s" x="614" y="246" text-anchor="middle">else</text>
+  <rect class="bad" x="650" y="228" width="330" height="52" rx="6"/>
+  <text class="c" x="815" y="259" text-anchor="middle">403 "need": "operator"</text>
+  <path class="ln" d="M300 280V294" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="296" width="560" height="52" rx="6"/>
+  <text class="h" x="300" y="318" text-anchor="middle">The path is in the table routes</text>
+  <text class="s" x="300" y="336" text-anchor="middle">of do_POST, in web.py</text>
+  <path class="ln" d="M580 322H648" marker-end="url(#a)"/>
+  <text class="s" x="614" y="314" text-anchor="middle">else</text>
+  <rect class="bad" x="650" y="296" width="330" height="52" rx="6"/>
+  <text class="h" x="815" y="327" text-anchor="middle">404; 500 if it raises</text>
+  <path class="ln" d="M300 348V362" marker-end="url(#a)"/>
+  <rect class="ok" x="20" y="364" width="560" height="44" rx="6"/>
+  <text class="h" x="300" y="391" text-anchor="middle">fn(p) runs and answers (code, object)</text>
+  <text class="s" x="815" y="391" text-anchor="middle">/api/auth/* is answered by roles.py</text>
+</svg>

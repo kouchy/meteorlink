@@ -699,7 +699,7 @@ class FrameLogReader:
 def run_ended(run_dir):
     """The FMDT run has ended: its tracks.txt ends with FMDT's closing lines. (Not "tracks.txt is not empty": FMDT
     writes its header there as soon as it starts, line-buffered by the dashboard launcher.) Or the next run of the same
-    launch exists: run_night.sh starts run N+1 only once run N has exited (a crashed run never writes its closing lines)."""
+    launch exists: the night runner (nightrun.py) starts run N+1 only once run N has exited (a crashed run never writes its closing lines)."""
     m = re.match(r"(.*_run_)(\d+)$", run_dir.rstrip("/"))
     if m and os.path.isdir(m.group(1) + str(int(m.group(2)) + 1)):
         return True

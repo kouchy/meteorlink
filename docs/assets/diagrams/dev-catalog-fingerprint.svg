@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" role="img" aria-labelledby="t d">
+  <title id="t">What a fingerprint hashes</title>
+  <desc id="d">Three levels. A piece, one segment file once decoded: for every frame in order, eight bytes of its UTC time in microseconds then the bytes of the frame, through SHA-256. A session: a first line meteorlink-fingerprint 1, a line with width, height, pixel format and number of frames, then the hash of every piece one per line, then a line skipped and its name for every file set aside, through SHA-256. A set, that is a dataset or a version: the fingerprints of its sessions, sorted, one per line, through SHA-256.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="439" rx="12"/>
+  <rect class="group" x="20" y="20" width="960" height="110" rx="8"/>
+  <text class="s" x="36" y="42">1 · A piece: one segment, decoded. A copy, a move or a lossless compression changes nothing.</text>
+  <rect class="box" x="40" y="60" width="140" height="52" rx="6"/>
+  <text class="h" x="110" y="82" text-anchor="middle">time</text>
+  <text class="s" x="110" y="100" text-anchor="middle">8 bytes, µs UTC</text>
+  <rect class="box" x="180" y="60" width="150" height="52" rx="6"/>
+  <text class="h" x="255" y="82" text-anchor="middle">frame 0</text>
+  <text class="s" x="255" y="100" text-anchor="middle">bytes, as recorded</text>
+  <rect class="box" x="345" y="60" width="140" height="52" rx="6"/>
+  <text class="h" x="415" y="82" text-anchor="middle">time</text>
+  <text class="s" x="415" y="100" text-anchor="middle">8 bytes, µs UTC</text>
+  <rect class="box" x="485" y="60" width="150" height="52" rx="6"/>
+  <text class="h" x="560" y="82" text-anchor="middle">frame 1</text>
+  <text class="s" x="560" y="100" text-anchor="middle">bytes, as recorded</text>
+  <text class="h" x="672" y="91" text-anchor="middle">…</text>
+  <path class="ln" d="M700 86H748" marker-end="url(#a)"/>
+  <rect class="app" x="750" y="60" width="210" height="52" rx="6"/>
+  <text class="h" x="855" y="82" text-anchor="middle">SHA-256</text>
+  <text class="s" x="855" y="100" text-anchor="middle">the hash of the piece</text>
+  <rect class="group" x="20" y="146" width="960" height="166" rx="8"/>
+  <text class="s" x="36" y="168">2 · A session: one continuous recording (hash_piece, then session_fp)</text>
+  <rect class="box" x="40" y="182" width="620" height="112" rx="6"/>
+  <text class="c" x="56" y="206">meteorlink-fingerprint 1</text>
+  <text class="c" x="56" y="228">&lt;width&gt; &lt;height&gt; &lt;format&gt; &lt;frames&gt;</text>
+  <text class="c" x="56" y="250">&lt;hash of a piece&gt;</text>
+  <text class="c" x="56" y="272">skipped &lt;name&gt;</text>
+  <text class="s" x="350" y="206">the version of the format</text>
+  <text class="s" x="350" y="228">what the reader says of the session</text>
+  <text class="s" x="350" y="250">one line per piece, in order</text>
+  <text class="s" x="350" y="272">one line per file set aside (damaged)</text>
+  <path class="ln" d="M660 238H718" marker-end="url(#a)"/>
+  <rect class="app" x="720" y="212" width="240" height="52" rx="6"/>
+  <text class="h" x="840" y="234" text-anchor="middle">SHA-256</text>
+  <text class="s" x="840" y="252" text-anchor="middle">sha256:&lt;64 hex&gt;, the session</text>
+  <rect class="group" x="20" y="328" width="960" height="96" rx="8"/>
+  <text class="s" x="36" y="350">3 · A set: a dataset, or one of its versions (combine)</text>
+  <rect class="box" x="40" y="360" width="620" height="52" rx="6"/>
+  <text class="h" x="350" y="382" text-anchor="middle">the fingerprints of its sessions</text>
+  <text class="s" x="350" y="400" text-anchor="middle">sorted, one per line: neither their names nor their order count</text>
+  <path class="ln" d="M660 386H718" marker-end="url(#a)"/>
+  <rect class="app" x="720" y="360" width="240" height="52" rx="6"/>
+  <text class="h" x="840" y="382" text-anchor="middle">SHA-256</text>
+  <text class="s" x="840" y="400" text-anchor="middle">sha256:&lt;64 hex&gt;, the set</text>
+</svg>

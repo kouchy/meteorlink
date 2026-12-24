@@ -5,12 +5,16 @@ labels: for whoever changes it, or looks for the cause of a problem. How to use 
 [user guide](../users/campaign/index.md); the modules are in [meteorlink.campaign](modules/campaign.md), the routes in
 [the HTTP API](api.md).
 
+Campaign is Python with the standard library, and runs the same on x86-64 and on ARM64. It is used on an Intel mini
+PC with Basler cameras, and was tried on a Raspberry Pi 5 (8 GB, Ubuntu Server 26.04), a small and cheap machine to
+try it on.
+
 ## The service and the options of `campaign.py serve`
 
 On the field machine the dashboard is a systemd **user** service, started at boot:
 
 ```bash
-install/install.sh --only service   # once: writes and enables meteorlink-campaign.service
+install/install.sh --profile campaign --only service   # once: writes and enables meteorlink-campaign.service
 scripts/start_dashboard.sh             # restarts it (after an update); never stops a running night
 scripts/start_dashboard.sh stop        # stops the dashboard only
 scripts/start_dashboard.sh status      # or: journalctl --user -u meteorlink-campaign -f
@@ -31,27 +35,112 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 | `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | the folder named by the environment variable `METEORLINK_DEMO_DIR` when it is set, else `drivers/demo/playlists` |
 | `-v` | one line per request | off |
 
+## The processes and who talks to whom
+
+Campaign is two kinds of processes: the dashboard, one for the machine, and a night runner per camera that records.
+In the picture, look at what crosses the gap between the two grey groups: only files and signals. Nothing of a
+night lives in the dashboard.
+
+![Browsers talk in HTTP to campaign.py serve, one process with the HTTP server, the monitor of the machine SYSMON and five watch threads; each camera that records has its own systemd unit with the night runner, the camera driver, FMDT and the time log; Campaign asks the runner through files and signals and reads run.json; the driver, FMDT and the runner write the folder of the night, which the HTTP server only reads, except the labels](../assets/diagrams/dev-campaign-processes.svg){ width="100%" }
+
+The threads `campaign.py serve` starts, beside one thread per connection of a browser:
+
+| Thread | Looks every | Does |
+|---|---|---|
+| `SYSMON` (`status.SysMonitor`) | 5 s, or as often as a page asks (0.5 s at least) | measures the machine; reads the temperature every second; keeps Campaign off the cores of the cameras |
+| `machine` | 10 s | connects the preferred Bluetooth speaker again; follows the order of the audio outputs |
+| `netconf` | 15 s | applies the order of the sources of Internet; follows the source in use |
+| `sounds` | 5 s and 0.25 s | plays the sound of a new alert, of a new meteor clip |
+| `cpu` | 5 s | follows the mode *Performance during nights* |
+| `automount` | 10 s | mounts the known disks marked *automatic* that come |
+
+Four choices keep the page out of the way of the night:
+
+- **A unit of its own per camera.** The runner is the only parent of the driver and of FMDT: restarting the
+  dashboard cannot touch them ([below](#a-night-does-not-depend-on-the-page)).
+- **The images of the page at a low priority.** During a night, what a request decodes runs at a low priority, a
+  few at a time ([the gate](modules/machine.md#the-gate-of-the-page)).
+- **A core for the camera**, when asked: the thread of the driver that takes the frames is alone on it
+  ([a core per camera](modules/machine.md#a-core-per-camera)).
+- **The meteor clips encoded aside**, so that FMDT never waits for a video
+  ([below](#the-meteor-clips-are-encoded-aside)).
+
+A browser keeps its connections to the dashboard open (HTTP/1.1): an image of the Viewer does not pay for a new
+connection each time. A connection silent for 60 s is closed.
+
 ## A night does not depend on the page
 
-A start writes the plan of the night of a camera (`~/.local/state/meteorlink/nights/<runner>/plan.json`, the
-runner being named after the camera: `east`, `geminids-west`) and starts its **night runner** (`nightrun.py`) in
-its own systemd user unit, `meteorlink-night@<runner>.service` (the template `meteorlink-night@.service` is
-written by Campaign). **One runner per camera**: several cameras record at the same time, each in its folder of
-the night, and each can be stopped alone. A runner starts the camera driver, FMDT, the time log (the clock every minute, the GPS) and the clock
-records, restarts FMDT when it ends, and writes what it does in `nights/<runner>/run.json` and in
-`acquisition/night_runner.log` of the folder of its camera. Closing the browser, restarting or a crash of
-the dashboard, or losing the RDP / SSH link does not stop it: the dashboard only reads `run.json`. A crash of the
-runner itself is restarted by systemd and the night goes on in the same folder. Linger keeps the services of the
-user alive when every RDP or SSH session is closed (the pre-flight checks warn if it is off). Their console:
-`journalctl --user -u 'meteorlink-night@*' -f`. The unit of before (`meteorlink-night.service`, one camera) is
-disabled at the first start of a runner.
+A start writes the plan of the night of a camera and starts its **night runner** (`nightrun.py`) in its own systemd
+user unit. **One runner per camera**: several cameras record at the same time, each in its folder of the night, and
+each can be stopped alone.
+
+| What | Where |
+|---|---|
+| the plan, written at Start | `~/.local/state/meteorlink/nights/<runner>/plan.json` |
+| what the runner does, written by it | `nights/<runner>/run.json`, and `acquisition/night_runner.log` in the folder of its camera |
+| its unit | `meteorlink-night@<runner>.service`; the template `meteorlink-night@.service` is written by Campaign at each start, in `~/.config/systemd/user/` |
+| its console | `journalctl --user -u 'meteorlink-night@*' -f` |
+
+The runner is named after the camera, in lower case: `east`, `geminids-west`.
+
+- **What a runner does.** It starts the camera driver, FMDT and the time log (the clock every minute, the GPS),
+  restarts FMDT when it ends, and stops the driver at the end of the night.
+- **What does not stop it.** Closing the browser, restarting or a crash of the dashboard, losing the RDP / SSH
+  link: the dashboard only reads `run.json`.
+- **A crash of the runner itself** is restarted by systemd after 5 s (`Restart=on-failure`, five times in ten
+  minutes at most) and the night goes on in the same folder.
+- **Linger** keeps the services of the user alive when every RDP or SSH session is closed (the pre-flight checks
+  warn if it is off).
+- **Without systemd for the user**, the runner is started in a session of its own: it outlives the dashboard, but
+  is never restarted after a crash or a reboot.
+
+The unit of before (`meteorlink-night.service`, one camera) is disabled at the first start of a runner.
+
+The picture shows the life of one night. The rounded boxes of the grey group are the states its runner writes in
+`run.json`.
 
 ![The cycle of a night: Start, the pre-flight checks and the plan start a night runner, which goes from starting to running, stopping and finished, or to refused, failed or interrupted](../assets/diagrams/night-cycle.svg){ width="100%" }
 
-The state of a night is the one its runner writes: *starting*, *running*, *stopping*, then *finished* (its end, or
-stopped), *refused* (a check or the driver refused to start: nothing recorded), *failed* (the driver stopped while
-recording, or the machine restarted and the night was not to be resumed) or *interrupted* (a shutdown: resumed at
-the next start when the night is to be resumed).
+| State | Means |
+|---|---|
+| *starting* | the runner checks, waits for the disk, the camera or the clock, starts the driver |
+| *running* | the driver has lived 8 s or more: it records |
+| *stopping* | the driver closes its segments, FMDT writes its tracks |
+| *finished* | its end, or stopped |
+| *refused* | a check or the driver refused to start: nothing recorded |
+| *failed* | the driver stopped while recording, or the machine restarted and the night was not to be resumed |
+| *interrupted* | a shutdown: resumed at the next start when the night is to be resumed |
+
+## What a start goes through
+
+Three parts look at a start, one after the other. Read the picture from left to right: the first only advises, the
+other two refuse.
+
+![Three guards before a night records: the page asks GET /api/preflight, whose problems are advice shown in the confirmation; POST /api/start builds the plan and answers 400 or 409 when it cannot; the night runner checks the programs, the disk and the clock again and says refused](../assets/diagrams/dev-campaign-start.svg){ width="100%" }
+
+1. **The pre-flight checks** (`GET /api/preflight`, `checks.preflight`). The page asks them for each camera when
+   **Start** is clicked, and lists the failed ones and the warnings in its confirmation. They are advice: the
+   button **Start despite the failed checks** goes on. The same list is in **Machine → Pre-flight checks**.
+2. **The plan** (`POST /api/start`, `launch.plan_of`). Campaign checks every value again and builds `plan.json`.
+   What cannot be is refused, and nothing is started: a camera that records already, a camera not seen by its
+   driver, a setting outside the manifest, a check of the driver in error (a camera on USB 2), a RAM pool too
+   large, a folder of the nights that cannot be written.
+3. **The runner** (`nightrun.py`). It checks that the programs of the driver and of FMDT are there and that the disk
+   of the night is mounted, makes the folders, and reads the clock: not synchronized, the night is *refused* unless
+   **Start even if the clock is not synchronized** was ticked or the camera is simulated. The page waits up to 25 s
+   for its answer.
+
+Two rules of the destination:
+
+- **A folder that already holds a recording** (the same camera, the same night, started again) is not refused: the
+  new launch adds its files to it. The check carries `appends`, and the confirmation becomes **Add to a folder that
+  exists already?**, with the button **Add to the existing recording**.
+- **A custom output folder** replaces the night folder for one camera. A path that begins with `/` or `~/` is taken
+  as it is. Anything else is a name inside the folder of the nights chosen: it cannot leave that folder, and cannot
+  look like the name of a night (`2026-12-13`).
+
+Each step in detail: [launch and nightctl](modules/campaign.md#launch-and-nightctl-start-and-stop-a-night),
+[checks](modules/campaign.md#checks-before-the-start).
 
 ## The folders and the disks: `campaign.toml`
 
@@ -104,17 +193,39 @@ The user guide says how to use the page; here are the exact rules, limits and fi
 
 ### The blocks of the Machine tab
 
+The blocks, in the order of the page:
+
 | Block | What |
 |---|---|
+| Pre-flight checks | the checks Start runs, for the camera and the folder of the current tab of Start: folders, clock, GPS, camera, FMDT, night runner |
 | Disks and folders | where the nights are recorded and read, and the external disks; see below |
-| Processor | the speed of the processor (its mode, its highest frequency) and the cores kept for the acquisitions |
+| Processor | its mode (**Automatic**, **Performance**, **Performance during nights**) and its **Highest frequency**; **Cores of the cameras**: the cores kept for the acquisitions. The modes need the install step `cpu` |
 | Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
-| Audio output, Bluetooth | the speaker of the machine; search and pair a Bluetooth device (speaker, keyboard, mouse). Each is shown when its programs are there (`pw-dump`; `bluetoothctl`): on a machine without a graphical interface, after the installer steps `audio` and `bluetooth` |
-| Sounds | the mixer: one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
-| File indexer | GNOME localsearch: costly, keep it off during a night |
-| Network | every interface (Ethernet, Wi-Fi, a phone by USB) and its role (serves a network or is a client of one), its address and link, the devices it serves, which one brings Internet, which one this page comes through, where the name of the machine (`NAME.local`) answers. **Change…** sets the role of an Ethernet port (serves a network: DHCP and Internet shared; or client: DHCP or a fixed address) or of the Wi-Fi (access point: name, passphrase, band 2.4 or 5 GHz, channel, width; or client of a network seen or typed, the known networks with their priority). Every change is **undone by itself after 2 minutes** unless it is kept from the page (NetworkManager does it, even if Campaign stops); the way back in chosen at the installation (step `net-roles`) is never changed. The changes need the install step `polkit-net`. While the machine is the access point its card does not look around: type the name of the network to join. The access point and a client connection at once are not offered: a known network in reach wins, the access point comes back when none is. **Where Internet comes from**: the sources in order (Ethernet ports, the Wi-Fi as client, a phone shared by USB); the first one connected is used, the next ones take over in that order; an alert when Internet is lost, and for 10 minutes when a source further in the list takes over. |
-| Remote desktop | read only: how the machine is reached; what needs rights is shown as a command to type. The Wi-Fi in detail (its settings, the devices connected) is under **Details**, on the line of the Wi-Fi in Network |
-| Configuration | the settings of the machine, checked read only |
+| Audio output of the machine, Bluetooth | the speaker of the machine; search and pair a Bluetooth device (speaker, keyboard, mouse). Each is shown when its programs are there (`pw-dump`; `bluetoothctl`): on a machine without a graphical interface, after the installer steps `audio` and `bluetooth` |
+| Sounds (mixer) | one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
+| File indexer (GNOME localsearch) | costly, keep it off during a night |
+| Network | every interface and its role; **Change…**; **Order of the Internet sources**. See below |
+| Remote desktop (RDP) | read only: how the machine is reached; what needs rights is shown as a command to type |
+| Machine configuration | the settings of the machine, checked read only |
+
+**The Network block** shows every interface (Ethernet, Wi-Fi, a phone by USB) with its role (serves a network or is
+a client of one), its address and link, the devices it serves, which one brings Internet, which one this page comes
+through, and where the name of the machine (`NAME.local`) answers. The Wi-Fi in detail (its settings, the devices
+connected) is under **Details**, on the line of the Wi-Fi.
+
+- **Change…** sets the role of an Ethernet port (serves a network: DHCP and Internet shared; or client: DHCP or a
+  fixed address) or of the Wi-Fi (access point: name, passphrase, band 2.4 or 5 GHz, channel, width; or client of a
+  network seen or typed, the known networks with their priority).
+- Every change is **undone by itself after 2 minutes** unless it is kept from the page (NetworkManager does it, even
+  if Campaign stops). The way back in chosen at the installation (step `net-roles`) is never changed. The changes
+  need the install step `polkit-net`. How it works:
+  [netconf](modules/machine.md#the-change-undoes-itself).
+- While the machine is the access point its card does not look around: type the name of the network to join. The
+  access point and a client connection at once are not offered: a known network in reach wins, the access point
+  comes back when none is.
+- **Order of the Internet sources**: the sources in order (Ethernet ports, the Wi-Fi as client, a phone shared by
+  USB). The first one connected is used, the next ones take over in that order; an alert when Internet is lost, and
+  for 10 minutes when a source further in the list takes over.
 
 ### Folders, disks and time zone
 
@@ -186,31 +297,30 @@ user-defined name of a Basler camera, set in pylon Viewer), else a name made of 
 
 ### The Start tab
 
-**Camera and its settings.** The list holds the cameras the drivers see now, as `driver:camera`
-([Cameras and dependencies](../users/cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked
-*SIMULATED*: it records a night like a camera, without a sky. The fields under it come from the manifest of its
-driver (`driver.toml`: for a Basler, the `.pfs`, the pixel format, the frame rate, the exposure, the gain, the gamma
-and the black level); a field left empty keeps the default shown in grey, and a range is the one the camera
-itself gives. The values are kept in the browser, **per camera**: a black level or a camera file does not go to
-another camera of the same driver. Viewer shows the same values for the same camera. The line under them gives the raw data rate of these
-settings (from the manifest), how many hours the chosen folder holds and how much the night needs until its stop
-time.
+**Camera and its settings.** The list holds the cameras the drivers see now, as `driver:camera` ([Cameras and
+dependencies](../users/cameras.md)); a simulated camera (the demo videos, the pylon emulator) is marked *SIMULATED*:
+it records a night like a camera, without a sky. The fields under it come from the manifest of its driver
+(`driver.toml`: for a Basler, the `.pfs`, the pixel format, the frame rate, the exposure, the gain, the gamma and the
+black level); a field left empty keeps the default shown in grey, and a range is the one the camera itself gives. The
+values are kept in the browser, **per camera**: a black level or a camera file does not go to another camera of the
+same driver. Viewer shows the same values for the same camera. The line under them gives the raw data rate of these
+settings (from the manifest), how many hours the chosen folder holds and how much the night needs until its stop time.
 
 **Compression.** `none` writes `seg_*.bin`; `zstd` or `lz4` ask the driver to write lossless `seg_*.binz`
-([format](../segment-format.md)); the list holds the codecs the driver can write, and starts on `zstd` when the
-driver has it and no choice was made in this browser. **Measure the compression** reads
-the frames of the camera of the tab and reports the ratio, the GB per hour, the hours the disk would hold and the
-speed of this machine; nothing is written, and the result stays in the tab of that camera. The frames: those of its night when it records (the camera is not
-disturbed), else of its preview when it runs (with the settings of that preview), else of a preview of about 20 s
+([format](../segment-format.md)); the list holds the codecs the driver can write, and starts on `zstd` when the driver
+has it and no choice was made in this browser. **Measure the compression** reads the frames of the camera of the tab
+and reports the ratio, the GB per hour, the hours the disk would hold and the speed of this machine; nothing is
+written, and the result stays in the tab of that camera. The frames: those of its night when it records (the camera is
+not disturbed), else of its preview when it runs (with the settings of that preview), else of a preview of about 20 s
 opened for the measure with the settings of the tab, then closed. That last one asks first when the camera is real, or
 when other cameras record or are previewed (the preview and the measure may slow them down).
 
 **Segment length, RAM frame pool** (under the compression) and **Keep free on the disk** (section 1); empty: the
-driver's, kept from one night to the next. The segment length is the time of one raw file (120 s; 10 to 3600). Below the free space to keep
-(20 GB) the driver stops writing segments, FMDT goes on. The RAM frame pool holds the frames while the disk is slow
-for a moment (Basler: 4096 MB, about 50 s at 311 GB/h); the note says how many seconds it holds and how much of the
-memory of the machine it takes: on a small machine (a Raspberry Pi) take less. Start refuses a pool above 80 % of the
-memory or that leaves less than 1.5 GB to the rest, the driver's included.
+driver's, kept from one night to the next. The segment length is the time of one raw file (120 s; 10 to 3600). Below
+the free space to keep (20 GB) the driver stops writing segments, FMDT goes on. The RAM frame pool holds the frames
+while the disk is slow for a moment (Basler: 4096 MB, about 50 s at 311 GB/h); the note says how many seconds it holds
+and how much of the memory of the machine it takes: on a small machine (a Raspberry Pi) take less. Start refuses a
+pool above 80 % of the memory or that leaves less than 1.5 GB to the rest, the driver's included.
 
 **A camera on USB 2** (a Basler camera on a USB 2 port, or a USB 3 camera that came back at USB 2 speed after a bad
 contact) cannot carry its frames: Start refuses it, even forced, and the notification center shows an error that
@@ -226,25 +336,24 @@ confirmation of Start warns when a real camera starts with another one.
 
 **FMDT presets.** A preset is a file that holds every setting of FMDT for a camera and a lens: the 4 detection
 settings (`--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`), the other numeric ones (`--trk-angle`,
-`--mrp-s-min`, ...), any other option of `fmdt-detect`, whether FMDT writes a clip of each meteor and the frames kept around the meteor
-in it, the conversion
-to 8 bits (shift, black level: `auto` or a value) and the noise margin of the automatic black level. Its name says
-what it is for, e.g. `fmdt_sen_acA1920-40um_lens_12_5mm_1_4f` (sensor, lens). The list offers first the presets
-made for the model of the camera. Those shipped with MeteorLink are in `presets/fmdt/`; **See / edit** shows every
-value of the one chosen and saves the values changed as a preset of yours, in `~/.config/meteorlink/fmdt_presets/`
-(a shipped preset keeps its values: save it under another name). The other options are checked while typing against
-the `--help` of FMDT: an unknown option, a missing value, or one the night sets itself (input, output, logs) refuses
-the save. The preset used is copied into the night (`config/fmdt_preset.json`). A camera whose driver cannot feed
-FMDT (`fmdt = false` in its manifest) records without detection: Start says so, and a warning stays in the
-notification centre during the night.
+`--mrp-s-min`, ...), any other option of `fmdt-detect`, whether FMDT writes a clip of each meteor and the frames kept
+around the meteor in it, the conversion to 8 bits (shift, black level: `auto` or a value) and the noise margin of the
+automatic black level. Its name says what it is for, e.g. `fmdt_sen_acA1920-40um_lens_12_5mm_1_4f` (sensor, lens). The
+list offers first the presets made for the model of the camera. Those shipped with MeteorLink are in `presets/fmdt/`;
+**See / edit** shows every value of the one chosen and saves the values changed as a preset of yours, in
+`~/.config/meteorlink/fmdt_presets/` (a shipped preset keeps its values: save it under another name). The other
+options are checked while typing against the `--help` of FMDT: an unknown option, a missing value, or one the night
+sets itself (input, output, logs) refuses the save. The preset used is copied into the night
+(`config/fmdt_preset.json`). A camera whose driver cannot feed FMDT (`fmdt = false` in its manifest) records without
+detection: Start says so, and a warning stays in the notification centre during the night.
 
-**Several cameras.** Each camera records its own night, in its folder
-`<night>/<its name>/`, with its own runner. Above the sections Camera and Detection, a tab per camera to start, and
-**+ Add a camera** last: it adds a tab with the first camera that is free (in no other tab, not recording). Each tab
-holds the choices of its camera: the camera, the settings of its driver, its **folder of the nights** (two cameras
-may record on two disks: each then has its own `<folder>/<night>/`), the compression, the segment length, the RAM
-pool, the black level, the FMDT preset or **No detection**; **×** removes a tab. A camera in a tab cannot be chosen in
-another one. A custom output folder is for one tab only. The tabs and their choices are kept in the browser. **Start** launches every tab at once, after the
+**Several cameras.** Each camera records its own night, in its folder `<night>/<its name>/`, with its own runner.
+Above the sections Camera and Detection, a tab per camera to start, and **+ Add a camera** last: it adds a tab with
+the first camera that is free (in no other tab, not recording). Each tab holds the choices of its camera: the camera,
+the settings of its driver, its **folder of the nights** (two cameras may record on two disks: each then has its own
+`<folder>/<night>/`), the compression, the segment length, the RAM pool, the black level, the FMDT preset or **No
+detection**; **×** removes a tab. A camera in a tab cannot be chosen in another one. A custom output folder is for one
+tab only. The tabs and their choices are kept in the browser. **Start** launches every tab at once, after the
 pre-flight checks of each camera: the confirmation says once what is common to all (the disk, the GPS, the clock, the
 stop time) and then each camera with its own checks and choices; each one then says whether it started. To add a
 camera to the ones that record, start it alone later (a tab with it only): Start refuses only a camera that records
@@ -273,23 +382,42 @@ times in a row (a crash loop), the runner gives it up (the same error) and the r
 
 **Stop night** (header) ends the night cleanly: the driver closes its segments, FMDT writes its tracks and the summary
 appears in Monitor. When several cameras record, **Stop nights…** asks which ones (the one shown in Monitor is
-ticked), or all of them; the others go on. While it stops, the button becomes **■ Stopping… (force)**; clicking it offers to **force the stop**: the camera driver is killed at once (the
-segment being written may be cut). A driver that has not ended 4 min after the stop is killed by the night runner
-anyway. The end of the night works in the same way: the runner stops the driver cleanly at the time set.
+ticked), or all of them; the others go on. While it stops, the button becomes **■ Stopping… (force)**; clicking it
+offers to **force the stop**: the camera driver is killed at once (the segment being written may be cut). A driver
+that has not ended 4 min after the stop is killed by the night runner anyway. The end of the night works in the same
+way: the runner stops the driver cleanly at the time set.
 
-**Clips encoded aside.** FMDT writes the clip of a meteor by piping its frames to `ffmpeg`, and waits for the encoding:
-2 to 5 s on a Raspberry Pi 5 for 35 frames of 3 Mpixels, during which it reads no frame, and the driver drops what
-waits beyond `--fmdt-backlog`. The night runner therefore puts `meteorlink/campaign/clipenc/` first in the `PATH` of
-FMDT: its `ffmpeg` takes the frames as fast as FMDT gives them, keeps them in memory (`/dev/shm/meteorlink_clips_<uid>/`,
-else the runtime folder of the user), returns at once, and the real `ffmpeg` encodes them in the background with the
-very options FMDT gave, one clip at a time on the machine, at the lowest priority (`METEORLINK_CLIP_SPOOL`, the
-folder; `METEORLINK_CLIP_TAG`, whose frames they are; `METEORLINK_CLIP_SPOOL_MAX`, the bound, for the tests). The clip is the same file, a few
-seconds later. Beyond 1 GB of frames for one video, or under 1 GB of memory available, it feeds the real `ffmpeg`
-directly, as before. At the end of a night the runner waits for the last clips (1 minute at most; they end with the
-unit of the night). Frames left by an encoding that was killed are removed at the next night. FMDT itself is not
-changed: it gives one frame of the clip per frame it reads, so only the encoder kept it waiting. Measured on a
-Raspberry Pi 5 (2048 x 1536, 25 frames/s): FMDT stopped 2.6 to 5 s per clip and 32 frames or more were dropped each
-time; one pause of less than half a second is left when a clip ends, and no frame is dropped.
+### The meteor clips are encoded aside
+
+**The problem.** FMDT writes the clip of a meteor by piping its frames to `ffmpeg`, and waits for the encoding: 2 to
+5 s on a Raspberry Pi 5 for 35 frames of 3 Mpixels. During that time it reads no frame, and the driver drops what
+waits beyond `--fmdt-backlog`.
+
+**What the runner does.** It puts `meteorlink/campaign/clipenc/` first in the `PATH` of FMDT, so the `ffmpeg` FMDT
+starts is ours:
+
+1. It takes the frames as fast as FMDT gives them and keeps them in memory (`/dev/shm/meteorlink_clips_<uid>/`, else
+   the runtime folder of the user).
+2. It returns at once: FMDT goes back to its frames.
+3. The real `ffmpeg` encodes them in the background with the very options FMDT gave, one clip at a time on the
+   machine, at the lowest priority.
+
+The clip is the same file, a few seconds later. FMDT itself is not changed: it gives one frame of the clip per frame
+it reads, so only the encoder kept it waiting.
+
+**The limits.**
+
+- Beyond 1 GB of frames for one video, or under 1 GB of memory available, it feeds the real `ffmpeg` directly, as
+  before.
+- At the end of a night the runner waits for the last clips (1 minute at most; they end with the unit of the
+  night). Frames left by an encoding that was killed are removed at the next night.
+- Four environment variables, for the runner and the tests: `METEORLINK_CLIP_SPOOL`, the folder;
+  `METEORLINK_CLIP_TAG`, whose frames they are; `METEORLINK_CLIP_SPOOL_MAX` and `METEORLINK_CLIP_MEM_MIN`, the two
+  bounds.
+
+**Measured** on a Raspberry Pi 5 (2048 x 1536, 25 frames/s). Before: FMDT stopped 2.6 to 5 s per clip and 32 frames
+or more were dropped each time. With it: one pause of less than half a second is left when a clip ends, and no frame
+is dropped.
 
 **Nights without clips.** A preset may say that FMDT writes no clip (`clips = false`; **Clip of each meteor** in its
 editor): FMDT is started without `--vid-ext-path`, and nothing is lost, the Viewer shows every meteor from the
@@ -347,9 +475,9 @@ The server side is `meteorlink/recording/groundtruth.py` (class `Store`) and `me
 
 A label carries `author` (who saved it last) and `created_by` (who made it). Every history line carries `seq` (its
 number), `time_utc`, `action` (`add`, `update`, `delete`, `undo`, `redo`); an add, update or delete carries the label
-`before` and `after`, an undo or redo the `seq` it reverses (`of`) and what it was (`undone` / `redone`); and
-`author` (who made that change, an undo included) when the name is known. Labels written before the names existed have no author: they
-stay valid.
+`before` and `after`, an undo or redo the `seq` it reverses (`of`) and what it was (`undone` / `redone`); and `author`
+(who made that change, an undo included) when the name is known. Labels written before the names existed have no
+author: they stay valid.
 
 ### One change at a time
 
@@ -369,11 +497,12 @@ by an empty one: reading it fails, and nothing is written over it.
 There is no push from the server. The page **asks** for the labels:
 
 - after each of its own changes (the answer carries the whole list);
-- every **5 seconds** while the *Viewer* tab is shown (during a running night, with the refresh of the
-  timeline), unless a save of this page is under way.
+- at each refresh of the page while the *Viewer* tab is shown: every **5 seconds** unless ⚙ *Refresh every* says
+  otherwise, and never more often than every 2 seconds, since the machine reads the whole file for each answer
+  (during a running night, with the refresh of the timeline), unless a save of this page is under way.
 
 So a label saved by somebody else appears on your screen within about 5 seconds. While another tab of the dashboard
-is shown, nothing is asked; back on *Viewer*, the labels are asked again within 5 seconds.
+is shown, nothing is asked; back on *Viewer*, the labels are asked again at the next refresh.
 
 ### Two people on the same label
 

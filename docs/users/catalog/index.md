@@ -3,14 +3,14 @@
 A web site where recorded nights are browsed, replayed, downloaded and cited. Anyone may visit it; the people of your
 organisation sign in to describe the data and to decide what visitors propose.
 
-![The home page of the Catalog](../../assets/screens/catalog-home-light.webp#only-light){ width="100%" }
-![The home page of the Catalog](../../assets/screens/catalog-home-dark.webp#only-dark){ width="100%" }
+![The home page of the Catalog: a timeline of the datasets, a map of the places, then the list](../../assets/screens/catalog-home-light.webp#only-light){ width="100%" }
+![The home page of the Catalog: a timeline of the datasets, a map of the places, then the list](../../assets/screens/catalog-home-dark.webp#only-dark){ width="100%" }
 
 ## You are…
 
 === "A visitor"
 
-    You want to see meteors, or to use the data.
+    You want to see meteors, or to use the data. You need a browser, nothing else.
 
     - [Visit the site](visit.md): find a dataset, a meteor, and look at it.
     - [Download](downloads.md): one meteor, a video, or a whole night.
@@ -36,19 +36,28 @@ organisation sign in to describe the data and to decide what visitors propose.
 
 ## Four words to know
 
-```mermaid
-flowchart LR
-  C["Campaign<br/><i>who observed, where, when</i>"] --> D["Dataset<br/><i>one camera, one licence, one address</i>"]
-  E["Event<br/><i>a shower, a fireball</i>"] --> D
-  D --> S1["Session<br/><i>one night</i>"]
-  D --> S2["Session<br/><i>another night</i>"]
-```
+The picture reads from left to right: a campaign and an event gather datasets, a dataset holds sessions.
 
-A **dataset** is what a publication cites. It holds **sessions**, one per continuous recording. A **campaign** and an
-**event** gather datasets, by who made them and by what they saw.
+![A campaign and an event lead to a dataset, which holds one session per night](../../assets/diagrams/catalog-words.svg){ width="100%" }
+
+| Word | What it is | Its address |
+|---|---|---|
+| **Dataset** | one camera, one format, one licence. It is what a publication cites | `/d/<dataset>` |
+| **Session** | one continuous recording of a dataset: a night, a flight | `/d/<dataset>/<session>` |
+| **Campaign** | who observed, where and when. Optional | `/c/<campaign>` |
+| **Event** | what was observed: a shower and its year, a fireball. Optional | `/e/<event>` |
 
 !!! success "The recordings are never modified"
-    The site only reads them. Everything it writes goes to a folder of its own.
+    The site only reads them. Everything it writes goes to a folder of its own, the **catalog folder**
+    ([what it holds](describe.md#the-catalog-folder)).
+
+## The three places where things happen
+
+| Where | What you do there | Who |
+|---|---|---|
+| The pages of the site | browse, replay, download, propose labels | everyone |
+| The same pages, signed in | describe a dataset, choose its thumbnail, declare a version, run the detection again | the team |
+| A terminal on the server | `./catalog.py check`, `index`, `fingerprint`, `run-requests` | the administrator |
 
 How it works inside is for developers: [Inside the Catalog](../../dev/catalog-internals.md),
 [its HTTP API](../../dev/catalog-api.md).

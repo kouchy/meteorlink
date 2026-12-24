@@ -1,7 +1,7 @@
 # Accounts
 
 Your people sign in with the account they already have in the directory (LDAP) of your organisation. The Catalog never
-sees a password.
+sees a password: a front server checks it, and tells the Catalog who it is.
 
 ```mermaid
 sequenceDiagram
@@ -18,7 +18,19 @@ sequenceDiagram
 ```
 
 You need a front server with HTTPS (Apache in the example below), a directory, and the package `python3-ldap3`, set up by
-the installer.
+the installer. Four steps:
+
+| Step | Where | What |
+|---|---|---|
+| 1 | `catalog.toml` | say which header carries the login, and where the directory is |
+| 2 | `roles.toml`, or the site | say who is annotator, validator, admin |
+| 3 | the front server | sign people in, pass their login and the secret |
+| 4 | the site | check what it says when it starts |
+
+!!! tip "On a new server, the first page does step 1"
+    Tick **People sign in, through the front server (nginx, Apache)** on the page of the first installation
+    ([Install a Catalog server](../install-catalog.md)): it asks for the login of the first admin, the header and the
+    directory, writes `[accounts]` and makes the secret `proxy.secret` itself. Steps 2 to 4 remain.
 
 ## 1. Tell the Catalog about the directory
 
@@ -43,7 +55,12 @@ Make the shared secret, a file only the Catalog reads:
 (umask 077; openssl rand -hex 32 > CATALOG/proxy.secret)
 ```
 
-`rescue_admin` is an admin whatever happens to the roles: put your own login.
+Three keys deserve a word:
+
+- `rescue_admin` is an admin whatever happens to the roles: put your own login.
+- `proxy_secret_file` is required. Without the secret, any program of the machine could say any login; the Catalog
+  refuses to start, unless you write the sentence it then prints (`no_proxy_secret = "..."`), which says you accept it.
+- `[accounts]` is read when the site starts: restart the service after a change. It cannot be changed from the site.
 
 ## 2. Give the roles
 
@@ -59,8 +76,9 @@ groups = ["meteorlink_validator"]
 groups = ["meteorlink_annotator"]
 ```
 
-The three `meteorlink_*` groups are a suggestion of names to create in the directory; the page adds them in one click. A
-change is taken without a restart; the groups of a person are read again after 10 minutes.
+The three `meteorlink_*` groups are a suggestion of names to create in the directory; on the page, the button
+**+ meteorlink_admin** (and the two others) writes it in the card of its role. A change is taken without a restart; the
+groups of a person are read again after 10 minutes. More: [Give a role](roles.md#give-a-role).
 
 ## 3. Set up the front server
 
@@ -102,6 +120,16 @@ anyone could say they are admin. An example for Apache 2.4, tried on a test mach
 
 For a site without accounts, `system/nginx-catalog.conf` is an example for nginx.
 
+What the front server must do, whatever it is:
+
+| It must | Why |
+|---|---|
+| remove `X-Remote-User`, `X-Catalog-Proxy`, `X-Catalog-Role` and `X-Catalog-Login` from what visitors send | else a visitor says who they are |
+| set the login header only after it checked the password | the Catalog believes it |
+| send the secret in `X-Catalog-Proxy` | the Catalog takes a login only with it |
+| set `X-Real-IP` itself | the limits per visitor count on it |
+| reach the Catalog on `127.0.0.1` | a login is taken from this machine only |
+
 ## 4. Check
 
 Start the Catalog and read what it prints: it names what is missing (the secret, a package, the encryption of the
@@ -109,9 +137,11 @@ directory). Then sign in: your name and your role are at the top of the page.
 
 | You see | Why |
 |---|---|
-| it refuses to start | `[accounts]` without `proxy_secret_file` |
-| the members of a group are readers | `python3-ldap3` is missing |
-| a person does not have the role of a group | the group was just changed (10 minutes), or the directory does not answer: *Accounts and roles* says it |
+| it refuses to start: *proxy_secret_file is needed* | `[accounts]` without `proxy_secret_file` |
+| *WARNING: ldap3 is missing*; the members of a group are readers | the package `python3-ldap3` is not installed |
+| *NOTE: … is not encrypted* | the directory is read with `ldap://`: see below |
+| a person does not have the role of a group | the group was just changed (10 minutes), or the directory does not answer: **Accounts and roles** says it, and **Read again** asks it now |
+| you are signed in, and still a visitor | the front server does not send the secret, or not the header named by `header` |
 
 !!! warning "Use `ldaps://`"
     With `ldap://`, the answers of the directory travel unprotected: someone on the network could give themselves a role.

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">How a Reader follows a segment that grows</title>
+  <desc id="d">Top: a segment being written holds its header of 64 bytes, then whole records, then a record that is not entirely there yet. Reader.refresh walks the records from where the last scan stopped, and a record counts only when it is entirely in the file. Bottom: a closed segment ends with an index of the offsets of the records and a footer of 32 bytes. Reader.refresh reads the footer, which gives the number of frames and where the index is; the index is read at the first frame asked.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <text class="h" x="24" y="40">A segment being written (no footer)</text>
+  <rect class="group" x="24" y="56" width="110" height="44" rx="6"/>
+  <text class="c" x="79" y="83" text-anchor="middle">header</text>
+  <rect class="box" x="138" y="56" width="120" height="44" rx="6"/>
+  <text class="c" x="198" y="83" text-anchor="middle">record 0</text>
+  <rect class="box" x="262" y="56" width="120" height="44" rx="6"/>
+  <text class="c" x="322" y="83" text-anchor="middle">record 1</text>
+  <rect class="box" x="386" y="56" width="70" height="44" rx="6"/>
+  <text class="c" x="421" y="83" text-anchor="middle">…</text>
+  <rect class="box" x="460" y="56" width="130" height="44" rx="6"/>
+  <text class="c" x="525" y="83" text-anchor="middle">record n-1</text>
+  <rect class="zone" x="594" y="56" width="150" height="44" rx="6"/>
+  <text class="s" x="669" y="83" text-anchor="middle">record n: not whole</text>
+  <text class="s" x="79" y="118" text-anchor="middle">64 bytes</text>
+  <path class="ln" d="M468 150V104" marker-end="url(#a)"/>
+  <text class="s" x="24" y="168">_scan_pos: where the last scan stopped. refresh() goes on from there when the size of the file changed:</text>
+  <text class="s" x="24" y="186">16 bytes of record header (magic, payload size, CRC, frame number), then the payload is jumped over.</text>
+  <text class="s" x="24" y="204">A record counts when all its payload is in the file: the writer sends each frame to the file at once.</text>
+  <text class="h" x="24" y="250">A closed segment (index and footer)</text>
+  <rect class="group" x="24" y="266" width="110" height="44" rx="6"/>
+  <text class="c" x="79" y="293" text-anchor="middle">header</text>
+  <rect class="box" x="138" y="266" width="120" height="44" rx="6"/>
+  <text class="c" x="198" y="293" text-anchor="middle">record 0</text>
+  <rect class="box" x="262" y="266" width="70" height="44" rx="6"/>
+  <text class="c" x="297" y="293" text-anchor="middle">…</text>
+  <rect class="box" x="336" y="266" width="130" height="44" rx="6"/>
+  <text class="c" x="401" y="293" text-anchor="middle">record n-1</text>
+  <rect class="app" x="470" y="266" width="250" height="44" rx="6"/>
+  <text class="c" x="595" y="293" text-anchor="middle">index: 8 + 8 n bytes</text>
+  <rect class="app" x="724" y="266" width="150" height="44" rx="6"/>
+  <text class="c" x="799" y="293" text-anchor="middle">footer: 32 bytes</text>
+  <path class="ln" d="M787 328C720 352 640 352 590 316" marker-end="url(#a)"/>
+  <text class="s" x="24" y="360">refresh() reads the footer alone: the number of frames, where the index is, the CRC of the index.</text>
+  <text class="s" x="24" y="378">The index (the offset of every record) is read at the first frame asked; damaged, the records are walked.</text>
+</svg>

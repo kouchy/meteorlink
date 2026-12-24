@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 380" role="img" aria-labelledby="t d">
+  <title id="t">From the click on Start to a running night</title>
+  <desc id="d">The button Start the night of the Start tab runs the pre-flight checks for each camera, then shows a confirmation: the checks, then what will be recorded. Its title tells the case: Start the night? when every check passed or only warned; Add to a folder that exists already? when the folder already holds a recording; Start anyway? when a check failed. Cancel starts nothing and leaves the form as it was. Once confirmed, the page goes to Monitor, whose header says RUNNING; the page can then be closed.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="379" rx="12"/>
+  <rect class="box" x="20" y="40" width="190" height="56" rx="6"/>
+  <text class="h" x="115" y="62" text-anchor="middle">Start tab</text>
+  <text class="s" x="115" y="80" text-anchor="middle">&#9654; Start the night</text>
+  <rect class="box" x="250" y="40" width="190" height="56" rx="6"/>
+  <text class="h" x="345" y="62" text-anchor="middle">Pre-flight checks</text>
+  <text class="s" x="345" y="80" text-anchor="middle">run again, for each camera</text>
+  <rect class="box" x="480" y="40" width="230" height="56" rx="6"/>
+  <text class="h" x="595" y="62" text-anchor="middle">Confirmation</text>
+  <text class="s" x="595" y="80" text-anchor="middle">the checks, then what is recorded</text>
+  <rect class="app" x="760" y="40" width="220" height="56" rx="6"/>
+  <text class="h" x="870" y="62" text-anchor="middle">Monitor</text>
+  <text class="s" x="870" y="80" text-anchor="middle">the header says RUNNING</text>
+  <path class="ln" d="M210 68H248" marker-end="url(#a)"/>
+  <path class="ln" d="M440 68H478" marker-end="url(#a)"/>
+  <path class="ln" d="M710 68H758" marker-end="url(#a)"/>
+  <text class="s" x="735" y="58" text-anchor="middle">confirm</text>
+  <text class="s" x="870" y="118" text-anchor="middle">the page can then be closed</text>
+  <rect class="group" x="330" y="136" width="510" height="226" rx="8"/>
+  <text class="s" x="346" y="158">The title of the confirmation tells the case</text>
+  <rect class="ok" x="346" y="170" width="320" height="52" rx="6"/>
+  <text class="h" x="506" y="201" text-anchor="middle">Start the night?</text>
+  <rect class="wait" x="346" y="232" width="320" height="52" rx="6"/>
+  <text class="h" x="506" y="263" text-anchor="middle">Add to a folder that exists already?</text>
+  <rect class="bad" x="346" y="294" width="320" height="52" rx="6"/>
+  <text class="h" x="506" y="325" text-anchor="middle">Start anyway?</text>
+  <text class="s" x="680" y="192">every check passed,</text>
+  <text class="s" x="680" y="209">or warnings only</text>
+  <text class="s" x="680" y="254">this folder already</text>
+  <text class="s" x="680" y="271">holds a recording</text>
+  <text class="s" x="680" y="316">a check failed:</text>
+  <text class="s" x="680" y="333">better to cancel</text>
+  <path class="ln" d="M595 96V134" marker-end="url(#a)"/>
+  <path class="ln dash" d="M330 249H115V98" marker-end="url(#a)"/>
+  <text class="s" x="125" y="268">Cancel: nothing is started,</text>
+  <text class="s" x="125" y="285">the form stays as it was</text>
+</svg>

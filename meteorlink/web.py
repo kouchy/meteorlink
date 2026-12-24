@@ -313,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, check_clock())
 
     def get_log(self, q):
-        """/api/log?which=acq|console|preview|fmdt...&n=&run=: the last n lines (5000 at most) of a log of the
+        """/api/log?which=acq|console|preview|fmdt...&n=&run=&runner=&camera=: the last n lines (5000 at most) of a log of the
         running night (logs.log_view)."""
         return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
                                             q.get("run", [""])[0], (q.get("runner") or [None])[0],
@@ -372,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_replay_frame(self, q):
         """/api/replay/frame.png?folder=&g=: one frame of a night as the page shows it (g < 0: the newest one), its
-        facts in the X-Frame-Meta header; with pack=deflate its compact form (frames.planes_of, meta "pack")."""
+        facts in the X-Frame-Meta header; with pack=deflate or pack=zstd its compact form (frames.planes_of, meta "pack")."""
         try:
             with GATE.heavy():
                 png, meta = replay_frame(q)

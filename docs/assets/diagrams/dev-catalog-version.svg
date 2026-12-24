@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 350" role="img" aria-labelledby="t d">
+  <title id="t">How a version is declared</title>
+  <desc id="d">The page sends the dataset, a note and the fingerprint it showed. Under one lock, admin.declare_version checks that the index gives a fingerprint to every session, that the fingerprint of the dataset is the one the page showed, that the recordings are not a declared version already, and that the file of the dataset has as many versions as the index. Then the versions block is appended, the new text is read back and must be the old file plus this version, the file is replaced, the index updated, and the audit log written.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="349" rx="12"/>
+  <text class="s" x="20" y="30">admin.declare_version: every step under one lock; a refusal writes nothing.</text>
+  <text class="s" x="332" y="78" text-anchor="middle">else: run fingerprint,</text>
+  <text class="s" x="332" y="96" text-anchor="middle">then index</text>
+  <text class="s" x="517" y="78" text-anchor="middle">else: load the</text>
+  <text class="s" x="517" y="96" text-anchor="middle">page again</text>
+  <text class="s" x="702" y="78" text-anchor="middle">else: it already</text>
+  <text class="s" x="702" y="96" text-anchor="middle">is version N</text>
+  <text class="s" x="887" y="78" text-anchor="middle">else: run</text>
+  <text class="s" x="887" y="96" text-anchor="middle">catalog.py index</text>
+  <rect class="box" x="20" y="110" width="200" height="52" rx="6"/>
+  <text class="h" x="120" y="132" text-anchor="middle">POST /api/admin/version</text>
+  <text class="s" x="120" y="150" text-anchor="middle">{d, note, fingerprint}</text>
+  <rect class="wait" x="250" y="110" width="165" height="52" rx="6"/>
+  <text class="h" x="332" y="132" text-anchor="middle">Fingerprints</text>
+  <text class="s" x="332" y="150" text-anchor="middle">all sessions known?</text>
+  <rect class="wait" x="435" y="110" width="165" height="52" rx="6"/>
+  <text class="h" x="517" y="132" text-anchor="middle">Same recordings</text>
+  <text class="s" x="517" y="150" text-anchor="middle">as the page showed?</text>
+  <rect class="wait" x="620" y="110" width="165" height="52" rx="6"/>
+  <text class="h" x="702" y="132" text-anchor="middle">Not yet a version</text>
+  <text class="s" x="702" y="150" text-anchor="middle">version_now is empty?</text>
+  <rect class="wait" x="805" y="110" width="165" height="52" rx="6"/>
+  <text class="h" x="887" y="132" text-anchor="middle">File and index</text>
+  <text class="s" x="887" y="150" text-anchor="middle">same count of versions?</text>
+  <path class="ln" d="M220 136H248" marker-end="url(#a)"/>
+  <path class="ln" d="M415 136H433" marker-end="url(#a)"/>
+  <path class="ln" d="M600 136H618" marker-end="url(#a)"/>
+  <path class="ln" d="M785 136H803" marker-end="url(#a)"/>
+  <path class="ln" d="M887 162V218" marker-end="url(#a)"/>
+  <rect class="box" x="805" y="220" width="165" height="52" rx="6"/>
+  <text class="h" x="887" y="242" text-anchor="middle">Block appended</text>
+  <text class="s" x="887" y="260" text-anchor="middle">[[versions]], today UTC</text>
+  <rect class="wait" x="620" y="220" width="165" height="52" rx="6"/>
+  <text class="h" x="702" y="242" text-anchor="middle">Read back</text>
+  <text class="s" x="702" y="260" text-anchor="middle">old file + 1 version?</text>
+  <rect class="box" x="435" y="220" width="165" height="52" rx="6"/>
+  <text class="h" x="517" y="242" text-anchor="middle">File replaced</text>
+  <text class="s" x="517" y="260" text-anchor="middle">tomledit.write</text>
+  <rect class="box" x="250" y="220" width="165" height="52" rx="6"/>
+  <text class="h" x="332" y="242" text-anchor="middle">Index updated</text>
+  <text class="s" x="332" y="260" text-anchor="middle">versions() again</text>
+  <rect class="ok" x="20" y="220" width="200" height="52" rx="6"/>
+  <text class="h" x="120" y="242" text-anchor="middle">Version N declared</text>
+  <text class="s" x="120" y="260" text-anchor="middle">audit: dataset.version</text>
+  <path class="ln" d="M805 246H787" marker-end="url(#a)"/>
+  <path class="ln" d="M620 246H602" marker-end="url(#a)"/>
+  <path class="ln" d="M435 246H417" marker-end="url(#a)"/>
+  <path class="ln" d="M250 246H222" marker-end="url(#a)"/>
+  <text class="s" x="702" y="296" text-anchor="middle">else: nothing written,</text>
+  <text class="s" x="702" y="314" text-anchor="middle">add the block by hand</text>
+  <text class="s" x="332" y="296" text-anchor="middle">fails: said in the audit,</text>
+  <text class="s" x="332" y="314" text-anchor="middle">run catalog.py index</text>
+</svg>

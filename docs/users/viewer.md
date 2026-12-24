@@ -3,14 +3,14 @@
 The viewer plays a recorded night frame by frame. It is the same in both applications: the **Viewer** tab of MeteorLink
 Campaign, and the page of a session in MeteorLink Catalog.
 
-![The viewer: the image, the playback bar, the timeline and the list of the objects](../assets/screens/viewer-numbered.webp){ width="100%" }
+![The viewer with six numbered marks: the source, the image menus, the playback bar, the timeline, the list of the objects and the ground truth](../assets/screens/viewer-numbered.webp){ width="100%" }
 
 1. **Source**: the night shown (Campaign only; in the Catalog, the page is that of one session).
-2. How the image is shown, and what is drawn over it.
-3. Play, one frame at a time, the previous and the next object.
+2. How the image is shown, and what is drawn over it: **Image ▾**, **Draw ▾**, **Hide**.
+3. The playback bar: play, one frame at a time, the previous and the next object.
 4. The timeline of the night.
-5. The objects of the timeline.
-6. The labels, the video, the proposals.
+5. The objects of the timeline: their colours and, further down the page, their list.
+6. The ground truth: the labels, the video, the proposals.
 
 ## Find a meteor
 
@@ -18,11 +18,17 @@ Campaign, and the page of a session in MeteorLink Catalog.
 2. Press ++space++ to play. ++arrow-left++ and ++arrow-right++ move one frame at a time.
 3. Slow it down with **Speed**, down to ×0.25.
 
-The list **Objects on this timeline** holds every meteor: click a line to go to it.
+The list **Objects on this timeline** holds every meteor: click a line to go to it. **Show ▾** chooses the kinds of
+objects listed, **Columns ▾** the columns.
+
+!!! tip "The keys do nothing?"
+    The keys of the viewer do not work while the cursor is in a text field. After a choice made with the mouse in a list
+    (Source, Speed, refresh…), they go to the viewer again at once. All the keys: ++question++ in the page, or
+    [Keyboard shortcuts](shortcuts.md).
 
 ## The timeline
 
-The timeline shows the whole night, then as little of it as you wish.
+The timeline (4) shows the whole night, then as little of it as you wish.
 
 | To | Do |
 |---|---|
@@ -30,24 +36,125 @@ The timeline shows the whole night, then as little of it as you wish.
 | zoom | the wheel, or ++arrow-up++ / ++arrow-down++ |
 | see the whole night again | double-click, or ++d++ |
 
-It has two lanes: what **FMDT detected** (meteors in orange), and the **ground truth**, the labels made by people. A
-break in the bar is a moment that was not recorded.
+It has two lanes: above, what **FMDT detected** (meteors in orange); below, the **ground truth**, the labels made by
+people, each class in its colour. The legend under the timeline gives the colours.
+
+The background is striped: one stripe per file of the recording (two minutes each, unless you changed it), with the UTC
+time of its start. The timeline counts frames: a moment that was not recorded takes no room on it, the times under the
+stripes jump.
 
 ## The image
 
-- **Image ▾** brightens a dark sky: gain, curve, levels. It changes what you see, never the data. Resolution 1/2 or 1/4
-  is lighter on a slow link.
-- **Draw ▾** chooses what is drawn over the image, and how strongly. ++h++ hides it all.
-- **⛶** shows the image alone, in full screen.
-- **Refresh** says how often a new image is asked. When the number beside it turns into a warning, click it: it says
-  what is slow, the machine, the network or your browser.
+| Control | What it does |
+|---|---|
+| **Image ▾** | how the image is shown (below). It changes what you see, never the data |
+| **Draw ▾** | what is drawn over the image, and how strongly: the tracks of FMDT, the labels, their names |
+| **Hide** (++h++) | hides everything drawn over the image, to see the object itself |
+| **Wheel zoom** | switches the zoom of the timeline with the wheel off, when it zooms while you scroll the page |
+| **⛶** | the image alone, in full screen |
 
-The panels can be moved: drag their grip ⠿ to the left or to the right of the image.
+The choices of **Image ▾**:
+
+| Choice | Values | Use it to |
+|---|---|---|
+| **Resolution** | 1/1, 1/2, 1/4 | see every pixel (1/1, to focus), or get lighter and faster images (1/2, 1/4) |
+| **Gain**, **Curve**, **Auto levels** | ×1 to ×16; linear, sqrt, log | brighten a dark sky |
+| **Transfer compress** | none, deflate, zstd (js), zstd (wasm) | send smaller images on a slow link |
+
+With **Transfer compress**, the machine sends the image in a compact form that the page puts back together: the same
+image, in fewer bytes.
+
+| Transfer | What is sent |
+|---|---|
+| *none* | a PNG image |
+| *deflate* | the compact form, about 1.5 times smaller than the PNG |
+| *zstd (js)* | the same form, 10 to 25 % smaller again, and quicker to make on the machine |
+| *zstd (wasm)* | as *zstd (js)*, unpacked faster by the page. It is the choice by default |
+
+Your browser remembers the choice. The line under the timeline gives, for each image, its size, the form it really
+came in and the time it took. A machine that cannot make the form asked sends a PNG; a browser that cannot use the
+WebAssembly module unpacks in JavaScript.
+
+## Images per second
+
+The playback bar (3) holds the **refresh** list, and beside it the images per second your browser really shows.
+
+**refresh** says how often a new image is shown.
+
+| You are | refresh means | It starts at |
+|---|---|---|
+| following a running night, or a camera preview | the newest frame, that often | 1 s |
+| playing a recorded night | one frame every that long, at the **Speed** chosen; the frames in between are skipped | *native* |
+
+*native* is the frame rate of the camera: every frame. *half native* is one frame out of two. The two choices are
+remembered apart.
+
+The **number** beside it is what is really shown, with a mark:
+
+| Mark | The images shown are | Meaning |
+|---|---|---|
+| green check | 90 % or more of what is asked | the rate asked is held |
+| yellow triangle | 60 to 90 % | at the limit |
+| red exclamation mark | under 60 % | far from the rate asked |
+
+A live view cannot show more new images than the camera makes: asked faster, it is held at the rate of the camera. The
+rate asked is in the tooltip of the number.
+
+### Where the time goes
+
+Click the number: a bubble lists the steps of one refresh, with the milliseconds of each, on average over the last
+images.
+
+![The bubble of the images per second: the steps of the machine, of the network and of the page, with their milliseconds and a bar for each](../assets/screens/campaign-rate.webp){ width="100%" }
+
+In this picture a Raspberry Pi 5 records and detects while it serves the image: decompressing the frame is the slow
+step (121 ms of 214), the network and the page take almost nothing. At one image per second the rate is held all the
+same: the mark is a green check. A step that was not done is not listed.
+
+The picture below gives the same steps in the order an image goes through them. Read the bubble with it: the longest
+bar is the step to act on.
+
+![The way of a frame: six steps on the field machine, two on the network, three in the page of the browser](../assets/diagrams/campaign-frame-path.svg){ width="100%" }
+
+| The slow part is | What to do |
+|---|---|
+| **machine**: read, decompress | build the C module (below); choose the *Performance* mode of the [processor](campaign/prepare.md#the-processor) |
+| **machine**: image, bit planes, compress | a smaller **Resolution** |
+| **network**: download | a smaller **Resolution**, a compact **Transfer**; a 5 GHz access point |
+| **network**: latency | come closer to the machine; fewer people asking a fast refresh |
+| **this page**: decompress, image, draw | *zstd (wasm)*; a smaller **Resolution**; another browser or computer |
+| nothing stands out | a slower **refresh** |
+
+With *Transfer compress* on *none*, the steps 5 and 6 are one, *make the PNG*, and the page decodes the PNG instead of
+the steps 9 and 10.
+
+The C module is a small optional part of the installer that does the slow steps of the machine. On a Raspberry Pi 5 it
+decompresses and checks a frame in about 5 ms instead of 17. To build it (it needs the C compiler of the step
+`build-tools`):
+
+```bash
+install/install.sh --profile campaign --only decoder
+```
+
+Then restart the dashboard: the installer gives the command.
+
+Under the table of the bubble: what the images take of the network, and the rate asked against the rate shown. The
+images are asked ahead, a few at once, so one image may take longer than the period and the rate still be held.
+
+## Move the panels
+
+The panels can be moved: drag their grip ⠿ to the left or to the right of the image, or use the buttons ◧ ⬓ ◨ of
+their title. Drag a bar between two panels to resize them. Your browser remembers the layout.
 
 ## Make a video
 
-**Video…** makes an MP4 of the object selected, or of the frames shown: the whole image or a part around the object, at the
-speed of the night or slowed down, with or without the labels, the detections and the time. One minute at most.
+**Video…** (6; in the Catalog, in the **Download** menu) makes an MP4 of the object selected, with a second before and
+after, or of two seconds around the frame shown. You choose:
+
+- the frames, from one number to another: 1500 at most (one minute at 25 images per second);
+- the whole image, or the part around the object;
+- the speed: that of the night, or slowed (×½, ×¼);
+- what is drawn over it: the labels, the detections of FMDT, the UTC time.
 
 !!! note "A video is to be shown, not measured"
     Its image is adjusted and compressed. To measure, take the frames themselves: an
@@ -59,6 +166,6 @@ speed of the night or slowed down, with or without the labels, the detections an
 |---|---|---|
 | What you open | your nights, the night being recorded, the camera preview | the published sessions |
 | Labels | the ground truth, changed by the operators | the published ones, read only; or **Mine**, your own, in your browser |
-| More | [labelling](campaign/review.md) | [downloads](catalog/downloads.md), a link to the frame shown, [proposing your labels](catalog/proposals.md) |
+| More | [the live view](campaign/watch.md#see-the-sky-live), [labelling](campaign/review.md) | [downloads](catalog/downloads.md), a link to the frame shown, [proposing your labels](catalog/proposals.md) |
 
 All the keys: ++question++ in the page, or [Keyboard shortcuts](shortcuts.md).

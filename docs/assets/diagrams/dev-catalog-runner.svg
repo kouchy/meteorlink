@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">The runner of the requests, inside</title>
+  <desc id="d">The site checks the settings and writes a request file in the folder requests. The runner, a separate program, claims the oldest waiting request, checks that the session folder is inside a data root, converts every frame to 8 bits as the acquisition did, and sends them through a named pipe in the RAW-STREAM format to one FMDT process. The results go to the folder of the run: tracks.txt, run.json, stderr.log, fmdt_params.txt, and live.json every two seconds while it runs. The viewer reads them through the site.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <rect class="group" x="15" y="24" width="250" height="362" rx="8"/>
+  <text class="s" x="30" y="46">The site: catalog.py serve</text>
+  <rect class="zone" x="555" y="24" width="430" height="232" rx="8"/>
+  <text class="s" x="570" y="46">The runner: catalog.py run-requests, one at a time</text>
+  <rect class="box" x="30" y="60" width="220" height="52" rx="6"/>
+  <text class="h" x="140" y="82" text-anchor="middle">admin.add_request</text>
+  <text class="s" x="140" y="100" text-anchor="middle">the settings are checked</text>
+  <rect class="wait" x="300" y="60" width="220" height="52" rx="6"/>
+  <text class="h" x="410" y="82" text-anchor="middle">requests/&lt;id&gt;.json</text>
+  <text class="s" x="410" y="100" text-anchor="middle">waiting, running, done, failed</text>
+  <rect class="box" x="570" y="60" width="190" height="52" rx="6"/>
+  <text class="h" x="665" y="82" text-anchor="middle">runner.claim</text>
+  <text class="s" x="665" y="100" text-anchor="middle">the oldest waiting one</text>
+  <rect class="wait" x="790" y="60" width="180" height="52" rx="6"/>
+  <text class="h" x="880" y="82" text-anchor="middle">session_folder</text>
+  <text class="s" x="880" y="100" text-anchor="middle">inside --data-root?</text>
+  <path class="ln" d="M250 86H298" marker-end="url(#a)"/>
+  <path class="ln" d="M520 86H568" marker-end="url(#a)"/>
+  <path class="ln" d="M760 86H788" marker-end="url(#a)"/>
+  <path class="ln" d="M880 112V188" marker-end="url(#a)"/>
+  <rect class="box" x="790" y="190" width="180" height="52" rx="6"/>
+  <text class="h" x="880" y="212" text-anchor="middle">frames8</text>
+  <text class="s" x="880" y="230" text-anchor="middle">8 bits, as in the night</text>
+  <rect class="box" x="570" y="190" width="190" height="52" rx="6"/>
+  <text class="h" x="665" y="212" text-anchor="middle">named pipe</text>
+  <text class="s" x="665" y="230" text-anchor="middle">RAW-STREAM, in order</text>
+  <rect class="app" x="300" y="190" width="220" height="52" rx="6"/>
+  <text class="h" x="410" y="212" text-anchor="middle">FMDT</text>
+  <text class="s" x="410" y="230" text-anchor="middle">one process, the whole session</text>
+  <path class="ln" d="M790 216H762" marker-end="url(#a)"/>
+  <path class="ln" d="M570 216H522" marker-end="url(#a)"/>
+  <path class="ln" d="M380 242V308" marker-end="url(#a)"/>
+  <path class="ln" d="M450 242V276H665V308" marker-end="url(#a)"/>
+  <rect class="ok" x="300" y="310" width="220" height="52" rx="6"/>
+  <text class="h" x="410" y="332" text-anchor="middle">runs/&lt;id&gt;/</text>
+  <text class="s" x="410" y="350" text-anchor="middle">tracks.txt, run.json, logs</text>
+  <rect class="box" x="570" y="310" width="190" height="52" rx="6"/>
+  <text class="h" x="665" y="332" text-anchor="middle">runs/&lt;id&gt;/live.json</text>
+  <text class="s" x="665" y="350" text-anchor="middle">every 2 s, while it runs</text>
+  <rect class="box" x="30" y="310" width="220" height="52" rx="6"/>
+  <text class="h" x="140" y="332" text-anchor="middle">The viewer</text>
+  <text class="s" x="140" y="350" text-anchor="middle">Tracks bar, live progress</text>
+  <path class="ln" d="M300 336H252" marker-end="url(#a)"/>
+  <path class="ln dash" d="M665 362V378H140V364" marker-end="url(#a)"/>
+  <text class="s" x="880" y="300" text-anchor="middle">the state of the request is</text>
+  <text class="s" x="880" y="318" text-anchor="middle">written back in requests/:</text>
+  <text class="s" x="880" y="336" text-anchor="middle">progress every 20 s</text>
+</svg>

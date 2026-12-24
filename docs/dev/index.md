@@ -3,17 +3,30 @@
 MeteorLink is written to be read and changed by people **and by coding agents**. This guide explains why it is built
 the way it is, where things are, and how to check a change without a camera, a GPS receiver or a server.
 
+MeteorLink Campaign runs on x86-64 and on ARM64 with the same code. It is tried on a Raspberry Pi 5, a small and
+cheap machine: what has to be fast was measured there ([Technical choices](choices.md)).
+
 ![What runs on the field machine and on the server: camera, driver, segments, FMDT, the night runner, Campaign, the Catalog](../assets/diagrams/overview.svg){ width="100%" }
 
 Start here, in this order:
 
 1. [Technical choices](choices.md): the language, the few packages, the browser side without a build step, the
-   third-party code kept in the repository.
+   path of an image from the disk to the screen with its measures, the third-party code kept in the repository.
 2. [Structure and conventions](structure.md): the folders, the layers, the rules every file follows.
 3. [Tests and local demos](testing.md): every test suite and what it covers, the static checks, the demo servers
    that simulate a night, the regression bench of the interface.
 
 Then what you need:
+
+| You want to | Read |
+|---|---|
+| change how a frame is read, decoded or sent | [Recording](modules/recording.md#a-frame-from-the-disk-to-the-bytes-sent) |
+| change the Viewer: the image, live, playback, the images per second | [Front end](modules/front.md#the-viewer-its-modules-and-the-state-r) |
+| add a route, or call one | [the API of Campaign](api.md), [of the Catalog](catalog-api.md) |
+| support a new camera | [Camera drivers](camera-drivers.md) |
+| read our files from another program | [raw segments](../segment-format.md), [per-frame logs](../fmdt-log-format.md) |
+
+The whole list:
 
 - [Modules](modules/index.md): each package, its role, an example, where to change what, and its reference read
   from the docstrings.

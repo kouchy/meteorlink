@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 356" role="img" aria-labelledby="t d">
+  <title id="t">The gate of the requests that decode, during a night</title>
+  <desc id="d">A request that decodes (a frame, the timeline of a night, a clip, a video, a measure) goes through Gate.heavy. The timeline and a video get the low priority only, without a slot. Without a night it is served as it comes. During a night its thread is lowered for ever (nice 10, disk class idle), then it waits for a slot: one request per four processors decodes at a time. With a slot it decodes and answers, and its connection is closed; without one after 15 seconds it answers 503.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="355" rx="12"/>
+  <rect class="box" x="20" y="30" width="260" height="69" rx="6"/>
+  <text class="h" x="150" y="52" text-anchor="middle">A request that decodes</text>
+  <text class="s" x="150" y="70" text-anchor="middle">a frame, a clip, a measure,</text>
+  <text class="s" x="150" y="87" text-anchor="middle">the timeline of a night, a video</text>
+  <path class="ln" d="M280 62H338" marker-end="url(#a)"/>
+  <rect class="wait" x="340" y="30" width="280" height="64" rx="6"/>
+  <text class="h" x="480" y="52" text-anchor="middle">Does a night run?</text>
+  <text class="s" x="480" y="70" text-anchor="middle">asked every 2 s at most</text>
+  <path class="ln" d="M620 62H698" marker-end="url(#a)"/>
+  <text class="s" x="659" y="52" text-anchor="middle">no</text>
+  <rect class="ok" x="700" y="30" width="280" height="64" rx="6"/>
+  <text class="h" x="840" y="52" text-anchor="middle">Served as it comes</text>
+  <text class="s" x="840" y="70" text-anchor="middle">normal priority, no limit</text>
+  <path class="ln" d="M480 94V134" marker-end="url(#a)"/>
+  <text class="s" x="492" y="120">yes</text>
+  <rect class="box" x="340" y="136" width="280" height="52" rx="6"/>
+  <text class="h" x="480" y="158" text-anchor="middle">The thread is lowered</text>
+  <text class="s" x="480" y="176" text-anchor="middle">nice 10, disk class idle: for ever</text>
+  <path class="ln" d="M480 188V228" marker-end="url(#a)"/>
+  <rect class="wait" x="340" y="230" width="280" height="52" rx="6"/>
+  <text class="h" x="480" y="252" text-anchor="middle">A slot is free?</text>
+  <text class="s" x="480" y="270" text-anchor="middle">one per 4 processors, at least one</text>
+  <path class="ln" d="M620 256H698" marker-end="url(#a)"/>
+  <text class="s" x="659" y="246" text-anchor="middle">yes</text>
+  <rect class="app" x="700" y="230" width="280" height="52" rx="6"/>
+  <text class="h" x="840" y="252" text-anchor="middle">Decodes and answers</text>
+  <text class="s" x="840" y="270" text-anchor="middle">then its connection is closed</text>
+  <path class="ln" d="M340 256H282" marker-end="url(#a)"/>
+  <text class="s" x="311" y="246" text-anchor="middle">15 s</text>
+  <rect class="bad" x="20" y="230" width="260" height="52" rx="6"/>
+  <text class="h" x="150" y="252" text-anchor="middle">503</text>
+  <text class="s" x="150" y="270" text-anchor="middle">try again in a moment</text>
+  <text class="s" x="20" y="318">The timeline (replay/info) and a video only get the low priority, without a slot: each already runs one at a time.</text>
+  <text class="s" x="20" y="336">A lowered thread cannot be raised back: this is why its connection is closed with its answer.</text>
+</svg>

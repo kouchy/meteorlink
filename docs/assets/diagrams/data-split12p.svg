@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 404" role="img" aria-labelledby="t d">
+  <title id="t">The split12p transform</title>
+  <desc id="d">Two pixels of 12 bits, 0x123 and 0xABC, are three hexadecimal digits each. The camera packs them in three bytes (Mono12p): 23, C1, AB; the middle byte holds the low digit of the second pixel and the high digit of the first. split12p sorts the same digits into a high plane, one byte per pixel with its 8 high bits (12 and AB), and a low plane, one byte per pair of pixels with their 4 low bits (C3). On a whole frame of 3 T bytes the high plane is 2 T bytes and the low plane T bytes: on a dark sky the high plane is almost constant and the noise stays in the low plane.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="403" rx="12"/>
+  <text class="h" x="20" y="34">Two pixels of 12 bits: three hex digits each</text>
+  <rect class="app" x="20" y="48" width="40" height="40" rx="3"/>
+  <text class="h" x="40" y="73" text-anchor="middle">1</text>
+  <rect class="app" x="60" y="48" width="40" height="40" rx="3"/>
+  <text class="h" x="80" y="73" text-anchor="middle">2</text>
+  <rect class="app" x="100" y="48" width="40" height="40" rx="3"/>
+  <text class="h" x="120" y="73" text-anchor="middle">3</text>
+  <text class="c" x="80" y="106" text-anchor="middle">p0 = 0x123</text>
+  <rect class="ok" x="180" y="48" width="40" height="40" rx="3"/>
+  <text class="h" x="200" y="73" text-anchor="middle">A</text>
+  <rect class="ok" x="220" y="48" width="40" height="40" rx="3"/>
+  <text class="h" x="240" y="73" text-anchor="middle">B</text>
+  <rect class="ok" x="260" y="48" width="40" height="40" rx="3"/>
+  <text class="h" x="280" y="73" text-anchor="middle">C</text>
+  <text class="c" x="240" y="106" text-anchor="middle">p1 = 0xABC</text>
+  <text class="h" x="20" y="152">Mono12p, as the camera sends it: 3 bytes</text>
+  <rect class="app" x="20" y="166" width="40" height="40" rx="3"/>
+  <text class="h" x="40" y="191" text-anchor="middle">2</text>
+  <rect class="app" x="60" y="166" width="40" height="40" rx="3"/>
+  <text class="h" x="80" y="191" text-anchor="middle">3</text>
+  <text class="c" x="60" y="224" text-anchor="middle">b0</text>
+  <rect class="ok" x="120" y="166" width="40" height="40" rx="3"/>
+  <text class="h" x="140" y="191" text-anchor="middle">C</text>
+  <rect class="app" x="160" y="166" width="40" height="40" rx="3"/>
+  <text class="h" x="180" y="191" text-anchor="middle">1</text>
+  <text class="c" x="160" y="224" text-anchor="middle">b1</text>
+  <rect class="ok" x="220" y="166" width="40" height="40" rx="3"/>
+  <text class="h" x="240" y="191" text-anchor="middle">A</text>
+  <rect class="ok" x="260" y="166" width="40" height="40" rx="3"/>
+  <text class="h" x="280" y="191" text-anchor="middle">B</text>
+  <text class="c" x="260" y="224" text-anchor="middle">b2</text>
+  <text class="s" x="318" y="184">the middle byte mixes</text>
+  <text class="s" x="318" y="200">the two pixels</text>
+  <text class="h" x="20" y="270">After split12p: the same digits, sorted</text>
+  <rect class="app" x="20" y="284" width="40" height="40" rx="3"/>
+  <text class="h" x="40" y="309" text-anchor="middle">1</text>
+  <rect class="app" x="60" y="284" width="40" height="40" rx="3"/>
+  <text class="h" x="80" y="309" text-anchor="middle">2</text>
+  <rect class="ok" x="120" y="284" width="40" height="40" rx="3"/>
+  <text class="h" x="140" y="309" text-anchor="middle">A</text>
+  <rect class="ok" x="160" y="284" width="40" height="40" rx="3"/>
+  <text class="h" x="180" y="309" text-anchor="middle">B</text>
+  <text class="s" x="110" y="342" text-anchor="middle">high plane: the 8 high bits</text>
+  <text class="s" x="110" y="358" text-anchor="middle">of each pixel</text>
+  <rect class="ok" x="260" y="284" width="40" height="40" rx="3"/>
+  <text class="h" x="280" y="309" text-anchor="middle">C</text>
+  <rect class="app" x="300" y="284" width="40" height="40" rx="3"/>
+  <text class="h" x="320" y="309" text-anchor="middle">3</text>
+  <text class="s" x="300" y="342" text-anchor="middle">low plane: the 4 low</text>
+  <text class="s" x="300" y="358" text-anchor="middle">bits of both</text>
+  <path class="ln dash" d="M500 30V380"/>
+  <text class="h" x="530" y="34">On a whole frame</text>
+  <rect class="box" x="530" y="48" width="108" height="40" rx="3"/>
+  <text class="c" x="584" y="73" text-anchor="middle">b0 b1 b2</text>
+  <rect class="box" x="638" y="48" width="108" height="40" rx="3"/>
+  <text class="c" x="692" y="73" text-anchor="middle">b0 b1 b2</text>
+  <rect class="box" x="746" y="48" width="108" height="40" rx="3"/>
+  <text class="c" x="800" y="73" text-anchor="middle">b0 b1 b2</text>
+  <rect class="box" x="854" y="48" width="108" height="40" rx="3"/>
+  <text class="c" x="908" y="73" text-anchor="middle">…</text>
+  <text class="s" x="530" y="106">frame_bytes = 3 T bytes: T triples, 2 T pixels</text>
+  <path class="ln" d="M746 116V160" marker-end="url(#a)"/>
+  <text class="c" x="756" y="142">split12p</text>
+  <rect class="app" x="530" y="166" width="288" height="40" rx="3"/>
+  <text x="674" y="191" text-anchor="middle">high plane: 2 T bytes</text>
+  <rect class="wait" x="818" y="166" width="144" height="40" rx="3"/>
+  <text x="890" y="191" text-anchor="middle">low: T bytes</text>
+  <text class="s" x="530" y="232">Same size before and after: nothing is lost,</text>
+  <text class="s" x="530" y="248">the inverse puts every digit back.</text>
+  <text class="s" x="530" y="290">On a dark sky, two pixels 0x041 and 0x03F give</text>
+  <text class="c" x="530" y="312">04 03</text>
+  <text class="s" x="580" y="312">in the high plane: almost the same everywhere</text>
+  <text class="c" x="530" y="332">F1</text>
+  <text class="s" x="580" y="332">in the low plane: the noise</text>
+  <text class="s" x="530" y="366">The codec then packs the high plane to nearly nothing.</text>
+</svg>

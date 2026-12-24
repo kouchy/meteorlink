@@ -1,6 +1,30 @@
 # Security of the Catalog: the code
 
 How the protections listed in [Security of a public site](../users/security.md) are made, and how a new route gets them.
+Every protection is named with the function that makes it, in `meteorlink/catalog/`.
+
+## The way of a request
+
+Read the picture from left to right: a request passes each check before it reaches the data, and each check is one
+function.
+
+![A request passes the front server, then the checks of who asks, of the role, of what is visible and of the files, before the data are read](../assets/diagrams/dev-catalog-request.svg){ width="100%" }
+
+| The site promises | Made by | Tested in |
+|---|---|---|
+| The recordings are never written | `model.check_catalog`, `index.cache_of`, readers that only read | `dev/test_catalog.py` (the data byte-identical at the end) |
+| A request names ids, never a path | `Catalog.session`, `download.file_path`, `web.STATIC_FILES` | `test_addresses`, `test_downloads` |
+| What is not public does not exist | `web._visible`, `Catalog.view`, `Handler.cat`, `Handler.hidden` | `test_site`, `dev/test_accounts.py` |
+| Who asks is known from the front server only | `Accounts.login`, `accounts.from_catalog` | `dev/test_accounts.py` |
+| Every write is checked | `Handler.POST_NEEDS`, `Handler.admin_body`, `Handler.json_body` | `test_admin`, `test_roles_settings` |
+| A file is changed safely | `admin.set_field`, `admin.declare_version`, `tomledit.write` | `test_admin` |
+| The first visitor is not the admin | `setup.new_code`, `setup.same_code` | `dev/test_manage.py` |
+| Datasets stay inside the data folders | `manage.browse`, `manage.add`, `model.in_roots` | `dev/test_manage.py` |
+| The site runs no command | `admin.add_request`; `runner.claim`, `runner.session_folder` | `dev/test_runner.py` |
+| One visitor cannot take it all | `quota.Daily`, `download.Limits`, the semaphores of `web.py` | `test_downloads`, `test_proposals` |
+| No address is kept | `proposals.place_of`, `quota.Daily.place` | `test_proposals` |
+
+The tests named without a file are functions of `dev/test_catalog.py`.
 
 ## The principles
 
@@ -13,7 +37,10 @@ the recording left. The site writes in two places only:
   (`requests/`), proposals (`proposals/`), settings, roles, logs;
 - the **cache**: the index, the extracts and videos waiting to be sent, the daily counts.
 
-The server refuses to start when the catalog folder or the cache is inside one of the `data_roots`.
+The server refuses to start when the catalog folder or the cache is inside one of the `data_roots`
+(`model.check_catalog`; `index.cache_of` checks the cache again each time the index is read). The recording library is
+told that no night is being written and that nothing is computed (`web.prepare`: `replay.set_traj_dir(None)`,
+`replay.set_follow(False)`).
 
 **Why.** A recorded night cannot be made again. Whatever happens to the site (a bug, a site taken over), the
 recordings stay as the camera wrote them, and their fingerprints stay true.
@@ -22,29 +49,38 @@ recordings stay as the camera wrote them, and their fingerprints stay true.
 
 While there is no `catalog.toml`, `catalog.py serve` shows the page of the first installation (`setup.py`), a server apart
 that knows nothing else. It accepts nothing, and says nothing of the machine, without a code of 60 bits made at each start
-and printed on the machine only. It checks everything before it writes, never replaces a file, and is never started again
-once `catalog.toml` exists.
+(`setup.new_code`: 12 characters of an alphabet of 31, from `secrets`) and printed on the machine only. The code is
+compared in constant time (`setup.same_code`); a wrong one answers 403 before anything else is read. `setup.write` checks
+everything before it writes (`model.check_catalog` on the text it is about to write), never replaces a file
+(`tomledit.create`), removes what it made if a later step fails, and answers 409 to a second call. The server is never
+started again once `catalog.toml` exists (`setup.needed`), and never with `--dev-roles`.
 
 ### Datasets added from the site stay inside the data folders
 
-Only an admin adds or removes a dataset (`manage.py`). The page lists the sub-folders of `data_roots`, no link followed,
-nothing above; this is the only answer that names folders of the machine. A new description goes through the same checks as
+Only an admin adds or removes a dataset (`manage.py`, the right `datasets` of `accounts.CAN`). The page lists the
+sub-folders of `data_roots`, no link followed, nothing above (`manage.browse`: 500 folders at most in one answer); this is
+the only answer that names folders of the machine. A new description goes through the same checks as
 one written by hand, with the whole catalog (a recording that belongs to another dataset, perhaps under embargo, is
-refused), and who sees it must be said: nothing becomes public by omission. Removing moves the description to
-`removed/`: no route deletes a description, and none touches a recording. With `--dev-roles`, where anyone may say admin,
+refused), and who sees it must be said: nothing becomes public by omission. Removing asks the id twice
+(`manage.remove`) and moves the description to `removed/`: no route deletes a description, and none touches a recording.
+The id of a removed dataset is not given to another one (`manage.add` refuses it). With `--dev-roles`, where anyone may say admin,
 these routes answer the machine itself only.
 
 ### A request names ids, never a path
 
-A dataset and a session are asked by their **ids**, looked up in the index. Every path of the index was checked by
-`catalog.py index`: it stays under one of the `data_roots` (no `..`, no link that leads out, no whole path elsewhere), and one folder
-belongs to one session. A relative path that exists under several of them is refused, so that the recordings published
-are never a matter of order. `data_roots` can be changed on the machine only: no route writes it. A session whose folder was replaced by a link since the index was built is not served.
+A dataset and a session are asked by their **ids** (`model.ID_RE`: lower-case letters, digits and `-`), looked up in the
+index (`Catalog.session`). Every path of the index was checked by `catalog.py index`: it stays under one of the
+`data_roots` (`model.inside`, `model.in_roots`: no `..`, no link that leads out, no whole path elsewhere), one folder
+belongs to one session, and a session folder that holds a link leading out of it is not indexed (`model.strangers`). A relative path that exists under several of them is refused, so that the recordings published
+are never a matter of order. `data_roots` can be changed on the machine only: no route writes it. A session whose folder was replaced by a link since the index was built is not served (`Catalog.session` compares its real path with the one of the index).
 
 The files follow the same rule:
 
 - `/f/<dataset>/<session>/<file>` (`web.FILE_PATH_RE`): the name is **compared** with the files of that session
-  (segments and their times), never joined to a folder. A link put in the folder since the index is not served.
+  (`download.file_path`: segments and their times), never joined to a folder. The file is opened without following a
+  link and must be a plain file (`download.open_plain`): a link put in the folder since the index is not served.
+- A file a run left (`/api/admin/run`) is one of four names (`runner.RESULT_FILES`), opened from the folder of the run
+  without following a link, the folder included, and 64 MB at most.
 - `session_<time>.json` is made by the server from what it keeps of the camera (image size and format), not copied.
 - The files of the page are a **fixed list** (`web.STATIC_FILES`): an address is never turned into a path. The
   modules of MeteorLink Campaign that drive a night are not in it.
@@ -57,7 +93,8 @@ link.
 A dataset whose `visibility` is a list of groups exists only for the accounts of these groups and for the admins.
 For everybody else it is in no list, no timeline, no search, and its pages, files, frames and fingerprint (`/h/`)
 answer `404`, as an address that never existed. The rule is one function (`web._visible`), and every request goes
-through the catalog it may see (`Handler.cat()`). The requests, runs and proposals of such a dataset are hidden in
+through the catalog it may see (`Handler.cat()`, which asks `Handler.seen()` for the groups of the account and
+`Catalog.view` for the catalog of these groups). The requests, runs and proposals of such a dataset are hidden in
 the same way (`Handler.unseen()`, `Handler.hidden()`). The `GET` routes of administration (`/api/admin...`) answer `404`,
 not `403`, to whoever may not use them.
 
@@ -69,25 +106,39 @@ The page shows or hides buttons for comfort; the **server** decides.
 
 - **Who asks.** The Catalog never sees a password. The front server signs people in (LDAP) and passes the login in
   a header it sets itself. The Catalog takes that header only from a connection of this machine (`127.0.0.1`, `::1`),
-  and only with the secret of the front server (`proxy_secret_file`, sent in `X-Catalog-Proxy`). Without that
-  secret, the server refuses to start with `[accounts]`, unless `catalog.toml` says in words that any process of
-  the machine may say any login (a test machine).
+  and only with the secret of the front server (`proxy_secret_file`, sent in `X-Catalog-Proxy`), compared in constant
+  time (`Accounts.login`). Without that secret, the server refuses to start with `[accounts]`
+  (`accounts.from_catalog`), unless `catalog.toml` says in words that any process of the machine may say any login (a
+  test machine). `accounts.startup_notes` prints what is weak: no `ldap3`, a directory read without encryption, a
+  server that listens on another address than the machine.
 - **What they may do.** Each route for authenticated users names what it needs: in `Handler.POST_NEEDS`, a key of the one table
   `accounts.CAN` (`/api/thumbnail` asks a validator through `Handler.admin_body`) (see [who may do what](../users/catalog/roles.md)). The role comes from `roles.toml` and the
   LDAP groups; a `roles.toml` that cannot be read is never taken (the last good one stays).
-- **From this site only.** A `POST` that carries the `Origin` of another site is refused (it is compared with the
-  `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON (`Content-Type: application/json`) and stay
-  under a size fixed per route. Only `GET`, `HEAD` and `POST` exist; any other method answers `405`.
+- **From this site only.** A `POST` that carries the `Origin` of another site is refused (`Handler.same_site`
+  compares it with the `Host`, or with `url` of `catalog.toml`). A `POST` must carry JSON
+  (`Content-Type: application/json`) and stay under a size fixed per route (`Handler.json_body`: 4 kB by default, 64 kB
+  for the roles and a new dataset, 512 kB for the decisions of a proposal, 6 MB at most for a proposal). Only `GET`, `HEAD` and `POST` exist; any other method answers `405`.
 - **What is kept is checked.** A description is written only if the file read back is the old one with that one
-  change. A proposal keeps only checked fields. A request of computation is checked against the bounds of [FMDT](https://github.com/alsoc/fmdt), and
-  checked again by the runner, which reads the queue as "only a file".
+  change (`admin.set_field`, `admin.set_table_key`, `admin.set_site`, `admin.declare_version`; the same in
+  `Settings.set` and `accounts.set_role`), and the new file takes the place of the old one in one step
+  (`tomledit.write`). A proposal keeps only checked fields (`proposals.clean_entry`, `clean_name`, `clean_email`,
+  `clean_comment`), and must be plausible for its session (`proposals.plausible`). A visitor cannot propose under the
+  name of someone of the team (`Handler.taken_names`). A request of computation is checked against the bounds of
+  [FMDT](https://github.com/alsoc/fmdt) (`fmdtparams.check_fmdt_params`, `check_fmdt_more`, `check_fmdt_extra`), and
+  checked again by the runner, which reads the queue as "only a file" (`admin.read_request`: a plain file, no link,
+  64 kB at most; `runner.run` checks the settings again).
+- **Every change is said.** A write ends with a line of the audit log (`admin.audit`); when the line cannot be written,
+  the action answers an error.
 - **The site never runs a command.** FMDT is run by the runner (`catalog.py run-requests`), a program apart, which
   may run under its own account: a site taken over gets no more than the right to put valid requests in a queue of
-  fifty ([The runner of the requests](../users/catalog/runner.md)).
+  fifty ([The runner of the requests](../users/catalog/runner.md)). The runner takes the folder of a session from
+  the index and refuses it outside its own data roots (`runner.session_folder`), builds the command from numbers and
+  from options the `--help` of its FMDT lists (`runner.command`), and never overwrites a run.
 - **Development roles stay local.** With `serve --dev-roles` the page says its role, so anybody may say admin. Then
-  only the public datasets exist, the site uses `settings.dev.toml` and `roles.dev.toml`, a request whose `Host` is
-  not this machine is refused (a page of another site pointed at `127.0.0.1` cannot use it), and `--dev-roles`
-  never runs together with `[accounts]`.
+  only the public datasets exist (`Handler.seen`), the site uses `settings.dev.toml` and `roles.dev.toml`, a request
+  whose `Host` is not this machine is refused with 421 (`Handler.foreign_host`: a page of another site pointed at
+  `127.0.0.1` cannot use it), the folders of the data are shown and datasets added to this machine only
+  (`Handler.not_local`), and `--dev-roles` never runs together with `[accounts]` (`web.prepare`).
 
 **Why.** Anything the page does, a script can do without the page. The only proof of a role is what the front server
 says, on a connection it alone can make.
@@ -102,6 +153,7 @@ A public site must not be stopped by one visitor, nor fill its disks.
 | sessions read at the same time | 2; the answer of a session made once and kept | `web.SESSIONS`, `web.BODIES` |
 | extracts | 2 made at a time, 4 made or being sent, one per address at a time, 20 per address in ten minutes | `download.py`, `downloads.extracts_per_10min` |
 | one extract | 2 GB of frames by default (10 GB at most), its weight checked before it is made | `downloads.extract_max_gb` |
+| the disk of the cache | an extract is refused (503) when less than four times its size and 2 GB are free | `Handler.get_extract` |
 | files of a session | 16 sent at a time, 600 per address in ten minutes | `download.FILES`, `downloads.files_per_10min` |
 | bytes a day | 20 GB per place without an account (default), no limit for an account (default) | `quota.py`, `downloads.*_daily_gb` |
 | a slow download | cut when still under 32 KB/s on average after 5 minutes | `download.SLOW_AFTER`, `SLOW_RATE` |
@@ -114,21 +166,24 @@ A public site must not be stopped by one visitor, nor fill its disks.
 A **place** is an IPv4 address, or the `/56` of an IPv6 address (what a provider gives one home), or the IPv4 address
 within an IPv6 one (mapped, 6to4, Teredo). What a download needs is held when it starts and given back at its end,
 so that downloads at the same time cannot pass the daily limit together. A refusal says when to try again
-(`429` or `503` with `Retry-After`). The limits are changed by an admin on *Administration > Settings*; a value that
-is not valid takes its default, so a typo never opens a limit ([Settings](../users/catalog/administration.md#settings)).
+(`429` or `503` with `Retry-After`, `Handler.send_busy`). The limits are changed by an admin on
+**Administration → Settings**; a value that is not valid takes its default, so a typo never opens a limit
+([Settings](../users/catalog/administration.md#settings)).
 
 ### Privacy
 
-- **No address is kept.** The daily counts (`cache/quota.json`) and the proposals keep a **keyed hash** of the place
-  (HMAC-SHA256 with `proposals/.key`, made once, mode `0600`), never the address. The counts are forgotten at 00:00
-  UTC.
+- **No address is kept.** The daily counts (`cache/quota.json`, `quota.Daily`) and the proposals keep a **keyed hash**
+  of the place (`proposals.place_of`; HMAC-SHA256 with `proposals/.key`, made once, mode `0600`), never the address.
+  The counts are forgotten at 00:00 UTC.
 - **The download log says what, not who**: no address, no name ([Logs of the Catalog](../users/catalog-logs.md)).
-- **The logs and the proposals are closed** to the other accounts of the machine: folders `0750`, files `0640`.
+- **The logs and the proposals are closed** to the other accounts of the machine: folders `0750`, files `0640`
+  (`download.log_file`).
 - **The e-mail and the comment of a proposal** are seen by the validators and the admins only: never published, never in the audit log,
   never in the file for MeteorLink Campaign.
 - **Names.** The names of the annotators are published only when `names.publish_annotators` says so; a name may be
   withdrawn on its owner's request (`names.withdrawn`). Every label that leaves the site goes through one function
-  (`Handler.read_session`), which applies these settings.
+  (`Handler.read_session`), which applies these settings; the credit of a visitor in a note is masked by
+  `Handler.public_note`.
 - **No cache between.** With accounts, the JSON answers are `Cache-Control: private, no-store`: what one account sees
   is never kept by a cache for another.
 
@@ -146,8 +201,10 @@ The answers with a body carry these headers (a file sent as a download: the firs
 | `X-Content-Type-Options` | `nosniff` | a downloaded file is never read by the browser as a page or a script |
 | `Referrer-Policy` | `same-origin` | the address of a page is not sent to other sites |
 
-An error never sends a traceback nor a path: the visitor gets `{"error": "internal error"}`. A message of the readers,
-which may name a path, is not passed on.
+An error never sends a traceback nor a path: the visitor gets `{"error": "internal error"}` (`Handler.do_GET`,
+`Handler.do_POST`). A message of the readers, which may name a path, is not passed on. The address of the tiles of the
+map, the only other origin the policy allows for images, is checked when `catalog.toml` is read (`model.check_map`:
+`https` only).
 
 ## How a new route is protected by default
 
@@ -166,8 +223,8 @@ A developer who adds a route gets these protections without asking for them:
 
 What is **not** automatic: a new `POST` route added directly to `Handler.do_POST` (as `/api/video/job` or
 `/api/me/name`) must read its body with `Handler.json_body` (`Origin`, JSON, size, time) and check the role itself.
-Prefer `POST_NEEDS` for anything an authenticated user does. The tests of the routes and the roles are in `dev/test_catalog.py`
-and `dev/test_accounts.py` ([Tests and local demos](testing.md)).
+Prefer `POST_NEEDS` for anything an authenticated user does. The tests of the routes and the roles are in
+`dev/test_catalog.py`, `dev/test_accounts.py` and `dev/test_manage.py` ([Tests and local demos](testing.md)).
 
 MeteorLink Campaign has a stricter default, for a different setting (a closed Wi-Fi, no public): every `POST` is for
 operators unless listed in `roles.OPEN_POST` ([Several people at once](campaign-internals.md#what-the-server-enforces)).

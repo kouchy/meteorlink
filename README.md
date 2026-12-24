@@ -17,7 +17,9 @@ a campaign, an observatory, an amateur with a webcam. And people who want to rea
 documented and a small Python package reads them.
 
 **State of the project.** MeteorLink is in **beta**: it recorded its first campaign in December 2026, and its
-formats and its HTTP API may still change. The field machine is installed and tried on Ubuntu 26.04.
+formats and its HTTP API may still change. The field machine is installed and tried on Ubuntu 26.04, on an x86-64
+mini PC (the first campaign) and on an ARM64 board, a **Raspberry Pi 5**, the small demonstrator
+([step by step](https://kouchy.github.io/meteorlink/users/install-rpi5/)).
 MeteorLink is not tied to one kind of camera: each is driven by a separate program that follows one
 [driver contract](https://kouchy.github.io/meteorlink/dev/camera-drivers/). Three drivers are shipped: Basler cameras
 (pylon SDK, used for the first campaign), USB webcams (V4L2) and videos played as a camera; others can be added.

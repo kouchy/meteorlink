@@ -2188,7 +2188,7 @@ remove_bluetooth() {
 }
 
 # audio: Ubuntu Server has no sound system. Campaign plays its alerts through PipeWire (pw-cat) and lists the outputs
-# with WirePlumber (wpctl): with them the section Sound of the Machine tab appears, as on a desktop. Without this step
+# with WirePlumber (wpctl): with them the section Audio output of the machine of the Machine tab appears, as on a desktop. Without this step
 # the alerts are played by the browsers only. A Bluetooth speaker also needs the step bluetooth.
 AUDIO_USER_UNITS="pipewire.socket pipewire.service wireplumber.service"
 check_audio() {
@@ -2205,7 +2205,7 @@ apply_audio() {
     # shellcheck disable=SC2086
     enable_units audio user --now $AUDIO_USER_UNITS || info "the sound services of $ME were not started (no user session bus?): they start at the next boot"
     apply_bt_audio_user || return $?                    # nobody sits at a server: without it WirePlumber leaves the Bluetooth speakers
-    next "Sound: the section Sound is in the Machine tab now (reload the page). For a Bluetooth speaker, the step bluetooth too (install.sh --optional --only bluetooth), then pair it in the Machine tab. For the HDMI output or a USB sound card, the step audio-group too (install.sh --optional --only audio-group), then a reboot"
+    next "Sound: the section Audio output of the machine is in the Machine tab now (reload the page). For a Bluetooth speaker, the step bluetooth too (install.sh --optional --only bluetooth), then pair it in the Machine tab. For the HDMI output or a USB sound card, the step audio-group too (install.sh --optional --only audio-group), then a reboot"
 }
 remove_audio() {
     if has_desktop; then info "a graphical interface was installed since: it needs these packages, they are kept"; return 0; fi

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 216" role="img" aria-labelledby="t d">
+  <title id="t">The five roles of the Catalog</title>
+  <desc id="d">From left to right: visitor, reader, annotator, validator, admin. Each role has the rights of the roles on its left and adds its own. A visitor browses, replays, downloads and proposes labels. A reader also sees the datasets reserved to their groups. An annotator proposes under their account. A validator decides the proposals, changes descriptions and thumbnails, runs the detection again. An admin declares versions, adds and removes datasets, changes settings and roles, reads the logs.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="215" rx="12"/>
+  <text class="s" x="20" y="26">Each role has the rights of the roles on its left, and adds its own.</text>
+  <rect class="group" x="390" y="38" width="586" height="164" rx="8"/>
+  <rect class="box" x="20" y="50" width="170" height="40" rx="6"/>
+  <text class="h" x="105" y="75" text-anchor="middle">visitor</text>
+  <rect class="box" x="210" y="50" width="170" height="40" rx="6"/>
+  <text class="h" x="295" y="75" text-anchor="middle">reader</text>
+  <rect class="app" x="410" y="50" width="170" height="40" rx="6"/>
+  <text class="h" x="495" y="75" text-anchor="middle">annotator</text>
+  <rect class="app" x="600" y="50" width="170" height="40" rx="6"/>
+  <text class="h" x="685" y="75" text-anchor="middle">validator</text>
+  <rect class="app" x="790" y="50" width="170" height="40" rx="6"/>
+  <text class="h" x="875" y="75" text-anchor="middle">admin</text>
+  <path class="ln" d="M190 70H208" marker-end="url(#a)"/>
+  <path class="ln" d="M390 70H408" marker-end="url(#a)"/>
+  <path class="ln" d="M580 70H598" marker-end="url(#a)"/>
+  <path class="ln" d="M770 70H788" marker-end="url(#a)"/>
+  <text class="s" x="105" y="112" text-anchor="middle">no account</text>
+  <text class="s" x="105" y="130" text-anchor="middle">browse, replay, download</text>
+  <text class="s" x="105" y="148" text-anchor="middle">propose labels</text>
+  <text class="s" x="295" y="112" text-anchor="middle">an account, no role</text>
+  <text class="s" x="295" y="130" text-anchor="middle">+ the datasets reserved</text>
+  <text class="s" x="295" y="148" text-anchor="middle">to their groups</text>
+  <text class="s" x="495" y="112" text-anchor="middle">+ proposals sent</text>
+  <text class="s" x="495" y="130" text-anchor="middle">under their account</text>
+  <text class="s" x="685" y="112" text-anchor="middle">+ decide the proposals</text>
+  <text class="s" x="685" y="130" text-anchor="middle">+ descriptions, thumbnails</text>
+  <text class="s" x="685" y="148" text-anchor="middle">+ run the detection again</text>
+  <text class="s" x="875" y="112" text-anchor="middle">+ declare a version</text>
+  <text class="s" x="875" y="130" text-anchor="middle">+ add, remove datasets</text>
+  <text class="s" x="875" y="148" text-anchor="middle">+ settings, roles, logs</text>
+  <text class="s" x="683" y="190" text-anchor="middle">given in Administration → Accounts and roles (roles.toml)</text>
+</svg>

@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="t d">
+  <title id="t">The life of a camera driver process</title>
+  <desc id="d">Before a night, Campaign runs the commands probe, check, configure and preview: each is a short process that answers and ends, within 20 seconds, 60 seconds, 120 seconds and 30 minutes at most. During a night, the night runner runs acquire with no end time: the driver opens the camera, records, and when it gets SIGTERM it closes its files and exits with 0. The runner then writes the outcome of the night: refused when the driver exits with 1 in its first 8 seconds, failed when it ends by itself later, interrupted when the signal came from a shutdown of the machine, finished after the end time, a stop or the end of the input. A lost camera is opened again every 5 seconds; SIGUSR1 closes the FIFO only so that FMDT is restarted; a driver still there 240 seconds after SIGTERM is killed.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="499" rx="12"/>
+  <rect class="group" x="20" y="20" width="960" height="124" rx="8"/>
+  <text class="s" x="36" y="44">Before a night, Campaign runs one command at a time: a short process that answers in JSON, then ends</text>
+  <rect class="box" x="40" y="58" width="215" height="70" rx="6"/>
+  <text class="c" x="147.5" y="80.5" text-anchor="middle">probe</text>
+  <text class="s" x="147.5" y="97.5" text-anchor="middle">the cameras it sees now</text>
+  <text class="s" x="147.5" y="114.5" text-anchor="middle">20 s at most</text>
+  <rect class="box" x="275" y="58" width="215" height="70" rx="6"/>
+  <text class="c" x="382.5" y="80.5" text-anchor="middle">check</text>
+  <text class="s" x="382.5" y="97.5" text-anchor="middle">its checks, and the codecs</text>
+  <text class="s" x="382.5" y="114.5" text-anchor="middle">60 s at most</text>
+  <rect class="box" x="510" y="58" width="215" height="70" rx="6"/>
+  <text class="c" x="617.5" y="80.5" text-anchor="middle">configure</text>
+  <text class="s" x="617.5" y="97.5" text-anchor="middle">the settings into the camera</text>
+  <text class="s" x="617.5" y="114.5" text-anchor="middle">120 s at most</text>
+  <rect class="box" x="745" y="58" width="215" height="70" rx="6"/>
+  <text class="c" x="852.5" y="80.5" text-anchor="middle">preview</text>
+  <text class="s" x="852.5" y="97.5" text-anchor="middle">frames in RAM: the live view</text>
+  <text class="s" x="852.5" y="114.5" text-anchor="middle">30 min at most</text>
+  <rect class="group" x="20" y="160" width="960" height="320" rx="8"/>
+  <text class="s" x="36" y="184">During a night, the night runner runs acquire with no end time, and stops it itself</text>
+  <rect class="wait" x="40" y="198" width="215" height="70" rx="6"/>
+  <text class="h" x="147.5" y="220.5" text-anchor="middle">Opens the camera</text>
+  <text class="s" x="147.5" y="237.5" text-anchor="middle">a refusal comes here:</text>
+  <text class="s" x="147.5" y="254.5" text-anchor="middle">exit 1, no frame written</text>
+  <rect class="app" x="275" y="198" width="215" height="70" rx="6"/>
+  <text class="h" x="382.5" y="220.5" text-anchor="middle">Records</text>
+  <text class="s" x="382.5" y="237.5" text-anchor="middle">segments, .csv, FMDT frames,</text>
+  <text class="s" x="382.5" y="254.5" text-anchor="middle">a status line every 10 s</text>
+  <rect class="wait" x="510" y="198" width="215" height="70" rx="6"/>
+  <text class="h" x="617.5" y="220.5" text-anchor="middle">Gets SIGTERM</text>
+  <text class="s" x="617.5" y="237.5" text-anchor="middle">writes what waits in RAM,</text>
+  <text class="s" x="617.5" y="254.5" text-anchor="middle">closes its segment, the FIFO</text>
+  <rect class="ok" x="745" y="198" width="215" height="70" rx="6"/>
+  <text class="h" x="852.5" y="220.5" text-anchor="middle">Exits with 0</text>
+  <text class="s" x="852.5" y="237.5" text-anchor="middle">the summary is written,</text>
+  <text class="s" x="852.5" y="254.5" text-anchor="middle">within a few seconds</text>
+  <path class="ln" d="M255 233H273" marker-end="url(#a)"/>
+  <path class="ln" d="M490 233H508" marker-end="url(#a)"/>
+  <path class="ln" d="M725 233H743" marker-end="url(#a)"/>
+  <rect class="bad" x="40" y="320" width="215" height="70" rx="26"/>
+  <text class="h" x="147.5" y="342.5" text-anchor="middle">refused</text>
+  <text class="s" x="147.5" y="359.5" text-anchor="middle">exit 1 in its first 8 s:</text>
+  <text class="s" x="147.5" y="376.5" text-anchor="middle">the start fails in the page</text>
+  <path class="ln" d="M147.5 268V318" marker-end="url(#a)"/>
+  <text class="s" x="157.5" y="298">exit 1 at once</text>
+  <rect class="bad" x="275" y="320" width="215" height="70" rx="26"/>
+  <text class="h" x="382.5" y="342.5" text-anchor="middle">failed</text>
+  <text class="s" x="382.5" y="359.5" text-anchor="middle">it ended by itself later;</text>
+  <text class="s" x="382.5" y="376.5" text-anchor="middle">it is never started again</text>
+  <path class="ln" d="M382.5 268V318" marker-end="url(#a)"/>
+  <text class="s" x="392.5" y="298">ends by itself</text>
+  <rect class="wait" x="510" y="320" width="215" height="70" rx="26"/>
+  <text class="h" x="617.5" y="342.5" text-anchor="middle">interrupted</text>
+  <text class="s" x="617.5" y="359.5" text-anchor="middle">resumed at the next boot</text>
+  <text class="s" x="617.5" y="376.5" text-anchor="middle">when the plan says so</text>
+  <path class="ln" d="M617.5 268V318" marker-end="url(#a)"/>
+  <text class="s" x="627.5" y="298">by a shutdown</text>
+  <rect class="ok" x="745" y="320" width="215" height="70" rx="26"/>
+  <text class="h" x="852.5" y="342.5" text-anchor="middle">finished</text>
+  <text class="s" x="852.5" y="359.5" text-anchor="middle">the end time, Stop night,</text>
+  <text class="s" x="852.5" y="376.5" text-anchor="middle">or the end of the input</text>
+  <path class="ln" d="M852.5 268V318" marker-end="url(#a)"/>
+  <text class="s" x="862.5" y="298">the normal end</text>
+  <text class="s" x="40" y="418">Camera lost: said in the log, opened again every 5 s (--retry-s). It is not a failure.</text>
+  <text class="s" x="40" y="438">SIGUSR1: the driver closes the FIFO only; FMDT ends and the runner starts it again. The recording goes on.</text>
+  <text class="s" x="40" y="458">Still there 240 s after SIGTERM, or Force the stop: the runner kills the driver and what it started.</text>
+</svg>

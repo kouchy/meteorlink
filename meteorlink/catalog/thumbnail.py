@@ -1,6 +1,6 @@
 """The thumbnail of a dataset, shown on its card and its page.
 
-  - chosen by an admin from the viewer: a stretch of frames of one session, a crop, a mode of composite image
+  - chosen by a validator (or an admin) from the viewer: a stretch of frames of one session, a crop, a mode of composite image
     (composite.py), kept in CATALOG/thumbnails/<dataset>.json (the catalog folder, never the data);
   - else, by default, the first meteor labelled in the ground truth of the dataset, with its whole trail;
   - else the middle frame of its first session (also when numpy is missing: no composite image then).

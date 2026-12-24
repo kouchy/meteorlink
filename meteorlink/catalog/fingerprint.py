@@ -8,7 +8,8 @@ Format, version 1 (docs/dev/catalog-internals.md says the same):
     piece    SHA-256 over every frame of the piece, in order: 8 bytes = round(UTC * 1e6) as a little-endian signed
              integer, then the bytes of the frame. A piece is what the reader gives as one (a segment).
     session  "sha256:" + SHA-256 of  "meteorlink-fingerprint 1\\n<width> <height> <pixel format> <frames>\\n"
-             followed by the hex SHA-256 of every piece, one per line, in order.
+             followed by the hex SHA-256 of every piece, one per line, in order, then one line "skipped <name>" per
+             file of the session its reader set aside (damaged), if any.
     a set    (a dataset, one of its versions): "sha256:" + SHA-256 of the fingerprints of its sessions, sorted, one per
              line. It depends on the recordings only: not on the names of the sessions nor on their order.
 

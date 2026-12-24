@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" role="img" aria-labelledby="t d">
+  <title id="t">The ten steps from an empty Raspberry Pi 5 to a first night</title>
+  <desc id="d">Two rows of five steps. To prepare: 1 write the card with Raspberry Pi Imager, 2 first boot and SSH, 3 update the system, 4 get MeteorLink and look with install.sh --check, 5 a first run of the installer that hands the network to NetworkManager, then a reboot. To install and use: 6 the second run of the installer with its questions, 7 a reboot and a check, 8 open the dashboard at http://meteorlink.local, 9 choose the folder of the nights on the SSD, 10 a first night with the demo camera.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="249" rx="12"/>
+  <text class="s" x="20" y="28">Prepare the Pi</text>
+  <rect class="box" x="20" y="40" width="176" height="52" rx="6"/>
+  <text class="h" x="108" y="62" text-anchor="middle">1 Write the card</text>
+  <text class="s" x="108" y="80" text-anchor="middle">Raspberry Pi Imager</text>
+  <rect class="box" x="216" y="40" width="176" height="52" rx="6"/>
+  <text class="h" x="304" y="62" text-anchor="middle">2 First boot</text>
+  <text class="s" x="304" y="80" text-anchor="middle">find its address, SSH</text>
+  <rect class="box" x="412" y="40" width="176" height="52" rx="6"/>
+  <text class="h" x="500" y="62" text-anchor="middle">3 Update the system</text>
+  <text class="s" x="500" y="80" text-anchor="middle">apt, then git</text>
+  <rect class="app" x="608" y="40" width="176" height="52" rx="6"/>
+  <text class="h" x="696" y="62" text-anchor="middle">4 Get MeteorLink</text>
+  <text class="c" x="696" y="80" text-anchor="middle">install.sh --check</text>
+  <rect class="app" x="804" y="40" width="176" height="52" rx="6"/>
+  <text class="h" x="892" y="62" text-anchor="middle">5 NetworkManager</text>
+  <text class="s" x="892" y="80" text-anchor="middle">first run, then reboot</text>
+  <path class="ln" d="M196 66H214" marker-end="url(#a)"/>
+  <path class="ln" d="M392 66H410" marker-end="url(#a)"/>
+  <path class="ln" d="M588 66H606" marker-end="url(#a)"/>
+  <path class="ln" d="M784 66H802" marker-end="url(#a)"/>
+  <path class="ln" d="M892 92V124H108V166" marker-end="url(#a)"/>
+  <text class="s" x="20" y="156">Install and use</text>
+  <rect class="app" x="20" y="168" width="176" height="52" rx="6"/>
+  <text class="h" x="108" y="190" text-anchor="middle">6 Install</text>
+  <text class="s" x="108" y="208" text-anchor="middle">second run: the questions</text>
+  <rect class="app" x="216" y="168" width="176" height="52" rx="6"/>
+  <text class="h" x="304" y="190" text-anchor="middle">7 Reboot, check</text>
+  <text class="c" x="304" y="208" text-anchor="middle">--check --sudo</text>
+  <rect class="box" x="412" y="168" width="176" height="52" rx="6"/>
+  <text class="h" x="500" y="190" text-anchor="middle">8 Open the dashboard</text>
+  <text class="s" x="500" y="208" text-anchor="middle">http://meteorlink.local</text>
+  <rect class="box" x="608" y="168" width="176" height="52" rx="6"/>
+  <text class="h" x="696" y="190" text-anchor="middle">9 The SSD</text>
+  <text class="s" x="696" y="208" text-anchor="middle">folder of the nights</text>
+  <rect class="ok" x="804" y="168" width="176" height="52" rx="6"/>
+  <text class="h" x="892" y="190" text-anchor="middle">10 First night</text>
+  <text class="s" x="892" y="208" text-anchor="middle">the demo camera</text>
+  <path class="ln" d="M196 194H214" marker-end="url(#a)"/>
+  <path class="ln" d="M392 194H410" marker-end="url(#a)"/>
+  <path class="ln" d="M588 194H606" marker-end="url(#a)"/>
+  <path class="ln" d="M784 194H802" marker-end="url(#a)"/>
+</svg>

@@ -52,7 +52,7 @@
     <div id="rolePop" class="pop rolepop" hidden></div>
   </span>
   <span class="setw">
-    <button class="btn hicon" id="setBtn" type="button" title="Settings: theme, interface size, brightness, night vision, sounds" aria-haspopup="true"><ui-icon name="settings"></ui-icon></button>
+    <button class="btn hicon" id="setBtn" type="button" title="Settings: theme, interface size, brightness, night vision, refresh period, sounds" aria-haspopup="true"><ui-icon name="settings"></ui-icon></button>
     <div id="setPop" class="pop" hidden style="min-width:24rem">
       <div class="setgrp">
         <span class="t">Appearance</span>
@@ -290,7 +290,7 @@
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
-  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), then the <b>audio output</b> and <b>Bluetooth</b> speakers, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
+  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), the <b>processor</b> (its speed, and the cores kept for the camera and for FMDT), the time source of the clock (<b>Chrony</b>: GPS or Internet), then the <b>audio output</b>, the <b>Bluetooth</b> speakers and the <b>sounds</b>, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
   <p class="note obsnote">You are an observer: this tab shows the state of the machine. Its settings are for the operators (log in with the button at the top right).</p>
   <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-cpu"><ui-icon name="cpu" size="sm"></ui-icon>Processor</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Chrony</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
@@ -423,7 +423,7 @@
   </div>
   <div class="msec" id="mc-indexer">
   <h2><ui-icon name="search"></ui-icon>File indexer (GNOME localsearch)</h2>
-  <p class="note">Indexes the files of the home folder for the GNOME search. Useless on the machine and costly: up to a full core and a cache of tens of GB on the internal disk (61 GB found on 15 Dec). Keep it off during a night.</p>
+  <p class="note">Indexes the files of the home folder for the GNOME search. Useless on the machine and costly: up to a full core and a cache of tens of GB on the internal disk. Keep it off during a night.</p>
   <div class="row"><span id="mcIdx">—</span>
     <button class="btn" id="mcIdxBtn">—</button>
     <button class="btn danger" id="mcIdxFlush">🗑 Empty the cache</button></div>

@@ -41,7 +41,7 @@ function pplRender() {
     ? '<span class="muted">Open mode: no operator password is defined, everybody can do everything.</span>'
     : `<div><span class="muted">Operators (they can act)</span>${p.operators.length ? '<ul>' + p.operators.map(o => `<li><b>${esc(o.name)}</b>${p.me.name === o.name ? ' (you)' : ''} <span class="muted">since ${hm(o.since)}</span></li>`).join('') + '</ul>' : '<div>nobody</div>'}</div>` +
       `<div><span class="muted">Observers (read only)</span><div>${p.observers}${p.me.role === 'observer' ? ', you included' : ''}</div></div>`) +
-    '<span class="muted" style="font-size:var(--fs-xs)">connected = this page open in a browser during the last 15 s</span>';
+    '<span class="muted" style="font-size:var(--fs-xs)">connected = this page open in a browser during the last 25 s</span>';
 }
 function roleRender() {
   const p = ROLE.p, pop = $('#rolePop');

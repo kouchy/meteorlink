@@ -1,7 +1,7 @@
 // MeteorLink Catalog: the viewer of a session is the one of MeteorLink Campaign (app/replay/: image, timeline, list of
 // the objects, ground truth, keys), on a session named by its ids ({kind: 'catalog', d, s}: the server finds the
 // folder) and with the ground truth read only. What only the Catalog adds is here: the address of the frame shown (a
-// publication may cite it), and, for an admin, the choice of the thumbnail of the dataset.
+// publication may cite it), and, for a validator, the choice of the thumbnail of the dataset.
 //
 // The viewer is mounted once, in #tab-replay, and kept: going back to it keeps its settings and the panels where they
 // were put. Its modules run their init() once, in the order of MeteorLink Campaign (static/app/main.js).
@@ -271,7 +271,7 @@ async function showRun(id) {
   } finally { if ($('#v_run')) $('#v_run').disabled = false; runNote(); }
 }
 
-// ---- the thumbnail of the dataset, chosen by an admin: a stretch of frames, a crop, a composite ----
+// ---- the thumbnail of the dataset, chosen by a validator: a stretch of frames, a crop, a composite ----
 const TMODES = {max: 'Max', trail: 'Trail', time: 'Time colours'};
 const TMODE_HELP = {max: 'every pixel at its brightest: the classic stack', trail: 'the sky, with what got brighter on top: the trail stands out',
                     time: 'the colour of the trail tells when it passed (blue first, red last)'};

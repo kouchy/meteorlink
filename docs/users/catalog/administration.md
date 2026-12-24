@@ -1,42 +1,67 @@
 # Settings and administration pages
 
 Most of the work is done where a visitor looks: a pencil on the [page of a dataset](describe.md#4-complete-it-on-the-page), a
-panel in the viewer. The rest is on **Administration**, in the header once you are signed in.
+panel in the viewer. The rest is on **Administration**, in the header once you are signed in as a validator or an admin.
+Anyone else reads *For the team only.*
 
 | Tab | For | Who |
 |---|---|---|
-| Datasets | find a dataset and its description | validator, admin |
-| Add and remove | [put a dataset on the site, or take it off](#add-and-remove-datasets) | admin |
-| Proposals | [decide the labels proposed](roles.md#decide-the-proposals) | validator, admin |
-| Computations | follow the [detections run again](runner.md) | validator, admin |
-| Downloads | what is used, dataset by dataset | admin |
-| Settings | the limits below | admin |
-| Accounts and roles | [who may do what](roles.md#give-a-role) | admin |
-| Audit log | who changed what, and when | admin |
+| **Datasets** | find a dataset and its description | validator, admin |
+| **Add and remove** | [put a dataset on the site, or take it off](#add-and-remove-datasets) | admin |
+| **Proposals** | [decide the labels proposed](roles.md#decide-the-proposals) | validator, admin |
+| **Computations** | ask and follow the [detections run again](runner.md) | validator, admin |
+| **Downloads** | what was downloaded, dataset by dataset | admin |
+| **Settings** | the title of the site and [the limits below](#settings) | admin |
+| **Accounts and roles** | [who may do what](roles.md#give-a-role) | admin |
+| **Audit log** | [who changed what, and when](../catalog-logs.md#the-audit-log): the last 500 lines | admin |
+
+The tabs exist only on a site with [accounts](accounts.md). A validator sees the proposals and the computations of the
+datasets they may see, never those of a dataset reserved to another group.
 
 ## Add and remove datasets
 
-**Add.** Open the folders and tick the recordings, one camera per dataset (`2026-12-12/East`, not the night itself). Give
-a title, the address of the dataset, the id of each session, and say who sees it: everyone, or the members of some
-groups. The site opens every recording before it accepts, then shows the dataset at once. Complete it
-[on its page](describe.md#4-complete-it-on-the-page).
+### Add a dataset
+
+1. In **Data folder**, choose one of the folders of the recordings. Walk through its folders (**Up** goes back) and tick
+   the recordings of **one camera**: in a night of Campaign, `2026-12-12/East`, not the night itself. A recording
+   already on the site is marked with its dataset and cannot be ticked.
+2. Each recording ticked is a session: correct its id (it is in its address) and give it a title if you wish.
+3. Fill in **Title**, and **Its address on the site**: lower-case letters, digits and `-`. Publications cite it, and it
+   does not change: choose it short.
+4. Under **Who sees it**, choose **Everyone** or **The members of some groups only**, then write the groups, one a line.
+   Nothing is chosen for you.
+5. Click **Add the dataset**. The site opens every recording before it accepts, writes `datasets/<id>.toml`, and
+   answers *The dataset is on the site*.
+
+Then complete it [on its page](describe.md#4-complete-it-on-the-page): the licence, the sensor, the position.
 
 A dataset added this way has no fingerprint yet. To be able to [declare a version](versions.md), run on the machine
 `./catalog.py fingerprint CATALOG`, then `./catalog.py index CATALOG`.
 
-**Remove.** The dataset leaves the site at once and its address answers "does not exist". **The recordings are never
-touched**, and the description is kept in `removed/` of the catalog folder: *Put back* restores it as it was. Its id
-is not given to another dataset. Avoid it for a dataset that publications cite.
+### Remove a dataset
 
-**On the machine only**: the data folders (`data_roots`) and the way people sign in (`[accounts]`), in `catalog.toml`.
-Someone who takes over an admin account cannot make the site read another folder.
+1. Under **Remove a dataset**, choose it and click **Remove…**.
+2. In the dialog, write its id to confirm, then **Remove**.
+
+The dataset leaves the site at once and its address answers "does not exist". **The recordings are never touched**, and
+the description is kept in `removed/` of the catalog folder: under **Removed datasets**, **Put back** restores it as it
+was. Its id is not given to another dataset. Avoid removing a dataset that publications cite.
+
+### What stays on the machine
+
+The data folders (`data_roots`) and the way people sign in (`[accounts]`) are changed in `catalog.toml` only, in a
+terminal. Someone who takes over an admin account cannot make the site read another folder.
 
 ## Settings
 
-The title, the summary and the address of the site are at the top of the page; they are written in `catalog.toml`.
+The panel **The site**, at the top of the tab, holds the title, the line under it and the public address of the site.
+**Save** writes each one in `catalog.toml`, the rest of the file as it was.
 
-Change them on the page, or in `settings.toml` by hand; either way they are taken within seconds. A value that is not valid
-is ignored: its default is used, and the page says why.
+Under it, four panels hold the limits: **Downloads**, **Videos**, **Proposals of labels**, **Names of the people**. Each
+line shows its default and its bounds. **Save** keeps one value; the round arrow puts its default back.
+
+You may also write `settings.toml` by hand; either way a change is taken within seconds, without a restart. A value that
+is not valid is ignored: its default is used, and the page says why.
 
 The most useful ones:
 
@@ -48,6 +73,10 @@ The most useful ones:
 | receive fewer proposals | `proposals.visitor_daily`: per visitor and per day | 10 |
 | show who made each label | `names.publish_annotators` | no |
 | hide a name, at the request of its owner | `names.withdrawn` | none |
+
+!!! note "A site set up before the files were TOML"
+    `roles.yaml` and `settings.yaml` are not read any more. When one is still there without its `.toml`, the
+    administration pages say so: write what it says, as TOML, in `roles.toml` or `settings.toml`.
 
 ??? note "All the settings"
     ```toml

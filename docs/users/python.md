@@ -1,8 +1,17 @@
 # The Python package
 
-The code that reads the recordings is a plain Python package, [`meteorlink.recording`](../dev/modules/recording.md), usable without the servers: in a
-notebook, a script, or a pipeline of your own. Its readers never write in a night. `segz.Writer` and `logz.Writer` write only the file they are
+The code that reads the recordings is a plain Python package,
+[`meteorlink.recording`](../dev/modules/recording.md), usable without the servers: in a notebook, a script, or a
+pipeline of your own. Its readers never write in a night. `segz.Writer` and `logz.Writer` write only the file they are
 given; a ground truth `Store` writes its file, its history (`.history.jsonl`) and its backup copy when given one.
+
+| You want to | Read |
+|---|---|
+| read the frames and the times of a night | [Read a session](#read-a-session-whatever-its-format) |
+| get an image as a numpy array, a PNG, a FITS file | [Frames as numpy, PNG, FITS](#frames-as-numpy-png-fits) |
+| read what FMDT detected, and the labels | [Tracks of FMDT](#tracks-of-fmdt), [Ground truth](#ground-truth) |
+| read or write one `.binz` or `.logz` file | [A segment file directly](#a-segment-file-directly), [FMDT per-frame logs](#fmdt-per-frame-logs) |
+| check or convert files from a terminal | [Command line tools](#command-line-tools) |
 
 !!! info "Installation"
     Until the package is published on PyPI, use it from a clone of the repository:
@@ -10,12 +19,13 @@ given; a ground truth `Store` writes its file, its history (`.history.jsonl`) an
     ```bash
     git clone https://github.com/kouchy/meteorlink
     export PYTHONPATH=$PWD/meteorlink
-    pip install numpy zstandard      # zstandard: before Python 3.14 only
+    pip install numpy zstandard   # zstandard: before Python 3.14 only
     ```
 
-    Python 3.11 or newer. numpy is optional for reading (without it, `pixels()` gives an `array.array`); the
-    `.binz` and `.logz` files compressed with zstd need `compression.zstd` (Python 3.14 or newer) or the `zstandard`
-    package. The videos need `ffmpeg` and `ffprobe` on the `PATH`.
+    Python 3.11 or newer, on any machine: the package is plain Python, the same on x86-64 and on ARM64 (a Raspberry
+    Pi 5). numpy is optional for reading (without it, `pixels()` gives an `array.array`); the `.binz` and `.logz`
+    files compressed with zstd need `compression.zstd` (Python 3.14 or newer) or the `zstandard` package. The videos
+    need `ffmpeg` and `ffprobe` on the `PATH`.
 
 | Module | What |
 |---|---|
@@ -24,21 +34,48 @@ given; a ground truth `Store` writes its file, its history (`.history.jsonl`) an
 | `meteorlink.recording.logz` | the FMDT per-frame logs (`.logz`) |
 | `meteorlink.recording.replay` | the night as the viewer reads it; `parse_tracks` reads a `tracks.txt` of FMDT |
 | `meteorlink.recording.groundtruth` | the labels made by hand (`ground_truth.json`) |
+| `meteorlink.recording.layout` | the folders of a night: its cameras, its layout |
+
+The examples below read a night in `/data/nights/2026-12-13`, recorded by a camera named `East`: put your own folder
+in their place.
 
 ## Read a session, whatever its format
+
+A session is one folder: for a night recorded by Campaign, the folder of a camera. The format is recognised from its
+files.
 
 ```python
 from meteorlink.recording import formats
 
-s = formats.open_session("/data/nights/2026-12-13/East")   # the folder of a camera; the format is recognised
-print(s.frames, s.width, s.height, s.fps, s.start_utc, s.end_utc)
-print(s.pixel_format, s.bit_depth)                       # e.g. Mono12p 12
+s = formats.open_session("/data/nights/2026-12-13/East")
+print(s.frames, s.width, s.height, s.fps)
+print(s.start_utc, s.end_utc)        # seconds since 1970, UTC
+print(s.pixel_format, s.bit_depth)   # e.g. Mono12p 12
 
-raw = s.frame(0)            # the bytes of one frame, as the camera gave them
-pix = s.pixels(0)           # the same frame as 16-bit values (a numpy array when numpy is installed)
-t = s.time_of(1000)         # UTC time of frame 1000, in seconds since 1970
-i = s.index_at(s.start_utc + 60)    # the frame one minute after the start
-print(s.files())            # [(path inside the session, bytes)] of the recording
+raw = s.frame(0)       # the bytes of one frame, as the camera gave them
+pix = s.pixels(0)      # the same frame, one 16-bit value per pixel
+t = s.time_of(1000)    # UTC time of frame 1000, in seconds since 1970
+i = s.index_at(s.start_utc + 60)   # the frame one minute after the start
+print(s.files())       # [(path inside the session, bytes)]
+```
+
+| Call | Gives |
+|---|---|
+| `s.frames` | the number of frames; a frame is named by its number, `0` to `s.frames - 1` |
+| `s.frame(i)` | the bytes of frame `i` in its `pixel_format`, as recorded |
+| `s.pixels(i)` | one value per pixel: a numpy `uint16` array `(height, width)`, or a flat `array.array` without numpy |
+| `s.time_of(i)` | the UTC time of frame `i`, in seconds since 1970 ([Time](time.md#the-time-of-a-frame)) |
+| `s.index_at(utc)` | the frame nearest to a UTC time |
+| `s.segments()` | the files the frames come from, in time order |
+
+The frames of a session are numbered across its segments ([Frames](formats.md#frames)). To see where the recording
+stopped and started again, list them:
+
+```python
+import time
+
+for first, n, utc, name in s.segments():
+    print(first, n, time.strftime("%H:%M:%S", time.gmtime(utc)), name)
 ```
 
 A night recorded by Campaign holds one folder per camera ([The folder of a night](night-layout.md)): a session is
@@ -47,7 +84,8 @@ the folder of one camera, and the night itself is not one.
 ```python
 from meteorlink.recording import layout
 
-for folder in layout.cameras_of("/data/nights/2026-12-13"):    # [] for a folder that is not such a night
+# [] for a folder that is not such a night
+for folder in layout.cameras_of("/data/nights/2026-12-13"):
     print(folder, formats.open_session(folder).frames)
 ```
 
@@ -56,7 +94,7 @@ for folder in layout.cameras_of("/data/nights/2026-12-13"):    # [] for a folder
 
 ## Frames as numpy, PNG, FITS
 
-`pixels(i)` is a numpy `uint16` array of shape `(height, width)`. Its values are 8 or 12 bits
+With numpy installed, `pixels(i)` is a numpy `uint16` array of shape `(height, width)`. Its values are 8 or 12 bits
 ([Recording formats](formats.md#frames)). `meteorlink.recording.frames.png_gray8` writes an 8-bit PNG:
 
 ```python
@@ -66,9 +104,16 @@ from meteorlink.recording.frames import png_gray8
 
 s = formats.open_session("/data/nights/2026-12-13/East")
 pix = s.pixels(1000)
-img = (pix >> 4 if s.bit_depth > 8 else pix).astype(np.uint8)   # 12 bits at most: keep the 8 high bits
+# 12 bits at most: keep the 8 high bits
+img = (pix >> 4 if s.bit_depth > 8 else pix).astype(np.uint8)
 with open("frame_1000.png", "wb") as f:
     f.write(png_gray8(s.width, s.height, img.tobytes()))
+```
+
+The brightest value of each pixel over a few frames shows a meteor as one line:
+
+```python
+stack = np.max([s.pixels(i) for i in range(1000, 1050)], axis=0)
 ```
 
 A FITS cube of several frames, with the code the Catalog uses for its FITS extracts (`meteorlink.catalog.download`:
@@ -78,8 +123,10 @@ A FITS cube of several frames, with the code the Catalog uses for its FITS extra
 from meteorlink.catalog import download
 
 frames = [s.frame(i) for i in range(1000, 1050)]
-head = download.fits_header(s.width, s.height, len(frames), [download.fits_card("PIXFMT", s.pixel_format)])
-data = b"".join(download.fits_frame(f, s.width, s.height, s.pixel_format) for f in frames)
+cards = [download.fits_card("PIXFMT", s.pixel_format)]
+head = download.fits_header(s.width, s.height, len(frames), cards)
+data = b"".join(download.fits_frame(f, s.width, s.height, s.pixel_format)
+                for f in frames)
 with open("frames.fits", "wb") as f:
     f.write(head + data + bytes(-len(data) % download.FITS_BLOCK))
 ```
@@ -88,14 +135,16 @@ with open("frames.fits", "wb") as f:
 
 ## Tracks of FMDT
 
-`Session.tracks()` gives the tracks of the session placed on its frames (for MeteorLink segments: every [FMDT](https://github.com/alsoc/fmdt) run of
-the folder that has ended; for RMS: the meteors of `FTPdetectinfo`; for videos: none):
+`Session.tracks()` gives the tracks of the session placed on its frames (for MeteorLink segments: every
+[FMDT](https://github.com/alsoc/fmdt) run of the folder that has ended; for RMS: the meteors of `FTPdetectinfo`; for
+videos: none):
 
 ```python
 for t in s.tracks():
-    if t.get("approx"):     # a meteor of a run without tracks, placed from its clip: no positions
+    if t.get("approx"):   # placed from its clip only: no positions
         continue
-    print(t["type"], t["gbeg"], t["gend"], (t["xbeg"], t["ybeg"]), (t["xend"], t["yend"]))
+    print(t["type"], t["gbeg"], t["gend"],
+          (t["xbeg"], t["ybeg"]), (t["xend"], t["yend"]))
 ```
 
 `gbeg` and `gend` are frames of the session. For MeteorLink segments, `fbeg` and `fend` are the frames of FMDT, and
@@ -107,8 +156,10 @@ A `tracks.txt` of FMDT read on its own, frames of FMDT:
 ```python
 from meteorlink.recording import replay
 
-for t in replay.parse_tracks("/data/nights/2026-12-13/East/fmdt/live/20261213_174951_run_1/tracks.txt"):
-    print(t["tid"], t["type"], t["fbeg"], t["xbeg"], t["ybeg"], t["fend"], t["xend"], t["yend"])
+run = "/data/nights/2026-12-13/East/fmdt/live/20261213_174951_run_1"
+for t in replay.parse_tracks(run + "/tracks.txt"):
+    print(t["tid"], t["type"], t["fbeg"], t["xbeg"], t["ybeg"],
+          t["fend"], t["xend"], t["yend"])
 ```
 
 ## Ground truth
@@ -119,7 +170,8 @@ their first frame):
 
 ```python
 for o in s.objects():
-    print("G%d" % o["num"], o["class"], o["g"], o["frames"], o["utc"], o["s"], o["note"])
+    print("G%d" % o["num"], o["class"], o["g"], o["frames"],
+          o["utc"], o["s"], o["note"])
 ```
 
 `g` is the first frame, `frames` how many, `utc` the time of the first, `s` the duration in seconds. A label whose
@@ -134,7 +186,8 @@ store of the applications; `load()` only reads:
 ```python
 from meteorlink.recording import groundtruth
 
-store = groundtruth.Store("/data/nights/2026-12-13/East/ground_truth/ground_truth.json")
+cam = "/data/nights/2026-12-13/East"
+store = groundtruth.Store(cam + "/ground_truth/ground_truth.json")
 entries = store.load()
 ```
 
@@ -148,18 +201,29 @@ leave them to the applications.
 ```python
 from meteorlink.recording import segz
 
-r = segz.Reader("/data/nights/2026-12-13/East/recording/seg_20261213_200000.000000.binz")
-n = r.refresh()             # complete frames now; call again to follow a file that grows
-print(n, r.complete, r.w, r.h, r.fmt, r.fb)   # complete: False while the file has no footer
-data = r.read(0)            # the original bytes of frame 0, checked against its CRC
+rec = "/data/nights/2026-12-13/East/recording"
+r = segz.Reader(rec + "/seg_20261213_200000.000000.binz")
+n = r.refresh()     # complete frames now
+print(n, r.complete, r.w, r.h, r.fmt, r.fb)
+data = r.read(0)    # the original bytes of frame 0, checked against its CRC
+```
+
+`r.complete` is `False` while the file has no footer: it is being written, or was cut by a crash. To follow a file
+that grows, call `refresh()` again, or ask for the newest frame that reads back right:
+
+```python
+k, data = r.latest()    # the number of the frame, and its bytes
 ```
 
 For the folder that holds the segments (`recording/` of a camera), raw or compressed:
 
 ```python
-for p in segz.list_segments("/data/nights/2026-12-13/East/recording"):   # one file per segment, in time order
-    print(p, segz.frame_count(p) if segz.is_compressed(p) else "raw", segz.csv_path(p))
-print(segz.session_for(p))           # {w, h, fmt, fb} of a segment, from the session_*.json of its camera
+# one file per segment, in time order
+for p in segz.list_segments(rec):
+    n = segz.frame_count(p) if segz.is_compressed(p) else "raw"
+    print(p, n, segz.csv_path(p))
+# {w, h, fmt, fb} of a segment, from the session_*.json of its camera
+print(segz.session_for(p))
 ```
 
 `segz.read_frame(path, k)` reads frame `k` of a `.binz` through a cached `Reader`. Writing a new file (refused when
@@ -170,6 +234,15 @@ with segz.Writer("out.binz", r.w, r.h, r.fmt, r.fb, codec="zstd") as w:
     w.write(data)
 ```
 
+`segz.codec_available("zstd")` says what this Python can do with a codec: `(can compress, can decompress, the
+library used)`. `codec` is `"zstd"`, `"lz4"` (the `lz4` package to compress; a slow decoder is built in) or `"none"`.
+
+!!! tip "Faster with the C module"
+    When the installer has built `meteorlink/recording/fastpix.so` (step `decoder`), the 12-bit packed frames
+    (`Mono12p`) of a `.binz` are unpacked in C: `read()`, `frame()` and `pixels()` are faster, and give the same
+    bytes. Nothing to import nor to set; without the module, Python does the same work
+    ([Reading the frames faster](formats.md#reading-the-frames-faster)).
+
 ## FMDT per-frame logs
 
 `logz` reads a `frame_logs.logz`, the texts FMDT wrote for each frame ([specification](../fmdt-log-format.md)):
@@ -177,54 +250,65 @@ with segz.Writer("out.binz", r.w, r.h, r.fmt, r.fb, codec="zstd") as w:
 ```python
 from meteorlink.recording import logz
 
-r = logz.Reader("/data/nights/2026-12-13/East/fmdt/live/20261213_174951_run_1/frame_logs.logz")
-print(r.frames, r.complete)          # frames held; False while the file has no footer
-text = r.read(1998)                  # bytes of 01998.txt, or None when this frame has no log
-for frame, text in r:                # every frame, in order
+run = "/data/nights/2026-12-13/East/fmdt/live/20261213_174951_run_1"
+r = logz.Reader(run + "/frame_logs.logz")
+print(r.frames, r.complete)   # frames held; False while there is no footer
+text = r.read(1998)           # bytes of 01998.txt, or None: no log
+for frame, text in r:         # every frame, in order
     ...
 ```
 
 A folder of `NNNNN.txt` packed into one file, then checked byte for byte (the folder is not touched):
 
 ```python
-frames, text_bytes, file_bytes = logz.pack("/path/to/log_folder", "frame_logs.logz")
-logz.verify("frame_logs.logz", "/path/to/log_folder")
+logs = "/path/to/log_folder"
+frames, text_bytes, file_bytes = logz.pack(logs, "frame_logs.logz")
+logz.verify("frame_logs.logz", logs)
 ```
 
 `logz.Writer` writes frames one by one, in increasing order; `logz.unpack` writes the files back in a new folder.
 
 ## Command line tools
 
-Two scripts of the folder `tools/` of the repository ([tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md));
-they never delete nor overwrite a file. Both take the folder of a camera or a whole night (every camera of it). A third one, `tools/night.py migrate`, moves a night of an older layout
-into the current one: [The folder of a night](night-layout.md#moving-an-older-night-into-layout-3).
+Three scripts of the folder `tools/` of the repository
+([tools/README.md](https://github.com/kouchy/meteorlink/blob/main/tools/README.md)); they never delete nor overwrite a
+file. `segz.py` and `logz.py` take the folder of a camera or a whole night (every camera of it). Each prints its
+options with `--help`.
 
-`tools/segz.py`, the compressed segments:
-
-| Command | What |
-|---|---|
-| `tools/segz.py info FILE.binz...` | header, frame count, closed or not, ratio |
-| `tools/segz.py compress SRC... [--codec CODEC] [--level N] [--transform T] [--out DIR] [--jobs N] [--verify]` | `seg_*.bin` to `seg_*.binz` (`zstd` by default, `lz4` or `none`), next to the source or in `--out` |
-| `tools/segz.py decompress SRC... [--out DIR]` | `seg_*.binz` to `seg_*.bin`, byte for byte the original |
-| `tools/segz.py verify SRC... [--against RAW]` | decode every frame and check its CRC; `--against`: compare with the raw segment, or the folder that holds the raw segments of the same names (the `recording/` folder itself) |
-| `tools/segz.py recover FILE.binz --out DIR` | a closed copy of a segment that was not closed (crash) |
-| `tools/segz.py bench` | speed of this Python implementation on synthetic dark frames |
-
-`tools/logz.py`, the FMDT per-frame logs:
+`python3 tools/segz.py`, the compressed segments ([every option](../segment-format.md#9-command-line)):
 
 | Command | What |
 |---|---|
-| `tools/logz.py info FILE.logz...` | what a `.logz` holds |
-| `tools/logz.py pack LOG_FOLDER --out FILE.logz [--frames N] [--level N]` | a folder of `NNNNN.txt` to one `.logz` |
-| `tools/logz.py pack-night NIGHT [--jobs N] [--dry-run] [--run NAME] [--out OTHER_NIGHT]` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified |
-| `tools/logz.py verify FILE.logz --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
-| `tools/logz.py unpack FILE.logz --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
-| `tools/logz.py cat FILE.logz FRAME` | print the log of one frame |
+| `info FILE...` | header, frame count, closed or not, ratio |
+| `compress SRC...` | `seg_*.bin` to `seg_*.binz` (`--codec zstd` by default, `lz4` or `none`), next to the source or in `--out DIR`; `--jobs N`, `--verify` |
+| `decompress SRC...` | `seg_*.binz` to `seg_*.bin`, byte for byte the original; `--out DIR`, `--jobs N` |
+| `verify SRC...` | decode every frame and check its CRC. `--against RAW` also compares with the raw segment, or with the folder that holds the raw segments of the same names (the `recording/` folder itself); `--allow-unclosed`, `--jobs N` |
+| `recover SRC... --out DIR` | a closed copy of a segment that was not closed (crash) |
+| `bench` | speed of this Python implementation on synthetic dark frames |
+
+`python3 tools/logz.py`, the FMDT per-frame logs ([every option](../fmdt-log-format.md#4-the-command-line)):
+
+| Command | What |
+|---|---|
+| `info FILE...` | what a `.logz` holds |
+| `cat FILE FRAME` | print the log of one frame |
+| `pack LOG_FOLDER --out FILE` | a folder of `NNNNN.txt` to one `.logz`; `--frames N`, `--level N` |
+| `pack-night NIGHT` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified; `--jobs N`, `--dry-run`, `--run NAME`, `--out OTHER_NIGHT`, `--frames N`, `--level N` |
+| `verify FILE --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
+| `unpack FILE --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
+
+`python3 tools/night.py migrate` moves a night of an older layout into the current one:
+[The folder of a night](night-layout.md#moving-an-older-night-into-layout-3).
+
+A few uses:
 
 ```bash
-python3 tools/segz.py info seg_20261213_200000.000000.binz      # what a segment holds
-python3 tools/segz.py verify NIGHT/East --against RAW/East/recording   # the .binz hold the frames of the .bin of that folder
-python3 tools/logz.py cat frame_logs.logz 1200                  # the log of FMDT for frame 1200
+# what a segment holds
+python3 tools/segz.py info seg_20261213_200000.000000.binz
+# the .binz hold the frames of the .bin of that folder
+python3 tools/segz.py verify NIGHT/East --against RAW/East/recording
+# the log of FMDT for frame 1200
+python3 tools/logz.py cat frame_logs.logz 1200
 python3 tools/logz.py info frame_logs.logz
 ```
 

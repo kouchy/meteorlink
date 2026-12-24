@@ -8,8 +8,8 @@ speaker, jack...) and/or by the browsers, as set in the sound mixer (Machine tab
   measured with a Bluetooth speaker), mixes the sounds asked for, and closes after 25 s without sound (the speaker
   battery: no permanent stream).
 - Events (the machine): a thread reads the dashboard status every 5 s (alerts: new error / warning / reminder before the
-  end, error repeated while active and not acknowledged) and the meteors/ folder of the running night every 0.25 s:
-  FMDT creates a clip file as soon as it classifies a track as a meteor, so the sound comes a few tenths of a second
+  end, error repeated while active and not acknowledged) and the clips folder (fmdt/meteor_clips) of the running night
+  every 0.25 s: FMDT creates a clip file as soon as it classifies a track as a meteor, so the sound comes a few tenths of a second
   after FMDT's decision (the page used to see it at its next status poll, 1 to 6 s).
 
 Nothing here touches the acquisition or FMDT; every failure is logged and swallowed.

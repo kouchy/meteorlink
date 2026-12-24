@@ -6,7 +6,7 @@ that will run."""
 
 import re
 
-FMDT_PARAMS = [  # key, run_night.sh variable, FMDT option, (min, max), integer?
+FMDT_PARAMS = [  # key, variable of the night runner, FMDT option, (min, max), integer?
     ("hyst_lo", "FMDT_HYST_LO", "--ccl-hyst-lo", (0, 255), True),
     ("hyst_hi", "FMDT_HYST_HI", "--ccl-hyst-hi", (0, 255), True),
     ("knn_d", "FMDT_KNN_D", "--knn-d", (1, 1000), False),

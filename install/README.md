@@ -143,7 +143,7 @@ On the machine: `avahi-browse -art` (package `avahi-utils`) lists what is publis
   for `mdns` (`/etc/avahi/avahi-daemon.conf` of the package).
 - **`--yes`** answers every question with its default: installs what is required or recommended and missing, keeps whatever exists,
   skips the optional steps but those of use on this machine (Basler, GPS, usbfs; `--optional` installs them all). It never runs a dangerous step and never gives a secret.
-- **Dangerous steps** (`chrony-gps`, `hostname`, `wifi-ap`, `net-roles`, `firewall`) print a warning and want the word `yes`.
+- **Dangerous steps** (`chrony-gps`, `network-manager`, `hostname`, `wifi-ap`, `net-roles`, `firewall`) print a warning and want the word `yes`.
 - **Cloned folders** are never cloned again or reset. When the folder exists: keep / pull (fast-forward only) / skip.
   The address is a parameter: `--fmdt-repo` (or `FMDT_REPO`), branch `FMDT_REF` (default `develop`, the branch
   that builds `fmdt-detect-opt-no-fail`). A `git@`

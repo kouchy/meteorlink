@@ -1,15 +1,27 @@
 # Keyboard shortcuts
 
-The viewer of a night is the same code in MeteorLink Campaign (tab **Viewer**) and in MeteorLink Catalog
-(the viewer of a session), so its keys are the same in both. The page lists them itself: the key ++question++, or
-the keyboard button next to the **Source** list, opens the sheet. The tables below follow that sheet
-(`static/app/replay/overlays.js`, list `KEYS`) and the key handler (`static/app/replay/navigate.js`).
+The viewer of a night is the same in MeteorLink Campaign (tab **Viewer**) and in MeteorLink Catalog (the viewer of a
+session), so its keys are the same in both. The page lists them itself: the key ++question++, or the keyboard button
+next to the **Source** list, opens the sheet. This page follows that sheet, and adds what it leaves out.
+
+The five keys to know first:
+
+| Keys | What |
+|---|---|
+| ++space++ | play / pause |
+| ++arrow-left++ / ++arrow-right++ | one frame back / forward |
+| ++n++ / ++p++ | next / previous meteor |
+| ++h++ | hide / show what is drawn over the image |
+| ++question++ | every shortcut, in the page |
 
 !!! info "macOS"
-    Where a table says ++ctrl++, the ++cmd++ key works too: the code accepts either. The other keys are the same.
+    Where a table says ++ctrl++, the ++cmd++ key works too. The other keys are the same.
 
-The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, and nothing with ++ctrl++,
-++cmd++ or ++alt++ held, except undo and redo.
+!!! tip "When the keys do nothing"
+    The keys of the viewer do nothing while the cursor is in a text field or a drop-down list, and nothing with
+    ++ctrl++, ++cmd++ or ++alt++ held, except undo and redo. A list in which you chose with the mouse (Source, Speed,
+    refresh, Resolution…) gives the keyboard back at once. A list reached with ++tab++ and changed with its own arrows
+    keeps the keyboard, to go on choosing: click the image to leave it.
 
 ## Viewer of a night
 
@@ -45,7 +57,7 @@ The keys of the viewer do nothing while the cursor is in a text field or a drop-
 | ++a++ | add an object at this frame |
 | left click in the image | on an object: select it; while aiming (++s++, ++e++, ++k++): place the point, or pick the track |
 | ++"["++ / ++"]"++ | first / last frame of the selected label = this frame |
-| ++s++ / ++e++ | place the start / end point in the image (then click it) |
+| ++s++ / ++e++ | place the start / end point in the image (then click it): the cursor is a square for the start, a circle for the end |
 | ++k++ | link FMDT tracks to the selected label (then click the markers) |
 | ++del++ | delete the selected label |
 | ++q++ / ++esc++ | unselect, or leave the aim (in full screen ++esc++ leaves the full screen first: use ++q++) |
@@ -69,8 +81,9 @@ The keys of the viewer do nothing while the cursor is in a text field or a drop-
 | ++shift++ + drag a handle | moves the point freely (position only) |
 | ++shift++ + click on ◀ or ▶ of the playback bar | 25 steps, as ++shift+arrow-left++ / ++shift+arrow-right++ |
 | drag an end of the selected label in the ground truth lane | its first or last frame |
-| ++esc++ | closes the *Image* and *Draw* panels and the *Show*, *Columns*, *Stats* lists when one is open; in Campaign also the list of the cameras (the camera button above the image) and the bubble of the frame rate shown |
-| a click elsewhere | closes the list of the cameras and the bubble of the frame rate |
+| ++esc++ | closes the *Image* and *Draw* panels, the *Show*, *Columns*, *Stats* lists and the bubble of the images per second when one is open; in Campaign also the list of the cameras (**Camera ▾**, above the image of a preview) |
+| a click on the images per second | opens its bubble: where the time of a refresh goes; a click elsewhere closes it |
+| a click elsewhere | closes the list of the cameras |
 
 ### Panels of the viewer (mouse)
 
@@ -118,6 +131,17 @@ keys win over those of the tab.
 | ++esc++ | close (in full screen ++esc++ leaves the full screen first: use ++x++) |
 | click outside the player | close |
 
+## On a touch screen
+
+MeteorLink Campaign on a screen under 700 px wide (a phone):
+
+| Finger | What |
+|---|---|
+| a long press on a button or a value | its explanation (what a mouse shows by hovering); a short tap does it too on what is not a control |
+| one finger on the timeline of the Viewer | go to this frame, travel along the night |
+| two fingers on the timeline, spread or pinched | zoom in / out |
+| two quick taps on the timeline | the whole timeline |
+
 ## Other parts of MeteorLink Campaign
 
 | Where | Keys or mouse | What |
@@ -139,6 +163,7 @@ keys win over those of the tab.
 | Start → camera presets | ++enter++ in the name field | save the preset |
 | Monitor → Files & folders, list of the acquisitions | ++arrow-down++ / ++arrow-up++ | open the list, then move in it |
 | Monitor → Files & folders, list of the acquisitions | ++enter++ / ++esc++, or a click elsewhere | take the acquisition marked / close the list |
+| Monitor → tile Power, bubble of the USB devices | ++esc++ or a click elsewhere | close the bubble |
 | header, full screen button | ++esc++ | leave the full screen (the browser) |
 
 ## Pages of MeteorLink Catalog

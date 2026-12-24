@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 360" role="img" aria-labelledby="t d">
+  <title id="t">A core dedicated to a camera</title>
+  <desc id="d">When dedicated cores are chosen in the Processor section of the Machine tab, the night runner takes a free core for its camera and starts the driver with the variable METEORLINK_DEDICATED_CPUS, here 3. The driver moves its thread that takes the frames to that core by itself. Once the driver has run 8 seconds the runner checks that a thread is there, else it gives the core back. On a processor of four cores, core 3 then holds only the thread that takes the frames and those its library creates; the other threads of the driver, FMDT, the packing of its logs, the night runner and Campaign stay on cores 0, 1 and 2. Two cores at least are never given.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="359" rx="12"/>
+  <rect class="box" x="20" y="20" width="215" height="70" rx="6"/>
+  <text class="h" x="127.5" y="42.5" text-anchor="middle">Machine, Processor</text>
+  <text class="s" x="127.5" y="59.5" text-anchor="middle">Dedicated cores:</text>
+  <text class="s" x="127.5" y="76.5" text-anchor="middle">Automatic or Chosen</text>
+  <rect class="app" x="262" y="20" width="215" height="70" rx="6"/>
+  <text class="h" x="369.5" y="42.5" text-anchor="middle">Night runner</text>
+  <text class="s" x="369.5" y="59.5" text-anchor="middle">takes a free core</text>
+  <text class="s" x="369.5" y="76.5" text-anchor="middle">for its camera</text>
+  <rect class="app" x="504" y="20" width="235" height="70" rx="6"/>
+  <text class="h" x="621.5" y="42.5" text-anchor="middle">Driver, started with</text>
+  <text class="c" x="621.5" y="59.5" text-anchor="middle">METEORLINK_DEDICATED_CPUS=3</text>
+  <text class="s" x="621.5" y="76.5" text-anchor="middle">moves its frame thread there</text>
+  <rect class="box" x="766" y="20" width="214" height="70" rx="6"/>
+  <text class="h" x="873" y="42.5" text-anchor="middle">Runner, 8 s later</text>
+  <text class="s" x="873" y="59.5" text-anchor="middle">a thread is there: kept;</text>
+  <text class="s" x="873" y="76.5" text-anchor="middle">none: the core is given back</text>
+  <path class="ln" d="M235 55H260" marker-end="url(#a)"/>
+  <path class="ln" d="M477 55H502" marker-end="url(#a)"/>
+  <path class="ln" d="M739 55H764" marker-end="url(#a)"/>
+  <rect class="group" x="20" y="124" width="960" height="216" rx="8"/>
+  <text class="s" x="36" y="148">A processor of four cores during the night of one camera</text>
+  <rect class="box" x="40" y="162" width="620" height="124" rx="6"/>
+  <text class="h" x="350" y="203" text-anchor="middle">Cores 0, 1 and 2: everything else of MeteorLink</text>
+  <text class="s" x="350" y="220" text-anchor="middle">the other threads of the driver: the disk, the FMDT feed</text>
+  <text class="s" x="350" y="237" text-anchor="middle">FMDT, the packing of its logs, the night runner, Campaign</text>
+  <text class="s" x="350" y="254" text-anchor="middle">two cores at least always stay on this side</text>
+  <rect class="ok" x="700" y="162" width="260" height="124" rx="6"/>
+  <text class="h" x="830" y="203" text-anchor="middle">Core 3: the camera</text>
+  <text class="s" x="830" y="220" text-anchor="middle">the thread that takes the frames</text>
+  <text class="s" x="830" y="237" text-anchor="middle">and those its library creates;</text>
+  <text class="s" x="830" y="254" text-anchor="middle">nothing else of MeteorLink</text>
+  <path class="ln" d="M621 90V107H830V160" marker-end="url(#a)"/>
+  <text class="s" x="40" y="316">The other programs of the machine may still run on core 3: only MeteorLink keeps off it.</text>
+</svg>

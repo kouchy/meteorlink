@@ -1,7 +1,8 @@
 """The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder).
 
 unsplit12p(), planes(), frame() and bitplanes() are None when they cannot be used: library not built, built from another version of fastpix.c
-or for another processor, wrong on the small frame it is tried on; planes() alone when it was built without libzstd, or without numpy.
+or for another processor, wrong on the small frame it is tried on. planes() and frame() are None too when it was built without
+libzstd; planes(), frame() and bitplanes() without numpy.
 segz.py then does the same work with Python and numpy."""
 
 import ctypes

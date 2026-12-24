@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
+  <title id="t">What a camera driver writes, and when</title>
+  <desc id="d">The driver takes each frame of the camera, gives it its UTC time from the host clock, the frame counter and the clock of the camera, and keeps it in a pool in memory. Once, when the camera is open, it writes acquisition/session_UTC.json and the settings in config. For every frame it appends the frame to recording/seg_UTC.bin or .binz and one row to the .csv of that segment, a new pair of files every --segment-s seconds; it also sends the frame in 8 bits to FMDT through a FIFO and adds a row to fmdt/live/fmdt_index.csv. Every 10 seconds it writes a status line on its standard error, which whoever started it keeps in acquisition/acquisition.log, and at the end it writes acquisition/summary_UTC.txt.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="423" rx="12"/>
+  <rect class="box" x="20" y="186" width="140" height="52" rx="6"/>
+  <text class="h" x="90" y="208" text-anchor="middle">Camera</text>
+  <text class="s" x="90" y="225" text-anchor="middle">frames</text>
+  <rect class="app" x="200" y="130" width="210" height="164" rx="6"/>
+  <text class="h" x="305" y="174" text-anchor="middle">Driver: acquire</text>
+  <text class="s" x="305" y="191" text-anchor="middle">each frame gets its UTC</text>
+  <text class="s" x="305" y="208" text-anchor="middle">time (host clock), the</text>
+  <text class="s" x="305" y="225" text-anchor="middle">frame counter and the</text>
+  <text class="s" x="305" y="242" text-anchor="middle">clock of the camera, then</text>
+  <text class="s" x="305" y="259" text-anchor="middle">waits in the RAM pool</text>
+  <path class="ln" d="M160 212H198" marker-end="url(#a)"/>
+  <rect class="group" x="450" y="20" width="530" height="96" rx="8"/>
+  <text class="s" x="466" y="44">Once, when the camera is open</text>
+  <rect class="box" x="464" y="52" width="246" height="52" rx="6"/>
+  <text class="c" x="587" y="74" text-anchor="middle">acquisition/session_&lt;UTC&gt;.json</text>
+  <text class="s" x="587" y="91" text-anchor="middle">frame size, format, settings</text>
+  <rect class="box" x="722" y="52" width="246" height="52" rx="6"/>
+  <text class="c" x="845" y="74" text-anchor="middle">config/camera_config*</text>
+  <text class="s" x="845" y="91" text-anchor="middle">the settings given, and as taken</text>
+  <rect class="group" x="450" y="130" width="530" height="164" rx="8"/>
+  <text class="s" x="466" y="154">For every frame; a new .bin and .csv pair every --segment-s (120 s)</text>
+  <rect class="box" x="464" y="162" width="246" height="52" rx="6"/>
+  <text class="c" x="587" y="184" text-anchor="middle">recording/seg_&lt;UTC&gt;.bin|.binz</text>
+  <text class="s" x="587" y="201" text-anchor="middle">the frame as the camera gave it</text>
+  <rect class="box" x="722" y="162" width="246" height="52" rx="6"/>
+  <text class="c" x="845" y="184" text-anchor="middle">recording/seg_&lt;UTC&gt;.csv</text>
+  <text class="s" x="845" y="201" text-anchor="middle">one row: time, counter, index</text>
+  <rect class="box" x="464" y="226" width="246" height="52" rx="6"/>
+  <text class="h" x="587" y="248" text-anchor="middle">FIFO to FMDT</text>
+  <text class="s" x="587" y="265" text-anchor="middle">the frame converted to 8 bits</text>
+  <rect class="box" x="722" y="226" width="246" height="52" rx="6"/>
+  <text class="c" x="845" y="248" text-anchor="middle">fmdt/live/fmdt_index.csv</text>
+  <text class="s" x="845" y="265" text-anchor="middle">one row per frame sent to FMDT</text>
+  <rect class="group" x="450" y="308" width="530" height="96" rx="8"/>
+  <text class="s" x="466" y="332">Every 10 s, then once at the end</text>
+  <rect class="box" x="464" y="340" width="246" height="52" rx="6"/>
+  <text class="c" x="587" y="362" text-anchor="middle">acquisition/acquisition.log</text>
+  <text class="s" x="587" y="379" text-anchor="middle">stderr, kept by the night runner</text>
+  <rect class="box" x="722" y="340" width="246" height="52" rx="6"/>
+  <text class="c" x="845" y="362" text-anchor="middle">acquisition/summary_&lt;UTC&gt;.txt</text>
+  <text class="s" x="845" y="379" text-anchor="middle">the counts of the acquisition</text>
+  <path class="ln" d="M410 160H430V68H448" marker-end="url(#a)"/>
+  <path class="ln" d="M410 212H448" marker-end="url(#a)"/>
+  <path class="ln" d="M410 264H430V356H448" marker-end="url(#a)"/>
+</svg>

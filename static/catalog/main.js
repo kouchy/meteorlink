@@ -587,7 +587,7 @@ async function datasetView(id) {
       <p>The recordings served now become <b>version ${nextV}</b>, dated today (UTC): their fingerprints, below, are written in the description.
         A version cannot be taken back from the site: it is how the dataset is cited.</p>
       <label class="wide">What this version holds, or what changed <span class="muted">(shown with it)</span>
-        <textarea id="v_note" rows="2" maxlength="500" placeholder="${vs.length ? 'e.g. night 14 added; night 12 compressed (the same frames)' : 'e.g. First release: the two nights.'}"></textarea></label>
+        <textarea id="v_note" rows="2" maxlength="500" placeholder="${vs.length ? 'e.g. night 14 added' : 'e.g. First release: the two nights.'}"></textarea></label>
       <div class="scroll"><table class="data"><thead><tr><th>session</th><th>fingerprint</th></tr></thead><tbody>
         ${d.sessions.map(s => `<tr><td>${esc(s.title || s.id)}</td><td class="mono">${esc(fpShort(s.fingerprint || ''))}…</td></tr>`).join('')}</tbody></table></div>
       <p class="note">Fingerprint of the dataset: <span class="mono">${esc(fpShort(d.fingerprint))}…</span></p>`});

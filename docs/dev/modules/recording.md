@@ -27,7 +27,7 @@ Everything that reads a recorded night, shared by Campaign and the Catalog: the 
 
 ## How it fits together
 
-Two ways into a recording. The **viewer** (`review.review`, behind the routes `/api/replay/*` and `/api/gt*` of both
+Two ways into a recording. The **viewer** (`recording.review`, behind the routes `/api/replay/*` and `/api/gt*` of both
 applications) opens the folder of a camera (`<night>/<camera>/`, or a night of layout 2) as a *night*, a timeline of frames numbered `g` with its detections and labels. The
 **readers** (`formats`) open a folder as a *session* with a small fixed interface: the Catalog indexes and
 fingerprints through them, and users read their data with them ([The Python package](../../users/python.md)).
@@ -47,6 +47,8 @@ flowchart TB
   proposal --> gt
   rv --> video[video] --> overlay[overlay]
   rv --> frames[frames] --> segz
+  frames -- "the slow steps, in C" --> native["native: fastpix.c"]
+  segz --> native
   formats["formats: open_session"] --> seg["formats.segments"] --> replay
   formats --> fr
   logz[logz] -- "codecs" --> segz
@@ -119,14 +121,16 @@ recognises the folder.
 
 ### replay and review: the viewer of a night
 
-`replay.Night` indexes the segments of a night folder (`refresh()` follows a night being recorded), reads frame `g`
-and locates it (`locate(g)` → index of the segment, the segment, frame in it). `replay.detections(night)` places the
+`replay.Night` indexes the segments of a night folder (`refresh()` follows a night being recorded, `refresh_tail()`
+does it at the price of one `stat` for the live image), locates frame `g` (`locate(g)` → index of the segment, the
+segment, frame in it) and reads it: `frame(g)` gives its original bytes, `view(g)` what is fastest to display
+([below](#a-frame-from-the-disk-to-the-bytes-sent)). `replay.detections(night)` places the
 FMDT runs on that timeline: exact for the runs that ended (`tracks.txt` and `fmdt_index.csv`), and for a run still
 going on, exact from the per-frame logs of FMDT when the application follows them (`set_follow(True)`, Campaign),
 else approximate from the time of the clip files. `rmsnight.night_of(folder)` returns a `Night` for
 our segments, an `RmsNight` or a `VideoNight` for the others, so the page shows them all the same way.
 
-`review.review` holds what the routes call: `replay_sources`, `replay_info`, `replay_frame`, `replay_video` and the
+`recording.review` holds what the routes call: `replay_sources`, `replay_info`, `replay_frame`, `replay_video` and the
 ground truth (`gt_list`, `gt_save`, `gt_delete`, `gt_undo`, `gt_redo`, `gt_proposal`, `gt_export`). Each takes the
 query or the JSON body of the request and returns the answer (or `(code, answer)` for a POST). Nights and detections
 are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is indexed once.
@@ -136,7 +140,7 @@ are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is ind
 Nothing else in the package builds a path inside a night: `layout.Paths(folder)` gives the folders of a camera
 (`p.recording`, `p.acquisition`, `p.config`, `p.time`, `p.runs` for `fmdt/live`, `p.clips` for
 `fmdt/meteor_clips`, `p.ground_truth`) and two files (`p.fmdt_index`, `p.gt_file`); a flat folder (a night of
-layout 1, an extract of the Catalog) is read as it is, everything at its root. `layout.cameras_of(night)` lists the folders of the cameras of a night of layout 3,
+layout 1, an extract of the Catalog) is read as it is: everything at its root, the FMDT runs in `fmdt/`, the clips in `meteors/`. `layout.cameras_of(night)` lists the folders of the cameras of a night of layout 3,
 `layout.night_name(start_utc, tz)` names a night after the date of its evening. The module is also the code of
 `tools/night.py migrate` ([Night layout](../../users/night-layout.md#moving-an-older-night-into-layout-3)).
 
@@ -205,9 +209,153 @@ check_fmdt_params({"hyst_lo": 120, "hyst_hi": 110, "knn_d": 10, "trk_ddev": 4})
 # (None, '--ccl-hyst-lo must be <= --ccl-hyst-hi')
 ```
 
-The other modules: `frames` unpacks the pixel formats (Mono8, Mono12p, Mono12, Mono16) and makes the display image
-and its PNG; `video` and `overlay` make the MP4 extracts of the viewer (ffmpeg, never through a shell); `rms_write`
-writes FF and FTPdetectinfo files.
+The other modules: `frames` unpacks the pixel formats (Mono8, Mono12p, Mono12, Mono16) and makes the image a page
+shows, as a PNG or in a compact form (next section); `native` loads the optional C module that does the slow steps
+of it; `video` and `overlay` make the MP4 extracts of the viewer (ffmpeg, never through a shell); `rms_write` writes
+FF and FTPdetectinfo files.
+
+## A frame, from the disk to the bytes sent
+
+The Viewer asks for one frame at a time (`/api/replay/frame.png`, answered by `review.replay_frame`). On a small
+machine this path decides how many images per second the Viewer shows, so every step of it is timed and sent with
+the image (`srv` in the `X-Frame-Meta` header): the Viewer shows them when you click its images per second. What the
+page does with the answer is in [Front end](front.md#a-frame-from-the-answer-to-the-canvas).
+
+Read the picture from top to bottom: one record is read, one of three ways gives its pixels, one function makes the
+image, and the image leaves in one of two forms.
+
+![A frame on the machine: its record is read, then fastpix_planes, fastpix_frame or Python give its pixels, display_image makes the image, and it is sent as a compact form or as a PNG](../../assets/diagrams/dev-recording-frame-machine.svg){ width="100%" }
+
+| Step | Code | What it does, and why that way |
+|---|---|---|
+| 1. Find the frame | `Night.locate(g)`; for the live image (`g < 0`) `Night.refresh_tail()` first | a search in the list of the first frame of each segment gives the segment and the frame `k` in it |
+| 2. Read its record | `segz.Reader.read_record(k)` | one seek to the offset the index gives, 16 bytes of record header, then the payload. A raw `.bin` segment has no record: `frame_bytes` are read at `k × frame_bytes`, and steps 2 and 3 end there |
+| 3. Decompress and check | `segz.Reader.view(k)` | the three ways of the table below; the CRC-32 of the frame is always checked |
+| 4. Make the image | `frames.display_image` | the 8 high bits of each pixel, the digital gain (it brings the low bits in), the levels as a table of 256 values, one pixel kept in `f` (Resolution 1/`f`) |
+| 5. Pack it | `frames.planes_of`, or a PNG | the compact form when the page asks `pack=zstd` or `pack=deflate` and numpy is there, else a PNG |
+| 6. Answer | `get_replay_frame` of `meteorlink/web.py` | the body, and the facts of the frame in `X-Frame-Meta`. During a night this work runs at a low priority, one image at a time for four processors (`machine/cores.py`, `Gate`): the camera comes first |
+
+### Three ways to the pixels
+
+`Reader.view(k)` picks the fastest way the segment and the machine allow. All three check the CRC-32 of the original
+frame; a frame the C module refuses goes through `Reader.read`, which says what is wrong.
+
+| The segment | Way | What comes out |
+|---|---|---|
+| zstd, `Mono12p` stored split (transform 1) | `fastpix_planes`, in C | a `segz.View`: the two planes as they are stored. The frame itself is never kept |
+| zstd, stored as it is (transform 0: `Mono8`, `Mono12`, `Mono16`) | `fastpix_frame`, in C | a `segz.Pixels`: the bytes of the frame in the numpy array they were decompressed into, no copy |
+| anything else (lz4, bit planes, no codec), or no C module | `Reader.read`, in Python | a `segz.Frame`: the original bytes, with `planes` beside them when the segment is stored split |
+
+Why a C module (`fastpix.c`, loaded by `native.py` through ctypes):
+
+- **One pass over the memory.** On a Raspberry Pi 5 the memory, not the processor, limits the images per second.
+  `fastpix_frame` decompresses straight into the array the image is made from (`np.empty`: not filled with zeros
+  first) and computes the CRC by pieces of 1 MB while they are still in the cache. `fastpix_planes` decompresses into
+  the planes; the CRC is the one of the original frame, so the frame is rebuilt by pieces of 8192 pairs of pixels in
+  a small buffer, only to be checked, and thrown away.
+- **The other threads run meanwhile.** A call through ctypes releases the lock of the interpreter: several images
+  are made at once, and the status of the page is answered during it.
+- **The CRC by the processor.** On ARM64 Linux (built with GCC) the CRC-32 instruction is used when the processor
+  has it (asked when the function runs); elsewhere zlib computes it.
+- **Plain C, no intrinsics.** At `-O3` the compiler makes vector code of the loops, as fast as intrinsics written by
+  hand (measured with NEON on a Raspberry Pi 5). No `-march=native`: the library must run on another machine of the
+  same kind. On x86-64 Linux with GCC, each loop exists in two versions (AVX2 and plain) and the right one is chosen
+  when the library is loaded.
+
+Measured on a Raspberry Pi 5:
+
+| What | With the C module | Without |
+|---|---|---|
+| a compressed `Mono12p` frame decompressed and checked for display | 5 ms | about 20 ms |
+| a compressed `Mono8` frame, during a night | 5 ms | 17 ms |
+| the bit planes of an image for the page | 4 ms | 14 ms |
+| a full 1920 × 1200 image ready | 15 ms | 24 ms |
+| the same when the page asks four at once, each | 10 ms | 35 ms |
+
+The module is optional. `native.py` loads `fastpix.so` when the installer built it (step `decoder`), refuses a
+library built from another version of the file (`fastpix_abi()` must be `native.ABI`, 2 today) and tries each
+function once on a few bytes; what cannot be used is `None`, and Python does the same work (the two ways in C
+also need numpy).
+`dev/test_display.py` builds the module with the compiler it finds and checks that both ways give the same bytes.
+
+### split12p: the image is already in the file
+
+A `Mono12p` frame packs two pixels of 12 bits in three bytes. Before zstd, the writer applies the `split12p`
+transform ([segment format](../../segment-format.md), section 2.1): first the 8 high bits of every pixel,
+then the 4 low bits, two pixels a byte. Follow the four pixels of the picture through the two forms:
+
+![Four pixels of 12 bits, 0A3 0A7 0A1 1F4: Mono12p stores them as A3 70 0A A1 40 1F; split12p stores the high plane 0A 0A 0A 1F, then the low plane 73 41](../../assets/diagrams/dev-recording-split12p.svg){ width="100%" }
+
+```python
+from meteorlink.recording import segz
+
+raw = segz.pack_mono12p([0x0A3, 0x0A7, 0x0A1, 0x1F4])   # a3 70 0a a1 40 1f
+planes = segz.split12p(raw)                             # 0a 0a 0a 1f | 73 41
+assert segz.unsplit12p(planes) == raw
+```
+
+Two gains from one choice. The high plane of a dark sky is almost constant and the noise stays in the low plane, so
+zstd compresses better. And the high plane *is* the image a page shows at gain ×1: `display_image` takes the first
+`width × height` bytes of `View.planes` as they are, and reads the low plane only when a gain is asked.
+
+### The compact form: bit planes
+
+A PNG of a noisy sky is large, and making it is slow. With `pack=zstd` or `pack=deflate`, `frames.planes_of` sends
+the image as **bit planes** instead: for each of the 8 bits, that bit of every pixel, 8 pixels a byte. The pixels
+are the values *before* the levels; the table of levels travels with them and the page applies it. A dark sky uses
+few values, so few planes, and each plane is mostly one value. Eight pixels of a dark sky with one bright pixel:
+
+![Eight pixels 10 10 11 10 12 10 10 138 as bit planes: bits 6, 5 and 4 are set in no pixel and are not sent; the five planes sent are the bytes 01 FF 08 F7 20, after the byte 8F that says which planes follow](../../assets/diagrams/dev-recording-bitplanes.svg){ width="100%" }
+
+What is compressed (zstd level 1, or zlib level 1 for deflate), in this order:
+
+```text
+bytes 0 to 255   the table of levels: value of a pixel -> grey shown
+byte 256         which planes follow: bit 7 set = the plane of the top bit is there
+then             each plane, (width × height + 7) // 8 bytes: rows after rows, the first pixel in the top bit
+```
+
+The planes are made in one pass: 8 pixels are read as one 64-bit word, and one multiplication gathers the same bit
+of each into one byte (`fastpix_bitplanes` in C, `frames.bit_planes` with numpy):
+
+```c
+out[j * len + g] = (uint8_t)((((x >> shift[j]) & 0x0101010101010101ULL) * 0x8040201008040201ULL) >> 56);
+```
+
+| Choice | Why |
+|---|---|
+| bit planes rather than a PNG | the same image in about 1.5 times fewer bytes with deflate, which matters on the Wi-Fi of a field machine |
+| zstd level 1 rather than deflate | 10 to 25 % smaller than deflate on the frames of the Geminids 2026, and 4 to 10 times faster to make |
+| the levels sent as a table | the planes do not depend on the levels: a dark sky keeps its few planes whatever the display settings |
+
+zstd is offered when Python has it (`compression.zstd`, Python 3.14 or newer); the compact form needs numpy. Without
+them the answer is a PNG, the same pixels (`dev/test_display.py` compares them).
+
+### Following a segment that grows
+
+During a night the last segment is being written while the Viewer reads it. A `segz.Reader` holds no open file and
+follows the file by its size:
+
+![A segment being written: header, whole records, a record not whole yet, and the place where the last scan stopped; a closed segment: header, records, index, footer](../../assets/diagrams/dev-recording-growing-segment.svg){ width="100%" }
+
+1. **The file has a footer** (it was closed): the last 32 bytes give the number of frames and where the index is.
+   The index, 8 bytes per frame, is read once, at the first frame asked. If it is damaged, the records are walked.
+2. **No footer** (being written, or cut by a crash): the records are walked from the header, 16 bytes at a time,
+   jumping over each payload. A record counts only when all its payload is in the file.
+3. **The file grew**: the walk goes on from where it stopped (`_scan_pos`), not from the start.
+4. **The file is shorter than before, or is another file under the same name** (a night started again in the same
+   folder, a segment compressed again): `segz.reader(path)` compares the inode and the size and makes a new `Reader`.
+
+For this to follow the camera, a frame must reach the file as soon as it is written. `segz.Writer.write` sends the
+record header and the payload in one `write` (a reader never sees a header without knowing where the record ends),
+then **flushes after every frame**. Without the flush, Python kept the frames in a buffer of the size of a block of
+the file system: 1 MB on an exFAT disk. Frames that compress well (35 kB) reached the disk 30 at a time, and the
+live image showed one image per second of a camera at 25.
+
+The live image is asked up to the frame rate of the camera, so the night itself is followed cheaply too.
+`Night.refresh()` reads every session file and looks at every segment; `Night.refresh_tail()` looks at the last
+segment only, one `stat`, and falls back on `refresh()` (at most every 0.1 s) when that segment did not grow: a new
+segment may have started. `dev/test_live_tail.py` checks that every frame written is seen at once.
 
 ## How detections and labels are paired
 
@@ -230,6 +378,8 @@ meteor that FMDT cut count as one true positive. `fmdt-check` does its own match
 | A new FMDT setting an operator may change | `fmdtparams.FMDT_PARAMS` (bounds), then `campaign/presets.py` (the presets), `campaign/nightrun.py` (the command line), the forms of Campaign and of the Catalog | `dev/test_runner.py`, `dev/test_catalog.py`; `dev/mock_server.py` |
 | What the viewer shows of a night | `review.replay_info` / `replay.detections` | `dev/test_segz.py`, `dev/test_rms.py`, `dev/test_formats_video.py`; the same answer from `dev/mock_server.py` |
 | A new video option | `video.settings` (checked), `video.make` | `dev/test_video.py` |
+| How a frame is decoded for display | `segz.Reader.view`, `native.py`, `fastpix.c`; a change of a C function changes `fastpix_abi()` and `native.ABI` together | `dev/test_display.py`; the measures of [Technical choices](../choices.md) |
+| The compact form of an image | `frames.planes_of`; the two decoders of the page, `planesImage` of `static/app/replay/overlays.js` and `zd_image` of `dev/zstd_wasm/zstd_wasm.c` (then `dev/zstd_wasm/build.sh`) | `dev/test_display.py`, `dev/test_wasm.py` |
 
 ## Reference
 

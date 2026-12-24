@@ -14,9 +14,9 @@ taken: the last good one stays, and the error is shown to the admins. rescue_adm
 and not changeable from the site) is always an admin, so that nobody is ever locked out.
 
     # roles.toml
-    [admin]                   # FMDT requests, and everything below
+    [admin]                   # versions, datasets, settings, roles, and everything below
     users = ["jdoe"]
-    [validator]               # publishes: descriptions, thumbnails, proposals of labels
+    [validator]               # publishes: descriptions, thumbnails, proposals of labels; FMDT requests
     groups = ["meteor"]
     [annotator]               # proposes labels
     groups = ["interns"]

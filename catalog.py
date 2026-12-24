@@ -57,7 +57,7 @@ def main():
                            "the site is meant to sit behind a front server that carries HTTPS)")
             p.add_argument("-v", "--verbose", action="store_true")
             p.add_argument("--dev-roles", action="store_true", help="development only: the page chooses its role in its "
-                           "header (visitor or admin), so anyone may be admin. Never on a public site: the accounts are "
+                           "header (visitor, annotator, validator or admin), so anyone may be admin. Never on a public site: the accounts are "
                            "the [accounts] of catalog.toml (the front server and the LDAP, docs/users/catalog/accounts.md)")
     a = ap.parse_args()
     if a.cmd == "serve":   # each line at once in the journal of the service, the code of the first installation too

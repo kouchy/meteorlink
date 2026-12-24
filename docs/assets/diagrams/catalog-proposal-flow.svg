@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 280" role="img" aria-labelledby="t d">
+  <title id="t">The way of a proposal of labels</title>
+  <desc id="d">A visitor labels in the viewer with Labels: Mine, kept in the browser, and sends them with Propose. The proposal waits as a file of the catalog folder. A validator decides each object in Administration, Proposals. The file of the proposal, with the decisions, is then opened with Proposal in the Viewer of MeteorLink Campaign on the night itself, where the accepted objects are written in the ground truth. After catalog.py index, the site publishes them.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="279" rx="12"/>
+  <text class="s" x="165" y="34" text-anchor="middle">You, in the viewer of a session</text>
+  <text class="s" x="500" y="34" text-anchor="middle">The site keeps it</text>
+  <text class="s" x="835" y="34" text-anchor="middle">Administration → Proposals</text>
+  <rect class="box" x="30" y="44" width="270" height="52" rx="6"/>
+  <text class="h" x="165" y="66" text-anchor="middle">1 · Label, with Labels: Mine</text>
+  <text class="s" x="165" y="84" text-anchor="middle">kept in your browser only</text>
+  <rect class="wait" x="365" y="44" width="270" height="52" rx="6"/>
+  <text class="h" x="500" y="66" text-anchor="middle">2 · The proposal waits</text>
+  <text class="s" x="500" y="84" text-anchor="middle">one file in proposals/</text>
+  <rect class="box" x="700" y="44" width="270" height="52" rx="6"/>
+  <text class="h" x="835" y="66" text-anchor="middle">3 · A validator decides</text>
+  <text class="s" x="835" y="84" text-anchor="middle">object by object, or all at once</text>
+  <text class="s" x="332" y="60" text-anchor="middle">Propose…</text>
+  <path class="ln" d="M300 70H363" marker-end="url(#a)"/>
+  <path class="ln" d="M635 70H698" marker-end="url(#a)"/>
+  <path class="ln" d="M835 96V178" marker-end="url(#a)"/>
+  <text class="s" x="822" y="142" text-anchor="end">a refused object goes no further</text>
+  <text class="s" x="835" y="250" text-anchor="middle">from the row of the proposal</text>
+  <text class="s" x="500" y="250" text-anchor="middle">The team, on the night itself</text>
+  <text class="s" x="165" y="250" text-anchor="middle">on the server of the Catalog</text>
+  <rect class="box" x="700" y="180" width="270" height="52" rx="6"/>
+  <text class="h" x="835" y="202" text-anchor="middle">4 · File</text>
+  <text class="s" x="835" y="220" text-anchor="middle">the proposal, with the decisions</text>
+  <rect class="app" x="365" y="180" width="270" height="52" rx="6"/>
+  <text class="h" x="500" y="202" text-anchor="middle">5 · Proposal… in Campaign</text>
+  <text class="s" x="500" y="220" text-anchor="middle">accepted objects join the ground truth</text>
+  <rect class="ok" x="30" y="180" width="270" height="52" rx="6"/>
+  <text class="h" x="165" y="202" text-anchor="middle">6 · catalog.py index</text>
+  <text class="s" x="165" y="220" text-anchor="middle">published, your name in the note</text>
+  <path class="ln" d="M700 206H637" marker-end="url(#a)"/>
+  <path class="ln" d="M365 206H302" marker-end="url(#a)"/>
+</svg>

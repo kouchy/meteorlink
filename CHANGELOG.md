@@ -76,8 +76,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - An installer for Ubuntu 26.04 (`install/install.sh`), with a dry run, a manifest of what it did and its removal.
   It finds the GPS receiver and its speed, proposes the Basler steps only with such a camera or its SDK, and the remote
   desktop only on a machine with a graphical interface.
-- Installation of Campaign on Ubuntu Server 26.04, on a PC or an ARM machine (Raspberry Pi 5, not yet tried on the
-  machine itself): the step `network-manager`, and nothing asked about a desktop where there is none. The Machine tab
+- Installation of Campaign on Ubuntu Server 26.04, on a PC or an ARM machine (tried on a Raspberry Pi 5): the step `network-manager`, and nothing asked about a desktop where there is none. The Machine tab
   hides what needs a desktop or its sound.
 - Tests on GitHub for each push and pull request; issue and pull request templates; `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `CITATION.cff`. Code and documentation are under the MIT licence.

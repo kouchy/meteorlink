@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 432" role="img" aria-labelledby="t d">
+  <title id="t">The way of a frame from the disk of the field machine to the screen</title>
+  <desc id="d">Eleven steps in three groups. On the field machine: read the frame on the disk, decompress it and check it, count its pixels at 0, make the image (pixels, levels, scale), put it in bit planes, compress it. On the network: the latency (request out, first byte back) and the download. In the page of the browser: decompress, make the image from the bit planes, draw. The bubble of the images per second gives the milliseconds of each step.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="431" rx="12"/>
+  <rect class="group" x="20" y="20" width="330" height="392" rx="8"/>
+  <text class="s" x="36" y="44">The field machine</text>
+  <rect class="group" x="370" y="20" width="250" height="392" rx="8"/>
+  <text class="s" x="386" y="44">The network (Wi-Fi)</text>
+  <rect class="group" x="640" y="20" width="340" height="392" rx="8"/>
+  <text class="s" x="656" y="44">This page, in your browser</text>
+  <rect class="box" x="36" y="56" width="298" height="50" rx="6"/>
+  <text class="h" x="185" y="78" text-anchor="middle">1 · read the frame on the disk</text>
+  <text class="s" x="185" y="96" text-anchor="middle">the newest one, or the one asked</text>
+  <rect class="box" x="36" y="114" width="298" height="50" rx="6"/>
+  <text class="h" x="185" y="136" text-anchor="middle">2 · decompress it, check it</text>
+  <text class="s" x="185" y="154" text-anchor="middle">a night written with zstd or lz4</text>
+  <rect class="box" x="36" y="172" width="298" height="50" rx="6"/>
+  <text class="h" x="185" y="194" text-anchor="middle">3 · count its pixels at 0</text>
+  <text class="s" x="185" y="212" text-anchor="middle">the black level of the camera</text>
+  <rect class="box" x="36" y="230" width="298" height="50" rx="6"/>
+  <text class="h" x="185" y="252" text-anchor="middle">4 · image: pixels, levels, scale</text>
+  <text class="s" x="185" y="270" text-anchor="middle">Resolution, Gain, Curve of Image</text>
+  <rect class="box" x="36" y="288" width="298" height="50" rx="6"/>
+  <text class="h" x="185" y="310" text-anchor="middle">5 · bit planes</text>
+  <text class="s" x="185" y="328" text-anchor="middle">the compact form of the image</text>
+  <rect class="box" x="36" y="346" width="298" height="50" rx="6"/>
+  <text class="h" x="185" y="368" text-anchor="middle">6 · compress</text>
+  <text class="s" x="185" y="386" text-anchor="middle">Transfer: zstd or deflate</text>
+  <rect class="wait" x="384" y="56" width="222" height="50" rx="6"/>
+  <text class="h" x="495" y="78" text-anchor="middle">7 · latency</text>
+  <text class="s" x="495" y="96" text-anchor="middle">request out, first byte back</text>
+  <rect class="wait" x="384" y="114" width="222" height="50" rx="6"/>
+  <text class="h" x="495" y="136" text-anchor="middle">8 · download</text>
+  <text class="s" x="495" y="154" text-anchor="middle">its size, the speed of the link</text>
+  <rect class="app" x="656" y="56" width="308" height="50" rx="6"/>
+  <text class="h" x="810" y="78" text-anchor="middle">9 · decompress</text>
+  <text class="s" x="810" y="96" text-anchor="middle">zstd (wasm), zstd (js) or deflate</text>
+  <rect class="app" x="656" y="114" width="308" height="50" rx="6"/>
+  <text class="h" x="810" y="136" text-anchor="middle">10 · image from the bit planes</text>
+  <text class="s" x="810" y="154" text-anchor="middle">grey pixels again</text>
+  <rect class="app" x="656" y="172" width="308" height="50" rx="6"/>
+  <text class="h" x="810" y="194" text-anchor="middle">11 · draw</text>
+  <text class="s" x="810" y="212" text-anchor="middle">the image, then what is drawn over it</text>
+  <path class="ln" d="M334 371H360V81H382" marker-end="url(#a)"/>
+  <path class="ln" d="M606 139H630V81H654" marker-end="url(#a)"/>
+  <text class="s" x="495" y="196" text-anchor="middle">The less there is to send,</text>
+  <text class="s" x="495" y="213" text-anchor="middle">the shorter the download:</text>
+  <text class="s" x="495" y="230" text-anchor="middle">a smaller Resolution,</text>
+  <text class="s" x="495" y="247" text-anchor="middle">a compact Transfer.</text>
+  <text class="s" x="810" y="254" text-anchor="middle">The bubble of the images per second</text>
+  <text class="s" x="810" y="271" text-anchor="middle">gives the milliseconds of each step,</text>
+  <text class="s" x="810" y="288" text-anchor="middle">and their total: one refresh.</text>
+</svg>

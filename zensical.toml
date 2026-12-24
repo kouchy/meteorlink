@@ -24,6 +24,7 @@ nav = [
     { "Installation" = [
       { "Overview" = "users/install.md" },
       "users/install-campaign.md",
+      "users/install-rpi5.md",
       "users/install-catalog.md",
       "users/install-reference.md",
     ] },

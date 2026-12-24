@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 336" role="img" aria-labelledby="t d">
+  <title id="t">Where a camera records, from what is typed in Start</title>
+  <desc id="d">Three cases of the field Custom output folder of the Start tab. Left empty, the camera records in the folder of the nights, in the folder of the night named after its date, in a folder named after the camera; the night holds night.json. With a name such as trial-1, the files of the camera go directly in a folder of that name inside the folder of the nights, without night.json. With a path that begins with a slash or a tilde, the folder is taken as it is, anywhere on the machine.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="335" rx="12"/>
+  <text class="h" x="20" y="34">Left empty</text>
+  <text class="s" x="20" y="52">the usual night</text>
+  <rect class="box" x="20" y="64" width="300" height="40" rx="6"/>
+  <text class="c" x="170" y="89" text-anchor="middle">(empty)</text>
+  <path class="ln" d="M170 104V132" marker-end="url(#a)"/>
+  <rect class="group" x="20" y="138" width="300" height="150" rx="8"/>
+  <text class="c" x="34" y="162" xml:space="preserve">&lt;folder of the nights&gt;/</text>
+  <text class="c" x="34" y="182" xml:space="preserve">  2026-12-13/</text>
+  <text class="c" x="34" y="202" xml:space="preserve">    night.json</text>
+  <text class="c" x="34" y="222" xml:space="preserve">    East/</text>
+  <text class="c" x="34" y="242" xml:space="preserve">      recording/  …</text>
+  <text class="s" x="34" y="276">a night: one folder per camera</text>
+  <text class="h" x="350" y="34">A name</text>
+  <text class="s" x="350" y="52">a trial, kept with the nights</text>
+  <rect class="box" x="350" y="64" width="300" height="40" rx="6"/>
+  <text class="c" x="500" y="89" text-anchor="middle">trial-1</text>
+  <path class="ln" d="M500 104V132" marker-end="url(#a)"/>
+  <rect class="group" x="350" y="138" width="300" height="150" rx="8"/>
+  <text class="c" x="364" y="162" xml:space="preserve">&lt;folder of the nights&gt;/</text>
+  <text class="c" x="364" y="182" xml:space="preserve">  trial-1/</text>
+  <text class="c" x="364" y="202" xml:space="preserve">    recording/  …</text>
+  <text class="c" x="364" y="222" xml:space="preserve">    acquisition/  …</text>
+  <text class="s" x="364" y="276">the files of the camera, no night.json</text>
+  <text class="h" x="680" y="34">A path</text>
+  <text class="s" x="680" y="52">begins with / or ~/: taken as it is</text>
+  <rect class="box" x="680" y="64" width="300" height="40" rx="6"/>
+  <text class="c" x="830" y="89" text-anchor="middle">~/trials/one</text>
+  <path class="ln" d="M830 104V132" marker-end="url(#a)"/>
+  <rect class="group" x="680" y="138" width="300" height="150" rx="8"/>
+  <text class="c" x="694" y="162" xml:space="preserve">~/trials/one/</text>
+  <text class="c" x="694" y="182" xml:space="preserve">  recording/  …</text>
+  <text class="c" x="694" y="202" xml:space="preserve">  acquisition/  …</text>
+  <text class="s" x="694" y="276">anywhere on the machine</text>
+  <text class="s" x="20" y="320">Custom output folder, in Start:</text>
+  <text class="s" x="206" y="320">for one camera only; a name cannot be a date (the name of a night) nor leave the folder of the nights.</text>
+</svg>

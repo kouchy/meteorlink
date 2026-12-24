@@ -1,6 +1,6 @@
 """Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0.
 
-display_image() is what the pages show of a frame (Replay): with numpy, when it is installed, it gives the same PNG,
+display_image() is what the pages show of a frame (the Viewer): with numpy, when it is installed, it gives the same PNG,
 byte for byte, several times faster than the pure Python functions it stands for (frame_to_hi_lo, to_display,
 downscale, png_gray8), which stay the way without numpy; or, asked, a compact form of the image (planes_of)."""
 

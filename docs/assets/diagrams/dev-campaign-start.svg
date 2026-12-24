@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 372" role="img" aria-labelledby="t d">
+  <title id="t">Three guards before a night records</title>
+  <desc id="d">First the page asks GET /api/preflight and shows the list of checks in its confirmation: it is advice, the operator may start anyway. Then POST /api/start builds the plan of each camera in launch.plan_of and refuses with a 400 or a 409 what cannot be started: nothing is started. Last, the night runner checks again when it starts (the programs, the disk, the clock): a refusal gives the status refused, nothing recorded. The night is running once the driver has lived 8 seconds.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="371" rx="12"/>
+  <rect class="group" x="20" y="20" width="300" height="332" rx="8"/>
+  <text class="h" x="36" y="44">1. The page asks</text>
+  <rect class="app" x="40" y="58" width="260" height="52" rx="6"/>
+  <text class="c" x="170" y="80" text-anchor="middle">GET /api/preflight</text>
+  <text class="s" x="170" y="98" text-anchor="middle">checks.preflight</text>
+  <text class="s" x="170" y="134" text-anchor="middle">It looks at</text>
+  <text class="s" x="170" y="154" text-anchor="middle">folders and free space, night</text>
+  <text class="s" x="170" y="171" text-anchor="middle">folder, clock, GPS, camera and</text>
+  <text class="s" x="170" y="188" text-anchor="middle">its driver, FMDT, USB power,</text>
+  <text class="s" x="170" y="205" text-anchor="middle">systemd and linger</text>
+  <path class="ln" d="M170 226V262" marker-end="url(#a)"/>
+  <text class="s" x="180" y="248">a problem</text>
+  <rect class="wait" x="40" y="264" width="260" height="68" rx="6"/>
+  <text class="h" x="170" y="292" text-anchor="middle">Advice: shown in the</text>
+  <text class="h" x="170" y="312" text-anchor="middle">confirmation, start anyway</text>
+  <rect class="group" x="350" y="20" width="300" height="332" rx="8"/>
+  <text class="h" x="366" y="44">2. Campaign builds the plan</text>
+  <rect class="app" x="370" y="58" width="260" height="52" rx="6"/>
+  <text class="c" x="500" y="80" text-anchor="middle">POST /api/start</text>
+  <text class="s" x="500" y="98" text-anchor="middle">launch.plan_of, per camera</text>
+  <text class="s" x="500" y="134" text-anchor="middle">It looks at</text>
+  <text class="s" x="500" y="154" text-anchor="middle">destination, end of the night,</text>
+  <text class="s" x="500" y="171" text-anchor="middle">camera seen, settings, checks</text>
+  <text class="s" x="500" y="188" text-anchor="middle">of the driver, codec, RAM pool,</text>
+  <text class="s" x="500" y="205" text-anchor="middle">FMDT preset</text>
+  <path class="ln" d="M500 226V262" marker-end="url(#a)"/>
+  <text class="s" x="510" y="248">a problem</text>
+  <rect class="bad" x="370" y="264" width="260" height="68" rx="6"/>
+  <text class="h" x="500" y="292" text-anchor="middle">400 or 409:</text>
+  <text class="h" x="500" y="312" text-anchor="middle">nothing is started</text>
+  <rect class="group" x="680" y="20" width="300" height="332" rx="8"/>
+  <text class="h" x="696" y="44">3. The runner starts</text>
+  <rect class="app" x="700" y="58" width="260" height="52" rx="6"/>
+  <text class="c" x="830" y="80" text-anchor="middle">nightrun.py run</text>
+  <text class="s" x="830" y="98" text-anchor="middle">Runner.check, Runner.clock</text>
+  <text class="s" x="830" y="134" text-anchor="middle">It looks at</text>
+  <text class="s" x="830" y="154" text-anchor="middle">driver and FMDT programs,</text>
+  <text class="s" x="830" y="171" text-anchor="middle">disk of the night mounted,</text>
+  <text class="s" x="830" y="188" text-anchor="middle">folders made, clock</text>
+  <text class="s" x="830" y="205" text-anchor="middle">synchronized</text>
+  <path class="ln" d="M830 226V262" marker-end="url(#a)"/>
+  <text class="s" x="840" y="248">a problem</text>
+  <rect class="bad" x="700" y="264" width="260" height="68" rx="6"/>
+  <text class="h" x="830" y="292" text-anchor="middle">Status refused:</text>
+  <text class="h" x="830" y="312" text-anchor="middle">nothing is recorded</text>
+  <path class="ln" d="M300 84H368" marker-end="url(#a)"/>
+  <path class="ln" d="M630 84H698" marker-end="url(#a)"/>
+</svg>

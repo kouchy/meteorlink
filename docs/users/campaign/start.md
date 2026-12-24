@@ -1,26 +1,88 @@
 # Start a night
 
-The **Start** tab, from top to bottom. For a usual night, most fields already hold the right value: check the line above
-the button, and start.
+The **Start** tab, from top to bottom. For a usual night, most fields already hold the right value: read the line above
+the button, and start. Only operators see this tab ([Several people at once](../multi-user.md)).
+
+![The Start tab: the sections Destination (1), Duration (2) and Camera (3), numbered by the form itself](../../assets/screens/campaign-start.webp){ width="100%" }
 
 ## The five sections
 
+The form numbers its sections itself.
+
 | Section | What you choose |
 |---|---|
-| 1 Destination | the night (named after the date of its evening) and how much space to **keep free on the disk** |
-| 2 Duration | **Stop at**, in UTC or in local time, or a duration in minutes. Both empty: until you stop it |
-| 3 Camera | the camera, its name, its preset or its settings, its folder of the nights, the compression |
-| 4 Detection | the FMDT preset made for your camera and lens, or **No detection** |
-| 5 Options | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
+| **1 Destination** | the night (named after the date of its evening) and how much space to **keep free on the disk** |
+| **2 Duration** | **Stop at**, in UTC or in local time, or a duration in minutes. Both empty: until you stop it |
+| **3 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression |
+| **4 Detection** | the FMDT preset made for your camera and lens, or **No detection** |
+| **5 Options** | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
 
 Above the button, one line per camera says what will start and where it will write: **REAL NIGHT**, or **SIMULATED
-NIGHT** when no real camera is involved. **▶ Start** runs the checks, shows what failed and asks you to confirm. The
-page then goes to [Monitor](watch.md).
+NIGHT** when no real camera is involved. When the button is grey, the line beside it says why: *Cannot start: …*.
+
+## From the click to a running night
+
+The picture shows what happens after the click, and the three titles the confirmation may have.
+
+![From the button Start the night to Monitor: the pre-flight checks, then a confirmation whose title tells the case](../../assets/diagrams/campaign-start-flow.svg){ width="100%" }
+
+1. Click **▶ Start the REAL night** (or **▶ Start the SIMULATED night**). Nothing starts yet.
+2. Wait a few seconds: the [pre-flight checks](prepare.md#check-the-machine) run again, for each camera.
+3. Read the confirmation. At the top, **REAL NIGHT** or **SIMULATED NIGHT**, then the checks that failed (✖) and the
+   warnings (⚠), or *All pre-flight checks passed*. Under them, what will be recorded: when the night stops, the
+   folder, the camera and its settings, the compression, the detection.
+4. Confirm, or **Cancel**: cancelling starts nothing and leaves the form as it was.
+5. The page goes to [Monitor](watch.md), and a notification gives the folder of the night.
+
+![The confirmation of Start: the pre-flight checks at the top, then the table of what will be recorded](../../assets/screens/campaign-start-confirm.webp){ width="100%" }
+
+| Title of the confirmation | Why | Button that starts |
+|---|---|---|
+| **Start the night?** (several cameras: *Start 2 cameras?*) | every check passed, or there are only warnings | the same words as the Start button |
+| **Add to a folder that exists already?** | the folder already holds a recording ([below](#a-folder-that-exists-already)) | **Add to the existing recording** |
+| **Start anyway?** | at least one check failed | **Start despite the failed checks** |
+
+After *Start anyway?*, the night may still be refused: with a clock that is not synchronized, for example, a real
+camera does not start (see [Options](#options)). A notification says why.
+
+## Destination
+
+**Night (folder).** A night is named after the date of its evening, in the time zone of the site: until 08:00 it is
+still the night of the evening before. The list proposes tonight and the nights that exist already. Each camera
+records in `<folder of the nights>/<night>/<name of the camera>`.
+
+**Keep free on the disk (GB).** Under this free space (20 GB when the field is empty), the cameras stop writing their
+frames; the detection goes on.
+
+**Custom output folder.** For a try, or a recording that is not a night. It replaces the night: while it holds
+something, the **Night** list is grey. It is for one camera only: with several camera tabs, Start asks you to clear it.
+
+| You type | The camera records in |
+|---|---|
+| a name: `focus-test` | `<folder of the nights>/focus-test`, inside the folder of the nights chosen for the camera |
+| a path that begins with `/` or `~/` | that folder, as it is |
+
+A name never leaves the folder of the nights, and cannot be the name of a night (a date such as `2026-12-13`): choose
+that night in the list instead. Prefer a name to a path: the Viewer lists it with the other nights. A folder elsewhere
+is listed only while it records.
+
+### A folder that exists already
+
+When the folder chosen (the night of this camera, or the custom output folder) already holds a recording, the top of
+the confirmation says so and its title becomes **Add to a folder that exists already?**.
+
+- **Add to the existing recording**: the new acquisition is added to it. Nothing is erased, and the Viewer shows both
+  one after the other, as one night. This is what you want after a night that stopped by itself, or to go on after a
+  pause.
+- **Cancel**, then another night or another name: for a recording of its own.
 
 ## Choose the camera
 
 The list holds the cameras seen now; **Look again** after plugging one in. The fields under it are those of that kind of
 camera: a field left empty takes the default written in grey. Your values are kept in your browser, camera by camera.
+
+**Name (its folder in the night).** A name of your own for the camera: East, Zenith… Give it before its first night: a
+new name is a new folder.
 
 The line under the fields says how much this camera writes per hour, how many hours the disk holds and how much the night
 needs.
@@ -31,12 +93,21 @@ here. Your choice holds for this camera until you choose the ★ again.
 !!! warning "Use a USB 3 port and cable"
     A Basler camera on USB 2 cannot carry its frames: Start refuses it.
 
+!!! warning "On a Raspberry Pi, mind the power of the USB ports"
+    The check *USB power* adds up what the camera and the disks may ask. When it is more than the ports of the Pi give,
+    it warns that the camera or the disk may be cut during the night: put one of them on a USB 3 hub with its own power
+    supply.
+
 ### Compression
 
-*zstd*, the default when the camera driver has it, writes smaller files **without losing anything**: every frame is
-given back bit for bit. *lz4* is lighter for the processor and larger on the disk; *none* writes the raw frames. The
-gain depends on your sky: **Measure the compression** tries it on the frames of the camera and says how many hours the
-disk would then hold.
+| Choice | Files | Use it when |
+|---|---|---|
+| *zstd* | the smallest | the default, when the camera driver has it |
+| *lz4* | larger than zstd | the processor is too busy: it is lighter |
+| *none* | the raw frames | you want no compression at all |
+
+*zstd* and *lz4* lose nothing: every frame is given back bit for bit. The gain depends on your sky: **Measure the
+compression** tries it on the frames of the camera and says how many hours the disk would then hold.
 
 ### Black level
 
@@ -45,9 +116,9 @@ dark (night sky, or the cap on), click **Calibrate the black level**: it takes a
 should then read 0 %.
 
 ??? note "Segment length, RAM frame pool"
-    Leave them empty unless you have a reason. The recording is cut in files of 120 s; the pool holds the frames in
-    memory while the disk is slow for a moment. The note beside it says how many seconds it holds. On a small machine
-    (a Raspberry Pi), take less: Start refuses a pool that leaves too little memory to the rest.
+    Leave them empty unless you have a reason. The recording is cut in files of 120 s (10 to 3600 s); the pool holds
+    the frames in memory while the disk is slow for a moment. The note beside it says how many seconds it holds. On a
+    small machine (a Raspberry Pi), take less: Start refuses a pool that leaves too little memory to the rest.
 
 ## Choose the detection
 
@@ -68,6 +139,14 @@ write on two disks.
 
 To add a camera to those that already record, start it alone, in a tab of its own.
 
+## Options
+
+| Option | Ticked |
+|---|---|
+| **Time log** | the clock of the machine, and the GPS when there is one, are noted through the night next to the frames. Keep it ticked |
+| **Restart acquisition automatically after reboot** | a night cut by a restart of the machine starts again by itself ([below](#if-the-machine-restarts)) |
+| **Start even if the clock is not synchronized** (*Advanced settings*) | a real camera starts with a clock that is not synchronized. The times of the frames may be wrong |
+
 ## If the machine restarts
 
 With **Restart acquisition automatically after reboot**, a night cut by a power failure starts again by itself, in the
@@ -83,4 +162,5 @@ Without the option the night ends there, and a notification says so.
   step `more-packages`).
 - **The pylon camera emulator** gives a test pattern, when the Basler driver is built.
 
-Such a night is marked *simulated* everywhere.
+Such a night is marked *simulated* everywhere. It is the way to try MeteorLink Campaign on a Raspberry Pi 5, or on any
+machine, before a camera is there.

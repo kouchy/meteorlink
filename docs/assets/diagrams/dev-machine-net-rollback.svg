@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 310" role="img" aria-labelledby="t d">
+  <title id="t">A change of the network undoes itself unless it is kept</title>
+  <desc id="d">Apply creates a NetworkManager checkpoint on the device, then makes the change. For 120 seconds the change waits. Keep destroys the checkpoint: the change stays. Undo rolls the checkpoint back at once. If nothing is said, because the browser was cut off or Campaign stopped, NetworkManager itself puts the interface and its profiles back at the deadline.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="309" rx="12"/>
+  <rect class="box" x="20" y="40" width="200" height="69" rx="6"/>
+  <text class="h" x="120" y="62" text-anchor="middle">Apply</text>
+  <text class="c" x="120" y="80" text-anchor="middle">netconf.apply</text>
+  <text class="s" x="120" y="97" text-anchor="middle">after validate</text>
+  <path class="ln" d="M220 74H248" marker-end="url(#a)"/>
+  <rect class="app" x="250" y="40" width="250" height="69" rx="6"/>
+  <text class="h" x="375" y="62" text-anchor="middle">Checkpoint, then change</text>
+  <text class="s" x="375" y="80" text-anchor="middle">CheckpointCreate on the device,</text>
+  <text class="s" x="375" y="97" text-anchor="middle">then nmcli changes the profile</text>
+  <path class="ln" d="M500 74H528" marker-end="url(#a)"/>
+  <rect class="wait" x="530" y="40" width="450" height="69" rx="6"/>
+  <text class="h" x="755" y="62" text-anchor="middle">The change waits 120 s</text>
+  <text class="s" x="755" y="80" text-anchor="middle">the page shows Keep and Undo, and the time left;</text>
+  <text class="s" x="755" y="97" text-anchor="middle">an alert of Campaign in every tab</text>
+  <path class="ln" d="M755 110V140"/>
+  <path class="ln" d="M175 140H825"/>
+  <path class="ln" d="M175 140V168" marker-end="url(#a)"/>
+  <path class="ln" d="M500 140V168" marker-end="url(#a)"/>
+  <path class="ln" d="M825 140V168" marker-end="url(#a)"/>
+  <rect class="ok" x="20" y="170" width="310" height="69" rx="6"/>
+  <text class="h" x="175" y="192" text-anchor="middle">Keep</text>
+  <text class="c" x="175" y="210" text-anchor="middle">CheckpointDestroy:</text>
+  <text class="s" x="175" y="227" text-anchor="middle">the change stays</text>
+  <rect class="box" x="345" y="170" width="310" height="69" rx="6"/>
+  <text class="h" x="500" y="192" text-anchor="middle">Undo</text>
+  <text class="s" x="500" y="210" text-anchor="middle">rollback now:</text>
+  <text class="s" x="500" y="227" text-anchor="middle">as it was before</text>
+  <rect class="bad" x="670" y="170" width="310" height="69" rx="6"/>
+  <text class="h" x="825" y="192" text-anchor="middle">Nothing is said</text>
+  <text class="s" x="825" y="210" text-anchor="middle">NetworkManager rolls back by itself,</text>
+  <text class="s" x="825" y="227" text-anchor="middle">even if Campaign has stopped</text>
+  <text class="s" x="20" y="276">The deadline counts from CheckpointCreate, on the monotonic clock: a step of the clock by chrony does not end a change.</text>
+  <text class="s" x="20" y="293">The way back in chosen at the installation is never changed, so a mistake cannot lock everybody out.</text>
+</svg>

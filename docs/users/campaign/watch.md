@@ -3,70 +3,159 @@
 Once started, a night needs nobody. The **Monitor** tab tells you at a glance that all is well, and the notification
 centre (🔔) calls you when it is not.
 
-![The Monitor tab: the tiles, then the curves of the last hours](../../assets/screens/campaign-monitor-numbered.webp){ width="100%" }
+![The Monitor tab with six numbered marks: the header, then the tiles, then the curves of the last hours](../../assets/screens/campaign-monitor-numbered.webp){ width="100%" }
 
 1. The state of the night, always in the header, with the time left.
 2. **Stop night**.
-3. The camera and what is written to the disk.
-4. The detection: FMDT, and the meteors found so far.
-5. The machine: disk, clock, GPS, processor, memory.
+3. **Acquisition**: the camera and what is written to the disk.
+4. **Detection**: FMDT, and the meteors found so far.
+5. **Machine**: disk, clock, GPS, processor, power, memory.
 6. The curves of the last hours.
 
 ## Read Monitor
 
-When several cameras record, choose the one shown with the buttons above the tiles.
+Each tile has a mark beside its name: a check when all is well, a triangle for a warning, an octagon for an error. The
+marks say the same as the colours, which look alike under a red light.
 
-| Tiles | All is well when |
+When several cameras record, choose the one shown with the buttons above the tiles. The tiles of the machine are the
+same for every camera.
+
+!!! example "Reading the picture above"
+    It was taken on a Raspberry Pi 5 that records the demo camera. *Camera* and *Disk write* give the same rate: every
+    frame is on the disk. Two tiles carry a triangle: *FMDT*, which dropped a part of the frames it was sent, and *CPU*,
+    above 90 %. The Pi is at its limit for the detection on images of this size; the recording itself is complete, and
+    the detection can be run again later on the recorded frames.
+
+### Acquisition
+
+The camera and the disk: mark 3 of the picture.
+
+| Tile | All is well when |
 |---|---|
-| Acquisition | the frame rate is the one asked; no gap nor error in the last 5 minutes; *Pixels at 0* under 1 % |
-| Detection | FMDT drops no frame and is not restarted; the meteors found are listed |
-| Machine | the hours left on the disk go beyond the end of the night; the clock is synchronized; memory is available |
+| **Camera** | the frame rate is the one asked. The tile warns under 20 images per second |
+| **Gaps / err / overflow** | no gap and no overflow in the last 5 minutes. A gap is a frame the camera did not give; an overflow is a frame lost because the disk did not follow |
+| **Disk write** | it follows the rate of the camera. The tile also gives the gigabytes written per hour, and the gain of the compression |
+| **RAM pool free** | more than half of the pool is free. The pool holds the frames while the disk is slow for a moment |
+| **Pixels at 0** | under 1 %. Above, the camera cuts the dark half of the noise of the sky: [calibrate the black level](start.md#black-level) |
+
+### Detection
+
+Mark 4 of the picture.
+
+| Tile | All is well when |
+|---|---|
+| **FMDT** | it drops no frame, and is not restarted |
+| **Meteors** | nothing to check: the meteors found since the start, in the last hour and in the last 10 minutes |
+
+### Machine
+
+Mark 5 of the picture.
+
+| Tile | All is well when |
+|---|---|
+| **Disk free** | the hours left on the disk of the night go beyond the end of the night |
+| **Clock** | it says *sync*, on the source chosen in Machine → Chrony |
+| **GPS** | it has a 3D fix. Without a fix, it is an error only when the clock follows the GPS. No receiver: no tile |
+| **CPU** | under 90 %, and not too hot |
+| **Power** | the supply is good, and the USB devices ask no more than the ports give |
+| **RAM used** | 2 GB or more are available |
 
 The **CPU** tile gives the mean of all the cores over the last 10 seconds, then the **busiest core**: one core at
 100 % is only 25 % of a machine with four, and it is the busiest core that tells whether an acquisition has room.
-`htop` shows each core apart and the last instant, so its numbers move more. *iowait* is the time spent waiting for
-a disk, not working.
+`htop` shows each core apart and the last instant, so its numbers move more. The tile also gives the frequency of the
+processor and its [mode](prepare.md#the-processor). *iowait* is the time spent waiting for a disk, not working.
 
+The **Power** tile says how many watts are measured and what they cover: the board of a Raspberry Pi 5 without its USB
+ports, the processor of an Intel or AMD machine, or a whole laptop on its battery. Except on a battery, it needs the
+optional install step `power`; without a sensor the tile says *Not detected*.
 
-*Power* says how many watts are measured and what they cover: the board of a Raspberry Pi 5 without its USB ports, the
-processor of an Intel or AMD machine, or a whole laptop on its battery. Except on a battery, it needs the optional
-install step `power`; without a sensor the tile says *Not detected*. On a Raspberry Pi 4 or 5 it also adds up what the
-USB devices may ask, which is not a measure (click the value for the detail of each device): when it turns orange, plug
-the disk or the camera into a hub that has its own power supply.
+!!! warning "A Raspberry Pi, a disk and a camera on its USB ports"
+    On a Raspberry Pi 4 or 5 the tile also adds up what the USB devices may ask, which is not a measure: click the value
+    for the detail of each device. When it turns into a warning, plug the disk or the camera into a hub that has its own
+    power supply. A real camera recording on a USB disk has not been tried on the Pi without such a hub: use one.
 
-Under the tiles: the curves of the last hours, the messages of the acquisition, and **Files & folders**, which says
-where each file is, for the camera that records or for a night recorded before.
+A **Preview** tile joins them while a camera preview runs, with the time it has left.
+
+Under the tiles: the curves of the last hours (6), the end of the night, the settings of the detection, the meteor
+clips, the messages of the acquisition, and **Files & folders**, which says where each file is, for the camera that
+records or for a night recorded before.
+
+## See the sky live
+
+Monitor shows numbers. To see the image of a camera that records, open the **Viewer** tab.
+
+![The Viewer following the running night, with four numbered marks on the Source list and on the playback bar](../../assets/screens/campaign-live-numbered.webp){ width="100%" }
+
+1. In **Source** (1), choose the night under *Current night (running now)*: one line per camera that records. The
+   first time you open the tab during a night, it is already chosen.
+2. **● Live** (2) is lit: the image shown is the newest frame. A click on the timeline leaves the live view, to look
+   at a meteor for example; click **● Live** again, or press ++l++, to come back.
+3. **refresh** (3) says how often a new image is asked: every second at first. Choose *native* to see every frame of
+   the camera.
+4. The **images per second** (4) are what your browser really shows. The mark before the number tells whether the
+   refresh asked is held.
+
+| Mark | The images shown are | What to do |
+|---|---|---|
+| green check | 90 % or more of what is asked | nothing |
+| yellow triangle | 60 to 90 % | look at it if it lasts |
+| red exclamation mark | under 60 % | click the number: it says where the time goes |
+
+A faster refresh is more work for the machine that records, and more traffic on its Wi-Fi: each image is made for you.
+When the mark is not green, choose a slower refresh, a smaller **Resolution** or a compact **Transfer** in
+**Image ▾**. The steps of an image and the bubble of the number are explained in
+[The viewer](../viewer.md#images-per-second).
+
+A night started again in the folder of the night shown is followed live at once: nothing to choose again.
+
+During a night, a meteor appears on the timeline 4 to 8 s after it was seen. It is first drawn as an outline, placed from
+the time of its clip, then filled once FMDT has finished its track.
 
 ## When something goes wrong
 
 The bell flashes, and an alert says what and for which camera. When a night stops by itself, the sound repeats until
 someone opens the bell. Turn the sounds on in ⚙ → Sounds; a browser plays them only once you clicked in the page.
 
-| Alert | What happened | What to do |
+In the bell, the button beside a message copies its text.
+
+| The alert says | What happened | What to do |
 |---|---|---|
-| **THE NIGHT STOPPED** | the camera or its disk failed; the recording ended and is not started again by itself | read the message, check the cable and the disk, start again: the night goes on in the same folder |
-| FMDT given up | the detection ended five times in a row; the recording goes on | **↻ Try FMDT again**, or leave it: the frames are kept |
-| Disk full before the end | the free space will not last | end earlier, or stop a camera that shares the disk |
-| Clock not locked on the GPS | no fix: the frames are recorded, their time is less sure | give the receiver a clear view of the sky |
-| Frames lost | the machine or the USB link does not follow | close what runs beside; check the port is USB 3 |
+| **THE NIGHT STOPPED: …** | the camera or its disk failed; the recording ended and is not started again by itself | read the message, check the cable and the disk, then [start again](start.md#a-folder-that-exists-already): the night goes on in the same folder |
+| *FMDT ended … given up at 5*, then an error | the detection ended five times in a row, each time in less than a minute; the recording goes on | **↻ Try FMDT again** in Monitor, or leave it: the frames are kept |
+| *disk …: about … of recording left … BEFORE the planned end* | the free space will not last until the end | end earlier, or stop a camera that shares the disk |
+| *RAW RECORDING DISABLED* | the disk is full or refuses the writes: the frames are no longer recorded, the detection alone goes on | free some space, or stop and start again on another disk |
+| *DISK LOST*, *DISK READ-ONLY* | the disk is no longer mounted, or no longer written: nothing is recorded | check its cable and its power supply |
+| *clock NOT synchronized*, *GPS LOST* | no fix: the frames are recorded, their time is less sure | give the receiver a clear view of the sky |
+| *camera frame gaps*, *RAM pool overflow* | frames are lost: the machine, the USB link or the disk does not follow | close what runs beside; check the port is USB 3 |
+| *FMDT too slow: … frames dropped* | the detection misses frames; they are all recorded | a faster [processor mode](prepare.md#the-processor), or leave it |
 
 ## Change the end, or the detection
 
-- **End of the night** moves the stop time, earlier or later, as many times as you wish.
+- **End of the night** moves the stop time, earlier or later, as many times as you wish. **Back to the planned end**
+  forgets the change.
 - **FMDT detection settings · live** changes the settings of the detection: **Apply now** restarts FMDT alone (about
-  3 s of sky not analysed), the recording goes on.
+  3 s of sky not analysed), the recording goes on. **⏸ Stop FMDT** stops the detection until you start it again.
 - **Meteor clips**: click one to play it, slower if you wish, and to download it. The clips are an option of the FMDT
   preset (**See / edit**, *Clip of each meteor*): without them the night is lighter for a small machine, Monitor still
   counts the meteors and the Viewer shows each of them.
 
 ## Stop
 
-**Stop night**, in the header, ends the night cleanly: the last file is closed, the detection writes its results, and the
-summary appears in Monitor. With several cameras, tick those to stop. It may take a few minutes; **(force)** cuts it
-short and may lose the last file.
+**Stop night**, in the header, ends the night cleanly after a confirmation: the last file is closed, the detection
+writes its results, and the summary appears in Monitor.
+
+- With several cameras the button reads **Stop nights…**: tick those to stop.
+- It may take a few minutes. Meanwhile the button reads **Stopping… (force)**: forcing cuts it short and may lose the
+  file being written.
 
 ## Logs
 
-The **Logs** tab shows what each program writes, and the state of the services the night relies on. A night that is over
-is *inactive*, which is normal; *failed* is not. Attach them when you
-[report a problem](https://github.com/kouchy/meteorlink/issues).
+The **Logs** tab shows what each program writes, and the state of the services the night relies on.
+
+![The Logs tab: the choice of the log, the state of the systemd services, then the text of the log](../../assets/screens/campaign-logs.webp){ width="100%" }
+
+Choose the log in the **Log** list: the console of FMDT, the log of the acquisition, the log of the night runner. With
+*live* ticked, it follows what is written.
+
+Under **systemd services**, a night that is over is *inactive*, which is normal; *failed* is not. Attach the logs when
+you [report a problem](https://github.com/kouchy/meteorlink/issues).

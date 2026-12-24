@@ -1,11 +1,21 @@
 # Publish a dataset
 
 From a folder of recordings to a page anyone can cite, in four steps. You need the server
-([Install a Catalog server](../install-catalog.md)) and a terminal on it. The recordings are only read: you write
-descriptions, in the **catalog folder**, apart from them.
+([Install a Catalog server](../install-catalog.md)). The recordings are only read: you write descriptions, in the
+**catalog folder**, apart from them.
 
-!!! tip "Without a terminal"
-    An admin can do steps 2 and 3 on the site: [Add and remove datasets](administration.md#add-and-remove-datasets).
+Two ways lead to the same files. Take the one you like, or mix them:
+
+| Step | In a terminal on the server | On the site |
+|---|---|---|
+| 1. Where the recordings are | write `catalog.toml` | the page of the first installation |
+| 2. Describe the dataset | write `datasets/<id>.toml` | **Administration → Add and remove** (admin) |
+| 3. Check and index | `./catalog.py check`, `index` | done by the site when it adds a dataset |
+| 4. Complete the description | edit the file | the pencils of the page of the dataset (validator) |
+
+The site column needs accounts ([Accounts](accounts.md)): without them the pages change no description, and everything
+is done in the terminal. What follows is the way of the terminal; the way of the site is in
+[Add and remove datasets](administration.md#add-and-remove-datasets).
 
 ## 1. Say where the recordings are
 
@@ -14,12 +24,19 @@ descriptions, in the **catalog folder**, apart from them.
 ```toml
 title = "Meteor datasets"
 summary = "One line shown above the list."
-data_roots = ["/mnt/raid1/meteors"]   # one folder or several; every path below is relative to one of them
+data_roots = ["/mnt/raid1/meteors"]   # one folder or several
 url = "https://meteors.example.org"  # the public address of the site
 ```
 
-The site reads nothing outside `data_roots`. With several disks, name them all: `["/mnt/raid1/meteors", "/mnt/usb2/nights"]`.
-A path is looked for under each; if it exists under several, the check refuses it: write the whole path of the one you mean.
+The site reads nothing outside `data_roots`. With several disks, name them all:
+`["/mnt/raid1/meteors", "/mnt/usb2/nights"]`. Every path of a dataset is relative to one of them. A path is looked for
+under each; if it exists under several, the check refuses it: write the whole path of the one you mean.
+
+!!! note "A new server writes this file for you"
+    While the catalog folder has no `catalog.toml`, the site shows one page only: it asks for **The code of this
+    machine**, printed in the journal of the service, then for the title, the folders of the recordings and, if people
+    sign in, the login of the first admin. **Set up the catalog** writes `catalog.toml`.
+    [Install a Catalog server](../install-catalog.md) shows it step by step.
 
 ## 2. Describe the dataset
 
@@ -49,17 +66,42 @@ and readable.
 ./catalog.py index  CATALOG     # reads the recordings once; the site shows the result by itself
 ```
 
-Run `index` again each time you add recordings or change a file by hand.
+`CATALOG` is the catalog folder. Run `index` again each time you add recordings or change a file by hand: the site reads
+the new index without a restart.
+
+| `check` says | What to do |
+|---|---|
+| `owner is now owners, a list` | the key was renamed: `owners = ["..."]` |
+| `data_root is now data_roots, a list` | the key was renamed: `data_roots = ["..."]` |
+| a path that exists under several data roots | write the whole path of the one you mean |
+| `fingerprint not known yet` | nothing is wrong: it is needed only for a [version](versions.md) |
 
 ## 4. Complete it on the page
 
-Open the page of the dataset, signed in as a validator: a pencil stands beside what you can change. Fill in the licence
-(each one is explained), how to cite, the sensor, the optics, the position (it puts the dataset on the map), the campaign
-and the event. The site updates your file and keeps its comments.
+Open the page of the dataset, signed in as a validator or an admin: a pencil stands beside what you can change. The site
+updates your file and keeps its comments.
 
-**The thumbnail.** The site picks the first labelled meteor. To choose yourself, open the viewer on a fine meteor, and in
-the panel *Thumbnail* set its first and last frames, draw the crop, choose a look (*Trail* keeps the sky dark, *Time
-colours* shows the direction) and click **Use as thumbnail**.
+1. **Title and summary**: the pencils at the top of the page.
+2. **The licence**, in **Identifiers**: the dialog *Licence of this dataset* explains each one (CC-BY-4.0, CC0-1.0,
+   ODbL-1.0…), or takes *Another licence*.
+3. **How to cite**, the **DOI** and the **owners**: their pencils.
+4. **Instrument and context**: **Edit** turns the panels *Sensor*, *Optics*, *Settings* and *Position* into fields;
+   **Add** writes a new key, **Preview** shows the panels as a visitor sees them. A latitude and a longitude in
+   *Position* put the dataset on the map.
+5. **Event** and **Campaign**, in the same section once **Edit** is on: *Event of this dataset* and *Campaign of this
+   dataset* choose among those of the catalog, or *none*. To make a new one, write its file in `events/` or `campaigns/`
+   ([below](#a-campaign-an-event)), then run `./catalog.py index CATALOG`.
+
+**The thumbnail.** The site picks the first labelled meteor, with its whole trail; without any, the middle frame of the
+first session. To choose it yourself:
+
+1. On the page of the dataset, under **Thumbnail**, click **Choose it in the viewer**, and go to a fine meteor.
+2. In the panel **Thumbnail of the dataset**, click **Here** beside *From* on its first frame and beside *To* on its last
+   (++shift+bracket-left++ and ++shift+bracket-right++ do the same).
+3. **Draw** a crop on the image (4:3), or keep **Whole**.
+4. Choose a look: **Max** (every pixel at its brightest), **Trail** (the sky stays dark, the trail stands out) or
+   **Time colours** (blue first, red last: it shows the direction).
+5. **Preview**, then **Use as thumbnail**. **Back to the default**, on the page of the dataset, forgets the choice.
 
 The dataset is now online. To let publications cite it, [declare a version](versions.md).
 
@@ -67,20 +109,32 @@ The dataset is now online. To let publications cite it, [declare a version](vers
 
 ### The catalog folder
 
-```
-catalog.toml            the site: its title, where the data are
-datasets/<id>.toml      one per dataset
-campaigns/<id>.toml     optional: who observed, where and when
-events/<id>.toml        optional: what was observed (a shower and its year, a fireball)
-settings.toml           the limits of the site          } changed from the administration pages
-roles.toml              who is validator, admin...      }
-cache/                  made by the commands; can be deleted, then run `index` again
-thumbnails/  proposals/  requests/  runs/  logs/        written by the site
-```
+Everything the site knows and writes is here, apart from the recordings.
 
-An id is made of lower-case letters, digits and `-`. To rename a dataset, rename its file and add the old name to
-`former_ids`: the old address goes on working. A key that is not known is an error, so that a typing mistake cannot
-silently drop a licence.
+| You write | What |
+|---|---|
+| `catalog.toml` | the site: its title, where the data are, the accounts |
+| `datasets/<id>.toml` | one per dataset |
+| `campaigns/<id>.toml` | optional: who observed, where and when |
+| `events/<id>.toml` | optional: what was observed (a shower and its year, a fireball) |
+
+| The site writes | What |
+|---|---|
+| `settings.toml`, `roles.toml` | the limits of the site, who is validator or admin: changed from the administration pages |
+| `people.json` | the name each account chose for its labels |
+| `thumbnails/`, `proposals/`, `requests/` | the thumbnails chosen, the labels proposed, the detections asked |
+| `runs/` | the results of the detections run again (written by [the runner](runner.md)) |
+| `removed/` | the descriptions of the datasets taken off the site, to put them back |
+| `logs/` | [who changed what, what was downloaded](../catalog-logs.md) |
+| `cache/` | made by the commands and the site; can be deleted, then run `index` again |
+
+An id is made of lower-case letters, digits and `-`, 64 characters at most, and starts with a letter or a digit. To
+rename a dataset, rename its file and add the old name to `former_ids`: the old address goes on working. A key that is
+not known is an error, so that a typing mistake cannot silently drop a licence.
+
+`catalog.toml` takes two more keys: `cache` (another place for the cache folder, never inside the data) and
+`publish_annotators = true` (show who made each label; the [setting](administration.md#settings) of the same name
+replaces it).
 
 ### A dataset, all its keys
 
@@ -88,7 +142,7 @@ silently drop a licence.
 ```toml
 title = "Geminids 2026, ground, Basler acA1920-40um, 12 mm"
 summary = "Two nights at the maximum."
-format = "meteorlink-segments"       # the reader (meteorlink/recording/formats): meteorlink-segments, rms-ff or video
+format = "meteorlink-segments"       # meteorlink-segments, rms-ff or video
 path = "station-b/2026-12"
 event = "geminids-2026"              # optional: events/geminids-2026.toml
 campaign = "geminids-2026-ground"    # optional: campaigns/geminids-2026-ground.toml
@@ -97,31 +151,38 @@ license = "CC-BY-4.0"
 doi = "10.xxxx/xxxxx"
 cite = "How to cite this dataset."
 owners = ["Jane Doe", "John Smith"]  # who answers for these recordings
-visibility = "public"                # "public" (default) or a list of groups of the LDAP: then it exists only for their accounts and the admins
-former_ids = ["geminids-2026-ground-basler-12mm"]   # optional: its former names, which lead to it
+visibility = "public"                # or a list of groups: see below
+former_ids = ["geminids-2026-ground-basler-12mm"]   # optional
 
-[sensor]                             # sensor, optics, settings, position: any key you like, shown as written
-model = "Basler acA1920-40um"
+[sensor]                             # sensor, optics, settings, position:
+model = "Basler acA1920-40um"        # any key you like, shown as written
 [optics]
 focal_mm = 12
-[position]                           # latitude and longitude (degrees, WGS84), when given, put the dataset on the map
-latitude = 43.74
+[position]                           # latitude and longitude (degrees, WGS84)
+latitude = 43.74                     # put the dataset on the map
 longitude = -0.30
 
 [[sessions]]                         # one continuous recording: a night, a flight
 id = "12"
-path = "12"                          # relative to the path of the dataset; a night of Campaign: "2026-12-12/East"
+path = "12"                          # relative to the path of the dataset
 title = "Night of 12 December"       # optional
 [[sessions]]
 id = "13"
 path = "13"
 
-[[versions]]                         # optional, declared by hand: see below
+[[versions]]                         # optional: see Versions
 version = 1
 date = 2026-12-20
 note = "First release: the two nights."
 sessions = { "12" = "sha256:0141…", "13" = "sha256:77e0…" }
 ```
+
+- `visibility`: `"public"` (the default), or a list of groups of the directory. The dataset then exists only for the
+  accounts of these groups and for the admins ([Roles](roles.md)).
+- A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
+- The path of a session of a night of Campaign is the folder of the camera: `"2026-12-12/East"`.
+
+### A campaign, an event
 
 `campaigns/geminids-2026-ground.toml`
 ```toml
@@ -130,18 +191,27 @@ summary = "The field machine and its Basler cameras, under a new Moon."
 start = 2026-12-11
 end = 2026-12-15
 place = "Somewhere dark"
-latitude = 44.64                     # optional, both or neither (degrees, WGS84): the campaign on the map of the places
-longitude = 5.90
+latitude = 44.64                     # optional, both or neither (degrees, WGS84):
+longitude = 5.90                     # the campaign on the map of the places
 team = ["A", "B"]
 publications = ["..."]
 ```
 
-A session id cannot be `v1`, `v2`…: those are the addresses of the versions.
+`events/geminids-2026.toml`
+```toml
+title = "Geminids 2026"
+summary = "The shower of December, at its maximum on the 14th."
+start = 2026-12-04
+end = 2026-12-17
+kind = "shower"                      # free text, shown beside the word Event
+```
+
+Only `title` is required in both.
 
 ### The map
 
-Without anything, the places are shown on a plain grid. For a real map, give a provider of tiles in `catalog.toml`, and
-follow its terms:
+Without anything, the places are shown on the coasts of the world, under a grid: enough to see where they are. For a
+real map, give a provider of tiles in `catalog.toml`, and follow its terms:
 
 ```toml
 [map]
@@ -164,8 +234,8 @@ What each holds: [Recording formats](../formats.md).
 
 | `./catalog.py …` | What |
 |---|---|
-| `check CATALOG` | reads the descriptions, says what is wrong and which version is served |
+| `check CATALOG` | reads the descriptions, says what is wrong and which version is served; writes nothing |
 | `index CATALOG` | reads the recordings, updates the site |
-| `fingerprint CATALOG` | prepares a [version](versions.md); long, can be stopped and started again |
-| `serve CATALOG` | the site, on `http://127.0.0.1:8080/` (`--port`, `--bind` to change) |
+| `fingerprint CATALOG` | prepares a [version](versions.md); long, can be stopped and started again (`--jobs N`: processes) |
+| `serve CATALOG` | the site, on `http://127.0.0.1:8080/` (`--port`, `--bind` to change; `-v`: a line per request) |
 | `run-requests CATALOG --fmdt FMDT` | the program that [runs the detection again](runner.md) |

@@ -1,16 +1,22 @@
 # MeteorLink Campaign
 
-The dashboard of the night. It runs on the machine with the camera(s) and serves one web page, from which you check the
-machine, start one or several cameras for the whole night, watch them, and look at what was recorded. The page works
+The dashboard of the night. It runs on the machine with the camera(s) and serves one web page. From that page you check
+the machine, start one or several cameras for the whole night, watch them, and look at what was recorded. The page works
 on the Wi-Fi of the machine, without Internet, on a phone as on a laptop.
 
-![The Monitor tab during a night](../../assets/screens/campaign-monitor.webp){ width="100%" }
+=== "Indoor theme"
 
-!!! tip "On a phone"
-    Under 700 px of width the page changes its layout: the tabs are a bar at the bottom, tables become cards, menus open
-    as sheets. A long press on a button or a value shows its explanation (what a mouse shows by hovering). On the
-    timeline of the Viewer, one finger moves in the night, two fingers zoom, two quick taps show the whole night.
-    Labelling objects in the image still needs a mouse.
+    ![The Monitor tab during a night, in the Indoor theme: the tiles of the camera, of the detection and of the machine](../../assets/screens/campaign-monitor.webp){ width="100%" }
+
+=== "Outdoor theme"
+
+    ![The same Monitor tab in the Outdoor theme, nearly black, for the observing site](../../assets/screens/campaign-monitor-outdoor.webp){ width="100%" }
+
+The screenshots of this guide were made on a Raspberry Pi 5 that records the demo camera, in the *Indoor* theme. The
+page starts in the *Outdoor* theme, made for the dark: change it in ⚙.
+
+!!! tip "No camera, no sky?"
+    Everything can be tried with videos played as a camera: [Without a camera](start.md#without-a-camera).
 
 ## A night in four steps
 
@@ -21,8 +27,18 @@ on the Wi-Fi of the machine, without Internet, on a phone as on a laptop.
 | 3 | follow the rates, the disk, the meteors found; stop when you wish | [Watch](watch.md) |
 | 4 | replay the night, label the meteors | [Review](review.md) |
 
-!!! tip "No camera, no sky?"
-    Everything can be tried with videos played as a camera: [Without a camera](start.md#without-a-camera).
+## Which machine
+
+MeteorLink Campaign runs on Linux, on **x86-64** (a PC, a mini PC) and on **ARM64**. It is used on an x86-64 mini PC with
+Basler cameras, and tried on a **Raspberry Pi 5** (8 GB of memory, Ubuntu Server 26.04): a small and cheap machine to
+discover it. On that Pi, a night of the demo camera (2048 × 1536 pixels, 25 images per second) is recorded, and the
+Viewer follows it live over the Wi-Fi at the rate of the camera.
+
+A real camera and a USB disk together have not been tried yet on the Pi without a hub that has its own power supply:
+see the [Power tile](watch.md#machine).
+
+Nothing installed yet? Follow [Install the field machine](../install-campaign.md), or
+[Raspberry Pi 5, step by step](../install-rpi5.md) from an empty Pi; then [Cameras and dependencies](../cameras.md).
 
 ## Open the page
 
@@ -34,38 +50,78 @@ The dashboard starts with the machine. From a browser:
 | on the desktop of the machine, or its remote desktop | `http://localhost:8765/` |
 | connected by SSH only | `ssh -L 8765:localhost:8765 USER@NAME.local`, then `http://localhost:8765/` |
 
-If it does not answer, restart it on the machine. This never stops a night:
+`NAME` is the name given to the machine at the installation.
+
+If the page does not answer, restart the dashboard on the machine. This never stops a night:
 
 ```bash
 scripts/start_dashboard.sh
 ```
 
-Nothing installed yet? Follow [Install the field machine](../install-campaign.md), then
-[Cameras and dependencies](../cameras.md).
-
 ## Find your way in the page
+
+The five tabs, in the order of the page:
 
 | Tab | For |
 |---|---|
 | **Monitor** | the night as it runs |
 | **Start** | the settings of a night, and the button that starts it |
-| **Machine** | the checks, the disks, the clock, the network, the sounds |
-| **Viewer** | the camera preview, the replay of a night, the labels |
+| **Viewer** | the camera preview, the live view, the replay of a night, the labels |
 | **Logs** | what the programs write, and the state of the services |
+| **Machine** | the checks, the disks, the processor, the clock, the sounds, the network |
 
-The header is always there: the state of the night (**RUNNING ×2**: two cameras record), the UTC and the local time,
-**Stop night** while a night runs, the notifications (🔔), the people connected, your role, the settings (⚙) and the
-full screen.
+The header is always there. From left to right:
+
+| In the header | What it is |
+|---|---|
+| the state | **IDLE**, **RUNNING**, **STOPPING**, **FINISHED** or **FAILED**. **RUNNING ×2**: two cameras record |
+| the clocks | the clock of the machine, in UTC and in the local time of your computer; during a night, the time elapsed and the time left |
+| **Stop night** | only while a night runs ([Stop](watch.md#stop)) |
+| **?** | shows or hides the introduction at the top of each tab |
+| 🔔 | the notifications: the alerts active now, and the history |
+| the people | how many people have the page open |
+| your role | *observer*, your name when you are an operator, or *open* ([Several people at once](../multi-user.md)) |
+| ⚙ | the settings of your browser (below) |
+| the last button | the page in full screen |
 
 - A button you cannot use now is grey, and its tooltip says why.
-- **?** in the header shows or hides the introduction at the top of each tab.
-- ⚙ holds the theme (*Outdoor*, nearly black with a **red light**, for the site; or *Indoor*), the size of the
-  interface, the sounds and how often the page is refreshed. They are kept in your browser.
-- **OFFLINE** means the page lost the dashboard. The night goes on, and the page recovers by itself.
+- **OFFLINE**, in red, means the page gets no answer from the dashboard. The night goes on, and the page recovers by
+  itself.
+- In 🔔, the button beside a message copies its text: useful to
+  [report a problem](https://github.com/kouchy/meteorlink/issues).
+
+### The settings (⚙)
+
+They are kept in your browser: each person has their own.
+
+| Setting | What it does |
+|---|---|
+| **Theme** | *Outdoor*: nearly black, for the observing site. *Indoor*: more contrast, for a lit room |
+| **Interface size** | the size of everything: text, buttons, icons |
+| **Refresh every** | how often the page asks the machine for news: 0.5, 1, 2, 5 or 10 s. Shorter is more work for the machine |
+| **Night vision** | *Outdoor* theme only: the brightness of the page, and **red**, which shows everything in red to keep your eyes used to the dark |
+| **Sounds** | a sound at each error and at each meteor, played by the machine or by your browser |
+
+## On a phone
+
+Under 700 px of width the page changes its layout: the tabs are a bar at the bottom, tables become cards, menus open as
+sheets.
+
+![The Monitor tab on a phone: the tiles two by two, the tabs in a bar at the bottom](../../assets/screens/campaign-phone.webp){ width="300" }
+
+| With a finger | What happens |
+|---|---|
+| a long press on a button or a value | its explanation (what a mouse shows by hovering) |
+| one finger on the timeline of the Viewer | moves in the night |
+| two fingers on the timeline | zoom |
+| two quick taps on the timeline | the whole night |
+
+Labelling objects in the image still needs a mouse.
 
 !!! info "Closing the page never stops a night"
     Each camera is recorded by a program of its own. You may close the browser, lose the Wi-Fi or restart the
-    dashboard: the recording goes on. How: [Inside Campaign](../../dev/campaign-internals.md#a-night-does-not-depend-on-the-page).
+    dashboard: the recording goes on. How:
+    [Inside Campaign](../../dev/campaign-internals.md#a-night-does-not-depend-on-the-page).
 
 ## Also useful
 

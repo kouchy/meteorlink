@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
+  <title id="t">Layout of a compressed segment (.binz)</title>
+  <desc id="d">A .binz file from its first byte to its last: a file header of 64 bytes, then one record per frame, then, written when the file is closed, an index of 8 plus 8 N bytes and a footer of 32 bytes. One record is enlarged: a head of 16 bytes made of the magic MLFR, payload_size, frame_crc and frame_number, each on 4 bytes, followed by the payload, which is the frame passed through its transform and then through the codec.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="423" rx="12"/>
+  <text class="s" x="20" y="34">A .binz file, from its first byte (top) to its last</text>
+  <rect class="app" x="20" y="46" width="300" height="50" rx="6"/>
+  <text class="h" x="170" y="67" text-anchor="middle">File header</text>
+  <text class="s" x="170" y="84.5" text-anchor="middle">64 bytes: codec, transform, frame size</text>
+  <rect class="box" x="20" y="104" width="300" height="50" rx="6"/>
+  <text class="h" x="170" y="125" text-anchor="middle">Record of frame 0</text>
+  <text class="s" x="170" y="142.5" text-anchor="middle">16 bytes + its payload</text>
+  <rect class="box" x="20" y="162" width="300" height="50" rx="6"/>
+  <text class="h" x="170" y="183" text-anchor="middle">Record of frame 1</text>
+  <text class="s" x="170" y="200.5" text-anchor="middle">16 bytes + its payload</text>
+  <text class="h" x="170" y="234" text-anchor="middle">…</text>
+  <rect class="box" x="20" y="246" width="300" height="50" rx="6"/>
+  <text class="h" x="170" y="267" text-anchor="middle">Record of frame N-1</text>
+  <text class="s" x="170" y="284.5" text-anchor="middle">16 bytes + its payload</text>
+  <rect class="ok" x="20" y="304" width="300" height="50" rx="6"/>
+  <text class="h" x="170" y="325" text-anchor="middle">Index</text>
+  <text class="s" x="170" y="342.5" text-anchor="middle">8 + 8 × N bytes: where each record starts</text>
+  <rect class="ok" x="20" y="362" width="300" height="46" rx="6"/>
+  <text class="h" x="170" y="381" text-anchor="middle">Footer</text>
+  <text class="s" x="170" y="398.5" text-anchor="middle">32 bytes: where the index is, and N</text>
+  <path class="ln" d="M326 304H334V408H326"/>
+  <text class="s" x="342" y="352">written when the</text>
+  <text class="s" x="342" y="368">file is closed</text>
+  <text class="h" x="480" y="34">One record</text>
+  <text class="s" x="480" y="54">a frame compressed on its own: any frame is read without the others</text>
+  <path class="ln dash" d="M320 162L480 104"/>
+  <path class="ln dash" d="M320 212L480 154"/>
+  <rect class="box" x="480" y="104" width="76" height="50" rx="3"/>
+  <text class="c" x="518" y="125" text-anchor="middle">MLFR</text>
+  <text class="s" x="518" y="142.5" text-anchor="middle">4 bytes</text>
+  <rect class="box" x="556" y="104" width="104" height="50" rx="3"/>
+  <text class="c" x="608" y="125" text-anchor="middle">payload_size</text>
+  <text class="s" x="608" y="142.5" text-anchor="middle">u32</text>
+  <rect class="box" x="660" y="104" width="88" height="50" rx="3"/>
+  <text class="c" x="704" y="125" text-anchor="middle">frame_crc</text>
+  <text class="s" x="704" y="142.5" text-anchor="middle">u32</text>
+  <rect class="box" x="748" y="104" width="104" height="50" rx="3"/>
+  <text class="c" x="800" y="125" text-anchor="middle">frame_number</text>
+  <text class="s" x="800" y="142.5" text-anchor="middle">u32</text>
+  <rect class="app" x="852" y="104" width="128" height="50" rx="3"/>
+  <text class="c" x="916" y="125" text-anchor="middle">payload</text>
+  <text class="s" x="916" y="142.5" text-anchor="middle">payload_size bytes</text>
+  <path class="ln" d="M480 160V168H852V160"/>
+  <text class="s" x="666" y="186" text-anchor="middle">the head of the record: 16 bytes, little endian</text>
+  <text class="c" x="480" y="226">frame_crc</text>
+  <text class="s" x="590" y="226">CRC-32 of the frame as the camera gave it,</text>
+  <text class="s" x="590" y="242">compared once the frame is decoded</text>
+  <text class="c" x="480" y="270">frame_number</text>
+  <text class="s" x="590" y="270">0, 1, 2…: the row of the frame in the .csv</text>
+  <text class="c" x="480" y="298">payload</text>
+  <text class="s" x="590" y="298">the frame through its transform (split12p, bit planes),</text>
+  <text class="s" x="590" y="314">then through the codec (zstd, lz4, or none)</text>
+  <text class="s" x="480" y="352">The next record starts 16 + payload_size bytes further:</text>
+  <text class="s" x="480" y="368">no padding, nothing is ever rewritten.</text>
+</svg>

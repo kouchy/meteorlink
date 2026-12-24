@@ -6,25 +6,26 @@
 meteorlink/                 the repository
   campaign.py               MeteorLink Campaign: serve (the dashboard of the night), set-operator-password
   catalog.py                MeteorLink Catalog: check, fingerprint, index, serve, run-requests
+  nightrun.py               the night runner, started by Campaign in its own systemd unit; the code is campaign/nightrun.py
   tools/                    command line tools, each a thin entry point into the package (tools/README.md)
     segz.py                 the compressed raw segments (.binz); the code is recording/segz.py
     logz.py                 the FMDT per-frame logs (.logz); the code is recording/logz.py
     night.py                the folder of a night: migrate (layout 1 or 2 to layout 3); the code is recording/layout.py
-  nightrun.py               the night runner, started by Campaign in its own systemd unit; the code is campaign/nightrun.py
   meteorlink/               the Python package
     core.py                   shared state and helpers: configuration, JSON files written atomically, commands
     roles.py  web.py          Campaign: roles (operator, observer) and the HTTP routes (docs/dev/api.md)
     recording/                reads a recorded night: formats, frames, replay, tracks, ground truth (shared)
-      fastpix.c                 the slow steps of the decoding, in C (optional: built by install.sh, loaded by native.py)
+      fastpix.c  native.py      the slow steps of the decoding, in C (optional: built by install.sh, loaded by native.py)
     campaign/                 drives a night: the drivers, the night runner, FMDT and its presets, checks, status
       clipenc/ffmpeg            put before ffmpeg in the PATH of FMDT: its clips are encoded aside, FMDT does not wait
-    machine/                  the computer itself: network and its roles, audio, sounds, time source, processor, power
+    machine/                  the computer itself: network and its roles, audio, sounds, time source, processor and
+                              the cores kept for the cameras, power
     catalog/                  MeteorLink Catalog: index, site, accounts, downloads, proposals, runner
   static/                   the browser side, served as it is (no build step)
     ui/                       design tokens, shared styles, icons, settings (both applications)
     app/                      Campaign; app/base and app/replay are shared with the Catalog
       vendor/                   third-party code kept in the repository: the zstd decoders (docs/dev/choices.md)
-    catalog/                  the Catalog's own pages: home, timeline, map, globe, viewer
+    catalog/                  the Catalog's own pages: home, timeline, map, globe, viewer, first installation
     index.html  catalog.html  the two pages
   drivers/                  camera drivers (separate programs, docs/dev/camera-drivers.md)
     common/mldriver.py        the shared part of the drivers written in Python
@@ -32,13 +33,24 @@ meteorlink/                 the repository
     demo/  v4l2/              videos played as a camera; USB webcams on Linux
   presets/fmdt/             the FMDT presets shipped with MeteorLink, one JSON file each
   dev/                      tests, static checks, demo servers, regression bench (docs/dev/testing.md)
-  docs/                     this documentation (Zensical); zensical.toml at the root, includes/abbreviations.md: the acronyms and
-                            their tooltips, in every page
+    zstd_wasm/                the source of static/app/vendor/zstd.wasm and the script that builds it
+    regress/                  the regression bench of the interface
+  docs/                     this documentation, in Markdown; assets/diagrams (SVG) and assets/screens (screenshots)
+  zensical.toml             the configuration of the documentation site (Zensical)
+  includes/abbreviations.md the acronyms and their tooltips, added to every page of the documentation
+  overrides/main.html       the one change to the theme of the documentation: the title of its home page
   install/                  installation of a machine (Ubuntu 26.04), and its removal
   scripts/start_dashboard.sh  Campaign as a service of the user: install, start, stop, status, logs
+  system/                   service files, the root programs of the time source, of the processor and of the power
+                            measure, the chrony script for the NTP servers a network gives, an nginx example
   .github/                  the workflows (tests; this documentation, built and published), issue and pull request templates
-  system/                   service files, the root programs of the time source, of the processor and of the power measure, an nginx example
+  requirements.txt          the Python packages besides the standard library, each with its reason
+  requirements-docs.txt     what builds the documentation site
+  README.md  CHANGELOG.md  CONTRIBUTING.md  AGENTS.md  LICENSE  SECURITY.md  CODE_OF_CONDUCT.md  CITATION.cff
 ```
+
+Two things are made on a machine and are not in the repository: `meteorlink/recording/fastpix.so`, the C module
+built by the installer, and `site/`, the documentation site once built.
 
 ## Layers
 
@@ -66,7 +78,7 @@ An arrow goes from a module to one that may import it.
 - `meteorlink.machine` imports `meteorlink.core` and one module of the recordings, `recording.layout` (the sounds need
   the folder of a night). What it needs from the campaign (is a night running?) is handed to it by `campaign.py`.
 - `meteorlink.web` and `meteorlink.roles` are Campaign's HTTP side, above everything else; nothing imports them
-  but `campaign.py`.
+  but `campaign.py` (and `web`, which imports `roles`).
 - The camera drivers (`drivers/`) are separate programs: they never import the package, and the package talks to
   them only through their command line ([camera drivers](camera-drivers.md)).
 - On the browser side, the modules of `static/app` are in three layers too: `base/` (helpers and state),

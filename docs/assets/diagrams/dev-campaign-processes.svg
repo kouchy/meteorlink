@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-labelledby="t d">
+  <title id="t">The processes and threads of MeteorLink Campaign</title>
+  <desc id="d">Browsers talk in HTTP to campaign.py serve, one process that holds the HTTP server (one thread per connection), the thread SYSMON that measures the machine, and five watch threads: machine, netconf, sounds, cpu and automount. Each camera that records has its own systemd unit, meteorlink-night@runner.service, with the night runner, the camera driver, FMDT fed through a FIFO, and the time log. Campaign asks the runner through files (plan.json, stop.json, end_override.json, fmdt_live.json, fmdt_paused) and signals, and reads run.json. The driver, FMDT and the runner write the folder of the night; the HTTP server only reads it, except the labels.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="469" rx="12"/>
+  <rect class="group" x="200" y="20" width="330" height="336" rx="8"/>
+  <text class="s" x="216" y="44">campaign.py serve: one process</text>
+  <rect class="box" x="20" y="70" width="130" height="52" rx="6"/>
+  <text class="h" x="85" y="92" text-anchor="middle">Browsers</text>
+  <text class="s" x="85" y="110" text-anchor="middle">phones, laptops</text>
+  <path class="ln" d="M150 96H218" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="175" y="86" text-anchor="middle">HTTP</text>
+  <rect class="app" x="220" y="60" width="290" height="69" rx="6"/>
+  <text class="h" x="365" y="82" text-anchor="middle">HTTP server (web.py)</text>
+  <text class="s" x="365" y="100" text-anchor="middle">one thread per connection</text>
+  <text class="s" x="365" y="117" text-anchor="middle">the routes: GET reads, POST acts</text>
+  <rect class="box" x="220" y="142" width="290" height="52" rx="6"/>
+  <text class="h" x="365" y="164" text-anchor="middle">SYSMON</text>
+  <text class="s" x="365" y="182" text-anchor="middle">measures the machine, every 0.5 to 5 s</text>
+  <rect class="box" x="220" y="208" width="290" height="120" rx="6"/>
+  <text class="h" x="365" y="230" text-anchor="middle">Five watch threads</text>
+  <text class="s" x="365" y="248" text-anchor="middle">machine: speaker and audio output, 10 s</text>
+  <text class="s" x="365" y="265" text-anchor="middle">netconf: source of Internet, 15 s</text>
+  <text class="s" x="365" y="282" text-anchor="middle">sounds: alerts 5 s, clips 0.25 s</text>
+  <text class="s" x="365" y="299" text-anchor="middle">cpu: the mode of the nights, 5 s</text>
+  <text class="s" x="365" y="316" text-anchor="middle">automount: the known disks, 10 s</text>
+  <rect class="group" x="715" y="20" width="265" height="336" rx="8"/>
+  <text class="s" x="731" y="44">meteorlink-night@&lt;runner&gt;.service</text>
+  <text class="s" x="731" y="60">one per camera that records</text>
+  <rect class="app" x="735" y="72" width="225" height="52" rx="6"/>
+  <text class="h" x="847" y="94" text-anchor="middle">Night runner</text>
+  <text class="s" x="847" y="112" text-anchor="middle">nightrun.py: starts, stops</text>
+  <rect class="box" x="735" y="144" width="225" height="52" rx="6"/>
+  <text class="h" x="847" y="166" text-anchor="middle">Camera driver</text>
+  <text class="c" x="847" y="184" text-anchor="middle">&lt;driver&gt; acquire</text>
+  <rect class="box" x="735" y="216" width="225" height="52" rx="6"/>
+  <text class="h" x="847" y="238" text-anchor="middle">FMDT</text>
+  <text class="s" x="847" y="256" text-anchor="middle">the frames through a FIFO</text>
+  <rect class="box" x="735" y="288" width="225" height="52" rx="6"/>
+  <text class="h" x="847" y="310" text-anchor="middle">Time log</text>
+  <text class="c" x="847" y="328" text-anchor="middle">gpspipe, chronyc</text>
+  <path class="ln" d="M847 124V142" marker-end="url(#a)"/>
+  <path class="ln" d="M847 196V214" marker-end="url(#a)"/>
+  <path class="ln" d="M950 124V134H972V310H962" marker-end="url(#a)"/>
+  <path class="ln" d="M510 82H733" marker-end="url(#a)"/>
+  <text class="s" x="622" y="74" text-anchor="middle">asks: files, signals</text>
+  <path class="ln dash" d="M733 112H512" marker-end="url(#a)"/>
+  <text class="s" x="622" y="130" text-anchor="middle">answers: run.json</text>
+  <text class="s" x="622" y="170" text-anchor="middle">The files it asks with</text>
+  <text class="c" x="622" y="189" text-anchor="middle">plan.json, stop.json,</text>
+  <text class="c" x="622" y="206" text-anchor="middle">end_override.json,</text>
+  <text class="c" x="622" y="223" text-anchor="middle">fmdt_live.json,</text>
+  <text class="c" x="622" y="240" text-anchor="middle">fmdt_paused</text>
+  <text class="s" x="622" y="268" text-anchor="middle">The signals</text>
+  <text class="c" x="622" y="287" text-anchor="middle">SIGTERM, SIGUSR1,</text>
+  <text class="c" x="622" y="304" text-anchor="middle">SIGUSR2</text>
+  <rect class="group" x="200" y="388" width="780" height="62" rx="8"/>
+  <text class="h" x="590" y="412" text-anchor="middle">The folder of the night, on the disk of the nights</text>
+  <text class="s" x="590" y="432" text-anchor="middle">segments (driver), tracks and clips (FMDT), logs and time/ (runner), labels (HTTP server)</text>
+  <path class="ln" d="M847 356V386" marker-end="url(#a)"/>
+  <text class="s" x="858" y="376">write</text>
+  <path class="ln dash" d="M365 356V386" marker-end="url(#a)"/>
+  <text class="s" x="376" y="376">read; write the labels only</text>
+</svg>

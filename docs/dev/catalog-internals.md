@@ -5,6 +5,31 @@ site and wants to know precisely what it does. How to use it is in the [user gui
 modules are in [meteorlink.catalog](modules/catalog.md), the routes in [the HTTP API](catalog-api.md), the
 protections in [Security of the Catalog](catalog-security.md).
 
+| You want to know | Section |
+|---|---|
+| how a page is drawn, how the viewer gets its frames | [Timelines, map, viewer, thumbnails](#timelines-map-viewer-thumbnails) |
+| what a download holds, and its limits | [Downloads](#downloads) |
+| what becomes of the labels a visitor sends | [Proposals of labels](#proposals-of-labels) |
+| what is hashed, how a version is declared | [The fingerprint](#the-fingerprint) |
+| how a page changes a description, a new server is set up, a dataset is added | [The editing on the pages](#the-editing-on-the-pages) |
+| how FMDT is run again | [The runner of the requests](#the-runner-of-the-requests) |
+| who is believed, and why | [Accounts and trust](#accounts-and-trust) |
+| how RMS nights and videos are read | [The readers](#the-readers-of-rms-nights-and-videos) |
+
+## The files, and who writes them
+
+Three programs share the catalog folder. The recordings are read by all three and written by none.
+
+| Program | Reads | Writes |
+|---|---|---|
+| `catalog.py index`, `fingerprint` | the descriptions, the recordings | `cache/index.json`, `cache/fingerprints.json` |
+| `catalog.py serve` (the site) | the index, the recordings, `settings.toml`, `roles.toml` | the descriptions, `settings.toml` and `roles.toml` when a page changes them; `thumbnails/`, `proposals/`, `requests/`, `removed/`, `people.json`, `logs/`, `cache/` |
+| `catalog.py run-requests` (the runner) | `requests/`, the index, the recordings | `runs/`, the state of each request |
+
+The site loads the index once, and again when its file changes (`Catalog.fresh`, looked at every 5 s): it never walks the data folders
+while it answers a visitor. `index.VERSION` (5 now) is written in the index; an index of another version is refused,
+with the command to run.
+
 ## Timelines, map, viewer, thumbnails
 
 ### Timelines
@@ -40,6 +65,22 @@ and on the globe is Natural Earth 1:110m (public domain, `static/catalog/world.j
 
 ### The viewer of a session
 
+The picture shows how a frame comes to the page: by the ids of the dataset and the session, never by a path.
+
+![The browser asks the information once and each frame; the server turns the ids into a folder, limits the decoders to four, and answers JSON or the pixels](../assets/diagrams/dev-catalog-viewer-frames.svg){ width="100%" }
+
+1. The page `/d/<dataset>/<session>` mounts the viewer (`static/catalog/viewer.js`, `open()`), with the source
+   `{kind: 'catalog', d, s}`.
+2. `/api/replay/info?d=&s=` gives what the viewer needs of the session. `Catalog.session` finds the folder in the index;
+   `Handler.read_session` reads it, two sessions at a time at most (`web.SESSIONS`), and keeps the answer of
+   `/api/session` while the index does not change (`web.BODIES`, 8 answers).
+3. `/api/replay/frame.png?d=&s=&g=` gives one frame. Its parameters must be numbers (400 otherwise), four frames are
+   decoded at a time (`web.DECODERS`; 503 when none is free within 20 s), and `review.replay_frame` reads the frame
+   from its segment: the code MeteorLink Campaign runs, given the folder.
+4. The answer is a PNG, or with `pack=zstd` or `deflate` the same pixels packed, which the page unpacks itself
+   (`static/app/vendor/`). `X-Frame-Meta` carries the frame, its time, its size and its levels. The browser keeps it
+   10 minutes (`Cache-Control: private`): a dataset that stops being public stops being shown.
+
 The viewer is the one of MeteorLink Campaign (tab Viewer): the same image and its settings, the same timeline,
 the same list of objects and statistics, the same ground truth panel, the same keys (`?` lists them). The files are
 shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages, the markup of the viewer is in
@@ -54,11 +95,11 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
 - *Labels: Published | Mine*: with *Mine* the visitor labels the session with every tool of MeteorLink Campaign, and
   the labels stay in the browser (`static/catalog/layer.js`, IndexedDB, answering the requests of the ground truth
   through the hook `gtApi`). **Export** writes them as a `meteorlink-catalog-labels` file, with the time of each
-  first and last frame. Given to an operator of Campaign, this file is what MeteorLink Campaign takes as a **proposal** (Camera /
-  Replay, *Proposal…*): compared with the ground truth of the night, every object accepted or refused by an operator,
-  never written by itself. Where admins exist (roles), **Propose…** sends them to the validators under a name or pseudonym
+  first and last frame. Given to an operator of Campaign, this file is what MeteorLink Campaign takes as a **proposal**
+  (tab Viewer, *Proposal…*): compared with the ground truth of the night, every object accepted or refused by an operator,
+  never written by itself. Where roles exist, **Propose…** sends them to the validators under a name or pseudonym
   the visitor types (kept in their browser for the next time): see [Proposals of labels](../users/catalog/proposals.md);
-- *Tracks* (an admin, when the session has runs of the runner): the tracks drawn, listed and paired with the labels
+- *Tracks* (a validator or an admin, when the session has runs of the runner): the tracks drawn, listed and paired with the labels
   are those of a run instead of the night's, to see what other settings of FMDT find. FMDT's frames are the
   session's, so a run needs no index; only the begin and end of each track are known (`tracks.txt`), and a run whose
   tracks changed since it ended (sha256 of `run.json`), or of a session whose frames changed since, is not shown. A
@@ -78,14 +119,18 @@ dataset and session, its note; the longest first, or the newest. Filters: the cl
 than), the event, the campaign, words of the note or of the dataset. Its address keeps the search
 (`/objects?class=meteor&min=0.5`: every meteor of more than half a second), to keep or to send. A line opens the
 viewer on the object; its number (G1, G2...) is the one the viewer shows, the rank of the object in the session.
-A duration runs from the start of the first frame to the end of the last. The objects are listed by `catalog.py index` (index version 3): the search reads no night.
+A duration runs from the start of the first frame to the end of the last. The objects are listed by `catalog.py index`
+(`index.measure`, in the index since its version 3): the search reads no night. One answer holds 500 objects at most
+(`web.OBJECTS_MAX`) and says how many there are in all; a name withdrawn is masked before the words are compared, so it
+is not found either.
 
 ### Thumbnails
 
 The card and the page of a dataset show its thumbnail, by order of preference:
 
-1. **the one an admin chose**, in the viewer of a session (panel *Thumbnail*): a stretch of frames (*From* and *To*:
-   the frame shown, or the keys `[` and `]`), a crop drawn on the image (4:3), and a composite image of these frames:
+1. **the one a validator or an admin chose**, in the viewer of a session (panel *Thumbnail of the dataset*): a stretch
+   of frames (*From* and *To*: **Here** takes the frame shown, or Shift+`[` and Shift+`]`; `[` and `]` alone set the
+   ends of a label), a crop drawn on the image (4:3), and a composite image of these frames:
    - *Max*: every pixel at its brightest over the frames, the classic stack (the trail and the stars);
    - *Trail*: the sky (median of frames around the stretch) with what got brighter on top: the trail stands out,
      the sky is not veiled by the noise of the stack;
@@ -103,9 +148,10 @@ Composite images need numpy (`requirements.txt`). Without it the site works, eve
 A composite reads at most 1500 frames (one minute at 25 fps); a thumbnail is made once and kept until the recordings
 or the choice change (the default one also until a new index: the labels may have changed).
 
-**Roles.** Choosing is for an admin ([Accounts](../users/catalog/accounts.md)). For development, `serve --dev-roles` lets the header of the page
-choose the role (visitor, annotator, validator, admin): anyone may then be admin, for development only, never on an open site (the server says
-so when it starts). Without `--dev-roles`, no route of an admin exists.
+**Roles.** Choosing is for a validator or an admin (the right `describe` of `accounts.CAN`;
+[Accounts](../users/catalog/accounts.md)). For development, `serve --dev-roles` lets the header of the page choose the
+role (visitor, annotator, validator, admin): anyone may then be admin, for development only, never on an open site
+(the server says so when it starts). Without roles (`[accounts]`, or `--dev-roles`), no route of the team exists.
 
 ## Downloads
 
@@ -180,20 +226,33 @@ no name of a visitor): what is used.
 
 ## Proposals of labels
 
-The only thing the public writes, and only where admins exist to read it (with accounts, or `--dev-roles`
+The picture gives the whole way of a proposal; the text under it gives each rule.
+
+![The labels go from the browser of the visitor to a queue, are decided by a validator, written in the ground truth with MeteorLink Campaign, then published](../assets/diagrams/catalog-proposal-flow.svg){ width="100%" }
+
+| Step | Code | Where it is kept |
+|---|---|---|
+| 1. Labels of the visitor | `static/catalog/layer.js` | the browser (IndexedDB) |
+| 2. Sent | `Handler.post_proposal`, `proposals.submit` | `proposals/p<UTC>-<hex>.json` |
+| 3. Compared and decided | `recording/proposal.py`, `proposals.decide`, `proposals.set_state` | the same file, with `decisions` |
+| 4. The file for Campaign | `proposals.as_file` | downloaded by the validator |
+| 5. Written in the ground truth | *Proposal…* of MeteorLink Campaign | the night itself |
+| 6. Published | `catalog.py index` | the index |
+
+The only thing the public writes, and only where a team exists to read it (with accounts, or `--dev-roles`
 in development; without roles the route does not exist): **Propose…** in the *Mine* bar of the viewer sends the labels of
 the visitor with a name or pseudonym (1 to 40 characters, one line; an annotator proposes under the name of the account, else its login), and
 two things the visitor may add: an e-mail address, so that the validators can thank them (never shown nor shared: it is
 in the file of the proposal for the validators only, never in the audit log nor in the file for Campaign), and a comment,
 what was added or changed and why (1000 characters, 20 lines). The dialog says how many proposals are left today. `meteorlink/catalog/proposals.py` keeps them in
-`proposals/` of the catalog folder, one small JSON file each, that only the admins see; nothing of it is shown on the
-site. What is kept is checked: the dataset and the session, the name, and at most 10 000 objects of a known class with
+`proposals/` of the catalog folder, one small JSON file each, that only the validators and the admins see; nothing of it
+is shown on the site. What is kept is checked: the dataset and the session, the name, and at most 10 000 objects of a known class with
 their frames (in the session), their points, the times of their frames and a note of one line (300 characters);
 nothing else of the file. The address of the visitor is not kept: only a hash keyed by `proposals/.key` (made once,
 0600), to see that several proposals come from one place. Limits: `proposals.visitor_daily` a day per place (10 by default; an account:
 `proposals.account_daily`), 30 tries per address and hour (counted once the request is read), 20 waiting under one
 name, 20 from one place, 300 waiting in all, 600 files kept (decided ones
-included: an admin removes them), 6 MB a request, 4 MB a proposal as kept. A place is the IPv4 address, or for
+included: a validator removes them), 6 MB a request, 4 MB a proposal as kept. A place is the IPv4 address, or for
 IPv6 its /56 (what a provider gives one home), or the IPv4 address within it (mapped, 6to4, Teredo). Names and notes
 are NFKC, without control, invisible or direction characters (ZWNJ and ZWJ stay between two signs: Persian, emoji);
 a name has a letter or a digit. The folder is 0750, its files 0640 (an older folder open to the others is closed).
@@ -211,7 +270,7 @@ files do not change. Comparing a proposal with the published labels looks at a b
 (`recording/proposal.py`: CANDIDATES, WALK) and finds the twins of a file by cells of the tolerances: 10 000 stars take
 about a second.
 
-On `/admin`, an admin sees each proposal (when, which session, who, how many labels, its state) and its
+On `/admin/proposals`, a validator or an admin sees each proposal (when, which session, who, how many labels, its state) and its
 **Differences** with the published ground truth: the comparison of MeteorLink Campaign (`recording/proposal.py`), new,
 changed and the same, the objects to decide first with a link to their frame. **In the viewer**
 (`/d/<d>/<s>?proposal=<id>`, for the validators) opens the session with the proposal over it: its objects on the image and
@@ -222,9 +281,10 @@ proposal waits while an object is left (those already published need no decision
 at least accepted) or refused. The file for Campaign carries the decision of each object: a refused one is refused
 there from the start, the others are still accepted there, where the ground truth is written. The catalog never writes the data: the
 proposal is accepted where the ground truth is written. **File** downloads it as a `meteorlink-catalog-labels` file
-with `proposed_by`; *Proposal…* in the Replay of MeteorLink Campaign compares it with the night, and a new object
-accepted there keeps the name of who proposed it in its note (published with it). Then **Accepted** or **Refused**
-marks it here, and **Remove** (one, or all those decided) takes it out of the queue. Each step is in the audit log.
+with `proposed_by`; *Proposal…* in the Viewer of MeteorLink Campaign compares it with the night, and a new object
+accepted there keeps the name of who proposed it in its note (published with it). The bin of its row (one proposal), or
+**Remove the N decided** (all those accepted or refused), then takes it out of the queue. Each step is in the audit
+log (`proposal.add`, `proposal.decide`, `proposal.state`, `proposal.remove`).
 
 ### The states of a proposal
 
@@ -250,13 +310,49 @@ The **fingerprint** of a session is a SHA-256 of its frames as the camera gave t
 not change, whatever is done to the files (compressed, copied, moved). The fingerprint of a dataset, or of a
 version, combines those of its sessions, sorted: a session added, removed or changed gives another one.
 
-    session  = sha256("meteorlink-fingerprint 1\n<width> <height> <pixel format> <frames>\n"
-                      + for each segment, in order: hex(sha256(for each frame: int64 LE of round(utc * 1e6) + its bytes)) + "\n")
-    set      = sha256(the session fingerprints, sorted, one per line + "\n")
+The picture shows the three levels, and exactly what goes through SHA-256 at each one.
 
-Computing them reads everything once (about an hour per night on 8 cores). `catalog.py fingerprint` does it and keeps
-the result per segment in `cache/fingerprints.json`, with the size and date of each file: a segment that did not
-change is not read again. It can be stopped and started again; it never writes in the data.
+![Three levels: a piece hashes the time and the bytes of every frame; a session hashes a header, the hash of every piece and the names of the files set aside; a set hashes the sorted fingerprints of its sessions](../assets/diagrams/dev-catalog-fingerprint.svg){ width="100%" }
+
+    piece    = hex(sha256(for each frame, in order: int64 LE of round(utc * 1e6) + its bytes))
+    session  = "sha256:" + sha256("meteorlink-fingerprint 1\n<width> <height> <pixel format> <frames>\n"
+                                  + for each piece, in order: piece + "\n"
+                                  + for each file set aside: "skipped <name>\n")
+    set      = "sha256:" + sha256(the session fingerprints, sorted, each followed by "\n")
+
+| Level | Function | What it depends on |
+|---|---|---|
+| a piece: what the reader gives as one (a segment, an FF file, a video file) | `fingerprint.hash_piece` | the frames and their times, decoded |
+| a session | `fingerprint.session_fp` | its pieces in order, its image size and format, the files its reader set aside |
+| a set: a dataset, or one of its versions | `fingerprint.combine` | the fingerprints of its sessions; neither their names nor their order |
+
+Computing them reads everything once (about an hour per night on 8 cores). `catalog.py fingerprint` does it, in one
+process per core (`--jobs`), and keeps the result per piece in `cache/fingerprints.json`, with the size and date of
+each file: a piece that did not change is not read again (`fingerprint.known`). The cache is saved every minute, so it
+can be stopped and started again; it never writes in the data.
+
+A fingerprint kept must be that of finished files. A piece whose files changed less than 5 minutes ago
+(`fingerprint.SETTLED_S`), or changed during the read, is not kept: the command says so, and the session has no
+fingerprint until it is run again.
+
+The pages show the first 12 hex characters (`fingerprint.SHORT`, 48 bits); `/h/<hex>` takes 12 or more and leads to
+what has this fingerprint (`Catalog.resolve`).
+
+### How a version is declared
+
+The picture follows `admin.declare_version`: four checks, then the write, each step under one lock.
+
+![The request passes four checks, then the versions block is appended, read back, the file replaced, the index updated and the audit log written](../assets/diagrams/dev-catalog-version.svg){ width="100%" }
+
+What says where a dataset stands is `index.versions`, run when the index is built and after each declaration:
+
+| Field of the index | Meaning |
+|---|---|
+| `fingerprint` of the dataset | the set of its sessions now; none while a session has no fingerprint |
+| `fingerprint` of a version | the set of the session fingerprints written in its `[[versions]]` block |
+| `current` of a version | its fingerprint is the one of the dataset now |
+| `still` of a version, per session | the session of that id served now has the fingerprint of the version |
+| `version_now` | the version that is what is served, none when the recordings changed since |
 
 A **version** is declared by hand, in the description, when the recordings are ready to be cited: its number, its
 date, a note, and the fingerprint of each of its sessions. `catalog.py check` says where each dataset stands: the
@@ -301,13 +397,73 @@ As much as possible is administered where a visitor looks, in the colour of the 
   (`/api/run/live`, read every 3 s): a green dot, how far it went, its settings and the meteors found so far; with
   live tracks, the meteors drawn on the timeline and on the image (dashed) as FMDT finds them. Nothing of who asked.
 
-`/admin` has a tab per subject (`/admin/<tab>`): **Datasets** (a timeline to choose one, its description),
-**Proposals** ([Proposals of labels](../users/catalog/proposals.md)), **Computations** (the queue: the state of each request, waiting, running and how far, done
-with its tracks and meteors, failed and why, the files of its run), and for an admin **Downloads** (what was taken
-away, per dataset), **Settings** (below), **Accounts and roles** and **Audit log** (every action, who, when, what it
-changed, written once the action is done; when the log cannot be written, the admin sees an error).
+`/admin` has a tab per subject (`/admin/<tab>`), each for the right it needs (`TABS` of `static/catalog/main.js`; the
+server checks again):
+
+| Tab | Right of `accounts.CAN` | What |
+|---|---|---|
+| **Datasets** | `describe` | a timeline to choose one, its description |
+| **Add and remove** | `datasets` | a dataset added from the data folders, removed, put back (below) |
+| **Proposals** | `review` | [Proposals of labels](#proposals-of-labels) |
+| **Computations** | `fmdt` | the queue: the state of each request, waiting, running and how far, done with its tracks and meteors, failed and why, the files of its run |
+| **Downloads** | `admin` | what was taken away, per dataset |
+| **Settings** | `admin` | the title, the summary and the address of the site; the limits ([Settings](../users/catalog/administration.md#settings)) |
+| **Accounts and roles** | `admin` | the roles and the members of the groups |
+| **Audit log** | `admin` | every action, who, when, what it changed, written once the action is done; when the log cannot be written, the admin sees an error |
+
+### The settings
+
+`settings.toml` holds the limits (`settings.SPEC`: a default, a type and bounds for each key). The site reads it again
+when it changes, at most every 5 s. A value that is missing, of the wrong type or out of bounds takes its default, and
+the page says why. A change from the page is one key written in the file, the rest as it was
+(`Settings.set`). The title, the summary and the address of the site are three keys of `catalog.toml`
+(`admin.SITE`, `admin.set_site`): the only keys of that file a page changes.
+
+### The first installation
+
+A catalog folder without `catalog.toml` cannot be served: `catalog.py serve` then runs `setup.run`, a small server of
+its own, and starts the site once it ends.
+
+1. `setup.new_code` makes a code of 12 characters (60 bits), printed on the standard output: the journal of the
+   service. It is another one at each start.
+2. The page (`static/catalog/setup.html`) sends the code to `POST /api/setup/check`. Only then does the server say the
+   folder of the catalog and the account it runs under.
+3. `POST /api/setup` carries the title, the data folders and, when people sign in, the `[accounts]` table.
+   `setup.write` checks the text it is about to write as `catalog.py check` would, makes `proxy.secret` (mode 0600)
+   with accounts, creates `catalog.toml`, and builds the index. What it made is removed if a step fails.
+4. The server stops, and `catalog.py serve` goes on as on any start.
+
+It never replaces a file, and it is not started with `--dev-roles`.
+
+### Datasets added and removed from the site
+
+`manage.py` does what a terminal does, for an admin:
+
+- `manage.browse` lists the sub-folders of one data root and says which hold a recording, and of which format (no
+  link followed, 500 folders at most in an answer);
+- `manage.add` writes `datasets/<id>.toml` from the recordings ticked. The description goes through the checks of a
+  file written by hand, with the whole catalog, and every session is opened before the file is created; the index is
+  updated at once. `visibility` must be given;
+- `manage.remove` asks the id twice and moves the description to `removed/<id>.<UTC>.toml`; `manage.restore` puts it
+  back. The id of a removed dataset is refused to a new one: an address that was published never leads to something
+  else.
+
+No recording is touched by any of them. With `--dev-roles` they answer the machine itself only (`Handler.not_local`).
 
 ## The runner of the requests
+
+The picture shows the way of a request, from the page to the tracks of its run. The site and the runner only share
+two folders: `requests/` and `runs/`.
+
+![The site writes a request file; the runner claims it, checks the folder of the session, converts the frames to 8 bits and sends them through a named pipe to FMDT; the results go to the folder of the run](../assets/diagrams/dev-catalog-runner.svg){ width="100%" }
+
+| State of a request | Set by | When |
+|---|---|---|
+| `waiting` | the site, `admin.add_request` | the settings are valid and fewer than 50 wait |
+| `running` | the runner, `runner.claim` | it is the oldest waiting one |
+| `done` | the runner, `runner.run` | FMDT ended well: `tracks`, `meteors`, `seconds` |
+| `failed` | the runner | FMDT failed, the run was too long, the runner stopped (`interrupted`), or the entry cannot be run as written |
+| `cancelled` | the site, `admin.cancel_request` | **Cancel**, while it waits |
 
 `catalog.py run-requests CATALOG --fmdt FMDT` (`meteorlink/catalog/runner.py`) is a program apart from the site. It
 takes the waiting requests one at a time, the oldest first (by their id, which carries their time), and runs [FMDT](https://github.com/alsoc/fmdt)
@@ -327,8 +483,9 @@ on the whole session:
   night, and the run is refused at once rather than failing after hours;
 - not reproduced: the options changed live during the night and its restarts of FMDT (each one started its tracking
   again). A run is one FMDT over the whole session;
-- the command is a list, never a shell: the program given by `--fmdt`, the four settings of the request and its
-  more settings (checked again: the file of the queue is only a file), `--log-path`, and the fixed options of the
+- the command is a list, never a shell (`runner.command`): the program given by `--fmdt`, `--vid-in-dec RAW-STREAM
+  --vid-in-path` and the pipe, the four settings of the request, its more settings and its FMDT_EXTRA (checked again:
+  the file of the queue is only a file), `--log-path` with live tracks, and the fixed options of the
   night (`--opts`, by default those of the nights of 2026 without their videos: `--mtn-no-reg --trk-all --trk-angle 10
   --mrp-s-min 6`). FMDT keeps the first occurrence of an option: the more settings of a request override those;
 - when it starts, and each time it looks at the queue, the runner asks its FMDT `--version` and `--help` and writes
@@ -408,7 +565,7 @@ none is a reader, as a visitor. The groups made for it in the LDAP are `meteorli
 changes the file there (the file before kept as `roles.toml.bak`, comments kept):
 
 ```toml
-[admin]                              # the settings of the site, the roles, the downloads, the audit log
+[admin]                              # versions, datasets added and removed, settings, roles, logs
 users = ["jdoe"]
 groups = ["meteorlink_admin"]
 [validator]                          # descriptions, thumbnails, proposals, FMDT again on a session
@@ -417,19 +574,29 @@ groups = ["meteorlink_validator"]
 groups = ["meteorlink_annotator"]
 ```
 
-| may | visitor | annotator | validator | admin |
-|---|---|---|---|---|
-| read, download within the limits of an address, propose labels with a name | ✓ | ✓ | ✓ | ✓ |
-| propose under the login, with the limits of an account | | ✓ | ✓ | ✓ |
-| edit the descriptions (on the pages), choose thumbnails, decide proposals, run FMDT again | | | ✓ | ✓ |
-| the settings of the site, the roles, the downloads, the audit log | | | | ✓ |
-| declare a version of a dataset (its recordings as they are, to be cited) | | | | ✓ |
+The picture and the table are `accounts.CAN`: for each right, the lowest role that has it. A higher role has it too.
+
+![Five roles in a row: visitor, reader, annotator, validator, admin, with what each one adds](../assets/diagrams/catalog-roles.svg){ width="100%" }
+
+| Right of `accounts.CAN` | From the role | What |
+|---|---|---|
+| `propose` | visitor | propose labels under a name, within the limits of an address |
+| `propose_signed` | annotator | propose under the account |
+| `review` | validator | decide the proposals; see the queue of the computations and their tracks |
+| `describe` | validator | edit the descriptions on the pages, choose thumbnails |
+| `fmdt` | validator | ask FMDT again on a session |
+| `version` | admin | declare a version of a dataset |
+| `datasets` | admin | add a dataset from the data folders, remove one from the site |
+| `admin` | admin | the settings of the site, the roles, the downloads, the audit log |
+
+A reader is an account in no role: it has the rights of a visitor, the limits of an account, and sees the datasets
+reserved to its groups.
 
 Each role has a colour; what a role adds to a page is drawn with a line of that colour and a badge with its name, so
 that an authenticated user sees what a visitor does not.
 
 The file is read again when it changes; one that cannot be used is never taken (the last good one stays, its error is
-shown to the admins on `/admin`, *Accounts*). The groups of a login are kept 10 minutes; when the directory does not
+shown to the admins on `/admin`, *Accounts and roles*). The groups of a login are kept 10 minutes; when the directory does not
 answer, the login has its own roles only, and the admins see why. `ldap3` reads the directory
 (`python3-ldap3` on Ubuntu; requirements.txt): without it a role given to a group is given to nobody, those given to
 logins hold. `--dev-roles` and `[accounts]` never go together.

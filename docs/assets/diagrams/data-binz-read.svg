@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">Reading a compressed segment, closed or not</title>
+  <desc id="d">Two ways to find a frame in a .binz file. A closed file ends with an index and a footer: the reader reads the last 32 bytes, which give the offset of the index and the number of frames, then the offset of the frame in the index, then the record itself. A file without footer, still being written or cut by a crash, is walked from its header: each record gives its size, so the next one starts 16 plus payload_size bytes further; the walk stops at the first record that is not whole, and the frames before it are read.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <text class="h" x="20" y="34">A closed file: three small reads give any frame</text>
+  <rect class="app" x="20" y="96" width="100" height="44" rx="3"/>
+  <text x="70" y="123" text-anchor="middle">header</text>
+  <rect class="box" x="120" y="96" width="120" height="44" rx="3"/>
+  <text x="180" y="123" text-anchor="middle">frame 0</text>
+  <rect class="box" x="240" y="96" width="150" height="44" rx="3"/>
+  <text x="315" y="123" text-anchor="middle">frame 1</text>
+  <rect class="box" x="390" y="96" width="110" height="44" rx="3"/>
+  <text x="445" y="123" text-anchor="middle">frame 2</text>
+  <rect class="box" x="500" y="96" width="70" height="44" rx="3"/>
+  <text x="535" y="123" text-anchor="middle">…</text>
+  <rect class="ok" x="570" y="96" width="220" height="44" rx="3"/>
+  <text x="680" y="123" text-anchor="middle">index: offsets[0 … N-1]</text>
+  <rect class="ok" x="790" y="96" width="190" height="44" rx="3"/>
+  <text x="885" y="123" text-anchor="middle">footer: 32 bytes</text>
+  <path class="ln" d="M885 94C885 58 577 58 577 92" marker-end="url(#a)"/>
+  <text class="s" x="731" y="52" text-anchor="middle">1 · read the last 32 bytes: where the index is, how many frames</text>
+  <path class="ln" d="M680 142C680 178 395 178 395 144" marker-end="url(#a)"/>
+  <text class="s" x="538" y="194" text-anchor="middle">2 · offsets[2] in the index: where the record of frame 2 starts</text>
+  <text class="s" x="538" y="212" text-anchor="middle">3 · read that record: 16 bytes, then its payload</text>
+  <text class="h" x="20" y="262">No footer (still being written, or cut by a crash): walk the records</text>
+  <rect class="app" x="20" y="312" width="100" height="44" rx="3"/>
+  <text x="70" y="339" text-anchor="middle">header</text>
+  <rect class="box" x="120" y="312" width="120" height="44" rx="3"/>
+  <text x="180" y="339" text-anchor="middle">frame 0</text>
+  <rect class="box" x="240" y="312" width="150" height="44" rx="3"/>
+  <text x="315" y="339" text-anchor="middle">frame 1</text>
+  <rect class="box" x="390" y="312" width="110" height="44" rx="3"/>
+  <text x="445" y="339" text-anchor="middle">frame 2</text>
+  <rect class="bad" x="500" y="312" width="90" height="44" rx="3"/>
+  <text x="545" y="339" text-anchor="middle">cut</text>
+  <path class="ln" d="M124 310C124 288 236 288 236 308" marker-end="url(#a)"/>
+  <path class="ln" d="M244 310C244 288 386 288 386 308" marker-end="url(#a)"/>
+  <path class="ln" d="M394 310C394 288 496 288 496 308" marker-end="url(#a)"/>
+  <text class="s" x="315" y="284" text-anchor="middle">+ 16 + payload_size</text>
+  <text class="s" x="610" y="330">each record says its size: the next one starts</text>
+  <text class="s" x="610" y="346">16 + payload_size bytes further</text>
+  <text class="s" x="545" y="376" text-anchor="middle">not whole: the walk stops here</text>
+  <text class="s" x="20" y="384">Frames 0 to 2 are read as usual.</text>
+</svg>

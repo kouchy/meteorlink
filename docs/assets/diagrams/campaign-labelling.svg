@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="t d">
+  <title id="t">Labelling: from a detection to the ground truth</title>
+  <desc id="d">Two ways lead to a label of the ground truth. A detection of FMDT, a marker on the upper lane of the timeline, is watched (u goes to the next one, Space plays), then given its class with the keys 1 to 6. A meteor FMDT missed is added with the key a and two clicks in the image: its first position with a square cursor, its last one with a circle. A label holds a first and a last frame, a point on each and a class, and is signed with the name of the operator. It is saved at every change in ground_truth.json, with its history, and Stats compares the labels with FMDT: precision and recall.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="329" rx="12"/>
+  <rect class="wait" x="20" y="30" width="200" height="56" rx="6"/>
+  <text class="h" x="120" y="52" text-anchor="middle">FMDT detection</text>
+  <text class="s" x="120" y="70" text-anchor="middle">a marker on the upper lane</text>
+  <rect class="box" x="260" y="30" width="190" height="56" rx="6"/>
+  <text class="h" x="355" y="52" text-anchor="middle">Watch it</text>
+  <text class="s" x="355" y="70" text-anchor="middle">u next one, Space play</text>
+  <rect class="box" x="490" y="30" width="200" height="56" rx="6"/>
+  <text class="h" x="590" y="52" text-anchor="middle">Say what it is</text>
+  <text class="s" x="590" y="70" text-anchor="middle">its class: keys 1 to 6</text>
+  <rect class="box" x="20" y="140" width="200" height="56" rx="6"/>
+  <text class="h" x="120" y="162" text-anchor="middle">Meteor FMDT missed</text>
+  <text class="s" x="120" y="180" text-anchor="middle">no marker on the upper lane</text>
+  <rect class="box" x="260" y="140" width="430" height="56" rx="6"/>
+  <text class="h" x="475" y="162" text-anchor="middle">Add it: key a, then two clicks in the image</text>
+  <text class="s" x="475" y="180" text-anchor="middle">first position: square cursor · last position: circle</text>
+  <rect class="ok" x="740" y="30" width="240" height="166" rx="6"/>
+  <text class="h" x="860" y="84" text-anchor="middle">Label of the ground truth</text>
+  <text class="s" x="860" y="106" text-anchor="middle">first and last frame,</text>
+  <text class="s" x="860" y="123" text-anchor="middle">a point on each, a class,</text>
+  <text class="s" x="860" y="140" text-anchor="middle">signed with your name</text>
+  <path class="ln" d="M220 58H258" marker-end="url(#a)"/>
+  <path class="ln" d="M450 58H488" marker-end="url(#a)"/>
+  <path class="ln" d="M690 58H738" marker-end="url(#a)"/>
+  <path class="ln" d="M220 168H258" marker-end="url(#a)"/>
+  <path class="ln" d="M690 168H738" marker-end="url(#a)"/>
+  <rect class="box" x="440" y="250" width="260" height="56" rx="6"/>
+  <text class="c" x="570" y="272" text-anchor="middle">ground_truth.json</text>
+  <text class="s" x="570" y="290" text-anchor="middle">saved at every change</text>
+  <rect class="box" x="740" y="250" width="240" height="56" rx="6"/>
+  <text class="h" x="860" y="272" text-anchor="middle">Stats</text>
+  <text class="s" x="860" y="290" text-anchor="middle">precision and recall of FMDT</text>
+  <path class="ln" d="M800 196V223H570V248" marker-end="url(#a)"/>
+  <path class="ln" d="M900 196V248" marker-end="url(#a)"/>
+  <text class="s" x="20" y="262">Classes, keys 1 to 6:</text>
+  <text class="s" x="20" y="279">meteor, false positive, plane,</text>
+  <text class="s" x="20" y="296">satellite, star, other</text>
+</svg>

@@ -17,7 +17,7 @@ scanning its records.
 Nothing is ever deleted or overwritten by this tool: an existing destination is refused, the result is written under
 a temporary name and renamed at the end. Standard library only (zstd: compression.zstd of Python >= 3.14, else the
 zstandard package; lz4: the lz4 package to compress, a slow built-in decoder to read when it is missing). numpy, when
-it is installed, only makes the inverse of split12p faster (the same bytes): what Replay reads of every frame.
+it is installed, only makes the inverse of split12p faster (the same bytes): what the Viewer reads of every frame.
 """
 
 import argparse

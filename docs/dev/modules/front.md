@@ -9,14 +9,15 @@ static/
   catalog.html   the page of MeteorLink Catalog
   ui/            design tokens, shared styles, icons, settings (both applications)
   app/           Campaign: base/ and replay/ are shared with the Catalog; vendor/ holds third-party code
-  catalog/       the Catalog's own modules: routing, timelines, map and globe, viewer, the visitor's labels
+  catalog/       the Catalog's own modules: routing, timelines, map and globe, viewer, the visitor's labels,
+                 the page of the first installation (setup.html, setup.js)
 ```
 
 ## The two pages
 
 **Campaign** (`static/index.html`) holds the markup of its five tabs (Monitor, Start, Viewer, Logs,
 Machine). A short inline script sets the theme and the interface size before the first paint, then the page loads its
-style sheets and four modules:
+eight style sheets (`ui/tokens.css` first) and four modules:
 
 ```html
 <script type="module" src="app/main.js"></script>
@@ -35,8 +36,10 @@ up.roleDenied = roleDenied;
 ...
 replayMarkup();   // first: the other init() look up its elements
 core();
+refresh();
 datetime();
 machine();
+...
 ```
 
 **Catalog** (`static/catalog.html`) is a shell: a header, an empty `<main id="view">` filled by the router, and the
@@ -54,15 +57,16 @@ at start (listeners, first drawing, values read from `localStorage`) is in `expo
 The modules import each other in circles (the tabs call each other). A function imported in a circle is harmless;
 a value computed while a module loads depends on which module loaded first. With the rule, nothing is computed at
 load time, and the only order left is the one written in `main.js`. An imported name cannot be assigned, so the
-module that owns a shared variable exports a setter (`setST`, `setPHASE`, `setDEF`, `setNet`, `setCUR_TAB` in
-`base/core.js`).
+module that owns a shared variable exports a setter (`setST`, `setPHASE`, `setDEF`, `setCUR_TAB` in
+`base/core.js`, `setMInit` in `start/presets.js`). A shared object changed in place needs none: `R`, the state of the
+viewer ([below](#the-viewer-its-modules-and-the-state-r)).
 
 ## The layers of `static/app`
 
 ```mermaid
 flowchart BT
   ui["static/ui<br/>tokens, styles, icons, settings"]
-  base["app/base<br/>core, hooks, theme, datetime"]
+  base["app/base<br/>core, hooks, theme, refresh, datetime"]
   replay["app/replay<br/>viewer of a recorded night, labels"]
   campaign["app/* (the rest)<br/>tabs of Campaign"]
   catalog["static/catalog<br/>pages of the Catalog"]
@@ -89,7 +93,10 @@ export const up = {
   roleDenied() {},        // roles.js: an observer was refused, say it once
   ...
   gtApi() { return null; },     // a page keeps the ground truth itself (path, body) -> Promise of the server's answer; null: the server. Catalog: the visitor's own labels
+  gtExport() { return false; }, // ... and downloads it itself (true: done). Catalog: the visitor's own labels
   headers() { return {}; },     // headers of every request of api() (Catalog: the role the page says, with --dev-roles)
+  infoQuery() { return ''; },   // more of the query of /api/replay/info ('&k=v'). Catalog: the tracks of a run instead of the night's
+};
 ```
 
 Campaign gives its hooks in `main.js`; the Catalog gives the ones it needs (`imageOver`, `timelineOver`, `gtApi`,
@@ -116,6 +123,128 @@ NET.server = 'the site';   // in the messages of the viewer (MeteorLink Campaign
 mountReplay($('#r_mount'));
 core(); palLoad(); panels(); groundtruth(); overlays(); navigate();
 ```
+
+## The viewer: its modules and the state `R`
+
+The viewer of a recorded night (`static/app/replay`) is ten modules around one object, `R` of `source.js`: the
+source shown, what the server said of it, the frame shown. In the picture, the modules on the left write `R`, the
+ones on the right read it; an arrow between two layers means "imports".
+
+![The layers of the browser side: the tabs of Campaign and the pages of the Catalog import app/replay, whose modules write and read the state R of source.js, and app/replay imports app/base](../../assets/diagrams/dev-front-modules.svg){ width="100%" }
+
+| Field of `R` | What it is | Written by |
+|---|---|---|
+| `src` | the source shown: `{kind: 'night', folder}`, `{kind: 'catalog', d, s, readonly}` or `{kind: 'preview'}` | `rOpen` (`groundtruth.js`) |
+| `info` | the answer of `/api/replay/info`: frames, segments (`bands`), frame rate, `live`, the tracks detected | `rLoadInfo` (`load.js`); `preview.js` for a camera |
+| `g`, `img`, `meta` | the frame shown: its number on the timeline, its pixels, its facts (`X-Frame-Meta`) | `rShow` (`overlays.js`) |
+| `v0`, `v1` | the part of the timeline in view | `load.js`, `navigate.js` (zoom, drag) |
+| `follow`, `playing` | the newest frame of a running night is followed; a playback runs | `overlays.js`, `load.js` |
+| `req` | counts the frames asked: an answer that is no longer the last one asked is not drawn | `rFetch`, the playback (`overlays.js`) |
+
+`R` is one object, exported once and changed in place: no setter is needed, and the modules of `replay/` may import
+each other in circles without harm (see [the one rule](#the-one-rule-of-staticapp)). From the console of the browser,
+in Campaign, it is `window.__meteorlink.R`.
+
+Three rules keep the answers in order, because several requests are always on their way:
+
+- **An answer for another source is dropped.** `rLoadInfo` keeps the source it asked for and compares it with
+  `R.src` when the answer comes; `rFetch` compares `R.info`.
+- **A frame that is no longer needed is cancelled.** Each request has its `AbortController`; `rCancel` stops the
+  ones that have not come when the page moves elsewhere or the display settings change.
+- **One slow request never piles up.** The list of a running night is asked again only when the answer before has
+  come (`R.infoBusy`), and the labels of a recorded night every 2 s at most: each answer keeps the machine busy,
+  and no image leaves it meanwhile.
+
+## A frame, from the answer to the canvas
+
+How the machine makes the answer is in
+[Recording](recording.md#a-frame-from-the-disk-to-the-bytes-sent). This is what the page does with it; read the
+picture from top to bottom, one column per choice of **Image ▾ Transfer compress**.
+
+![A frame in the page: fetched by rLoad, then unpacked by zstd.wasm, by JavaScript or as a PNG by the browser, into an ImageData or an ImageBitmap that rPaint puts on the canvas](../../assets/diagrams/dev-front-frame-page.svg){ width="100%" }
+
+| Transfer compress | Asked to the server | Unpacked by |
+|---|---|---|
+| zstd (wasm), the default | `pack=zstd` | `vendor/zstd.wasm`: `zd_run` decompresses, `zd_image` rebuilds the pixels from the bit planes and the table of levels |
+| zstd (js) | `pack=zstd` | `vendor/fzstd.js`, then `planesImage` in JavaScript |
+| deflate | `pack=deflate` | `DecompressionStream` of the browser, then `planesImage` |
+| none | nothing | a PNG, decoded by the browser (`createImageBitmap`) |
+
+The default is zstd (wasm) where the browser has WebAssembly, else deflate; the choice is remembered (`r_pack`). The
+two decoders are loaded the first time a frame needs them. When `zstd.wasm` cannot be used (no WebAssembly, the file
+did not come or was refused), the page says so once in its console and unpacks in JavaScript, as zstd (js) does.
+
+The measures are those of images of 1920 × 1200 in Chrome on a laptop, except the last line (a Wi-Fi link to the
+machine):
+
+| Choice | Why | Measure |
+|---|---|---|
+| The pixels are rebuilt by the module that decompressed them (`zd_image`), not in JavaScript | the planes are already in the memory of the module; one loop writes the 4 bytes of each pixel | from 11.9 to about 5.3 ms per image in the page (decompress 1.6 to 0.9, image 10.3 to 3.3, drawing 1 ms more) |
+| **No `ImageBitmap`** of a compact form: the `ImageData` is kept and put on the canvas when the frame is shown | making a bitmap is one more copy of the image by the browser | that copy took 4 ms, longer than everything else the page does to the frame |
+| `putImageData` when the image has the size of the canvas (Resolution 1/1); else a canvas kept for that (`STAGE`), then `drawImage` enlarged | one copy and no scaling at full resolution; the enlarged frame is staged once and reused when only the drawings over it change | with the next line: a frame drawn in 1 ms instead of 5.5 |
+| **No forced layout**: the width of the image on the screen is measured once (`rShownW`) and kept until a `ResizeObserver` says the canvas changed | `getBoundingClientRect()` at every frame made the browser lay out the whole page on the spot | 4 ms per frame with the list of a night under the image |
+| One connection kept open (HTTP/1.1) instead of one per image | no handshake and no slow start of TCP for each image | 38 to 28 ms per image on a Wi-Fi link |
+
+Two limits of the last line, on the machine: a connection silent for 60 s is closed, and during a night (on Linux)
+the answer of an image closes its connection, because the thread that made it was lowered in priority and cannot be
+raised back for the next request (`meteorlink/web.py`, `end_headers`).
+
+Frames are asked before they are needed. When a frame is shown, the 5 frames on each side of it are asked at once
+(`AROUND`), so that a step with the arrows is drawn immediately; up to 24 frames that came are kept (`CACHE_MAX`),
+under a key made of the source, the display settings and the frame number.
+
+## Live, playback and the images per second
+
+**Live** (a running night followed, or a camera preview). `rLiveLoop` of `navigate.js` asks the newest frame
+(`g = -1`) at every period of **refresh**, whether the one before has come or not, with at most `LIVE_PIPE` = 3
+images on their way: the machine makes one while another travels, and the link is not idle while the page
+decodes. Images are shown in the order asked. Follow the six requests of the picture:
+
+![The live loop: requests 1 to 3 leave at each period; request 4 waits because three are on their way; request 5 comes after request 6 was shown and is dropped](../../assets/diagrams/dev-front-live-loop.svg){ width="100%" }
+
+- Requests 1, 2 and 3 leave on time. Three are then on their way: request 4 waits for one of them to come and
+  leaves at once. From there the pace is that of the images, and nothing is caught up.
+- Request 5 comes after request 6 was shown: it is older than what the screen shows, and is dropped (`LIVE.seq`,
+  `LIVE.shown`).
+
+**Playback.** `rPlayLoop` of `overlays.js` keeps the speed of the night: each frame has the moment it must be
+shown. Frames are asked ahead, at most `PIPE` = 4 at once, each early enough to be there in time (the time a frame
+takes to come is measured as the playback goes). A frame that comes late is shown at once and the next ones are
+asked further on: frames are skipped, the clock of the night is kept.
+
+**The images per second.** In the picture below, a running night is the source (1) and **Live** (2) follows its
+newest frame; **refresh** (3) is the rate asked. The button beside it (4) shows what the page really displays, in
+images per second, with a mark. The line under the timeline gives the size, the transfer and the time of the image
+shown (here `12 kB zstd wasm · 44 ms`).
+
+![The Viewer following a running night: the source (1), Live (2), refresh (3) and the images per second with its mark (4)](../../assets/screens/campaign-live-numbered.webp){ width="100%" }
+
+`rRate` of `overlays.js` keeps two lists over a window of 3 s, or of 6 refreshes when that is longer: when each
+refresh ended, and when each **new** image was shown. A refresh that brings the frame already shown is no new
+image (`rNew` compares the segment and the frame number).
+
+![The measure of the images per second: refreshes and new images over the window, the rate shown, and the three marks at 60 % and 90 % of the rate asked](../../assets/diagrams/dev-front-rate.svg){ width="100%" }
+
+| Mark | When | Meaning |
+|---|---|---|
+| green check | 90 % of the rate asked, or more | the rate asked is held |
+| yellow triangle | 60 % to 90 % | at the limit |
+| red exclamation mark | below 60 % | not held |
+| grey dot | fewer than 5 refreshes, or less than 60 % of the window | not judged yet |
+
+Details that matter when you change it:
+
+- A live view cannot show more new images than the camera makes. Asked faster, it is compared with the frame rate
+  of the camera, not with the refresh.
+- When the refreshes themselves come slower than asked (under 87 %), an image takes longer to come than the
+  period. The tooltip then says how long and what to choose (a slower refresh, a smaller Resolution, a Transfer
+  compress), and a notification says it once per choice when it lasts 2 s.
+- The number has a place of constant width (one decimal, 999.9 at most) and is drawn again every 0.5 s at most:
+  nothing moves around it.
+- A click opens a bubble with the time of one refresh, step by step: the steps of the machine come with each image
+  (`srv` of `X-Frame-Meta`), the page times its own, and what is left of the wait is the network.
+
+![The bubble of the images per second: the time of one refresh on the machine, on the network and in the page](../../assets/screens/campaign-rate.webp){ width="100%" }
 
 ## Design tokens and themes
 
@@ -190,7 +319,7 @@ $('#mcIdxFlush').onclick = () => busy($('#mcIdxFlush'), async () => {
 ```
 
 ```js
-setDis('#camBtn', off || (run ? 'a night is running: the camera is in use' : pv ? 'the camera preview is running: stop it first' : noCam));
+setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : cpv ? 'the preview of this camera is running: stop it first' : noCam));
 ```
 
 The Catalog imports `ask`, `notify` and `init as chrome` from `/app/base/core.js`; its own pages use small
@@ -244,8 +373,9 @@ side. Without WebGL, `makeGlobe()` returns `null` and the flat map stays.
 
 Nothing a night needs is kept in the browser: a page can be closed at any time. `localStorage` holds only the
 comfort of one browser: the theme and the interface size (`ui_settings`), and in Campaign the choices of the Start
-form and of the viewer (display settings, opacity of what is drawn, compression of the transfer of the frames),
-kept **per camera** where the camera matters (`store` of `base/theme.js`). The Catalog also keeps the visitor's own
+form and of the viewer (display settings, opacity of what is drawn, compression of the transfer of the frames, the
+two refresh choices, live and playback), all through `store` of `base/theme.js`; the settings of a camera and its
+FMDT preset are kept **per camera**. The Catalog also keeps the visitor's own
 labels (IndexedDB, below).
 
 ## Adding a module or a file

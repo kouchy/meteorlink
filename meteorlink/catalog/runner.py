@@ -1,5 +1,5 @@
 """The runner of the requests of computation (docs/dev/catalog-internals.md): FMDT again on a session
-of a dataset, with the four settings the team (a validator or an admin) chose on the site. The site never runs a
+of a dataset, with the settings the team (a validator or an admin) chose on the site. The site never runs a
 command: it only puts requests in requests/ of the catalog folder. This program, started apart (`catalog.py
 run-requests`), runs them one at a time, one runner at a time (a lock in runs/).
 
@@ -12,8 +12,8 @@ looked at, the oldest first (by their id, which carries their time).
 What a run is. The frames of the session, every one, in their order, converted to 8 bits as the acquisition converted
 them for FMDT during the night (basler_meteor_night.cpp, to_gray8: value minus the black level, shifted right, kept
 within 0..255), sent to FMDT through a named pipe in its RAW-STREAM format; FMDT writes its tracks on its output.
-  - the shift is the one the acquisition wrote in the session_*.json in force for each segment (fmdt_shift; run_night.sh
-    gives 2 for Mono12 and Mono12p since 12 December 2026); -1: the table of the acquisition (AUTO_SHIFT:
+  - the shift is the one the acquisition wrote in the session_*.json in force for each segment (fmdt_shift; the night
+    runner gives 2 for Mono12 and Mono12p since 12 December 2026); -1: the table of the acquisition (AUTO_SHIFT:
     Mono8 0, Mono12 and Mono12p 4; a session in another format is refused); nothing written: the same table, and
     run.json says it was assumed;
   - the black level of each frame is the one the acquisition used (fmdt_index.csv, column FMDT_Black, found by the
@@ -28,7 +28,7 @@ FMDT's frame numbers are the frames of the session (0 = its first frame): its tr
 Results, in runs/<request id>/ (nothing overwritten; removing a run touches nothing else):
     tracks.txt        what FMDT wrote (the format of the tracks of a night)
     stderr.log        what FMDT said
-    fmdt_params.txt   the settings, written as run_night.sh writes them for a run of the night
+    fmdt_params.txt   the settings, written as the night runner (nightrun.py) writes them for a run of the night
     run.json          the request, the command, the shift and black levels used, frames sent, times, exit code,
                       sha256 of tracks.txt
 
@@ -62,7 +62,7 @@ from meteorlink.recording.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_e
 from meteorlink.recording.frames import frame_to_hi_lo
 
 AUTO_SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # basler_meteor_night.cpp auto_shift, for the formats read here
-DEFAULT_OPTS = "--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6"   # FMDT_OPTS of run_night.sh, without the videos
+DEFAULT_OPTS = "--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6"   # FMDT_OPTS of the night runner, without the videos
 RAW_MAGIC = b"FMDTRAW1"
 OPEN_WAIT = 30.0          # seconds for FMDT to open the pipe
 PROGRESS_EVERY = 20.0     # seconds between two progress notes in the request

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 392" role="img" aria-labelledby="t d">
+  <title id="t">The live loop: at most three images on their way</title>
+  <desc id="d">A time line with one mark per refresh period. Request 1 is sent at the first mark, request 2 at the second, request 3 at the third, whether the one before has come or not. At the fourth mark three images are on their way: request 4 waits for the first of them to come, then leaves at once. Images are shown in the order asked: request 5 comes after request 6 was shown and is dropped.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="391" rx="12"/>
+  <text class="h" x="24" y="40">An image takes longer to come than the refresh period (here 3.5 periods)</text>
+  <path class="ln dash" d="M150 56V330"/>
+  <text class="s" x="150" y="350" text-anchor="middle">0</text>
+  <path class="ln dash" d="M250 56V330"/>
+  <text class="s" x="250" y="350" text-anchor="middle">1</text>
+  <path class="ln dash" d="M350 56V330"/>
+  <text class="s" x="350" y="350" text-anchor="middle">2</text>
+  <path class="ln dash" d="M450 56V330"/>
+  <text class="s" x="450" y="350" text-anchor="middle">3</text>
+  <path class="ln dash" d="M550 56V330"/>
+  <text class="s" x="550" y="350" text-anchor="middle">4</text>
+  <path class="ln dash" d="M650 56V330"/>
+  <text class="s" x="650" y="350" text-anchor="middle">5</text>
+  <path class="ln dash" d="M750 56V330"/>
+  <text class="s" x="750" y="350" text-anchor="middle">6</text>
+  <path class="ln dash" d="M850 56V330"/>
+  <text class="s" x="850" y="350" text-anchor="middle">7</text>
+  <path class="ln dash" d="M950 56V330"/>
+  <text class="s" x="950" y="350" text-anchor="middle">8</text>
+  <text class="s" x="24" y="350">refresh periods</text>
+  <rect class="app" x="150" y="66" width="350" height="30" rx="5"/>
+  <text class="s" x="160" y="86">1: shown</text>
+  <text class="s" x="24" y="86">request 1</text>
+  <rect class="app" x="250" y="108" width="350" height="30" rx="5"/>
+  <text class="s" x="260" y="128">2: shown</text>
+  <text class="s" x="24" y="128">request 2</text>
+  <rect class="app" x="350" y="150" width="350" height="30" rx="5"/>
+  <text class="s" x="360" y="170">3: shown</text>
+  <text class="s" x="24" y="170">request 3</text>
+  <rect class="app" x="500" y="192" width="290" height="30" rx="5"/>
+  <text class="s" x="510" y="212">4: shown</text>
+  <text class="s" x="24" y="212">request 4</text>
+  <rect class="bad" x="600" y="234" width="380" height="30" rx="5"/>
+  <text class="s" x="610" y="254">5: dropped, 6 was shown before</text>
+  <text class="s" x="24" y="254">request 5</text>
+  <rect class="app" x="700" y="276" width="210" height="30" rx="5"/>
+  <text class="s" x="710" y="296">6: shown</text>
+  <text class="s" x="24" y="296">request 6</text>
+  <rect class="wait" x="450" y="192" width="50" height="30" rx="5"/>
+  <text class="s" x="475" y="212" text-anchor="middle">waits</text>
+  <text class="s" x="24" y="376">3 on their way (LIVE_PIPE): request 4 waits for one of them, then leaves at once; the pace becomes theirs.</text>
+</svg>

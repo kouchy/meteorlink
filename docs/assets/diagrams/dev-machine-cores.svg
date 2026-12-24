@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 350" role="img" aria-labelledby="t d">
+  <title id="t">A core dedicated to a camera, on a processor of four cores</title>
+  <desc id="d">On a processor of four cores, the automatic choice never gives core 0, where Linux sends most interrupts, and always leaves two cores for the rest. The last core, core 3, is claimed by the night runner for its camera: only the thread of the driver that takes the frames runs there. FMDT, the packing, Campaign, the runners and the other threads of the driver share cores 0 to 2. The runner writes its claim in cores.json, gives the core to the driver in METEORLINK_DEDICATED_CPUS, the driver moves its own thread, and every 5 seconds the runners and Campaign move everything else off the cores claimed.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="349" rx="12"/>
+  <rect class="box" x="20" y="30" width="225" height="74" rx="6"/>
+  <text class="h" x="132" y="52" text-anchor="middle">Core 0</text>
+  <text class="s" x="132" y="70" text-anchor="middle">never given (automatic): the</text>
+  <text class="s" x="132" y="87" text-anchor="middle">interrupts of the devices</text>
+  <rect class="box" x="265" y="30" width="225" height="74" rx="6"/>
+  <text class="h" x="377" y="52" text-anchor="middle">Core 1</text>
+  <text class="s" x="377" y="70" text-anchor="middle">shared</text>
+  <rect class="box" x="510" y="30" width="225" height="74" rx="6"/>
+  <text class="h" x="622" y="52" text-anchor="middle">Core 2</text>
+  <text class="s" x="622" y="70" text-anchor="middle">shared</text>
+  <rect class="app" x="755" y="30" width="225" height="74" rx="6"/>
+  <text class="h" x="867" y="52" text-anchor="middle">Core 3</text>
+  <text class="s" x="867" y="70" text-anchor="middle">the thread of the driver</text>
+  <text class="s" x="867" y="87" text-anchor="middle">that takes the frames</text>
+  <rect class="zone" x="12" y="20" width="731" height="94" rx="10"/>
+  <text class="s" x="377" y="134" text-anchor="middle">everything else shares these: FMDT, the packing, Campaign, the runners, the other threads of the driver;</text>
+  <text class="s" x="377" y="151" text-anchor="middle">2 cores at least are always left for it (KEEP)</text>
+  <text class="s" x="867" y="134" text-anchor="middle">dedicated to one camera</text>
+  <text class="h" x="20" y="196">How the core is taken, when a night starts</text>
+  <rect class="box" x="20" y="208" width="225" height="84" rx="6"/>
+  <text class="h" x="132" y="230" text-anchor="middle">1. The runner claims</text>
+  <text class="s" x="132" y="248" text-anchor="middle">cores.claim: cores.json</text>
+  <text class="s" x="132" y="265" text-anchor="middle">of the state folder, locked</text>
+  <rect class="box" x="265" y="208" width="225" height="84" rx="6"/>
+  <text class="h" x="377" y="230" text-anchor="middle">2. It tells the driver</text>
+  <text class="c" x="377" y="248" text-anchor="middle">METEORLINK_DEDICATED_CPUS=3</text>
+  <text class="s" x="377" y="265" text-anchor="middle">in its environment</text>
+  <path class="ln" d="M245 250H263" marker-end="url(#a)"/>
+  <rect class="box" x="510" y="208" width="225" height="84" rx="6"/>
+  <text class="h" x="622" y="230" text-anchor="middle">3. The driver moves</text>
+  <text class="s" x="622" y="248" text-anchor="middle">its own thread; it was started</text>
+  <text class="s" x="622" y="265" text-anchor="middle">on the other cores</text>
+  <path class="ln" d="M490 250H508" marker-end="url(#a)"/>
+  <rect class="box" x="755" y="208" width="225" height="84" rx="6"/>
+  <text class="h" x="867" y="230" text-anchor="middle">4. The rest stays off</text>
+  <text class="s" x="867" y="248" text-anchor="middle">every 5 s: runners and</text>
+  <text class="s" x="867" y="265" text-anchor="middle">Campaign (cores.others)</text>
+  <path class="ln" d="M735 250H753" marker-end="url(#a)"/>
+  <text class="s" x="20" y="320">A driver built before this existed takes no core: the runner sees it and gives the core back.</text>
+</svg>

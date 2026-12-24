@@ -70,7 +70,7 @@ its groups. Run a command from the site (FMDT runs in the runner).
 
 `model.load(catalog)` reads and checks every description: an unknown key is an error (a typo must not drop a
 licence or a visibility), ids are short names used for ever (a former id still leads to its dataset), and one folder
-belongs to one session. `index.build` opens every session through its reader (`review.formats`), adds what the
+belongs to one session. `index.build` opens every session through its reader (`recording.formats`), adds what the
 reader finds (frames, times, sizes, labels, objects for the search) and the fingerprints already known, then
 `index.versions` says, for each declared version, whether the recordings are still those.
 
@@ -92,6 +92,11 @@ for oid, d in sorted(idx["datasets"].items()):
 it (made once per index and set of groups). `Handler.cat()` gives the view of the request: **the one place where
 what is not visible stops existing**, so a route that uses `self.cat()` cannot leak a dataset. The index is reloaded
 when `catalog.py index` rewrites it.
+
+Every request passes the same checks, in the same order: who asks, what they may do, what they may see, which files
+the ids name.
+
+![A request passes the front server, then the checks of who asks, of the role, of what is visible and of the files, before the data are read](../../assets/diagrams/dev-catalog-request.svg){ width="100%" }
 
 `Handler` answers GET and HEAD from the table `Handler.GET` (`get_*(self, q)`, `q` from `parse_qs`), and the pages
 `/d/`, `/c/`, `/e/`, `/h/`, `/f/` apart. The routes that write for authenticated users, and the proposals of labels, exist only
@@ -140,14 +145,16 @@ CAN = {..., "version": ("admin", "declare a version of a dataset: its recordings
 ```
 
 The other routes that write are listed in `do_POST`, and each checks its own rights and limits (`settings`, counted
-by `quota`): `/api/thumbnail` for authenticated users, `/api/proposal` and `/api/video/job` (and its cancel) for visitors too,
-`/api/me/name` for a signed-in account.
+by `quota`): `/api/thumbnail` for a validator, `/api/proposal` and `/api/video/job` (and its cancel) for visitors too,
+`/api/me/name` for a signed-in account. Every route, with its role, its parameters and its answer:
+[The HTTP API of the Catalog](../catalog-api.md).
 
 ### accounts: who asks, and what they may do
 
 The Catalog never sees a password. The front server (nginx or Apache, with HTTPS) signs the visitor in against the
 LDAP and passes the login in a header it sets itself; the Catalog takes that header only from a connection of this
-machine. The groups of a login come from the LDAP (`ldap3`), the roles from `roles.toml` (comments
+machine, and only with the secret they share (`proxy_secret_file`, sent in `X-Catalog-Proxy`: `Accounts.login`).
+The groups of a login come from the LDAP (`ldap3`), the roles from `roles.toml` (comments
 kept): `visitor` < `reader` < `annotator` < `validator` < `admin`, an account taking the highest of its login and its
 groups. `rescue_admin` in `catalog.toml` is always an admin. With `serve --dev-roles`, a simulated directory
 (`directory.dev.toml`, `roles.dev.toml`) stands for the LDAP: for development only. See
@@ -177,17 +184,36 @@ command: `runner` (`catalog.py run-requests`), under an account that reads the d
 night, and writes `tracks.txt`, `stderr.log`, `fmdt_params.txt`, `run.json` in `runs/<request id>/`. See
 [The runner of the requests](../catalog-internals.md#the-runner-of-the-requests).
 
+![The site writes a request file; the runner claims it, checks the folder of the session, converts the frames to 8 bits and sends them through a named pipe to FMDT; the results go to the folder of the run](../../assets/diagrams/dev-catalog-runner.svg){ width="100%" }
+
+### setup and manage: without a terminal
+
+`setup` is the first installation: while the catalog folder has no `catalog.toml`, `catalog.py serve` runs
+`setup.run`, a small server that asks for a code printed on the machine, writes `catalog.toml` (`setup.write`) and
+stops. `manage` lets an admin add a dataset from the recordings of the data folders (`manage.browse`, `manage.add`),
+remove one (`manage.remove`: its description goes to `removed/`) and put it back (`manage.restore`). Neither touches a
+recording. See [The first installation](../catalog-internals.md#the-first-installation).
+
+### fingerprint: what a version freezes
+
+`fingerprint.compute` hashes what was recorded, not the files: a piece (a segment), then a session, then a set of
+sessions. `admin.declare_version` writes the fingerprints of the sessions in the description, and `index.versions`
+says afterwards whether the recordings are still those. See [The fingerprint](../catalog-internals.md#the-fingerprint).
+
+![Three levels: a piece hashes the time and the bytes of every frame; a session hashes a header, the hash of every piece and the names of the files set aside; a set hashes the sorted fingerprints of its sessions](../../assets/diagrams/dev-catalog-fingerprint.svg){ width="100%" }
+
 ## Where to change what
 
 | Change | Files to touch | Tests and docs |
 |---|---|---|
-| A new public route (GET) | `get_*` and its line in `Handler.GET` (`web.py`), through `self.cat()`; the page in `static/catalog/` | `test_site` / `test_addresses` of `dev/test_catalog.py` (and a dataset that is not public must answer 404); [What is served](../catalog-api.md#what-is-served) |
+| A new public route (GET) | `get_*` and its line in `Handler.GET` (`web.py`), through `self.cat()`; the page in `static/catalog/` | `test_site` / `test_addresses` of `dev/test_catalog.py` (and a dataset that is not public must answer 404); [The HTTP API](../catalog-api.md#reading-the-catalog) |
 | A new route for authenticated users that writes | a right in `accounts.CAN` (or an existing one), the path in `POST_NEEDS`, its branch in `post_admin` with `admin.audit` | `test_admin`, `test_roles_settings` of `dev/test_catalog.py`; `dev/test_accounts.py` for the roles; [Administration](../../users/catalog/administration.md) |
 | A new setting | `settings.SPEC` (default, type, bounds, unit, what it is), read with `self.settings.get("group.key")` | `test_roles_settings` of `dev/test_catalog.py`; [Settings](../../users/catalog/administration.md#settings) |
 | A new field of a dataset | `model.DATASET_KEYS`; `web.PUBLIC_DATASET` if visitors see it; `admin.FIELDS` (or `TABLE_KEYS`) if a validator edits it from the site | `test_descriptions` of `dev/test_catalog.py`; [The catalog folder](../../users/catalog/describe.md#the-catalog-folder) |
 | A new kind of download | `download.py` (never a path from the request: names are looked up among the files of the session), the limits in `settings.SPEC`, counted by `quota` | `test_downloads` of `dev/test_catalog.py`; [Downloads](../../users/catalog/downloads.md) |
 | A change of the index | `index.measure` / `index.build`, and `index.VERSION` + 1 (an old index is then refused: `catalog.py index` again) | `dev/test_catalog.py`, `dev/test_rms.py` |
 | A change of the runner | `runner.py`, the request in `admin.add_request` | `dev/test_runner.py` (a fake FMDT, `dev/fake_fmdt.py`) |
+| A change of the first installation, or of the datasets added from the site | `setup.py`, `static/catalog/setup.*`; `manage.py` | `dev/test_manage.py`; [Install a Catalog server](../../users/install-catalog.md) |
 | A new log of the site | under `logs/` of the catalog folder, appended (`download.log_file`) | [Logs of the Catalog](../../users/catalog-logs.md) |
 
 ## What the tests check
@@ -202,6 +228,12 @@ kept of a file and what is refused, the limits, nothing public, the differences,
 `python3 dev/test_accounts.py` (with ldap3) checks the accounts on a mock directory of the usual
 structure: roles.toml, the groups by memberUid, the rescue admin, a directory down, a roles file broken then
 fixed, the header taken from this machine only, and what each role may see and do on the site.
+
+`python3 dev/test_manage.py` checks the first installation from the web (`setup.py`) and the datasets added, removed
+and put back by an admin (`manage.py`).
+
+`python3 dev/test_proposal.py` checks the comparison of a proposal with a ground truth, shared with MeteorLink
+Campaign (`recording/proposal.py`).
 
 `python3 dev/test_runner.py` checks the runner with `dev/fake_fmdt.py`: the 8-bit frames and their black levels, the
 queue (order, claims, interrupted runs), a run and its files, a failing FMDT, a run folder that exists, settings

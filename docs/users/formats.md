@@ -5,15 +5,19 @@ MeteorLink reads a session through a **reader**, one per format, all with the sa
 recorded by Campaign, the session is **the folder of a camera** (`<night>/<camera>/`), not the night itself
 ([The folder of a night](night-layout.md)).
 
-| Format | Name | Written by | Reader |
-|---|---|---|---|
-| Raw segments (`seg_*.bin`, `seg_*.binz` + `.csv`) | `meteorlink-segments` | MeteorLink Campaign | `meteorlink.recording.formats.segments`, [specification](../segment-format.md) |
-| FF files of the RMS network | `rms-ff` | RMS stations; the extract for RMS of the Catalog | `meteorlink.recording.formats.rms` |
-| Videos (mp4, mkv, avi, ts, ...) | `video` | any camera; ffmpeg reads it | `meteorlink.recording.formats.video` |
-| FMDT per-frame logs (`frame_logs.logz`) | | the night runner once a run has ended (`tools/logz.py pack-night`), or `tools/logz.py pack` by hand, from the per-frame logs of FMDT | `meteorlink.recording.logz`, [specification](../fmdt-log-format.md) |
+| Format | Written by | Name of the reader |
+|---|---|---|
+| Raw segments (`seg_*.bin`, `seg_*.binz` + `.csv`) | MeteorLink Campaign | `meteorlink-segments` ([specification](../segment-format.md)) |
+| FF files of the RMS network | RMS stations; the extract for RMS of the Catalog | `rms-ff` |
+| Videos (mp4, mkv, avi, ts, ...) | any camera; ffmpeg reads it | `video` |
 
-The [FMDT](https://github.com/alsoc/fmdt) per-frame logs are not a session: they sit next to one, in the folder of an FMDT run. They are read with
-`logz` ([the Python package](python.md#fmdt-per-frame-logs)).
+The three readers are the modules `segments`, `rms` and `video` of `meteorlink.recording.formats`. A file of any of
+these formats is read the same on every machine MeteorLink runs on, x86-64 or ARM64, whichever recorded it.
+
+The [FMDT](https://github.com/alsoc/fmdt) per-frame logs (`frame_logs.logz`) are not a session: they sit next to one,
+in the folder of an FMDT run. The night runner packs them once a run has ended; they are read with
+`meteorlink.recording.logz` ([the Python package](python.md#fmdt-per-frame-logs),
+[specification](../fmdt-log-format.md)).
 
 ## How a folder is recognised
 
@@ -70,11 +74,34 @@ When `seg_X.bin` and `seg_X.binz` both exist, the `.bin` is read and the frames 
     `formats.open_session` on the folder of a night (the one that holds `night.json`) finds no session: open the
     folder of one camera. `meteorlink.recording.layout.cameras_of(night)` lists them.
 
+### What each camera driver writes
+
+The pixel format and the compression are chosen in Start, among what the driver of the camera can do:
+
+| Driver | `pixel_format` | Segments |
+|---|---|---|
+| Basler (`basler`) | `Mono12p` (12 bits, packed), `Mono8`, `Mono12`, `Mono16` | `.bin`, or `.binz` with zstd or lz4 when the driver was built with them |
+| USB cameras and webcams (`v4l2`) | `Mono8` | `.bin`, or `.binz` with zstd or lz4 |
+| demo camera (`demo`) | `Mono8` | `.bin`, or `.binz` with zstd or lz4 |
+
+- **Compression** in Start is `lossless zstd (.binz)` by default when the driver has it; `none (.bin)` writes plain
+  `.bin` files. Both hold the same frames, bit for bit.
+- The drivers written in Python (`v4l2`, `demo`) need Python 3.14 or the `zstandard` package for zstd, and the `lz4`
+  package for lz4. A choice the machine cannot write is not offered.
+- A compressed segment is written frame by frame: each frame is in the file as soon as it is recorded. The live image
+  of the Viewer does not wait for the end of a segment, compressed or not.
+
 ### Frames
 
 The segments of the folder are put end to end in time order: frame `i` of the session is frame `k` of one segment.
+In the diagram, follow frame 1620 of a session down to its segment, its bytes and its time.
+
+![A session of three segments: frame 1620 of the session is frame 120 of the second segment; its bytes are record 120 of the .binz and its time is row 120 of the .csv. A stop of the recording between two segments is a jump of time, not of frame number](../assets/diagrams/data-session-frames.svg){ width="100%" }
+
 `segments()` lists them as `(first frame, frames, UTC of the first frame, file name)`: a stop of the recording shows
-as a jump of time between two segments.
+as a jump of time between two segments. The same holds for a new acquisition
+[added to a folder](night-layout.md#adding-to-a-folder-that-exists-already): its frames come after those already
+there.
 
 `frame(i)` gives the bytes of the frame in its `pixel_format`. `pixels(i)` gives one value per pixel:
 
@@ -85,9 +112,34 @@ as a jump of time between two segments.
 | `Mono16` | 16 | the 12 high bits of each value |
 | other (`Mono10`, `Mono10p`) | 8 | not read: `ValueError` (`frame(i)` still gives the bytes) |
 
+With numpy, `pixels(i)` is an array of 16-bit values of shape `(height, width)`; without numpy, a flat
+`array.array('H')` of `width * height` values, row after row.
+
 A raw `.bin` that ends in the middle of a frame counts its whole frames only. A `.binz` without footer (being
 written, or cut by a crash) is read up to its last complete frame. When a `.binz` is read for the fingerprint, the
 CRC of every frame is checked.
+
+### Reading the frames faster
+
+MeteorLink reads every format above with Python alone. For the compressed segments it also has a small module in C,
+`meteorlink/recording/fastpix.c`, which the installer builds on the machine (step `decoder`, no root needed). When
+it is there, it does the heavy part of the decoding:
+
+| Frames | With the C module |
+|---|---|
+| `Mono12p` compressed (split12p) | the 12-bit pixels are put back in their bytes in C; for the Viewer, which shows the plane of the high bits, a frame is decompressed and its CRC checked without building the packed frame |
+| `Mono8`, `Mono12`, `Mono16` compressed with zstd, stored as they are | for the Viewer, a frame is decompressed and its CRC checked straight into the array that is shown, without a copy |
+
+Nothing changes in what is read: the same bytes, the same checks. Without the module (not built, or built for
+another version or another processor), the same work is done by Python and numpy, more slowly, and nothing has to be
+set.
+
+On a Raspberry Pi 5, a frame of a demo-camera night (2048 x 1536 `Mono8`, zstd) is decompressed and checked for the
+Viewer in about 5 ms with the module, 17 ms without. To build it again after an update:
+
+```bash
+install/install.sh --profile campaign --only decoder
+```
 
 ### Time
 
@@ -102,8 +154,8 @@ nearest.
 ### Tracks and ground truth
 
 `tracks()` places on the frames of the session the tracks of every FMDT run of the folder that has ended
-(`fmdt/live/<launch>_run_<N>/tracks.txt`), through `fmdt/live/fmdt_index.csv` (FMDT frame to acquisition frame). Each track gives
-`tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the session),
+(`fmdt/live/<launch>_run_<N>/tracks.txt`), through `fmdt/live/fmdt_index.csv` (FMDT frame to acquisition frame).
+Each track gives `tid`, `type` (`meteor`, `star`, `noise`), `fbeg`, `fend` (frames of FMDT), `gbeg`, `gend` (frames of the session),
 `xbeg`, `ybeg`, `xend`, `yend`, `launch`, `run`, `approx`. `pts` (one `[frame, x, y]` per frame) is there only when
 the trajectories of the run were saved (`trajectories.json` in the run folder); otherwise a track is its two ends.
 The package never writes that file by itself: Campaign does, from the per-frame logs or from `frame_logs.logz`.

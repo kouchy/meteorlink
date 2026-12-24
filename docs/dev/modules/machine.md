@@ -15,9 +15,23 @@ for the acquisitions) and the power it uses.
 | [`meteorlink.machine.timesource`](#meteorlink.machine.timesource) | Time source of the machine (Machine tab, section Chrony): what chrony can follow, what it is set to follow, and the change of one for the other. |
 
 This package serves the **Machine tab** of Campaign and the sounds of the dashboard. It changes what a user may
-change without `sudo` (some of it through polkit rules the installer adds: steps `polkit-net`, `timesource`),
-reads the rest, and shows as a command what needs root. It never touches the acquisition nor
+change without `sudo`, reads the rest, and shows as a command what needs root. It never touches the acquisition nor
 [FMDT](https://github.com/alsoc/fmdt).
+
+It is the same code on x86-64 and on ARM64: it reads what Linux says of the machine (`/sys`, `/proc`, `nmcli`,
+`wpctl`, `chronyc`). It runs on an Intel mini PC and on a Raspberry Pi 5. The two places that depend on the machine
+say so: the number of one system call, per architecture (`cores.IOPRIO_SET`), and the reader of the power, per kind
+of machine (`system/meteorlink-power`).
+
+Three ways to change something, from the lightest:
+
+| What changes | How | Installed by the step |
+|---|---|---|
+| audio, Bluetooth, the file indexer, the cores of the cameras | as the user, nothing to install | |
+| the network (`nmcli`, checkpoints) | as the user, allowed by a polkit rule | `polkit-net` |
+| the time source, the mode of the processor | a small root program run through `pkexec`, allowed by a polkit rule for this program only | `timesource`, `cpu` |
+
+The power the machine uses is only read: a root service measures it and writes a file (step `power`).
 
 ## How it fits together
 
@@ -31,16 +45,25 @@ flowchart LR
   netconf --> machine
   netconf -- "nmcli, busctl (checkpoints)" --> system
   web --> ts["timesource: state, change"]
+  web --> cpu["cpu: mode, frequency"]
+  web -- "GATE, the cores of the cameras" --> cores["cores: Gate, claims"]
   machine --> ts
+  cpu -- "night_running" --> ts
   checks["campaign.checks"] -- "config" --> ts
   ts -- "pkexec" --> helper[["system/meteorlink-timesource, as root"]]
+  cpu -- "pkexec" --> cpuhelper[["system/meteorlink-cpu, as root"]]
   helper --> chrony[("/etc/chrony")]
+  cpuhelper --> cpufreq[("cpufreq")]
   machine -- "systemctl, wpctl, bluetoothctl, nmcli, iw, grdctl" --> system[("the system")]
   sounds -- "pw-cat" --> speaker[("audio output")]
 ```
 
-**The package never imports `meteorlink.campaign`** (of the review it imports only `review.layout`, for the sounds). What it needs from the campaign is given to it by
-`campaign.py` at start, as functions (a default answers "no night" before that):
+`power` is read by the monitor of the machine (`campaign/status.py`); `cores` is also used by the night runner,
+which claims the core of its camera.
+
+**The package never imports `meteorlink.campaign`** (of `meteorlink.recording` it imports only `layout`, for the
+sounds). What it needs from the campaign is given to it by `campaign.py` at start, as functions (a default answers
+"no night" before that):
 
 ```python
 # campaign.py, main()
@@ -51,7 +74,20 @@ sounds.status_fn = build_status
 sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
 machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
 sounds.start()
+cpu.start()   # the choice "performance during the nights" follows the nights
 ```
+
+Four of these lines start a thread that watches something for the whole life of Campaign:
+
+| Started by | Looks every | What for |
+|---|---|---|
+| `machine.start()` | 10 s | the preferred Bluetooth speaker, connected again; the order of the audio outputs |
+| `netconf.start()` | 15 s | the order of the sources of Internet, the source in use |
+| `sounds.start()` | 5 s and 0.25 s | new alerts; new meteor clips of the running night |
+| `cpu.start()` | 5 s | the mode *Performance during nights* |
+
+They are drawn with the rest of Campaign in
+[Inside Campaign](../campaign-internals.md#the-processes-and-who-talks-to-whom).
 
 **What it must never do.** Raise into the HTTP handler for a failure of the machine (a failure of a tool is logged
 and swallowed, a surprising output gives `{"error": ...}`; a bad parameter may still raise, and `web.py` turns it
@@ -59,7 +95,7 @@ into a 500). Run `sudo` (the checklist shows the command to
 type instead). Read a password or a credential: `nmcli` is asked for named fields only, `grdctl` never gets
 `--show-credentials`. Do during a night what could disturb it without being asked twice (`need_force`): a Bluetooth
 scan shares the radio with the Wi-Fi access point, a flush of the indexer writes on the internal disk; the time
-source is not changed at all during a night.
+source is not changed at all during a night, and the processor can only be made faster.
 
 ## The modules
 
@@ -96,8 +132,8 @@ def bt_scan(p):
 ```
 
 The network view is split so that it can be tested without the machine: `net_gather()` runs the tools and returns
-their outputs (`net_status()` calls it at most once every `NET_TTL` seconds), `net_view(facts, client, host)` only reads them, and the
-`parse_*` functions are pure:
+their outputs (`net_status()` calls it at most once every `NET_TTL` seconds), `net_view(facts, client, host)` only
+reads them, and the `parse_*` functions are pure:
 
 ```python
 from meteorlink.machine import machine
@@ -116,17 +152,33 @@ source of Internet is the default route of lowest metric, with the connectivity 
 
 ### netconf: the role of an interface, undone by itself unless it is kept
 
+`netconf.py` changes the network from the Machine tab. The picture shows the roles an interface can take: an
+Ethernet port serves a network (NetworkManager method `shared`: DHCP and NAT) or is a client of one (DHCP, or a
+fixed address with its router and name servers); the Wi-Fi is an access point or a client of another network.
+
 ![The roles an interface can take: Wi-Fi access point, Ethernet that serves a network, client of a network, a phone shared by USB](../../assets/diagrams/network-roles.svg){ width="100%" }
 
-`netconf.py` changes the network from the Machine tab: an Ethernet port serves a network (NetworkManager method
-`shared`: DHCP and NAT) or is a client of one (DHCP, or a fixed address with its router and name servers); the Wi-Fi
-is an access point or a client of another network. Every change is made inside a **NetworkManager checkpoint**
-(`busctl call ... CheckpointCreate`, on the device changed, flag `DELETE_NEW_CONNECTIONS`): unless
-the page confirms it (`CheckpointDestroy`) within `ROLLBACK_S` = 120 s, NetworkManager itself puts the interface
-back, its profiles included, and deletes the connections the change made. The rollback does not depend on Campaign:
-a change that cuts the browser off undoes itself even if the service stops. Tried on the first machine (a free Ethernet port):
-explicit rollback, rollback at the deadline, and a confirmed change that stays. A reboot before the deadline keeps
-the change (the checkpoint lives in NetworkManager's memory): the way back in is there for that.
+#### The change undoes itself
+
+A wrong network setting can cut off the very browser that made it. So every change is made inside a
+**NetworkManager checkpoint**, and NetworkManager itself undoes it unless somebody says to keep it. Follow the
+picture from left to right, then down: the three boxes of the bottom are the three ways a change ends.
+
+![Apply creates a checkpoint then makes the change; the change waits 120 seconds; Keep destroys the checkpoint, Undo rolls it back at once, and when nothing is said NetworkManager rolls back by itself](../../assets/diagrams/dev-machine-net-rollback.svg){ width="100%" }
+
+- The checkpoint is made on the device changed (`busctl call ... CheckpointCreate`, flag
+  `DELETE_NEW_CONNECTIONS`). Unless the page confirms it (`CheckpointDestroy`) within `ROLLBACK_S` = 120 s,
+  NetworkManager puts the interface back, its profiles included, and deletes the connections the change made.
+- The rollback does not depend on Campaign: a change that cuts the browser off undoes itself even if the service
+  stops.
+- A reboot before the deadline keeps the change (the checkpoint lives in the memory of NetworkManager): the way back
+  in is there for that.
+- The deadline counts from `CheckpointCreate`, on the monotonic clock: a step of the wall clock by chrony does not
+  end a change.
+- A change that waits is also an alert of Campaign (`net-pending`), seen from every tab.
+
+Tried on the first machine (a free Ethernet port): explicit rollback, rollback at the deadline, and a confirmed
+change that stays.
 
 ```python
 from meteorlink.machine import netconf
@@ -136,158 +188,294 @@ netconf.confirm()          # keep it; netconf.undo() puts it back now; nothing: 
 netconf.status()           # {"pending": {..., "remaining_s"}, "last": {"what", "outcome"}, "rescue", "rollback_s"}
 ```
 
-What is refused before anything runs (`validate`): an unknown interface, **the way back in** chosen at the
-installation (`~/.config/meteorlink/network.toml`, step `net-roles`; HTTP 403), a role the interface cannot take, an
-address that is not private or overlaps a network the machine is already on (or the network of the profile of
-another interface that serves or has a fixed address: a port without its cable has no address yet), an address no
-machine can have (loopback, link-local, multicast), a router off the network or that is not another machine, an SSID over
-32 bytes, a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits), a channel outside
-1-13 on 2.4 GHz and the 5 GHz channels (36 to 64, 100 to 144, 149 to 165), 80 MHz elsewhere than on 5 GHz, 40 or
-80 MHz on the upper channel of a pair (40, 48...: NetworkManager would start it 20 MHz wide), a
-width without a channel, a new access point or an unknown network without a
-passphrase (never an open network by omission), a fixed address on a network the machine is already on. One change
-waits at a time (409), and none is made while NetworkManager holds a checkpoint left from before a restart of
-Campaign (the flags do not include `DESTROY_ALL`, which would make that one permanent), nor while its checkpoints
-cannot be read (502: not known is not "none"). A read of NetworkManager that fails is never taken as "there is none"
-(502): a second access point or a profile made twice would follow. A command that fails, or that cannot even be run,
-rolls the checkpoint back at once; a port without cable that cannot start is not a failure (it starts when one is
-plugged). The deadline counts from `CheckpointCreate`, on the monotonic clock (a step of the wall clock by chrony does
-not end a change). A checkpoint gone at its time is "undone by NetworkManager"; gone well before (NetworkManager
-restarted, somebody rolled it back), the outcome is told from the profile the change made: still there, the change
-is in place. Keep and Undo carry the id of the change they were shown (409 for another one), and a
-`CheckpointDestroy` whose answer was lost is checked before Keep is refused. A change that waits is also an alert
-of Campaign (`net-pending`), seen from every tab.
+#### What is refused before anything runs
 
-A checkpoint restores only the profile **active** on its device (and deletes the profiles made after it): the
-profile active now is changed in place; another existing one (the access point while the Wi-Fi is a client) is
-**cloned** (`<name>~new`) and the clone changed and started, so that NetworkManager deletes it if the change is
-undone; once kept, the old profile is deleted and the clone takes its name, only when the deletion went through
-(never two profiles of one name). While both exist the clone has the priority of its profile + 1, given back with the
-name: a cable plugged while the change waits starts the new role. A clone left under its temporary name (the
-renaming or the deletion failed, Campaign stopped between the two, NetworkManager restarted) is settled by
-`finish_swaps()`, before the next change and by the watcher, only while NetworkManager holds no checkpoint and no
-change waits: a clone left then is a change in place, and takes the place of its profile, unless that profile is the
-one in use and the clone is not (the clone is deleted). A profile bound to another interface, or in use on one, is
-never taken from it. The connections made are
-`meteorlink-<interface>` and `meteorlink-wifi-<network>` (a short hash added when two names of networks give the same
-profile name); a network that already has a client profile (made by the installer or by hand) is joined with that
-one. The known networks are every client Wi-Fi profile (`netconf.known()`, priority and removal through `set_known`,
-POST `/api/machine/net/known`, refused while a change waits, and for the networks of the way back in when it is a
-Wi-Fi); their names are kept as they are, a space at either end included; a client is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open
-(asked for explicitly), and may be hidden. A known network joined without its security being said keeps the one of
-its profile (the page sends none for a profile of another kind, WPA-Enterprise made by hand); its security setting is
-removed only when open is asked and the profile had one, and a known open network is never turned into one that
-asks for a passphrase it does not have; it also keeps what the request does not say (hidden, a fixed address set by
-hand). The access point of the install step `wifi-ap` is changed rather than doubled (its band kept when the
-channel is auto, its channel and width kept when the request gives none, as the form does for a channel it does not
-offer; `netconf.ap_settings()` fills the form). On 5 GHz, `netconf.radio()` first asks the card what it may do
-(`iw phy channels`: no channel marked disabled, no IR or radar; `iw reg get`: its country) and the change is refused
-(409) before anything is touched when the card may not start an access point there, or on a channel shared with the
-radars (52 to 144), unless the request says `force`: the page warns, asks, and sends it; the checkpoint undoes what
-the card then refuses; a new one gets priority 0, the known networks 100: they
-start at boot before it. NetworkManager only chooses among them when it looks for a network (at start-up, or when the
-Wi-Fi is a client and loses its own): while the machine is the access point it does not scan. The networks around:
-`netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan every 30 s at most).
-While `apply` runs (up to a minute), GET `/api/machine/net` answers `pending.busy` instead of waiting. The passphrase goes to `nmcli` as an argument (readable in the process list while it runs: the
-machine is meant to have one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
-the install step `polkit-net`, no sudo. Tests, on the NetworkManager of `dev/net_fake.py` (profiles, secrets,
-activations, cables and checkpoints kept as the real one keeps them): `dev/test_netconf.py` (each rule) and
-`dev/test_netconf_scenarios.py` (whole role changes, then 3000 random sequences of changes kept, undone, left to
-their deadline or cut by a restart of Campaign, on four machines: an undone, refused or failed change must leave
-NetworkManager exactly as it was, a kept one the role asked and no clone, the way back in is never named by a
-command, an access point never loses its passphrase; then one scenario per defect an independent reading found).
+`validate` refuses, before any command:
+
+- an unknown interface, or a role the interface cannot take;
+- **the way back in** chosen at the installation (`~/.config/meteorlink/network.toml`, step `net-roles`; HTTP 403);
+- an address that is not private, or that overlaps a network the machine is already on (or the network of the
+  profile of another interface that serves or has a fixed address: a port without its cable has no address yet);
+- an address no machine can have (loopback, link-local, multicast);
+- a fixed address on a network the machine is already on; a router off the network, or that is not another machine;
+- an SSID over 32 bytes; a passphrase that is not 8 to 63 printable ASCII characters (or 64 hexadecimal digits);
+- a new access point or an unknown network without a passphrase (never an open network by omission);
+- a channel outside 1-13 on 2.4 GHz and the 5 GHz channels (36 to 64, 100 to 144, 149 to 165);
+- 80 MHz elsewhere than on 5 GHz; 40 or 80 MHz on the upper channel of a pair (40, 48...: NetworkManager would
+  start it 20 MHz wide); a width without a channel.
+
+Then, around the change itself:
+
+- One change waits at a time (409).
+- None is made while NetworkManager holds a checkpoint left from before a restart of Campaign (the flags do not
+  include `DESTROY_ALL`, which would make that one permanent), nor while its checkpoints cannot be read (502).
+- A read of NetworkManager that fails is never taken as "there is none" (502): a second access point or a profile
+  made twice would follow.
+- A command that fails, or that cannot even be run, rolls the checkpoint back at once. A port without cable that
+  cannot start is not a failure (it starts when one is plugged).
+- A checkpoint gone at its time is "undone by NetworkManager". Gone well before (NetworkManager restarted, somebody
+  rolled it back), the outcome is told from the profile the change made: still there, the change is in place.
+- Keep and Undo carry the id of the change they were shown (409 for another one), and a `CheckpointDestroy` whose
+  answer was lost is checked before Keep is refused.
+- While `apply` runs (up to a minute), GET `/api/machine/net` answers `pending.busy` instead of waiting.
+
+#### Profiles: changed in place, or cloned
+
+A checkpoint restores only the profile **active** on its device, and deletes the profiles made after it. Hence two
+cases:
+
+- The profile active now is changed in place.
+- Another existing one (the access point while the Wi-Fi is a client) is **cloned** (`<name>~new`), and the clone
+  is changed and started, so that NetworkManager deletes it if the change is undone. Once kept, the old profile is
+  deleted and the clone takes its name, only when the deletion went through (never two profiles of one name).
+- While both exist the clone has the priority of its profile + 1, given back with the name: a cable plugged while
+  the change waits starts the new role.
+- A clone left under its temporary name (the renaming or the deletion failed, Campaign stopped between the two,
+  NetworkManager restarted) is settled by `finish_swaps()`, before the next change and by the watcher, only while
+  NetworkManager holds no checkpoint and no change waits. A clone left then is a change in place, and takes the
+  place of its profile, unless that profile is the one in use and the clone is not (the clone is deleted).
+- A profile bound to another interface, or in use on one, is never taken from it.
+
+The connections made are `meteorlink-<interface>` and `meteorlink-wifi-<network>` (a short hash added when two
+names of networks give the same profile name). A network that already has a client profile (made by the installer or
+by hand) is joined with that one.
+
+#### Wi-Fi: the known networks and the access point
+
+- **The known networks** are every client Wi-Fi profile (`netconf.known()`). Priority and removal go through
+  `set_known` (POST `/api/machine/net/known`), refused while a change waits, and for the networks of the way back in
+  when it is a Wi-Fi. Their names are kept as they are, a space at either end included.
+- **A client** is WPA2 (`wpa-psk`), WPA3 only (`sae`) or open (asked for explicitly), and may be hidden.
+- **A known network joined without its security being said** keeps the one of its profile (the page sends none for
+  a profile of another kind, WPA-Enterprise made by hand). Its security setting is removed only when open is asked
+  and the profile had one, and a known open network is never turned into one that asks for a passphrase it does not
+  have. It also keeps what the request does not say (hidden, a fixed address set by hand).
+- **The access point** of the install step `wifi-ap` is changed rather than doubled: its band is kept when the
+  channel is auto, its channel and width are kept when the request gives none, as the form does for a channel it
+  does not offer (`netconf.ap_settings()` fills the form).
+- **On 5 GHz**, `netconf.radio()` first asks the card what it may do (`iw phy channels`: no channel marked disabled,
+  no IR or radar; `iw reg get`: its country). The change is refused (409) before anything is touched when the card
+  may not start an access point there, or on a channel shared with the radars (52 to 144), unless the request says
+  `force`: the page warns, asks, and sends it. The checkpoint undoes what the card then refuses.
+- **Priorities**: a new access point gets priority 0, the known networks 100: they start at boot before it.
+  NetworkManager only chooses among them when it looks for a network (at start-up, or when the Wi-Fi is a client and
+  loses its own): while the machine is the access point it does not scan.
+- **The networks around**: `netconf.scan()` (GET `/api/machine/net/scan?iface=`, names kept as they are, one rescan
+  every 30 s at most).
+
+The passphrase goes to `nmcli` as an argument (readable in the process list while it runs: the machine is meant to
+have one user), is never kept nor returned, and is replaced by `********` in any message. Rights: the polkit rule of
+the install step `polkit-net`, no sudo.
+
+#### How it is tested, and what is still to check
+
+The tests run on the NetworkManager of `dev/net_fake.py` (profiles, secrets, activations, cables and checkpoints
+kept as the real one keeps them):
+
+- `dev/test_netconf.py`: each rule.
+- `dev/test_netconf_scenarios.py`: whole role changes, then 3000 random sequences of changes kept, undone, left to
+  their deadline or cut by a restart of Campaign, on four machines. An undone, refused or failed change must leave
+  NetworkManager exactly as it was, a kept one the role asked and no clone; the way back in is never named by a
+  command; an access point never loses its passphrase. Then one scenario per defect an independent reading found.
+
 What they cannot tell is what the real NetworkManager does where `net_fake.py` only supposes it. **Still to check on
-a real NetworkManager** (only a free Ethernet port was tried on the first machine, no Wi-Fi command): a passphrase changed in
-place on the profile in use is restored by a rollback; the port connects again by itself after the rollback of a
-device that had nothing active; `DELETE_NEW_CONNECTIONS` is global, so a connection NetworkManager made by itself
-while a change waited (a phone plugged) is deleted by a rollback; deleting a profile that came from netplan; an SSID
-or a passphrase that starts with `--`.
+a real NetworkManager** (only a free Ethernet port was tried on the first machine, no Wi-Fi command):
 
-**Where Internet comes from.** The order of the sources is a list of interfaces, `usb` standing for any phone shared
-by USB (found by its driver: `rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…, since its interface name changes with
-the phone; a USB Ethernet adapter on `cdc_ether`/`cdc_ncm` counts as one too), kept in
-`~/.config/meteorlink/internet.json` (POST `/api/machine/net/order`). The watcher of `netconf` (every 15 s, started by
-`campaign.py`; never while a change is being made or waits, nor while NetworkManager holds a checkpoint) gives each
-listed interface that has a default route the metric of its rank, 20, 25, 30…, below every default of NetworkManager
-(100 Ethernet, 600 Wi-Fi): a listed source always wins over one left out. It is set on the device only
-(`nmcli device modify`: the applied connection, no reconnection, the stored profile untouched), compared with the
-metric of the route itself (without the 20000 NetworkManager adds when a device has no full connectivity), and given
-back (-1) when an interface leaves the list, also after a restart of Campaign; a reconnection starts afresh and the
-watcher sets it again. A metric that cannot be set, or a route that does not move (a default route of its own, or a
-device that reconnected right after), is set again every 5 minutes, with one event per new failure and one when it
-holds at last. A route whose own metric equals that of its rank is taken as set by the watcher; two phones shared at
-once get the same metric (`usb`); the way back in is not left out of the order: only its metric moves, never its role.
-The same watcher follows the source in use (default route of lowest metric; NetworkManager connectivity `none`,
-`limited` or `portal` is "not answering", `unknown` is not): a change is believed after 3 looks in a row (about 45 s),
-then an event, and two alerts of Campaign (`netconf.inet_alerts`, in `status.build_status`, never breaking it):
-`inet-lost` when Internet stops after it was there (a machine that never had it, in the field, gets none),
-`inet-fallback` for 10 minutes when a source further in the order takes over (the phone counted as `usb`, whatever its
-interface).
+- a passphrase changed in place on the profile in use is restored by a rollback;
+- the port connects again by itself after the rollback of a device that had nothing active;
+- `DELETE_NEW_CONNECTIONS` is global, so a connection NetworkManager made by itself while a change waited (a phone
+  plugged) is deleted by a rollback;
+- deleting a profile that came from netplan;
+- an SSID or a passphrase that starts with `--`.
+
+#### The order of the Internet sources
+
+When several interfaces reach Internet (a cable, a Wi-Fi, a phone), the operator says which one comes first
+(**Order of the Internet sources** in the Machine tab, POST `/api/machine/net/order`). The order is a list of
+interfaces kept in `~/.config/meteorlink/internet.json`. `usb` stands for any phone shared by USB, found by its
+driver (`rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`…) since its interface name changes with the phone; a USB
+Ethernet adapter on `cdc_ether`/`cdc_ncm` counts as one too.
+
+The watcher of `netconf` applies it every 15 s (never while a change is being made or waits, nor while
+NetworkManager holds a checkpoint):
+
+- Each listed interface that has a default route gets the metric of its rank, 20, 25, 30…, below every default of
+  NetworkManager (100 Ethernet, 600 Wi-Fi): a listed source always wins over one left out.
+- The metric is set on the device only (`nmcli device modify`: the applied connection, no reconnection, the stored
+  profile untouched), and compared with the metric of the route itself (without the 20000 NetworkManager adds when a
+  device has no full connectivity).
+- It is given back (-1) when an interface leaves the list, also after a restart of Campaign. A reconnection starts
+  afresh and the watcher sets it again.
+- A metric that cannot be set, or a route that does not move (a default route of its own, or a device that
+  reconnected right after), is set again every 5 minutes, with one event per new failure and one when it holds at
+  last.
+- A route whose own metric equals that of its rank is taken as set by the watcher. Two phones shared at once get the
+  same metric (`usb`). The way back in is not left out of the order: only its metric moves, never its role.
+
+The same watcher follows the source in use: the default route of lowest metric; NetworkManager connectivity `none`,
+`limited` or `portal` is "not answering", `unknown` is not. A change is believed after 3 looks in a row (about
+45 s). Then comes an event, and two alerts of Campaign (`netconf.inet_alerts`, in `status.build_status`, never
+breaking it):
+
+| Alert | When |
+|---|---|
+| `inet-lost` | Internet stops after it was there (a machine that never had it, in the field, gets none) |
+| `inet-fallback` | for 10 minutes, when a source further in the order takes over (the phone counted as `usb`, whatever its interface) |
 
 ### cpu: the speed of the processor
 
-`meteorlink/machine/cpu.py` reads the files of cpufreq (`state()`), the same for Intel, AMD and ARM; the change is made by
-`system/meteorlink-cpu`, installed as root by the step `cpu` and run through `pkexec`. The page says *automatic* or
-*performance*, not the governors of Linux: `powersave` is the normal, dynamic mode of `intel_pstate` and `amd-pstate-epp`,
-and the lowest frequency for ever with the other drivers. When power-profiles-daemon offers a profile `performance`,
-the program asks it instead of writing the governor. The choice is kept in `/etc/meteorlink/cpu.json`, with what the
-system had set at boot, and set again at each boot by `meteorlink-cpu.service`. Tried on a Raspberry Pi 5; the Intel and
-AMD cases are tested on simulated files only (`dev/test_cpu.py`).
+`meteorlink/machine/cpu.py` reads the files of cpufreq (`state()`), the same for Intel, AMD and ARM. The page says
+*Automatic* or *Performance*, not the governors of Linux: `powersave` is the normal, dynamic mode of `intel_pstate`
+and `amd-pstate-epp`, and the lowest frequency for ever with the other drivers.
 
-A third choice, *performance during nights*, is kept by the dashboard itself (`cpu_nights.json` in its state
-folder), not by the root program: `sync()` asks that program for *performance* at full speed just before a night starts
-(`launch.py`), and a thread started by `campaign.py` looks every 5 s whether the processor is in the mode the choice
-wants, which puts *automatic* back when the night ends (or after a restart with no night). A change the root program
-refuses is not asked again for 5 minutes.
+#### A change that needs root
+
+Writing the files of cpufreq needs root, and Campaign runs as an ordinary user. The picture shows the path of one
+change. The left column runs as the user of the dashboard; only the dashed zone runs as root, and the only door
+into it is the polkit rule in the middle.
+
+![The Machine tab sends POST /api/machine/cpu; cpu.change runs pkexec meteorlink-cpu; a polkit rule lets this user run this one program as root; the program writes the files of cpufreq and /etc/meteorlink/cpu.json, and answers one line of JSON](../../assets/diagrams/dev-machine-privileged.svg){ width="100%" }
+
+1. The page sends `{"mode", "max_khz"}` to `POST /api/machine/cpu`. `cpu.change` checks them against what the
+   machine offers (`freqs`), and refuses during a night what would slow the processor (409).
+2. `cpu.py` runs `pkexec /usr/local/sbin/meteorlink-cpu set automatic|performance full|<kHz>`, one at a time.
+3. The polkit rule `/etc/polkit-1/rules.d/50-meteorlink-cpu.rules` (install step `cpu`) answers yes without a
+   password for this program, as root, asked by the user who installed Campaign. Nothing else is allowed by it.
+4. `system/meteorlink-cpu` trusts nothing: `python3 -I` (no environment, no user module), root only, two words
+   checked, one run at a time (a lock in `/run`). It writes the governor, the energy preference and the highest
+   frequency of every cpufreq policy, and puts them back when the kernel refuses one. When power-profiles-daemon
+   offers a profile `performance`, it asks it instead of writing the governor.
+5. The choice is kept in `/etc/meteorlink/cpu.json`, with what the system had set at boot, and set again at each
+   boot by `meteorlink-cpu.service` (`meteorlink-cpu apply`).
+
+Why a program and a rule, and not `sudo`: the page never holds a password, and the rule names one program whose
+arguments are two words. The time source is built the same way (`system/meteorlink-timesource`, step
+`timesource`).
+
+Tried on a Raspberry Pi 5; the Intel and AMD cases are tested on simulated files only (`dev/test_cpu.py`).
+
+#### Performance during nights
+
+A third choice, *Performance during nights*, is kept by the dashboard itself, not by the root program. The picture
+is a time line: the band is the mode of the processor, the green bar under it the life of a night.
+
+![Before a night the processor is automatic; at Start launch.py calls cpu.sync(night=True) and it becomes performance at full speed; when no night runs any more the watch of cpu.py puts automatic back](../../assets/diagrams/dev-machine-cpu-nights.svg){ width="100%" }
+
+- The choice is the file `cpu_nights.json` of the state folder: `{"max_khz": ...}`, the limit of frequency wanted
+  *outside* the nights (`null`: none). The file there means the mode is chosen; any other choice removes it.
+- `sync(night=True)` is called by `launch.py` just before a night starts: the root program is asked for
+  *performance* at full speed before the driver opens the camera.
+- A thread started by `campaign.py` (`cpu.start()`) calls `sync()` every 5 s. It asks the root program only when
+  the processor is not in the mode the choice wants: this is what puts *automatic* back when the night ends, or
+  after a restart of Campaign with no night.
+- A change the root program refuses is not asked again for 5 minutes (`RETRY_S`).
+- "A night runs" is read from the processes (`timesource.night_running()`), the same test as the root programs.
 
 ### cores: the acquisition out of the way of the rest
 
-`meteorlink/machine/cores.py` has two protections, without any right and the same on ARM, Intel and AMD.
+A camera cannot wait: a frame that nobody takes is lost. `meteorlink/machine/cores.py` has two protections, without
+any right and the same on ARM, Intel and AMD.
 
-**The page.** `Gate` surrounds the routes of `web.py` that decode (`heavy()`). While a night runs, the thread of the request
-gets nice 10 and the idle class of the disk (the `ffmpeg` it starts inherits both), and one request per four processors
-decodes at a time; the others wait up to 15 s, then get a 503. A priority of a thread can be lowered but not raised back:
-a connection serves several requests with one thread (HTTP/1.1), so the answer of a lowered thread closes its connection
-(`cores.lowered()`, read by `Handler.end_headers`) and the next request gets a new thread. A new route that decodes goes
-through `GATE.heavy()`.
+#### The gate of the page
 
-**A core per camera** (off by default). The choice is in `~/.config/meteorlink/cores.json`, and copied in the plan of a
-night when it starts. The runner claims a physical core (`cores.json` of the state folder, under a lock; a claim is dead
-with its process) and gives it to the driver in `METEORLINK_DEDICATED_CPUS`. The driver is started on the *other* cores and
-moves its own thread: a program built before this existed stays harmless there, and the runner gives the core back when
-no thread took it. Runners (every 5 s) and Campaign move their threads off all the cores claimed (`others()`).
+During a night, ten people looking at images must slow their images down, not the night. `Gate` surrounds the
+routes of `web.py` that decode (`with GATE.heavy():`). Follow the picture from the top left.
 
-Measured on a Raspberry Pi 5 on 2026-12-23, with the camera emulator of pylon (2048 x 1536, Mono8, 25 frames/s, 17 s per
-case) and 8 clients that read the images of a night. No frame was lost in any case.
+![A request that decodes: without a night it is served as it comes; during a night its thread is lowered to nice 10 and the idle disk class, then waits for a slot, one per four processors; with a slot it decodes and its connection is closed, after 15 seconds without one it answers 503](../../assets/diagrams/dev-machine-gate.svg){ width="100%" }
 
-| Case | Longest gap between two frames | Gaps over 45 ms |
+- **Low priority**: the thread of the request gets nice 10 and the idle class of the disk (`lower_thread()`); the
+  `ffmpeg` it starts inherits both.
+- **A few at a time**: one request per four processors decodes at a time (one on a Raspberry Pi 5, which has
+  four); the others wait up to 15 s (`WAIT_S`), then get a 503.
+- **Why the connection is closed**: a priority of a thread can be lowered but not raised back, and a connection
+  serves several requests with one thread (HTTP/1.1). So the answer of a lowered thread closes its connection
+  (`cores.lowered()`, read by `Handler.end_headers`) and the next request, which may be the status of the page, gets
+  a new thread.
+- **Whether a night runs** is asked at most every 2 s.
+
+| Route | Slot |
+|---|---|
+| `/api/frame.png`, `/api/replay/frame.png` | yes |
+| `/api/clip` (the conversion for the browser) | yes |
+| `/api/black/measure`, `/api/compress/estimate` | yes |
+| `/api/replay/info`, `/api/replay/video.mp4` | no: the low priority only (`heavy(slot=False)`) |
+
+A new route that decodes goes through `GATE.heavy()`.
+
+#### A core per camera
+
+Off by default (**Machine → Processor → Cores of the cameras**). The picture shows a processor of four cores, such
+as a Raspberry Pi 5: the last core is given to the camera, and the four steps below it say how.
+
+![On four cores, core 0 is never given, cores 1 and 2 are shared by FMDT, Campaign and the rest, and core 3 holds only the thread of the driver that takes the frames; the runner claims the core, tells the driver, the driver moves its thread, and everything else is kept off every 5 seconds](../../assets/diagrams/dev-machine-cores.svg){ width="100%" }
+
+- **The choice** is in `~/.config/meteorlink/cores.json` (`off`, `automatic` or `manual` with a list), and copied in
+  the plan of a night when it starts: it holds for the nights started after it.
+- **Which cores** (`candidates`): two physical cores are never given (`KEEP`). *Automatic* never gives the core of
+  processor 0, where Linux sends most interrupts of the devices; it takes the fast cores first (a processor may have
+  slow ones), then the last ones.
+- **The claim**: the runner claims a physical core in `cores.json` of the state folder, under a lock. A claim is dead
+  with its process.
+- **The driver** gets the core in `METEORLINK_DEDICATED_CPUS`. It is started on the *other* cores and moves its own
+  thread: a program built before this existed stays harmless there, and the runner gives the core back when no
+  thread took it. A driver says that it knows how with `dedicated_core` in its `driver.toml`.
+- **The rest**: runners (every 5 s) and Campaign (`Follower`, in the loop that measures the machine) move their
+  threads off all the cores claimed (`others()`). The other programs of the machine may still use them.
+
+#### What was measured
+
+Measured on a Raspberry Pi 5 on 2026-12-23, with the camera emulator of pylon (2048 x 1536, Mono8, 25 frames/s, 17 s
+per case) and 8 clients that read the images of a night. No frame was lost in any case.
+
+| Case | Longest gap | Gaps over 45 ms |
 |---|---|---|
 | nobody connected | 41.5 ms | 0 of about 410 |
 | 8 clients, no protection | 54.6 ms | 36 |
 | 8 clients, low priority | 45.3 ms | 1 |
 | 8 clients, low priority and dedicated core | 45.5 ms | 1 |
 
-With four more programs that saturate the memory at a normal priority, the dedicated core did not help either (37 and 44
-late frames without it, 47 and 44 with it): the memory is shared by all the cores. The emulator also makes its images on
-the dedicated core, which a real camera does not: this has to be measured again with one.
+The gap is the time between two frames (40 ms at 25 frames/s). The low priority is what helps; the dedicated core
+adds nothing here. With four more programs that saturate the memory at a normal priority, the dedicated core did not
+help either (37 and 44 late frames without it, 47 and 44 with it): the memory is shared by all the cores. The
+emulator also makes its images on the dedicated core, which a real camera does not: this has to be measured again
+with one.
 
 ### power: what is measured, and what it covers
 
 `meteorlink/machine/power.py` gives the tile *Power* of Monitor (`state()`, in `/api/status` under `sys.power`). No
-machine measures everything, so each source says what it covers. `READERS` are tried in turn: a battery in use (the
-whole machine), then the file of `system/meteorlink-power`, a root service (install step `power`) with one reader per
-kind of machine: the power chip of a Raspberry Pi 5 (the board, without the USB ports) and RAPL (the processor, and the
-memory on some machines). To support another machine, add a class with `ok`, `source`, `covers` and `measure()` there.
-The USB line of a Raspberry Pi is not a measure: it adds up the most each device says it can ask (`usb_power()`), which
-Start also checks.
+machine measures everything, so each source says what it covers. `READERS` are tried in turn:
+
+| Source | Covers |
+|---|---|
+| a battery in use | the whole machine |
+| the power chip of a Raspberry Pi 5 | the board, without the USB ports |
+| RAPL (Intel, AMD) | the processor, and the memory on some machines |
+
+The last two come from the file of `system/meteorlink-power`, a root service (install step `power`) with one reader
+per kind of machine. To support another machine, add a class with `ok`, `source`, `covers` and `measure()` there.
+The USB line of a Raspberry Pi is not a measure: it adds up the most each device says it can ask (`usb_power()`),
+which Start also checks.
 
 ### timesource: GPS or Internet, chosen by hand
 
-What chrony follows is chosen on the Machine tab, never automatically: the GPS, or NTP servers (those of the system,
-or addresses given by the operator). This module only **reads** the files of chrony (`config()`) and what
-`chronyc` sees (`state()`). The change is made by `system/meteorlink-timesource`, a small program installed as root
-(install step `timesource`) and run through `pkexec`; it refuses during a night, with the same test as
-`night_running()` here, so that the page and the program agree.
+What chrony follows is chosen on the Machine tab (block **Chrony**), never automatically: the GPS, or NTP servers
+(those of the system, or addresses given by the operator). The picture shows the two sources and what a night keeps
+of them.
+
+![A GPS receiver read by gpsd, and NTP servers, are the two sources chrony can follow; one is chosen and sets the clock of the machine; the night keeps the state of chrony in its folder time](../../assets/diagrams/time-sources.svg){ width="100%" }
+
+This module only **reads** the files of chrony (`config()`) and what `chronyc` sees (`state()`). The change is made
+by `system/meteorlink-timesource`, a small program installed as root (install step `timesource`) and run through
+`pkexec`, as [for the processor](#a-change-that-needs-root):
+
+- `meteorlink-timesource set gps|internet ubuntu|<address>,...`: `ubuntu` is the servers that came with the system;
+  1 to 8 addresses take their place.
+- The source that is not chosen stays watched (`noselect`): chrony shows its offset but never follows it. The
+  servers a network gives through DHCP are only watched, whatever the choice.
+- It refuses during a night (chrony is restarted, which may step the clock), with the same test as
+  `night_running()` here, so that the page and the program agree. It puts the files back when chrony does not
+  restart.
+- Two changes are at least 10 s apart (429).
 
 ```python
 from meteorlink.machine import timesource
@@ -306,8 +494,9 @@ Every sound is rendered once to a WAV file (numpy) in `STATE_DIR/sounds`; the br
 (`/api/sounds/<id>.wav`), so the machine and the pages play the same sound. On the machine, a PipeWire stream
 (`pw-cat`) opens on demand, starts with a short silence (a Bluetooth speaker that was idle loses the start of a
 sound), and closes after 25 s without sound. Two threads decide what to play: one reads the status of the dashboard
-(`status_fn`) every 5 s for new alerts, the other the `fmdt/meteor_clips/` folder of the running night every 0.25 s, so a
-meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds.json`) is set from the Machine tab.
+(`status_fn`) every 5 s for new alerts, the other the `fmdt/meteor_clips/` folder of the running night every 0.25 s,
+so a meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds.json`) is set from the Machine
+tab.
 
 ## Where to change what
 
@@ -318,6 +507,10 @@ meteor sounds a few tenths of a second after FMDT's decision. The mixer (`sounds
 | A new fact of the network | a pure `parse_*`, then `net_gather` / `net_view` | outputs recorded in `dev/net_samples.py`, checked by `dev/test_machine_net.py` |
 | A role of an interface, a rule of refusal | `netconf.validate` and `netconf.apply`; `static/app/machine.js` | `dev/test_netconf.py` (the rule), `dev/test_netconf_scenarios.py` (nothing else broke), on `dev/net_fake.py`; [the HTTP API](../api.md#machine) |
 | The time source | the read side in `timesource.py`, the write side in `system/meteorlink-timesource` (same night test), the install step `timesource` of `install/steps.sh`; `static/app/timesource.js` | `dev/test_timesource.py` (the root program in a fake `/etc`); `dev/test_install.sh` |
+| The mode of the processor | the read side and `sync()` in `cpu.py`, the write side in `system/meteorlink-cpu`, the install step `cpu` of `install/steps.sh`; `static/app/cpu.js` | `dev/test_cpu.py` (simulated files of cpufreq) |
+| A route that decodes images | `with GATE.heavy():` around it in `web.py` (`slot=False` when it already runs one at a time) | `dev/test_cores.py`, `dev/test_connection.py` |
+| Which cores a camera may take | `cores.candidates`, `cores.claim`; the runner side in `campaign/nightrun.py` (`take_core`, `tend_cores`) | `dev/test_cores.py` |
+| The power of another kind of machine | a reader class in `system/meteorlink-power` (`ok`, `source`, `covers`, `measure()`) | `dev/test_power.py` |
 | A new sound | its synthesis and a line in `sounds.CATALOG`; `BANK_VERSION` + 1 so that the WAV files are rendered again | listen on the Machine tab of the demo (`dev/run.sh`) |
 | When a sound plays | the threads of `sounds.py`; the alerts and their `key` in `campaign/status.py` | the `problems` scenario of `dev/mock_server.py` |
 

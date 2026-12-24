@@ -5,8 +5,8 @@ downloads and of the proposals of labels. Kept in settings.toml in the catalog f
 - a key that is missing or not valid takes its default (said on the Settings page): a typo never opens a limit;
 - read again when the file changes (an admin may also edit it by hand).
 
-catalog.toml stays what is written at the installation (title, folders, address of the site, accounts): the site
-never writes it.
+catalog.toml stays what is written at the installation (folders, accounts): of it the site changes only the title,
+the summary and the address of the site (admin.set_site), the rest of the file as it was.
 """
 
 import os
@@ -30,7 +30,7 @@ SPEC = {
     "downloads.extract_max_gb": (2.0, float, 0.01, 10, "GB",
                                  "frames in one extract, as the camera gave them"),
     "downloads.extracts_per_10min": (20, int, 1, 1000, "",
-                                     "extracts and videos one address may ask in ten minutes"),
+                                     "extracts one address may ask in ten minutes"),
     "downloads.files_per_10min": (600, int, 10, 100000, "",
                                   "files of sessions one address may ask in ten minutes (a download tool asks one per segment)"),
     "proposals.visitor_daily": (10, int, 0, 1000, "",

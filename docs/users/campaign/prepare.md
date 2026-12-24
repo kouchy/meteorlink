@@ -2,36 +2,68 @@
 
 Before the night, in the light: where to record, what the clock follows, and a camera in focus.
 
+| | Do | Where |
+|---|---|---|
+| 1 | plug the disk in, choose the folder of the nights | [Machine → Disks and folders](#disks-and-folders) |
+| 2 | choose what the clock follows: the GPS in the field | Machine → Chrony ([Time in MeteorLink](../time.md#the-clock-of-the-machine)) |
+| 3 | focus and frame each camera | [Viewer → Camera preview](#focus-and-frame-the-camera-preview) |
+| 4 | read the checks: nothing in red | [Machine → Pre-flight checks](#check-the-machine) |
+
+The **Machine** tab is the last one of the page. An observer sees the state of the machine there, without its settings
+([Several people at once](../multi-user.md)).
+
 ## Check the machine
 
-Open **Machine → Pre-flight checks**. Each line says what was looked at: the folder of the nights and the hours it
-holds, the clock and the GPS, each camera, the detection program. ✔ is good, ⚠ is worth a look, ✖ must be mended. The
-same checks run again when you click Start.
+Open **Machine → Pre-flight checks** and click **Refresh**. Each line says what was looked at: the folder of the nights
+and the hours it holds, the clock and the GPS, the camera chosen in Start, the detection program.
 
-The rest of the tab, from top to bottom:
-
-| Block | Use it to |
+| Mark | Meaning |
 |---|---|
+| ✔ | good |
+| ⚠ | worth a look: the night can start |
+| ✖ | to mend before the night |
+
+The same checks run again when you click Start, and are shown before you confirm.
+
+The sections of the tab, in the order of the bar at its top:
+
+| Section | Use it to |
+|---|---|
+| Pre-flight checks | see whether a night can start |
 | Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
-| Processor | choose the speed of the processor, and keep cores for the acquisitions ([below](#the-processor)) |
-| Chrony | choose what the clock follows: **GPS** in the field, or **Internet** ([Time in MeteorLink](../time.md#the-clock-of-the-machine)) |
-| Audio output, Bluetooth, Sounds | hear a sound at each meteor, error or warning, from the machine or from your browser. A machine without a graphical interface shows the first two after the installer steps `audio` and `bluetooth`; Bluetooth also pairs a keyboard or a mouse |
+| Processor | choose the speed of the processor, and keep cores for the cameras ([below](#the-processor)) |
+| Chrony | choose what the clock follows: **GPS** in the field, or **Internet**. Not during a night |
+| Audio output, Bluetooth | choose the speaker of the machine; pair a speaker, a keyboard or a mouse |
+| Sounds | choose a sound for each meteor, error or warning, played by the machine or by your browser |
 | File indexer | keep it off during a night: it is costly |
 | Network | see and change what each interface does ([below](#the-network)) |
-| Remote desktop, Configuration | read how the machine is set; nothing is changed there |
+| Remote desktop | read how the remote desktop is set |
+| Configuration | read what the installation put in place, and what is missing ([below](#what-the-installer-set)) |
+
+A section is shown only where it makes sense: *Audio output* and *Bluetooth* after the installer steps `audio` and
+`bluetooth`, *File indexer* and *Remote desktop* on a machine with a graphical desktop.
 
 ## Disks and folders
 
-A night is recorded in a **folder of the nights**, on an internal or an external disk. In **Machine → Disks and
-folders**:
+A night is recorded in a **folder of the nights**, on an internal or an external disk.
 
-1. Plug the disk in, and **Mount** it if it is not. Tick *automatic* to have it mounted by itself from now on.
-2. **Add a folder…** and choose (or make) the folder.
-3. Click ☆ on the one Start should use. It becomes **★**, and every camera records there unless you chose another folder
-   for it in Start.
+![Machine, Disks and folders: the folders of the nights with their star, the time zone of the site, the external disks](../../assets/screens/campaign-machine.webp){ width="100%" }
 
-The Viewer reads the nights of every folder of the list; Start writes only in those ticked *write*. Taking a folder out
-of the list deletes nothing.
+In **Machine → Disks and folders**:
+
+1. Plug the disk in. Under **External disks**, click **Mount** if it is not mounted. Tick *automatic* to have it mounted
+   by itself from now on.
+2. Click **Add a folder…** and choose (or make) the folder.
+3. Click ☆ on the folder Start should use. It becomes **★**, and every camera records there unless you choose another
+   folder for it in Start.
+
+| In the list of the folders | Meaning |
+|---|---|
+| **★** | the folder Start records in |
+| *write* ticked | Start may record in it. Unticked, the Viewer only reads it |
+| ✕ | takes the folder out of the list. Nothing is deleted on the disk |
+
+The Viewer reads the nights of every folder of the list.
 
 Before unplugging a disk, click **Unmount**. A disk is recognised by its identity, not by its name or the port: you may
 plug it in elsewhere. When the disk of a folder is not there, Start refuses the night rather than fill the disk of the
@@ -45,7 +77,7 @@ system.
     **Unmount**, then **Mount** protects it.
 
 **Time zone of the site.** A night is named after the date of its evening where you observe. Choose the time zone there
-if it is not the one of the machine ([The name of a night](../time.md#the-name-of-a-night)).
+if it is not the one of the machine, then **Save** ([The name of a night](../time.md#the-name-of-a-night)).
 
 ## Focus and frame: the camera preview
 
@@ -54,13 +86,14 @@ Nothing is recorded, and the preview stops by itself after the minutes chosen (1
 
 1. **Focus** on a bright star or a far light, at resolution 1/1 (**Image ▾**).
 2. **Set the exposure and the gain** in the *Camera settings* panel, then **↻ Restart the preview** to see them.
-   **Apply & read back** writes them into the camera and shows the values it took.
-3. **Name the camera** (*Name of this camera*): East, Zenith, Roof webcam… The name is that of its folder in every
-   night, so give it before its first night.
+   **Apply & read back** writes them into the camera and shows the values it took. **↺ Reset** puts them back to their
+   defaults.
+3. **Name the camera** (*Name of this camera*, then **Save the name**): East, Zenith, Roof webcam… The name is that of
+   its folder in every night, so give it before its first night.
 4. **Save the preset** to find these settings again in Start.
 
 Several cameras can be previewed at once. A camera that records a night has no preview: watch it in *Current night*,
-with **● Live**.
+with **● Live** ([Watch a night](watch.md#see-the-sky-live)).
 
 ??? note "A Basler camera and its `.pfs`"
     **Apply & save** also saves the whole configuration of the camera in a new `.pfs` file. The field **Camera file
@@ -68,18 +101,26 @@ with **● Live**.
 
 ## The processor
 
-**Machine → Processor** shows the frequency and the temperature of the processor.
+**Machine → Processor** shows the model of the processor, its frequency now and its temperature. Under them, you choose
+its **mode**.
 
-- **Automatic**: it slows down when there is little to do. This is what the system does by itself.
-- **Performance**: it stays at its highest frequency. The Viewer and the detection answer faster on a small machine (a
-  Raspberry Pi); the machine heats more and uses more power.
-- **Performance during nights**: Performance from just before a night starts to its end, Automatic the rest of the
-  time (it comes back within a few seconds after the night). For a machine that stays on between the nights.
-- **Highest frequency**: a limit, for a machine that gets too hot or runs on a battery. Try it on a short night first: a
-  slower processor may lose frames.
+![Machine, Processor: the three modes, the highest frequency, and the cores of the cameras](../../assets/screens/campaign-processor.webp){ width="100%" }
 
-The choice is kept when the machine restarts. During a night, only the full speed can be chosen. With *Performance during
-nights*, the limit only holds between the nights: a night always runs at full speed.
+| Mode | The processor | For |
+|---|---|---|
+| **Automatic** | slows down when there is little to do. This is what the system does by itself | a machine on a battery |
+| **Performance** | stays at its highest frequency. The machine heats more and uses more power | a small machine (a Raspberry Pi) whose Viewer or detection is slow |
+| **Performance during nights** | is in Performance from just before a night starts to its end, in Automatic the rest of the time | a machine that stays on between the nights |
+
+- The choice is kept when the machine restarts.
+- After a night, *Performance during nights* comes back to Automatic within a few seconds.
+- **Highest frequency** is a limit, for a machine that gets too hot or runs on a battery. The page asks you to confirm:
+  a slower processor may lose frames. Try it on a short night first.
+- During a night, only the full speed can be chosen: *Automatic* and the limit are grey. With *Performance during
+  nights*, the limit only holds between the nights: a night always runs at full speed.
+
+The modes need the installer step `cpu`. Without it the section still shows the processor, and says what is missing.
+They work the same on Intel, AMD and ARM processors.
 
 ### When several people look at the page
 
@@ -89,30 +130,27 @@ With many people, their images come more slowly; the recording does not wait for
 **Cores of the cameras** goes further: a core of the processor only takes the frames of a camera, one core per camera.
 The detection, the compression and the page stay on the other cores.
 
-- **None**: the default.
-- **Automatic**: MeteorLink takes the best cores, never the first one, and leaves two to the rest.
-- **Chosen**: you choose the cores; the first one goes to the first camera started.
+| Dedicated cores | Meaning |
+|---|---|
+| **None** | the default |
+| **Automatic** | MeteorLink takes the best cores, never the first one, and leaves two to the rest |
+| **Chosen** | you choose the cores; the first one goes to the first camera started |
 
-The choice is for the nights started after it. In our trial on a Raspberry Pi 5 the low priority was enough, and a dedicated
-core brought nothing more: try it on a short night before you rely on it. It does not help when the memory or the disk
-is what slows the machine down. The other programs of the machine may still use the core.
+The choice is for the nights started after it, and the camera driver must know how to use a core (the Basler driver
+does). In our trial on a Raspberry Pi 5 the low priority was enough, and a dedicated core brought nothing more: try it on
+a short night before you rely on it. It does not help when the memory or the disk is what slows the machine down. The
+other programs of the machine may still use the core.
 
 ## The network
 
 **Machine → Network** shows each interface, what it is for (it serves a network, or joins one), the devices connected
-and which one brings Internet. **Change…** lets you make the Wi-Fi an access point or join a network, and choose the
-role of an Ethernet port. **Where Internet comes from** sets the order of the sources: when one is lost, the next one
-takes over.
+and which one brings Internet.
 
-The access point is on the **2.4 GHz** band by default: it reaches further and every device knows it. **5 GHz** is
-faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of up to 433 Mbit/s at 80 MHz, against
-72 Mbit/s on 2.4 GHz at 20 MHz). Every 5 GHz channel is listed. Those the card does not allow in the country of its radio, and those shared with the
-radars (52 to 144), are marked: the page warns you and asks you to **force** the change, which the card may still
-refuse. As any change of the network, it is undone by itself when it does not work or is not kept. Set the country of the radio first, so that it
-uses the channels and the power your country allows; some cards refuse 5 GHz without it:
-`install/install.sh --optional --only wifi-country`, then restart the machine (a Raspberry Pi lists the channels of
-the new country only after a restart). For a width of 40 or 80 MHz, choose the lower channel of a pair (36, 44, 52...):
-the page refuses the upper one, which would give a 20 MHz network.
+| In the section | What it does |
+|---|---|
+| **Change…** | makes the Wi-Fi an access point or joins a network; sets the role of an Ethernet port |
+| **Details** | on the line of the Wi-Fi: its settings and the devices connected to it |
+| **Order of the Internet sources** | when several interfaces bring Internet: which one is used first. When it is lost, the next one takes over |
 
 !!! tip "You cannot lock yourself out"
     A change is undone by itself after 2 minutes unless you click to keep it. And the *way back in* chosen at the
@@ -120,3 +158,34 @@ the page refuses the upper one, which would give a 20 MHz network.
 
 The machine cannot be an access point and join a Wi-Fi at the same time: when a known network is in reach it is joined,
 else the access point comes back.
+
+### 2.4 GHz or 5 GHz
+
+The access point is on the **2.4 GHz** band by default: it reaches further and every device knows it. **5 GHz** is
+faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of up to 433 Mbit/s at 80 MHz, against
+72 Mbit/s on 2.4 GHz at 20 MHz). A faster link helps the [live view](watch.md#see-the-sky-live).
+
+1. Set the country of the radio first, so that it uses the channels and the power your country allows; some cards
+   refuse 5 GHz without it: `install/install.sh --optional --only wifi-country`. Then restart the machine: a Raspberry
+   Pi lists the channels of the new country only after a restart.
+2. In **Change…**, choose the band and a channel. Every 5 GHz channel is listed. Those the card does not allow in the
+   country of its radio, and those shared with the radars (52 to 144), are marked: the page warns you and asks you to
+   **force** the change, which the card may still refuse.
+3. For a width of 40 or 80 MHz, choose the lower channel of a pair (36, 44, 52...): the page refuses the upper one,
+   which would give a 20 MHz network.
+
+As any change of the network, it is undone by itself when it does not work or is not kept.
+
+## What the installer set
+
+**Machine → Configuration** lists the settings the installation puts in place, each with its state. The dashboard never
+changes them: what is not as expected is given as a command of the installer, to run yourself in a terminal on the
+machine. Under each command, two buttons:
+
+| Button | Copies |
+|---|---|
+| **Copy the check (changes nothing)** | the command that only looks at this setting and prints its state |
+| **Copy the install command** | the command shown, which puts the setting in place. It says what it will do and asks before each change |
+
+Paste it in a terminal on the machine (over SSH, for example). The same buttons are under the commands of the
+*Remote desktop* section and of the window of the Wi-Fi (**Details**).

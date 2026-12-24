@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 372" role="img" aria-labelledby="t d">
+  <title id="t">The split12p transform on four pixels</title>
+  <desc id="d">Four pixels of 12 bits, 0A3, 0A7, 0A1 and 1F4 in hexadecimal. Mono12p packs two pixels in three bytes: A3 70 0A and A1 40 1F. The split12p transform stores first the plane of the 8 high bits of every pixel, 0A 0A 0A 1F, then the plane of the 4 low bits, two pixels a byte, 73 41. The high plane of a dark sky is almost constant, and it is the image the Viewer shows.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="371" rx="12"/>
+  <text class="h" x="24" y="46">Four pixels of 12 bits</text>
+  <text class="s" x="24" y="64">(hexadecimal)</text>
+  <rect class="box" x="250" y="26" width="122" height="34" rx="4"/>
+  <text class="c" x="311" y="48" text-anchor="middle">0A3</text>
+  <rect class="box" x="378" y="26" width="122" height="34" rx="4"/>
+  <text class="c" x="439" y="48" text-anchor="middle">0A7</text>
+  <rect class="box" x="506" y="26" width="122" height="34" rx="4"/>
+  <text class="c" x="567" y="48" text-anchor="middle">0A1</text>
+  <rect class="box" x="634" y="26" width="122" height="34" rx="4"/>
+  <text class="c" x="695" y="48" text-anchor="middle">1F4</text>
+  <text class="s" x="311" y="76" text-anchor="middle">p0</text>
+  <text class="s" x="439" y="76" text-anchor="middle">p1</text>
+  <text class="s" x="567" y="76" text-anchor="middle">p2</text>
+  <text class="s" x="695" y="76" text-anchor="middle">p3</text>
+  <text class="h" x="24" y="126">Mono12p</text>
+  <text class="s" x="24" y="144">the camera, a .bin segment</text>
+  <rect class="box" x="250" y="106" width="58" height="34" rx="4"/>
+  <text class="c" x="279" y="128" text-anchor="middle">A3</text>
+  <rect class="box" x="314" y="106" width="58" height="34" rx="4"/>
+  <text class="c" x="343" y="128" text-anchor="middle">70</text>
+  <rect class="box" x="378" y="106" width="58" height="34" rx="4"/>
+  <text class="c" x="407" y="128" text-anchor="middle">0A</text>
+  <rect class="box" x="442" y="106" width="58" height="34" rx="4"/>
+  <text class="c" x="471" y="128" text-anchor="middle">A1</text>
+  <rect class="box" x="506" y="106" width="58" height="34" rx="4"/>
+  <text class="c" x="535" y="128" text-anchor="middle">40</text>
+  <rect class="box" x="570" y="106" width="58" height="34" rx="4"/>
+  <text class="c" x="599" y="128" text-anchor="middle">1F</text>
+  <text class="s" x="343" y="158" text-anchor="middle">b0 b1 b2: p0 and p1</text>
+  <text class="s" x="535" y="158" text-anchor="middle">b0 b1 b2: p2 and p3</text>
+  <text class="s" x="250" y="182">b0: low 8 bits of p0 · b1: low 4 bits of p1, then top 4 bits of p0 · b2: top 8 bits of p1</text>
+  <path class="ln" d="M343 190V222" marker-end="url(#a)"/>
+  <text class="h" x="24" y="250">split12p</text>
+  <text class="s" x="24" y="268">a .binz segment, before zstd</text>
+  <rect class="app" x="250" y="230" width="58" height="34" rx="4"/>
+  <text class="c" x="279" y="252" text-anchor="middle">0A</text>
+  <rect class="app" x="314" y="230" width="58" height="34" rx="4"/>
+  <text class="c" x="343" y="252" text-anchor="middle">0A</text>
+  <rect class="app" x="378" y="230" width="58" height="34" rx="4"/>
+  <text class="c" x="407" y="252" text-anchor="middle">0A</text>
+  <rect class="app" x="442" y="230" width="58" height="34" rx="4"/>
+  <text class="c" x="471" y="252" text-anchor="middle">1F</text>
+  <rect class="wait" x="526" y="230" width="58" height="34" rx="4"/>
+  <text class="c" x="555" y="252" text-anchor="middle">73</text>
+  <rect class="wait" x="590" y="230" width="58" height="34" rx="4"/>
+  <text class="c" x="619" y="252" text-anchor="middle">41</text>
+  <text class="s" x="375" y="282" text-anchor="middle">high plane: the top 8 bits</text>
+  <text class="s" x="375" y="298" text-anchor="middle">of p0, p1, p2, p3</text>
+  <text class="s" x="587" y="282" text-anchor="middle">low plane: the low 4 bits,</text>
+  <text class="s" x="587" y="298" text-anchor="middle">p1 then p0, p3 then p2</text>
+  <rect class="group" x="700" y="222" width="280" height="96" rx="8"/>
+  <text class="s" x="714" y="246">The high plane of a dark sky is</text>
+  <text class="s" x="714" y="264">almost constant: zstd makes it small.</text>
+  <text class="s" x="714" y="282">It is also the image the Viewer</text>
+  <text class="s" x="714" y="300">shows: no pixel has to be rebuilt.</text>
+  <text class="s" x="24" y="348">3 bytes in, 3 bytes out: the transform loses nothing and is undone by unsplit12p.</text>
+</svg>

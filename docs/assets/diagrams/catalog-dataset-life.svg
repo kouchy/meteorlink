@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 320" role="img" aria-labelledby="t d">
+  <title id="t">The life of a dataset</title>
+  <desc id="d">A dataset is described in a file, indexed so that the site shows it, fingerprinted, then an admin declares version 1 on its page. When the recordings change, the fingerprints and the index are made again and version 2 is declared; version 1 stays. Labels, descriptions, copies and compression do not change the fingerprint.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="319" rx="12"/>
+  <rect class="box" x="20" y="44" width="210" height="52" rx="6"/>
+  <text class="h" x="125" y="66" text-anchor="middle">1 · Describe</text>
+  <text class="s" x="125" y="84" text-anchor="middle">datasets/&lt;id&gt;.toml</text>
+  <rect class="box" x="262" y="44" width="210" height="52" rx="6"/>
+  <text class="h" x="367" y="66" text-anchor="middle">2 · Index</text>
+  <text class="s" x="367" y="84" text-anchor="middle">the dataset is on the site</text>
+  <rect class="box" x="504" y="44" width="210" height="52" rx="6"/>
+  <text class="h" x="609" y="66" text-anchor="middle">3 · Fingerprint</text>
+  <text class="s" x="609" y="84" text-anchor="middle">every frame is read once</text>
+  <rect class="ok" x="746" y="44" width="210" height="52" rx="6"/>
+  <text class="h" x="851" y="66" text-anchor="middle">4 · Declare version 1</text>
+  <text class="s" x="851" y="84" text-anchor="middle">its address: /d/&lt;id&gt;/v1</text>
+  <text class="c" x="125" y="118" text-anchor="middle">catalog.py check</text>
+  <text class="c" x="367" y="118" text-anchor="middle">catalog.py index</text>
+  <text class="c" x="609" y="118" text-anchor="middle">fingerprint, then index</text>
+  <text class="s" x="838" y="118" text-anchor="middle">on the page, by an admin</text>
+  <path class="ln" d="M230 70H260" marker-end="url(#a)"/>
+  <path class="ln" d="M472 70H502" marker-end="url(#a)"/>
+  <path class="ln" d="M714 70H744" marker-end="url(#a)"/>
+  <path class="ln" d="M938 96V186" marker-end="url(#a)"/>
+  <rect class="wait" x="746" y="188" width="210" height="52" rx="6"/>
+  <text class="h" x="851" y="210" text-anchor="middle">The recordings change</text>
+  <text class="s" x="851" y="228" text-anchor="middle">a night added, a frame changed</text>
+  <rect class="box" x="504" y="188" width="210" height="52" rx="6"/>
+  <text class="h" x="609" y="210" text-anchor="middle">Fingerprint and index</text>
+  <text class="s" x="609" y="228" text-anchor="middle">again, on the server</text>
+  <rect class="ok" x="262" y="188" width="210" height="52" rx="6"/>
+  <text class="h" x="367" y="210" text-anchor="middle">Declare version 2</text>
+  <text class="s" x="367" y="228" text-anchor="middle">version 1 stays as it was</text>
+  <path class="ln" d="M746 214H716" marker-end="url(#a)"/>
+  <path class="ln" d="M504 214H474" marker-end="url(#a)"/>
+  <rect class="zone" x="20" y="188" width="210" height="52" rx="6"/>
+  <text class="s" x="125" y="210" text-anchor="middle">labels, description, copies:</text>
+  <text class="s" x="125" y="228" text-anchor="middle">the fingerprint stays</text>
+  <text class="s" x="500" y="290" text-anchor="middle">A version is never changed nor removed: its page goes on saying which recordings it held.</text>
+</svg>

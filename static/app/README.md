@@ -1,6 +1,6 @@
 # The script of the page
 
-The page (`../index.html`) loads one module, `main.js`, which imports all the others. Nothing is built: the files
+The page (`../index.html`) loads one module of this folder, `main.js`, which imports all the others. Nothing is built: the files
 are served as they are.
 
 ## The one rule

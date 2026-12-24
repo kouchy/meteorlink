@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">How the page measures its images per second</title>
+  <desc id="d">A time line of the last 3 seconds, or of the last 6 refreshes when that is longer. The refreshes are counted in one list and the new images in another: a refresh that brings the same frame again is no new image. The number shown is the rate of the new images. It is compared with the rate asked: 90 percent or more gives a green check, 60 to 90 percent a yellow triangle, less a red exclamation mark.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <text class="h" x="24" y="40">The window: the last 3 s, or the last 6 refreshes when that is longer</text>
+  <path class="ln" d="M150 120H960" marker-end="url(#a)"/>
+  <text class="s" x="950" y="140" text-anchor="end">time</text>
+  <text x="24" y="84">refreshes (c)</text>
+  <text x="24" y="108">new images (d)</text>
+  <rect class="box" x="163" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="163" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="223" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="223" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="283" y="70" width="14" height="18" rx="3"/>
+  <rect class="box" x="343" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="343" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="403" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="403" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="463" y="70" width="14" height="18" rx="3"/>
+  <rect class="box" x="523" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="523" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="583" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="583" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="643" y="70" width="14" height="18" rx="3"/>
+  <rect class="box" x="703" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="703" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="763" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="763" y="94" width="14" height="18" rx="3"/>
+  <rect class="box" x="823" y="70" width="14" height="18" rx="3"/>
+  <rect class="box" x="883" y="70" width="14" height="18" rx="3"/>
+  <rect class="app" x="883" y="94" width="14" height="18" rx="3"/>
+  <text class="s" x="150" y="160">a refresh that brings the frame already shown is no new image</text>
+  <text class="c" x="24" y="190">shown = (new images - 1) / (time from the first to the last)</text>
+  <text class="c" x="24" y="210">done  = (refreshes - 1) / (time from the first to the last)</text>
+  <text class="c" x="24" y="230">held  = the smaller of shown / asked and done / asked</text>
+  <text class="s" x="24" y="254">Live: for shown, asked is at most the frame rate of the camera, which makes no more new images than that.</text>
+  <rect class="bad" x="24" y="276" width="380" height="56" rx="6"/>
+  <text class="h" x="214" y="300" text-anchor="middle">below 60 %</text>
+  <text class="s" x="214" y="318" text-anchor="middle">red exclamation mark: not held</text>
+  <rect class="wait" x="408" y="276" width="284" height="56" rx="6"/>
+  <text class="h" x="550" y="300" text-anchor="middle">60 % to 90 %</text>
+  <text class="s" x="550" y="318" text-anchor="middle">yellow triangle: at the limit</text>
+  <rect class="ok" x="696" y="276" width="280" height="56" rx="6"/>
+  <text class="h" x="836" y="300" text-anchor="middle">90 % or more</text>
+  <text class="s" x="836" y="318" text-anchor="middle">green check: the rate asked is held</text>
+  <text class="s" x="24" y="352">0 %</text>
+  <text class="s" x="408" y="352" text-anchor="middle">60 %</text>
+  <text class="s" x="696" y="352" text-anchor="middle">90 %</text>
+  <text class="s" x="976" y="352" text-anchor="end">100 %</text>
+  <text class="s" x="24" y="380">The mark waits for 5 refreshes over 60 % of the window; the number is drawn again every 0.5 s at most.</text>
+</svg>

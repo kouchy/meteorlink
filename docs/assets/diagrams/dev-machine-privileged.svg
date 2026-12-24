@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
+  <title id="t">The path of a change that needs root: the processor</title>
+  <desc id="d">The Machine tab sends POST /api/machine/cpu. cpu.change checks the request, then runs the root program through pkexec: pkexec meteorlink-cpu set performance full. A polkit rule written by the install step cpu lets this user, and nobody else, run this program as root without a password. The program checks its arguments again, one run at a time, writes the files of cpufreq and keeps the choice in /etc/meteorlink/cpu.json. Its last line is JSON, which the page shows. At boot meteorlink-cpu.service runs the same program with apply.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="419" rx="12"/>
+  <text class="s" x="36" y="44">As the user of the dashboard</text>
+  <rect class="box" x="20" y="56" width="300" height="52" rx="6"/>
+  <text class="h" x="170" y="78" text-anchor="middle">Machine &gt; Processor</text>
+  <text class="s" x="170" y="96" text-anchor="middle">the page sends a mode, a frequency</text>
+  <rect class="app" x="20" y="150" width="300" height="52" rx="6"/>
+  <text class="h" x="170" y="172" text-anchor="middle">POST /api/machine/cpu</text>
+  <text class="s" x="170" y="190" text-anchor="middle">cpu.change checks the request</text>
+  <rect class="box" x="20" y="244" width="300" height="52" rx="6"/>
+  <text class="h" x="170" y="266" text-anchor="middle">pkexec</text>
+  <text class="c" x="170" y="284" text-anchor="middle">meteorlink-cpu set performance full</text>
+  <path class="ln" d="M170 108V148" marker-end="url(#a)"/>
+  <path class="ln" d="M170 202V242" marker-end="url(#a)"/>
+  <rect class="wait" x="360" y="244" width="270" height="52" rx="6"/>
+  <text class="h" x="495" y="266" text-anchor="middle">polkit rule (step cpu)</text>
+  <text class="s" x="495" y="284" text-anchor="middle">this user, this program, as root: yes</text>
+  <path class="ln" d="M320 270H358" marker-end="url(#a)"/>
+  <path class="ln" d="M630 270H688" marker-end="url(#a)"/>
+  <rect class="zone" x="670" y="20" width="310" height="380" rx="10"/>
+  <text class="s" x="686" y="44">As root</text>
+  <rect class="box" x="690" y="56" width="270" height="52" rx="6"/>
+  <text class="h" x="825" y="78" text-anchor="middle">meteorlink-cpu.service</text>
+  <text class="s" x="825" y="96" text-anchor="middle">at boot: apply, the choice kept</text>
+  <path class="ln" d="M825 108V242" marker-end="url(#a)"/>
+  <rect class="app" x="690" y="244" width="270" height="52" rx="6"/>
+  <text class="h" x="825" y="266" text-anchor="middle">meteorlink-cpu</text>
+  <text class="s" x="825" y="284" text-anchor="middle">checks again, one run at a time</text>
+  <rect class="box" x="690" y="322" width="270" height="69" rx="6"/>
+  <text class="h" x="825" y="344" text-anchor="middle">Linux and its own file</text>
+  <text class="s" x="825" y="362" text-anchor="middle">cpufreq: governor, frequency</text>
+  <text class="c" x="825" y="379" text-anchor="middle">/etc/meteorlink/cpu.json</text>
+  <path class="ln" d="M825 296V320" marker-end="url(#a)"/>
+  <path class="ln dash" d="M688 290H650V366H632" marker-end="url(#a)"/>
+  <rect class="group" x="20" y="332" width="610" height="68" rx="8"/>
+  <text class="h" x="325" y="356" text-anchor="middle">What comes back: one line of JSON</text>
+  <text class="c" x="325" y="378" text-anchor="middle">{"ok": true, "mode", "changed"} or {"ok": false, "error"}</text>
+</svg>

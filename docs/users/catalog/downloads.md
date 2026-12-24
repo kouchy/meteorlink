@@ -1,21 +1,36 @@
 # Download
 
-A night weighs hundreds of gigabytes. Most of the time you want one meteor: the *Download* menu of the viewer is
-made for that.
+A night weighs hundreds of gigabytes. Most of the time you want one meteor: the **Download** menu of the viewer, at the
+top right of a session, is made for that. No account is needed.
 
 ## What to choose
 
-| You want to | Take | You get |
-|---|---|---|
-| show a meteor | **Video** | an MP4, with the labels and the time drawn if you wish |
-| measure a meteor, in Python | **Extract** | a ZIP of the frames, exact, with their times and labels |
-| measure it with astropy or ds9 | **FITS extract** | one FITS cube, 16 bits, and the time of each frame |
-| use the tools of the Global Meteor Network | **RMS extract** | FF files and an FTPdetectinfo |
-| study the detections | **The small files** | the detections (CSV) and the ground truth (JSON) |
-| have it all | **The whole session** | every file, with a tool that can resume |
+The menu has four parts. Take the one that fits what you want to do:
 
-An extract holds the object selected with one second before and after, or the range you type. It comes with a README that
-says how to read it, its licence and how to cite it. Each choice shows its weight before you start.
+| You want to | Part of the menu | You get |
+|---|---|---|
+| measure a meteor | **Frames** | a ZIP of the frames, exact, with their times and labels |
+| show a meteor | **Video** | an MP4, with the labels and the time drawn if you wish |
+| have it all | **The whole session** | every file, with a tool that can resume |
+| study the detections | **Detections and labels** | small files: CSV and JSON |
+
+## Frames: an extract
+
+1. Select an object in the viewer: the extract takes it with one second before and after. Without an object, it takes
+   two seconds around the frame shown. Or type the first and the last frame in **From** and **to**.
+2. Choose the format:
+
+    | Button | For | What is in the ZIP |
+    |---|---|---|
+    | **Raw .bin** | Python, your own tools | the frames as the camera gave them, their times, the labels |
+    | **Compressed .binz** | the same, lighter | the same frames, compressed without loss |
+    | **FITS cube** | astropy, ds9 | one cube, 16 bits a pixel, and the time of each frame |
+    | **RMS** | the tools of the Global Meteor Network | FF files and an FTPdetectinfo of the published meteors |
+
+3. The menu says what the extract weighs. Click **Download the extract**.
+
+Every extract comes with a README that says how to read it, its licence and how to cite it, and the SHA-256 of each
+file.
 
 !!! tip "Read an extract in Python"
     ```python
@@ -26,9 +41,22 @@ says how to read it, its licence and how to cite it. Each choice shows its weigh
     ```
     More: [Read the data in Python](../python.md).
 
-## A whole session
+Recordings of RMS and video files have no extract: their frames are their own files, taken with **The whole session**.
 
-Copy the command shown in the menu. It takes every file, and goes on where it stopped if you run it again:
+## Video
+
+The same frames as the viewer shows them, with the gain and the levels you set in **Image**: to look at and to show, not
+to measure.
+
+1. Choose **Whole image** or **Around the object**, and a speed: ×1, ×½ or ×¼.
+2. Under **Drawn over the frames**, choose what is drawn: **Labels**, **FMDT**, **UTC time**.
+3. Click **Make the video**. Videos are made one after the other: the menu says whether the server is free or how many
+   wait before yours. When it is ready, its link appears in the menu; it is kept one hour.
+
+## The whole session
+
+Click **Copy the wget command** (or *curl* on Windows) and paste it in a terminal. It takes every file, and goes on where
+it stopped if you run it again:
 
 === "Linux, macOS"
 
@@ -38,19 +66,36 @@ Copy the command shown in the menu. It takes every file, and goes on where it st
 
 === "Windows"
 
-    The page gives a command for `curl.exe`, which comes with Windows 10 and 11.
+    The menu gives a command for `curl.exe`, which comes with Windows 10 and 11. It works in PowerShell and in the
+    command prompt.
 
-The page of a dataset gives the command for all its sessions at once.
+**Manifest** and **Manifest (JSON)** are the list of the addresses of the files, for another download tool.
+
+The page of a dataset, under **Download**, gives the command for all its sessions at once: choose **wget**, **curl** or
+**Windows**.
+
+## Detections and labels
+
+| Link | What |
+|---|---|
+| **FMDT detections (CSV)** | every track found during the night: kind, frames, positions |
+| **Ground truth (JSON)** | the published labels, in frames of the session |
+| **fmdt-check file** | the same labels, as the tools of FMDT read them |
 
 ## Limits
 
-They keep the site usable by everyone; the administrator may change them.
+They keep the site usable by everyone; the administrator may change them
+([Settings](administration.md#settings)). These are the defaults:
 
-- A visitor may download 20 GB a day. The menu shows what is left; the count starts again at 00:00 UTC. An account has
-  limits of its own.
-- An extract holds 2 GB of frames at most, a video one minute.
-- Videos are made one after the other: the menu says how many wait before yours.
+| What | Limit |
+|---|---|
+| What a visitor downloads in a day | 20 GB. The menu shows what is left; the count starts again at 00:00 UTC |
+| What an account downloads in a day | no limit |
+| One extract | 2 GB of frames |
+| One video | 1500 frames: a minute at 25 frames a second |
+| Videos in a day | 10 for a visitor, 50 for an account |
+| Extracts in ten minutes | 20 from one address |
 
-When the site is busy it says when to try again.
+When the site is busy it says when to try again, and a download tool waits by itself.
 
 The content of each file and the exact limits: [Inside the Catalog](../../dev/catalog-internals.md#downloads).

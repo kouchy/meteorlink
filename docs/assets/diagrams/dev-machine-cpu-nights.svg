@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">The mode Performance during nights, along a night</title>
+  <desc id="d">Before a night the processor is in the automatic mode, with the limit of frequency chosen. When Start is pressed, launch.py calls cpu.sync(night=True) before the driver starts: performance at full speed. When the night ends, the watch thread of cpu.py, which looks every 5 seconds, puts automatic back. The choice is the file cpu_nights.json of the state folder of the dashboard; a change the root program refuses is not asked again for 5 minutes.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="299" rx="12"/>
+  <text class="s" x="40" y="46">Start: launch.py calls</text>
+  <text class="c" x="40" y="63">cpu.sync(night=True)</text>
+  <path class="ln" d="M330 30V104" marker-end="url(#a)"/>
+  <text class="s" x="712" y="46">the watch of cpu.py sees that</text>
+  <text class="s" x="712" y="63">no night runs (every 5 s)</text>
+  <path class="ln" d="M700 30V104" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="106" width="310" height="52" rx="0"/>
+  <text class="h" x="175" y="128" text-anchor="middle">automatic</text>
+  <text class="s" x="175" y="146" text-anchor="middle">with the limit chosen</text>
+  <rect class="app" x="330" y="106" width="370" height="52" rx="0"/>
+  <text class="h" x="515" y="128" text-anchor="middle">performance</text>
+  <text class="s" x="515" y="146" text-anchor="middle">at full speed</text>
+  <rect class="box" x="700" y="106" width="280" height="52" rx="0"/>
+  <text class="h" x="840" y="128" text-anchor="middle">automatic</text>
+  <text class="s" x="840" y="146" text-anchor="middle">with the limit chosen</text>
+  <rect class="ok" x="348" y="172" width="340" height="30" rx="15"/>
+  <text class="s" x="518" y="192" text-anchor="middle">a night runner is alive</text>
+  <text class="s" x="338" y="192" text-anchor="end">the night of a camera:</text>
+  <rect class="group" x="20" y="222" width="470" height="58" rx="8"/>
+  <text class="c" x="255" y="246" text-anchor="middle">cpu_nights.json, in the state folder</text>
+  <text class="s" x="255" y="266" text-anchor="middle">there: the choice is made; it holds the limit outside the nights</text>
+  <rect class="group" x="510" y="222" width="470" height="58" rx="8"/>
+  <text class="h" x="745" y="246" text-anchor="middle">A change the root program refuses</text>
+  <text class="s" x="745" y="266" text-anchor="middle">is not asked again for 5 minutes (RETRY_S)</text>
+</svg>

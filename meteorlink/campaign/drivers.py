@@ -289,7 +289,7 @@ def check(d, cam_id, settings_path):
 
 
 def configure(d, cam_id, settings_path, save=None, reset=False):
-    """<driver> configure [--save FILE] [--reset]: (ok, applied or error); with reset, the controls put back to their
+    """`<driver> configure [--save FILE] [--reset]`: (ok, applied or error); with reset, the controls put back to their
     defaults come first in what is returned ("reset: <control>")."""
     cmd = [d["binary"], "configure"] + (["--camera", cam_id] if cam_id else []) + ["--settings", settings_path]
     if save:

@@ -3,28 +3,41 @@
 MeteorLink Catalog writes what happens in a few plain files of the **catalog folder** (never in the data). They are
 JSON Lines: one JSON object per line, appended, so `tail`, `grep` and `jq` read them as they grow.
 
-| File | Written by | What | Size |
-|---|---|---|---|
-| `logs/audit.jsonl` | the site | every action of an authenticated user that changes something (admins, validators, the name of an account) and every proposal of a visitor | grows: keep it, or archive it yourself |
-| `logs/downloads.jsonl` | the site | every download: what, which frames or file, how many bytes | renamed `downloads.jsonl.1` past 10 MB (one old copy kept, about 20 MB in all) |
-| `runs/<request>/stderr.log` | the runner | what FMDT printed during a run of a request | one per run |
-| `runs/<request>/run.json` | the runner | the request, the command, the levels used, frames, times, exit code | one per run |
-| `runs/runner.json` | the runner | the FMDT program it runs: version, commit, SHA-256, options, and when it last looked at the queue | rewritten at every look at the queue |
-| `cache/quota.json` | the site | what each place used today (keyed hashes, no address) | forgotten at 00:00 UTC |
-| standard output and error | `catalog.py serve` | start, errors; with `-v`, one line per request | to the terminal, or the journal of systemd |
+Which file answers which question:
+
+| You ask | Read |
+|---|---|
+| Who changed this description, this role, this setting? | `logs/audit.jsonl`, or **Administration → Audit log** |
+| What is downloaded, and how much? | `logs/downloads.jsonl`, or **Administration → Downloads** |
+| Why did this detection fail? | `runs/<request>/stderr.log` and `run.json` |
+| Is the runner alive, which FMDT does it run? | `runs/runner.json` |
+| Why does the site not start? | the journal of the service |
+
+The files, one by one:
+
+| File | Written by | What |
+|---|---|---|
+| `logs/audit.jsonl` | the site | every action of an account that changes something, and every proposal of a visitor. It grows: keep it, or archive it yourself |
+| `logs/downloads.jsonl` | the site | every download: what, which frames or file, how many bytes. Past 10 MB it is renamed `downloads.jsonl.1`: one old copy is kept, about 20 MB in all |
+| `runs/<request>/stderr.log` | the runner | what FMDT printed during a run |
+| `runs/<request>/run.json` | the runner | the request, the command, the levels used, frames, times, exit code |
+| `runs/runner.json` | the runner | the FMDT program it runs (version, commit, SHA-256, options) and when it last looked at the queue. Rewritten at every look |
+| `cache/quota.json` | the site | what each place used today (keyed hashes, no address). Forgotten at 00:00 UTC |
+| standard output and error | `catalog.py serve` | its start and its errors; with `-v`, one line per request. To the terminal, or the journal of systemd |
 
 ## Who may read them
 
 `logs/` is created with mode `0750` and each log with mode `0640`: readable by the account of the catalog and its
 group only, never by the other accounts of the machine (the audit names the authenticated users and the places that
-proposed labels). The site shows the last 500 lines of the audit, and what was downloaded per dataset, on
-*Administration*, to the admins only.
+proposed labels). The site shows the last 500 lines of the audit (**Audit log**), and what was downloaded per dataset
+(**Downloads**), on *Administration*, to the admins only.
 
 ## The audit log
 
 `logs/audit.jsonl` is never rewritten, only appended to. An action is written **once done**; if it cannot be
 written, the action reports an error to the admin. Every line has `utc` (the time, UTC), `who` (the login, or
-`visitor`) and `action`, then what the action changed, often as `before` and `after`:
+`visitor`; with `--dev-roles`, the role followed by `(dev roles)`) and `action`, then what the action changed, often as
+`before` and `after`:
 
 ```json
 {"utc":"2026-12-19T14:02:11Z","who":"alice","action":"dataset.title","dataset":"gem26-b12","before":"Camera B","after":"Geminids 2026, camera B"}
@@ -34,8 +47,10 @@ written, the action reports an error to the admin. Every line has `utc` (the tim
 
 | Action | When |
 |---|---|
-| `dataset.<field>`, `dataset.<table>.<field>` | a description edited on the site (title, licence, DOI, sensor model, ...) |
+| `dataset.<field>`, `dataset.<table>.<field>` | a description edited on the site (title, licence, DOI, event, sensor model, ...) |
 | `dataset.version` | a [version declared](catalog/versions.md) |
+| `dataset.add`, `dataset.remove`, `dataset.restore` | a dataset [added, removed or put back](catalog/administration.md#add-and-remove-datasets) (`kept`: where its description went) |
+| `site.title`, `site.summary`, `site.url` | the title, the summary or the address of the site changed (**Settings**, written in `catalog.toml`) |
 | `thumbnail.choose`, `thumbnail.reset` | the thumbnail of a dataset chosen, or back to the default |
 | `request.add`, `request.cancel` | a computation (FMDT again) asked or cancelled |
 | `proposal.add` | a visitor or a member proposed labels (`place`: a keyed hash of the address, never the address) |
@@ -71,5 +86,14 @@ jq -s 'group_by(.dataset) | map({dataset: .[0].dataset, GB: (map(.bytes)|add/1e9
 
 `catalog.py serve` prints its start and its errors on the standard error. With `-v` it also prints one line per
 request (the address of the connection, the path, the status), as `http.server` does: useful while testing, too
-much on a public site, where the front server (nginx) keeps the access log. Run as a systemd service, its output is
-in the journal: `journalctl -u <service> -f`.
+much on a public site, where the front server (nginx) keeps the access log.
+
+The installer runs it as a service of your user, `meteorlink-catalog`; its output is then in the journal:
+
+```bash
+journalctl --user -u meteorlink-catalog -f
+```
+
+With accounts, the first lines say how the login reaches the site and what is missing (the secret, `python3-ldap3`, the
+encryption of the directory): read them after each change of `[accounts]`. On a new server, the same journal gives
+the code of the first installation.

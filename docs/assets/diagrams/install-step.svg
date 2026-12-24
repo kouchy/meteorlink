@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 410" role="img" aria-labelledby="t d">
+  <title id="t">What the installer does with one step</title>
+  <desc id="d">Each step of install.sh is first checked, which only reads. The check gives one of four states. Installed: the question is whether to install it again, and the default answer is no. Missing: whether to install it, with yes as the default for a required or recommended step. Differs: the difference is shown and the question is whether to reconfigure it, default no. Unknown, when root is needed to read a file: whether to run the step, which checks again with sudo. When the answer is yes the step runs: every command is printed before it runs, and what it puts in place goes to the manifest. Answering no skips the step. A dangerous step wants the word yes typed in full.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="409" rx="12"/>
+  <rect class="box" x="20" y="165" width="200" height="52" rx="6"/>
+  <text class="h" x="120" y="187" text-anchor="middle">The step is checked</text>
+  <text class="s" x="120" y="205" text-anchor="middle">reads only, changes nothing</text>
+  <path class="ln" d="M220 191H250"/>
+  <path class="ln" d="M250 56V326"/>
+  <rect class="ok" x="280" y="30" width="140" height="52" rx="26"/>
+  <text class="h" x="350" y="52" text-anchor="middle">installed</text>
+  <text class="s" x="350" y="70" text-anchor="middle">in place</text>
+  <rect class="box" x="470" y="30" width="300" height="52" rx="6"/>
+  <text class="h" x="620" y="52" text-anchor="middle">Install it again?</text>
+  <text class="s" x="620" y="70" text-anchor="middle">default: no</text>
+  <path class="ln" d="M250 56H278" marker-end="url(#a)"/>
+  <path class="ln" d="M420 56H468" marker-end="url(#a)"/>
+  <path class="ln" d="M770 56H790"/>
+  <rect class="wait" x="280" y="120" width="140" height="52" rx="26"/>
+  <text class="h" x="350" y="142" text-anchor="middle">missing</text>
+  <text class="s" x="350" y="160" text-anchor="middle">not there yet</text>
+  <rect class="box" x="470" y="120" width="300" height="52" rx="6"/>
+  <text class="h" x="620" y="142" text-anchor="middle">Install it?</text>
+  <text class="s" x="620" y="160" text-anchor="middle">default: yes if required or recommended</text>
+  <path class="ln" d="M250 146H278" marker-end="url(#a)"/>
+  <path class="ln" d="M420 146H468" marker-end="url(#a)"/>
+  <path class="ln" d="M770 146H790"/>
+  <rect class="wait" x="280" y="210" width="140" height="52" rx="26"/>
+  <text class="h" x="350" y="232" text-anchor="middle">differs</text>
+  <text class="s" x="350" y="250" text-anchor="middle">not as written here</text>
+  <rect class="box" x="470" y="210" width="300" height="52" rx="6"/>
+  <text class="h" x="620" y="232" text-anchor="middle">Reconfigure it?</text>
+  <text class="s" x="620" y="250" text-anchor="middle">the difference is shown first; default: no</text>
+  <path class="ln" d="M250 236H278" marker-end="url(#a)"/>
+  <path class="ln" d="M420 236H468" marker-end="url(#a)"/>
+  <path class="ln" d="M770 236H790"/>
+  <rect class="box" x="280" y="300" width="140" height="52" rx="26"/>
+  <text class="h" x="350" y="322" text-anchor="middle">unknown</text>
+  <text class="s" x="350" y="340" text-anchor="middle">root needed to read</text>
+  <rect class="box" x="470" y="300" width="300" height="52" rx="6"/>
+  <text class="h" x="620" y="322" text-anchor="middle">Run the step?</text>
+  <text class="s" x="620" y="340" text-anchor="middle">it checks again with sudo, then asks</text>
+  <path class="ln" d="M250 326H278" marker-end="url(#a)"/>
+  <path class="ln" d="M420 326H468" marker-end="url(#a)"/>
+  <path class="ln" d="M770 326H790"/>
+  <path class="ln" d="M790 56V326"/>
+  <path class="ln" d="M790 191H813" marker-end="url(#a)"/>
+  <text class="s" x="900" y="118" text-anchor="middle">when the answer is yes</text>
+  <rect class="app" x="815" y="130" width="170" height="122" rx="8"/>
+  <text class="h" x="900" y="156" text-anchor="middle">The step runs</text>
+  <text class="s" x="900" y="178" text-anchor="middle">every command is</text>
+  <text class="s" x="900" y="194" text-anchor="middle">printed before it runs;</text>
+  <text class="s" x="900" y="216" text-anchor="middle">what it puts in place</text>
+  <text class="s" x="900" y="232" text-anchor="middle">goes to the manifest</text>
+  <text class="s" x="500" y="374" text-anchor="middle">Answer no: the step is skipped and nothing changes.</text>
+  <text class="s" x="500" y="392" text-anchor="middle">A dangerous step prints a warning and wants the word yes typed in full: --yes never runs it.</text>
+</svg>
