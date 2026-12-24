@@ -1,7 +1,7 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
-import {fillFolders, nightBase, outPath, outRel, tabFolder, updActions} from '../availability.js';
+import {fillFolders, nightBase, outPath, tabFolder, updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
@@ -108,7 +108,7 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
   const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
   const base = (tab.base || tabFolder(tab) || {}).path;
-  if ((!fd.out || outRel(fd.out)) && base) q.set('folder', base);   // the folder of the nights of this camera (a name typed as custom output folder is inside it)
+  if (base) q.set('folder', base);   // the folder of the nights of this camera (a custom output folder is a name inside it)
   if (!fd.out && fd.night) q.set('night', fd.night);
   if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);

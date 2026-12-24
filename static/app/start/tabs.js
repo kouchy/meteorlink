@@ -1,6 +1,6 @@
 import {$, DEF, esc, notify} from '../base/core.js';
 import {store} from '../base/theme.js';
-import {camBusy, fillFolders, folderOf, outRel, tabFolder, updActions} from '../availability.js';
+import {camBusy, fillFolders, folderOf, tabFolder, updActions} from '../availability.js';
 import {camChanged} from './form.js';
 import {updBlack} from './camera.js';
 import {CAMS, camOf, setValues} from './drivers.js';
@@ -90,7 +90,7 @@ export function tabIssue(t) {   // why the camera of a tab cannot start now ('' 
   if (!t.camera || !c) return 'its camera is not seen by the drivers now (Look again once it is plugged in)';
   if (b) return `it records a ${b.simulated ? 'simulated ' : ''}night already: stop it first (header), or remove its tab`;
   if (c.problem) return c.problem;
-  if ((!$('#f_out').value.trim() || outRel($('#f_out').value.trim())) && (tabFolder(t) || {}).state !== 'ok') return 'its folder of the nights cannot be written now (Machine → Disks and folders): choose another one in its tab';
+  if ((tabFolder(t) || {}).state !== 'ok') return 'its folder of the nights cannot be written now (Machine → Disks and folders): choose another one in its tab';
   if ((DEF || {}).fmdt_built !== false && !t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset, or tick “No detection”';
   return '';
 }

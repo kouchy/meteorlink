@@ -215,17 +215,22 @@ the night: the files of the camera go **directly** in that folder (`recording/`,
 `night.json` above it. The diagram shows the three cases: read each column from what is typed (top) to the folders
 that are written (bottom).
 
-![What is typed in Custom output folder and where the camera records: left empty, the night and the camera folder; a name, a folder of that name inside the folder of the nights; a path that begins with / or ~/, that folder as it is](../assets/diagrams/data-output-folder.svg){ width="100%" }
+![What is typed in Custom output folder and where the camera records: left empty, the night and the camera folder; a name, a folder of that name inside the folder of the nights; a path that begins with / or ~/ is refused](../assets/diagrams/data-output-folder.svg){ width="100%" }
 
 | You type | The camera records in |
 |---|---|
 | nothing | `<folder of the nights>/<night>/<camera name>/` |
 | a name: `trial-1`, `tests/lens-2` | `<folder of the nights>/trial-1/`: inside the folder of the nights chosen for the camera |
-| a path that begins with `/` or `~/` | that folder, taken as it is |
+| a path that begins with `/` or `~/` | nowhere: it is refused |
+
+Campaign writes only in the folders of the nights chosen in **Machine**, **Disks and folders**, and only in those
+open for writing: what is typed here is a name inside one of them, never a path. To record somewhere else, add that
+folder in **Machine** first, then choose it for the camera.
 
 Campaign refuses, with a message that says why:
 
-- a name that leaves the folder of the nights (`../elsewhere`);
+- a path (`/data/trial`, `~/trial`);
+- a name that leaves the folder of the nights (`../elsewhere`), or that goes through a link to a folder outside it;
 - a name whose first folder is the name of a night (`2026-12-13`, `2026-12-13/East`): choose that night in **Night
   (folder)** instead, or another name (`2026-12-13-test` is accepted);
 - a name, when the folder of the nights cannot be written now (a disk that is not there);

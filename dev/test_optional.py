@@ -10,7 +10,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.dont_write_bytecode = True
-from meteorlink.campaign import checks  # noqa: E402
+from meteorlink.campaign import checks, disks  # noqa: E402
 from meteorlink.core import CFG  # noqa: E402
 from meteorlink.machine import timesource  # noqa: E402
 
@@ -42,8 +42,9 @@ def levels(tmp, clock, gps, set_up, fmdt=True, out=None):
                 k: [] for k in ("viewer", "acq", "run_night", "configure", "preview")}), \
             mock.patch.dict(CFG, fmdt_bin=prog), \
             mock.patch.object(checks, "folders", lambda: []), mock.patch.object(checks, "default_folder", lambda: None):
-        if out:
-            return checks.preflight(out=out)
+        if out:   # a custom output folder: a name inside a folder of the nights (here the folder that holds it)
+            with mock.patch.object(disks, "write_folder", lambda path: {"path": path}):
+                return checks.preflight(out=os.path.basename(out), folder=os.path.dirname(out))
         return {c["name"]: c["level"] for c in checks.preflight()}
 
 

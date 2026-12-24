@@ -121,7 +121,7 @@ asks (0.5 s at least) for as long as it goes on asking (`SysMonitor`, see
 | Key | Holds |
 |---|---|
 | `night` | the name of the night, `YYYY-MM-DD` (the date of its evening) |
-| `out` | in place of `night`: a folder of its own for one camera (refused with `cameras`). A path that begins with `/` or `~/` is taken as it is; any other is a name inside the folder of the nights of the camera |
+| `out` | in place of `night`: a folder of its own for one camera (refused with `cameras`). A name inside the folder of the nights of the camera (`folder`), which it cannot leave; a path that begins with `/` or `~/` is refused |
 | `until` or `duration_min` | when the night stops, UTC, written `YYYY-MM-DDTHH:MM:SS` without a `Z`; or how many minutes it lasts. Neither: until it is stopped |
 | `time_log` | the clock every minute and the GPS in `time/` (default: true; `gps_log`, its name before, is still read) |
 | `restart_after_reboot`, `force` | the options of section 5 of Start: resume after a reboot; start even if the clock is not synchronized |

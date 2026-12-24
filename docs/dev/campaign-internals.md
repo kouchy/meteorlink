@@ -159,9 +159,10 @@ Two rules of the destination:
 - **A folder that already holds a recording** (the same camera, the same night, started again) is not refused: the
   new launch adds its files to it. The check carries `appends`, and the confirmation becomes **Add to a folder that
   exists already?**, with the button **Add to the existing recording**.
-- **A custom output folder** replaces the night folder for one camera. A path that begins with `/` or `~/` is taken
-  as it is. Anything else is a name inside the folder of the nights chosen: it cannot leave that folder, and cannot
-  look like the name of a night (`2026-12-13`).
+- **A custom output folder** replaces the night folder for one camera. It is a name inside the folder of the nights
+  chosen: it cannot leave that folder (not through `..`, not through a link), and cannot look like the name of a
+  night (`2026-12-13`). A path that begins with `/` or `~/` is refused: nothing sent to Start makes Campaign write
+  outside the folders declared in `campaign.toml` and open for writing.
 
 Each step in detail: [launch and nightctl](modules/campaign.md#launch-and-nightctl-start-and-stop-a-night),
 [checks](modules/campaign.md#checks-before-the-start).

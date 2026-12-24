@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 336" role="img" aria-labelledby="t d">
   <title id="t">Where a camera records, from what is typed in Start</title>
-  <desc id="d">Three cases of the field Custom output folder of the Start tab. Left empty, the camera records in the folder of the nights, in the folder of the night named after its date, in a folder named after the camera; the night holds night.json. With a name such as trial-1, the files of the camera go directly in a folder of that name inside the folder of the nights, without night.json. With a path that begins with a slash or a tilde, the folder is taken as it is, anywhere on the machine.</desc>
+  <desc id="d">Three cases of the field Custom output folder of the Start tab. Left empty, the camera records in the folder of the nights, in the folder of the night named after its date, in a folder named after the camera; the night holds night.json. With a name such as trial-1, the files of the camera go directly in a folder of that name inside the folder of the nights, without night.json. A path that begins with a slash or a tilde is refused: Campaign writes only in the folders of the nights chosen in the Machine tab, and a folder elsewhere is added there first.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -62,15 +62,16 @@
   <text class="c" x="364" y="222" xml:space="preserve">    acquisition/  …</text>
   <text class="s" x="364" y="276">the files of the camera, no night.json</text>
   <text class="h" x="680" y="34">A path</text>
-  <text class="s" x="680" y="52">begins with / or ~/: taken as it is</text>
+  <text class="s" x="680" y="52">begins with / or ~/: refused</text>
   <rect class="box" x="680" y="64" width="300" height="40" rx="6"/>
   <text class="c" x="830" y="89" text-anchor="middle">~/trials/one</text>
   <path class="ln" d="M830 104V132" marker-end="url(#a)"/>
-  <rect class="group" x="680" y="138" width="300" height="150" rx="8"/>
-  <text class="c" x="694" y="162" xml:space="preserve">~/trials/one/</text>
-  <text class="c" x="694" y="182" xml:space="preserve">  recording/  …</text>
-  <text class="c" x="694" y="202" xml:space="preserve">  acquisition/  …</text>
-  <text class="s" x="694" y="276">anywhere on the machine</text>
+  <rect class="bad" x="680" y="138" width="300" height="150" rx="8"/>
+  <text class="h" x="694" y="164">Start refuses it</text>
+  <text x="694" y="190">Campaign writes only in the folders</text>
+  <text x="694" y="210">of the nights chosen in Machine,</text>
+  <text x="694" y="230">Disks and folders.</text>
+  <text class="s" x="694" y="276">to record elsewhere: add the folder there</text>
   <text class="s" x="20" y="320">Custom output folder, in Start:</text>
-  <text class="s" x="206" y="320">for one camera only; a name cannot be a date (the name of a night) nor leave the folder of the nights.</text>
+  <text class="s" x="206" y="320">for one camera only; always a name, which cannot be a date (the name of a night) nor leave the folder of the nights.</text>
 </svg>

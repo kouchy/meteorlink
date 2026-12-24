@@ -56,8 +56,8 @@ Folder of the nights
 
 Custom output folder
 :   A field of Start (*1 Destination*) that replaces the night for one camera: the folder of the camera itself, for a
-    try or a recording apart. A path that begins with `/` or `~/` is taken as it is; any other is a name inside the
-    folder of the nights of the camera.
+    try or a recording apart. It is a name inside the folder of the nights of the camera, never a path: Campaign
+    writes only in the folders chosen in Machine.
 
 Keep free on the disk
 :   A field of Start: the cameras stop writing their raw segments when the disk has less free space than this (20 GB

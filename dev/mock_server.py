@@ -1845,7 +1845,10 @@ def preflight(w, now, q):
     rate = rate_of(key, settings if isinstance(settings, dict) else {}) or 308
     a = Acq(w.live, w.run, now, w.psince) if w.run else None
     out = q.get("out", [""])[0]
-    if out:
+    if out.startswith("/") or out == "~" or out.startswith("~/"):   # as custom_out of disks.py
+        add("Output folder", "error", "the custom output folder %s is a path: it is a name inside the folder of the nights of the camera. "
+            "To record somewhere else, add that folder in Machine > Disks and folders" % out)
+    elif out:
         add("Output folder", "ok", "%s, on the disk mounted at /, 400 GB free of 900 GB -> %.1f h of raw at ~%d GB/h" % (out, 380 / rate, rate))
     fl = [] if out else [f for f in stor_folders(w, now, a) if f["write"]]
     chosen = None if out else next((f for f in fl if f["state"] == "ok" and f["path"] == want), None) if want else stor_default(w, now)

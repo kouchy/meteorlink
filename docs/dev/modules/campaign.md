@@ -124,8 +124,8 @@ For each camera, `_start_night` does this, in order:
 2. **Builds the plan** (`plan_of`), or says why not (400):
     - the destination: the folder of the nights (the one sent, else the default one of `disks`), the night and, in
       it, the folder of the camera (its name, `camnames`: layout 3); or a custom output folder
-      (`disks.custom_out`: a path that begins with `/` or `~/` is taken as it is, any other is a name inside the
-      folder of the nights and cannot leave it);
+      (`disks.custom_out`: a name inside the folder of the nights, which it cannot leave; a path that begins with
+      `/` or `~/` is refused);
     - the end (`until`, UTC) or a duration;
     - the camera (`drivers.camera`, seen now by its driver) and its settings (`drivers.check_settings`);
     - the checks of the driver (`drivers.check`: an error refuses the start);

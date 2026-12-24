@@ -67,11 +67,13 @@ something, the **Night** list is grey. It is for one camera only: with several c
 | You type | The camera records in |
 |---|---|
 | a name: `focus-test` | `<folder of the nights>/focus-test`, inside the folder of the nights chosen for the camera |
-| a path that begins with `/` or `~/` | that folder, as it is |
+| a path that begins with `/` or `~/` | nowhere: Start refuses it |
 
-A name never leaves the folder of the nights, and cannot be the name of a night (a date such as `2026-12-13`): choose
-that night in the list instead. Prefer a name to a path: the Viewer lists it with the other nights. A folder elsewhere
-is listed only while it records.
+It is always a name, never a path: Campaign writes only in the folders of the nights chosen in
+[Machine, Disks and folders](prepare.md#disks-and-folders), and only in those open for writing. To record
+somewhere else, add that folder there first. A name never leaves the folder of the nights, and cannot be the name of
+a night (a date such as `2026-12-13`): choose that night in the list instead. The Viewer lists the folder with the
+other nights.
 
 ### A folder that exists already
 
