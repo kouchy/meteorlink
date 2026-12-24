@@ -11,6 +11,15 @@ export function rFitCanvas() {   // the image fills its frame, whatever the size
   const b = $('#r_imgBox'), c = $('#r_img'), ar = c.width / c.height; if (!b.clientWidth || !ar) return;
   const w = Math.floor(Math.min(b.clientWidth, b.clientHeight * ar));
   c.style.maxWidth = c.style.maxHeight = 'none'; c.style.width = w + 'px'; c.style.height = Math.floor(w / ar) + 'px';
+  SHOWN = 0;
+}
+// The width the image has on the screen, in CSS pixels. Measured once and kept until the canvas changes size: asking
+// the browser at every frame made it lay the page out on the spot, 4 ms with the list of a night under the image.
+let SHOWN = 0, WATCH = null;
+export function rShownW(c) {
+  if (!WATCH && window.ResizeObserver) { WATCH = new ResizeObserver(() => { SHOWN = 0; }); WATCH.observe(c); }
+  if (!SHOWN || !WATCH) SHOWN = c.getBoundingClientRect().width || c.clientWidth || 0;
+  return SHOWN;
 }
 // The shortcuts of the tab on one sheet (button next to the source, or the ? key). One list, KEYS, for the sheet:
 // a shortcut added to the keydown handler below gets its line here. A line: [keys, what it does, device], device
@@ -158,7 +167,7 @@ function planesImage(d, w, h) {
   for (let i = 0; i < n; i++) o32[i] = lut[vals[i]];
   return img;
 }
-// A compact form unpacked: its ImageData, which rStage makes drawable when the frame is shown. No ImageBitmap is made of
+// A compact form unpacked: its ImageData, which rPaint puts on the canvas when the frame is shown. No ImageBitmap is made of
 // it: for 1920 x 1200 that copy by the browser took longer (4 ms) than everything this page does to the frame.
 export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of its two steps (unzip, build)
   const t0 = performance.now();
@@ -172,17 +181,22 @@ export async function rUnpack(buf, w, h, how, tm) {   // tm: receives the ms of 
   if (tm) { tm.unzip = t1 - t0; tm.build = performance.now() - t1; }
   return img;
 }
-// What drawImage takes for the frame being shown: an ImageBitmap as it is (a PNG), the pixels of a compact form put on
-// a canvas kept for that, one for the page: only the frame shown is on it, the others wait as pixels.
-let STAGE = null;
-export function rStage(img) {
-  if (!(img instanceof ImageData)) return img;
+// The frame shown painted on the canvas of the context x, w x h pixels of the image (x carries the scale of the canvas).
+// The pixels of a compact form go straight to a canvas of their size (the camera at full resolution: one copy, no
+// scaling); to enlarge them they pass by a canvas kept for that, which holds the last frame enlarged (STAGED).
+let STAGE = null, STAGED = null;
+export function rPaint(x, img, w, h) {
+  if (!(img instanceof ImageData)) return x.drawImage(img, 0, 0, w, h);   // an ImageBitmap (PNG)
+  const c = x.canvas;
+  if (c.width === img.width && c.height === img.height) return x.putImageData(img, 0, 0);
   if (!STAGE) STAGE = document.createElement('canvas');
-  if (STAGE.width !== img.width || STAGE.height !== img.height) { STAGE.width = img.width; STAGE.height = img.height; }
-  STAGE.getContext('2d').putImageData(img, 0, 0);
-  return STAGE;
+  if (STAGED !== img) {
+    if (STAGE.width !== img.width || STAGE.height !== img.height) { STAGE.width = img.width; STAGE.height = img.height; }
+    STAGE.getContext('2d').putImageData(img, 0, 0); STAGED = img;
+  }
+  x.drawImage(STAGE, 0, 0, w, h);
 }
-// The image of an answer: a compact form (unpacked here, pixels for rStage) or a PNG (decoded by the browser); tm receives the ms it took
+// The image of an answer: a compact form (unpacked here, pixels for rPaint) or a PNG (decoded by the browser); tm receives the ms it took
 export async function rBitmap(buf, meta, tm) {
   if (meta.pack === 'deflate' || meta.pack === 'zstd') return rUnpack(buf, meta.dw, meta.dh, meta.pack, tm);
   const t = performance.now(), bmp = await createImageBitmap(new Blob([buf], {type: 'image/png'}));
@@ -240,7 +254,7 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
 export function rNew(meta) { const id = [meta.segment, meta.frame_in_segment, meta.frame, meta.g].join('#'); if (id !== R.shownId) { R.shownId = id; R.nnew = (R.nnew || 0) + 1; } }
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
-  R.img = rStage(f.bmp); R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
+  R.img = f.bmp; R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
   if (meta.total && meta.total > I.total) { I.total = meta.total; if (R.follow) R.v1 = Math.max(R.v1, I.total); }
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })

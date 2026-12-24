@@ -1,7 +1,7 @@
 import {$, api, busy, esc, notify, placePop, sleep, ST} from './base/core.js';
 import {camBusy, PV_STOPPING, pvOf, updActions} from './availability.js';
 import {poll} from './monitor/status.js';
-import {pack, packName, rBitmap, rFitCanvas, rNew, rStage} from './replay/overlays.js';
+import {pack, packName, rBitmap, rFitCanvas, rNew, rPaint} from './replay/overlays.js';
 import {dockAdd} from './replay/panels.js';
 import {R} from './replay/source.js';
 import {camOf, setValues} from './start/drivers.js';
@@ -55,10 +55,10 @@ export async function rFetchPreview() {
     const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1}, img = await rBitmap(buf, meta, tm), t3 = performance.now();
     if (!R.src || R.src.kind !== 'preview' || $('#c_cam').value !== key || seq < PVQ.shown) return;   // (a newer one is already shown)
     PVQ.shown = seq;
-    R.img = rStage(img); R.meta = meta; rNew(meta); if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
+    R.img = img; R.meta = meta; rNew(meta); if (meta.fps) R.info.fps = meta.fps;   // the frame rate of this camera: what "native" means
     const c = $('#r_img'), b = R.img;
     if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; rFitCanvas(); }
-    const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(b, 0, 0);   // (a night may have left its scale: draw.js)
+    const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); rPaint(x, b, b.width, b.height);   // (a night may have left its scale: draw.js)
     $('#r_info').textContent = `${meta.segment} #${meta.frame_in_segment} · ${meta.w}x${meta.h} ${meta.fmt} · 1/${meta.scale} · levels ${meta.black}-${meta.white}` +
       ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${buf.byteLength < 10000 ? (buf.byteLength / 1000).toFixed(1) : Math.round(buf.byteLength / 1000)} kB ${packName(meta)} · ${Math.round(performance.now() - t0)} ms`;
     R.tm = {...tm, draw: performance.now() - t3, kb: buf.byteLength / 1000, srv: meta.srv, pack: packName(meta)};   // where the time went (the bubble of the refresh)

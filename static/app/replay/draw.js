@@ -3,7 +3,7 @@ import {up} from '../base/hooks.js';
 import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
-import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas} from './overlays.js';
+import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas, rPaint, rShownW} from './overlays.js';
 import {R, rDet, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
 
 const SN_H = () => US(34);   // height of the "stars & noise" lane, shown only when they are asked for
@@ -125,12 +125,12 @@ export function rDrawImage() {
   // so that the names and lines drawn over it are sharp; everything is drawn in pixels of the image (setTransform).
   // A large image (the camera: 1920 px) keeps S = 1. k: pixels of the image per pixel of the screen, so that the
   // sizes of the drawings (text, lines, margins) are those of the screen, whatever the resolution of the image.
-  const shown = c.getBoundingClientRect().width || c.clientWidth || m.w;
+  const shown = rShownW(c) || m.w;
   const S = Math.max(1, Math.min(8, Math.floor(2048 / m.w), Math.round(shown * (window.devicePixelRatio || 1) / m.w)));
   if (c.width !== m.w * S || c.height !== m.h * S) { c.width = m.w * S; c.height = m.h * S; rFitCanvas(); }
-  const k = m.w / Math.max(1, c.getBoundingClientRect().width || shown);
+  const k = m.w / Math.max(1, rShownW(c) || shown);
   const x = c.getContext('2d');
-  x.setTransform(S, 0, 0, S, 0, 0); x.imageSmoothingEnabled = false; x.drawImage(R.img, 0, 0, m.w, m.h); x.imageSmoothingEnabled = true;
+  x.setTransform(S, 0, 0, S, 0, 0); x.imageSmoothingEnabled = false; rPaint(x, R.img, m.w, m.h); x.imageSmoothingEnabled = true;
   if (OV.hide) return up.imageOver(x, c);   // key h: the bare image (and what the page draws)
   const box = $('#r_ovstyle').value === 'box', txt = $('#r_ovtxt').checked, pad = 19 * k;
   const thin = 1.1 * k;   // the opacity: per type of object (ovAlphaOf), light: the object stays visible   // light drawings: the object stays visible through them

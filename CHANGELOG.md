@@ -76,6 +76,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Viewer: a frame is drawn in 1 ms instead of 5.5 (1920 x 1200, Chrome on a laptop): its pixels go straight to the
+  canvas shown, and the page no longer asks the browser for the size of the image at every frame, which made it lay
+  out the whole page, list of the night included.
 - Viewer: the aiming cursor of the ground truth is a square for the start of an object and a ring for its end, the
   shapes the two points have on the image; the start once clicked, the square turns into the ring.
 - Viewer: with the transfer "zstd (wasm)", the image is rebuilt from its bit planes by the WebAssembly module that
