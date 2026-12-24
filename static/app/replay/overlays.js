@@ -287,7 +287,7 @@ export async function rFetch(g) {
   try {
     if (!live) rCancel(x => Math.abs(x - g) <= AROUND);
     const f = live ? await rLoad(-1) : await rGet(g);
-    if (f.aborted || id !== R.req) return;
+    if (f.aborted || id !== R.req || R.info !== I) return;   // (another frame asked, or another source chosen meanwhile)
     if (!f.bmp) return rFailed(f);
     rShow(f);
     if (!R.playing && !live) rAround(f.meta.g);
@@ -335,8 +335,9 @@ async function rPlayLoop() {
     R.req++; rShow(f);   // a frame asked before the playback (rFetch) is not drawn over it
     rRate(true, true, step() / rate(), true);   // what is really shown per second, against what this speed and refresh ask
   }
-  if (end && R.playRun === run && R.info.live) { R.follow = true; $('#r_live').className = 'btn danger'; }
-  if (R.playRun === run) { rPause(); rRate(false); if (!end && !R.info.live) rAround(R.g); }
+  const I = R.info;   // null: another source chosen while this playback waited for a frame (rOpen), nothing left to do for it
+  if (end && R.playRun === run && I && I.live) { R.follow = true; $('#r_live').className = 'btn danger'; }
+  if (R.playRun === run) { rPause(); rRate(false); if (!end && I && !I.live) rAround(R.g); }
 }
 
 // ---- the refresh of the image: what is asked, what the page really shows ----

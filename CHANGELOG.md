@@ -120,6 +120,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Viewer: another source chosen while a night was playing no longer shows "Unexpected error in the page: … info is
+  null"; the playback that was waiting for a frame looked at the night it had just lost.
 - Viewer: after a choice made with the mouse in a list of the tab (source, speed, resolution, transfer…), the
   shortcuts (space, n, arrows…) go to the viewer again; the list kept the keyboard.
 - Viewer: the images of a recorded night no longer wait behind the labels. With the tab open on a night that has
