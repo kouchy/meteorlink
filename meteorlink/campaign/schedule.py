@@ -35,7 +35,7 @@ import traceback
 import uuid
 
 from meteorlink.campaign import nightctl, nightrun, site, twilight
-from meteorlink.core import CFG, HERE, STATE_DIR, iso, run
+from meteorlink.core import CFG, HERE, STATE_DIR, Cached, iso, run
 
 UNIT = "meteorlink-schedule@.service"
 TICK_S = 30            # the longest the scheduler sleeps between two looks
@@ -43,6 +43,7 @@ RETRY_S = 300          # a night that could not start, or that failed, is tried 
 RETRY_LONG_S = 900     # ... and this long after once TRIES_FAST tries failed, until the night is over
 TRIES_FAST = 6
 MIN_LEFT_S = 120       # a night with less than this left is not started
+FIRST_MAX_DAYS = 400       # a first evening further than this is a typing mistake
 RESUME_WAIT_S = 300    # a night whose runner is gone without an outcome may be resumed by its unit: waited this long
 CLOCK_WAIT_S = 600     # after a boot, the clock is waited for this long before a night is planned with it
 HISTORY_MAX = 400      # evenings kept in the notes
@@ -132,6 +133,9 @@ def check(sch):
             return None, "schedule: %s must be the date of an evening, YYYY-MM-DD" % k
     if out["first"] and out["last"] and out["last"] < out["first"]:
         return None, "schedule: the last evening is before the first"
+    far = (dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=FIRST_MAX_DAYS)).isoformat()
+    if out["first"] and out["first"] > far:
+        return None, "schedule: the first evening is %d days from now at most" % FIRST_MAX_DAYS
     tw = sch.get("twilight") or twilight.DEFAULT
     if not isinstance(tw, str) or tw not in twilight.TWILIGHTS:
         return None, "schedule: twilight is one of %s" % ", ".join(twilight.TWILIGHTS)
@@ -470,7 +474,7 @@ class Scheduler:
                 elif not seen or seen[0] != new:
                     seen = (new, time.monotonic())
             if d == "again":
-                sys.stdout.flush()
+                print("starting itself again (a night ended, or the code of MeteorLink changed)", flush=True)
                 os.execv(sys.executable, [sys.executable, "-B"] + sys.argv)
             time.sleep(d)
 
@@ -495,6 +499,7 @@ def main(rid):
     except OSError:
         pass
     s = read(rid)
+    print("scheduler of the nights of %s (pid %d)" % (s.get("camera_name") or rid, os.getpid()), flush=True)
     CFG.update({k: v for k, v in (s.get("cfg") or {}).items() if k in CFG_KEYS})   # as the dashboard that wrote it
     return Scheduler(rid).loop()
 
@@ -629,10 +634,15 @@ def stop(p):
     rid = p.get("runner")
     if not isinstance(rid, str) or not re.fullmatch(nightrun.RUNNER_RE, rid):
         return 400, {"error": "runner: the id of the camera of the schedule"}
-    s = read(rid)
-    if not s:
+    s, why = load(rid)
+    if s is None:   # its file cannot be read: its scheduler waits for ever and starts no night. Put aside, and stopped
+        try:
+            os.replace(paths(rid)[0], paths(rid)[0] + ".unreadable")
+        except OSError as e:
+            return 500, {"error": "the schedule of this camera cannot be read (%s) nor put aside (%s)" % (why, e)}
+    elif not s:
         return 409, {"error": "no schedule for this camera"}
-    if not s.get("stopped"):
+    elif not s.get("stopped"):
         nightrun.write_json(paths(rid)[0], dict(s, stopped=iso(time.time())))
     if nightctl.has_systemd():
         run(["systemctl", "--user", "disable", "--now", unit_of(rid)], timeout=30)
@@ -652,17 +662,121 @@ def stop(p):
     return 200, {"ok": True, "runner": rid, "night_running": nightctl.running(rid=rid)}
 
 
+SYSTEMD = Cached(300, nightctl.has_systemd)   # asked by every status
+
+
+def remove(p):
+    """POST /api/schedule/remove {runner}: a schedule that is stopped or ended leaves the list. What its evenings were
+    stays in the notes (an evening recorded is not recorded again by a later schedule)."""
+    rid = p.get("runner")
+    if not isinstance(rid, str) or not re.fullmatch(nightrun.RUNNER_RE, rid):
+        return 400, {"error": "runner: the id of the camera of the schedule"}
+    s, why = load(rid)
+    if s is None:
+        return 409, {"error": "the schedule of this camera cannot be read now (%s)" % why}
+    if not s:
+        return 200, {"ok": True, "runner": rid}
+    if active(rid):
+        return 409, {"error": "this schedule goes on: cancel it first"}
+    try:
+        os.remove(paths(rid)[0])
+    except FileNotFoundError:
+        pass
+    return 200, {"ok": True, "runner": rid}
+
+
+PREVIEW = {}   # the last preview computed, and what it was computed from
+DEAD = {}      # runner: when its scheduler was first seen not running (monotonic), while it stays so
+DEAD_S = 90
+
+
+def preview(q):
+    """GET /api/schedule/preview?first=&last=&twilight=&margin_min=: the nights such a schedule would record from
+    here, before it is made (Start): {"site", "why_none", "nights": [the next three], "error"}."""
+    def one(k):
+        return (q.get(k) or [""])[0].strip()
+    try:
+        margin = float(one("margin_min") or 0)
+    except ValueError:
+        margin = float("nan")
+    sch, err = check({"first": one("first"), "last": one("last"), "twilight": one("twilight") or None, "margin_min": margin})
+    from meteorlink.campaign import checks
+    pos, why = site.position(checks.GPS.get())
+    out = {"site": pos, "why_none": why, "nights": [], "error": err}
+    if err or not pos:
+        return out
+    # the evenings this camera recorded already, or that were stopped: the schedule will not record them again
+    # (its runner is found as create() finds it: a schedule taken out of the list left its notes)
+    rid = nightctl.rid_for(one("camera"), None) if one("camera") else None
+    done = done_of(notes(rid)["history"]) if rid and re.fullmatch(nightrun.RUNNER_RE, rid) else []
+    now, skipped = time.time(), []
+    key = (json.dumps(sch, sort_keys=True), round(pos["lat"], 3), round(pos["lon"], 3), pos.get("source"), tuple(done), int(now // 60))
+    last = PREVIEW.get("last")      # every page left on Start asks again: computed once a minute (a place and dates
+    if last and last[0] == key:     # without night go through a year of evenings)
+        return last[1]
+    done = list(done)
+    for _ in range(3):
+        date, night, passed = next_night(sch, pos, now, done)
+        skipped += [k for k in passed if k not in skipped]
+        if night is None:
+            break
+        out["nights"].append({"date": date, "start": night["start"], "end": night["end"], "start_iso": iso(night["start"]),
+                              "end_iso": iso(night["end"]), "now": night["start"] <= now})
+        done.append(date)
+    out["no_night"] = skipped[:10]   # evenings without night for this twilight, before the last night listed
+    PREVIEW["last"] = (key, out)   # (one write: another thread reads the key and its answer together)
+    return out
+
+
+def problems(v, now=None):
+    """What is wrong with the schedule a view tells of: [(level, message, key)] for the notification center."""
+    now = time.time() if now is None else now
+    who, out = "schedule of %s" % (v.get("camera_name") or v.get("runner")), []
+    if not v.get("active"):
+        return out
+    if v.get("unreadable"):
+        return [("error", "%s: its file cannot be read (%s), no night will start: cancel it (Monitor) and make it again "
+                 "from Start" % (who, v["unreadable"]), "sched-unreadable|@%s" % v["runner"])]
+    if not v.get("scheduler_alive"):
+        # not seen for DEAD_S in a row: it starts itself again after each night, and systemd takes 30 s to start it again
+        if v.get("dead_s", DEAD_S + 1) > DEAD_S and now - (v.get("created_t") or 0) > DEAD_S:
+            out.append(("error", "%s: its scheduler does not run, no night will start (Logs, systemd services; cancel the "
+                        "schedule and make it again from Start)" % who, "sched-dead|@%s" % v["runner"]))
+        return out
+    if v.get("status") == "waiting" and v.get("waiting") and "next try" not in v["waiting"] and "start of the night" not in v["waiting"]:
+        out.append(("warn", "%s is waiting: %s" % (who, v["waiting"]), "sched-wait|@%s" % v["runner"]))
+    if v.get("error") and v.get("status") == "waiting":
+        out.append(("error", "%s: tonight's night does not start, tried again every few minutes: %s" % (who, v["error"]),
+                    "sched-try|@%s" % v["runner"]))
+    last = (v.get("history") or [])[-1:] or [{}]
+    if last[0].get("outcome") in ("skipped", "failed") and "no night" not in str(last[0].get("detail")) \
+            and now - (last[0].get("ended") or 0) < 86400:
+        out.append(("warn", "%s: the night of %s was %s: %s" % (who, last[0].get("date"), "not recorded" if last[0]["outcome"] == "skipped"
+                    else "not recorded to its end", last[0].get("detail") or "no reason noted"), "sched-skip|%s@%s" % (last[0].get("date"), v["runner"])))
+    return out
+
+
 def view(rid):
     """What the page shows of the schedule of a camera, None when it has none."""
-    s = read(rid)
+    s, why = load(rid)
+    if s is None:   # there is one, that cannot be read: shown, so that it can be cancelled
+        return {"runner": rid, "camera_name": nightctl.plan(rid).get("camera_name") or rid, "camera_key": None, "unreadable": why,
+                "active": True, "scheduler_alive": scheduler_alive(rid), "night_running": nightctl.running(rid=rid),
+                "systemd": SYSTEMD.get(), "unit": unit_of(rid), "history": [], "status": None, "next": None}
     if not s:
+        DEAD.pop(rid, None)
         return None
     n = notes(rid)
     h = n.get("history") or {}
+    alive, act = scheduler_alive(rid), active(rid)
+    if alive or not act:
+        DEAD.pop(rid, None)
+    dead_s = 0 if alive or not act else time.monotonic() - DEAD.setdefault(rid, time.monotonic())
     return {"runner": rid, "camera_key": s.get("camera_key"), "camera_name": s.get("camera_name"), "schedule_id": s.get("schedule_id"),
             "first": s.get("first"), "last": s.get("last"), "twilight": s.get("twilight"), "margin_s": s.get("margin_s"),
-            "created": s.get("created_iso"), "stopped": s.get("stopped"), "active": active(rid),
-            "scheduler_alive": scheduler_alive(rid), "status": n.get("status"), "waiting": n.get("waiting"), "error": n.get("error"),
+            "created": s.get("created_iso"), "created_t": s.get("created"), "stopped": s.get("stopped"), "active": act,
+            "night_running": nightctl.running(rid=rid), "systemd": SYSTEMD.get(), "unit": unit_of(rid),
+            "scheduler_alive": alive, "dead_s": round(dead_s), "status": n.get("status"), "waiting": n.get("waiting"), "error": n.get("error"),
             "next": n.get("next"), "date": n.get("date"), "updated": n.get("updated_iso"),
             "history": [dict(h[k], date=k) for k in sorted(h)[-60:]]}
 

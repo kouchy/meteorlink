@@ -121,7 +121,7 @@ def camera_seen(key):
     return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])
 
 
-def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None):
+def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None, schedule=False):
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
     free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd."""
     from meteorlink.campaign import drivers
@@ -245,8 +245,10 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     busy = [pr for pr in procs["acq"] + procs["run_night"] if ours(pr)] + procs["configure"] + \
         [pr for pr in procs["preview"] if not camera or (pr.get("preview") or {}).get("camera") in (None, camera)]
     others = len({pr.get("runner") for pr in procs["run_night"]} - {pr.get("runner") for pr in busy})
-    add("Camera free", "error" if busy else "ok",
-        "in use by: " + ", ".join("%s (%s)" % (os.path.basename((pr["argv"] or ["?"])[0]), pr["pid"]) for pr in busy)
+    mine = schedule and busy and all(pr.get("runner") and nightctl.plan(pr["runner"]).get("schedule")
+                                     for pr in busy)   # a new schedule, the camera recording the night of the one it has
+    add("Camera free", "ok" if mine else "error" if busy else "ok",
+        "it records the night of its schedule: the new schedule is for the next night" if mine else "in use by: " + ", ".join("%s (%s)" % (os.path.basename((pr["argv"] or ["?"])[0]), pr["pid"]) for pr in busy)
         if busy else "no acquisition on this camera" + (" (%d other camera(s) record)" % others if others else ""))
     fmdt_bin = CFG.get("fmdt_bin") or ""
     add("FMDT", "ok" if os.access(fmdt_bin, os.X_OK) else "warn", fmdt_bin if os.access(fmdt_bin, os.X_OK) else

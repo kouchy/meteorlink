@@ -68,3 +68,18 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 .usbtab { width: 100%; border-collapse: collapse; }
 .usbtab td { padding: .15rem 0; } .usbtab td:last-child { text-align: right; white-space: nowrap; padding-left: var(--sp-3); }
 .usbtab .sum td { border-top: 1px solid var(--line); font-weight: 600; } .usbtab .over td { color: var(--warn); }
+
+/* the scheduled nights: one line per camera that has a schedule */
+#schedBox { margin-bottom: var(--sp-4); }
+.schedtbl { width: 100%; }
+.schedtbl td, .schedtbl th { padding: var(--sp-1) var(--sp-2); vertical-align: middle; text-align: left; }
+.schedtbl tr.off td { color: var(--text-faint); }
+.schedtbl td:last-child { text-align: right; white-space: nowrap; }
+.schedhist { display: inline-flex; gap: 2px; font: 700 var(--fs-sm) var(--mono); letter-spacing: 0; cursor: default; }
+/* the dialog of the Stop button: what records now, what is scheduled */
+.stoph { margin: var(--sp-3) 0 var(--sp-1); color: var(--text-strong); font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; }
+.stoprow { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2); margin: var(--sp-1) 0; border: 1px solid var(--border); border-radius: var(--r-md, 6px); }
+.stoprow:has(input:checked) { border-color: var(--err); }
+.stoprow input { margin-top: .2rem; }
+#logUnits tr.unitrow { cursor: pointer; }
+#logUnits tr.unitrow.sel td { background: var(--accent-bg); }

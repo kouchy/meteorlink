@@ -282,6 +282,14 @@ class NoClips(unittest.TestCase):
             self.assertTrue(layout.run_writes_clips(os.path.join(live, "nowhere")))                     # a night of before: clips
             self.assertEqual(layout.meteors_without_clips(out), {"20261220_200000_run_1": 3, "20261220_200000_run_2": 0, "20261220_220000_run_1": 1})
             self.assertEqual(layout.meteors_without_clips(os.path.join(tmp, "nowhere")), {})
+        with tempfile.TemporaryDirectory() as tmp:   # more than nine runs (FMDT restarted every hour): the last one is run 12
+            out = self.night(tmp, {"20261220_200000_run_%d" % i: (False, [0, i]) for i in range(1, 13)})
+            live = os.path.join(out, "fmdt", "live")
+            self.assertEqual(layout.meteors_without_clips(out)["20261220_200000_run_12"], 12)
+            kept = [os.path.basename(d) for d in layout._ENDED_COUNT if d.startswith(live)]
+            self.assertEqual(len(kept), 11)
+            self.assertNotIn("20261220_200000_run_12", kept)   # still going on: read again each time
+            self.assertEqual(sorted(["a_run_10", "a_run_9", "a_run_2", "b_run_1"], key=layout.run_order), ["a_run_2", "a_run_9", "a_run_10", "b_run_1"])
 
     def test_monitor(self):
         from meteorlink.campaign import night
@@ -311,6 +319,11 @@ class NoClips(unittest.TestCase):
         self.assertIs(presets.check(dict(base), known=None)[0]["clips"], True)   # a preset of before: clips, as always
         for v, want in ((False, False), ("false", False), (0, False), ("off", False), (True, True), ("true", True), (1, True)):
             self.assertIs(presets.check(dict(base, clips=v), known=None)[0]["clips"], want, v)
+        self.assertEqual(presets.check(dict(base), known=None)[0]["restart_h"], 0)   # a preset of before: FMDT never restarted
+        for v, want in ((0, 0), ("", 0), (None, 0), ("2", 2), (0.25, 0.25), (168, 168)):
+            self.assertEqual(presets.check(dict(base, restart_h=v), known=None)[0]["restart_h"], want, v)
+        for v in (0.1, -1, 169, "x"):
+            self.assertIn("restart of FMDT", presets.check(dict(base, restart_h=v), known=None)[1], v)
 
 
 class Load(unittest.TestCase):

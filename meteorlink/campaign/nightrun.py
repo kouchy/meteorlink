@@ -53,6 +53,9 @@ CLIPENC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clipenc"
 CLIPS_END_WAIT_S = 60      # after FMDT: time left to the clips still being encoded
 SPOOL_STALE_S = 900        # frames of a clip that waited that long belong to an encoding that was killed
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
+FMDT_PERIOD_MIN_S = 900    # the shortest period of the restart of FMDT a preset can ask for (restart_h)
+FMDT_PERIOD_LEFT_S = 300   # no periodic restart of FMDT this close to the end of the night
+FMDT_PERIOD_DEAF_S = 120   # a run still there this long after its periodic restart was asked: said, and asked again later
 GPS_RETRY_S = 30
 CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s": another period, for the tests; no field of Start sets it)
 # time/chrony_<launch>.csv: when (UTC of the machine), the source chosen in Campaign (gps | internet | both | none),
@@ -274,6 +277,8 @@ class Runner:
         self.fmdt_quick = 0
         self.fmdt_next = 0.0
         self.restart_asked = -1e9
+        self.periodic_t = 0.0
+        self.periodic_run = 0      # the run of FMDT the periodic restart ended last (asked once per run)
         self.gps_next = 0.0
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
@@ -650,13 +655,25 @@ class Runner:
         self.fmdt = subprocess.Popen(cmd, stdout=open(os.path.join(d, "tracks.txt"), "wb"), env=env,
                                      stderr=open(os.path.join(d, "stderr.log"), "wb"), stdin=subprocess.DEVNULL)
         self.fmdt_started = time.monotonic()
-        self.save(fmdt={"state": "running", "run": self.fmdt_n, "dir": d, "params": vals, "opts": live.get("opts", ""),
+        self.save(fmdt={"state": "running", "run": self.fmdt_n, "started": time.time(), "dir": d, "params": vals, "opts": live.get("opts", ""),
                         "quick_failures": self.fmdt_quick, "preset": (fm.get("preset") or {}).get("name")})
+
+    def fmdt_period(self):
+        """Seconds a run of FMDT lasts before the runner starts a new one (restart_h of the preset), 0: never.
+        (plan "restart_s" of fmdt: another period, for the tests; no field of the page sets it)."""
+        fm = self.plan.get("fmdt") or {}
+        try:
+            if fm.get("restart_s") is not None:
+                return max(0.0, float(fm["restart_s"]))
+            h = float((fm.get("preset") or {}).get("restart_h") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        return max(FMDT_PERIOD_MIN_S, h * 3600) if h > 0 else 0.0
 
     def fmdt_ended(self, rc=None):
         rc = self.fmdt.returncode if self.fmdt is not None else rc
         took = time.monotonic() - self.fmdt_started
-        asked = time.monotonic() - self.restart_asked < 15
+        asked = time.monotonic() - self.restart_asked < 15 or self.periodic_run == self.fmdt_n
         self.fmdt = None
         self.pack_queue.append("%s_run_%d" % (self.run.get("launch"), self.fmdt_n))
         self.say("(II) FMDT run %d ended (exit code %s, %.0f s)" % (self.fmdt_n, rc, took))
@@ -928,6 +945,21 @@ class Runner:
                 self.driver.send_signal(signal.SIGUSR1)   # the driver closes the FIFO: FMDT ends cleanly
                 self.fmdt_next = now + 1.5
                 self.say("(II) FMDT restart asked (new values, pause or start)")
+            period = self.fmdt_period()
+            if (period and self.fmdt is not None and stop_sent is None and self.periodic_run != self.fmdt_n
+                    and now - self.fmdt_started >= period and now - self.driver_t0 >= SIGNAL_AFTER_S
+                    and (end is None or end - time.time() > FMDT_PERIOD_LEFT_S)):
+                self.periodic_t = now
+                self.periodic_run = self.fmdt_n   # FMDT keeps every track of its run and goes through them at each
+                self.driver.send_signal(signal.SIGUSR1)   # frame: a new run starts light (a few frames go unseen)
+                self.fmdt_next = now + 1.5
+                self.say("(II) FMDT run %d restarted after %.1f h (the periodic restart of its preset)"
+                         % (self.fmdt_n, (now - self.fmdt_started) / 3600))
+            if (self.fmdt is not None and self.periodic_run == self.fmdt_n and stop_sent is None
+                    and now - self.periodic_t >= FMDT_PERIOD_DEAF_S):
+                self.say("(WW) FMDT run %d did not end %d s after its periodic restart was asked: it goes on, asked again "
+                         "after another period" % (self.fmdt_n, FMDT_PERIOD_DEAF_S))
+                self.periodic_run, self.fmdt_started = 0, now
             if self.usr2:
                 self.usr2 = False
                 if (self.run.get("fmdt") or {}).get("state") == "given_up":

@@ -81,7 +81,7 @@ The header is always there. From left to right:
 |---|---|
 | the state | **IDLE**, **RUNNING**, **STOPPING**, **FINISHED** or **FAILED**. **RUNNING ×2**: two cameras record |
 | the clocks | the clock of the machine, in UTC and in the local time of your computer; during a night, the time elapsed and the time left |
-| **Stop night** | only while a night runs ([Stop](watch.md#stop)) |
+| **Stop night**, **Stop…** | while a night runs, or a camera has a schedule ([Stop](watch.md#stop)) |
 | **?** | shows or hides the introduction at the top of each tab |
 | 🔔 | the notifications: the alerts active now, and the history |
 | the people | how many people have the page open |

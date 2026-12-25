@@ -1,4 +1,5 @@
 import {$, api, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
+import {renderSchedules} from '../schedule.js';
 import {refreshS} from '../base/refresh.js';
 import {PAL, tok, US} from '../base/theme.js';
 import {updActions} from '../availability.js';
@@ -142,8 +143,7 @@ export function render(s) {
   if (s.now_epoch) { CLK.off = s.now_epoch * 1000 - Date.now(); CLK.ok = true; tickClock(); }   // the machine's (GPS) clock
   $('#elapsed').textContent = n.running ? (rec > 1 && n.camera_name ? `| ${n.camera_name} ` : '') + `| elapsed ${fmtDur(n.elapsed_s)} | ` + (n.remaining_s != null && n.end_iso
     ? `ends in ${fmtDur(n.remaining_s)} at ${n.end_iso.slice(11, 16)} UTC · ${new Date(Date.parse(n.end_iso)).toTimeString().slice(0, 5)} ${tzLabel(Date.parse(n.end_iso))}` : 'no end time') : '';
-  $('#stopBtn').style.display = rec ? '' : 'none';
-  $('#stopBtn').textContent = rec > 1 ? '■ Stop nights…' : n.stopping ? '■ Stopping… (force)' : '■ Stop night';
+  renderSchedules(s);   // the list of Monitor, the header when nothing records, the Stop button
   renderAlerts();
 
   // tiles in three groups, always at the same place: what is recorded, what is detected, the machine

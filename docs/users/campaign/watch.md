@@ -151,14 +151,35 @@ home, to change before a night in the field. These ask you to act:
   preset (**See / edit**, *Clip of each meteor*): without them the night is lighter for a small machine, Monitor still
   counts the meteors and the Viewer shows each of them.
 
+## Scheduled nights
+
+A camera that records every night by itself ([Every night](start.md#every-night)) is listed at the top of Monitor,
+under **Scheduled nights**: its period, what it does now (the night to come and when it starts, the night it
+records, what it waits for), and its last evenings: ● recorded, – not recorded (no night for the twilight chosen, no
+camera, no disk), ✕ not recorded to its end. Point at a mark to read why.
+
+- When nothing records, the header reads **SCHEDULED** and says when the next night starts (**FAILED** stays, after
+  a night that failed).
+- **Cancel the schedule** ends it: no more nights start by themselves. The window offers to stop the night that
+  records too.
+- A schedule cancelled, or past its last evening, stays in the list until **Remove from the list**. Its nights stay
+  where they are.
+- The notification center says when a night did not start (it is tried again every few minutes until dawn), when the
+  last evening was not recorded, and when a schedule waits for a position or for the clock.
+
 ## Stop
 
 **Stop night**, in the header, ends the night cleanly after a confirmation: the last file is closed, the detection
 writes its results, and the summary appears in Monitor.
 
-- With several cameras the button reads **Stop nights…**: tick those to stop.
-- It may take a few minutes. Meanwhile the button reads **Stopping… (force)**: forcing cuts it short and may lose the
-  file being written.
+- With several cameras, or a camera that has a schedule, the button reads **Stop…** (**Schedules…** when nothing
+  records) and opens one window: the
+  nights that record now, and the schedules. Tick what to stop; the button of the window says what it will do
+  (*Stop 1 night, cancel 1 schedule*). **Everything** ticks it all. With a schedule, nothing is ticked beforehand.
+- Stopping the night of a scheduled camera ends this night only: the next one starts the evening after. Cancelling a
+  schedule starts no more nights, and leaves the night that records go on to its end, unless it is ticked too.
+- It may take a few minutes. Meanwhile the window lists the night under **Already stopping**: ticking it there forces
+  the stop, which cuts it short and may lose the file being written.
 
 ## Logs
 
@@ -169,7 +190,11 @@ The **Logs** tab shows what each program writes, and the state of the services t
 Choose the log in the **Log** list: the console of FMDT, the log of the acquisition, the log of the night runner. With
 *live* ticked, it follows what is written.
 
-Under **systemd services**, a night that is over is *inactive*, which is normal; *failed* is not. Attach the logs when
+Under **systemd services** are the dashboard, the night runner of each camera, the scheduler of each camera that
+has a [schedule](#scheduled-nights), and the services of the clock, the GPS and the network. A night that is over is
+*inactive*, which is normal; *failed* is not. **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
+around); *scheduler
+of the nights of this camera*, in the **Log** list, opens the journal of the scheduler of the camera shown in Monitor. Attach the logs when
 you [report a problem](https://github.com/kouchy/meteorlink/issues).
 
 Next, the night over: [Review it](review.md).

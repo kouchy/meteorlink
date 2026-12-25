@@ -1,18 +1,42 @@
 """Log view of the Logs tab: acquisition, night runner, preview and FMDT runs."""
 
 import os
+import re
 
 from meteorlink.recording import layout
 from meteorlink.campaign.camera import preview_folder
-from meteorlink.core import tail_lines
+from meteorlink.core import run, tail_lines
 from meteorlink.campaign.fmdt import TermFile, fmdt_runs, terminal_lines
-from meteorlink.campaign import nightctl
+from meteorlink.campaign import nightctl, nightrun
 from meteorlink.campaign.night import current_night
 
 
-def log_view(which, n, run="", runner=None, camera=None):
+def journal(unit, n):
+    """The last n lines of the journal of a systemd service of the campaign (one of units.UNITS: never another)."""
+    from meteorlink.campaign.units import UNITS
+    u = next((x for x in UNITS.get().get("units") or [] if x["unit"] == unit), None)
+    if u and not u.get("journal"):   # the journal of the network names the Wi-Fi networks around: not for every page
+        return {"path": None, "lines": [], "runs": [], "error": "the journal of %s is not shown here (on the machine: journalctl -u %s)" % (unit, unit)}
+    if not u:
+        return {"path": None, "lines": [], "runs": [], "error": "%s is not a service of the campaign" % (unit,)}
+    cmd = ["journalctl"] + (["--user"] if u["user"] else []) + ["-u", unit, "-n", str(max(1, int(n))), "--no-pager", "-o", "short-iso"]
+    rc, out = run(cmd, timeout=15)
+    lines = out.splitlines()
+    res = {"path": " ".join(cmd[:-5]) + " -f", "lines": lines, "runs": [], "unit": unit, "active": u["active"]}
+    if rc != 0:
+        res["error"] = "journalctl: %s" % (lines[-1] if lines else "exit code %d" % rc)
+    return res
+
+
+def log_view(which, n, run="", runner=None, camera=None, unit=None):
     """runner: the camera of Monitor ("" the runner of before); None: the one that records. camera: the preview of
-    this camera key (which=preview; None: the oldest preview)."""
+    this camera key (which=preview; None: the oldest preview). unit: the service whose journal is asked (which=unit)."""
+    if which == "unit":
+        return journal(unit, n)
+    if which == "schedule":   # the scheduler of the nights of this camera, without systemd: its console
+        rid = runner if runner and re.fullmatch(nightrun.RUNNER_RE, runner) and os.path.isdir(nightctl.files(runner)["dir"]) else None
+        path = os.path.join(nightctl.files(rid)["dir"], "schedule_console.log") if rid else None
+        return {"path": path, "runs": [], "lines": terminal_lines(tail_lines(path, n, 4 * 1024 * 1024)) if path and os.path.exists(path) else []}
     if runner and runner not in nightctl.runner_ids():
         return {"path": None, "lines": [], "runs": [], "error": "no night of the runner %s" % runner}
     night, procs, _ = current_night(runner or None) if runner else current_night()

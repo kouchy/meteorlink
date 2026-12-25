@@ -548,6 +548,86 @@ def test_audit():
           "StartLimitIntervalSec=0" in schedule.unit_text() and "TimeoutStopSec=300" in schedule.unit_text() and '"-B"] + sys.argv' in src)
 
 
+def test_page():
+    """What the page asks: the nights a schedule would record, what is wrong with a schedule, a schedule taken out of
+    the list."""
+    site.change({"lat": 48.85, "lon": 2.35, "force": True})
+    real_gps = None
+    from meteorlink.campaign import checks
+    real_gps, checks.GPS = checks.GPS, type("G", (), {"get": staticmethod(lambda: None)})()
+    try:
+        p = schedule.preview({"first": ["2027-01-10"], "last": ["2027-01-11"], "twilight": ["civil"], "margin_min": ["15"]})
+        n10 = twilight.night(dt.date(2027, 1, 10), 48.85, 2.35, "civil", 900)
+        check("the nights a schedule would record: those of its evenings, no more, from the position used",
+              p["error"] is None and [x["date"] for x in p["nights"]] == ["2027-01-10", "2027-01-11"] and abs(p["nights"][0]["start"] - n10["start"]) < 1
+              and p["site"]["source"] == "typed (forced)" and p["nights"][0]["now"] is False, p)
+        p = schedule.preview({})
+        check("... nothing said: three nights from this evening, nautical", len(p["nights"]) == 3 and p["error"] is None, p)
+        check("... a first evening in the year 9999: refused, no crash", "400 days" in schedule.preview({"first": ["9999-12-31"]})["error"]
+              and schedule.check({"first": "9999-12-31"})[1])
+        check("... a schedule that is wrong says why, no night", schedule.preview({"twilight": ["dark"]})["error"] and not schedule.preview({"margin_min": ["x"]})["nights"]
+              and "before" in schedule.preview({"first": ["2027-01-10"], "last": ["2027-01-09"]})["error"])
+        site.change({"lat": 69.65, "lon": 18.96, "force": True})
+        p = schedule.preview({"first": ["2027-08-30"], "twilight": ["nautical"]})
+        check("... the evenings without night before the first one are said", p["nights"][0]["date"] == "2027-09-01" and p["no_night"] == ["2027-08-30", "2027-08-31"], p)
+        site.change({"clear": True})
+        p = schedule.preview({})
+        check("... no position: said, no night", p["site"] is None and "Machine > Site" in p["why_none"] and p["nights"] == [])
+    finally:
+        checks.GPS = real_gps
+    now = 1000000.0
+    v = {"runner": "cam", "camera_name": "East", "active": True, "scheduler_alive": True, "status": "waiting", "waiting": None, "error": None,
+         "history": [], "created_t": now - 1000, "next": {"date": "x"}}
+    check("a schedule that waits for its night: nothing wrong", schedule.problems(v, now) == [])
+    check("a schedule that is not active: nothing said", schedule.problems(dict(v, active=False, scheduler_alive=False), now) == [])
+    pr = schedule.problems(dict(v, scheduler_alive=False), now)
+    check("its scheduler does not run: an error", len(pr) == 1 and pr[0][0] == "error" and "does not run" in pr[0][1] and pr[0][2] == "sched-dead|@cam", pr)
+    check("... not said in the first 90 s of a schedule", schedule.problems(dict(v, scheduler_alive=False, created_t=now - 30), now) == [])
+    check("... nor while it starts itself again (seen dead for a moment)", schedule.problems(dict(v, scheduler_alive=False, dead_s=20), now) == []
+          and len(schedule.problems(dict(v, scheduler_alive=False, dead_s=120), now)) == 1)
+    pr = schedule.problems(dict(v, unreadable="ValueError: x"), now)
+    check("its file cannot be read: an error", len(pr) == 1 and pr[0][0] == "error" and "cannot be read" in pr[0][1], pr)
+    pr = schedule.problems(dict(v, waiting="no position: the GPS has no fix and none is typed (Machine > Site)"), now)
+    check("it waits for a position: a warning", len(pr) == 1 and pr[0][0] == "warn" and "is waiting: no position" in pr[0][1] and pr[0][2] == "sched-wait|@cam", pr)
+    pr = schedule.problems(dict(v, waiting="the next try of this night", error="no camera"), now)
+    check("the night does not start: an error, with why", len(pr) == 1 and pr[0][0] == "error" and "no camera" in pr[0][1], pr)
+    h = [{"date": "2026-12-12", "outcome": "finished", "ended": now - 90000}, {"date": "2026-12-13", "outcome": "skipped", "detail": "no camera", "ended": now - 3600}]
+    pr = schedule.problems(dict(v, history=h), now)
+    check("the last evening was not recorded: a warning for a day", len(pr) == 1 and pr[0][0] == "warn" and "2026-12-13" in pr[0][1] and "no camera" in pr[0][1]
+          and schedule.problems(dict(v, history=h), now + 90000) == [], pr)
+    h[1]["detail"] = "no night: the Sun does not go 12 degrees under the horizon (nautical twilight)"
+    check("... an evening without night is no warning", schedule.problems(dict(v, history=h), now) == [])
+    # a schedule taken out of the list
+    m = Machine()
+    program("page-a", m, first="2026-12-13")
+    check("a schedule that goes on cannot be removed", schedule.remove({"runner": "page-a"})[0] == 409 and schedule.read("page-a"))
+    nightrun.write_json(schedule.paths("page-a")[0], dict(schedule.read("page-a"), stopped="2026-12-13T20:00:00Z"))
+    nightrun.write_json(schedule.paths("page-a")[1], {"history": {"2026-12-13": {"done": True, "outcome": "finished"}}})
+    code, r = schedule.remove({"runner": "page-a"})
+    check("stopped: removed from the list, its evenings kept", code == 200 and not schedule.read("page-a") and schedule.view("page-a") is None
+          and schedule.notes("page-a")["history"]["2026-12-13"]["done"] is True, r)
+    # a schedule whose file cannot be read: shown, and cancelled all the same
+    program("page-b", m, first="2026-12-13")
+    with open(schedule.paths("page-b")[0], "w") as f:
+        f.write("{ not json")
+    v = schedule.view("page-b")
+    check("a schedule that cannot be read is shown as such", v and v.get("unreadable") and v["active"] and schedule.problems(v, now), v)
+    code, r = schedule.stop({"runner": "page-b"})
+    check("... and can be cancelled: put aside", code == 200 and schedule.view("page-b") is None
+          and os.path.exists(schedule.paths("page-b")[0] + ".unreadable"), r)
+    check("... removed twice, or a runner that is not one", schedule.remove({"runner": "page-a"})[0] == 200 and schedule.remove({"runner": "../x"})[0] == 400
+          and schedule.remove({})[0] == 400)
+    from meteorlink.campaign import logs, units
+    real_units, units.UNITS = units.UNITS, type("U", (), {"get": staticmethod(lambda: {"systemd": True, "units": [{"unit": "meteorlink-campaign.service", "user": True, "active": "active"}]})})()
+    try:
+        r = logs.journal("ssh.service; rm -rf /", 10)
+        check("the journal of a service that is not one of the campaign is refused", r["lines"] == [] and "not a service of the campaign" in r["error"], r)
+        r = logs.log_view("unit", 10, unit=None)
+        check("... no service named: refused too", "not a service" in r["error"], r)
+    finally:
+        units.UNITS = real_units
+
+
 def test_check():
     ok, err = schedule.check({})
     check("nothing said: from this evening, without end, nautical, no margin", err is None and ok == {"first": None, "last": None, "twilight": "nautical", "margin_s": 0}, ok)
@@ -685,7 +765,7 @@ def test_real():
 
 
 def main():
-    for t in (test_site, test_evenings, test_failures, test_waiting, test_no_night, test_audit, test_check, test_real):
+    for t in (test_site, test_evenings, test_failures, test_waiting, test_no_night, test_audit, test_page, test_check, test_real):
         print(t.__name__)
         t()
     print("%d checks, %d failed" % (N[0], len(FAILED)))

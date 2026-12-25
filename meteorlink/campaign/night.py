@@ -108,7 +108,8 @@ def night_of(rid, plan, run):
     procs = scan_procs(dict(run, runner=rid))
     running = nightctl.running(run)
     night = {"running": running, "from_dashboard": bool(plan), "out": plan.get("out"), "runner": rid,
-             "night": plan.get("night"), "camera_key": plan.get("camera_key")}
+             "night": plan.get("night"), "camera_key": plan.get("camera_key"),
+             "scheduled": bool(plan.get("schedule"))}   # started by the schedule of its camera (schedule.py)
     if plan:
         stop = read_json(nightctl.files(rid)["stop"], {}) or {}
         fm = run.get("fmdt") or {}
@@ -122,7 +123,7 @@ def night_of(rid, plan, run):
             driver=(plan.get("driver") or {}).get("name"), camera=plan.get("camera_label") or plan.get("camera"),
             camera_name=plan.get("camera_name"),
             simulated=bool(plan.get("simulated")), restart_after_reboot=bool(plan.get("restart_after_reboot")),
-            fmdt_state=fm.get("state"), fmdt_error=fm.get("error"), fmdt_error_id=error_id(rid, fm.get("error_id")),
+            fmdt_state=fm.get("state"), fmdt_run_started=fm.get("started"), fmdt_error=fm.get("error"), fmdt_error_id=error_id(rid, fm.get("error_id")),
             fmdt_preset=((plan.get("fmdt") or {}).get("preset") or {}).get("name"),
             fmdt_enabled=bool((plan.get("fmdt") or {}).get("enabled")), fmdt_why_off=(plan.get("fmdt") or {}).get("why_off"),
             console_log=run.get("console_log"),

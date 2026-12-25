@@ -6,6 +6,7 @@ import {updBlack} from './camera.js';
 import {CAMS, camOf, setValues} from './drivers.js';
 import {updPix} from './kind.js';
 import {updMode} from './options.js';
+import {schedEvery, scheduleOf} from '../schedule.js';
 
 // Start: a tab per camera the start launches, around the sections Camera and Detection. The form shows one camera at
 // a time (the tab chosen); each tab keeps what was set for its camera: its driver's settings, compression, segment
@@ -88,7 +89,8 @@ const tabName = t => { const c = camOf(t.camera); return c ? c.name || c.model |
 export function tabIssue(t) {   // why the camera of a tab cannot start now ('' when it can)
   const c = camOf(t.camera), b = camBusy(t.camera);
   if (!t.camera || !c) return 'its camera is not seen by the drivers now (Look again once it is plugged in)';
-  if (b) return `it records a ${b.simulated ? 'simulated ' : ''}night already: stop it first (header), or remove its tab`;
+  if (b && !(schedEvery() && b.scheduled)) return `it records a ${b.simulated ? 'simulated ' : ''}night already: stop it first (header), or remove its tab`;
+  if (!schedEvery() && scheduleOf(t.camera)) return 'it has a schedule (a night every evening): cancel it first (Monitor), or choose Every night';
   if (c.problem) return c.problem;
   if ((tabFolder(t) || {}).state !== 'ok') return 'its folder of the nights cannot be written now (Machine → Disks and folders): choose another one in its tab';
   if ((DEF || {}).fmdt_built !== false && !t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset, or tick “No detection”';
@@ -119,8 +121,9 @@ export function addTab() {
   if (TABS.busy) return notify('warn', 'Start is running: the tabs stay as they are until it is done');
   saveCur();
   const used = new Set(TABS.list.map(t => t.camera));
-  const c = CAMS.list.find(x => x.key && !used.has(x.key) && !camBusy(x.key) && !x.problem);
-  if (!c) { notify('warn', 'No other camera to add: every camera the drivers see is in a tab, records already, or has a problem'); return; }
+  const free = k => { const b = camBusy(k); return schedEvery() ? !b || b.scheduled : !b && !scheduleOf(k); };   // as tabIssue
+  const c = CAMS.list.find(x => x.key && !used.has(x.key) && free(x.key) && !x.problem);
+  if (!c) { notify('warn', 'No other camera to add: every camera the drivers see is in a tab, records already, has a schedule, or has a problem'); return; }
   TABS.list.push({camera: c.key, fmdt_off: false}); TABS.cur = TABS.list.length - 1;   // with detection (its driver says when it cannot)
   applyTab(TABS.list[TABS.cur]); saveCur(); renderTabs(); updActions();
 }
@@ -134,7 +137,7 @@ export function removeTab(i) {
 // Why the other tabs keep Start from launching ('' when they do not): the tab shown is checked by updActions
 export function tabsIssue() {
   if (TABS.list.length < 2) return '';
-  if ($('#f_out').value.trim()) return 'a custom output folder is the folder of one camera: clear it, or remove the other tabs';
+  if (!schedEvery() && $('#f_out').value.trim()) return 'a custom output folder is the folder of one camera: clear it, or remove the other tabs';
   const keys = TABS.list.map(t => t.camera), twice = keys.find((k, i) => k && keys.indexOf(k) !== i);
   if (twice) return `the camera ${(camOf(twice) || {}).name || twice} is in two tabs: remove one`;
   for (const [i, t] of TABS.list.entries()) {

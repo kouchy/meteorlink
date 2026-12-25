@@ -137,6 +137,10 @@ A preset of [FMDT](https://github.com/alsoc/fmdt) holds every setting of the det
 name says which. The list offers first those made for your camera. **See / edit** shows all its values and saves your
 changes as a preset of your own.
 
+**Restart FMDT every (h)**, in the preset, starts FMDT again by itself after that many hours, the recording going on.
+FMDT slows down as its run gets long; over nights of twelve hours and more, a restart every few hours keeps it up with
+the camera. Empty: never. At each restart a few frames are not seen by the detection (they are recorded all the same).
+
 On a machine where FMDT is not installed, **No detection** is ticked and cannot be unticked.
 
 The recording does not depend on the detection: with **No detection**, or if FMDT fails, all the frames are kept and
@@ -162,6 +166,28 @@ To add a camera while others already record:
 | **Time log** | the clock of the machine, and the GPS when there is one, are noted through the night next to the frames. Keep it ticked |
 | **Restart acquisition automatically after reboot** | a night cut by a restart of the machine starts again by itself ([below](#if-the-machine-restarts)) |
 | **Start even if the clock is not synchronized** (*Advanced settings*) | a real camera starts with a clock that is not synchronized. The times of the frames may be wrong |
+
+## Every night
+
+In **Duration**, **Schedule** chooses between **Single night**, started now, and **Every night**: the camera of each
+tab then records every evening by itself, from dusk to dawn, until the schedule is cancelled.
+
+- **First evening**, **Last evening**: dates of evenings, in the time of the site. Empty: from this evening, without
+  end. *From the 12th to the 14th* makes three nights, the last one ending on the 15th in the morning.
+- **Night between**: the civil, nautical or astronomical twilights (the Sun 6, 12 or 18 degrees under the horizon).
+  **Margin**: minutes after the evening twilight and before the morning one.
+- The form shows the next nights, with their times, and the position they are computed from: the GPS, or the position
+  typed in [Machine, Site](prepare.md#the-site). Without any position the schedule cannot be made.
+- The button reads **Schedule the nights**. The checks are those of the first night; they are made again each evening.
+  When it is night already, the first night starts at once.
+
+Each night is an ordinary night, in the folder of its evening. The nights go on when the page is closed, when the
+dashboard stops, after an update of MeteorLink and after a restart of the machine. An evening whose night cannot
+start (no camera, no disk) is tried again until dawn, then said in Monitor; the next evening starts all the same.
+Starting a night by hand is refused for a camera that has a schedule. Making a schedule again for the same camera
+replaces the first one, from the next night.
+
+To see the schedules and to end them: [Monitor](watch.md#scheduled-nights).
 
 ## If the machine restarts
 

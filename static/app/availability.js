@@ -6,6 +6,7 @@ import {folderPicked, renderTabs, TABS, tabsIssue} from './start/tabs.js';
 import {camOf} from './start/drivers.js';
 import {effPix, rateNow, recIssue, updPix} from './start/kind.js';
 import {updMode} from './start/options.js';
+import {loadSchedPreview, schedEvery, schedIssue, scheduleOf} from './schedule.js';
 
 // The night that keeps a camera busy ("driver:id"): its own night that records or stops; any one of the runner of
 // before (it knew one camera only). Several cameras may record at once, each with its night.
@@ -25,17 +26,21 @@ export function updActions() {
   if (fillFolders()) { updPix(); updMode(); }   // another folder or other hours left: what is said of them follows
   renderTabs(); const sd = selFolder();
   const cam = camOf($('#f_cam').value), fb = camBusy($('#f_cam').value);
-  const why = off || (fb ? `${fb.camera_name ? 'camera ' + fb.camera_name : 'the camera'} records a ${fb.simulated ? 'simulated ' : ''}night already: stop it first (header), or choose another camera` : '')
+  const sch = schedEvery(), mine = sch && fb && fb.scheduled;   // every night: a night started by a schedule does not prevent a new schedule
+  const has = !sch && scheduleOf($('#f_cam').value);
+  if (sch) loadSchedPreview();   // (asked again only when the camera or the fields of the schedule changed)
+  const why = off || (has ? 'this camera has a schedule (a night every evening): cancel it first (Monitor, Scheduled nights), or choose Every night to change it' : '')
+    || (fb && !mine ? `${fb.camera_name ? 'camera ' + fb.camera_name : 'the camera'} records a ${fb.simulated ? 'simulated ' : ''}night already: stop it first (header), or choose another camera` : '')
     || (!cam ? ($('#f_cam').querySelector('option[data-missing]') ? 'the camera of this tab is not seen by the drivers now: Look again once it is plugged in, or remove its tab'
       : 'no camera: the drivers see none (Camera: Look again once it is plugged in)') : '')
     || (cam.problem ? `camera ${cam.model || cam.id}: ${cam.problem}` : '')
     || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
-    || outIssue($('#f_out').value.trim())
+    || (sch ? '' : outIssue($('#f_out').value.trim()))
     || (!(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
       : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')
-    || untilErr() || recIssue() || tabsIssue();
+    || (sch ? schedIssue() : untilErr()) || recIssue() || tabsIssue();
   setDis('#startBtn', why);
-  if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot start: ${esc(why)}</span>` : '';
+  if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot ${sch ? 'schedule' : 'start'}: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';
   const run = !!camBusy($('#c_cam').value), cpv = !!pvOf($('#c_cam').value);   // the camera of this panel records, is previewed
   setDis('#camBtn', off || (run ? 'this camera records a night: it is in use' : cpv ? 'the preview of this camera is running: stop it first' : noCam));

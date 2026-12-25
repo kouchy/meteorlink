@@ -627,6 +627,16 @@ def build_status():
     r["cameras"] = blocks
     r.update({k: blocks[0][k] for k in BLOCK_KEYS if k in blocks[0]})
     r["recording"] = len(rec)
+    try:   # the scheduled nights: what Monitor lists, and what is wrong with them
+        from meteorlink.campaign import schedule
+        r["schedules"] = schedule.views()["schedules"]
+        for v in r["schedules"]:
+            for level, msg, key in schedule.problems(v, now):
+                alert(level, msg, key=key)
+            v["history"] = v["history"][-14:]
+    except Exception as e:
+        print("schedules: %s: %s" % (type(e).__name__, e), flush=True)
+        r["schedules"] = []
     r["alerts"] = alerts
     return r
 
@@ -795,7 +805,8 @@ def camera_alerts(now, b, many, alert0):
                 alert("error", "RAW RECORDING DISABLED (disk full or write error), FMDT only")
             if last["pool_free"] < 0.5 * last["pool"]:
                 alert("warn", "RAM pool half full (%d/%d free): disk too slow?" % (last["pool_free"], last["pool"]), key="pool")
-            if last["fmdt"] == "OFF" and fstate == "running":
+            # (a run that has just started: the last line of the driver may be from before it, the FIFO closed)
+            if last["fmdt"] == "OFF" and fstate == "running" and time.time() - (night.get("fmdt_run_started") or 0) > 25:
                 alert("error" if not procs["fmdt"] else "warn", "FMDT not connected to the FIFO", key="fmdt-fifo")
             if acq["dropped_5min"] > 0:
                 tot = acq["dropped_5min"] + acq["sent_5min"]

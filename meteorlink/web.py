@@ -245,7 +245,8 @@ class Handler(BaseHTTPRequestHandler):
                                                         float(hours) if hours else None,
                                                         q.get("folder", [None])[0] or None,
                                                         q.get("night", [None])[0] or None, keep,
-                                                        q.get("out", [None])[0] or None)})
+                                                        q.get("out", [None])[0] or None,
+                                                        schedule=q.get("schedule", [""])[0] == "1")})
 
     def get_storage(self, q):
         """/api/storage: the external disks and the folders of the nights (disks.storage), for Machine."""
@@ -270,6 +271,11 @@ class Handler(BaseHTTPRequestHandler):
     def get_schedule(self, q):
         """/api/schedule: the schedules of the cameras, and what their schedulers noted (schedule.views)."""
         return self.send_json(200, schedule.views())
+
+    def get_schedule_preview(self, q):
+        """/api/schedule/preview?first=&last=&twilight=&margin_min=: the next nights such a schedule would record, and
+        the position they are computed from (schedule.preview)."""
+        return self.send_json(200, schedule.preview(q))
 
     def get_timesource(self, q):
         """/api/machine/timesource: the time source chosen (GPS or Internet) and what chrony uses (timesource.state)."""
@@ -320,11 +326,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, check_clock())
 
     def get_log(self, q):
-        """/api/log?which=acq|console|preview|fmdt...&n=&run=&runner=&camera=: the last n lines (5000 at most) of a log of the
-        running night (logs.log_view)."""
+        """/api/log?which=acq|console|preview|fmdt...&n=&run=&runner=&camera=&unit=: the last n lines (5000 at most) of a log of the
+        running night, or of the journal of a systemd service of the campaign (which=unit; logs.log_view)."""
         return self.send_json(200, log_view(q.get("which", ["acq"])[0], min(5000, int(q.get("n", ["200"])[0])),
                                             q.get("run", [""])[0], (q.get("runner") or [None])[0],
-                                            (q.get("camera") or [None])[0] or None))
+                                            (q.get("camera") or [None])[0] or None, (q.get("unit") or [None])[0]))
 
     def get_units(self, q):
         """/api/units: the systemd units of the campaign and their state (units.UNITS)."""
@@ -449,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
         "/api/machine/cpu": get_cpu, "/api/machine/cores": get_cores, "/api/machine/timesource": get_timesource,
-        "/api/machine/site": get_site, "/api/schedule": get_schedule,
+        "/api/machine/site": get_site, "/api/schedule": get_schedule, "/api/schedule/preview": get_schedule_preview,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
@@ -543,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/cpu": cpu.change,
                   "/api/machine/cores": lambda p: cores.change(p, STATE_DIR),
-                  "/api/machine/site": lambda p: site.change(p, checks.GPS.get()), "/api/schedule": schedule.create, "/api/schedule/stop": schedule.stop,
+                  "/api/machine/site": lambda p: site.change(p, checks.GPS.get()), "/api/schedule": schedule.create, "/api/schedule/stop": schedule.stop, "/api/schedule/remove": schedule.remove,
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/machine/net/known": netconf.api_known,

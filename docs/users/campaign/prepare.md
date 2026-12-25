@@ -95,6 +95,18 @@ Every frame is dated by the clock of the machine. The program *chrony* keeps it 
 
 More, such as the offset of a GPS receiver to measure once: [Time in MeteorLink](../time.md#the-clock-of-the-machine).
 
+## The site
+
+**Machine**, **Site** says where the machine is. Only the [scheduled nights](start.md#every-night) use it: dusk and
+dawn are computed from it.
+
+- The **GPS** says it when it has a fix: nothing to do.
+- Without a GPS, or when it has no fix, type the latitude and the longitude in degrees (north and east positive), then
+  **Save**. **Copy from the GPS** fills the fields with what the GPS says now.
+- **Use it even when the GPS has a fix** forces the position typed: a GPS that is wrong, or nights planned for a site
+  before going there.
+- With neither, the last fix the GPS gave is used, and the page says so.
+
 ## Focus and frame: the camera preview
 
 In the **Viewer** tab, set **Source** to *Camera preview*, choose the camera in the list **Camera: … ▾** above

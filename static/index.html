@@ -96,8 +96,12 @@
 <main>
 <!-- ============================== MONITOR ============================== -->
 <section class="tab active" id="tab-mon">
-  <p class="intro">Live state of the night, refreshed every <span data-refresh-s>5 s</span> (⚙): camera and disk rates, losses, black level, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop night</b> (header) to end the acquisition cleanly.</p>
+  <p class="intro">Live state of the night, refreshed every <span data-refresh-s>5 s</span> (⚙): camera and disk rates, losses, black level, FMDT, meteor clips, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop</b> (header) to end a night cleanly, or to cancel a schedule. A camera that has a schedule (Start, Every night) is listed under <b>Scheduled nights</b>, with its next night and its last evenings.</p>
   <div id="monCamsBox" class="moncams" hidden><span class="muted">Camera</span><span class="seg" id="monCams" role="group" aria-label="The camera Monitor shows"></span><span class="muted" id="monCamsNote"></span></div>
+  <div id="schedBox" hidden>
+    <h2><ui-icon name="moon"></ui-icon>Scheduled nights <span class="note" id="schedNote"></span></h2>
+    <table id="schedTbl" class="schedtbl"></table>
+  </div>
   <div id="tiles"></div>
   <div id="usbPop" class="pop rolepop" role="dialog" aria-label="What each USB device may ask" hidden></div>
   <h2 id="chartsH">Last hours</h2>
@@ -169,8 +173,23 @@
         <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
     </div>
     </div>
-    <div class="fsec"><div class="fsk"><span class="n">2</span>Duration<span class="sub">when the night stops by itself</span></div>
+    <div class="fsec"><div class="fsk"><span class="n">2</span>Duration<span class="sub">when the night stops by itself, or a night every evening</span></div>
     <div class="row">
+      <span title="Single night: one night, started now, that stops at the time below. Every night: the camera of each tab records every evening by itself, from dusk to dawn, until the schedule is cancelled (Monitor, or Stop in the header)">Schedule</span>
+      <span class="seg" id="f_sched" role="group" aria-label="Schedule"><button type="button" data-sched="single" aria-pressed="true">Single night</button><button type="button" data-sched="every" aria-pressed="false">Every night</button></span>
+    </div>
+    <div class="row" id="f_schedRow" hidden>
+      <label title="The first evening recorded, in the time of the site. Empty: this evening (or the night going on)">First evening (empty: this evening)
+        <input id="f_schedFirst" type="date"></label>
+      <label title="The last evening recorded: its night ends the morning after. Empty: every night until the schedule is cancelled">Last evening (empty: no end)
+        <input id="f_schedLast" type="date"></label>
+      <label title="A night starts when the Sun is this far under the horizon in the evening, and ends when it comes back to it in the morning">Night between
+        <select id="f_schedTw"><option value="civil">civil twilights (Sun 6° under the horizon)</option><option value="nautical" selected>nautical twilights (Sun 12° under)</option><option value="astronomical">astronomical twilights (Sun 18° under)</option></select></label>
+      <label title="Minutes after the evening twilight and before the morning one: positive, a shorter and darker night; negative, a longer one. From -360 to 360">Margin (min)
+        <input id="f_schedMargin" type="number" min="-360" max="360" step="1" value="0" size="5"></label>
+      <span class="note" id="f_schedInfo"></span>
+    </div>
+    <div class="row" id="f_untilRow">
       <label>Stop at
         <input name="until" id="f_until" size="20" placeholder="YYYY-mm-ddTHH:MM:SS" autocomplete="off" title="Date and time of the end of the night, in the time zone chosen beside: typed, or picked with the calendar button. Not used when a duration is typed."></label>
       <label title="How the stop time is read (kept in this browser)">in<select id="f_untilTz"><option value="utc">UTC</option><option value="local">local time</option></select></label>
@@ -247,6 +266,7 @@
       <div class="row">
         <label class="cb" title="FMDT writes a short video of each meteor (fmdt/meteor_clips), listed in Monitor. A small machine is lighter without them, and nothing is lost: the Viewer shows every meteor from the recorded frames, and Monitor still counts them (a meteor FMDT then takes back is counted too)"><input type="checkbox" id="pe_clips"> Clip of each meteor</label>
         <label title="Frames kept before and after a meteor in its clip">Clip margin (frames)<input id="pe_margin" type="number" min="0" max="500" size="5"></label>
+        <label title="FMDT is started again by itself after this many hours of run, the recording going on (0 or empty: never). FMDT keeps every track of its run and goes through them at each frame: over a long night it slows down. A few frames go unseen by the detection at each restart (they are recorded all the same); a meteor crossing at that moment may be cut in two">Restart FMDT every (h)<input id="pe_restart" type="number" min="0" max="168" step="0.25" size="5" placeholder="never"></label>
         <label title="Right shift of the raw pixels to 8 bits for FMDT: auto = 2 for a 12-bit format, else the driver's choice">8-bit shift<input id="pe_shift" size="5" placeholder="auto"></label>
         <label title="Black level subtracted before the shift: auto = the sky background measured every second (median of the raw pixels), or a fixed level in raw camera units">Black level for FMDT<input id="pe_black" size="6" placeholder="auto"></label>
         <label title="Added to the automatic black level, in raw units (negative: keep more of the background)">Black offset<input id="pe_boff" type="number" size="6"></label>
@@ -346,6 +366,22 @@
     <span class="seg" role="group" aria-label="Dedicated cores" id="coMode"><button type="button" data-co="off" data-op>None</button><button type="button" data-co="automatic" data-op>Automatic</button><button type="button" data-co="manual" data-op>Chosen</button></span>
     <span class="seg" role="group" aria-label="Cores that may be dedicated" id="coList" hidden></span></div>
   <p class="note" id="coWhy"></p>
+  </div>
+  <div class="msec" id="mc-site">
+  <h2><ui-icon name="map-pin"></ui-icon>Site</h2>
+  <p class="note">Where the machine is: the scheduled nights (Start, <b>Every night</b>) are computed from it, dusk and dawn. The <b>GPS</b> says it
+    when it has a fix. A position <b>typed</b> here is used when the GPS has none, or always when it is forced (a GPS that is wrong, a site
+    the nights are planned for before going there). With neither, the last fix the GPS gave is used, and said so.</p>
+  <table class="chk" id="siteNow"><tr><td class="muted">—</td></tr></table>
+  <div class="row" id="siteSet">
+    <label title="Degrees, north positive: 48.8566">Latitude (°, north +)<input id="siteLat" size="10" inputmode="decimal" autocomplete="off" data-op></label>
+    <label title="Degrees, east positive: 2.3522; west negative">Longitude (°, east +)<input id="siteLon" size="10" inputmode="decimal" autocomplete="off" data-op></label>
+    <label title="Metres above the sea; optional">Altitude (m, optional)<input id="siteAlt" size="7" inputmode="decimal" autocomplete="off" data-op></label>
+    <label class="cb" title="The position typed is used even when the GPS has a fix"><input type="checkbox" id="siteForce" data-op> use it even when the GPS has a fix</label>
+    <button class="btn" id="siteGps" type="button" data-op title="Copies what the GPS says now in the fields: Save keeps it">Copy from the GPS</button>
+    <button class="btn primary" id="siteSave" type="button" data-op>Save</button>
+    <button class="btn" id="siteClear" type="button" data-op title="Removes the position typed: the GPS alone says where the machine is">Remove</button>
+  </div>
   </div>
   <div class="msec" id="mc-clock">
   <h2><ui-icon name="clock"></ui-icon>Chrony</h2>
@@ -456,12 +492,14 @@
 <!-- ============================== CAMERA ============================== -->
 <!-- ============================== LOGS ============================== -->
 <section class="tab" id="tab-logs">
-  <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the preview log.</p>
+  <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the preview log, and the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers of the nights): click a service of the table.</p>
   <div class="row">
     <label>Log<select id="logWhich"><option value="fmdt">FMDT console (command + stdout + stderr, live, as in a terminal)</option>
       <option value="acq">acquisition.log</option><option value="console">night runner (night_runner.log)</option>
       <option value="fmdt_err">FMDT stderr (progress)</option>
-      <option value="fmdt_out">FMDT stdout (tracks.txt)</option><option value="preview">preview acquisition.log</option></select></label>
+      <option value="fmdt_out">FMDT stdout (tracks.txt)</option><option value="preview">preview acquisition.log</option>
+      <option value="schedule">scheduler of the nights of this camera (journal of its service)</option>
+      <option value="unit">journal of a systemd service (click one below)</option></select></label>
     <label id="logRunL" style="display:none">FMDT run<select id="logRun"></select></label>
     <label>Lines<input id="logN" type="number" value="2000" size="5"></label>
     <button class="btn" id="logBtn">Refresh</button>

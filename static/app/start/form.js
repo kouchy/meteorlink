@@ -1,7 +1,7 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
 import {store} from '../base/theme.js';
-import {fillFolders, nightBase, outPath, tabFolder, updActions} from '../availability.js';
+import {camBusy, fillFolders, nightBase, outPath, tabFolder, updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
@@ -9,6 +9,7 @@ import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setE
 import {durMin, durTyped, effPix, fillCodecs, rateNow, untilNow, untilSet, untilUtc, untilVal, updPix} from './kind.js';
 import {updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
+import {SCHED, nightText, periodText, schedBody, schedEvery, scheduleAll, scheduleOf} from '../schedule.js';
 import {TABS, applyTab, camPicked, initTabs, readDom, refreshTab, renderTabs, saveCur} from './tabs.js';
 
 // ---------------- defaults / start ----------------
@@ -104,14 +105,19 @@ const pfRows = checks => '<tr><th>check</th><th></th><th>detail</th></tr>' + che
   `<tr><td>${esc(c.name)}</td><td class="lvl ${c.level}">${c.level === 'ok' ? '✔' : c.level === 'warn' ? '⚠' : '✖'}</td><td class="mono">${esc(c.detail)}</td></tr>`).join('');
 async function runPreflight(tab = readDom()) {   // checks for a camera, its settings and the duration set in Start; null if they could not run
   const fd = formData($('#startForm'));
+  const nx = schedEvery() ? ((SCHED.preview || {}).nights || [])[0] : null;   // every night: checked for the first night of the schedule
+  if (nx) { fd.until = new Date(nx.end * 1000).toISOString().slice(0, 19); fd.night = nx.date; fd.out = ''; }
+  else if (schedEvery()) { fd.out = ''; }
   const t = Date.parse((fd.until || '') + 'Z');
-  const hours = !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
+  const hours = nx ? (Math.max(0, nx.end - Math.max(Date.now() / 1000, nx.start)) / 3600).toFixed(2)   // the length of that night, not the time to its end
+    : !isNaN(t) ? Math.max(0, (t - Date.now()) / 3.6e6).toFixed(2) : fd.duration_min ? (parseFloat(fd.duration_min) / 60).toFixed(2) : '';
   const q = new URLSearchParams({camera: tab.camera || '', settings: JSON.stringify(tab.settings || {}), hours});
   const base = (tab.base || tabFolder(tab) || {}).path;
   if (base) q.set('folder', base);   // the folder of the nights of this camera (a custom output folder is a name inside it)
   if (!fd.out && fd.night) q.set('night', fd.night);
   if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
+  if (schedEvery()) q.set('schedule', '1');
   const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];
@@ -186,6 +192,8 @@ export function init() {
   });
   async function startAll() {
     const fd = formData($('#startForm')), tabs = TABS.list.map(x => ({...x, base: tabFolder(x)})), cur = TABS.cur, many = tabs.length > 1;
+    const pv0 = SCHED.preview;   // (going through the tabs below asks for the preview of each camera)
+    if (schedEvery()) { fd.out = ''; fd.night = '<evening>'; }   // every night: each night in the folder of its evening
     const all = [];
     for (const [i, x] of tabs.entries()) {   // one after the other (they read the GPS)
       $('#startMsg').textContent = `running the pre-flight checks${many ? ` (${i + 1}/${tabs.length})` : ''}…`;
@@ -219,6 +227,7 @@ export function init() {
       row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
       blocks.map(b => b.html).join('');
+    if (schedEvery()) return scheduleConfirm(tabs, fd, html, nBad, many, pv0);
     if (!await ask({title: nBad ? 'Start anyway?' : adds.length ? 'Add to a folder that exists already?' : many ? `Start ${tabs.length} cameras?` : 'Start the night?', html, danger: nBad > 0,
                     yes: nBad ? 'Start despite the failed checks' : adds.length ? 'Add to the existing recording' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;
@@ -240,6 +249,29 @@ export function init() {
     notify('ok', 'Night started → ' + r.out + (r.fmdt ? '' : ' · without detection: ' + (r.fmdt_why_off || 'FMDT off')));
     await poll();
     document.querySelector('nav button[data-tab=mon]').click();
+  }
+  async function scheduleConfirm(tabs, fd, html, nBad, many, pv) {   // every night: a schedule per camera; pv: the nights computed when Start was clicked
+    const p = pv || {}, nx = (p.nights || [])[0], v = {...schedBody()};
+    v.margin_s = (v.margin_min || 0) * 60;
+    const again = tabs.filter(x => scheduleOf(x.camera)).map(x => (camOf(x.camera) || {}).name || x.camera);
+    const top = `<p><b>${many ? `Each of the ${tabs.length} cameras records` : 'The camera records'} a night every evening by itself</b>, from dusk to dawn: ${periodText(v)}.<br>` +
+      (nx ? `${!nx.now ? 'First night' : camBusy($('#f_cam').value) ? 'The night going on, already being recorded' : 'The night going on starts at once'}: ${nightText(nx)}. ` : '') +
+      `The checks below are those of this first night; each evening they are made again.<br>The nights go on when this page is closed, when the dashboard stops and after a restart of the machine. ` +
+      `To end them: <b>Stop</b> in the header, or Monitor, Scheduled nights.</p>` +
+      (again.length ? `<p class="lvl warn">${esc(again.join(', '))}: ${again.length > 1 ? 'these cameras have' : 'this camera has'} a schedule already. The new one replaces it: a night that records now goes on, the new choices are for the next night.</p>` : '');
+    if (!await ask({title: nBad ? 'Schedule anyway?' : many ? `Schedule ${tabs.length} cameras?` : 'Schedule every night?', html: top + html.replace(/<tr><td>Stops<\/td>.*?<\/tr>/, '').replace(/<tr><td>After a reboot<\/td>.*?<\/tr>/, ''),
+                    danger: nBad > 0, yes: nBad ? 'Schedule despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
+    $('#startMsg').textContent = 'making the schedule…';
+    const res = await scheduleAll(tabs, fd);
+    $('#startMsg').textContent = '';
+    let ok = 0;
+    res.forEach(({camera, r}) => {
+      const name = r.camera_name || (camOf(camera) || {}).name || camera;
+      if (r.error) notify('error', `Camera ${name}: not scheduled: ${r.error}`, 30000);
+      else { ok++; notify('ok', `Camera ${name} scheduled: next night ${r.next ? r.next.date + ', ' + String(r.next.start).slice(11, 16) + ' → ' + String(r.next.end).slice(11, 16) + ' UTC' : 'to come'}`); }
+    });
+    await poll();
+    if (ok) document.querySelector('nav button[data-tab=mon]').click();
   }
   // ---------------- camera config (the Viewer) ----------------
   $('#camBtn').onclick = () => busy($('#camBtn'), async () => {

@@ -119,6 +119,10 @@ def check(p, known="ask"):
         out["options"] = text
         out["ext_margin"] = _num(p.get("ext_margin", 15), 0, 500, True, "frames around a meteor")
         out["clips"] = str(p.get("clips", True)).strip().lower() not in ("false", "0", "no", "off", "none", "")
+        rh = _num(p.get("restart_h") or 0, 0, 168, False, "restart of FMDT (hours)")
+        if 0 < rh < 0.25:
+            raise ValueError("restart of FMDT: 0 (never), or 0.25 h at least")
+        out["restart_h"] = rh
         sh = str(p.get("fmdt_shift", "auto")).strip().lower() or "auto"
         out["fmdt_shift"] = sh if sh == "auto" else _num(sh, 0, 16, True, "FMDT shift")
         bl = str(p.get("fmdt_black", "auto")).strip().lower() or "auto"

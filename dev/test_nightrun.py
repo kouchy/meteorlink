@@ -239,6 +239,42 @@ def test_fmdt_crash_loop(tmp):
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
 
 
+def test_fmdt_periodic_restart(tmp):
+    """restart_h of the preset: the runner starts a new run of FMDT every period, the recording going on; never a
+    failure of FMDT, never close to the end of the night, never while FMDT is stopped from Campaign."""
+    state, out, _ = setup(tmp, fmdt={"restart_s": 6})
+    f = nightrun.files(state)
+    pr = start(state)
+    t0 = time.time()
+    wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 1, what="FMDT run 1")
+    r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 2 and run_of(state), timeout=30, what="FMDT run 2, by itself")
+    assert time.time() - t0 >= 6 and r["fmdt"]["quick_failures"] == 0 and r["status"] == "running", r
+    r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 3 and run_of(state), timeout=30, what="FMDT run 3, by itself")
+    assert r["fmdt"]["quick_failures"] == 0 and r["fmdt"]["state"] == "running", r["fmdt"]
+    log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert log.count("the periodic restart of its preset") == 2 and "quick failure" not in log, log
+    open(f["paused"], "w").close()   # stopped from Campaign: the period does not start it again
+    pr.send_signal(signal.SIGUSR1)
+    wait_for(lambda: (run_of(state).get("fmdt") or {}).get("state") == "paused", what="FMDT paused")
+    time.sleep(8)
+    assert run_of(state)["fmdt"]["run"] == 3 and run_of(state)["fmdt"]["state"] == "paused"
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    acq = open(os.path.join(out, "acquisition", "acquisition.log")).read()   # the driver was asked: twice by the period, once for the pause
+    assert acq.count("FMDT restart requested (SIGUSR1)") == 3, acq
+    # close to the end of the night: left alone
+    sub = os.path.join(tmp, "end")
+    state, out, _ = setup(sub, fmdt={"restart_s": 4}, until=until_in(20))
+    pr = start(state)
+    assert pr.wait(60) == 0 and run_of(state)["status"] == "finished"
+    assert run_of(state)["fmdt"]["run"] == 1 and "periodic restart" not in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    # the period of a preset: hours, a quarter of an hour at least, off by default
+    rn = nightrun.Runner.__new__(nightrun.Runner)
+    for preset, want in (({}, 0), ({"restart_h": 0}, 0), ({"restart_h": 2}, 7200), ({"restart_h": 0.01}, 900), ({"restart_h": "x"}, 0), ({"restart_h": -1}, 0)):
+        rn.plan = {"fmdt": {"preset": preset}}
+        assert rn.fmdt_period() == want, (preset, rn.fmdt_period())
+
+
 def test_fmdt_live_and_pause(tmp):
     state, out, _ = setup(tmp)
     f = nightrun.files(state)
@@ -798,7 +834,7 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts, test_new_start_packs_the_runs_left,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
-         test_early_usr1, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
+         test_early_usr1, test_fmdt_periodic_restart, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
          test_time_log, test_time_log_without_gps, test_time_log_off]
 
 

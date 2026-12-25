@@ -8,8 +8,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
-- **Scheduled nights** (no page yet: `POST /api/schedule`): a night every evening for a camera, started at dusk and
-  ended at dawn by a scheduler in its own systemd unit, between two dates or without end. The night is computed from
+- **FMDT preset**: *Restart FMDT every (h)* starts a new run of FMDT by itself during the night (FMDT slows down as
+  its run gets long); off by default.
+- **Logs**: the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers):
+  click a service of the table.
+- **Scheduled nights** (Start, *Schedule: Every night*): a night every evening for a camera, started at dusk and
+  ended at dawn by a scheduler in its own systemd unit, between two dates or without end. Monitor lists the schedules
+  with their next night and their last evenings, and cancels them; **Machine, Site** holds the position typed. The night is computed from
   the position of the site (the GPS, or a position typed: `POST /api/machine/site`) for the civil, the nautical or the
   astronomical twilight, with a margin. An evening without night, or whose night could not start, is skipped and said.
 - Machine > Processor: a third mode, **Performance during nights**: the processor is set to Performance at full
@@ -87,6 +92,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Stop** (header): with several cameras or a schedule, one window lists the nights that record and the schedules;
+  tick what to stop, its button says what it will do. One night and no schedule: this night is ticked already.
 - The per-frame logs of FMDT are removed from the internal disk once the night runner has packed them into
   `frame_logs.logz` and verified it against them, byte for byte (they were left in place: about a million files per
   night). By hand: `tools/logz.py pack-night NIGHT --remove-logs`; without the option nothing is removed.

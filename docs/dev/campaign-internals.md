@@ -170,8 +170,10 @@ Each step in detail: [launch and nightctl](modules/campaign.md#launch-and-nightc
 
 ## Scheduled nights
 
-A schedule records a night every evening for one camera, from dusk to dawn, between two dates or without end. It has
-no page yet: `POST /api/schedule` creates it ([HTTP API](api.md)).
+A schedule records a night every evening for one camera, from dusk to dawn, between two dates or without end. Start
+makes it (**Schedule**, *Every night*: one `POST /api/schedule` per tab), Monitor lists them and cancels them, the
+Stop button of the header stops nights and cancels schedules in one window (`static/app/schedule.js`). The status
+carries them (`schedules` in `/api/status`), and what is wrong with them as alerts (`schedule.problems`).
 
 - **The schedule** is a file, `STATE_DIR/nights/<runner>/schedule.json`: what Start sends for a night (camera,
   settings, FMDT preset, folder of the nights), the first and the last evening, the twilight (`civil`, `nautical`,
@@ -481,13 +483,19 @@ follow the left of the picture for an accident, the bottom right for a crash loo
 
 ![When FMDT ends: asked for, or after 60 seconds or more, it is started again after 1.5 seconds; after less, it is started again after 2, 4, 8 then 16 seconds; the fifth quick failure in a row gives it up, the recording going on, until Try FMDT again is clicked](../assets/diagrams/dev-campaign-fmdt-restarts.svg){ width="100%" }
 
+A preset can ask for a **periodic restart** (`restart_h`, hours; `Runner.fmdt_period`): FMDT keeps every track of its
+run and goes through them at each frame, so a long run slows down. After that long, the runner asks the driver to
+close the FIFO as for new values (SIGUSR1); FMDT ends cleanly, a new run starts, and the run that ended is packed. It
+is never a failure of FMDT, never done in the last five minutes of the night, nor while FMDT is stopped from Monitor.
+
 An FMDT given up raises the same kind of error as a night that stopped. The wait doubles so that a crash loop does not
 load the machine, and one run of a minute is enough to forget the failures before it (`Runner.fmdt_ended`).
 
 **Stop night** (header) ends the night cleanly: the driver closes its segments, FMDT writes its tracks and the summary
-appears in Monitor. When several cameras record, **Stop nights…** asks which ones (the one shown in Monitor is
-ticked), or all of them; the others go on. While it stops, the button becomes **■ Stopping… (force)**; clicking it
-offers to **force the stop**: the camera driver is killed at once (the segment being written may be cut). A driver
+appears in Monitor. When several cameras record, or a camera has a schedule, the button reads **Stop…** and one
+window lists the nights that record and the schedules. Without any schedule, the night shown in Monitor is ticked;
+with one, nothing is. Its button says what it will do, and **Everything** ticks it all. The others go on. A night
+that is stopping is listed apart; ticking it there **forces the stop**: the camera driver is killed at once (the segment being written may be cut). A driver
 that has not ended 4 min after the stop is killed by the night runner anyway. The end of the night works in the same
 way: the runner stops the driver cleanly at the time set.
 

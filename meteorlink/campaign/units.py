@@ -1,5 +1,5 @@
 """The systemd units the campaign relies on, as systemd tells them now (Logs): the dashboard, the night runner of each
-camera, and the services of the machine that keep the clock and the network. Read-only (systemctl show)."""
+camera, the scheduler of the nights of each camera that has a schedule, and the services of the machine that keep the clock and the network. Read-only (systemctl show)."""
 
 import shutil
 
@@ -50,6 +50,9 @@ def _read():
     for rid in nightctl.runner_ids():
         cam = (nightctl.plan(rid) or {}).get("camera_name")
         what[nightctl.unit_of(rid)] = "night of %s" % cam if cam else "night"
+    from meteorlink.campaign import schedule
+    for v in schedule.views()["schedules"]:   # the scheduler of the nights of each camera that has a schedule
+        what[v["unit"]] = "schedule of %s" % (v.get("camera_name") or v["runner"])
     units = []
     for user, wanted in ((True, what), (False, dict(SYSTEM))):
         for d in _show(wanted, user):
@@ -58,7 +61,7 @@ def _read():
             on = d.get("ActiveState") in ("active", "deactivating")
             units.append({"unit": d["Id"], "user": user, "what": wanted.get(d["Id"], d.get("Description")),
                           "active": d.get("ActiveState"), "sub": d.get("SubState"), "result": d.get("Result"),
-                          "enabled": d.get("UnitFileState"), "restarts": int(d.get("NRestarts") or 0), "level": level(d),
+                          "enabled": d.get("UnitFileState"), "journal": user or d["Id"].startswith(("chrony", "gpsd")), "restarts": int(d.get("NRestarts") or 0), "level": level(d),
                           "since": stamp(d.get("ActiveEnterTimestamp" if on else "InactiveEnterTimestamp"))})
     return {"systemd": True, "units": units}
 

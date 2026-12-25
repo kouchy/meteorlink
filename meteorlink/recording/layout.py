@@ -917,12 +917,19 @@ def run_meteor_count(run_dir):
     return int(found[-1]) if found else None
 
 
+def run_order(name):
+    """Sorts the runs of a night as they were made: "<launch>_run_<n>" by launch, then by n as a number (run_10 after
+    run_9: a night whose FMDT is restarted every hour has more than nine)."""
+    launch, _, n = name.rpartition("_run_")
+    return (launch, int(n)) if n.isdigit() else (name, 0)
+
+
 def meteors_without_clips(out):
     """{run folder name: meteors counted} for the runs of this night that write no clip. Only the last run may still
     be going on: the others are read once."""
     runs = Paths(out).runs
     try:
-        names = sorted(n for n in os.listdir(runs) if "_run_" in n)
+        names = sorted((n for n in os.listdir(runs) if "_run_" in n), key=run_order)
     except OSError:
         return {}
     res = {}
