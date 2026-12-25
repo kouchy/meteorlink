@@ -32,11 +32,12 @@ refuse_root
 DONE_LIST=""; KEPT_LIST=""; RELOAD_USER=0
 
 NIGHT_UNIT="$HOME/.config/systemd/user/meteorlink-night@.service"     # written by Campaign, not by install.sh
+SCHED_UNIT="$HOME/.config/systemd/user/meteorlink-schedule@.service"   # written by Campaign too
 OLD_NIGHT_UNIT="$HOME/.config/systemd/user/meteorlink-night.service"  # the one runner of before
 if [ ! -e "$NIGHT_UNIT" ] && [ -e "$OLD_NIGHT_UNIT" ]; then NIGHT_UNIT="$OLD_NIGHT_UNIT"; fi
 if [ ! -s "$MANIFEST" ]; then
     say "nothing recorded in $MANIFEST: install.sh put nothing in place here"
-    [ "$PURGE" = 1 ] || [ -e "$NIGHT_UNIT" ] || exit 0
+    [ "$PURGE" = 1 ] || [ -e "$NIGHT_UNIT" ] || [ -e "$SCHED_UNIT" ] || exit 0
 else
     say "Recorded by install.sh ($MANIFEST):"
     sed 's/^/    /' "$MANIFEST"
@@ -56,12 +57,26 @@ for id in $REV; do
     say ""
 done
 
+# the unit of the schedulers of the nights: written by Campaign when a schedule starts (one instance per camera)
+# (before the night runner: a scheduler that lives would write the unit of the nights again)
+if [ -e "$SCHED_UNIT" ] && [ -z "$ONLY" ]; then
+    say "[schedule-unit] the schedulers of the nights of Campaign ($SCHED_UNIT)"
+    INSTANCES="$(systemctl --user list-units --all --plain --no-legend 'meteorlink-schedule@*.service' 2> /dev/null | awk '{ print $1 }')
+$(ls "$HOME/.config/systemd/user/default.target.wants" 2> /dev/null | grep '^meteorlink-schedule@' || true)"
+    if confirm "    Stop the schedules and remove $SCHED_UNIT? (a night being recorded goes on)" y; then
+        for u in $(printf '%s\n' $INSTANCES | sort -u); do run systemctl --user disable --now "$u" || true; done
+        run rm -f "$SCHED_UNIT" && did "removed $SCHED_UNIT"
+        run systemctl --user daemon-reload || true
+    else kept "$SCHED_UNIT"; fi
+    say ""
+fi
+
 # the unit of the night runner: Campaign writes it at each start of a night (not install.sh, so not in the manifest)
 if [ -e "$NIGHT_UNIT" ] && [ -z "$ONLY" ]; then
     say "[night-unit] the night runner of Campaign ($NIGHT_UNIT)"
     # one instance per camera (meteorlink-night@<runner>.service), and the unit of before
     INSTANCES="$(systemctl --user list-units --all --plain --no-legend 'meteorlink-night@*.service' 2> /dev/null | awk '{ print $1 }')
-$(ls "$HOME/.config/systemd/user/default.target.wants" 2> /dev/null | grep '^meteorlink-night@')"
+$(ls "$HOME/.config/systemd/user/default.target.wants" 2> /dev/null | grep '^meteorlink-night@' || true)"
     NIGHT_BUSY=0
     for u in meteorlink-night.service $INSTANCES; do
         case "$(unit_state --user is-active "$u")" in active|activating|reloading|deactivating) NIGHT_BUSY=1 ;; esac

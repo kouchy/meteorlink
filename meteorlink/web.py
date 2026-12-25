@@ -24,7 +24,7 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign import campresets, disks, drivers, nightctl, presets
+from meteorlink.campaign import campresets, checks, disks, drivers, nightctl, presets, schedule, site
 from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
@@ -263,6 +263,14 @@ class Handler(BaseHTTPRequestHandler):
         """/api/machine/cores: the cores kept for the cameras, the choice and those in use (cores.state)."""
         return self.send_json(200, cores.state(STATE_DIR))
 
+    def get_site(self, q):
+        """/api/machine/site: the position typed, what the GPS says, the one the schedules use (site.state)."""
+        return self.send_json(200, site.state(checks.GPS.get()))
+
+    def get_schedule(self, q):
+        """/api/schedule: the schedules of the cameras, and what their schedulers noted (schedule.views)."""
+        return self.send_json(200, schedule.views())
+
     def get_timesource(self, q):
         """/api/machine/timesource: the time source chosen (GPS or Internet) and what chrony uses (timesource.state)."""
         return self.send_json(200, timesource.state())
@@ -441,6 +449,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
         "/api/machine/cpu": get_cpu, "/api/machine/cores": get_cores, "/api/machine/timesource": get_timesource,
+        "/api/machine/site": get_site, "/api/schedule": get_schedule,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
@@ -534,6 +543,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/cpu": cpu.change,
                   "/api/machine/cores": lambda p: cores.change(p, STATE_DIR),
+                  "/api/machine/site": lambda p: site.change(p, checks.GPS.get()), "/api/schedule": schedule.create, "/api/schedule/stop": schedule.stop,
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/machine/net/known": netconf.api_known,

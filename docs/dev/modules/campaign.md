@@ -25,6 +25,8 @@ status, the logs.
 | [`meteorlink.campaign.presets`](#meteorlink.campaign.presets) | FMDT presets: one JSON file each, every setting FMDT gets during a night for one sensor and one lens. |
 | [`meteorlink.campaign.procs`](#meteorlink.campaign.procs) | The processes of the night, from what the night runner says, and those of the preview. |
 | [`meteorlink.campaign.recordinghost`](#meteorlink.campaign.recordinghost) | What MeteorLink Campaign answers to recording/ (see recording/host.py): the nights are on the disks, one may be running. |
+| [`meteorlink.campaign.schedule`](#meteorlink.campaign.schedule) | Scheduled nights: every evening the night of a camera is started at dusk and ends at dawn, by itself. |
+| [`meteorlink.campaign.site`](#meteorlink.campaign.site) | Where the machine is: the position the scheduled nights are computed from. |
 | [`meteorlink.campaign.status`](#meteorlink.campaign.status) | Status of the night for the Monitor tab: machine load, paths, alerts, everything /api/status returns. |
 | [`meteorlink.campaign.twilight`](#meteorlink.campaign.twilight) | When is it night: the dusk and the dawn of an evening, from the date, the position and how dark it must be. |
 | [`meteorlink.campaign.units`](#meteorlink.campaign.units) | The systemd units the campaign relies on, as systemd tells them now (Logs tab). |
@@ -410,6 +412,16 @@ the real dashboard before and after a change.
       heading_level: 3
 
 ::: meteorlink.campaign.recordinghost
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.campaign.schedule
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.campaign.site
     options:
       show_root_heading: true
       heading_level: 3

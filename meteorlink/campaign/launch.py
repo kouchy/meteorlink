@@ -5,9 +5,12 @@ writes the plan of the night and starts the night runner in its own systemd unit
 the night does not depend on the dashboard.
 """
 
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
+import tempfile
 import threading
 import time
 
@@ -21,6 +24,7 @@ from meteorlink.machine import cores, cpu
 from meteorlink.recording import layout
 
 START_LOCK = threading.Lock()
+START_LOCK_S = 180   # how long a start waits for the start of another process (the scheduler of another camera)
 END_MAX_H = 48      # an end moved further away than this is a mistake of date
 START_GRACE_S = 30  # a night started less than this ago may not show its runner yet
 NO_FOLDER = "no folder of the nights yet: choose one in Machine > Disks and folders"
@@ -34,7 +38,7 @@ def start_night(p):
     try:
         if isinstance(p.get("cameras"), list):
             return start_several(p)
-        return _start_night(p)
+        return _start_night(p)   # (by hand: never as a night of a schedule)
     finally:
         START_LOCK.release()
 
@@ -144,8 +148,14 @@ def plan_of(p):
     settings, err = drivers.check_settings(d, p.get("settings") or {})
     if err:
         return None, err
-    sfile = drivers.settings_file(os.path.join(nightctl.files()["dir"], "check_settings.toml"), d, settings)
-    chk = drivers.check(d, cam["id"], sfile)
+    os.makedirs(nightctl.files()["dir"], exist_ok=True)   # a file of its own: the scheduler of each camera checks too
+    fd, sfile = tempfile.mkstemp(prefix="check_settings.", suffix=".toml", dir=nightctl.files()["dir"])
+    os.close(fd)
+    try:
+        chk = drivers.check(d, cam["id"], drivers.settings_file(sfile, d, settings))
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(sfile)
     bad = [c for c in chk["checks"] if c["level"] == "error"]
     if bad:
         return None, "; ".join("%s: %s" % (c["name"], c["detail"]) for c in bad[:3])
@@ -253,8 +263,32 @@ def recording_options(p, default_ram_mb=None):
     return rec, None
 
 
-def _start_night(p):
-    """One camera: its own runner. Refused when this camera, or the folder of its night, records already."""
+def _start_night(p, scheduled=None):
+    """One camera: its own runner. Refused when this camera, or the folder of its night, records already, and by hand
+    when the camera has a schedule (schedule.py). scheduled: what the scheduler adds to the plan of its nights ({site,
+    schedule}); such a night is resumed after a restart of the machine. One start at a time on the machine, whichever
+    process asks: the dashboard, or the scheduler of each camera (they all start at the same dusk)."""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    fd = os.open(os.path.join(STATE_DIR, "start.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        t0 = time.monotonic()
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() - t0 > START_LOCK_S:   # a start that hangs (a disk that no longer answers)
+                    if not scheduled:
+                        return 409, {"error": "another night has been starting for %d s: try again" % START_LOCK_S}
+                    print("start: another start has held the lock for %d s, this night starts without it" % START_LOCK_S, flush=True)
+                    break
+                time.sleep(0.5)
+        return _start_night_locked(p, scheduled)
+    finally:
+        os.close(fd)
+
+
+def _start_night_locked(p, scheduled):
     nights = current_nights()
     busy = [n for n, _, _ in nights if n["running"] or n.get("status") == "stopping"]
     if any(n.get("camera_key") and n["camera_key"] == p.get("camera") for n in busy):
@@ -276,11 +310,23 @@ def _start_night(p):
     rid = nightctl.rid_for(plan.get("camera_key"), plan.get("camera_name"))
     if any(n.get("runner") == rid for n in busy):
         return 409, {"error": "the runner %s records already" % rid}
+    if scheduled:
+        plan.update(site=scheduled.get("site"), schedule=scheduled.get("schedule"), restart_after_reboot=True)
+    else:
+        from meteorlink.campaign import schedule
+        if schedule.active(rid):
+            return 409, {"error": "camera %s has a schedule: its nights start by themselves. Stop the schedule to start "
+                                  "a night by hand" % (plan.get("camera_name") or p.get("camera"))}
     set_end_override(rid, None)
     try:
         cpu.sync(night=True)   # "performance during the nights": before the camera starts (the watch of cpu.py undoes it if the start fails)
     except Exception as e:
         print("processor: %s" % e, flush=True)
+    if scheduled:   # its schedule was stopped or replaced while this start went on: not its night any more
+        from meteorlink.campaign import schedule
+        now_s = schedule.read(rid)
+        if now_s.get("stopped") or now_s.get("schedule_id") != (scheduled.get("schedule") or {}).get("id"):
+            return 409, {"error": "the schedule was stopped or replaced while its night started"}
     plan_id, err = nightctl.start(plan, rid)
     if err:
         return 500, {"error": err}

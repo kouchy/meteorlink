@@ -60,9 +60,18 @@ def runner_ids():
 
 
 def rid_for(key, name):
-    """The runner of a camera ("driver:id"): the one that recorded it last, else a new id made of its name."""
+    """The runner of a camera ("driver:id"): the one that recorded it last, or the one of its schedule (schedule.py: a
+    camera may have a schedule before its first night), else a new id made of its name."""
     for rid in runner_ids():
         if rid and plan(rid).get("camera_key") == key:
+            return rid
+    try:
+        names = sorted(os.listdir(nights_dir()))
+    except OSError:
+        names = []
+    for rid in names:
+        if re.fullmatch(nightrun.RUNNER_RE, rid) and \
+                (nightrun.read_json(os.path.join(nights_dir(), rid, "schedule.json"), {}) or {}).get("camera_key") == key:
             return rid
     base = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", (name or "camera").lower())).strip("-")[:40] or "camera"
     if not re.match(r"[a-z0-9]", base):

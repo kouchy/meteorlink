@@ -586,7 +586,8 @@ def size_of(text):
     return w, h
 
 
-def main(argv=None):
+def arguments(argv=None):
+    """(the parser, the options): what the bench is asked (another test that needs a bench takes them from here)."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--nights", type=int, default=20, help="how many nights (default 20)")
     ap.add_argument("--night-s", type=float, default=25.0, help="how long a night records, in seconds (default 25: three segments)")
@@ -607,7 +608,11 @@ def main(argv=None):
     ap.add_argument("--pack-wait-s", type=float, default=60.0, help="time left to the packing of the logs of FMDT")
     ap.add_argument("--settle-s", type=float, default=1.0, help="wait before the measures of a night")
     ap.add_argument("--strict", action="store_true", help="exit code 1 when a quantity that should be bounded grows, or something went wrong")
-    a = ap.parse_args(argv)
+    return ap, ap.parse_args(argv)
+
+
+def main(argv=None):
+    ap, a = arguments(argv)
     if a.report:
         rows = read_csv(a.report)
         bad, wrong = report(rows), troubles(rows)

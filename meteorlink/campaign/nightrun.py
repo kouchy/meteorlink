@@ -847,6 +847,8 @@ class Runner:
             "model": p.get("camera_model"), "serial": p.get("camera_serial"), "label": p.get("camera_label"),
             "simulated": bool(p.get("simulated")), "launch": launch,
             "camera_key": "%s:%s" % ((p.get("driver") or {}).get("name"), public_id(p.get("camera")))})
+        if p.get("schedule"):   # a night of a schedule: its evening, the twilight, and the position it was computed from
+            write_json(os.path.join(P.config, "schedule.json"), dict(p["schedule"], site=p.get("site")))
         with open(self.f["settings"], "w") as fo:
             fo.write(toml_text(p.get("settings") or {}, "settings of the camera, written by the night runner of MeteorLink"))
         if how == "resume" and p.get("camera"):   # after a restart of the machine the camera may not be seen yet

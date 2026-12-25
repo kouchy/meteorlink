@@ -1,0 +1,698 @@
+#!/usr/bin/env python3
+"""The scheduled nights: the position of the site (campaign/site.py) and the scheduler (campaign/schedule.py).
+
+The scheduler is given a clock and a machine of the test (the position, the start of a night, what its runner says):
+every decision is checked at chosen times of chosen evenings, in Paris and in Tromso. The last part runs the real
+thing: a real dashboard, a schedule sent to it for a place where it is night now, the scheduler it starts, the night
+that follows, Stop night, then the end of the schedule.
+"""
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+import time
+
+TMP = tempfile.TemporaryDirectory(prefix="schedule_test_")
+os.environ.update(HOME=TMP.name, XDG_CONFIG_HOME=os.path.join(TMP.name, "config"), XDG_STATE_HOME=os.path.join(TMP.name, "state"))
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+from meteorlink.campaign import nightrun, schedule, site, twilight  # noqa: E402
+
+FAILED = []
+N = [0]
+
+
+def check(what, ok, detail=""):
+    N[0] += 1
+    print("  %s  %s" % ("ok  " if ok else "FAIL", what))
+    if not ok:
+        FAILED.append(what)
+        if detail != "":
+            print("        %s" % (detail,))
+
+
+def utc(s):
+    return dt.datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp()
+
+
+PARIS = {"lat": 48.85, "lon": 2.35, "alt": 35.0, "source": "typed", "since": None}
+TROMSO = {"lat": 69.65, "lon": 18.96, "alt": None, "source": "gps", "since": None}
+
+
+def test_site():
+    check("no position typed: none, not forced", site.config() == {"lat": None, "lon": None, "alt": None, "force": False})
+    pos, why = site.position(None)
+    check("no GPS, nothing typed: no position, and why", pos is None and "Machine > Site" in why, why)
+    fix = {"mode": 3, "lat": 51.4769, "lon": -0.0005, "alt": 45.0}
+    pos, why = site.position(fix)
+    check("a fix of the GPS is the position", why is None and (pos["lat"], pos["lon"], pos["alt"], pos["source"]) == (51.4769, -0.0005, 45.0, "gps"), pos)
+    check("... not kept as the last fix unless asked", site.position(None)[0] is None)
+    for bad in ({"mode": 1, "lat": 51.4769, "lon": -0.0005}, {"mode": 3, "lat": None, "lon": -0.0005}, {"mode": 3, "lat": 95, "lon": -0.0005}, {"mode": 3}, {}, None,
+                {"mode": 3, "lat": float("nan"), "lon": -0.0005}, {"mode": 2, "lat": True, "lon": -0.0005}):
+        if site.position(bad)[0] is not None:
+            check("no fix, or a fix without a position, is not a position: %r" % (bad,), False)
+    check("no fix, a fix without a position, a position out of range: not a position", True)
+    site.position(fix, remember=True)
+    pos, why = site.position({"mode": 1})
+    check("the GPS lost its fix, nothing typed: its last fix, said so with its date", pos and pos["source"] == "last gps fix" and pos["since"]
+          and (pos["lat"], pos["lon"]) == (51.4769, -0.0005), pos)
+    for bad, word in (({"lat": 91, "lon": 2}, "latitude"), ({"lat": 48, "lon": 181}, "longitude"), ({"lat": "48", "lon": 2}, "latitude"),
+                      ({"lat": 48, "lon": 2, "alt": 99999}, "altitude"), ({"lat": 48, "lon": 2, "force": "yes"}, "force"), ({}, "latitude"),
+                      ({"lat": True, "lon": 2}, "latitude")):
+        code, r = site.change(bad)
+        if code != 400 or word not in r.get("error", ""):
+            check("refused: %r" % (bad,), False, r)
+    check("a position typed that is wrong is refused, nothing written", not os.path.exists(site.conf_path()))
+    code, r = site.change({"lat": 48.85, "lon": 2.35, "alt": 35})
+    check("a position typed is kept", code == 200 and site.config() == {"lat": 48.85, "lon": 2.35, "alt": 35.0, "force": False}, r)
+    check("the GPS has a fix: the GPS wins", site.position(fix)[0]["source"] == "gps")
+    check("the GPS has none: the position typed, before the last fix", site.position({"mode": 0})[0]["source"] == "typed"
+          and site.position(None)[0]["lat"] == 48.85)
+    site.change({"lat": 48.85, "lon": 2.35, "force": True})
+    pos = site.position(fix)[0]
+    check("forced: the position typed even with a fix", pos["source"] == "typed (forced)" and pos["lat"] == 48.85 and pos["alt"] is None, pos)
+    st = site.state(fix)
+    check("the state for the page: typed, gps, used", st["typed"]["force"] is True and st["gps"]["lat"] == 51.4769 and st["used"]["source"] == "typed (forced)"
+          and st["why_none"] is None, st)
+    with open(site.conf_path(), "w") as f:
+        f.write("{not json")
+    check("a file that cannot be read: no position typed", site.config()["lat"] is None)
+    code, r = site.change({"clear": True})
+    check("cleared: back to the GPS, then to its last fix", code == 200 and not os.path.exists(site.conf_path()) and site.position(None)[0]["source"] == "last gps fix")
+    os.remove(os.path.join(site.STATE_DIR, site.LAST_FIX))
+
+
+class Machine:
+    """The machine of a test: its clock, its position, and a camera whose nights start and end when the test says."""
+
+    def __init__(self, pos=PARIS):
+        self.t, self.pos, self.why, self.clock = 0.0, pos, None, True
+        self.rec, self.state, self.starts, self.answer, self.disabled, self.k = False, {}, [], None, 0, 0
+        self.pl, self.sync, self.dies, self.mounts = {}, True, False, 0
+
+    def now(self): return self.t
+    def position(self): return (self.pos, None) if self.pos else (None, self.why or "no position")
+    def clock_ok(self, strict=False): return self.sync if strict else self.clock
+    def running(self): return self.rec
+    def run_state(self): return self.state
+    def plan(self): return self.pl
+    def disable(self): self.disabled += 1
+    def mount(self): self.mounts += 1
+
+    def start(self, request, extra):
+        self.starts.append((self.t, request, extra))
+        if self.answer:
+            return self.answer
+        self.k += 1
+        self.rec, self.state = True, {"plan_id": "plan%d" % self.k, "status": "running"}
+        self.pl = dict(extra, plan_id="plan%d" % self.k, until=request["until"], out="/nights/%s/cam" % request["night"])
+        if self.dies:   # the scheduler is killed here: the night runs, nothing of it is noted
+            raise SystemExit(0)
+        return 200, {"ok": True, "out": "/nights/%s/cam" % request["night"]}
+
+    def ends(self, status="finished", outcome="its end time"):
+        self.rec = False
+        self.state = dict(self.state, status=status, **({"outcome": outcome} if status == "finished" else {"error": outcome}))
+
+
+def program(rid, m, **sch):
+    s, err = schedule.check(sch)
+    assert not err, err
+    nightrun.write_json(schedule.paths(rid)[0], dict(s, schedule_id="id-" + rid, runner=rid, request={"camera": "soak:cam0", "compress": "none"}))
+    return schedule.Scheduler(rid, m, m.now)
+
+
+def test_evenings():
+    m = Machine()
+    sc = program("cam-a", m, first="2026-12-13", last="2026-12-14")
+    n13 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35)
+    n14 = twilight.night(dt.date(2026, 12, 14), 48.85, 2.35)
+    m.t = utc("2026-12-13 14:00:00")
+    d = sc.step()
+    nt = schedule.notes("cam-a")
+    check("in the afternoon: waits, says the night to come and the position it is computed from",
+          0 < d <= schedule.TICK_S and not m.starts and nt["status"] == "waiting" and nt["next"]["date"] == "2026-12-13"
+          and abs(nt["next"]["start"] - n13["start"]) < 1 and nt["next"]["site"]["source"] == "typed", nt)
+    m.t = n13["start"] - 7
+    check("seven seconds before the dusk: sleeps seven seconds, not a whole look", abs(sc.step() - 7) < 0.01 and not m.starts)
+    m.t = n13["start"] + 0.5
+    sc.step()
+    t, req, extra = m.starts[0]
+    check("at the dusk: the night of the evening is started, as Start would, with its end at the dawn",
+          len(m.starts) == 1 and req["night"] == "2026-12-13" and req["camera"] == "soak:cam0"
+          and req["until"] == schedule.until_text(n13["end"]) and abs(utc(req["until"].replace("T", " ")) - n13["end"]) <= 1, req)
+    check("... its plan says the evening, the twilight, the dusk and the dawn, and the position",
+          extra["schedule"]["date"] == "2026-12-13" and extra["schedule"]["twilight"] == "nautical" and extra["schedule"]["dusk"] == n13["dusk"]
+          and extra["site"]["lat"] == 48.85 and extra["schedule"]["id"] == "id-cam-a", extra)
+    nt = schedule.notes("cam-a")
+    check("... noted: recording, the plan of the night", nt["status"] == "recording" and nt["history"]["2026-12-13"]["plan_id"] == "plan1", nt)
+    for k in range(1, 40):
+        m.t = n13["start"] + 900 * k
+        if m.t >= n13["end"]:
+            break
+        sc = schedule.Scheduler("cam-a", m, m.now)   # (a scheduler killed and started again at any time)
+        if sc.step() != schedule.TICK_S:
+            check("during the night: nothing but waiting", False)
+    check("all night long, even started again: one start only", len(m.starts) == 1)
+    m.t = n13["end"] + 20
+    m.ends()
+    d = sc.step()
+    e = schedule.notes("cam-a")["history"]["2026-12-13"]
+    check("the night ended: noted with how, and the scheduler starts itself again", d == "again" and e["outcome"] == "finished" and e["done"] is True
+          and e["detail"] == "its end time", e)
+    sc = schedule.Scheduler("cam-a", m, m.now)
+    d = sc.step()
+    nt = schedule.notes("cam-a")
+    check("in the morning: waits for the next evening", d == schedule.TICK_S and nt["next"]["date"] == "2026-12-14" and len(m.starts) == 1, nt.get("next"))
+    # the second night: started late (the machine was off at dusk), stopped from Campaign in the middle
+    m.t = n14["start"] + 3 * 3600
+    sc.step()
+    check("the machine was off at dusk: the night is started when the scheduler comes back", len(m.starts) == 2 and m.starts[1][1]["night"] == "2026-12-14")
+    m.t += 3600
+    m.ends(outcome="stopped from Campaign")
+    check("stopped from Campaign: done for this evening", sc.step() == "again" and schedule.notes("cam-a")["history"]["2026-12-14"]["done"] is True)
+    m.t += 60
+    check("... the night is not started again, and the schedule ends: its last evening is past", sc.step() is None and len(m.starts) == 2
+          and schedule.notes("cam-a")["status"] == "ended" and m.disabled == 1 and not schedule.active("cam-a"))
+    check("... still ended at the next look", sc.step() is None and len(m.starts) == 2)
+    # the clock steps back a day: an evening done is not recorded again
+    nightrun.write_json(schedule.paths("cam-a")[0], dict(schedule.read("cam-a"), last=None))
+    m.t = n13["start"] + 600
+    d = sc.step()
+    check("the clock steps back to an evening that was recorded: nothing started", d == schedule.TICK_S and len(m.starts) == 2
+          and schedule.notes("cam-a")["next"]["date"] == "2026-12-15", schedule.notes("cam-a").get("next"))
+
+
+def test_failures():
+    m = Machine()
+    sc = program("cam-b", m, first="2026-12-13")
+    n13 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35)
+    # no camera at dusk
+    m.answer = (400, {"error": "camera soak:cam0: the soak driver does not see it now"})
+    m.t = n13["start"] + 1
+    sc.step()
+    nt = schedule.notes("cam-b")
+    check("the night cannot start: said, tried again later", len(m.starts) == 1 and nt["status"] == "waiting" and "does not see it" in nt["error"]
+          and nt["history"]["2026-12-13"]["retry_at"] == m.t + schedule.RETRY_S, nt)
+    m.t += schedule.RETRY_S - 10
+    check("... not before RETRY_S", sc.step() <= 10.01 and len(m.starts) == 1)
+    m.t += 11
+    m.answer = None
+    sc.step()
+    check("... then it is: the camera is back, the night starts", len(m.starts) == 2 and schedule.notes("cam-b")["status"] == "recording"
+          and schedule.notes("cam-b")["history"]["2026-12-13"]["tries"] == 2)
+    # the night fails while recording, then its runner disappears
+    m.t += 1800
+    m.ends("failed", "the camera driver stopped (exit code 1)")
+    check("the night failed: noted, to be tried again", sc.step() == "again" and not schedule.notes("cam-b")["history"]["2026-12-13"].get("done"))
+    m.t += 30
+    check("... not at once", sc.step() <= schedule.TICK_S and len(m.starts) == 2)
+    m.t += schedule.RETRY_S
+    sc.step()
+    check("... RETRY_S later it is started again, the same evening", len(m.starts) == 3 and m.starts[2][1]["night"] == "2026-12-13")
+    m.rec = False   # the runner is gone, run.json still says running
+    m.t += 60
+    d = sc.step()
+    check("its runner is gone without an outcome: waited for (its unit may resume it)", d == schedule.TICK_S
+          and "resume" in schedule.notes("cam-b")["waiting"] and len(m.starts) == 3)
+    m.rec = True
+    m.t += 60
+    sc.step()
+    m.rec = False
+    m.t += schedule.RESUME_WAIT_S - 30
+    check("... it came back, then goes again: waited for again from then", sc.step() == schedule.TICK_S and len(m.starts) == 3)
+    m.t += schedule.RESUME_WAIT_S + 1
+    check("... not back after RESUME_WAIT_S: interrupted, to be tried again", sc.step() == "again"
+          and schedule.notes("cam-b")["history"]["2026-12-13"]["error"] == "its night runner ended without saying how")
+    # a camera that never comes: TRIES_MAX tries, then the evening is skipped
+    m2 = Machine()
+    sc = program("cam-c", m2, first="2026-12-13")
+    m2.answer = (400, {"error": "no camera"})
+    m2.t = n13["start"] + 1
+    looks = 0
+    while m2.t < n13["end"] + 600 and looks < 5000:
+        d = sc.step()
+        m2.t += d
+        looks += 1
+    e = schedule.notes("cam-c")["history"]["2026-12-13"]
+    gaps = [b[0] - a[0] for a, b in zip(m2.starts, m2.starts[1:])]
+    check("a camera that never comes: tried all night long, RETRY_S apart then RETRY_LONG_S, then the evening is skipped and said",
+          40 < len(m2.starts) < 70 and min(gaps) >= schedule.RETRY_S and max(gaps) <= schedule.RETRY_LONG_S + schedule.TICK_S
+          and m2.starts[-1][0] > n13["end"] - 1200 and e["outcome"] == "skipped" and e["done"] and e["detail"] == "no camera",
+          (len(m2.starts), gaps[:3], gaps[-3:], e))
+    check("... and the schedule goes on: it waits for the next evening", schedule.notes("cam-c")["next"]["date"] == "2026-12-14")
+    m2.answer = None
+    m2.t = twilight.night(dt.date(2026, 12, 14), 48.85, 2.35)["start"] + 5
+    sc.step()
+    check("... which starts", m2.starts[-1][1]["night"] == "2026-12-14" and schedule.notes("cam-c")["status"] == "recording")
+    # a start that raises
+    m3 = Machine()
+    sc = program("cam-d", m3, first="2026-12-13")
+    m3.start = lambda request, extra: 1 / 0
+    m3.t = n13["start"] + 1
+    d = sc.step()
+    check("a fault of the start itself does not end the scheduler: said, tried again", d == schedule.TICK_S
+          and "ZeroDivisionError" in schedule.notes("cam-d")["error"])
+
+
+def test_waiting():
+    m = Machine(pos=None)
+    m.why = "no position: the GPS has no fix and none is typed (Machine > Site)"
+    sc = program("cam-e", m)
+    m.t = utc("2026-12-13 20:00:00")
+    d = sc.step()
+    nt = schedule.notes("cam-e")
+    check("no position: waits, says why, starts nothing", d == schedule.TICK_S and not m.starts and nt["status"] == "waiting" and "Machine > Site" in nt["waiting"], nt)
+    m.pos, m.clock = PARIS, False
+    d = sc.step()   # (no position yet: asked again at once)
+    check("the clock is not synchronized yet: waits for it", d == schedule.TICK_S and not m.starts and "clock" in schedule.notes("cam-e")["waiting"])
+    m.clock = True
+    sc.step()
+    check("both there: no first evening given, the night going on is started", len(m.starts) == 1 and m.starts[0][1]["night"] == "2026-12-13")
+    # less than MIN_LEFT_S of the night left
+    m = Machine()
+    sc = program("cam-f", m)
+    n13 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35)
+    m.t = n13["end"] - schedule.MIN_LEFT_S + 5
+    sc.step()
+    check("less than MIN_LEFT_S of the night left: not started, the next evening is waited for", not m.starts and schedule.notes("cam-f")["next"]["date"] == "2026-12-14")
+    # the schedule is stopped, or removed
+    nightrun.write_json(schedule.paths("cam-f")[0], dict(schedule.read("cam-f"), stopped="2026-12-13T20:00:00Z"))
+    check("stopped: the scheduler ends and no longer starts at boot", sc.step() is None and schedule.notes("cam-f")["status"] == "stopped" and m.disabled == 1
+          and not schedule.active("cam-f"))
+    os.remove(schedule.paths("cam-f")[0])
+    check("no schedule at all: the same", sc.step() is None and m.disabled == 2 and not schedule.active("cam-f"))
+    # a night of this camera that the scheduler did not start (started before the schedule): left alone
+    m = Machine()
+    sc = program("cam-g", m)
+    m.rec, m.t = True, n13["start"] + 100
+    check("a night going on that it did not start: waited for, nothing started", sc.step() == schedule.TICK_S and not m.starts
+          and schedule.notes("cam-g")["status"] == "recording")
+    # a margin, another twilight
+    m = Machine()
+    sc = program("cam-h", m, twilight="astronomical", margin_min=30)
+    a13 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35, "astronomical", 1800)
+    m.t = a13["start"] - 60
+    sc.step()
+    m.t = a13["start"] + 1
+    sc.step()
+    check("the twilight and the margin of the schedule are those of its nights", len(m.starts) == 1 and m.starts[0][0] == a13["start"] + 1
+          and m.starts[0][1]["until"] == schedule.until_text(a13["end"]) and m.starts[0][2]["schedule"]["margin_s"] == 1800)
+
+
+def test_no_night():
+    m = Machine(TROMSO)
+    sc = program("cam-i", m, first="2027-06-10", last="2027-06-12")
+    m.t = utc("2027-06-10 18:00:00")
+    check("Tromso in June, three evenings: no night, the schedule ends", sc.step() is None and not m.starts and schedule.notes("cam-i")["status"] == "ended")
+    h = schedule.notes("cam-i")["history"]
+    check("... the evening without night is said, those to come are not yet", list(h) == ["2027-06-10"] and h["2027-06-10"]["outcome"] == "skipped"
+          and "12 degrees" in h["2027-06-10"]["detail"], h)
+    m = Machine(TROMSO)
+    sc = program("cam-j", m, first="2027-08-30")
+    m.t = utc("2027-08-30 18:00:00")
+    d = sc.step()
+    nt = schedule.notes("cam-j")
+    check("without end, from the 30th of August: waits for the first night there is", d == schedule.TICK_S and nt["status"] == "waiting"
+          and nt["next"]["date"] == "2027-09-01" and list(nt["history"]) == ["2027-08-30"], (nt.get("next"), list(nt["history"])))
+    m.t = utc("2027-08-31 18:00:00")
+    sc.step()
+    check("... the next evening without night is said in its turn, once", sorted(schedule.notes("cam-j")["history"]) == ["2027-08-30", "2027-08-31"])
+    # the notes do not grow without end
+    n = schedule.notes("cam-j")
+    n["history"] = {(dt.date(2020, 1, 1) + dt.timedelta(days=k)).isoformat(): {"done": True, "outcome": "finished"} for k in range(1000)}
+    nightrun.write_json(schedule.paths("cam-j")[1], n)
+    sc.step()
+    h = schedule.notes("cam-j")["history"]
+    check("the notes keep the last HISTORY_MAX evenings", len(h) == schedule.HISTORY_MAX and max(h) > "2022-09-01" and min(h) > "2021-01-01", (len(h), min(h), max(h)))
+
+
+def test_audit():
+    """What an independent review found: each case once."""
+    n13 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35)
+    n14 = twilight.night(dt.date(2026, 12, 14), 48.85, 2.35)
+    # the scheduler dies while it starts the night; then Stop night
+    m = Machine()
+    sc = program("aud-a", m, first="2026-12-13")
+    m.t, m.dies = n13["start"] + 5, True
+    try:
+        sc.step()
+        check("(the scheduler of the test dies in the start)", False)
+    except SystemExit:
+        pass
+    m.dies = False
+    e = schedule.notes("aud-a")["history"].get("2026-12-13") or {}
+    check("the try is noted before the start", e.get("tries") == 1 and e.get("starting") and not e.get("started"), e)
+    sc = schedule.Scheduler("aud-a", m, m.now)
+    m.t += 40
+    sc.step()
+    e = schedule.notes("aud-a")["history"]["2026-12-13"]
+    check("killed while it started the night: the night is found again from its plan", schedule.notes("aud-a")["date"] == "2026-12-13"
+          and e.get("plan_id") == "plan1" and e.get("started") and len(m.starts) == 1, e)
+    m.t += 600
+    m.ends(outcome="stopped from Campaign")
+    sc.step()
+    m.t += 60
+    sc.step()
+    check("... Stop night then: not started again", len(m.starts) == 1 and schedule.notes("aud-a")["history"]["2026-12-13"]["done"] is True
+          and schedule.notes("aud-a")["next"]["date"] == "2026-12-14")
+    # the notes are lost during the night
+    m = Machine()
+    sc = program("aud-b", m, first="2026-12-13")
+    m.t = n13["start"] + 5
+    sc.step()
+    os.remove(schedule.paths("aud-b")[1])
+    m.t += 3600
+    sc = schedule.Scheduler("aud-b", m, m.now)
+    sc.step()
+    m.ends()
+    m.t += 30
+    sc.step()
+    m.t += 30
+    sc.step()
+    check("the notes are lost during the night: the night is found again, and not started twice", len(m.starts) == 1
+          and schedule.notes("aud-b")["history"]["2026-12-13"]["outcome"] == "finished")
+    # a restart of the machine that lasts: the night given for interrupted is resumed by its unit, then stopped
+    m = Machine()
+    sc = program("aud-c", m, first="2026-12-13")
+    m.t = n13["start"] + 5
+    sc.step()
+    m.rec = False
+    m.t += 30
+    sc.step()   # gone: noted
+    m.t += 3600   # the machine was off for an hour
+    sc = schedule.Scheduler("aud-c", m, m.now)
+    check("back after an hour off: the night is waited for again, from the start of the scheduler", sc.step() == schedule.TICK_S
+          and "resume" in schedule.notes("aud-c")["waiting"])
+    m.t += schedule.RESUME_WAIT_S + 5
+    sc.step()   # given for interrupted
+    m.rec = True   # ... and its unit resumes it all the same
+    m.t += 20
+    sc.step()
+    check("a night given for interrupted that comes back is followed again", schedule.notes("aud-c")["date"] == "2026-12-13" and len(m.starts) == 1)
+    m.ends(outcome="stopped from Campaign")
+    m.t += 30
+    sc.step()
+    m.t += schedule.RETRY_S + 30
+    sc.step()
+    check("... and stopped from Campaign: not started again", len(m.starts) == 1, len(m.starts))
+    # the notes cannot be written (disk full), unexpected notes, a schedule that cannot be read
+    m = Machine()
+    sc = program("aud-d", m, first="2026-12-13")
+    m.t = n13["start"] + 5
+    real = nightrun.write_json
+
+    def full(path, obj):
+        raise OSError(28, "No space left on device")
+    nightrun.write_json = full
+    try:
+        d = sc.step()
+        m.t += 30
+        d2 = sc.step()
+    finally:
+        nightrun.write_json = real
+    m.t += 30
+    sc.step()
+    check("the notes cannot be written: the night starts all the same, once, and is noted when they can", d == schedule.TICK_S and d2 == schedule.TICK_S
+          and len(m.starts) == 1 and schedule.notes("aud-d")["history"]["2026-12-13"]["plan_id"] == "plan1")
+    m.t = n13["end"] + 5
+    m.ends()
+    nightrun.write_json = full
+    try:
+        ds = [sc.step() for _ in range(3)]
+    finally:
+        nightrun.write_json = real
+    check("the notes cannot be written when the night ends: looked at again, the scheduler does not start itself again in a loop",
+          ds == [schedule.TICK_S] * 3, ds)
+    check("... written when they can: the night ended", sc.step() == "again" and schedule.notes("aud-d")["history"]["2026-12-13"]["done"] is True)
+    check("during a night, the disks are looked at (the dashboard may not run)", m.mounts >= 1, m.mounts)
+    # the clock jumps two days ahead for one look, then comes back
+    m = Machine()
+    sc = program("aud-m", m, first="2026-12-13")
+    m.answer = (400, {"error": "no camera"})
+    m.t = n13["start"] + 3600
+    sc.step()
+    m.t += 2 * 86400
+    sc.step()
+    m.t -= 2 * 86400 - 400
+    m.answer = None
+    for _ in range(4):
+        d = sc.step()
+        m.t += d if isinstance(d, (int, float)) else 1
+    check("the clock jumps two days ahead for one look after a try that failed: the evening is not given up", any(x[1]["night"] == "2026-12-13" for x in m.starts[2:])
+          and schedule.notes("aud-m")["date"] == "2026-12-13", [(x[0], x[1]["night"]) for x in m.starts])
+    for junk in ('{"history": [1]}', '{"history": {"2026-12-13": null, "x": {}}}', "[1]", "", '{"history": {"2026-12-13": {"sid": "id-aud-e", "end": "x", "retry_at": "y", "tries": "z", "gone_since": [], "started": null}}}'):
+        m = Machine()
+        sc = program("aud-e", m, first="2026-12-13")
+        with open(schedule.paths("aud-e")[1], "w") as f:
+            f.write(junk)
+        m.t = n13["start"] + 5
+        try:
+            sc.step()
+            if len(m.starts) != 1:
+                check("notes that are not notes: %s" % junk, False, schedule.notes("aud-e"))
+        except Exception as x:
+            check("notes that are not notes: %s" % junk, False, repr(x))
+    check("notes of an unexpected shape do not stop the scheduler: the night starts", True)
+    m = Machine()
+    sc = program("aud-f", m, first="2026-12-13")
+    good = open(schedule.paths("aud-f")[0]).read()
+    with open(schedule.paths("aud-f")[0], "w") as f:
+        f.write(good[:40])
+    m.t = n13["start"] + 5
+    check("a schedule that cannot be read one evening: waited for, not ended", sc.step() == schedule.TICK_S and m.disabled == 0 and not m.starts
+          and "cannot be read" in schedule.notes("aud-f")["waiting"])
+    with open(schedule.paths("aud-f")[0], "w") as f:
+        f.write(good)
+    m.t += 30
+    sc.step()
+    check("... read again: the night starts", len(m.starts) == 1)
+    # a new schedule after an evening the old one skipped, or stopped
+    m = Machine()
+    sc = program("aud-g", m, first="2026-12-13")
+    m.answer = (400, {"error": "no camera"})
+    m.t = n13["start"] + 5
+    for _ in range(8):
+        m.t += sc.step()
+    tries = len(m.starts)
+    sc = program("aud-g", m, first="2026-12-13", twilight="civil")
+    nightrun.write_json(schedule.paths("aud-g")[0], dict(schedule.read("aud-g"), schedule_id="other"))
+    m.answer = None
+    m.t += 5
+    sc.step()
+    e = schedule.notes("aud-g")["history"]["2026-12-13"]
+    check("a new schedule for an evening the old one could not start: started at once, its tries counted afresh", len(m.starts) == tries + 1
+          and e["tries"] == 1 and e["sid"] == "other", e)
+    m = Machine(TROMSO)
+    sc = program("aud-h", m, first="2027-08-20", twilight="astronomical")
+    m.t = utc("2027-08-20 21:30:00")
+    sc.step()
+    check("(no astronomical night in Tromso on the 20th of August)", schedule.notes("aud-h")["history"]["2027-08-20"]["outcome"] == "skipped" and not m.starts)
+    sc = program("aud-h", m, first="2027-08-20", twilight="civil")
+    nightrun.write_json(schedule.paths("aud-h")[0], dict(schedule.read("aud-h"), schedule_id="other"))
+    sc.step()
+    check("a new schedule with another twilight: the evening skipped for the first one is recorded", len(m.starts) == 1
+          and m.starts[0][1]["night"] == "2027-08-20", schedule.notes("aud-h"))
+    m = Machine()
+    sc = program("aud-i", m, first="2026-12-13", last="2026-12-13")
+    m.t = n13["start"] + 5
+    sc.step()
+    m.ends(outcome="stopped from Campaign")
+    m.t += 30
+    sc.step()
+    sc = program("aud-i", m, first="2026-12-13", last="2026-12-14")
+    nightrun.write_json(schedule.paths("aud-i")[0], dict(schedule.read("aud-i"), schedule_id="other"))
+    m.t += 30
+    sc.step()
+    check("a new schedule after Stop night: the night stopped is not started again, the next evening is waited for", len(m.starts) == 1
+          and schedule.notes("aud-i")["next"]["date"] == "2026-12-14")
+    # a clock wrong in the future, with a last evening
+    m = Machine()
+    sc = program("aud-j", m, first="2026-12-13", last="2026-12-14")
+    m.t, m.sync = utc("2027-03-01 12:00:00"), False
+    check("the clock says the last evening is past, and is not synchronized: the schedule is not ended", sc.step() == schedule.TICK_S
+          and m.disabled == 0 and schedule.active("aud-j") and "clock" in schedule.notes("aud-j")["waiting"])
+    m.t = n14["start"] + 5
+    sc.step()
+    check("... the clock is right again: the night starts", len(m.starts) == 1 and m.starts[0][1]["night"] == "2026-12-14")
+    # the clock steps back during the tries
+    m = Machine()
+    sc = program("aud-l", m, first="2026-12-13")
+    m.answer = (400, {"error": "no camera"})
+    m.t = n13["start"] + 5 * 3600
+    sc.step()
+    m.t -= 4 * 3600
+    sc.step()
+    check("the clock steps back four hours after a try: the next try is not four hours away", len(m.starts) == 2, len(m.starts))
+    # notes that do not change are not written at every look
+    m = Machine()
+    sc = program("aud-k", m, first="2026-12-13")
+    m.t = utc("2026-12-13 12:10:00")
+    sc.step()
+    t0 = schedule.notes("aud-k")["updated"]
+    for _ in range(20):
+        m.t += 30
+        sc.step()
+    t1 = schedule.notes("aud-k")["updated"]
+    m.t += schedule.REWRITE_S
+    sc.step()
+    check("notes that did not change are not written again at every look, only every REWRITE_S", t1 == t0 and schedule.notes("aud-k")["updated"] == m.t)
+    # the code of the day, a scheduler alone, a fix at 0, 0
+    a = schedule.code_sig()
+    check("the signature of the code: the files of MeteorLink, the same when nothing changed", a == schedule.code_sig() and a[1] > 30 and a[2] > 100000, a)
+    check("no scheduler for a camera that never had one", schedule.scheduler_alive("aud-k") is False and schedule.scheduler_pid("aud-k") is None)
+    check("a GPS that answers 0, 0 has no position", site.gps_fix({"mode": 3, "lat": 0.0, "lon": 0.0}) is None)
+    src = open(os.path.join(ROOT, "meteorlink", "campaign", "schedule.py")).read()
+    check("the unit is never given up by systemd, and a night being started has the time to start",
+          "StartLimitIntervalSec=0" in schedule.unit_text() and "TimeoutStopSec=300" in schedule.unit_text() and '"-B"] + sys.argv' in src)
+
+
+def test_check():
+    ok, err = schedule.check({})
+    check("nothing said: from this evening, without end, nautical, no margin", err is None and ok == {"first": None, "last": None, "twilight": "nautical", "margin_s": 0}, ok)
+    for bad, word in ((None, "schedule"), ({"first": "13/12/2026"}, "first"), ({"last": "2026-13-01"}, "last"), ({"first": "2026-12-14", "last": "2026-12-13"}, "before"),
+                      ({"twilight": "dark"}, "twilight"), ({"margin_min": "30"}, "margin"), ({"margin_min": 361}, "margin"), ({"margin_min": True}, "margin"),
+                      ({"margin_min": float("nan")}, "margin")):
+        s, err = schedule.check(bad)
+        if s is not None or word not in (err or ""):
+            check("refused: %r" % (bad,), False, err)
+    check("a date, a twilight or a margin that is wrong is refused", True)
+    check("the same evening first and last: one night", schedule.check({"first": "2026-12-13", "last": "2026-12-13"})[1] is None)
+    for bad in ("../x", "A", "", "a/b", "a" * 60):
+        try:
+            schedule.paths(bad)
+            check("a runner id that is not one is refused: %r" % bad, False)
+        except ValueError:
+            pass
+    check("a runner id that is not one never makes a path", True)
+    check("the unit: one instance per camera, started again at boot, the night left alone when it stops",
+          "schedule --runner %i" in schedule.unit_text() and "KillMode=process" in schedule.unit_text() and "WantedBy=default.target" in schedule.unit_text()
+          and schedule.unit_of("cam-a") == "meteorlink-schedule@cam-a.service")
+
+
+def test_real():
+    """The real thing, without systemd: a dashboard in a folder of its own (the bench of dev/soak.py), a position typed
+    where it is night now, a schedule sent to it, the scheduler it starts, its night, Stop night, the end."""
+    import signal
+    sys.path.insert(0, os.path.join(ROOT, "dev"))
+    import soak
+    work = os.path.join(TMP.name, "bench")
+    os.makedirs(work)
+    _, a = soak.arguments(["--dir", work])
+    b = soak.Bench(a, work)
+    old_tick = None
+    pid = None
+    try:
+        b.setup()
+        b.start_server()
+        body = {"camera": a.camera, "settings": {}, "compress": "none", "fmdt_preset": "fmdt_soak", "time_log": True, "segment_s": 10, "min_free_gb": 0}
+        code, r = b.call("/api/schedule", dict(body, schedule={}))
+        check("no position: the schedule is refused, and says where to type one", code == 400 and "Machine > Site" in r.get("error", ""), r)
+        # a place on the equator where the Sun set about three hours ago: it is night now, for hours
+        h = (time.time() % 86400) / 3600.0
+        lon = ((21.0 - h) * 15.0 + 180.0) % 360.0 - 180.0
+        code, r = b.call("/api/machine/site", {"lat": 0.0, "lon": round(lon, 3), "force": True})
+        check("a position typed through the dashboard", code == 200 and r["site"]["used"]["source"] == "typed (forced)", r)
+        code, r = b.call("/api/machine/site")
+        check("... read back", code == 200 and r["typed"]["lat"] == 0.0 and r["gps"] is None, r)
+        code, r = b.call("/api/schedule", dict(body, schedule={"twilight": "dark"}))
+        check("a schedule that is wrong is refused", code == 400 and "twilight" in r.get("error", ""), r)
+        code, r = b.call("/api/schedule", dict(body, camera="soak:none", schedule={}))
+        check("a schedule for a camera that is not there is refused, as a start is", code == 400
+              and not any(f == "schedule.json" for _, _, fs in os.walk(b.state) for f in fs), (code, r))
+        for bad in (dict(body, out=5, schedule={}), dict(body, schedule={"twilight": [1]}), dict(body, camera=7, schedule={}),
+                    dict(body, schedule={"first": 20261213}), dict(body, junk="x" * 200000, schedule={}), dict(body, cameras="a", schedule={})):
+            code, r = b.call("/api/schedule", bad)
+            if code != 400:
+                check("refused with a reason: %s" % str(bad)[:80], False, (code, r))
+        check("a request of the wrong shape or too large is refused with a reason, nothing written",
+              not any(f == "schedule.json" for _, _, fs in os.walk(b.state) for f in fs))
+        code, r = b.call("/api/schedule", dict(body, schedule={"margin_min": 5}))
+        rid = r.get("runner")
+        check("the schedule is accepted: its camera, the night to come", code == 200 and rid and r["next"]["date"] and r["site"]["lat"] == 0.0, r)
+        ndir = os.path.join(b.state, "nights", rid or "none")
+        def notes():
+            try:
+                with open(os.path.join(ndir, "schedule_state.json")) as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return {}
+        def wait(cond, s):
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < s:
+                if cond():
+                    return True
+                time.sleep(0.3)
+            return cond()
+        ok = wait(lambda: notes().get("status") == "recording" and any(x.get("status") == "running" for x in b.runs()), 60)
+        pid = notes().get("pid")
+        run = next((x for x in b.runs()), {})
+        check("its scheduler started the night by itself", ok, (notes(), run.get("status"), open(b.log, errors="replace").read()[-400:]))
+        code, r = b.call("/api/schedule")
+        v = (r.get("schedules") or [{}])[0]
+        check("the dashboard shows the schedule: recording, its scheduler alive", code == 200 and v.get("status") == "recording" and v.get("active")
+              and v.get("scheduler_alive") and v.get("runner") == rid and v.get("twilight") == "nautical" and v.get("margin_s") == 300, v)
+        out = run.get("out") or ""
+        try:
+            with open(os.path.join(out, "config", "schedule.json")) as f:
+                sj = json.load(f)
+        except (OSError, ValueError):
+            sj = {}
+        check("the night says its evening, its twilight and the position it was computed from", sj.get("site", {}).get("source") == "typed (forced)"
+              and sj.get("twilight") == "nautical" and sj.get("date") == os.path.basename(os.path.dirname(out)), sj)
+        plan = json.load(open(os.path.join(ndir, "plan.json")))
+        left = dt.datetime.strptime(plan["until"], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp() - time.time()
+        check("... it ends at the dawn of that place, hours away, and is resumed after a restart of the machine", 3 * 3600 < left < 14 * 3600
+              and plan.get("restart_after_reboot") is True, left)
+        code, r = b.call("/api/start", dict(body, night="2031-05-05", until="2099-01-01T00:00:00"))
+        check("a night by hand for a camera that has a schedule is refused", code == 409 and "schedule" in r.get("error", ""), (code, r))
+        code, r = b.call("/api/schedule", dict(body, schedule={"twilight": "civil"}))
+        check("the schedule is changed while its night records: accepted, for the next night", code == 200 and r.get("runner") == rid, (code, r))
+        ok = wait(lambda: notes().get("schedule_id") == json.load(open(os.path.join(ndir, "schedule.json")))["schedule_id"], 50)
+        check("... the night going on is left alone", ok and any(x.get("status") == "running" for x in b.runs()) and len(notes().get("history") or {}) == 1, notes())
+        code, r = b.call("/api/stop", {"runner": rid})
+        ok = wait(lambda: any((e.get("outcome") == "finished") for e in (notes().get("history") or {}).values()), 90)
+        e = next(iter((notes().get("history") or {}).values()), {})
+        check("Stop night stops the night; the schedule notes it and does not start it again", code == 200 and ok and e.get("done") is True
+              and "stopped from Campaign" in str(e.get("detail")), (code, r, e))
+        time.sleep(3)
+        check("... the scheduler started itself again and waits for the next evening", wait(lambda: notes().get("status") == "waiting" and bool(notes().get("next")), 50)
+              and not any(x.get("status") == "running" for x in b.runs()) and notes().get("next", {}).get("date") != sj.get("date"), notes())
+        pid = notes().get("pid")
+        check("one scheduler per camera: a second one ends, as a failure", soak.subprocess.run(
+            [sys.executable, "-B", os.path.join(ROOT, "campaign.py"), "schedule", "--runner", rid], env=b.env(), capture_output=True, timeout=60).returncode == 1
+            and b.alive(pid) and notes().get("pid") == pid)
+        code, r = b.call("/api/schedule/stop", {"runner": rid})
+        check("the schedule is stopped: its scheduler ends", code == 200 and wait(lambda: not b.alive(pid), 20) and notes().get("status") == "stopped", (code, r, notes().get("status")))
+        code, r = b.call("/api/schedule")
+        v = (r.get("schedules") or [{}])[0]
+        check("... shown as stopped, with its history", v.get("active") is False and v.get("stopped") and len(v.get("history") or []) == 1, v)
+        code, r = b.call("/api/schedule/stop", {"runner": "../../x"})
+        check("a runner id that is not one is refused", code == 400, (code, r))
+    finally:
+        try:   # the scheduler of the test, if it is still there: its pid is read from the folder of the bench
+            for root, _, fs in os.walk(b.state):
+                if "schedule_state.json" in fs:
+                    p = json.load(open(os.path.join(root, "schedule_state.json"))).get("pid")
+                    if p and b.alive(p) and "schedule --runner" in nightrun.command_of(p):
+                        os.kill(p, signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+        clean = b.stop()
+        check("nothing of the test is left running", clean and not (pid and b.alive(pid)), b.ours())
+    del old_tick
+
+
+def main():
+    for t in (test_site, test_evenings, test_failures, test_waiting, test_no_night, test_audit, test_check, test_real):
+        print(t.__name__)
+        t()
+    print("%d checks, %d failed" % (N[0], len(FAILED)))
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    rc = main()
+    TMP.cleanup()
+    sys.exit(rc)

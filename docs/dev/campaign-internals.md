@@ -168,6 +168,49 @@ Two rules of the destination:
 Each step in detail: [launch and nightctl](modules/campaign.md#launch-and-nightctl-start-and-stop-a-night),
 [checks](modules/campaign.md#checks-before-the-start).
 
+## Scheduled nights
+
+A schedule records a night every evening for one camera, from dusk to dawn, between two dates or without end. It has
+no page yet: `POST /api/schedule` creates it ([HTTP API](api.md)).
+
+- **The schedule** is a file, `STATE_DIR/nights/<runner>/schedule.json`: what Start sends for a night (camera,
+  settings, FMDT preset, folder of the nights), the first and the last evening, the twilight (`civil`, `nautical`,
+  `astronomical`: the Sun 6, 12 or 18 degrees under the horizon) and a margin.
+- **The scheduler** is a process per camera, `campaign.py schedule --runner <runner>`, in its own systemd user unit
+  `meteorlink-schedule@<runner>.service`, written and enabled by Campaign: started again at boot and after a crash.
+  The dashboard may be stopped or updated, the nights go on. Without systemd it is a process in a session of its own.
+- **Each evening** it takes the position of the site, computes the night (`campaign/twilight.py`), waits for its
+  start, and starts the night as Start does: same checks, same plan, same night runner. Monitor follows it as any
+  night. When the night ends it notes how, then starts itself again (`os.execv`); it does so too a minute after the
+  files of MeteorLink changed: the next night runs the code of the day.
+- **Nothing is kept in memory** from one look to the next (every 30 s at most): the schedule, the clock and its notes
+  (`schedule_state.json`: the evenings recorded, skipped or being tried) are read again, and the decision made again.
+  Killed or restarted at any moment, the scheduler comes back to the same decision. An evening that was recorded is
+  never recorded twice, even when the clock steps back.
+- **The position** (`campaign/site.py`): the fix of the GPS; without a fix, the position typed
+  (`/api/machine/site`); without one either, the last fix the GPS gave. A position typed can be forced. Without any,
+  the scheduler waits and says so. The night keeps it in `config/schedule.json`, with the evening and the twilight.
+- **An evening is skipped**, and said in the history, when the Sun does not go far enough under the horizon (summer at
+  high latitudes), or when the night could not be started (camera or disk not there): tried again while the night
+  lasts, every 5 minutes for the first six tries, then every 15 minutes. A night that fails while recording is tried
+  again the same way.
+- **A night is known by its plan**: `plan.json` of the runner says the evening it is the night of. A scheduler killed
+  while it started a night, or whose notes were lost, finds the night again and does not start the evening twice.
+- **Nothing ends the scheduler but its schedule**: a fault of a look is written in its journal and the next look comes
+  30 s later; systemd starts it again without limit; notes that cannot be written (a disk that is full) are written at
+  a later look. A scheduler that is killed while its schedule goes on ends as a failure, and is started again. A
+  schedule with a last evening ends only with a clock that is synchronized.
+- **One start at a time** on the machine (`STATE_DIR/start.lock`): the cameras of a site have the same dusk, and
+  start one after the other. A start that hangs is waited for 3 minutes, not more.
+- **The disks**: the dashboard mounts the disks of the nights; when it does not run, the scheduler does it before a
+  start and during the night (a night resumed after a restart waits for its disk). The folder of the nights is the one
+  chosen when the schedule was created: never another one.
+- **Stop night** stops the night of this evening; the schedule goes on the next evening. `POST /api/schedule/stop`
+  ends the schedule and leaves the night going on alone.
+- **A night by hand** is refused for a camera that has a schedule. A schedule sent again for the same camera replaces
+  the first one: the night going on is left alone, the new choices are for the next one. An evening recorded to its
+  end, or stopped, is not recorded again by the new schedule; one the first schedule skipped is looked at again.
+
 ## The folders and the disks: `campaign.toml`
 
 **Machine → Disks and folders** writes this file. A folder on an external disk is kept as the UUID of its file system

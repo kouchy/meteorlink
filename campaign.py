@@ -3,6 +3,7 @@
 
     python3 campaign.py serve [--port 8765] [--bind 0.0.0.0] [--config FILE] ...   the dashboard (what the service runs)
     python3 campaign.py set-operator-password                                       define it, or remove it (empty)
+    python3 campaign.py schedule --runner ID                                        the scheduler of the nights of a camera (its unit runs it)
 
 Python 3.11 or newer and numpy. Serves a single page (static/index.html) and a small JSON API:
   - pre-flight checks (disks, clock/chrony, GPS, the camera through its driver, FMDT, systemd)
@@ -40,6 +41,9 @@ def main(argv=None):
     sub = top.add_subparsers(dest="cmd", required=True)
     sub.add_parser("set-operator-password", help="define the operator password (asked on the terminal, or read from the "
                    "standard input; empty: remove it). Without a password everybody who opens the page can do everything")
+    sp = sub.add_parser("schedule", help="the scheduler of the nights of one camera: started by Campaign in its own unit "
+                                         "(meteorlink-schedule@<runner>), not by hand")
+    sp.add_argument("--runner", required=True, help="the id of the camera of the schedule (STATE_DIR/nights/<id>/schedule.json)")
     ap = sub.add_parser("serve", help="start the dashboard")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--bind", default="0.0.0.0")
@@ -62,6 +66,9 @@ def main(argv=None):
     a = top.parse_args(argv)
     if a.cmd == "set-operator-password":
         raise SystemExit(roles.set_password_cli(ROLES.path))
+    if a.cmd == "schedule":
+        from meteorlink.campaign import schedule
+        raise SystemExit(schedule.main(a.runner))
     CFG.update(config=a.config and os.path.abspath(a.config), base=a.base and os.path.abspath(a.base),
                drivers_dir=os.path.abspath(a.drivers_dir), preview_root=a.preview_root, verbose=a.verbose,
                fmdt_bin=os.path.abspath(a.fmdt_bin), demo_playlists=a.demo_playlists and os.path.abspath(a.demo_playlists))

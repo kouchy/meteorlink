@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Scheduled nights** (no page yet: `POST /api/schedule`): a night every evening for a camera, started at dusk and
+  ended at dawn by a scheduler in its own systemd unit, between two dates or without end. The night is computed from
+  the position of the site (the GPS, or a position typed: `POST /api/machine/site`) for the civil, the nautical or the
+  astronomical twilight, with a margin. An evening without night, or whose night could not start, is skipped and said.
 - Machine > Processor: a third mode, **Performance during nights**: the processor is set to Performance at full
   speed just before a night starts and back to Automatic when it ends (within a few seconds). No new install step:
   the root program of the step `cpu` is used as it is.
