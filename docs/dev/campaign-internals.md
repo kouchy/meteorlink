@@ -34,6 +34,7 @@ the process of the first (stop the service first, `systemctl --user stop meteorl
 | `--drivers-dir` | the camera drivers, one folder each with its `driver.toml` | `drivers/` of MeteorLink |
 | `--fmdt-bin` | the FMDT program | `fmdt-detect-opt-no-fail`, in `../fmdt/build/bin/` (next to the folder of MeteorLink) |
 | `--preview-root` | where the camera preview writes | `/dev/shm/meteor_preview` |
+| `--no-net-watch` | the network connections are neither watched nor settled: for a test server beside an installed Campaign (`dev/soak.py`) | watched |
 | `--demo-playlists` | a folder of playlists of the demo cameras (driver `demo`); those of `~/.config/meteorlink/drivers/demo/` are read too | the folder named by the environment variable `METEORLINK_DEMO_DIR` when it is set, else `drivers/demo/playlists` |
 | `-v` | one line per request | off |
 

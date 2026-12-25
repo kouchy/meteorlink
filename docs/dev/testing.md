@@ -60,6 +60,7 @@ needs beyond Python; an empty one means nothing.
 | `dev/test_units.py` | the state of the systemd units (Logs), the disk of a night that is not mounted, a last night deleted since, the folders being recorded as the Viewer asks them (`night.recording_outs`: what `current_nights()` says, no process looked at), the GPS receiver found by the installer (on pseudo terminals), the curve of the power (means, steps of 15 s, the last hour) | |
 | `dev/test_optional.py` | the pre-flight checks and the time source on machines with and without a GPS, chrony, FMDT | |
 | `dev/test_bare.py` | Campaign on a machine that has Python alone (empty `PATH`, `python3 -S`): every route answers, nothing is an error, a camera made for the test records a night without detection | |
+| `dev/test_soak.py` | the endurance bench (`dev/soak.py`, [below](#the-endurance-bench)): its verdict on series made by hand (a leak, a level with noise, a step, a memory that settles), its table read back, and two real nights of a few seconds through the real server | |
 
 ### Campaign: the server and the page (`meteorlink/web.py`, `roles.py`, `static`)
 
@@ -147,6 +148,7 @@ needs the network.
 | `dev/world_map.py` | builds `static/catalog/world.js` (the land of the map) from Natural Earth |
 | `dev/zstd_wasm/build.sh FOLDER` | builds `static/app/vendor/zstd.wasm`, the zstd decoder of the frames, from `dev/zstd_wasm/zstd_wasm.c` and the sources of zstd 1.5.7 unpacked in `FOLDER` (needs a clang that targets wasm32, and `wasm-ld`); `dev/zstd_wasm/include/` holds the three small headers that stand for a C library |
 | `dev/regress/` | the regression bench of the interface (below) |
+| `dev/soak.py` | the endurance bench: many short nights in a row, and what grows from one to the next (below) |
 
 ## Local demos
 
@@ -185,6 +187,72 @@ browser, in three steps (the exact commands are in `dev/regress/README.md`):
 3. Compare: `python3 dev/regress/compare.py`. A difference is a deliberate change or a regression.
 
 The bench does not look at the screen: layout and style are checked by eye.
+
+## The endurance bench
+
+Campaign is meant to record night after night for months: nothing may grow with the number of nights. `dev/soak.py`
+records many short nights in a row through the real server and says what grows.
+
+```bash
+$PY -B dev/soak.py --nights 200                 # about an hour and a half: 200 nights of 25 s
+$PY -B dev/soak.py --nights 100 --dir ~/soak --nights-dir /mnt/disk/soak \
+    --fmdt-bin ~/software/fmdt/build/bin/fmdt-detect-opt-no-fail
+$PY -B dev/soak.py --report ~/soak/soak.csv     # the verdict of a run again, nothing run
+```
+
+**What it starts.** `campaign.py serve` in a folder of its own (`--dir`, kept; without it a temporary folder,
+removed; `--nights-dir` puts the nights elsewhere, on the disk to try: the folder of the bench itself needs a file
+system with symbolic links and FIFOs, which exFAT has not), with a home of its own: its state, its configuration and the per-frame logs of FMDT are those of the
+bench, not yours. Its `PATH` holds only a few readers and encoders (`PROGRAMS` in the script): no `systemctl`, no
+`pkexec`, no `udisksctl`; and the server is started with `--no-net-watch`, so that it leaves the network connections
+alone. So the bench starts no unit, mounts no disk and sets nothing of the machine. It signals only its server and
+the processes whose command names its folders, and waits for them to end before it removes a temporary folder.
+
+Beside an **installed Campaign** of the same user, two things are shared, and worth knowing:
+
+- the installed Campaign sees a night of the bench as a night of the machine (it looks at the processes): with the
+  processor mode **Performance during nights** it sets the processor to Performance while the bench records, and it
+  refuses a change of the time source meanwhile;
+- the folder in memory where the frames of the clips wait (`/dev/shm/meteorlink_clips_<uid>`) is the same: a night
+  of the bench removes from it, as any night does, the frames older than 15 minutes that a killed encoding left.
+
+**A night of the bench.** It is started by `/api/start`, as the Start tab does, in a folder named after a date that
+moves by one day each time (`2031-01-01`, `2031-01-02`...), with a camera made for the bench (a driver on
+`drivers/common/mldriver.py`: the real writer of the segments and the real feed of FMDT) and `dev/fake_fmdt.py`, or
+the real FMDT with `--fmdt-bin`, or a real driver with `--drivers-dir` and `--camera`. While it records, a thread
+asks the server what a page asks during a night: the status, the list of the nights, the folders, the timeline of
+the night and its newest frame. The night ends by itself; the bench waits for the logs of FMDT to be packed.
+
+**What it notes.** One row of `soak.csv` per night:
+
+| Columns | What |
+|---|---|
+| `srv_rss_mb`, `srv_fds`, `srv_threads` | the memory, the open files and the threads of the server |
+| `procs`, `procs_rss_mb` | the processes of the bench left after the night (the server alone is expected), and their memory |
+| `state_files`, `state_kb`, `config_files`, `runtime_files`, `srv_log_kb` | the state folder, the configuration, the FIFOs, the log of the server |
+| `share_files`, `share_kb` | the per-frame logs of FMDT, which a night writes on the internal disk |
+| `status_ms`, `sources_ms`, `storage_ms`, `info_ms`, `frame_ms` (and `*_max_ms`) | the answer times of the server during the night, median and worst |
+| `night_s`, `unpacked_runs`, `errors`, `status` | how long the night took, the runs of FMDT left unpacked, the requests that failed, how the night ended |
+| `nights_files`, `nights_kb` | the folder of the nights: it grows by design, one folder per night |
+
+**The verdict.** For each quantity: its robust slope per night (the median of the slopes of all the pairs of
+nights), over the nights after a warm-up (the first fifth: the caches fill, the memory of Python settles). It
+**grows** when that slope adds up, over the nights judged, to more than the noise allowed for it (2 files, 3 MB of
+memory, 15 ms: `COLUMNS` in the script) and the second half of these nights is above the first. The last third of
+the run is judged alone as well: a leak that starts late is a leak. The table also gives the slope over 365
+nights, for you to judge.
+
+A run sees only the leaks its length allows: with 200 nights, a memory that takes less than 0.02 MB per night, or a
+folder that takes fewer than one file every 80 nights, is said bounded. The report prints that limit. What is
+cleaned now and then (a saw-tooth) is bounded, and said so.
+
+What went wrong apart from what grows is listed under the table: a night that did not finish, a request of the page
+that failed, a run of FMDT left unpacked, a Traceback of the server. The exit code is 2 when a night did not
+finish; else, with `--strict`, 1 when a quantity that should be bounded grows or something went wrong.
+
+The bench does not kill anything at random and does not restart the machine: the resumes of a night are tested by
+`dev/test_nightrun.py`. A run on a small machine with its real disk says more than one on a laptop: the answer times
+depend on the disk.
 
 ## Before a commit
 

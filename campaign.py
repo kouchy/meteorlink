@@ -54,6 +54,8 @@ def main(argv=None):
     ap.add_argument("--demo-playlists", default=None,
                     help="folder of the playlists of the demo cameras (drivers/demo); default: drivers/demo/playlists, "
                          "or $METEORLINK_DEMO_DIR; those of ~/.config/meteorlink/drivers/demo/ are listed too")
+    ap.add_argument("--no-net-watch", action="store_true",
+                    help="do not watch nor settle the network connections (a test server beside an installed Campaign: dev/soak.py)")
     ap.add_argument("-v", "--verbose", action="store_true")
     for old in ("--acq-dir", "--demo-videos"):   # of the versions before the drivers: accepted, unused (a unit may give them)
         ap.add_argument(old, help=argparse.SUPPRESS)
@@ -69,7 +71,8 @@ def main(argv=None):
     threading.Thread(target=SYSMON.loop, daemon=True).start()
     machine.night_running = lambda: nightctl.running()
     machine.start()
-    netconf.start()   # the order of the Internet sources, the watch on the one in use
+    if not a.no_net_watch:
+        netconf.start()   # the order of the Internet sources, the watch on the one in use
     sounds.status_fn = build_status
     sounds.keep_awake_period, sounds.keep_awake_wanted = machine.keep_awake_period, machine.battery_output
     machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
