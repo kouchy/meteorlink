@@ -216,7 +216,7 @@ function pops(open) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-pop]');
   if (b) { pops(b.getAttribute('aria-expanded') === 'true' ? null : b.dataset.pop); return; }
-  if (!e.target.closest('.pop')) pops(null);
+  if (!e.composedPath().some(x => x.matches && x.matches('.pop'))) pops(null);   // (the path of the click: a button copied over plain http writes its own content again)
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') pops(null); });
 

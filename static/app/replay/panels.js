@@ -196,7 +196,8 @@ export function init() {
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
   if (store('r_tp') === 'top') tpSet('top', true);
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
-  document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.target.closest('#ol_bar .pop') && !e.target.closest('#ol_bar .setw > .btn')) olPop(-1, false); });
+  // (the path of the click, not where its target is now: "all", "default" and "meteors only" write their panel again)
+  document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.composedPath().some(x => x.matches && x.matches('#ol_bar .pop, #ol_bar .setw > .btn'))) olPop(-1, false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && OLP.some(([b, p]) => !$(p).hidden)) { e.stopPropagation(); olPop(-1, false); } }, true);   // the list only: the selection stays
   ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => OLP.forEach(([b, p]) => placePop($(p), $(b))), {passive: true}));
 }

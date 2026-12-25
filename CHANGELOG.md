@@ -160,6 +160,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- Notification center: copying a message no longer closes it, over plain http (the dashboard on the local network).
+  The same for the list of the Viewer (*Columns*: all, default; *Show*: meteors only) and for the copy of the
+  `wget` command in the download panel of the Catalog.
 - Viewer following a night: the live view no longer stalls every 5 s, more and more as the night goes on. The page
   asks for the detections of the running night every 5 s, and the machine placed every point of every track on the
   timeline again each time: 150 ms after 15 minutes on a Raspberry Pi 5, growing with the night, during which the

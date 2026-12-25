@@ -229,7 +229,9 @@ export function init() {
     $('#ntfBtn').onclick = e => { e.stopPropagation(); up.setClose(); ntfOpen($('#ntfPop').hidden); };
     $('#ntfClear').onclick = e => { e.stopPropagation(); NTF.hist = []; ntfRender(); };
     $('#ntfPop').addEventListener('click', e => { const b = e.target.closest('[data-ntf]'); if (b) ntfCopy(b.dataset.ntf); });
-    document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.target.closest('#ntfW')) ntfOpen(false); });
+    // (the path of the click, not where its target is now: a click on a copy button writes the lists again before
+    // this is asked, over plain http, and the button clicked is then no longer in the page)
+    document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.composedPath().includes($('#ntfW'))) ntfOpen(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ntfPop').hidden) ntfOpen(false); });
   }
   window.addEventListener('keydown', e => {   // while the dialog is open no other key handler of the page runs
