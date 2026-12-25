@@ -600,6 +600,7 @@ host.set_host(H())   # a slow check that ends on a yes after a later one said no
 assert review._checked(night, now + 2.5) and night not in review.ALLOWED
 assert review._checked(night, now + 4) and review.ALLOWED[night] == now + 4
 # no thread to be had: the request is answered all the same, and the next one starts the check again
+host.set_host(H3())   # (a check that lasts: it is still going on when it is looked at)
 review.ALLOWED[night] = time.monotonic() - review.ALLOWED_S / 2 - 0.1
 real_start = threading.Thread.start
 def no_start(self): raise RuntimeError("can't start new thread")
