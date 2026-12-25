@@ -327,8 +327,17 @@ def main():
         print("a run that has not ended")
         with open(os.path.join(run, "tracks.txt"), "w") as f:
             f.write("# Tracks [0]:\n")
+        r = rebuilt(run)   # (a run that was killed writes no closing line: its closed packed logs tell that it ended)
+        check("no closing line of FMDT, but its packed logs are closed: it has ended, they are read", r.complete and r.from_packed > 0 and traj(run) == ref)
+        os.remove(os.path.join(run, replay.TRAJ_FILE))
+        with open(good, "rb") as f:
+            whole = f.read()
+        with open(good, "wb") as f:
+            f.write(whole[:-8])   # being written, or cut: no footer
         r = rebuilt(run)
-        check("its packed logs are not read", not r.complete and r.from_packed == 0 and r.next == 0 and traj(run) is None)
+        check("packed logs that are not closed are not read", not r.complete and r.from_packed == 0 and r.next == 0 and traj(run) is None)
+        with open(good, "wb") as f:
+            f.write(whole)
 
         print("frames missing in the middle (FMDT never does it): both readings stop at the same frame")
         run, logs = make_run(base, "gap", skip=range(200, 230))

@@ -37,8 +37,9 @@ needs beyond Python; an empty one means nothing.
 
 | Suite | Checks | Needs |
 |---|---|---|
-| `dev/test_segz.py` | the `.binz` format: write, read, verify, recover, damaged files, the command line; the segments as the dashboard reads them; the check that a folder may be read, made again in the background (`review.night_allowed`) | a codec whose library is missing is said skipped |
-| `dev/test_logz.py` | the `.logz` format: the same, and `pack-night` | |
+| `dev/test_segz.py` | the `.binz` format: write, read, verify, recover, damaged files, the command line; the segments as the dashboard reads them; the check that a folder may be read, made again in the background (`review.night_allowed`); the list of the nights, whose summaries are kept while their folders do not change (`review.night_summary`) | a codec whose library is missing is said skipped |
+| `dev/test_logz.py` | the `.logz` format: the same, and `pack-night`; `--remove-logs` removes only what was verified, of a run that has ended, and ends a removal that was cut short | |
+| `dev/test_twilight.py` | the night of an evening (`campaign/twilight.py`): dusk and dawn within 60 s of published tables for eight places and dates, the evenings without night, the polar night, the margin | |
 | `dev/test_display.py` | the image of a frame in the pages: with numpy, the same bytes as the pure Python way; the compact form (bit planes) gives the same pixels as the PNG; the C module (`fastpix.c`), built here with and without zstd, gives the same bytes as Python and refuses a damaged frame | numpy (without it: nothing to compare, exit 0); a C compiler for the part on the C module |
 | `dev/test_wasm.py` | `static/app/vendor/zstd.wasm` run in Node.js: the grey image it makes of the compact form of a frame, for every shape of frame, and what it refuses | Node.js and Python 3.14 (else it says it did not run) |
 | `dev/test_live_tail.py` | the newest frame of a night being written (`replay.Night.refresh_tail`): a frame that comes is seen at once, a new segment within a tenth of a second; a night asked again and again is looked at whole only when something came into its folders (`Night.refresh`) | |

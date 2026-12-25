@@ -731,7 +731,8 @@ class FrameLogReader:
                     z = self._packed()   # frame files gone since they were packed: the packed logs have the others
                     if z is not None:
                         return n + self._step_packed(z, budget - n)
-                    self.complete = True
+                    if self.bad or not os.path.isfile(os.path.join(self.run_dir, logz.NAME)):
+                        self.complete = True   # (packed logs that cannot be read yet: looked at again)
                 break
             if not os.path.exists(os.path.join(self.log_dir, "%05d.txt" % (self.next + 1))):
                 if ended is None:
@@ -739,7 +740,8 @@ class FrameLogReader:
                 if not ended:
                     break  # file being written
             with self.lock:
-                self._parse(p, self.next)
+                if self._parse(p, self.next) is False and not os.path.exists(p):
+                    break   # removed meanwhile (packed): this frame is read from the packed logs at the next step
                 self.next += 1
             n += 1
         return n
@@ -832,6 +834,8 @@ def run_ended(run_dir):
     m = re.match(r"(.*_run_)(\d+)$", run_dir.rstrip("/"))
     if m and os.path.isdir(m.group(1) + str(int(m.group(2)) + 1)):
         return True
+    if logz.closed(os.path.join(run_dir, logz.NAME)):   # its logs are packed: only done once it has ended (a run that
+        return True                                     # was killed, the last of its launch, shows nothing else)
     try:
         with open(os.path.join(run_dir, "tracks.txt"), "rb") as f:
             f.seek(0, os.SEEK_END)

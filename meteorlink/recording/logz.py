@@ -17,8 +17,9 @@ walking its blocks.
     python3 tools/logz.py cat FILE.logz FRAME
     python3 tools/logz.py pack-night NIGHT_FOLDER --jobs 8
 
-Nothing is ever deleted or overwritten by this tool: an existing destination is refused, the result is written under
-a temporary name and renamed at the end. Standard library only (zstd: compression.zstd of Python >= 3.14, else the
+Nothing is overwritten by this tool: an existing destination is refused, the result is written under a temporary
+name and renamed at the end. Nothing is deleted either, but for `pack-night --remove-logs`: the frame logs of a run
+that has ended, once their .logz is verified against them and on the disk. Standard library only (zstd: compression.zstd of Python >= 3.14, else the
 zstandard package).
 """
 
@@ -284,29 +285,54 @@ def pack(folder, dst, block_frames=BLOCK_FRAMES, level=LEVEL):
                 with open(os.path.join(folder, file_name(n)), "rb") as f:
                     w.write(n, f.read())
         segz._final_name(tmp, dst)
+    except FileExistsError:   # made by another packing between the look above and here: not ours, left alone
+        raise LogzError("%s exists (another run): nothing written" % tmp)
     except BaseException:
         segz._drop(tmp)   # our own temporary file, created by this run (open 'x')
         raise
     return w.frames, w.raw, os.path.getsize(dst)
 
 
-def verify(path, folder):
-    """Every file of folder is in the .logz with the same bytes, and the .logz holds nothing else. Returns frames."""
+def closed(path):
+    """The file is a .logz that was closed (its footer is there), without reading it: a run whose packed logs are
+    closed has ended."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() < HEADER.size + FOOTER.size:
+                return False
+            f.seek(-len(END_MAGIC), os.SEEK_END)
+            return f.read() == END_MAGIC
+    except OSError:
+        return False
+
+
+def verify(path, folder, seen=None, part=False):
+    """Every file of folder is in the .logz with the same bytes, and the .logz holds nothing else. Returns frames.
+    seen: a dict that gets, for each file compared, its size and date as they were when it was read (remove_logs
+    removes these files only, and only if they have not changed since). part: the folder may hold only some of the
+    frames of the .logz, each with the same bytes (what a removal that was interrupted leaves)."""
     r = Reader(path)
     if not r.complete:
         raise LogzError("%s: no footer (file being written, or cut)" % path)
     want = log_files(folder)
     i = 0
     for n, text in r:
+        if part and (i >= len(want) or want[i] != n):
+            continue   # a frame whose file is gone
         if i >= len(want) or want[i] != n:
             raise LogzError("%s: holds frame %d, which %s has not (or not in this place)" % (path, n, folder))
         with open(os.path.join(folder, file_name(n)), "rb") as f:
+            st = os.fstat(f.fileno())
             if f.read() != text:
                 raise LogzError("%s: frame %d differs from %s" % (path, n, os.path.join(folder, file_name(n))))
+        if seen is not None:
+            seen[n] = (st.st_size, st.st_mtime_ns)
         i += 1
     if i != len(want):
-        raise LogzError("%s: %d frames, %s has %d files" % (path, i, folder, len(want)))
-    return i
+        raise LogzError("%s: %s has %d files%s" % (path, folder, len(want), ", %d of them are not in it" % (len(want) - i) if part
+                                                    else ", it holds %d frames" % i))
+    return r.frames if part else i
 
 
 def unpack(path, out):
@@ -338,25 +364,141 @@ def night_jobs(night, out=None):
     return jobs
 
 
+LOGS_ROOT = "fmdt_logs"   # the folder Campaign keeps the per-frame logs in: <night>/<camera>/<run>/log under it
+QUIET_S = 120   # a run whose FMDT left no closing line is taken as ended when its last frame log is this old
+
+
+def run_over(run_dir, folder, quiet_s=QUIET_S):
+    """The run of FMDT that writes in this log folder has ended: the next run of the same launch exists (the night
+    runner starts it once this one has exited), or tracks.txt ends with the closing lines of FMDT, or (a run that was
+    killed writes none) its newest frame log is more than quiet_s old: FMDT writes one per frame."""
+    m = re.match(r"(.*_run_)(\d+)$", run_dir.rstrip("/"))
+    if m and os.path.isdir(m.group(1) + str(int(m.group(2)) + 1)):
+        return True
+    try:
+        with open(os.path.join(run_dir, "tracks.txt"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read()
+        if b"End of the program" in tail or b"Tracks statistics" in tail:
+            return True
+    except OSError:
+        pass
+    last = max((n for n in os.listdir(folder) if FILE_RE.fullmatch(n)), key=lambda n: int(n[:-4]), default=None)
+    newest = max(os.stat(folder).st_mtime, os.stat(os.path.join(folder, last)).st_mtime if last else 0)   # (a file that comes dates the folder)
+    return time.time() - newest > quiet_s
+
+
+def durable(path):
+    """The file and its name are on the disk, not only in the memory of the machine: asked before the files it was
+    made from are removed. (A folder cannot be synced on every file system: everything is, then.)"""
+    with open(path, "rb") as f:
+        os.fsync(f.fileno())
+    try:
+        d = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(d)
+        finally:
+            os.close(d)
+    except OSError:
+        os.sync()
+
+
+def remove_logs(folder, seen, run=None):
+    """The frame files that verify() has just compared with the .logz (seen: its dict) are removed, each one only if
+    its size and date are still those it had when it was read: a file that changed, or one that came since, is kept
+    (and said). Then the log folder when this leaves it empty, and above it the folders this leaves empty in turn:
+    the one of the run when it has its name (logs/<run>/log), then those of the camera and of the night when they are
+    inside a folder named LOGS_ROOT, which is never removed itself. Returns the number of files removed."""
+    k = 0
+    for n in sorted(seen):
+        p = os.path.join(folder, file_name(n))
+        try:
+            st = os.stat(p)
+        except FileNotFoundError:
+            continue   # (removed by a packing before this one)
+        if (st.st_size, st.st_mtime_ns) != seen[n]:
+            raise LogzError("%s changed since it was verified: kept, with the %d files after it" % (p, len([x for x in seen if x > n])))
+        os.remove(p)
+        k += 1
+    left = os.listdir(folder)
+    if left:
+        raise LogzError("%d frame logs removed from %s; %d file(s) came since the verification and are kept" % (k, folder, len(left)))
+    try:
+        os.rmdir(folder)
+        d = os.path.dirname(folder)
+        if run and os.path.basename(d) == run:
+            os.rmdir(d)
+            above = [os.path.dirname(d)]   # the three folders above the one of the run, the nearest first
+            above += [os.path.dirname(above[0]), os.path.dirname(os.path.dirname(above[0]))]
+            names = [os.path.basename(x) for x in above]
+            for x in above[:names.index(LOGS_ROOT)] if LOGS_ROOT in names else []:
+                os.rmdir(x)   # (fails when not empty: another run, another camera)
+    except OSError:
+        pass
+    return k
+
+
 def _night_one(job):
-    run, folder, dst, block_frames, level, dry = job
+    """One run of a night. One packing at a time per run: the log folder is locked from the first look to the last
+    removal (two at once could each undo what the other does: one removes the logs the other is reading again)."""
+    run, folder = job[0], job[1]
+    try:
+        import fcntl
+        fd = os.open(folder, os.O_RDONLY)
+    except (ImportError, OSError):
+        return _night_run(job)   # (no lock to be had; a folder that is not there is said below)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return run, "skip", "another packing is at this run (%s is locked)" % folder
+        return _night_run(job)
+    finally:
+        os.close(fd)
+
+
+def _night_run(job):
+    run, folder, dst, block_frames, level, dry, remove, quiet_s = job
     t = time.time()
+
+    def gone(note, seen):   # the logs removed, once the .logz has just been verified against them and is on the disk
+        if not remove:
+            return note
+        durable(dst)
+        return "%s, %d frame logs removed from %s" % (note, remove_logs(folder, seen, run), folder)
     try:
         if not os.path.isdir(folder):
             return run, "skip", "its log folder %s is not there" % folder
         if not os.path.exists(dst) and not log_files(folder):
             return run, "skip", "no frame log in %s (FMDT ended before its first frame)" % folder
+        # Never a run that FMDT still writes: its packed logs would be cut short and taken for whole, and with
+        # --remove-logs its last logs would have nowhere to go. The night runner waits for it; by hand it is said.
+        while not dry and not run_over(os.path.dirname(dst), folder, quiet_s):
+            if not remove:
+                return run, "skip", "FMDT may still write in %s (a frame log less than %g s old): packed later" % (folder, quiet_s)
+            if time.time() - t > quiet_s + 5:
+                return run, "FAIL", "FMDT still writes in %s: nothing packed, nothing removed" % folder
+            time.sleep(max(0.1, min(5, quiet_s / 10)))
+        seen = {}
         if os.path.exists(dst):
-            return run, "ok", "already there, verified again: %d frames" % verify(dst, folder)
+            n = verify(dst, folder, seen, part=remove)
+            return run, "ok", gone("already there, verified again: %d frames" % n, seen)
         if not os.path.isdir(os.path.dirname(dst)):
             return run, "FAIL", "no folder %s to write in" % os.path.dirname(dst)
         if dry:
             return run, "ok", "would pack %d files" % len(log_files(folder))
         frames, raw, size = pack(folder, dst, block_frames, level)
-        if verify(dst, folder) != frames:
-            return run, "FAIL", "verification: not the same number of frames"
-        return run, "ok", "%7d frames %9.1f MB -> %7.1f MB  ratio %5.1f  verified  %.0f s" % (
-            frames, raw / 1e6, size / 1e6, raw / max(1, size), time.time() - t)
+        try:
+            same = verify(dst, folder, seen) == frames
+        except (LogzError, OSError):
+            same = False
+        if not same:
+            if remove:   # (the file made just above: left there, a later packing would find it and never pack the run)
+                segz._drop(dst)
+            return run, "FAIL", "verification: %s is not what %s holds%s" % (dst, folder, ", removed" if remove else "")
+        return run, "ok", gone("%7d frames %9.1f MB -> %7.1f MB  ratio %5.1f  verified  %.0f s" % (
+            frames, raw / 1e6, size / 1e6, raw / max(1, size), time.time() - t), seen)
     except (LogzError, OSError) as e:
         return run, "FAIL", str(e)
 
@@ -400,7 +542,9 @@ def cmd_cat(a):
 
 def cmd_pack_night(a):
     import multiprocessing
-    jobs = [j + (a.frames, a.level, a.dry_run) for j in night_jobs(a.night, a.out) if not a.run or j[0] in a.run]
+    if a.remove_logs and (a.dry_run or a.out):
+        raise LogzError("--remove-logs: not with --dry-run nor --out (the .logz must be the one of the night, written and verified)")
+    jobs = [j + (a.frames, a.level, a.dry_run, a.remove_logs, max(0.0, a.quiet_s)) for j in night_jobs(a.night, a.out) if not a.run or j[0] in a.run]
     if not jobs:
         raise LogzError("%s: no run with a log_path.txt under fmdt/live/%s" % (a.night, " named %s" % ", ".join(a.run) if a.run else ""))
     print("%d run(s)%s" % (len(jobs), ", dry run: nothing is written" if a.dry_run else ""), flush=True)
@@ -427,7 +571,8 @@ def cmd_pack_night(a):
         if pool:
             pool.close()
             pool.join()
-    print("%d run(s), %d failed. The log folders are untouched." % (len(jobs), bad))
+    print("%d run(s), %d failed. %s" % (len(jobs), bad, "The frame logs of the runs packed and verified are removed."
+                                         if a.remove_logs else "The log folders are untouched."))
     return 1 if bad else 0
 
 
@@ -449,6 +594,11 @@ def main(argv=None):
             p.add_argument("--jobs", type=int, default=4, help="runs packed at the same time (default 4)")
             p.add_argument("--dry-run", action="store_true", help="say what would be packed; write nothing")
             p.add_argument("--run", action="append", default=[], help="only this run (fmdt/live/<run>), may be repeated")
+            p.add_argument("--remove-logs", action="store_true",
+                           help="once a run that has ended is packed and verified, remove its frame logs (what the night runner does)")
+            p.add_argument("--quiet-s", type=float, default=QUIET_S, metavar="S",
+                           help="a run without the closing lines of FMDT has ended when its last frame log is this "
+                                "old (default %d); a run that has not is skipped, or waited for with --remove-logs" % QUIET_S)
         p.set_defaults(fn=cmd_pack if name == "pack" else cmd_pack_night)
     p = sub.add_parser("verify", help="a .logz holds exactly the files of a folder, byte for byte")
     p.add_argument("file")

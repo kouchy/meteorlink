@@ -462,6 +462,15 @@ first question answered yes gives it.
   During a shutdown there is no time for it: the next launch in the same folder (a resume, or a new Start) packs what is
   left, or `tools/logz.py pack-night` by hand. A run whose `frame_logs.logz.part` is there is left alone: another
   packing is at it.
+- **The frame files are removed once packed** (`pack-night --remove-logs`): each one was just compared, byte for byte,
+  with what `frame_logs.logz` holds, the run has ended and the packed file is on the disk. A removal cut short (the
+  end of the night, a shutdown) is ended at the next start in the same folder: a run that is packed and whose log
+  folder is still there is given to the packing again. Left in place, a night would leave about a million files on the internal disk, and
+  nights in a row would fill it. The Viewer reads a run that has ended from its packed logs.
+- **The list of the nights is not made again for every request** (`review.night_summary`): listing and measuring the
+  segments of every night costs more with each night recorded. The summary of a night that is not being recorded is
+  kept while the dates of its folders (segments, session files, clips) and its ground truth file stay the same, for
+  5 minutes at most, and never while a folder changed in the last 3 seconds.
 
 ### The meteor clips are encoded aside
 

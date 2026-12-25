@@ -83,6 +83,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- The per-frame logs of FMDT are removed from the internal disk once the night runner has packed them into
+  `frame_logs.logz` and verified it against them, byte for byte (they were left in place: about a million files per
+  night). By hand: `tools/logz.py pack-night NIGHT --remove-logs`; without the option nothing is removed.
+- Viewer and Monitor: the list of the nights no longer takes longer with each night recorded.
 - Monitor: a curve **Power W (last hour)** replaces the curve *External disk free GB*, which said no more than the
   tile *Disk free*. One point every 15 s, the mean of what was measured meanwhile; no curve on a machine whose power
   is not measured.

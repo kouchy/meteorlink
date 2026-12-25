@@ -614,7 +614,10 @@ class Runner:
         d = os.path.join(out, "fmdt", "live", name)
         logs = os.path.join(fm["logs_dir"], name)
         os.makedirs(d, exist_ok=True)
-        os.makedirs(logs, exist_ok=True)
+        try:
+            os.makedirs(logs, exist_ok=True)
+        except FileNotFoundError:   # the packing of an earlier run removed an empty folder above it just now
+            os.makedirs(logs, exist_ok=True)
         live = read_json(self.f["live"], {}) or {}
         opts, vals = fmdt_args(fm.get("preset") or {}, live)
         margin = str((fm.get("preset") or {}).get("ext_margin", 15))
@@ -680,10 +683,11 @@ class Runner:
     # --- the per-frame logs of FMDT: packed after each run ---------------------------------------------------------
     # FMDT writes one file per frame on the internal disk (fmdt/live/<run>/log_path.txt says where). Once a run has
     # ended, `tools/logz.py pack-night --run` packs them into fmdt/live/<run>/frame_logs.logz and verifies it, at a low
-    # priority; the log folder is left as it is. What is not packed at the end of the night is handed to a unit of its
+    # priority, then removes the frame files it has just verified (--remove-logs: a night leaves a million of them on
+    # the internal disk, and night after night they would fill it). What is not packed at the end of the night is handed to a unit of its
     # own (the runner ends, the packing goes on); a run left unpacked is packed later by hand: tools/logz.py pack-night.
     def pack_cmd(self, out, runs):
-        cmd = [sys.executable, "-B", LOGZ, "pack-night", out, "--jobs", "1"]
+        cmd = [sys.executable, "-B", LOGZ, "pack-night", out, "--jobs", "1", "--remove-logs"]
         for r in runs:
             cmd += ["--run", r]
         return cmd
@@ -810,7 +814,15 @@ class Runner:
         try:
             for r in sorted(os.listdir(P.runs)):
                 z = os.path.join(P.runs, r, "frame_logs.logz")
-                if not os.path.isfile(os.path.join(P.runs, r, "log_path.txt")) or os.path.exists(z):
+                if not os.path.isfile(os.path.join(P.runs, r, "log_path.txt")):
+                    continue
+                if os.path.exists(z):   # packed; its frame logs are still there when their removal was cut short
+                    try:
+                        with open(os.path.join(P.runs, r, "log_path.txt")) as f:
+                            if os.path.isdir(f.read().strip()):
+                                self.pack_queue.append(r)
+                    except OSError:
+                        pass
                     continue
                 if os.path.exists(z + ".part"):
                     self.say("(II) per-frame logs of FMDT run %s: a packing is at work, or was killed (%s is there): left as they are"
@@ -991,6 +1003,7 @@ class Runner:
                     self.fmdt.wait(10)
                 except subprocess.TimeoutExpired:
                     self.fmdt.kill()
+                    self.fmdt.wait()
             self.say("(II) FMDT run %d ended (exit code %s)" % (self.fmdt_n, self.fmdt.returncode))
             self.pack_queue.append("%s_run_%d" % (launch, self.fmdt_n))
         if self.spool:   # the clips of the last meteors are still being encoded: the disk is not let go before them

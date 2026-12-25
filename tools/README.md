@@ -19,7 +19,8 @@ Every tool prints its commands with `--help`. The ones used most:
 python3 tools/segz.py info seg_20261213_200000.000000.binz          # what a segment holds
 python3 tools/segz.py compress NIGHT --codec zstd --jobs 8 --verify # .bin -> .binz, the .bin kept
 python3 tools/segz.py verify NIGHT/East --against RAW/East/recording
-python3 tools/logz.py pack-night NIGHT --jobs 8                     # what the night runner does after each run of FMDT
+python3 tools/logz.py pack-night NIGHT --jobs 8                     # pack and verify the frame logs of FMDT of each run
+python3 tools/logz.py pack-night NIGHT --remove-logs                # ... then remove them: what the night runner does
 python3 tools/logz.py cat frame_logs.logz 1200                      # the log of FMDT for frame 1200
 python3 tools/night.py migrate --dry-run --camera East NIGHT        # what would be done
 ```

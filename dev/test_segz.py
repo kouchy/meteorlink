@@ -626,8 +626,81 @@ print("ok")
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
 
 
+def test_sources_kept(tmp):
+    """The list of the nights does not list the segments of every night for every request: the summary of a night that
+    is not being recorded is kept while the dates of its folders stay the same."""
+    from meteorlink.recording import host, review
+    root = os.path.join(tmp, "nights")   # one night alone in its folder of nights
+    os.mkdir(root)
+    night = os.path.join(root, "13")
+    os.rename(test_night_scan(tmp)[0], night)
+    os.utime(night)   # (a file has just come in it)
+    old = time.time() - 60
+
+    def settle():   # the folders of the night as they are a minute after its last file
+        for d in (night, os.path.join(night, "ground_truth")):
+            if os.path.isdir(d):
+                os.utime(d, (old, old))
+
+    class Nights(host.Host):
+        live = False
+        def night_roots(self): return [(root, "night")]
+        def running_night(self): return {"running": True, "out": night} if self.live else {"running": False}
+    made = []
+    real = replay.night_summary
+    before = host.host()
+    replay.night_summary = lambda d: made.append(d) or real(d)
+    try:
+        host.set_host(Nights())
+        review.SUMMARY.clear()
+        first = review.replay_sources({})
+        assert len(made) == 1 and not review.SUMMARY, "a folder that has just changed: its summary is not kept"
+        settle()
+        a, b = review.replay_sources({}), review.replay_sources({})
+        assert len(made) == 2 and a == b == first and list(review.SUMMARY) == [night], (len(made), list(review.SUMMARY))
+        a["nights"][0]["segments"] = -1   # (what a request is given is its own)
+        assert review.replay_sources({}) == first
+        # a segment comes: the date of the folder changes, the summary is made again
+        seg = os.path.join(night, "seg_20261213_201000.250000.bin")
+        with open(seg, "wb") as f:
+            f.write(segz.dark_frame(W, H, 7))
+        c = review.replay_sources({})
+        assert len(made) == 3 and c["nights"][0]["segments"] == first["nights"][0]["segments"] + 1
+        os.remove(seg)
+        settle()
+        assert review.replay_sources({}) == first and len(made) == 3   # (the folder as it was: the summary kept is the one)
+        # a label comes: counted at once
+        gt = review.gt_file(night)
+        os.makedirs(os.path.dirname(gt), exist_ok=True)
+        with open(gt, "w") as f:
+            json.dump({"entries": [{}, {}]}, f)
+        settle()
+        os.utime(gt, (old, old))
+        assert review.replay_sources({})["nights"][0]["labels"] == 2 and len(made) == 4
+        # the night being recorded is never kept
+        Nights.live = True
+        for _ in range(3):
+            assert review.replay_sources({})["nights"][0]["running"] is True
+        assert len(made) == 7
+        Nights.live = False
+        # kept SUMMARY_S at most
+        assert review.replay_sources({}) and len(made) == 7
+        sig, t, sm = review.SUMMARY[night]
+        review.SUMMARY[night] = (sig, t - review.SUMMARY_S - 1, sm)
+        assert review.replay_sources({}) and len(made) == 8
+        # a night that is no longer listed is forgotten
+        os.rename(night, os.path.join(tmp, "elsewhere"))
+        os.mkdir(root + "_empty")
+        Nights.night_roots = lambda self: [(root + "_empty", "night")]
+        assert review.replay_sources({})["nights"] == [] and not review.SUMMARY
+    finally:
+        replay.night_summary = real
+        host.set_host(before)
+        review.SUMMARY.clear()
+
+
 def main():
-    tests = [test_transform_reference, test_roundtrip_none, test_roundtrip_zstd, test_roundtrip_lz4_real, test_lz4_builtin_decoder,
+    tests = [test_sources_kept, test_transform_reference, test_roundtrip_none, test_roundtrip_zstd, test_roundtrip_lz4_real, test_lz4_builtin_decoder,
              test_truncated, test_growing_file, test_bad_files, test_cli, test_night_scan, test_server, test_review_alone]
     print("python %s, zstd: %s, lz4: %s" % (sys.version.split()[0], segz.codec_available("zstd")[2] or "missing",
                                              "lz4 package" if REAL_LZ4 else "package missing (built-in decoder only)"))

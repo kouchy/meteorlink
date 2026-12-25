@@ -197,23 +197,187 @@ def test_night(tmp):
     with open(os.path.join(night, "fmdt", "20261214_060000_run_1", "log_path.txt"), "w") as f:
         f.write(os.path.join(logs, "gone", "log") + "\n")
     before = {r: fingerprint(os.path.join(logs, r, "log")) for r in os.listdir(logs)}
-    r = cli("pack-night", night, "--dry-run")
+    r = cli("pack-night", night, "--quiet-s", "0", "--dry-run")
     check("dry run: says what it would do, writes nothing", r.returncode == 0 and r.stdout.count("would pack") == 3
           and not any(f.endswith(".logz") for _, _, fs in os.walk(night) for f in fs), r.stdout + r.stderr)
-    r = cli("pack-night", night, "--jobs", "2")
+    r = cli("pack-night", night, "--quiet-s", "0", "--jobs", "2")
     made = sorted(os.path.relpath(os.path.join(d, f), night) for d, _, fs in os.walk(night) for f in fs if not f.endswith("log_path.txt"))
     check("one frame_logs.logz per run, in its folder, verified", r.returncode == 0 and r.stdout.count("verified") == 3 and len(made) == 3
           and all(m.endswith(os.path.join("", "frame_logs.logz")) for m in made), r.stdout + r.stderr)
     check("a run whose log folder is gone is skipped, not an error", "skip 20261214_060000_run_1" in r.stdout)
-    r = cli("pack-night", night)
+    r = cli("pack-night", night, "--quiet-s", "0")
     check("run again: nothing rewritten, verified again", r.returncode == 0 and r.stdout.count("already there, verified again") == 3, r.stdout)
-    r = cli("pack-night", night, "--out", copy)
+    r = cli("pack-night", night, "--quiet-s", "0", "--out", copy)
     check("--out writes in another copy of the night", r.returncode == 0 and os.path.isfile(os.path.join(copy, "fmdt", "20261213_174951_run_2", "frame_logs.logz")), r.stdout + r.stderr)
     check("the log folders are untouched", before == {r: fingerprint(os.path.join(logs, r, "log")) for r in os.listdir(logs)})
+    # --remove-logs: what the night runner asks. Only the frame logs a .logz was just verified against are removed.
+    r = cli("pack-night", night, "--quiet-s", "0", "--remove-logs", "--dry-run")
+    r2 = cli("pack-night", night, "--quiet-s", "0", "--remove-logs", "--out", copy)
+    check("--remove-logs is refused with --dry-run and with --out: nothing removed", r.returncode != 0 and r2.returncode != 0
+          and before == {x: fingerprint(os.path.join(logs, x, "log")) for x in os.listdir(logs)}, r.stdout + r.stderr + r2.stderr)
+    bad = os.path.join(logs, "20261213_174951_run_2", "log")
+    with open(os.path.join(bad, logz.file_name(5)), "ab") as f:   # a frame log that is not what was packed
+        f.write(b"changed since\n")
+    stray = os.path.join(logs, "20261214_054903_run_1", "notes.txt")   # beside a log folder: not a frame log, not ours
+    open(stray, "w").close()
+    r = cli("pack-night", night, "--quiet-s", "0", "--remove-logs")
+    left = sorted(os.listdir(logs))
+    check("the runs verified lose their frame logs and their empty folders; a run that differs keeps everything, and fails",
+          r.returncode == 1 and r.stdout.count("frame logs removed") == 2 and "FAIL 20261213_174951_run_2" in r.stdout
+          and left == ["20261213_174951_run_2", "20261214_054903_run_1"] and len(os.listdir(bad)) == 340
+          and os.listdir(os.path.join(logs, "20261214_054903_run_1")) == ["notes.txt"], (left, r.stdout + r.stderr))
+    check("the folder of the logs itself, shared by the runs, is kept", os.path.isdir(logs))
+    z = logz.Reader(os.path.join(night, "fmdt", "20261213_174951_run_1", "frame_logs.logz"))
+    check("the packed logs are whole after the removal", z.complete and z.frames == 300 and z.read(299) is not None)
+    r = cli("pack-night", night, "--quiet-s", "0", "--remove-logs")
+    check("run again: the runs whose logs are gone are skipped, the one that differs still fails and still keeps its logs",
+          r.returncode == 1 and r.stdout.count("skip") == 3 and len(os.listdir(bad)) == 340, r.stdout + r.stderr)
+    extra = os.path.join(logs, "x_run_1", "log")
+    make_logs(extra, range(20), seed=9)
+    open(os.path.join(extra, "core"), "w").close()   # a file that is not a frame log, in the log folder
+    os.makedirs(os.path.join(night, "fmdt", "x_run_1"))
+    with open(os.path.join(night, "fmdt", "x_run_1", "log_path.txt"), "w") as f:
+        f.write(extra + "\n")
+    r = cli("pack-night", night, "--quiet-s", "0", "--remove-logs", "--run", "x_run_1")
+    check("a log folder that holds another file: not packed, nothing removed", r.returncode == 1 and len(os.listdir(extra)) == 21, r.stdout + r.stderr)
+
+
+def test_remove(tmp):
+    """What --remove-logs never removes: a file that was not compared, one that changed since, the logs of a run that
+    FMDT still writes. And what it finishes: a removal that was cut short."""
+    import time
+    logs, night = os.path.join(tmp, "logs"), os.path.join(tmp, "night")
+
+    def run(name, frames=40):
+        folder = os.path.join(logs, name, "log")
+        make_logs(folder, range(frames), seed=len(name))
+        os.makedirs(os.path.join(night, "fmdt", name))
+        with open(os.path.join(night, "fmdt", name, "log_path.txt"), "w") as f:
+            f.write(folder + "\n")
+        return folder, os.path.join(night, "fmdt", name, "frame_logs.logz")
+
+    def remove(name, *more):
+        return cli("pack-night", night, "--remove-logs", "--run", name, *more)
+
+    # a file that comes, and one that changes, between the verification and the removal
+    folder, z = run("a_run_1")
+    logz.pack(folder, z)
+    seen = {}
+    logz.verify(z, folder, seen)
+    with open(os.path.join(folder, logz.file_name(40)), "wb") as f:
+        f.write(b"came after\n")
+    with open(os.path.join(folder, logz.file_name(30)), "ab") as f:
+        f.write(b"grew after\n")
+    refused("a file that changed since it was verified", lambda: logz.remove_logs(folder, seen, "a_run_1"), "changed since")
+    check("... is kept with those after it, and the one that came", sorted(os.listdir(folder)) == [logz.file_name(k) for k in range(30, 41)])
+    seen.pop(30)
+    for k in range(31, 40):
+        seen.pop(k)
+    refused("a file that came since the verification", lambda: logz.remove_logs(folder, seen, "a_run_1"), "came since")
+    check("... every file that was not compared is kept, and the folder", sorted(os.listdir(folder)) == [logz.file_name(k) for k in range(30, 41)])
+    # a removal cut short: the .logz is there, some frame logs too; the next packing ends it
+    folder, z = run("b_run_1")
+    logz.pack(folder, z)
+    for k in range(15):
+        os.remove(os.path.join(folder, logz.file_name(k)))
+    r = cli("pack-night", night, "--quiet-s", "0", "--run", "b_run_1")
+    check("some frame logs gone, without --remove-logs: said, nothing removed", r.returncode == 1 and len(os.listdir(folder)) == 25, r.stdout)
+    with open(os.path.join(folder, logz.file_name(20)), "ab") as f:
+        f.write(b"x")
+    r = remove("b_run_1", "--quiet-s", "0")
+    check("a removal cut short, and a file left that differs: fails, nothing removed", r.returncode == 1 and len(os.listdir(folder)) == 25, r.stdout)
+    with open(os.path.join(folder, logz.file_name(20)), "wb") as f:
+        f.write(logz.Reader(z).read(20))
+    r = remove("b_run_1", "--quiet-s", "0")
+    check("a removal cut short: ended by the next packing, the folder of the run removed",
+          r.returncode == 0 and "25 frame logs removed" in r.stdout and not os.path.exists(os.path.dirname(folder)) and os.path.isdir(logs), r.stdout + r.stderr)
+    check("... the packed logs whole", logz.Reader(z).frames == 40)
+    # a run that FMDT still writes
+    folder, z = run("c_run_1")
+    soon = time.time() + 3600
+    os.utime(os.path.join(folder, logz.file_name(39)), (soon, soon))   # (its last frame log is never old enough)
+    t = time.time()
+    r = remove("c_run_1", "--quiet-s", "1")
+    check("a run whose frame logs are still written: not packed, nothing removed (waited for %.0f s)" % (time.time() - t),
+          r.returncode == 1 and "still writes" in r.stdout and not os.path.exists(z) and len(os.listdir(folder)) == 40, r.stdout + r.stderr)
+    rd = os.path.dirname(z)
+    check("a run has ended: its last frame log is old", not logz.run_over(rd, folder, 60) and logz.run_over(run("d_run_1")[1][:-16], os.path.join(logs, "d_run_1", "log"), 0))
+    with open(os.path.join(rd, "tracks.txt"), "w") as f:
+        f.write("# header\n")
+    check("... not when tracks.txt has only its header", not logz.run_over(rd, folder, 60))
+    os.makedirs(os.path.join(night, "fmdt", "c_run_2"))
+    check("... or the next run of the launch exists", logz.run_over(rd, folder, 60))
+    os.rmdir(os.path.join(night, "fmdt", "c_run_2"))
+    with open(os.path.join(rd, "tracks.txt"), "a") as f:
+        f.write("# Tracks statistics:\n# End of the program, exiting.\n")
+    check("... or FMDT wrote its closing lines", logz.run_over(rd, folder, 60))
+    r = remove("c_run_1")
+    check("then it is packed and its frame logs removed", r.returncode == 0 and "40 frame logs removed" in r.stdout and os.path.isfile(z)
+          and not os.path.exists(folder), r.stdout + r.stderr)
+    # one packing at a time per run
+    import fcntl
+    folder, z = run("f_run_1")
+    fd = os.open(folder, os.O_RDONLY)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    r = remove("f_run_1", "--quiet-s", "0")
+    check("a run another packing is at: skipped, nothing written, nothing removed",
+          r.returncode == 0 and "another packing is at this run" in r.stdout and not os.path.exists(z) and len(os.listdir(folder)) == 40, r.stdout + r.stderr)
+    os.close(fd)
+    open(z + ".part", "wb").close()   # the temporary file of another packing
+    r = remove("f_run_1", "--quiet-s", "0")
+    check("the temporary file of another packing is not removed, and the run fails", r.returncode == 1 and os.path.exists(z + ".part")
+          and len(os.listdir(folder)) == 40, r.stdout + r.stderr)
+    os.remove(z + ".part")
+    r = cli("pack-night", night, "--run", "f_run_1")
+    check("by hand, without --remove-logs: a run that may still be written is skipped, not packed", r.returncode == 0 and "packed later" in r.stdout
+          and not os.path.exists(z), r.stdout + r.stderr)
+    # a run that was killed, the last of its launch: once packed it has ended for the Viewer, which reads the packed logs
+    from meteorlink.recording import replay
+    rd = os.path.dirname(z)
+    check("a run without closing line nor next run has not ended", not replay.run_ended(rd) and not logz.closed(z))
+    r = remove("f_run_1", "--quiet-s", "0")
+    with open(z, "rb") as f:
+        whole = f.read()
+    with open(z + ".cut", "wb") as f:
+        f.write(whole[:-9])
+    check("... packed, it has: its packed logs are closed (a file that is cut is not)", r.returncode == 0 and replay.run_ended(rd) and logz.closed(z)
+          and not logz.closed(z + ".cut") and not logz.closed(z + ".none"), r.stdout + r.stderr)
+    os.remove(z + ".cut")
+    # a log folder that is not under a folder named as the run: only the log folder goes
+    odd = os.path.join(tmp, "elsewhere", "kept", "log")
+    make_logs(odd, range(10), seed=3)
+    os.makedirs(os.path.join(night, "fmdt", "e_run_1"))
+    with open(os.path.join(night, "fmdt", "e_run_1", "log_path.txt"), "w") as f:
+        f.write(odd + "\n")
+    r = remove("e_run_1", "--quiet-s", "0")
+    check("nothing above the log folder is removed when it is not the folder of the run", r.returncode == 0 and os.listdir(os.path.dirname(odd)) == [], r.stdout)
+    # the empty folders above the run: those of the camera and of the night, inside fmdt_logs only, never fmdt_logs
+    wrong = []
+    for k, (parts, kept) in enumerate(((["fmdt_logs", "2031-01-01", "cam", "r_run_1", "log"], "fmdt_logs"), (["fmdt_logs", "out", "r_run_1", "log"], "fmdt_logs"),
+                                       (["a", "b", "c", "r_run_1", "log"], "c"), (["x", "fmdt_logs", "n", "c", "d", "r_run_1", "log"], "d"),
+                                       (["fmdt_logs", "r_run_1", "log"], "fmdt_logs"), (["fmdt_logs", "n", "cam", "other", "log"], "other"))):
+        f = os.path.join(tmp, "up%d" % k, *parts)
+        make_logs(f, range(3))
+        seen = {}
+        for n in range(3):
+            st = os.stat(os.path.join(f, logz.file_name(n)))
+            seen[n] = (st.st_size, st.st_mtime_ns)
+        logz.remove_logs(f, seen, "r_run_1")
+        while not os.path.isdir(f):
+            f = os.path.dirname(f)
+        if os.path.basename(f) != kept:
+            wrong.append((parts, os.path.basename(f)))
+    check("the empty folders of the run, of the camera and of the night go; fmdt_logs stays, and anything outside it", not wrong, wrong)
+    two = os.path.join(tmp, "two", "fmdt_logs", "n", "cam")
+    make_logs(os.path.join(two, "r_run_1", "log"), range(2))
+    make_logs(os.path.join(two, "r_run_2", "log"), range(2))
+    seen = {n: (os.stat(os.path.join(two, "r_run_1", "log", logz.file_name(n))).st_size, os.stat(os.path.join(two, "r_run_1", "log", logz.file_name(n))).st_mtime_ns) for n in range(2)}
+    logz.remove_logs(os.path.join(two, "r_run_1", "log"), seen, "r_run_1")
+    check("the folder of a camera that holds another run stays", os.listdir(two) == ["r_run_2"] and len(os.listdir(os.path.join(two, "r_run_2", "log"))) == 2)
 
 
 def main():
-    for t in (test_roundtrip, test_differences, test_damage, test_cli, test_night):
+    for t in (test_roundtrip, test_differences, test_damage, test_cli, test_night, test_remove):
         with tempfile.TemporaryDirectory(prefix="logz_test_") as tmp:
             t(tmp)
     print("%d checks, %d failed" % tuple(CHECKS))

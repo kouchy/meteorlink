@@ -471,13 +471,20 @@ class Bench:
         if row["status"] != "finished":
             row["status"] += ": %s" % str(run.get("error") or "not over %d s after its end" % a.end_wait_s)[:200]
             self.end_nights(30)   # a night that hangs must not make every night after it be refused
-        # the logs of FMDT are packed after the night, by a process of its own: waited for, so that it is not counted
+        # the logs of FMDT are packed after the night, then removed from the internal disk, by a process of its own:
+        # waited for, so that it is not counted. A run is done when its packed file is there and its log folder is not.
         runs_dir = os.path.join(out, "fmdt", "live")
         limit = time.monotonic() + a.pack_wait_s
+
+        def left(d):
+            try:
+                with open(os.path.join(runs_dir, d, "log_path.txt")) as f:
+                    folder = f.read().strip()
+            except OSError:
+                return False
+            return not os.path.isfile(os.path.join(runs_dir, d, "frame_logs.logz")) or os.path.isdir(folder)
         while True:
-            unpacked = [d for d in (os.listdir(runs_dir) if os.path.isdir(runs_dir) else [])
-                        if os.path.isfile(os.path.join(runs_dir, d, "log_path.txt"))
-                        and not os.path.isfile(os.path.join(runs_dir, d, "frame_logs.logz"))]
+            unpacked = [d for d in (os.listdir(runs_dir) if os.path.isdir(runs_dir) else []) if left(d)]
             if not unpacked or time.monotonic() >= limit:
                 break
             time.sleep(0.5)

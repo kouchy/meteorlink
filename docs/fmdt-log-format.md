@@ -194,6 +194,29 @@ file of the folder and compares it, byte for byte, with the frame of the same nu
 difference, on a file that is missing on either side, and on a file without footer. `--frames N` (250) and
 `--level N` (9) of `pack` and `pack-night` change the frames per block and the zstd level.
 
+`pack-night --remove-logs` removes the frame files of a run once its `frame_logs.logz` is written and verified
+against them (or was there already, and is verified again): this is what the night runner asks, since a night
+leaves about a million of these files on the internal disk. Without this option the log folders are untouched.
+What it takes care of:
+
+- **Only a run that has ended.** The next run of the same launch exists, or `tracks.txt` ends with the closing lines
+  of FMDT, or (a run that was killed writes none) its newest frame file is older than `--quiet-s` seconds (120). A
+  run still written is waited for that long, then fails: nothing packed, nothing removed. Without `--remove-logs`,
+  `pack-night` skips such a run at once (`packed later`): a closed `frame_logs.logz` always holds a whole run, and
+  the Viewer takes a run whose packed logs are closed as ended.
+- **One packing at a time per run**: the log folder is locked from the first look to the last removal; a run another
+  packing is at is skipped.
+- **Only the files that were compared.** Each `NNNNN.txt` removed was read and found byte for byte in the packed
+  file, and has the same size and date as when it was read. A file that changed since, or that came since, is kept,
+  and the run fails.
+- **Only once the packed file is on the disk** (`fsync` of the file and of its folder), not just in the memory of
+  the machine.
+- **A removal that was cut short is ended by the next one**: the frame files that are left are compared with the
+  packed file, then removed. The night runner asks for it at the next start in the same folder.
+- Then the log folder when it is empty, and the folder of the run above it; nothing higher.
+
+Refused with `--dry-run` and with `--out`.
+
 **A whole night** whose runs name their log folder in `fmdt/live/<run>/log_path.txt`:
 
 ```bash

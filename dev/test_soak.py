@@ -141,8 +141,8 @@ def nights(tmp):
     check("the server is measured: memory, and its open files", r["srv_rss_mb"] > 5 and (r["srv_fds"] or 0) >= 3, r)
     check("after a night only the server is left", r["procs"] == 1, r)
     check("the logs of FMDT were packed before the measure", r["unpacked_runs"] == 0, r)
-    check("the per-frame logs of FMDT are counted, the folder of the nights too",
-          r["share_files"] > 20 and r["nights_files"] > rows[0]["nights_files"] > 5, r)
+    check("the per-frame logs of FMDT are packed then removed: none is left; the folder of the nights is counted",
+          r["share_files"] <= 3 and r["nights_files"] > rows[0]["nights_files"] > 5, r)
     check("the page was played: the status, the list of the nights, the timeline and the newest frame of the night running",
           all(r.get(k) is not None for k in ("status_ms", "sources_ms", "storage_ms", "info_ms", "frame_ms")) and r["errors"] == 0, r)
     check("the server wrote no Traceback", "Traceback" not in log, log[-900:])

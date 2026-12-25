@@ -276,18 +276,83 @@ def get_night(folder):
         return NIGHTS[folder]
 
 
+SUMMARY = {}        # folder of a recording -> (signature, when made, its summary): the nights not being recorded
+SUMMARY_LOCK = threading.Lock()
+SUMMARY_S = 300     # a summary kept is made again after this long whatever its folders say (a segment copied in place)
+SUMMARY_RACY_S = 3  # ... and is not kept while one of its folders changed less than this long ago
+
+
+def _summary_sig(d):
+    """What tells that the summary of a recording may have changed, without listing its segments: the dates of its
+    folders of segments, of session files and of clips (a file that comes or goes changes them), and its ground truth
+    file. (the signature, the newest of these dates in seconds)."""
+    p = layout.Paths(d)
+    sig, newest = [], 0
+    for path in (p.recording, p.acquisition, p.clips, p.gt_file):
+        try:
+            st = os.stat(path)
+            sig.append((st.st_mtime_ns, st.st_size if path == p.gt_file else 0))
+            newest = max(newest, st.st_mtime_ns)
+        except OSError:
+            sig.append(None)
+    return tuple(sig), newest / 1e9
+
+
+def night_summary(d, running=False):
+    """replay.night_summary(d) with its labels, or None for a folder without segment. Listing and measuring the
+    segments of every night for every request would cost more with each night recorded: the summary of a night that
+    is not being recorded is kept while the dates of its folders stay the same, and for SUMMARY_S at most."""
+    def make():
+        sm = replay.night_summary(d)
+        if sm:
+            sm.update(labels=gt_count(gt_file(d)))
+        return sm
+    if running:
+        return make()
+    sig, newest = _summary_sig(d)
+    now, wall = time.monotonic(), time.time()
+    with SUMMARY_LOCK:
+        c = SUMMARY.get(d)
+    if c and c[0] == sig and 0 <= now - c[1] < SUMMARY_S:
+        return dict(c[2]) if c[2] else None
+    sm = make()
+    if abs(wall - newest) > SUMMARY_RACY_S and _summary_sig(d)[0] == sig:   # nothing came while it was made
+        with SUMMARY_LOCK:
+            SUMMARY[d] = (sig, now, dict(sm) if sm else None)
+    return sm
+
+
+REAL = {}   # folder of a recording -> (when asked, its real path, the name of its disk)
+
+
+def _where(d):
+    """(os.path.realpath(d), the name of the external disk that holds d or None), asked again after SUMMARY_S: each
+    reads every part of the path, for every night listed."""
+    now = time.monotonic()
+    c = REAL.get(d)
+    if c is None or not 0 <= now - c[0] < SUMMARY_S:
+        c = REAL[d] = (now, os.path.realpath(d), os.path.basename(host.host().disk_of(d) or "") or None)
+    return c[1:]
+
+
+def _real(d):
+    return _where(d)[0]
+
+
 def replay_sources(q):
     night = host.host().running_night()
     rec = []
     running = {os.path.realpath(o) for o in running_outs(night)}
+    listed = set()
     def add(d, top, kind, name):
-        sm = replay.night_summary(d)
+        listed.add(d)
+        live = bool(running) and _real(d) in running
+        sm = night_summary(d, live)
         if sm:
-            sm.update(labels=gt_count(gt_file(d)))
-            sm.update(disk=os.path.basename(host.host().disk_of(d) or "") or None)
+            sm.update(disk=_where(d)[1])
             sm.update(kind=kind, name=name, night=os.path.basename(top),
                       camera_folder=os.path.basename(d) if d != top else None,
-                      running=os.path.realpath(d) in running)
+                      running=live)
             rec.append(sm)
         return sm
 
@@ -298,12 +363,16 @@ def replay_sources(q):
             for d in layout.recordings_of(top):   # a night of layout 3: a source per camera
                 add(d, top, kind, layout.label(d))
     outs = running_outs(night)
-    seen = {os.path.realpath(x["folder"]) for x in rec}
+    seen = {_real(x["folder"]) for x in rec} if outs else set()
     for o in outs:   # a night started with a custom output folder, outside the folders of the nights: listed too
         if os.path.realpath(o) not in seen and os.path.isdir(o) and not add(o, o, "custom", o):
             rec.append({"folder": o, "kind": "custom", "name": o, "night": os.path.basename(o), "camera_folder": None,
                         "running": True, "segments": 0, "gb": 0, "clips": 0, "clips_dir": layout.Paths(o).clips, "labels": 0,
                         "start": time.time(), "end": time.time()})   # no segment yet
+    with SUMMARY_LOCK:   # the summaries of the folders that are no longer listed are not kept
+        for kept in (SUMMARY, REAL):
+            for d in [d for d in list(kept) if d not in listed]:
+                del kept[d]
     rec.sort(key=lambda x: (x.get("start") or 0, x["name"]), reverse=True)
     return {"running": outs[0] if outs else None, "running_all": outs, "nights": rec}
 

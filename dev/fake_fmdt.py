@@ -143,6 +143,10 @@ def main(args):
     for tid, t in enumerate(tracks, 1):
         kind = kind_of(t)
         print("   %5d || %7d | %6.1f | %6.1f || %7d | %6.1f | %6.1f || %7s" % (tid, t["fbeg"], t["xbeg"], t["ybeg"], t["fend"], t["xend"], t["yend"], kind))
+    met = sum(kind_of(t) == "meteor" for t in tracks)   # the closing lines of FMDT: what tells that the run has ended
+    print("# Tracks statistics:\n# -> Processed frames = %d\n# -> Detected tracks = ['meteor': %3d, 'star': %3d, 'noise': %3d, 'total': %3d]"
+          % (n, met, 0, len(tracks) - met, len(tracks)))
+    print("# End of the program, exiting.")
     print("(II) fake FMDT: %d frames, %d tracks" % (n, len(tracks)), file=sys.stderr)
     return 0
 

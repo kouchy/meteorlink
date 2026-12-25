@@ -299,7 +299,7 @@ Three scripts of the folder `tools/` of the repository
 | `info FILE...` | what a `.logz` holds |
 | `cat FILE FRAME` | print the log of one frame |
 | `pack LOG_FOLDER --out FILE` | a folder of `NNNNN.txt` to one `.logz`; `--frames N`, `--level N` |
-| `pack-night NIGHT` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified; `--jobs N`, `--dry-run`, `--run NAME`, `--out OTHER_NIGHT`, `--frames N`, `--level N` |
+| `pack-night NIGHT` | every run of a night (`fmdt/live/<run>/log_path.txt`) to `fmdt/live/<run>/frame_logs.logz`, then verified; `--jobs N`, `--dry-run`, `--run NAME`, `--out OTHER_NIGHT`, `--frames N`, `--level N`; `--remove-logs` removes the frame files of each run that has ended, once packed and verified ([what it takes care of](../fmdt-log-format.md#4-the-command-line)); `--quiet-s S`. A run FMDT may still write is skipped |
 | `verify FILE --against LOG_FOLDER` | a `.logz` holds exactly the files of a folder, byte for byte |
 | `unpack FILE --out NEW_FOLDER` | write the `NNNNN.txt` files back, in a new folder |
 

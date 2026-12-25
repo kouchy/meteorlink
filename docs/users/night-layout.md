@@ -127,7 +127,8 @@ start is a run, with its folder `fmdt/live/<launch>_run_<n>/`.
 
 **Per-frame logs.** FMDT writes one small file per frame, too many for the data disk: during the night they go to
 the internal disk, and `log_path.txt` says where. Once a run has ended, the night runner packs them in
-`frame_logs.logz` and verifies it (the folder on the internal disk is left as it is). The diagram shows who packs a
+`frame_logs.logz`, verifies it, then removes the small files from the internal disk (only those it has just
+verified, byte for byte: a run whose files differ keeps them all). The diagram shows who packs a
 run, by what happens to the night: only the last two cases (**You**) ask something of you.
 
 ![Who packs the per-frame logs of a run. The run ends during the night: the night runner. The night ends: a process of its own, which goes on after the night. The machine restarts and the night resumes, or it is started again in its folder: the night runner. The night is not started again: you, with tools/logz.py pack-night. A packing fails: you, with the same command](../assets/diagrams/data-log-packing.svg){ width="100%" }
@@ -142,6 +143,9 @@ hand on the machine that recorded the night, from the folder of MeteorLink:
 ```bash
 python3 tools/logz.py pack-night <night>
 ```
+
+With `--remove-logs` the small files are removed from the internal disk once packed and verified, as the night runner
+does; without it they are left in place.
 
 ### The time log
 

@@ -165,12 +165,14 @@ def test_to_its_end(tmp):
     assert "--ccl-hyst-lo 12" in cmd and "--trk-angle 10" in cmd and "--mtn-no-reg" in cmd, cmd
     assert open(os.path.join(run1, "fmdt_params.txt")).read().startswith("hyst=12/22 knn=40 ddev=7")
     assert "night finished" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
-    # the per-frame logs of the last run: packed after the night by a process of its own, verified, folder kept
+    # the per-frame logs of the last run: packed after the night by a process of its own, verified, then its frame logs removed
     packed = os.path.join(run1, "frame_logs.logz")
     wait_for(lambda: os.path.exists(packed) and "verified" in open(os.path.join(out, "acquisition", "night_runner.log")).read(),
              what="frame_logs.logz of the last run")
     folder = open(os.path.join(run1, "log_path.txt")).read().strip()
-    assert logz.verify(packed, folder) > 0 and os.path.isdir(folder)
+    z = logz.Reader(packed)   # packed, verified, then the frame logs removed from the internal disk
+    wait_for(lambda: not os.path.exists(folder), what="the frame logs removed once packed")
+    assert z.complete and z.frames > 0
     assert "(II) camera fake opened" in open(os.path.join(out, "acquisition", "acquisition.log")).read()
     assert not os.path.exists(r["fifo"]), "FIFO left"
     clip = os.path.join(out, "fmdt", "meteor_clips", r["launch"] + "_run1_meteor_1_track_0001.mp4")
