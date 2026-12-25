@@ -226,13 +226,13 @@ def the_request():
         host = mock.Mock()
         host.host.return_value.running_night.return_value = {"running": True, "out": folder}
 
-        def detections(n, margin, shared=False):
+        def detections(n, margin, shared=False, paths=None):
             calls.append(shared)
             return computed(n.tracks)
 
         review.DET_CACHE.clear()
         with mock.patch.object(review, "get_night", lambda f: night), mock.patch.object(review, "host", host), \
-                mock.patch.object(review, "ext_margin", lambda f: 15), mock.patch.object(review, "simulated", lambda f: False), \
+                mock.patch.object(review, "ext_margin", lambda f: 15), mock.patch.object(review, "simulated", lambda f, n=None: False), \
                 mock.patch.object(review.replay, "detections", detections), mock.patch.object(review, "time", clock):
             ask = lambda **q: review.replay_info(dict({"folder": [folder]}, **{k: [v] for k, v in q.items()}))
             night.tracks = [track(1, "meteor", 50), track(2, "star", 10)]

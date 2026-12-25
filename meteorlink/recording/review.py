@@ -275,9 +275,14 @@ def ext_margin(folder):
     return int(m) if isinstance(m, (int, float)) else host.host().ext_margin()
 
 
-def simulated(folder):
-    """The night was recorded with a simulated camera (the demo driver, the pylon emulator): its session files say so."""
-    return any(bool((read_json(s, {}) or {}).get("simulated")) for s in layout.Paths(folder).sessions()[-3:])
+def simulated(folder, night=None):
+    """The night was recorded with a simulated camera (the demo driver, the pylon emulator): its session files say so.
+    night: the night of this folder, just refreshed: its session files were listed and read then, they are not again."""
+    files = getattr(night, "session_files", None)
+    if files is None:
+        files = dict.fromkeys(layout.Paths(folder).sessions())
+    said = lambda j: bool(j.get("simulated")) if isinstance(j, dict) else False
+    return any(said(files[s] if files[s] is not None else read_json(s, {})) for s in sorted(files)[-3:])
 
 
 def replay_info(q):
@@ -286,23 +291,29 @@ def replay_info(q):
     n.refresh(max_age=0)
     night = host.host().running_night()   # every camera that records: each of its folders is live
     live = os.path.realpath(folder) in {os.path.realpath(o) for o in running_outs(night)}
+    # The folder of the runs and the one of the clips are listed once for the whole request: what tells that the list
+    # is to be made again and what makes it see the same files.
+    paths = layout.Paths(folder).looked()
     # recomputed as soon as a tracks.txt (end of an FMDT run) or a clip appears
-    paths = layout.Paths(folder)
-    sig = (tuple(sorted((p, os.path.getsize(p)) for p in glob.glob(os.path.join(paths.runs, "*", "tracks.txt")))),
-           # ... or trajectories have been read again from the frame logs (surfaces of the tracks)
-           (len(paths.clip_files()), replay.UPGRADE["done"]),
-           int(time.time() / 5) if live else 0,  # running night: tracks finish in the per-frame logs at any time
-           getattr(n, "sig", None))   # a night of RMS: its FF and FTPdetectinfo files (rmsnight.py)
-    c = DET_CACHE.get(folder)
+    signature = lambda: (tuple(paths.tracks_files()),
+                         # ... or trajectories have been read again from the frame logs (surfaces of the tracks)
+                         (len(paths.clip_files()), replay.UPGRADE["done"]),
+                         int(time.time() / 5) if live else 0,  # running night: tracks finish in the per-frame logs at any time
+                         getattr(n, "sig", None))   # a night of RMS: its FF and FTPdetectinfo files (rmsnight.py)
+    c = DET_CACHE.get(folder)   # (before the folders are listed: the list kept is then never newer than what this request saw)
+    sig = signature()
     if not c or c[0] != sig:
         with DET_LOCK:
-            c = DET_CACHE.get(folder)
-            if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by a request we waited for
+            had, c = c, DET_CACHE.get(folder)
+            if c is not had:   # another request made the list meanwhile, maybe with files that came after this one listed
+                paths = layout.Paths(folder).looked()
+                sig = signature()
+            if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by that request
                 if isinstance(n, rmsnight.PiecesNight):   # read once, never running: always sent whole
                     c = (sig, n.tracks(), None)
                 else:
                     fol = c[2] if c and c[2] else Followed()
-                    c = (sig, fol.update(replay.detections(n, ext_margin(folder), shared=True)), fol)
+                    c = (sig, fol.update(replay.detections(n, ext_margin(folder), shared=True, paths=paths)), fol)
                 DET_CACHE.pop(folder, None)
                 while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
                     DET_CACHE.pop(next(iter(DET_CACHE)))
@@ -315,7 +326,7 @@ def replay_info(q):
     seg0 = n.segs[0] if n.segs else None
     return dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=n.total,
                 fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
-                fmt=seg0.fmt if seg0 else None, bands=n.bands(), live=live, simulated=simulated(folder),
+                fmt=seg0.fmt if seg0 else None, bands=n.bands(), live=live, simulated=simulated(folder, n),
                 detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT")   # what found the tracks (the page names it)
 
 

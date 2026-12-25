@@ -176,6 +176,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   and at the clips that came: 3 ms of processor instead of 37 ms after 48 minutes of a simulated night on a Raspberry
   Pi 5 (800 tracks), where the cost grew with each track. In a night of more than 40 FMDT runs, the tracks of
   every run that had ended were also read again from their files at each request; they are read once.
+- Viewer following a night: the request that asks the detections every 5 s lists each folder of the night once (the
+  sessions, the segments, the FMDT runs, the clips) instead of 10 listings, and one more for each launch after the
+  first. A small gain: 1.4 ms instead of 2.8 ms spent in listings, and a request of 78 ms instead of 86 ms, on a
+  Raspberry Pi 5 loaded by a simulated night with clips. A folder of the nights whose path holds `[`, `*` or `?`
+  is now read (its runs and its clips were not found).
 - Viewer following a night: the images of the live view keep one connection to the dashboard instead of opening a new
   one for each image. During a night an image is made at a low priority, so that the night comes first; that
   priority was given to the thread of the connection, which then had to be closed. The image is now made by another

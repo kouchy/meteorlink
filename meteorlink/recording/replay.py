@@ -112,6 +112,7 @@ class Night:
         self.lock = threading.Lock()
         self.segs, self.starts, self.total, self.t = [], [], 0, 0.0
         self.sessions = []  # (utc, info)
+        self.session_files = None   # the session files at the last refresh: {path: its content when it was read}
         self.paths = layout.Paths(folder)
         self.fidx = FmdtIndex(self.paths.fmdt_index)
 
@@ -124,14 +125,17 @@ class Night:
         return self.paths
 
     def _sessions(self):   # [(utc, session_info)] of the session files of the night, in time order
-        out = []
+        out, files = [], {}
         for p in self._paths().sessions():
             m = SESSION_RE.search(p)
             if not m:
+                files[p] = None
                 continue
-            info = session_info(read_json(p))
+            files[p] = read_json(p)
+            info = session_info(files[p])
             if info:
                 out.append((ts(*m.groups()), info))
+        self.session_files = files
         return sorted(out, key=lambda x: x[0])
 
     def refresh(self, max_age=1.0):
@@ -349,10 +353,11 @@ class Night:
         self.refresh()
         return [[self.starts[i], s.n, round(s.utc0, 3)] for i, s in enumerate(self.segs)]
 
-    def launches(self):
-        """Launch ids of the night (from the FMDT run folders), sorted, with their UTC."""
+    def launches(self, paths=None):
+        """Launch ids of the night (from the FMDT run folders), sorted, with their UTC. paths: the folders of the night
+        as the request already looked at them (layout.Paths.looked)."""
         out = {}
-        for d in self._paths().run_dirs():
+        for d in (paths or self._paths()).run_dirs():
             m = LAUNCH_RE.search(os.path.basename(d))
             if m:
                 out[m.group(1) + "_" + m.group(2)] = ts(m.group(1), m.group(2))
@@ -1202,8 +1207,9 @@ class Listing:
         return st
 
 
-def detections(night, ext_margin=15, shared=False):
+def detections(night, ext_margin=15, shared=False, paths=None):
     """FMDT detections of a night, placed on its timeline, sorted by first frame.
+    paths: the folders of the night as the request already looked at them (layout.Paths.looked), not to list them again.
     shared: the tracks as they are kept with the night (Listing) and not copies of them: the caller reads them and
     never changes them. A track that did not change is then the object given the time before, and the list itself is
     the same object when nothing changed."""
@@ -1211,7 +1217,7 @@ def detections(night, ext_margin=15, shared=False):
         keep = night.__dict__.get("_listing") or night.__dict__.setdefault("_listing", Listing())
         with keep.lock:
             try:
-                out = _detections(night, keep)
+                out = _detections(night, keep, paths)
             except BaseException:
                 keep.reset()   # what is kept may be half updated: the list is made from nothing the next time
                 raise
@@ -1220,10 +1226,14 @@ def detections(night, ext_margin=15, shared=False):
         PROGRESS.pop(night.folder, None)
 
 
-def _detections(night, keep):
+def _detections(night, keep, paths=None):
     """Exact for the FMDT runs that ended (tracks.txt + fmdt_index.csv); approximate (from the clip file time) for the
-    meteors of a run still going on that its frame logs do not give yet."""
+    meteors of a run still going on that its frame logs do not give yet. paths: the folders of the night as the
+    request already looked at them; the folder of the runs and the one of the clips are listed once."""
     night.refresh()
+    own = night._paths()   # (looked at again: a night that starts gets its folders then)
+    if paths is None or paths.layout != own.layout:
+        paths = own.looked()
     # the times of every frame (one CSV per segment): most of the time of a first opening, so read here, one segment
     # after the other, to tell how far it is (they were read anyway, when the tracks are placed on the timeline)
     todo = [s for s in night.segs if s.fis is None]
@@ -1231,14 +1241,14 @@ def _detections(night, keep):
         if i % 4 == 0:
             _progress(night, 0.85 * i / len(todo), "frame times: segment %d / %d" % (i + 1, len(todo)))
         night._load_csv(s)
-    launches = night.launches()
-    nruns = max(1, len(night.paths.run_dirs()))
+    launches = night.launches(paths)
+    nruns = max(1, len(paths.run_dirs()))
     kruns = 0
     out, seen, approx = [], set(), {}
-    fresh = keep.see_clips(night.paths.clip_files())   # one listing of the clips, the new ones looked at
+    fresh = keep.see_clips(paths.clip_files())   # one listing of the clips, the new ones looked at
     for li, (launch, lutc) in enumerate(launches):
         nxt = launches[li + 1][1] if li + 1 < len(launches) else None
-        runs = sorted(night.paths.run_dirs(launch),
+        runs = sorted(paths.run_dirs(launch),
                       key=lambda d: int(d.rsplit("_", 1)[1]))
         seen.update(runs)
         exact_runs = set()

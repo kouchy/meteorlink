@@ -4,9 +4,11 @@
 
 A made-up run that goes on (frame logs written a few frames at a time, clips that come late, frames that are not
 stored yet or never), in a temporary folder. At every step the list kept is compared with the one a night opened
-at that moment makes from nothing. Nothing of a real night is read."""
+at that moment makes from nothing. Then the folders of a made-up night: a request of the page lists each of them
+once (layout.Paths.looked), with what the listings of before gave. Nothing of a real night is read."""
 import copy
 import datetime as dt
+import glob
 import json
 import os
 import random
@@ -17,7 +19,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from meteorlink.recording import logz, replay, review  # noqa: E402
+from meteorlink.recording import host, layout, logz, replay, review, rmsnight  # noqa: E402
 
 CHECKS = [0, 0]
 L = "20261213_174951"
@@ -100,6 +102,9 @@ class Paths:
     def __init__(self, run):
         self.run = run
 
+    def looked(self):
+        return self
+
     def run_dirs(self, launch="*"):
         return [self.run.dir]
 
@@ -122,7 +127,10 @@ class Night:
     def refresh(self, max_age=1.0):
         pass
 
-    def launches(self):
+    def _paths(self):
+        return self.paths
+
+    def launches(self, paths=None):
         return [(L, 0.0)]
 
     def g_from_fi(self, lutc, nxt, fi):
@@ -485,6 +493,223 @@ def the_segments(base):
               first == ([] if lost_first else [(97, 109, 7)]) and later == want and last == want and fresh == want, (first, later, last, fresh))
 
 
+class Listings:
+    """Counts the listings of folders (os.scandir, os.listdir) under a folder while it is open."""
+
+    def __init__(self, under):
+        self.under, self.seen = under, []
+
+    def __enter__(self):
+        self.real = os.scandir, os.listdir
+        os.scandir = lambda p=".": self.note(p) or self.real[0](p)
+        os.listdir = lambda p=".": self.note(p) or self.real[1](p)
+        return self
+
+    def __exit__(self, *a):
+        os.scandir, os.listdir = self.real
+
+    def note(self, p):
+        p = os.fspath(p)
+        if isinstance(p, str) and p.startswith(self.under):
+            self.seen.append(os.path.relpath(p, self.under))
+
+
+def the_folders(base):
+    print("the folders of a night are listed once for a request")
+    stamp = lambda t_: dt.datetime.fromtimestamp(t_, dt.timezone.utc).strftime("%Y%m%d_%H%M%S.%f")
+    t0 = 1.7976e9
+    ids = [dt.datetime.fromtimestamp(t0 + 600 * k, dt.timezone.utc).strftime("%Y%m%d_%H%M%S") for k in range(3)]
+    root = os.path.realpath(os.path.join(base, "nights [1]"))   # (a name glob reads as a pattern)
+    cam = os.path.join(root, "2026-12-25", "East")
+    p = layout.Paths(cam, layout=2)
+    for d in (p.recording, p.acquisition, p.config, p.runs, p.clips, os.path.join(base, "framelogs")):
+        os.makedirs(d)
+
+    def put(path, text=""):
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    put(os.path.join(root, "2026-12-25", "night.json"), "{}")
+    session = lambda t_, **more: put(os.path.join(p.acquisition, "session_%s.json" % stamp(t_)), json.dumps(dict(
+        {"width": 1, "height": 1, "frame_bytes": 1, "resulting_frame_rate": 25}, **more)))
+    session(t0)
+    seg = os.path.join(p.recording, "seg_" + stamp(t0))
+    put(seg + ".bin", "x" * 3000)
+    put(seg + ".csv", "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n" + "".join(
+        "%s,1,OK,%d,1\n" % (stamp(t0 + g / 25), g) for g in range(3000)))
+    put(p.fmdt_index, "FMDT_Session,FMDT_Frame,Frame_Index,x\n" + "".join("1,%d,%d,1\n" % (k, k) for k in range(3000)))
+    runs = [os.path.join(p.runs, "%s_run_%d" % (i, r)) for i in ids for r in (1, 2)]
+    for d in runs:
+        os.makedirs(d)
+        put(os.path.join(d, "log_path.txt"), os.path.join(base, "framelogs"))
+        put(os.path.join(d, "command.txt"), "fmdt-detect --vid-ext-path x\n")
+    put(os.path.join(runs[0], "tracks.txt"), "nothing that is a track\n")
+    put(os.path.join(runs[1], "tracks.txt"))                                         # empty: the run has not ended
+    os.symlink(os.path.join(p.runs, "nowhere"), os.path.join(runs[2], "tracks.txt"))  # a link to nothing
+    # what is not a run, in the folder of the runs
+    put(os.path.join(p.runs, ids[0] + "_run_7"))                                      # a file named as a run
+    os.makedirs(os.path.join(p.runs, "." + ids[0] + "_run_8"))                        # a hidden folder
+    os.symlink(runs[0], os.path.join(p.runs, ids[0] + "_run_9"))                      # a link to a run
+    os.symlink(os.path.join(p.runs, "nowhere"), os.path.join(p.runs, ids[0] + "_run_10"))
+    os.makedirs(os.path.join(p.runs, "other"))
+    put(os.path.join(p.runs, "other", "tracks.txt"), "abc")
+    put(os.path.join(p.runs, ".hidden"), "x")
+    clip = lambda i, run, mid, tid, pre="": put(os.path.join(p.clips, "%s%s_run%d_meteor_%d_track_%d.mp4" % (pre, i, run, mid, tid)))
+    for k in range(12):
+        clip(ids[2], 2, k, k + 1)
+    clip(ids[0], 1, 1, 1, pre="._")           # what macOS leaves on a disk that is not its own: hidden
+    put(os.path.join(p.clips, "a.mp4.part"))
+    put(os.path.join(p.clips, "b.MP4"))
+    os.makedirs(os.path.join(p.clips, "folder.mp4"))
+
+    # what the functions gave before, with glob (the folder of the night escaped, which they did not do)
+    esc = glob.escape
+    old_runs = lambda launch="*": sorted(x for x in glob.glob(os.path.join(esc(p.runs), launch + "_run_*")) if os.path.isdir(x))
+    old_clips = lambda pattern="*.mp4": sorted(glob.glob(os.path.join(esc(p.clips), pattern)))
+
+    def old_tracks():
+        out = []
+        for x in glob.glob(os.path.join(esc(p.runs), "*", "tracks.txt")):
+            try:
+                out.append((x, os.path.getsize(x)))
+            except OSError:   # (the link to nothing: an error before)
+                pass
+        return sorted(out)
+
+    for q in (layout.Paths(cam), layout.Paths(cam).looked()):
+        kind = "looked at once" if q._seen is not None else "as they are"
+        got = [q.run_dirs()] + [q.run_dirs(i) for i in ids] + [q.run_dirs("nothing")]
+        want = [old_runs()] + [old_runs(i) for i in ids] + [[]]
+        check("the folders of the runs, %s: the same as glob gave (%d, a link to a run among them; not a file, a hidden folder, a link to nothing)"
+              % (kind, len(got[0])), got == want and len(got[0]) == 7, (got, want))
+        pats = ("*.mp4", "*", "*_run2_*", ".*", "*.MP4", "nothing*")
+        got, want = [q.clip_files(x) for x in pats], [old_clips(x) for x in pats]
+        check("the clips, %s: the same as glob gave (%d; not the hidden files, unless asked)" % (kind, len(got[0])),
+              got == want and len(got[0]) == 13 and len(got[3]) == 1, (got, want))
+        got, want = q.tracks_files(), old_tracks()
+        check("the tracks.txt of the runs, %s: the same as glob gave (%d, the empty one and the one of another folder too)" % (kind, len(got)),
+              got == want and len(got) == 4 and dict(got)[os.path.join(runs[1], "tracks.txt")] == 0, (got, want))
+    os.makedirs(os.path.join(base, "videos"))
+    check("a night that is not of our files (videos): no detection from FMDT, no error", replay.detections(rmsnight.VideoNight(os.path.join(base, "videos"))) == [])
+    gone = layout.Paths(os.path.join(base, "no such night"))
+    check("a folder that is not there: nothing, no error", (gone.run_dirs(), gone.clip_files(), gone.tracks_files(), gone.looked().run_dirs()) == ([], [], [], []))
+
+    clock = [100.0]
+    with mock.patch("time.monotonic", lambda: clock[0]):
+        q = layout.Paths(cam).looked()
+        with Listings(cam) as ls:
+            before = (q.run_dirs(), q.run_dirs(ids[1]), q.tracks_files(), q.clip_files(), q.clip_files())
+            new_clip, new_run = clip(ids[2], 2, 50, 51), os.path.join(p.runs, ids[2] + "_run_3")
+            os.makedirs(new_run)
+            same = (q.run_dirs(), q.run_dirs(ids[1]), q.tracks_files(), q.clip_files(), q.clip_files())
+        check("asked ten times for the runs and the clips: two listings, and what came meanwhile is not seen",
+              sorted(ls.seen) == ["fmdt/live", "fmdt/meteor_clips"] and same == before and new_clip not in same[3], ls.seen)
+        check("... the same folders asked without looked(): seen", new_clip in layout.Paths(cam).clip_files() and new_run in layout.Paths(cam).run_dirs())
+        clock[0] += layout.LOOKED_S / 2
+        half = q.clip_files()
+        clock[0] += layout.LOOKED_S
+        with Listings(cam) as ls:
+            late = (q.clip_files(), q.clip_files(), q.run_dirs())
+        check("a listing older than %g s is made again (a request that waited for another one)" % layout.LOOKED_S,
+              half == before[3] and new_clip in late[0] and new_run in late[2] and sorted(ls.seen) == ["fmdt/live", "fmdt/meteor_clips"], ls.seen)
+    os.remove(new_clip)
+    os.rmdir(new_run)
+
+    # a whole request of the page that follows the night
+    class Host(host.Host):
+        def night_roots(self):
+            return [(root, "night")]
+
+        def running_night(self):
+            return {"running": True, "out": cam}
+
+    readers = {}
+    for d in runs:
+        rd = readers[d] = replay.FrameLogReader(d)
+        rd.start, rd.next = (lambda: None), 2000
+    rd.tracks = {k + 1: {"type": "meteor", "f0": 100 * k, "f1": 100 * k + 9, "pts": [(100 * k + f, 1.0, 2.0) for f in range(10)],
+                         "smin": 1, "smax": 2, "mag": 3.0} for k in range(15)}
+    rd.touched.update(dict.fromkeys(rd.tracks))
+    clock, q = [2e9], {"folder": [cam], "all": ["1"]}
+    was = host.host()
+    host.set_host(Host())
+    try:
+        with mock.patch.dict(replay.READERS, readers), mock.patch.object(review.time, "time", lambda: clock[0]):
+            review.DET_CACHE.pop(cam, None)
+            first = review.replay_info(dict(q, since=[""]))
+
+            def request():
+                clock[0] += 5
+                with Listings(cam) as ls:
+                    a = review.replay_info(dict(q, since=[first["stamp"]]))
+                return a, sorted(ls.seen)
+
+            a, seen = request()
+            four = ["acquisition", "fmdt/live", "fmdt/meteor_clips", "recording"]
+            check("a request of a night of 3 launches and 6 runs lists four folders of the night, each once (11 listings before: 8, and one for each launch)",
+                  seen == four and len(first["detected"]) == 12 and a["detected"] == [], (seen, len(first["detected"])))
+            check("the tracks are those a night opened now gives", canon(review.DET_CACHE[cam][1]) == canon(replay.detections(replay.Night(cam)))
+                  and sum(1 for t in first["detected"] if t.get("clip")) == 12, len(first["detected"]))
+            c17 = clip(ids[2], 2, 60, 14)
+            put(os.path.join(runs[4], "tracks.txt"), "no track\n")
+            a, seen = request()
+            check("a clip that came and a run that ended are seen by the next request, which lists the same four folders",
+                  seen == four and [t["clip"] for t in a["detected"]] == [os.path.basename(c17)] and a["delta"], (seen, a["detected"]))
+            check("the night does not say it is simulated: its session file does not", first["simulated"] is False and a["simulated"] is False)
+            session(t0 + 700, simulated=True)
+            a, seen = request()
+            check("a session file that says so came: the night is simulated, and no folder is listed more", a["simulated"] is True and seen == four, seen)
+            check("... as asked without the night (the session files listed and read again)", review.simulated(cam) is True
+                  and review.simulated(os.path.join(base, "no such night")) is False)
+
+            # a request that waits for another one, which makes the list meanwhile with a clip this one has not listed
+            calls, real_det = [], replay.detections
+
+            class Waited:
+                def __enter__(self):
+                    self.clip = clip(ids[2], 2, 61, 15)
+                    kept = review.DET_CACHE[cam]
+                    other = layout.Paths(cam)
+                    sig = (tuple(other.tracks_files()), (len(other.clip_files()), replay.UPGRADE["done"]), int(clock[0] / 5), None)
+                    review.DET_CACHE[cam] = (sig, kept[2].update(real_det(review.get_night(cam), 15, shared=True)), kept[2])
+
+                def __exit__(self, *a):
+                    pass
+
+            def detections(n, margin, shared=False, paths=None):
+                calls.append(paths.clip_files())
+                return real_det(n, margin, shared=shared, paths=paths)
+
+            clock[0] += 5
+            with mock.patch.object(review, "DET_LOCK", Waited()), mock.patch.object(replay, "detections", detections):
+                b = review.replay_info(dict(q, since=[a["stamp"]]))
+            check("a request that waited for another one gives the list that one made: it does not make it again from the files it listed before",
+                  calls == [] and [t["clip"] for t in b["detected"]] == ["%s_run2_meteor_61_track_15.mp4" % ids[2]], (calls, b["detected"]))
+            check("... and the list is still the one a night opened now gives", canon(review.DET_CACHE[cam][1]) == canon(real_det(replay.Night(cam))))
+
+            # ... or the other request made the list just after this one listed the clips, before it looked at the list kept
+            real_clips, once = layout.Paths.clip_files, [True]
+
+            def clip_files(self, pattern="*.mp4"):
+                out = real_clips(self, pattern)
+                if once and self._seen is not None:
+                    once.clear()
+                    clip(ids[2], 2, 62, 13)
+                    review.replay_info(dict(q, since=[b["stamp"]]))
+                return out
+
+            clock[0] += 5
+            with mock.patch.object(layout.Paths, "clip_files", clip_files), mock.patch.object(replay, "detections", detections):
+                d = review.replay_info(dict(q, since=[b["stamp"]]))
+            check("... the same: the list is made once, by the other one, and this request gives it with the clip it had not listed",
+                  len(calls) == 1 and [t["clip"] for t in d["detected"]] == ["%s_run2_meteor_62_track_13.mp4" % ids[2]] and d["gone"] == [], (len(calls), d))
+    finally:
+        host.set_host(was)
+        review.DET_CACHE.pop(cam, None)
+        review.NIGHTS.pop(cam, None)
+
+
 def main():
     base = tempfile.mkdtemp(prefix="mllist_")
     replay.set_follow(True)
@@ -493,6 +718,7 @@ def main():
         the_night(base)
         the_runs(base)
         the_segments(base)
+        the_folders(base)
     finally:
         replay.set_follow(False)
         shutil.rmtree(base, ignore_errors=True)

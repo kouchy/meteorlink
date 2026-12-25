@@ -40,7 +40,9 @@ Standard library only, Python 3.11: it runs on the field machine as it is.
 """
 
 import argparse
+import copy
 import datetime as dt
+import fnmatch
 import json
 import os
 import re
@@ -72,6 +74,7 @@ SESSION_RE = re.compile(r"session_(\d{8}_\d{6})")
 SEGMENT_RE = re.compile(r"seg_(\d{8}_\d{6})")
 ABS_PATH_RE = re.compile(r"(?<![\w.~])/(?:home|run|media|mnt|Users|tmp|Volumes|var|opt|srv|data|dev/shm)/[^\s\"',;)]*")
 TEXT_EXT = (".json", ".jsonl", ".txt", ".csv", ".log", ".md")
+LOOKED_S = 1.0             # Paths.looked(): how long a folder that was listed is not listed again
 
 
 class LayoutError(Exception):
@@ -90,7 +93,10 @@ class Paths:
         p = layout.Paths(night)
         p.recording, p.acquisition, p.config, p.time, p.runs, p.clips, p.ground_truth   (folders)
         p.fmdt_index, p.gt_file                                                          (files)
+        p.sessions(), p.run_dirs(), p.clip_files()                                       (what is in them now)
+        p.looked()        the same folders for one request: each is listed once, however many times it is asked
     """
+    _seen = None   # folder -> (when it was listed, its entries), for the paths looked() gives
 
     def __init__(self, night, layout=None):
         """layout: 2 for a night that is being written or will be (Campaign: its folders before they exist); default:
@@ -115,14 +121,58 @@ class Paths:
         except OSError:
             return []
 
+    def looked(self):
+        """These folders for one request, which asks several times for the runs and for the clips: each folder is
+        listed once, and again when the listing is more than LOOKED_S old (the request waited for another one).
+        A listing takes 0.2 to 0.5 ms on the disk of a Raspberry Pi 5 that records, now and then a hundred times
+        more, and a request of the page that follows a night made 9 of them. Not to be kept from one request to the
+        next: what comes later is not seen."""
+        p = copy.copy(self)
+        p._seen = {}
+        return p
+
+    def entries(self, folder, pattern="*"):
+        """The entries of a folder whose name matches, as os.scandir gives them (name, path, is_dir()), in no order;
+        none when it cannot be listed. As glob does, a pattern that does not start with a dot matches no hidden name."""
+        had = self._seen.get(folder) if self._seen is not None else None
+        if had is None or time.monotonic() - had[0] > LOOKED_S:
+            try:
+                with os.scandir(folder) as it:
+                    had = (time.monotonic(), {e.name: e for e in it})
+            except OSError:
+                had = (time.monotonic(), {})
+            if self._seen is not None:
+                self._seen[folder] = had
+        hidden = pattern.startswith(".")
+        return [had[1][n] for n in fnmatch.filter(had[1], pattern) if hidden or not n.startswith(".")]
+
     def run_dirs(self, launch="*"):
         """The folders of the FMDT runs of the night (<launch>_run_<n>), sorted by name."""
-        import glob
-        return sorted(p for p in glob.glob(os.path.join(self.runs, launch + "_run_*")) if os.path.isdir(p))
+        return sorted(e.path for e in self.entries(self.runs, launch + "_run_*") if is_dir(e))
+
+    def tracks_files(self):
+        """[(tracks.txt of a run, its size)] of the runs of the night that have one, sorted: a run that has ended."""
+        out = []
+        for e in self.entries(self.runs):
+            if is_dir(e):
+                p = os.path.join(e.path, "tracks.txt")
+                try:
+                    out.append((p, os.path.getsize(p)))
+                except OSError:
+                    pass
+        return sorted(out)
 
     def clip_files(self, pattern="*.mp4"):
-        import glob
-        return sorted(glob.glob(os.path.join(self.clips, pattern)))
+        return sorted(e.path for e in self.entries(self.clips, pattern))
+
+
+def is_dir(entry):
+    """An entry of os.scandir is a folder (or a link to one), as os.path.isdir says it: no error. From what the listing
+    gave when the file system says the kind of each entry, so without looking at the entry itself."""
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
 
 
 def is_layout2(path):

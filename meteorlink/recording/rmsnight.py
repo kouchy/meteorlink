@@ -128,7 +128,7 @@ class PiecesNight(replay.Night):
     def first_fi(self, s):
         return None
 
-    def launches(self):
+    def launches(self, paths=None):
         return []
 
     def fi_range(self, launch_utc, next_launch_utc):

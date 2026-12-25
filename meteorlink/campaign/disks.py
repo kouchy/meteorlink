@@ -291,10 +291,11 @@ def fs_root(path):
 
 # ------------------------------------------------- the night folders ------------------------------------------------ #
 
-def folders():
+def folders(count=True):
     """The folders of the nights, as they are now: [{key, path (None when its disk is not there), name, disk, label,
     write, default, state, free_gb, total_gb, nights, source}]. state: ok, read-only (cannot be written), missing,
-    not mounted, not plugged in. The folder of --base comes first, for this run only (source: command line)."""
+    not mounted, not plugged in. The folder of --base comes first, for this run only (source: command line).
+    count=False: `nights` is not counted (None), which lists each folder: for who only asks where the folders are."""
     conf, _ = load()
     ext = {d["uuid"]: d for d in external_disks()}
     out = []
@@ -320,7 +321,8 @@ def folders():
         if state is None:
             state = "missing" if not os.path.isdir(path) else "ok" if os.access(path, os.W_OK) else "read-only"
         free, total = disk_free_gb(path) if state in ("ok", "read-only") else (None, None)
-        nights = len([x for x in glob.glob(os.path.join(glob.escape(path), "*")) if os.path.isdir(x)]) if state in ("ok", "read-only") else 0
+        nights = None if not count else 0 if state not in ("ok", "read-only") else len(
+            [x for x in glob.glob(os.path.join(glob.escape(path), "*")) if os.path.isdir(x)])
         res.append({"key": folder_key(f["disk"], f["path"]) if f["source"] == "file" else "cli:" + path,
                     "path": path, "name": name, "disk": f["disk"], "label": label, "write": f["write"],
                     "default": f["default"], "state": state, "free_gb": free, "total_gb": total, "nights": nights,
@@ -375,8 +377,9 @@ def write_folder(path):
 
 
 def night_bases():
-    """Folders holding the night folders, for the Viewer: every folder that can be read now (the default one first)."""
-    fl = [f for f in folders() if f["state"] in ("ok", "read-only")]
+    """Folders holding the night folders, for the Viewer: every folder that can be read now (the default one first).
+    Asked by each request of the page that follows a night: the nights of each folder are not counted for it."""
+    fl = [f for f in folders(count=False) if f["state"] in ("ok", "read-only")]
     return [f["path"] for f in sorted(fl, key=lambda f: not f["default"])]
 
 

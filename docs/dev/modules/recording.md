@@ -166,6 +166,17 @@ for cam in layout.cameras_of("/data/nights/2026-12-13"):     # [] for a night of
     print(cam, layout.Paths(cam).recording)
 ```
 
+`Paths` also lists what is in these folders now: `sessions()`, `run_dirs()`, `clip_files()`, `tracks_files()` (the
+`tracks.txt` of the runs with their size). Each call lists the folder: 0.2 to 0.5 ms on the disk of a Raspberry Pi 5
+that records, now and then a hundred times more. **A request that asks several times takes
+`Paths(folder).looked()`**: the same folders, each listed once, and again when the listing is more than 1 s old
+(`LOOKED_S`: the request waited for another one). The page that follows a night asks its list every 5 s: that
+request (`review.replay_info`) listed the folders of the night 9 times, 11 for a night of three launches; it lists
+four of them once each (the sessions, the segments, the runs, the clips), 1.4 ms instead of 2.8 ms. It reads the
+list that is kept before it lists, and lists again when another request made the list meanwhile: the list is never
+made from files listed before the ones it already holds. What `looked()` gives is not kept from one request to the
+next: what comes later is not seen.
+
 ### segz and logz: the reference implementations of the formats
 
 `segz` reads and writes the compressed segments (`.binz`), `logz` the packed FMDT per-frame logs (`.logz`); both are
@@ -501,6 +512,7 @@ the labels of two files in the same spirit (its docstring says the rules).
 | What the viewer shows of a night | `review.replay_info` / `replay.detections` | `dev/test_segz.py`, `dev/test_rms.py`, `dev/test_formats_video.py`; the same answer from `dev/mock_server.py` |
 | What a page that follows a night is sent | `review.Followed`; `static/app/replay/merge.js` on the page | `dev/test_follow.py` (the page side run by node on the answers of the machine side) |
 | How the list of a night going on is kept up to date | `replay.Listing`, `FrameLogReader.changed`, `review.Followed.update` | `dev/test_listing.py` (at each step of a made-up run, the list kept is the one made from nothing) |
+| What a request reads in the folders of a night | `layout.Paths` (`looked()` for a request that asks several times); the segments: `segz.list_segments` | `dev/test_listing.py` (a request of a running night lists four folders, each once) |
 | A new video option | `video.settings` (checked), `video.make` | `dev/test_video.py` |
 | How a frame is decoded for display | `segz.Reader.view`, `native.py`, `fastpix.c`; a change of a C function changes `fastpix_abi()` and `native.ABI` together | `dev/test_display.py`; the measures of [Technical choices](../choices.md) |
 | The compact form of an image | `frames.planes_of`; the two decoders of the page, `planesImage` of `static/app/replay/overlays.js` and `zd_image` of `dev/zstd_wasm/zstd_wasm.c` (then `dev/zstd_wasm/build.sh`) | `dev/test_display.py`, `dev/test_wasm.py` |

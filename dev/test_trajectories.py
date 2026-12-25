@@ -121,6 +121,9 @@ def placed_once():
     from unittest import mock
 
     class Paths:
+        def looked(self):
+            return self
+
         def run_dirs(self, launch=None):
             return ["/none/L_run_1"]
 
@@ -140,7 +143,10 @@ def placed_once():
         def refresh(self, max_age=1.0):
             pass
 
-        def launches(self):
+        def _paths(self):
+            return self.paths
+
+        def launches(self, paths=None):
             return [("L", 0.0)]
 
         def g_from_fi(self, lutc, nxt, fi):
