@@ -181,6 +181,20 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   first. A small gain: 1.4 ms instead of 2.8 ms spent in listings, and a request of 78 ms instead of 86 ms, on a
   Raspberry Pi 5 loaded by a simulated night with clips. A folder of the nights whose path holds `[`, `*` or `?`
   is now read (its runs and its clips were not found).
+- Viewer following a night: a request of the page no longer looks at every process of the machine to know which
+  night is being recorded (17 ms of processor on a Raspberry Pi 5: the plans of the cameras say it), and no longer
+  waits for the list of the disks while the page keeps asking (the check that the folder is one of the nights is
+  made again in the background before its answer, kept 2 s, ends). And the night is no longer looked at whole each
+  time: while the dates of its two folders say that nothing was added to them, only its last two segments are (the
+  whole look listed the two folders, read every session file and asked the size of every segment: 30 ms for a night
+  of 350 segments, and the live view asked it one to four times a second). On a Raspberry Pi 5 loaded by a
+  simulated night, the request that follows the night takes 30 ms less (66 ms instead of 97 ms, of which 20 ms of
+  processor instead of 38 ms), on a short night as on one of 350 segments (36 ms instead of 66 ms, 9 ms of processor
+  instead of 29 ms). The live image gains little: about 1 ms an image on a long night, and half as many images late
+  by more than 40 ms. A page that only asks the detections every 5 s still waits for the list of the disks (30 ms).
+- When the clock of the machine stepped back, a night was not looked at again until the clock had caught up: its
+  new frames and segments were not seen meanwhile. The same for the times of the frames of the segment being
+  written, for the tracks of FMDT, and for an RMS night that could not be read.
 - Viewer following a night: the images of the live view keep one connection to the dashboard instead of opening a new
   one for each image. During a night an image is made at a low priority, so that the night comes first; that
   priority was given to the thread of the connection, which then had to be closed. The image is now made by another

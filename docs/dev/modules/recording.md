@@ -172,7 +172,8 @@ that records, now and then a hundred times more. **A request that asks several t
 `Paths(folder).looked()`**: the same folders, each listed once, and again when the listing is more than 1 s old
 (`LOOKED_S`: the request waited for another one). The page that follows a night asks its list every 5 s: that
 request (`review.replay_info`) listed the folders of the night 9 times, 11 for a night of three launches; it lists
-four of them once each (the sessions, the segments, the runs, the clips), 1.4 ms instead of 2.8 ms. It reads the
+the runs and the clips once each, and the sessions and the segments only when one came
+([below](#the-night-looked-at-again-whole-or-its-last-two-segments)). It reads the
 list that is kept before it lists, and lists again when another request made the list meanwhile: the list is never
 made from files listed before the ones it already holds. What `looked()` gives is not kept from one request to the
 next: what comes later is not seen.
@@ -410,9 +411,35 @@ the file system: 1 MB on an exFAT disk. Frames that compress well (35 kB) reache
 live image of a camera at 25 images per second moved about once a second.
 
 The live image is asked up to the frame rate of the camera, so the night itself is followed cheaply too.
-`Night.refresh()` reads every session file and looks at every segment; `Night.refresh_tail()` looks at the last
-segment only, one `stat`, and falls back on `refresh()` (at most every 0.1 s) when that segment did not grow: a new
-segment may have started. `dev/test_live_tail.py` checks that every frame written is seen at once.
+`Night.refresh_tail()` looks at the last segment only, one `stat`, and falls back on `Night.refresh()` (at most
+every 0.1 s) when that segment did not grow: a new segment may have started. `dev/test_live_tail.py` checks that
+every frame written is seen at once.
+
+### The night looked at again: whole, or its last two segments
+
+A whole look of `Night.refresh()` lists the folder of the sessions and the one of the segments, reads every session
+file and asks the size of every segment: 29 ms for a night of 335 segments on a Raspberry Pi 5, up to 150 ms. The
+live image fell back on it each time the last segment had not grown since the image before, one to four times a
+second at 25 images per second, and each request of the page that follows the night asked it too.
+
+`refresh()` now makes it only when something came into these two folders. A file added, removed or renamed
+changes the date of its folder (`st_mtime`): while the two dates are those of the last whole look, `refresh()` asks
+the size of the last two segments and nothing else (two `stat` of folders, two of files). The last two, because the
+segment before the one being written may have got its last frames since. These rules keep the answer the one of a
+whole look:
+
+| What the dates do not tell | The rule |
+|---|---|
+| A file made in the same tick of the clock of the disk as the one before leaves the date as it is (10 ms on exFAT, 2 s on FAT; a segment and its `.csv` are made together) | the dates are trusted only once `RACY_S` (3 s) old: until then every look is whole, as before |
+| The first frame of a segment that was listed empty changes no date | the segments without a frame are watched: the short look asks their size too, and a change makes the look whole |
+| A segment before the last two that grows: a night being copied, a segment written under an older name after the clock stepped back | those whose size changed at the whole look are watched the same way, so the look stays whole as long as they grow; more than `WATCH_MAX` (8) segments to watch: every look is whole |
+| A segment that starts to grow again later, a session file written again in place | a whole look every `WHOLE_S` (30 s) at least |
+| Who needs the night as it is now, not as it should be | `refresh(max_age=0)` is always whole: a night just opened by a tool, a run of the Catalog, the tests |
+
+One of the last two segments gone or shorter, a segment that is watched gone, a folder that cannot be read, a
+clock that stepped back: the whole look (and as long as a folder is dated after now, every look is whole). The requests of the pages ask `refresh(max_age=review.LOOK_S)` (0.2 s),
+and the other readers the default (1 s): both may be the short look. What that costs a reader: a segment that
+was still for a whole look and then grows without being one of the last two is seen up to 30 s later (it was 1 s).
 
 ## A detection, from FMDT to the timeline
 
@@ -512,7 +539,8 @@ the labels of two files in the same spirit (its docstring says the rules).
 | What the viewer shows of a night | `review.replay_info` / `replay.detections` | `dev/test_segz.py`, `dev/test_rms.py`, `dev/test_formats_video.py`; the same answer from `dev/mock_server.py` |
 | What a page that follows a night is sent | `review.Followed`; `static/app/replay/merge.js` on the page | `dev/test_follow.py` (the page side run by node on the answers of the machine side) |
 | How the list of a night going on is kept up to date | `replay.Listing`, `FrameLogReader.changed`, `review.Followed.update` | `dev/test_listing.py` (at each step of a made-up run, the list kept is the one made from nothing) |
-| What a request reads in the folders of a night | `layout.Paths` (`looked()` for a request that asks several times); the segments: `segz.list_segments` | `dev/test_listing.py` (a request of a running night lists four folders, each once) |
+| What a request reads in the folders of a night | `layout.Paths` (`looked()` for a request that asks several times); the segments: `segz.list_segments` | `dev/test_listing.py` (a request of a running night lists the runs and the clips once each; the sessions and the segments when one came) |
+| When a night is looked at whole again | `replay.Night.refresh` (`WHOLE_S`, `RACY_S`), `Night._look_tail` | `dev/test_live_tail.py` (what comes into the folders, what the dates do not tell, what goes) |
 | A new video option | `video.settings` (checked), `video.make` | `dev/test_video.py` |
 | How a frame is decoded for display | `segz.Reader.view`, `native.py`, `fastpix.c`; a change of a C function changes `fastpix_abi()` and `native.ABI` together | `dev/test_display.py`; the measures of [Technical choices](../choices.md) |
 | The compact form of an image | `frames.planes_of`; the two decoders of the page, `planesImage` of `static/app/replay/overlays.js` and `zd_image` of `dev/zstd_wasm/zstd_wasm.c` (then `dev/zstd_wasm/build.sh`) | `dev/test_display.py`, `dev/test_wasm.py` |

@@ -37,11 +37,11 @@ needs beyond Python; an empty one means nothing.
 
 | Suite | Checks | Needs |
 |---|---|---|
-| `dev/test_segz.py` | the `.binz` format: write, read, verify, recover, damaged files, the command line; the segments as the dashboard reads them | a codec whose library is missing is said skipped |
+| `dev/test_segz.py` | the `.binz` format: write, read, verify, recover, damaged files, the command line; the segments as the dashboard reads them; the check that a folder may be read, made again in the background (`review.night_allowed`) | a codec whose library is missing is said skipped |
 | `dev/test_logz.py` | the `.logz` format: the same, and `pack-night` | |
 | `dev/test_display.py` | the image of a frame in the pages: with numpy, the same bytes as the pure Python way; the compact form (bit planes) gives the same pixels as the PNG; the C module (`fastpix.c`), built here with and without zstd, gives the same bytes as Python and refuses a damaged frame | numpy (without it: nothing to compare, exit 0); a C compiler for the part on the C module |
 | `dev/test_wasm.py` | `static/app/vendor/zstd.wasm` run in Node.js: the grey image it makes of the compact form of a frame, for every shape of frame, and what it refuses | Node.js and Python 3.14 (else it says it did not run) |
-| `dev/test_live_tail.py` | the newest frame of a night being written (`replay.Night.refresh_tail`): a frame that comes is seen at once, a new segment within a tenth of a second | |
+| `dev/test_live_tail.py` | the newest frame of a night being written (`replay.Night.refresh_tail`): a frame that comes is seen at once, a new segment within a tenth of a second; a night asked again and again is looked at whole only when something came into its folders (`Night.refresh`) | |
 | `dev/test_trajectories.py` | the trajectories of a finished FMDT run built again from `frame_logs.logz` when `trajectories.json` is missing; nothing saved from a cut or damaged file | |
 | `dev/test_follow.py` | the detections of a night followed by a page: the machine sends only what changed (`review.Followed`), and the page ends with the list of the machine (`static/app/replay/merge.js`, run by node on those answers) | Node.js |
 | `dev/test_listing.py` | the list of the detections of a night going on, kept from one request to the next (`replay.Listing`, `FrameLogReader.changed`, `review.Followed`): at each step of a made-up run it is the list made from nothing, a request looks at a few tracks only, a track given is never changed; a request lists each folder of the night once (`layout.Paths.looked`), with what `glob` gave before | |
@@ -57,7 +57,7 @@ needs beyond Python; an empty one means nothing.
 | `dev/test_nightrun.py` | the night runner with fake drivers and a fake FMDT: to its end, stopped, a driver that fails or refuses, the FMDT crash loop given up, live values and pause, a crash of the runner (resumed), a reboot (resumed or not; a disk and a camera that come late, a disk that never comes, a stop while waiting), a shutdown, the per-frame logs packed after each run, the time log, without FMDT (a long suite: one test waits about 30 s between the starts of FMDT, as a real night does) | |
 | `dev/test_clipenc.py` | the relay that encodes the clips of FMDT aside (`campaign/clipenc/ffmpeg`), with a slow stand-in for ffmpeg: FMDT is not kept waiting, same clip, one encoding at a time, a video too long for the memory goes directly | |
 | `dev/test_disks.py` | the disks and folders of the nights (`lsblk` and `udisksctl` simulated) | |
-| `dev/test_units.py` | the state of the systemd units (Logs), the disk of a night that is not mounted, a last night deleted since, the GPS receiver found by the installer (on pseudo terminals) | |
+| `dev/test_units.py` | the state of the systemd units (Logs), the disk of a night that is not mounted, a last night deleted since, the folders being recorded as the Viewer asks them (`night.recording_outs`: what `current_nights()` says, no process looked at), the GPS receiver found by the installer (on pseudo terminals) | |
 | `dev/test_optional.py` | the pre-flight checks and the time source on machines with and without a GPS, chrony, FMDT | |
 | `dev/test_bare.py` | Campaign on a machine that has Python alone (empty `PATH`, `python3 -S`): every route answers, nothing is an error, a camera made for the test records a night without detection | |
 

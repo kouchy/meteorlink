@@ -189,24 +189,71 @@ class Followed:
         return out
 
 
+# What a request that follows a night asks of its index: looked at again now (it is older than this), which
+# Night.refresh does without reading the whole night again when nothing was added to its folders. max_age=0 would read
+# every session file and ask the size of every segment at each request: 30 ms for a night of 350 segments.
+LOOK_S = 0.2
 ALLOWED_S = 2   # a folder found allowed is not checked again for this long
-ALLOWED = {}    # folder -> when it was found allowed (time.monotonic)
+ALLOWED = {}    # folder -> when the check that found it allowed started (time.monotonic)
+REFUSED = {}    # folder -> when the last check that refused it started: a yes of a check started before is not kept
+ALLOWED_LOCK = threading.Lock()
+CHECKING = set()   # the folders whose check is being made again in the background
 
 
 def night_allowed(folder):
     """Whether the pages may read this folder: it is in a folder of the nights the host gives, or it is the folder of a
     night being recorded. The live view asks it for each image, up to 30 times a second, and the answer costs a walk
-    through the folders of the nights and their disks (3 ms on a Raspberry Pi 5, a quarter of the time of an image):
-    a yes is kept ALLOWED_S seconds. A no is never kept."""
+    through the folders of the nights and their disks (3 ms on a Raspberry Pi 5, and 30 ms of waiting when the disks
+    are asked again: lsblk): a yes is kept ALLOWED_S seconds after the check that gave it started, never longer. A no
+    is never kept. A page that keeps asking does not wait for the check: in the second half of that time the check
+    is made again in the background, and its answer replaces the yes that was about to end (a no takes it away)."""
     now = time.monotonic()
-    if now - ALLOWED.get(folder, -1e9) < ALLOWED_S:
+    age = now - ALLOWED.get(folder, -1e9)
+    if age < ALLOWED_S:
+        if age > ALLOWED_S / 2:
+            _check_again(folder)
         return True
+    return _checked(folder, now)
+
+
+def _checked(folder, started):
+    """The check, and what is kept of it: the answer of the check that started last. A slow check that ends on a
+    yes after a later one said no gives its yes to its own request only."""
     ok = _night_allowed(folder)
-    if ok:
-        if len(ALLOWED) > 64:
-            ALLOWED.clear()
-        ALLOWED[folder] = now
+    with ALLOWED_LOCK:
+        if ok:
+            if len(ALLOWED) > 64:
+                ALLOWED.clear()
+            if max(ALLOWED.get(folder, -1e9), REFUSED.get(folder, -1e9)) < started:
+                ALLOWED[folder] = started
+        else:
+            if len(REFUSED) > 64:
+                REFUSED.clear()
+            REFUSED[folder] = max(started, REFUSED.get(folder, started))
+            if ALLOWED.get(folder, started) < started:   # the yes of a check made before this one
+                del ALLOWED[folder]
     return ok
+
+
+def _check_again(folder):
+    with ALLOWED_LOCK:
+        if folder in CHECKING:
+            return
+        CHECKING.add(folder)
+
+    def again():
+        try:
+            _checked(folder, time.monotonic())
+        except Exception:   # the yes ends at its time, and the request that comes then says what went wrong
+            pass
+        finally:
+            with ALLOWED_LOCK:
+                CHECKING.discard(folder)
+    try:
+        threading.Thread(target=again, daemon=True, name="night-allowed").start()
+    except RuntimeError:   # no thread to be had now: the yes ends at its time, the next request checks
+        with ALLOWED_LOCK:
+            CHECKING.discard(folder)
 
 
 def _night_allowed(folder):
@@ -288,7 +335,7 @@ def simulated(folder, night=None):
 def replay_info(q):
     folder = q.get("folder", [""])[0]
     n = get_night(folder)
-    n.refresh(max_age=0)
+    n.refresh(max_age=LOOK_S)
     night = host.host().running_night()   # every camera that records: each of its folders is live
     live = os.path.realpath(folder) in {os.path.realpath(o) for o in running_outs(night)}
     # The folder of the runs and the one of the clips are listed once for the whole request: what tells that the list
@@ -418,7 +465,7 @@ class GtContext:
         get = lambda k: (a.get(k)[0] if isinstance(a.get(k), list) else a.get(k)) or ""
         self.folder = get("folder")
         self.night = get_night(self.folder)
-        self.night.refresh(max_age=0)
+        self.night.refresh(max_age=LOOK_S)   # (the page that follows a night asks its labels at each refresh)
         self.kind = "night"
         name = layout.label(self.folder)   # <night>/<camera> in layout 3: the copy of each camera of each night apart
         self.store = groundtruth.store(layout.Paths(self.folder).gt_file,

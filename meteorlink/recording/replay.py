@@ -104,6 +104,11 @@ def session_info(j):
         return None
 
 
+WHOLE_S = 30.0   # Night.refresh: a night is looked at whole at least this often when it is asked
+RACY_S = 3.0     # ... and the date of a folder says that nothing was added to it since only when it is older than this
+WATCH_MAX = 8    # ... and the most segments, besides the last two, a short look asks the size of
+
+
 class Night:
     """Index of one night folder; refreshed cheaply (only the last segment grows)."""
 
@@ -111,6 +116,8 @@ class Night:
         self.folder = folder
         self.lock = threading.Lock()
         self.segs, self.starts, self.total, self.t = [], [], 0, 0.0
+        self.whole_t, self.known = 0.0, None   # the last whole look, and the dates of the folders it can be told by
+        self.watch = ()                        # (path, size) of the segments a short look asks the size of, besides the last two
         self.sessions = []  # (utc, info)
         self.session_files = None   # the session files at the last refresh: {path: its content when it was read}
         self.paths = layout.Paths(folder)
@@ -138,16 +145,77 @@ class Night:
         self.session_files = files
         return sorted(out, key=lambda x: x[0])
 
+    def _dirs(self):
+        """When something was last added to, removed from or renamed in the two folders a whole look lists (their
+        dates, in ns); None when one cannot be read."""
+        try:
+            return tuple(os.stat(d).st_mtime_ns for d in (self.paths.recording, self.paths.acquisition))
+        except OSError:
+            return None
+
+    @staticmethod
+    def _frames(s, size):
+        return segz.frame_count(s.path) if segz.is_compressed(s.path) else (size // s.fb if s.fb else 0)
+
+    def _look_tail(self):
+        """The last two segments looked at again: the one being written, and the one before, which may have got its
+        last frames since. False when one is gone or got shorter, or when a segment that is watched changed: a whole
+        look sorts that out."""
+        for path, size in self.watch:
+            try:
+                if os.path.getsize(path) != size:
+                    return False
+            except OSError:
+                return False
+        segs, moved = self.segs, False
+        for s in segs[-2:]:
+            try:
+                size = os.path.getsize(s.path)
+            except OSError:
+                return False
+            if size != s.size:
+                n = self._frames(s, size)
+                if n < s.n:
+                    return False
+                moved = moved or n != s.n
+                s.size, s.n = size, n
+        if moved:   # (new lists: who reads the ones of before meanwhile sees them whole)
+            starts = list(self.starts)
+            if len(segs) > 1:
+                starts[-1] = starts[-2] + segs[-2].n
+            self.starts, self.total = starts, starts[-1] + segs[-1].n
+        return True
+
     def refresh(self, max_age=1.0):
+        """The index of the night, looked at again when it is older than max_age seconds. A whole look lists the two
+        folders, reads every session file and asks the size of every segment: 30 ms for a night of 350 segments on a
+        Raspberry Pi 5, where the live view asked it one to four times a second. So while the dates of the two folders say
+        that nothing was added to, removed from nor renamed in them since the last whole look, only the last two
+        segments are looked at (four stats). The dates are trusted only once RACY_S old (a file made in the same tick
+        of the clock of the disk as the one before leaves the date as it is). What grows changes no date either:
+        the segments that had no frame yet (the first frame of a new one), and those before the last two whose size
+        changed at the whole look (a night being copied, a segment written under an older name after the clock
+        stepped back) are watched, their size is asked too, and a change of one makes the look whole; more than
+        WATCH_MAX of them, and every look is whole. A whole look is made anyway every WHOLE_S seconds (a segment that
+        starts to grow again, a session file written again in place), and always with max_age=0: who asks for the
+        night as it is now gets all of it."""
         with self.lock:
-            if time.time() - self.t < max_age and self.segs:
+            now = time.time()
+            if 0 <= now - self.t < max_age and self.segs:   # (a clock that stepped back: looked at again)
                 return
+            if max_age > 0 and self.segs and self.known is not None and 0 <= now - self.whole_t < WHOLE_S \
+                    and self._dirs() == self.known and self._look_tail():
+                self.t = now
+                return
+            self._paths()
+            dirs = self._dirs()   # (before the folders are listed: what comes after changes them)
+            self.whole_t, self.known = now, None
             self.sessions = self._sessions()
             if not self.sessions:
                 self.segs, self.starts, self.total, self.t = [], [], 0, time.time()
                 return
             known = {s.path: s for s in self.segs}
-            segs = []
+            segs, gone, watch = [], False, []   # watch: the segments whose size changed (one without a frame is new at each look)
             for p in segz.list_segments(self.paths.recording):   # .bin or .binz, the raw one when both exist
                 m = SEG_RE.search(p)
                 if not m:
@@ -156,14 +224,16 @@ class Night:
                 try:
                     size = os.path.getsize(p)
                 except OSError:
+                    gone = True
                     continue
                 if size != s.size:
+                    watch.append(s)
                     info = self.sessions[0][1]
                     for t0, inf in self.sessions:  # the acquisition start that wrote this segment
                         if t0 <= s.utc0 + 5:
                             info = inf
                     s.size, s.fb, s.w, s.h, s.fmt, s.fps = size, info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
-                    s.n = segz.frame_count(p) if segz.is_compressed(p) else (size // s.fb if s.fb else 0)
+                    s.n = self._frames(s, size)
                 if s.n:
                     segs.append(s)
             starts, g = [], 0
@@ -171,18 +241,22 @@ class Night:
                 starts.append(g)
                 g += s.n
             self.segs, self.starts, self.total, self.t = segs, starts, g, time.time()
+            watch = [(s.path, s.size) for s in watch if not s.n or s not in segs[-2:]]   # (the last two are looked at anyway)
+            if dirs is not None and not gone and len(watch) <= WATCH_MAX and now - max(dirs) / 1e9 > RACY_S:
+                self.known, self.watch = dirs, tuple(watch)
 
     def refresh_tail(self, full_age=0.1):
         """The newest frames of a night being written, at the price of one stat: only its last segment is looked at
         again, which is where the frames come. When it did not grow (a new segment may have started, or nothing is
-        written), the whole night is looked at again, at most every full_age seconds. For the live image, asked up to
-        the frame rate of the camera: refresh() reads every session file and stats every segment."""
+        written), the night is looked at again with refresh(), at most every full_age seconds: whole when something
+        was added to its folders, else its last two segments. For the live image, asked up to the frame rate of the
+        camera."""
         with self.lock:
             s = self.segs[-1] if self.segs else None
             if s is not None:
                 try:
                     size = os.path.getsize(s.path)
-                    n = s.n if size == s.size else segz.frame_count(s.path) if segz.is_compressed(s.path) else (size // s.fb if s.fb else 0)
+                    n = s.n if size == s.size else self._frames(s, size)
                 except OSError:
                     n = -1
                 if n > s.n:   # (the same Segment as in self.segs: its start does not move, the total grows)
@@ -221,7 +295,7 @@ class Night:
 
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
     def _load_csv(self, s):
-        if s.fis is not None and time.time() - s.csv_t < 1.0:
+        if s.fis is not None and 0 <= time.time() - s.csv_t < 1.0:
             return  # checked less than 1 s ago: no stat per call (thousands of calls per detections() pass)
         p = segz.csv_path(s.path)
         s.csv_t = time.time()
@@ -385,7 +459,7 @@ class FmdtIndex:
         self.checked = 0.0
 
     def update(self, max_age=0.0):
-        if max_age and time.time() - self.checked < max_age:
+        if max_age and 0 <= time.time() - self.checked < max_age:
             return  # checked recently: no stat per call
         with self.lock:
             self.checked = time.time()

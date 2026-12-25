@@ -85,10 +85,10 @@ class PiecesNight(replay.Night):
 
     def refresh(self, max_age=1.0):
         with self.lock:
-            if time.time() - self.t < max_age and self.segs:
+            if 0 <= time.time() - self.t < max_age and self.segs:   # (a clock that stepped back: looked at again)
                 return
             sig = _files(self.folder, self.match)
-            if (sig != self.sig or self.session is None) and time.time() - self.failed > RETRY_S:   # a file came, went or changed
+            if (sig != self.sig or self.session is None) and not 0 <= time.time() - self.failed <= RETRY_S:   # a file came, went or changed
                 try:
                     self.session = self.open_session()
                     self.sig, self.failed = sig, 0.0

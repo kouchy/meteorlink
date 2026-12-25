@@ -73,6 +73,47 @@ class LastNight(unittest.TestCase):
         self.assertEqual(self.shown("running", alive=True), ["east"])
 
 
+class RecordingOuts(unittest.TestCase):
+    """The folders being recorded, as the Viewer asks them at each request: what current_nights() says, without
+    looking at any process."""
+
+    def outs(self, runners):
+        """runners: {id: (created, out, status, alive)} -> (recording_outs(), the same from current_nights())."""
+        plans = {r: {"night": "n", "created": c, **({"out": o} if o else {})} for r, (c, o, _, _) in runners.items()}
+        states = {r: {"status": st, "pids": {"runner": 100 + i if al else None}} for i, (r, (_, _, st, al)) in enumerate(runners.items())}
+        with mock.patch.object(night.nightctl, "runner_ids", return_value=list(runners)), \
+                mock.patch.object(night.nightctl, "plan", side_effect=lambda rid=None: plans[rid]), \
+                mock.patch.object(night.nightctl, "state", side_effect=lambda rid=None, p=None: states[rid]), \
+                mock.patch.object(night.nightrun, "alive", side_effect=lambda pid: bool(pid)), \
+                mock.patch.object(night.nightrun, "night_end", return_value=(None, False)), \
+                mock.patch.object(night.nightrun, "disk_missing", return_value=None), \
+                mock.patch.object(night, "read_json", return_value={}):
+            with mock.patch.object(night, "scan_procs", side_effect=AssertionError("the processes were looked at")):
+                light = night.recording_outs()
+            with mock.patch.object(night, "scan_procs", return_value={}):
+                full = [n["out"] for n, _, _ in night.current_nights() if n.get("running") and n.get("out")]
+        return light, full
+
+    def test_same_as_monitor(self):
+        cases = [
+            {},
+            {"east": (5, "/n/East", "recording", True)},
+            {"east": (5, "/n/East", "finished", True)},                      # its night is over, the runner not gone yet
+            {"east": (5, "/n/East", "recording", False)},                    # the runner died
+            {"east": (5, "/n/East", "interrupted", True)},
+            {"east": (5, None, "recording", True)},                          # a plan without a folder
+            {"a": (5, "/n/A", "recording", True), "b": (9, "/n/B", "recording", True), "c": (7, "/n/C", "starting", True)},
+            {"a": (5, "/n/A", "recording", True), "b": (5, "/n/B", "recording", True), "c": (None, "/n/C", "recording", True)},
+            {"a": (9, "/n/A", "finished", False), "b": (2, "/n/B", "recording", True), None: (1, "/n/old", "recording", True)},
+        ]
+        for runners in cases:
+            light, full = self.outs(runners)
+            self.assertEqual(light, full, runners)
+        self.assertEqual(self.outs(cases[6])[0], ["/n/B", "/n/C", "/n/A"])   # the newest night first
+        self.assertEqual(self.outs(cases[7])[0], ["/n/A", "/n/B", "/n/C"])   # the same date: the order of the runners
+        self.assertEqual(self.outs(cases[8])[0], ["/n/B", "/n/old"])
+
+
 class Units(unittest.TestCase):
     def test_read(self):
         with mock.patch.object(units, "run", side_effect=[(0, SHOW), (0, "")]), \

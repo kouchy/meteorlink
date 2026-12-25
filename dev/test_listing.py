@@ -646,20 +646,24 @@ def the_folders(base):
                 return a, sorted(ls.seen)
 
             a, seen = request()
-            four = ["acquisition", "fmdt/live", "fmdt/meteor_clips", "recording"]
-            check("a request of a night of 3 launches and 6 runs lists four folders of the night, each once (11 listings before: 8, and one for each launch)",
-                  seen == four and len(first["detected"]) == 12 and a["detected"] == [], (seen, len(first["detected"])))
+            two, four = ["fmdt/live", "fmdt/meteor_clips"], ["acquisition", "fmdt/live", "fmdt/meteor_clips", "recording"]
+            check("a request of a night of 3 launches and 6 runs lists two folders of the night, each once: the runs and the clips "
+                  "(11 listings before: 8, and one for each launch); the sessions and the segments are not listed while none came",
+                  seen == two and len(first["detected"]) == 12 and a["detected"] == [], (seen, len(first["detected"])))
             check("the tracks are those a night opened now gives", canon(review.DET_CACHE[cam][1]) == canon(replay.detections(replay.Night(cam)))
                   and sum(1 for t in first["detected"] if t.get("clip")) == 12, len(first["detected"]))
             c17 = clip(ids[2], 2, 60, 14)
             put(os.path.join(runs[4], "tracks.txt"), "no track\n")
             a, seen = request()
-            check("a clip that came and a run that ended are seen by the next request, which lists the same four folders",
-                  seen == four and [t["clip"] for t in a["detected"]] == [os.path.basename(c17)] and a["delta"], (seen, a["detected"]))
+            check("a clip that came and a run that ended are seen by the next request, which lists the same two folders",
+                  seen == two and [t["clip"] for t in a["detected"]] == [os.path.basename(c17)] and a["delta"], (seen, a["detected"]))
             check("the night does not say it is simulated: its session file does not", first["simulated"] is False and a["simulated"] is False)
             session(t0 + 700, simulated=True)
             a, seen = request()
-            check("a session file that says so came: the night is simulated, and no folder is listed more", a["simulated"] is True and seen == four, seen)
+            check("a session file that says so came: the night is simulated (seen at once: the sessions and the segments are listed again)",
+                  a["simulated"] is True and seen == four, seen)
+            a, seen = request()
+            check("... and no more at the request after", a["simulated"] is True and seen == two, seen)
             check("... as asked without the night (the session files listed and read again)", review.simulated(cam) is True
                   and review.simulated(os.path.join(base, "no such night")) is False)
 

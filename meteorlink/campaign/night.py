@@ -62,7 +62,7 @@ def nights_shown():
     out = []
     for rid in nightctl.runner_ids():
         plan = nightctl.plan(rid)
-        out.append((rid, plan, nightctl.state(rid)))
+        out.append((rid, plan, nightctl.state(rid, plan)))
     if not out:
         return []
     last = max(out, key=lambda x: x[1].get("created") or 0)[1].get("night")
@@ -75,6 +75,20 @@ def nights_shown():
 def current_nights():
     """[(night, procs, state)] of the runners Monitor shows (nights_shown)."""
     return [night_of(rid, plan, run) for rid, plan, run in nights_shown()]
+
+
+def recording_outs():
+    """The folders of the runners that record now, the newest night first: the `out` of the nights current_nights()
+    gives as running, in its order. For who only asks that (each request of the Viewer, through recordinghost): the
+    plan and the state of each runner are read, and nothing is asked about their processes nor about the other
+    programs of the machine, which current_nights() does for Monitor (15 ms on a Raspberry Pi 5)."""
+    found = []
+    for rid in nightctl.runner_ids():
+        plan = nightctl.plan(rid)
+        if plan.get("out") and nightctl.running(nightctl.state(rid, plan)):
+            found.append((-(plan.get("created") or 0), plan["out"]))
+    found.sort(key=lambda x: x[0])   # (a stable sort, as the one of nights_shown: the same order for the same date)
+    return [out for _, out in found]
 
 
 def current_night(rid=False):

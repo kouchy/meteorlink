@@ -115,9 +115,10 @@ def plan(rid=None):
     return nightrun.read_json(files(rid)["plan"], {}) or {}
 
 
-def state(rid=None):
-    """What the runner of the last plan of rid says (run.json), {} when no night was ever planned."""
-    p = plan(rid)
+def state(rid=None, p=None):
+    """What the runner of the last plan of rid says (run.json), {} when no night was ever planned. p: that plan, for
+    who has just read it."""
+    p = plan(rid) if p is None else p
     r = nightrun.read_json(files(rid)["run"], {}) or {}
     return r if r.get("plan_id") and r.get("plan_id") == p.get("plan_id") else {}
 

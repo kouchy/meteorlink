@@ -181,8 +181,14 @@ night["error"], night["error_id"], night["fmdt_state"]
 per camera, the id a hash of the camera key; `preview.json` of the versions before is still read).
 Pylon Viewer, which holds the camera, is the one program looked for by name among every process of the machine:
 that walk is most of the time of `scan_procs` (10 to 20 ms for 190 processes on a Raspberry Pi 5), and the status,
-the logs, the Viewer and the images of the live view all ask it. It is made every 2 s at most (`procs.VIEWERS`);
+the logs and the images of the live view of Monitor all ask it. It is made every 2 s at most (`procs.VIEWERS`);
 what is about to use the camera (a start, a preview, the checks of Start) passes `fresh=True` and looks now.
+
+The Viewer asks one thing at each request: which folders are being recorded. `night.recording_outs()` answers
+from the plan and the state of each runner, without `scan_procs`: the `out` of the nights `current_nights()`
+gives as running, in the same order (`recordinghost.CampaignHost.running_night`). `current_nights()` took 17 ms of
+processor of each request of the page that follows a night on a Raspberry Pi 5, the walk through the processes
+for 10 of them.
 
 ### checks: before the start
 

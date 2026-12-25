@@ -664,6 +664,7 @@ def test_two_cameras(tmp):
         assert sorted(n["runner"] for n, _, _ in shown) == ["east", "west"], shown
         assert all(n["camera_key"] == "fake:" + n["runner"] and not n["running"] for n, _, _ in shown)
         assert nightctl.running_ids() == [] and not nightctl.running()
+        assert nightmod.recording_outs() == []   # (what the Viewer asks at each request: no night is being recorded)
         rid, err = nightmod.runner_of({"runner": "nope"})
         assert err and "no night of the runner" in err
         assert "unit_of" and nightctl.unit_of("east") == "meteorlink-night@east.service"

@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import zlib
 
@@ -445,10 +446,17 @@ def test_night_scan(tmp):
     assert sm["segments"] == 4 and sm["frames"] == 18 and sm["compressed"] == 2 and sm["gb"] == round(disk / 1e9, 1), sm
     zdisk = sum(os.path.getsize(os.path.join(night, x + ".binz")) for x in (names[1], names[3]))
     assert sm["ratio"] == round(11 * FB12 / zdisk, 2) and (sm["w"], sm["h"], sm["fmt"]) == (W, H, "Mono12p"), sm
-    # the acquisition appends to D: the night follows
+    # the acquisition appends to D: the night follows, without being looked at whole (the date of the folder did not
+    # move): the frames of a compressed segment are counted in its records, not from its size
+    os.utime(night, (time.time() - 60, time.time() - 60))
+    n.refresh(max_age=0)
+    whole = n.whole_t
     with open(os.path.join(night, names[3] + ".binz"), "ab") as f:
         payload = segz.compress(segz.CODECS[codec], segz.forward(segz.default_transform(segz.CODECS[codec], "Mono12p", FB12), fa[0]))
         f.write(struct.pack("<4sIII", segz.REC_MAGIC, len(payload), zlib.crc32(fa[0]), 6) + payload)
+    n.t -= 1
+    n.refresh(max_age=0.5)
+    assert n.total == 19 and n.frame(18)[0] == fa[0] and n.whole_t == whole and n.known is not None, (n.total, n.known)
     n.refresh(max_age=0)
     assert n.total == 19 and n.frame(18)[0] == fa[0]
     # a plain raw night gives what it gave before compressed segments existed
@@ -532,6 +540,77 @@ host.set_host(host.Host())   # the folder is no longer one of the nights: seen w
 review.ALLOWED[night] -= review.ALLOWED_S + 0.1
 assert not review.night_allowed(night) and not review.night_allowed(night)
 review.ALLOWED.clear()
+# a page that keeps asking does not wait for the check: it is made again in the background before the yes ends
+import time
+slow = []
+class H3(H):
+    def night_roots(self):
+        slow.append(time.monotonic())
+        time.sleep(0.3)
+        return H.night_roots(self)
+def checked():   # the check in the background has ended
+    for _ in range(300):
+        if not review.CHECKING:
+            return True
+        time.sleep(0.01)
+def aged(part):
+    review.ALLOWED[night] -= review.ALLOWED_S * part + 0.1
+host.set_host(H3())
+assert review.night_allowed(night) and len(slow) == 1 and not review.CHECKING   # the first time: waited for
+assert all(review.night_allowed(night) for _ in range(30)) and len(slow) == 1 and not review.CHECKING   # a fresh yes: nothing asked
+aged(0.5)   # in the second half of its time
+t = time.monotonic()
+assert all(review.night_allowed(night) for _ in range(30)) and time.monotonic() - t < 0.2, time.monotonic() - t   # nobody waits
+assert review.CHECKING == {night} and checked() and len(slow) == 2, len(slow)   # one check for these 30 requests
+assert slow[1] - 0.2 < review.ALLOWED[night] <= slow[1], "the yes dates from the start of its check, not from its end"
+assert review.night_allowed(night) and len(slow) == 2 and not review.CHECKING   # fresh again
+host.set_host(host.Host())   # the folder is no longer one of the nights: the check in the background takes the yes away
+aged(0.5)
+assert review.night_allowed(night) and checked()   # (that yes was still good: less than ALLOWED_S after its check)
+assert night not in review.ALLOWED and not review.night_allowed(night)
+class H4(H):   # a check that fails in the background says nothing: the yes ends at its time, and the request then says it
+    def night_roots(self): raise OSError("the disk")
+host.set_host(H())
+assert review.night_allowed(night)
+host.set_host(H4())
+aged(0.5)
+import threading
+said = []
+threading.excepthook = said.append   # (what a thread that ends on an error would print)
+assert review.night_allowed(night) and checked() and night in review.ALLOWED and not said, said
+aged(0.5)
+try:
+    review.night_allowed(night)
+    raise AssertionError("a check that fails")
+except OSError:
+    pass
+# the answer of the check that started last is the one kept
+host.set_host(H())
+now = time.monotonic()
+review.REFUSED.clear()
+review.ALLOWED[night] = now
+assert review._checked(night, now - 1) and review.ALLOWED[night] == now   # (an older yes does not make this one older)
+assert review._checked(night, now + 1) and review.ALLOWED[night] == now + 1
+host.set_host(host.Host())
+assert not review._checked(night, now) and review.ALLOWED[night] == now + 1   # (a no of before a yes does not take it away)
+assert not review._checked(night, now + 2) and night not in review.ALLOWED
+assert not review._checked(night, now + 3) and night not in review.ALLOWED
+assert not review._checked(night, now + 1) and review.REFUSED[night] == now + 3   # (an older no does not make that one older)
+host.set_host(H())   # a slow check that ends on a yes after a later one said no: that yes is not kept
+assert review._checked(night, now + 2.5) and night not in review.ALLOWED
+assert review._checked(night, now + 4) and review.ALLOWED[night] == now + 4
+# no thread to be had: the request is answered all the same, and the next one starts the check again
+review.ALLOWED[night] = time.monotonic() - review.ALLOWED_S / 2 - 0.1
+real_start = threading.Thread.start
+def no_start(self): raise RuntimeError("can't start new thread")
+threading.Thread.start = no_start
+try:
+    assert review.night_allowed(night) and not review.CHECKING
+finally:
+    threading.Thread.start = real_start
+assert review.night_allowed(night) and review.CHECKING == {night} and checked() and not said, said
+review.ALLOWED.clear()
+review.REFUSED.clear()
 class H2(host.Host):   # a night recorded now into a folder of its own, outside the folders of the nights
     def night_roots(self): return []
     def running_night(self): return {"running": True, "out": night}
@@ -540,8 +619,9 @@ s = review.replay_sources({})
 assert s["running"] == night and [(n["folder"], n["kind"], n["running"]) for n in s["nights"]] == [(night, "custom", True)], s
 print("ok")
 """
-    r = subprocess.run([sys.executable, "-c", code, night], capture_output=True, text=True,
-                       env=dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), HOME=tmp))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # (run there: python -c looks in its folder first)
+    r = subprocess.run([sys.executable, "-c", code, night], capture_output=True, text=True, cwd=root,
+                       env=dict(os.environ, PYTHONPATH=root, HOME=tmp))
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
 
 

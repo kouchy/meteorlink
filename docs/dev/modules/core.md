@@ -162,7 +162,12 @@ here (DNS rebinding). In open mode they are the only protection of the POSTs.
 What it must never do: hold the logic of a feature (it lives in `campaign`, `machine` or `recording`), open a POST
 route to observers by any other way than `OPEN_POST`, serve a path it has not checked (frames and clips go through
 `recording.review.night_allowed` and `clip_allowed`). `night_allowed` keeps a yes for 2 s (`ALLOWED_S`), never a no:
-the live view asks it for each image, and the answer walks through the folders of the nights and their disks.
+the live view asks it for each image, and the answer walks through the folders of the nights and their disks
+(30 ms of waiting on a Raspberry Pi 5 when `lsblk` is asked again: one image in fifty waited for it). A page that
+keeps asking does not wait: in the second half of the 2 s the check is made again in the background, and its
+answer replaces the yes that was about to end. A yes is never used more than 2 s after its check started, a no
+of the check in the background takes it away at once, and the yes of a slower check that started before that no
+is not kept (`REFUSED`).
 
 Adding a route takes one line in a table; the work is a function of the package that owns it. The routes that
 exist, with their parameters: [the HTTP API](../api.md). Two real routes:

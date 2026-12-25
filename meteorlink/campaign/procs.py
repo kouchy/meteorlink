@@ -76,8 +76,9 @@ def _viewers():
 
 
 # Reading the command line of every process of the machine is most of the time of scan_procs (10 to 20 ms for 190
-# processes on a Raspberry Pi 5), and the status, the logs, the Viewer and the images of the live view all ask it:
-# kept 2 s. What is about to use the camera (a start, a preview, the checks of Start) asks for a fresh look.
+# processes on a Raspberry Pi 5), and the status, the logs and the images of the live view of Monitor all ask it:
+# kept 2 s. What is about to use the camera (a start, a preview, the checks of Start) asks for a fresh look. (The
+# Viewer does not ask it: night.recording_outs.)
 VIEWERS = Cached(2, _viewers)
 
 
