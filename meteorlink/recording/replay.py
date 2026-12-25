@@ -17,9 +17,11 @@ Global frame number g: the frames of all segments, end to end, in time order. St
 
 import array
 import bisect
+import collections
 import datetime as dt
 import hashlib
 import json
+import operator
 import os
 import re
 import threading
@@ -435,6 +437,7 @@ def parse_tracks(path):
 CLIP_LAG_S = 5.5  # a clip file is last written ~5.5 s after the end of its meteor (measured on demo nights)
 METEOR_DONE_AFTER = 15  # without clips: a meteor not seen for 15 frames is finished (the margin a clip waits for)
 FINISHED_AFTER = 75  # a star/noise track not seen for 75 frames (3 s) is considered finished
+SETTLED_AFTER = max(FINISHED_AFTER, METEOR_DONE_AFTER)  # a track not seen for that long is given the same from then on
 PTS_FULL = 300      # first points of a track kept at every frame (a meteor lasts a few dozen frames)
 PTS_MAX = 1500      # beyond, long tracks (stars followed for hours) keep a thinned trajectory: one point every
                     # `step` frames, the step doubling each time the list reaches PTS_MAX; the last point is always kept
@@ -496,6 +499,7 @@ class FrameLogReader:
         self.from_packed = 0      # frames read from the packed logs
         self.next = 0             # next frame to read
         self.tracks = {}          # tid -> {"f0", "f1", "type", "pts": [(frame, x, y)]}
+        self.touched = collections.OrderedDict()   # the tids, the track seen last at the end: changed() walks it back
         self.window = {}          # last frames: frame -> (RoIs, associations), to find where a new track started
         self.lock = threading.Lock()
         self.last_seen = time.time()
@@ -569,6 +573,8 @@ class FrameLogReader:
                 t.update(f0=f, f1=frame, pts=pts)
                 self.tracks[tid] = t
             t["f1"], t["type"] = frame, typ
+            self.touched[tid] = None
+            self.touched.move_to_end(tid)
             add_measure(t, surf, mag)
             add_point(t, frame, cx, cy)
         return True
@@ -687,6 +693,20 @@ class FrameLogReader:
             if time.time() - self.last_seen > 1800 and not self.low:
                 break  # nobody asked for 30 min
 
+    def _given(self, tid, t, last, clip_tids, min_len, no_clips):
+        """One track as finished() gives it, None while it is not given. last: the last frame read."""
+        if tid in clip_tids:
+            if last > t["f1"]:
+                return dict(t, tid=tid, type="meteor", pts=track_points(t))
+        elif no_clips and t["type"] == "meteor":
+            if last - t["f1"] >= METEOR_DONE_AFTER:
+                return dict(t, tid=tid, pts=track_points(t))
+        elif t["type"] != "meteor" and last - t["f1"] >= FINISHED_AFTER:
+            return dict(t, tid=tid, pts=track_points(t))
+        elif t["type"] != "meteor" and t["f1"] - t["f0"] >= min_len:
+            return dict(t, tid=tid, pts=track_points(t), ongoing=True)
+        return None
+
     def finished(self, clip_tids, min_len=FINISHED_AFTER, no_clips=False):
         """Finished tracks: meteors that have their clip (final classification), other tracks not seen for a while.
         Star / noise tracks still followed by FMDT are given too (ongoing=True, up to the last frame read) once they
@@ -697,17 +717,33 @@ class FrameLogReader:
             last = self.next - 1
             out = []
             for tid, t in self.tracks.items():
-                if tid in clip_tids:
-                    if last > t["f1"]:
-                        out.append(dict(t, tid=tid, type="meteor", pts=track_points(t)))
-                elif no_clips and t["type"] == "meteor":
-                    if last - t["f1"] >= METEOR_DONE_AFTER:
-                        out.append(dict(t, tid=tid, pts=track_points(t)))
-                elif t["type"] != "meteor" and last - t["f1"] >= FINISHED_AFTER:
-                    out.append(dict(t, tid=tid, pts=track_points(t)))
-                elif t["type"] != "meteor" and t["f1"] - t["f0"] >= min_len:
-                    out.append(dict(t, tid=tid, pts=track_points(t), ongoing=True))
+                g = self._given(tid, t, last, clip_tids, min_len, no_clips)
+                if g is not None:
+                    out.append(g)
             return out, last
+
+    def changed(self, since, also, clip_tids, min_len=FINISHED_AFTER, no_clips=False):
+        """What finished() gives now, for the tracks it may give differently than when the last frame read was
+        `since` (the second value of the call before; None: every track), as {tid: track, None while it is not
+        given}, and the last frame read. A caller that keeps what it was given (Listing) then looks at a few tracks
+        at each request, not at every track of the run: the list is asked every 5 s during a night, and a run can
+        hold thousands of them.
+
+        The tracks looked at are those seen after frame since - SETTLED_AFTER: a track not seen for SETTLED_AFTER
+        frames is given the same whatever the last frame read, as long as its clip is the same. `also`: the tracks
+        whose clip came since, which the caller knows (and any other it wants)."""
+        self.last_seen = time.time()
+        with self.lock:
+            last = self.next - 1
+            if since is None:
+                tids = list(self.tracks)
+            else:
+                tids = set(tid for tid in also if tid in self.tracks)
+                for tid in reversed(self.touched):
+                    if self.tracks[tid]["f1"] <= since - SETTLED_AFTER:
+                        break
+                    tids.add(tid)
+            return {tid: self._given(tid, self.tracks[tid], last, clip_tids, min_len, no_clips) for tid in tids}, last
 
 
 def run_ended(run_dir):
@@ -737,6 +773,9 @@ class NoTracks:
 
     def finished(self, clip_tids, min_len=None, no_clips=False):
         return [], -1
+
+    def changed(self, since, also, clip_tids, min_len=None, no_clips=False):
+        return {}, -1
 
 
 def frame_log_reader(run_dir, low=False):
@@ -785,15 +824,27 @@ class SavedTracks:
     complete = True
 
     def __init__(self, tracks):
-        self.tracks, self.next = tracks, -2
+        self.tracks, self.next, self.last = tracks, -2, None
         # False: file written before the surfaces were kept (read again once, in the background: see upgrade_measures)
         self.measured = not tracks or any("smax" in t for t in tracks.values())
 
     def finished(self, clip_tids, min_len=None, no_clips=False):
         """Same as FrameLogReader.finished, for a run that has ended (e.g. FMDT crashed: no tracks in tracks.txt)."""
-        out = [dict(t, tid=tid, type="meteor" if tid in clip_tids else t["type"], pts=list(t["pts"]))
-               for tid, t in self.tracks.items()]
-        return out, max((t["f1"] for t in self.tracks.values()), default=-1)
+        out = [self._given(tid, t, clip_tids) for tid, t in self.tracks.items()]
+        return out, self._last()
+
+    def _given(self, tid, t, clip_tids):
+        return dict(t, tid=tid, type="meteor" if tid in clip_tids else t["type"], pts=list(t["pts"]))
+
+    def _last(self):
+        if self.last is None:   # these tracks never change: found once
+            self.last = max((t["f1"] for t in self.tracks.values()), default=-1)
+        return self.last
+
+    def changed(self, since, also, clip_tids, min_len=None, no_clips=False):
+        """Same as FrameLogReader.changed: these tracks never change, only their clip can come."""
+        tids = self.tracks if since is None else [tid for tid in also if tid in self.tracks]
+        return {tid: self._given(tid, self.tracks[tid], clip_tids) for tid in tids}, self._last()
 
 
 def _save_trajectories(run_dir, reader):
@@ -940,6 +991,7 @@ def _thin(pts, n):
 
 
 EXACT_CACHE = {}   # run folder -> (key, tracks): a finished FMDT run does not change any more
+EXACT_MAX = 2000   # runs: a night has about 150
 EXACT_LOCK = threading.Lock()
 
 
@@ -994,8 +1046,9 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
                 t["clip"] = c
         out.append(t)
     with EXACT_LOCK:
-        if len(EXACT_CACHE) > 40:
-            EXACT_CACHE.clear()
+        EXACT_CACHE.pop(d, None)
+        while len(EXACT_CACHE) >= EXACT_MAX:   # the oldest goes; emptying the cache at 40 runs made a night of 150 read them all at each request
+            EXACT_CACHE.pop(next(iter(EXACT_CACHE)))
         EXACT_CACHE[d] = (key, out)
     return out
 
@@ -1015,14 +1068,21 @@ def progress(folder):
 
 def _place(night, li, lutc, nxt, launch, run, t):
     """One track read from the per-frame logs of a run still going on, placed on the timeline of the night: (track,
-    whole), or (None, False) when its first frame is not stored. whole: its end and every one of its points were found
-    (the last frames of a track may not be in the index of FMDT or in the segments yet: it is placed again later)."""
+    whole, ended), the track being None when its first frame is not stored. whole: its end and every one of its points
+    were found. ended: its end is stored, or a later frame is: what is missing then (the first frame, some points, the
+    end itself) is a frame that was never stored, or one of a segment whose csv was read a moment ago; the caller
+    places the track again for a few seconds, then no more. Neither: the last frames of the track are not in the
+    index of FMDT or in the segments yet, it is placed again later."""
     fb, fe = night.fidx.fi(li, run, t["f0"]), night.fidx.fi(li, run, t["f1"])
     gb = night.g_from_fi(lutc, nxt, fb) if fb is not None else None
     ge = night.g_from_fi(lutc, nxt, fe) if fe is not None else gb
-    if gb is None:
-        return None, False
     end_found = fe is not None and ge is not None
+    ended = end_found
+    if fe is not None and not end_found:
+        stored = night.fi_range(lutc, nxt)   # (first, last) Frame_Index stored of the launch
+        ended = stored is not None and stored[1] > fe
+    if gb is None:
+        return None, False, ended
     src = t["pts"] if t["type"] == "meteor" else _thin(t["pts"], PTS_SENT * 2)
     pts = []
     for f, x, y in src:
@@ -1043,20 +1103,126 @@ def _place(night, li, lutc, nxt, launch, run, t):
         tr.update(xbeg=pts[0][1], ybeg=pts[0][2], xend=pts[-1][1], yend=pts[-1][2])
     if tr["type"] != "meteor" and len(pts) > PTS_SENT:   # as the end of _detections does: done once for a kept track
         tr["pts"] = _thin(pts, PTS_SENT)
-    return tr, whole
+    return tr, whole, ended
 
 
-def detections(night, ext_margin=15):
+GBEG = operator.itemgetter("gbeg")
+SETTLE_S = 5   # a track whose end is stored and not every frame is placed again for that long: the csv of a segment
+               # is looked at once a second at most (Night._load_csv), so its last lines can be missing for a moment
+
+
+class RunList:
+    """The tracks of one run in the list of a night, as they were given at the last request (see Listing)."""
+
+    def __init__(self, src):
+        self.src = src       # what they are made from: the tracks of an ended run (_exact_run), else the reader of its frame logs
+        self.given = []      # ended run: its tracks
+        self.listed = {}     # run going on: tid -> its track, placed on the timeline
+        self.made = {}       # run going on: tid -> what its track was made from, once it is placed whole and has ended
+        self.again = set()   # run going on: tracks to place again at the next request, whatever the logs say
+        self.short = {}      # run going on: tid -> (what it was made from, when): ended with frames missing, placed again until SETTLE_S later
+        self.no_clips = None   # run going on: as it was at the last request
+        self.last = None     # run going on: last frame read by the logs at the last request
+
+
+class Listing:
+    """What the list of the detections of a night is made of, kept from one request to the next (with the night): the
+    clips seen and the tracks of each run as they were given. During a night the list is asked every 5 s and it
+    grows: making it again from nothing and comparing it with the one of before took 37 ms of processor after 48
+    minutes of a simulated night on a Raspberry Pi 5 (800 tracks), 3 ms with this. A request looks only at the clips
+    that came, at the tracks the frame logs saw in the last seconds and at those that are not placed whole yet; the
+    others are the objects given before.
+
+    A track given is never changed: when it changes, another object replaces it. Who follows the list (review.Followed)
+    then finds what changed by looking at which objects are new, not at their content."""
+
+    def __init__(self):
+        self.lock = threading.Lock()   # one request at a time for a night
+        self.reset()
+
+    def reset(self):
+        self.files = set()   # the clip files seen
+        self.clip_of = {}    # (launch, run, tid) -> clip file name (the first by name when several have the same)
+        self.clips = {}      # launch -> {run: {tid: (clip file, meteor number)}} (the last by name)
+        self.runs = {}       # run folder -> RunList
+        self.approx = {}     # (launch, run, tid) -> the track given for a clip that has no track from the logs yet
+        self.parts = []      # the tracks given at the last request, run after run
+        self.out = []        # ... and sorted by first frame: the list given
+
+    def see_clips(self, files):
+        """The clip files of the night now. Gives {(launch, run): the tracks whose clip came since the last request}."""
+        now = set(files)
+        if not now >= self.files:   # a clip went away (deleted, a disk unplugged): everything is made again
+            self.reset()
+        fresh = {}
+        for path in sorted(now - self.files):
+            name = os.path.basename(path)
+            m = CLIP_RE.search(name)
+            if not m:
+                continue
+            launch, run, mid, tid = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))
+            fresh.setdefault((launch, run), set()).add(tid)
+            had = self.clip_of.get((launch, run, tid))
+            if had is None or name < had:
+                self.clip_of[(launch, run, tid)] = name
+            if m.start() == 0:   # named as the clips of a launch are: <launch>_run<n>_meteor_...
+                of_run = self.clips.setdefault(launch, {}).setdefault(run, {})
+                if tid not in of_run or name > os.path.basename(of_run[tid][0]):
+                    of_run[tid] = (path, mid)
+        self.files = now
+        return fresh
+
+    def ended(self, d, ex, launch, run, fresh):
+        """The tracks of an ended run (ex: what _exact_run gives, the same object as long as the run is the same)."""
+        st = self.runs.get(d)
+        if st is None or st.src is not ex or fresh.get((launch, run)):
+            had = st.given if st is not None and st.src is ex else None   # the same run, a clip came: most stay as they are
+            st = self.runs[d] = RunList(ex)
+            for i, t in enumerate(ex):
+                more = {}
+                if t["type"] == "meteor" and "clip" not in t:   # a clip written after the run was read
+                    c = self.clip_of.get((launch, run, t["tid"]))
+                    if c:
+                        more["clip"] = c
+                # stars and noise: a light trajectory is enough to draw them
+                if t["type"] != "meteor" and len(t.get("pts") or []) > PTS_SENT:
+                    more["pts"] = _thin(t["pts"], PTS_SENT)
+                if more:
+                    t = dict(t, **more)
+                    if had and had[i] == t:
+                        t = had[i]
+                st.given.append(t)
+        return st.given
+
+    def going(self, d, rd):
+        """What is kept of a run going on, as long as its frame logs are read by the same reader."""
+        st = self.runs.get(d)
+        if st is None or st.src is not rd:
+            st = self.runs[d] = RunList(rd)
+        return st
+
+
+def detections(night, ext_margin=15, shared=False):
+    """FMDT detections of a night, placed on its timeline, sorted by first frame.
+    shared: the tracks as they are kept with the night (Listing) and not copies of them: the caller reads them and
+    never changes them. A track that did not change is then the object given the time before, and the list itself is
+    the same object when nothing changed."""
     try:
-        return _detections(night, ext_margin)
+        keep = night.__dict__.get("_listing") or night.__dict__.setdefault("_listing", Listing())
+        with keep.lock:
+            try:
+                out = _detections(night, keep)
+            except BaseException:
+                keep.reset()   # what is kept may be half updated: the list is made from nothing the next time
+                raise
+        return out if shared else [dict(t) for t in out]
     finally:
         PROGRESS.pop(night.folder, None)
 
 
-def _detections(night, ext_margin=15):
-    """FMDT detections of a night, placed on its timeline.
-    Exact for the FMDT runs that ended (tracks.txt + fmdt_index.csv); approximate (from the clip file time) for the
-    meteors of a run still going on."""
+def _detections(night, keep):
+    """Exact for the FMDT runs that ended (tracks.txt + fmdt_index.csv); approximate (from the clip file time) for the
+    meteors of a run still going on that its frame logs do not give yet."""
     night.refresh()
     # the times of every frame (one CSV per segment): most of the time of a first opening, so read here, one segment
     # after the other, to tell how far it is (they were read anyway, when the tracks are placed on the timeline)
@@ -1068,83 +1234,94 @@ def _detections(night, ext_margin=15):
     launches = night.launches()
     nruns = max(1, len(night.paths.run_dirs()))
     kruns = 0
-    out = []
-    clip_of = {}   # (launch, run, tid) -> clip file name: one glob instead of one per meteor
-    for p in night.paths.clip_files():
-        m = CLIP_RE.search(os.path.basename(p))
-        if m:
-            clip_of.setdefault((m.group(1), int(m.group(2)), int(m.group(4))), os.path.basename(p))
+    out, seen, approx = [], set(), {}
+    fresh = keep.see_clips(night.paths.clip_files())   # one listing of the clips, the new ones looked at
     for li, (launch, lutc) in enumerate(launches):
         nxt = launches[li + 1][1] if li + 1 < len(launches) else None
         runs = sorted(night.paths.run_dirs(launch),
                       key=lambda d: int(d.rsplit("_", 1)[1]))
+        seen.update(runs)
         exact_runs = set()
         for d in runs:
             run = int(d.rsplit("_", 1)[1])
             if todo:   # first opening only: not during the 5 s refresh of a running night
                 _progress(night, 0.85 + 0.15 * kruns / nruns, "FMDT tracks: run %d / %d" % (kruns + 1, nruns))
             kruns += 1
-            ex = _exact_run(night, li, launch, lutc, nxt, d, run, clip_of)
+            ex = _exact_run(night, li, launch, lutc, nxt, d, run, keep.clip_of)
             if ex is None:
                 continue
             exact_runs.add(run)
-            out.extend(dict(t) for t in ex)   # copies: the cached list is never modified
+            out.extend(keep.ended(d, ex, launch, run, fresh))
         # runs still going on: finished tracks from the per-frame logs (exact), else from the clips (approximate)
-        clips = {}
-        for p in night.paths.clip_files(launch + "_run*_meteor_*.mp4"):
-            m = CLIP_RE.search(os.path.basename(p))
-            if m:
-                clips.setdefault(int(m.group(2)), {})[int(m.group(4))] = (p, int(m.group(3)))
-        from_logs = set()
+        clips = keep.clips.get(launch, {})
+        listed = {}   # run -> its tracks from the logs
         for d in runs:
             run = int(d.rsplit("_", 1)[1])
             if run in exact_runs:
                 continue
             rd = frame_log_reader(d)
-            done, _ = rd.finished(set(clips.get(run, {})), no_clips=not layout.run_writes_clips(d))
-            # A track that has ended is placed on the timeline once: the page asks this list again every 5 s during a
-            # night, and placing every point of every track each time took longer and longer (and kept the images of
-            # the live view waiting). Kept with the night, as long as the track read from the logs stays the same.
-            placed = night.__dict__.setdefault("_placed", {})
-            for t in done:
-                key, same = (launch, run, t["tid"]), (t["f0"], t["f1"], t["type"], len(t["pts"]))
-                kept = placed.get(key)
-                if kept and kept[0] == same:
-                    tr = dict(kept[1])
-                else:
-                    tr, whole = _place(night, li, lutc, nxt, launch, run, t)
-                    if tr is None:
-                        continue
-                    if whole and not t.get("ongoing"):
-                        placed[key] = (same, dict(tr))
-                c = clips.get(run, {}).get(t["tid"])
+            st, of_run, no_clips = keep.going(d, rd), clips.get(run, {}), not layout.run_writes_clips(d)
+            if st.no_clips != no_clips:   # (its command.txt could not be read before): every track is looked at
+                st.no_clips, st.last = no_clips, None
+            got, st.last = rd.changed(st.last, st.again | fresh.get((launch, run), set()), of_run, no_clips=no_clips)
+            for tid, t in got.items():
+                c = of_run.get(tid)
+                clip = (os.path.basename(c[0]), c[1]) if c else (keep.clip_of.get((launch, run, tid)), None)
+                # A track that has ended is placed on the timeline once: placing every point of every track at each
+                # request took longer and longer (and kept the images of the live view waiting). Kept as long as
+                # the track read from the logs and its clip stay the same.
+                made = t and (t["f0"], t["f1"], t["type"], len(t["pts"]), clip)
+                if t and st.made.get(tid) == made:
+                    continue
+                st.made.pop(tid, None)
+                st.again.discard(tid)
+                tr, whole, ended = _place(night, li, lutc, nxt, launch, run, t) if t else (None, True, True)
+                if not whole and ended:   # frames missing though its end is stored: looked for a few seconds more
+                    since = st.short.get(tid)
+                    if not since or since[0] != made:
+                        since = st.short[tid] = (made, time.monotonic())
+                    whole = time.monotonic() - since[1] >= SETTLE_S
+                if not whole:
+                    st.again.add(tid)
+                elif not (t and t.get("ongoing")):   # (a track still followed is looked at anyway, as long as it is)
+                    st.short.pop(tid, None)
+                    if t:
+                        st.made[tid] = made
+                if tr is None:
+                    st.listed.pop(tid, None)
+                    continue
                 if c:
-                    tr.update(clip=os.path.basename(c[0]), mid=c[1])
-                    from_logs.add((run, t["tid"]))
-                out.append(tr)
-        for p in night.paths.clip_files(launch + "_run*_meteor_*.mp4"):
-            m = CLIP_RE.search(os.path.basename(p))
-            if not m or int(m.group(2)) in exact_runs or (int(m.group(2)), int(m.group(4))) in from_logs:
+                    tr.update(clip=clip[0], mid=clip[1])
+                elif clip[0] and tr["type"] == "meteor":
+                    tr["clip"] = clip[0]
+                if st.listed.get(tid) != tr:   # the same as before: the object of before stays
+                    st.listed[tid] = tr
+            out.extend(st.listed.values())
+            listed[run] = st.listed
+        for run in sorted(clips):
+            if run in exact_runs:
                 continue
-            try:
-                mt = os.path.getmtime(p)
-            except OSError:
-                continue
-            ge = night.g_from_utc(mt - CLIP_LAG_S)
-            if ge is None:
-                continue
-            out.append({"tid": int(m.group(4)), "mid": int(m.group(3)), "type": "meteor", "gbeg": max(0, ge - 10),
-                        "gend": ge, "launch": launch, "run": int(m.group(2)), "approx": True,
-                        "clip": os.path.basename(p)})
-    for t in out:
-        if t["type"] == "meteor" and "clip" not in t:
-            c = clip_of.get((t["launch"], t["run"], t["tid"]))
-            if c:
-                t["clip"] = c
-    for t in out:   # stars and noise: a light trajectory is enough to draw them (the page reloads this list every 5 s)
-        if t["type"] != "meteor" and len(t.get("pts") or []) > PTS_SENT:
-            t["pts"] = _thin(t["pts"], PTS_SENT)
-    return sorted(out, key=lambda t: t["gbeg"])
+            for tid in sorted(clips[run].keys() - listed.get(run, {}).keys()):   # a clip, and no track from the logs yet
+                p, mid = clips[run][tid]
+                try:
+                    mt = os.path.getmtime(p)
+                except OSError:
+                    continue
+                ge = night.g_from_utc(mt - CLIP_LAG_S)
+                if ge is None:
+                    continue
+                t = {"tid": tid, "mid": mid, "type": "meteor", "gbeg": max(0, ge - 10),
+                     "gend": ge, "launch": launch, "run": run, "approx": True,
+                     "clip": os.path.basename(p)}
+                t = approx[(launch, run, tid)] = t if keep.approx.get((launch, run, tid)) != t else keep.approx[(launch, run, tid)]
+                out.append(t)
+    keep.approx = approx
+    for d in set(keep.runs) - seen:   # a run that is not in the night any more
+        del keep.runs[d]
+    if len(out) == len(keep.parts) and all(map(operator.is_, out, keep.parts)):
+        return keep.out   # the same tracks: the same list
+    keep.parts, keep.out = out, sorted(out, key=GBEG)
+    return keep.out
 
 
 def night_summary(folder):

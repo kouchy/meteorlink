@@ -171,6 +171,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   which list it holds, and the machine sends only the tracks that came or changed since: 0.5 to 5 kB, whatever the
   length of the night. A page that opens the night, or comes back after the dashboard was started again, gets the
   whole list once.
+- Viewer following a night: the machine no longer makes the whole list of the detections again every 5 s. It keeps
+  what the list is made of from one request to the next, and looks only at the tracks FMDT saw in the last seconds
+  and at the clips that came: 3 ms of processor instead of 37 ms after 48 minutes of a simulated night on a Raspberry
+  Pi 5 (800 tracks), where the cost grew with each track. In a night of more than 40 FMDT runs, the tracks of
+  every run that had ended were also read again from their files at each request; they are read once.
 - Viewer following a night: the images of the live view keep one connection to the dashboard instead of opening a new
   one for each image. During a night an image is made at a low priority, so that the night comes first; that
   priority was given to the thread of the connection, which then had to be closed. The image is now made by another

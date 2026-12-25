@@ -61,7 +61,8 @@ def the_list():
     d = fol.answer(a["stamp"], True)
     check("one track changed, one came: those two are sent", d["delta"] and d["uids"] == [4, 1] and d["gone"] == []
           and [t["tid"] for t in d["detected"]] == [4, 2] and d["stamp"] == "%s.2.1" % fol.gen, d)
-    check("the tracks that did not change are the objects of before", kept2[2] is kept[1] and kept2[3] is kept[2] and kept2[1] is not kept[0])
+    check("the tracks that did not change keep their number and their revision", kept2[2] == kept[1] and kept2[3] == kept[2] and kept2[1] != kept[0]
+          and fol.now[2] == [4, 1, 2, 3] and fol.now[3] == [2, 2, 1, 1], fol.now[2:4])
     dm = fol.answer(m["stamp"], False)
     check("who follows the meteors is not sent the star", dm["uids"] == [4] and dm["delta"], dm)
     cur[0]["type"] = "noise"                          # FMDT changes its mind: the meteor 1 is noise
@@ -225,8 +226,8 @@ def the_request():
         host = mock.Mock()
         host.host.return_value.running_night.return_value = {"running": True, "out": folder}
 
-        def detections(n, margin):
-            calls.append(1)
+        def detections(n, margin, shared=False):
+            calls.append(shared)
             return computed(n.tracks)
 
         review.DET_CACHE.clear()

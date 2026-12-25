@@ -139,12 +139,15 @@ are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is ind
 
 The detections of a running night are asked every 5 s by each page that follows it, and the list grows with the
 night (870 kB after one hour on a Raspberry Pi 5). `review.Followed`, kept with the list in `DET_CACHE`, gives
-each track a number (`uid`) and remembers at which revision of the list it came or last changed. The list just
-computed is compared with the one of before (`update`, under `DET_LOCK`): a track that did not change keeps its
-object and its revision. A request that says which list it holds (`since`) is answered with the tracks of a later
-revision and the uids that left (`answer`), 0.5 to 5 kB instead of the whole list; any other request gets the whole
-list, as does a page whose stamp is not of this list. What the requests read (`Followed.now`) is replaced as a
-whole, never changed. The nights read once (`PiecesNight`) have no `Followed`.
+each track a number (`uid`) and remembers at which revision of the list it came or last changed. The list is
+asked with `replay.detections(night, shared=True)`: the tracks as they are kept with the night
+([below](#a-detection-from-fmdt-to-the-timeline)), where a track that did not change is the object given the time
+before. `update` (under `DET_LOCK`) then looks only at the objects that are new, a few at each request of a night;
+a list made of new objects only is compared track by track (`_whole`), with the same result. A request that says
+which list it holds (`since`) is answered with the tracks of a later revision and the uids that left (`answer`,
+from the last lines of a log of what changed), 0.5 to 5 kB instead of the whole list; any other request gets the
+whole list, as does a page whose stamp is not of this list. What the requests read (`Followed.now`) is replaced as
+a whole, never changed. The nights read once (`PiecesNight`) have no `Followed`.
 
 ### layout: where the files of a night are
 
@@ -414,13 +417,25 @@ first line of the picture, then see where the tracks are read from:
   its new lines (`Segment.csv_pos`); a last line cut in the middle waits for its end, and a file that got
   shorter is read from its start. The arrays are replaced, not changed, so a request that
   holds the ones of before reads them whole.
-- **A run that ended does not change**: its tracks are computed once and kept in memory (`EXACT_CACHE`), with their
+- **A run that ended does not change**: its tracks are computed once and kept in memory (`EXACT_CACHE`, 2000 runs,
+  the oldest goes first: a night has about 150), with their
   points read from `trajectories.json`, or from the per-frame logs the first time
   ([below](#the-points-of-a-track)).
 - **A run still going on is asked again every 5 s** by the page that follows the night, and a night is often one
-  long run. A track that has ended is placed once and kept with the night (`night._placed`, `_place`): only the
-  tracks FMDT still follows, and those whose last frames are not stored yet, are placed again. Without it the cost
-  of each request grew with the night, and the images of the live view waited for it (one interpreter, one lock).
+  long run. What the list is made of is kept with the night (`replay.Listing`): the clips already seen and the
+  tracks of each run as they were given. A request looks at the clips that came, at the tracks the per-frame logs
+  saw in the last 3 s (`FrameLogReader.changed`: a track not seen for `SETTLED_AFTER` frames is given the same from
+  then on) and at those whose end is not stored yet (`_place`); the others are the objects given before, and the
+  list itself is the same object when nothing changed. Without it the cost of each request grew with the night, and
+  the images of the live view waited for it (one interpreter, one lock). A request that fails in the middle keeps
+  nothing: the next one makes the list from nothing.
+- **A track given is never changed**: when it changes, another object replaces it. `review.Followed` relies on it
+  to find what changed, and the requests encode these objects while the next list is made. A caller that wants to
+  change a track asks for copies (`replay.detections(night)`, the default).
+- **A track with frames missing is placed again for 5 s, then no more** (`SETTLE_S`). Once its end is stored, or
+  a later frame of the launch is, a frame that is not found was never stored: the frames are stored in order. But
+  the csv of a segment is looked at once a second at most, so the last frames of a segment that has just ended can
+  be missing for a moment. A track whose end is not stored yet is placed again at each request until it is.
 - **The approximate marker** ends 5.5 s before the last write of the clip (`CLIP_LAG_S`) and is 10 frames long; the
   page draws it hollow. It goes as soon as an exact track of the same number is known.
 
@@ -485,6 +500,7 @@ the labels of two files in the same spirit (its docstring says the rules).
 | A new FMDT setting an operator may change | `fmdtparams.FMDT_PARAMS` (bounds), then `campaign/presets.py` (the presets), `campaign/nightrun.py` (the command line), the forms of Campaign and of the Catalog | `dev/test_runner.py`, `dev/test_catalog.py`; `dev/mock_server.py` |
 | What the viewer shows of a night | `review.replay_info` / `replay.detections` | `dev/test_segz.py`, `dev/test_rms.py`, `dev/test_formats_video.py`; the same answer from `dev/mock_server.py` |
 | What a page that follows a night is sent | `review.Followed`; `static/app/replay/merge.js` on the page | `dev/test_follow.py` (the page side run by node on the answers of the machine side) |
+| How the list of a night going on is kept up to date | `replay.Listing`, `FrameLogReader.changed`, `review.Followed.update` | `dev/test_listing.py` (at each step of a made-up run, the list kept is the one made from nothing) |
 | A new video option | `video.settings` (checked), `video.make` | `dev/test_video.py` |
 | How a frame is decoded for display | `segz.Reader.view`, `native.py`, `fastpix.c`; a change of a C function changes `fastpix_abi()` and `native.ABI` together | `dev/test_display.py`; the measures of [Technical choices](../choices.md) |
 | The compact form of an image | `frames.planes_of`; the two decoders of the page, `planesImage` of `static/app/replay/overlays.js` and `zd_image` of `dev/zstd_wasm/zstd_wasm.c` (then `dev/zstd_wasm/build.sh`) | `dev/test_display.py`, `dev/test_wasm.py` |

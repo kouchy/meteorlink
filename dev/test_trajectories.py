@@ -147,38 +147,42 @@ def placed_once():
             self.calls += 1
             return fi - 1000 if fi < self.stored else None
 
+        def fi_range(self, lutc, nxt):
+            return (1000, self.stored - 1)
+
     class Reader:
         tracks = []
 
-        def finished(self, clip_tids, min_len=None, no_clips=False):
-            return [dict(t, pts=list(t["pts"])) for t in self.tracks], 0
+        def changed(self, since, also, clip_tids, min_len=None, no_clips=False):   # every track at each request
+            return {t["tid"]: dict(t, pts=list(t["pts"])) for t in self.tracks}, 0
 
     line = lambda f0, f1: [(f, 10.0 + f, 20.0) for f in range(f0, f1 + 1)]
     tr = lambda tid, typ, f0, f1, **k: dict({"tid": tid, "type": typ, "f0": f0, "f1": f1, "pts": line(f0, f1), "mag": 3.0}, **k)
     night, rd = Night(), Reader()
+    made = lambda: night._listing.runs["/none/L_run_1"].made   # the tracks kept as they were placed (replay.Listing)
     rd.tracks = [tr(1, "meteor", 10, 40), tr(2, "noise", 20, 150), tr(3, "star", 5, 190, ongoing=True)]
     with mock.patch.object(replay, "_exact_run", lambda *a: None), mock.patch.object(replay, "frame_log_reader", lambda d: rd), \
             mock.patch.object(replay.layout, "run_writes_clips", lambda d: False):
         first, n1 = replay.detections(night), night.calls
         again, n2 = replay.detections(night), night.calls - n1
         check("the same detections at the second request", again == first and [t["tid"] for t in first] == [3, 1, 2], [t["tid"] for t in first])
-        check("only the track still followed is placed again (%d lookups, then %d)" % (n1, n2), 0 < n2 < n1 / 2 and set(night._placed) == {("L", 1, 1), ("L", 1, 2)},
-              (n1, n2, list(night._placed)))
+        check("only the track still followed is placed again (%d lookups, then %d)" % (n1, n2), 0 < n2 < n1 / 2 and set(made()) == {1, 2},
+              (n1, n2, list(made())))
         check("a noise track is sent with %d points at most, a meteor with all of them" % replay.PTS_SENT,
               len(first[2]["pts"]) == replay.PTS_SENT and len(first[1]["pts"]) == 31 and first[1]["pts"][0] == [10, 20.0, 20.0])
-        kept = dict(night._placed)
-        night._placed.clear()
-        check("placed again from nothing: the same", replay.detections(night) == first and night._placed == kept)
+        kept = dict(made())
+        del night._listing
+        check("placed again from nothing: the same", replay.detections(night) == first and made() == kept)
         again[1]["clip"] = "changed by the caller"
         check("what a caller changes in its copy is not kept", "clip" not in replay.detections(night)[1])
         # a track whose last frames are not stored yet is not kept: it is placed again once they are
         rd.tracks.append(tr(4, "meteor", 180, 230))
         part = next(t for t in replay.detections(night) if t["tid"] == 4)
-        check("a track whose end is not stored yet: its points so far, not kept", part["gend"] == 199 and len(part["pts"]) == 20 and ("L", 1, 4) not in night._placed,
+        check("a track whose end is not stored yet: its points so far, not kept", part["gend"] == 199 and len(part["pts"]) == 20 and 4 not in made(),
               (part["gend"], len(part["pts"])))
         night.stored = 2000
         whole = next(t for t in replay.detections(night) if t["tid"] == 4)
-        check("... placed again once it is, whole, and kept", whole["gend"] == 230 and len(whole["pts"]) == 51 and ("L", 1, 4) in night._placed)
+        check("... placed again once it is, whole, and kept", whole["gend"] == 230 and len(whole["pts"]) == 51 and 4 in made())
         # the same track read further by the logs (a longer one under the same id): placed again
         rd.tracks[1] = tr(2, "noise", 20, 170)
         check("a track the logs give longer is placed again", next(t for t in replay.detections(night) if t["tid"] == 2)["gend"] == 170)

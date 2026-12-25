@@ -1,5 +1,6 @@
 """Replay of a night and ground truth: sources, frames, detections, labels made by hand, clips."""
 
+import bisect
 import datetime as dt
 import glob
 import hashlib
@@ -26,6 +27,7 @@ DET_CACHE = {}  # folder -> (signature, detections, Followed or None)
 DET_CACHE_MAX = 8
 DET_LOCK = threading.Lock()  # one detections() pass at a time: concurrent requests wait for it, then use its result
 GONE_MAX = 5000   # the tracks that left a list are remembered this far back
+LOG_MAX = 5000    # ... and those that came or changed (a page further behind is answered by looking at every track)
 
 
 class Followed:
@@ -33,57 +35,157 @@ class Followed:
     (launch, run, track, type) is in the list, and the revision of the list at which it came or last changed. A page
     that says which revision it has is sent what changed since, not the whole list: during a night the list is asked
     every 5 s by every screen, and it grows (870 kB after one hour on a Raspberry Pi 5, 13 kB more each minute).
-    update() is called under DET_LOCK; what the requests read (`now`) is replaced as a whole, never changed."""
+    update() is called under DET_LOCK; what the requests read (`now`) is replaced as a whole, never changed.
+
+    A track given again as the same object is taken as unchanged, and so is the list: who gives them never changes one
+    it gave (replay.Listing). The objects that are new are then the only tracks looked at, a few at each request of a
+    night; a list made of new objects only (a test, the simulator) is compared track by track, with the same result."""
 
     def __init__(self):
         self.gen = os.urandom(4).hex()   # of this list in this server: a page that holds another one gets everything
         self.rev, self.next, self.known, self.gone, self.gone_from = 0, 1, {}, [], 0
-        self.now = (0, [], [], [], (), 0)   # revision, tracks, their uids, their revisions, (revision, uid) gone, from
+        self.given = None    # the list given the last time (the object)
+        self.names = None    # id of each track kept -> its name; None: not usable (a name or an object given twice)
+        self.keys, self.tracks, self.uids, self.revs = [], [], [], []   # the list, sorted by (first frame, uid)
+        self.log, self.log_from = [], 0   # (revision, uid, first frame) of each track that came or changed, from this revision on
+        # revision, tracks, uids, revisions, keys, gone, from, log, from, gen
+        self.now = (0, [], [], [], [], (), 0, (), 0, self.gen)
+
+    @staticmethod
+    def base(t):
+        return (t.get("launch"), t.get("run"), t.get("tid"), t.get("type"), t.get("video"))
 
     def update(self, tracks):
-        """The list just computed (sorted by first frame). Gives the list to keep: the same tracks, those that did
-        not change being the objects of before, sorted by first frame then by uid (what a page that merges can redo)."""
-        rev, seen, known, changed = self.rev + 1, {}, {}, False
+        """The list just computed (sorted by first frame). Gives the list to keep: the same tracks, sorted by first
+        frame then by uid (what a page that merges can redo); the list given before when nothing changed."""
+        if tracks is self.given:
+            return self.now[1]
+        ids = list(map(id, tracks))
+        at = dict(zip(ids, range(len(ids))))   # id of a track -> its place in the list
+        if self.names is None or len(at) != len(ids):
+            return self._whole(tracks)
+        came, left = at.keys() - self.names.keys(), self.names.keys() - at.keys()
+        if len(came) > 32 and len(came) * 2 > len(ids):
+            return self._whole(tracks)   # mostly new objects: nothing to gain
+        named = {}   # name -> track, for the objects that are new, in the order of the list
+        for i in sorted(came, key=at.__getitem__):
+            name = self.base(tracks[at[i]]) + (1,)
+            old = self.known.get(name)
+            if name in named or (old and id(old[2]) not in left):
+                return self._whole(tracks)   # a name given twice (it should not be)
+            named[name] = tracks[at[i]]
+        rev, changed = self.rev + 1, []
+        try:
+            gone = sorted((rev, self.known[self.names[i]][0]) for i in left if self.names[i] not in named)
+            for i in left:
+                name = self.names.pop(i)
+                if name not in named:
+                    self._take(self.known.pop(name))
+            for name, t in named.items():
+                old = self.known.get(name)
+                if old and old[2] == t:   # another object that says the same: it is the one kept from now on
+                    self.tracks[self._at(old)] = t
+                    self.known[name] = (old[0], old[1], t)
+                    self.names[id(t)] = name
+                    continue
+                if old:
+                    self._take(old)
+                row = self.known[name] = (old[0] if old else self.next, rev, t)
+                self.next += not old
+                self.names[id(t)] = name
+                self._put(row)
+                changed.append((rev, row[0], t["gbeg"]))
+        except Exception:   # a track was changed after it was given (it never should): another list, sent whole to every page
+            new = Followed()
+            new._whole(tracks)
+            self.__dict__.update(new.__dict__)   # (`now` says of which list it is: a request reads one or the other)
+            return self.now[1]
+        self.given = tracks
+        if changed or gone:
+            self._publish(rev, sorted(changed), gone)
+        return self.now[1]
+
+    def _at(self, row):
+        i = bisect.bisect_left(self.keys, (row[2]["gbeg"], row[0]))
+        if self.uids[i] != row[0]:
+            raise LookupError(row[0])
+        return i
+
+    def _take(self, row):
+        i = self._at(row)
+        del self.keys[i], self.tracks[i], self.uids[i], self.revs[i]
+
+    def _put(self, row):
+        key = (row[2]["gbeg"], row[0])
+        i = bisect.bisect_left(self.keys, key)
+        self.keys.insert(i, key)
+        self.tracks.insert(i, row[2])
+        self.uids.insert(i, row[0])
+        self.revs.insert(i, row[1])
+
+    def _whole(self, tracks):
+        """update(), every track compared with the one of the same name."""
+        rev, seen, known, changed = self.rev + 1, {}, {}, []
         for t in tracks:
-            base = (t.get("launch"), t.get("run"), t.get("tid"), t.get("type"), t.get("video"))
+            base = self.base(t)
             seen[base] = k = seen.get(base, 0) + 1   # a name given twice (it should not be): told apart by their order
             name, old = base + (k,), self.known.get(base + (k,))
             if old and old[2] == t:
-                known[name] = old
+                known[name] = old if old[2] is t else (old[0], old[1], t)   # the object given is the one kept from now on
             else:
-                changed = True
-                if old:
-                    known[name] = (old[0], rev, t)
-                else:
-                    known[name] = (self.next, rev, t)
-                    self.next += 1
-        gone = [(rev, old[0]) for name, old in self.known.items() if name not in known]
-        if not changed and not gone:
-            return self.now[1]
-        self.rev, self.known = rev, known
+                known[name] = (old[0] if old else self.next, rev, t)
+                self.next += not old
+                changed.append((rev, known[name][0], t["gbeg"]))
+        gone = sorted((rev, old[0]) for name, old in self.known.items() if name not in known)
+        self.given, self.known = tracks, known
+        rows = sorted(known.values(), key=lambda r: (r[2]["gbeg"], r[0]))
+        self.keys, self.tracks = [(r[2]["gbeg"], r[0]) for r in rows], [r[2] for r in rows]
+        self.uids, self.revs = [r[0] for r in rows], [r[1] for r in rows]
+        once = max(seen.values(), default=1) == 1 and len(set(map(id, self.tracks))) == len(rows)
+        self.names = {id(r[2]): name for name, r in known.items()} if once else None
+        if changed or gone:
+            self._publish(rev, sorted(changed), gone)
+        return self.now[1]
+
+    def _publish(self, rev, changed, gone):
+        self.rev = rev
         self.gone.extend(gone)
         if len(self.gone) > GONE_MAX:
             self.gone_from = self.gone[-GONE_MAX - 1][0]   # a page older than that cannot be told all that left
             del self.gone[:-GONE_MAX]
-        rows = sorted(known.values(), key=lambda r: (r[2]["gbeg"], r[0]))
-        self.now = (rev, [r[2] for r in rows], [r[0] for r in rows], [r[1] for r in rows], tuple(self.gone), self.gone_from)
-        return self.now[1]
+        self.log.extend(changed)
+        if len(self.log) > LOG_MAX:
+            self.log_from = self.log[-LOG_MAX - 1][0]   # what changed before is found by looking at every track
+            del self.log[:-LOG_MAX]
+        self.now = (rev, list(self.tracks), list(self.uids), list(self.revs), list(self.keys), tuple(self.gone), self.gone_from,
+                    tuple(self.log), self.log_from, self.gen)
 
-    def answer(self, since, every):
+    def answer(self, since, every, scan=False):
         """What to send to a page: {"stamp", "detected", "uids"}, with "delta" and "gone" when `since` (the stamp of
-        the answer the page holds) allows to send only what changed. every: all the tracks, else the meteors only."""
-        rev, tracks, uids, revs, gone, gone_from = self.now
-        out = {"stamp": "%s.%d.%d" % (self.gen, rev, 1 if every else 0)}
+        the answer the page holds) allows to send only what changed. every: all the tracks, else the meteors only.
+        scan: look at every track to find those that changed (what is done for a page that is far behind)."""
+        rev, tracks, uids, revs, keys, gone, gone_from, log, log_from, mine = self.now
+        out = {"stamp": "%s.%d.%d" % (mine, rev, 1 if every else 0)}
         gen, _, rest = (since or "").partition(".")
         had, _, kind = rest.partition(".")
-        ours = gen == self.gen and kind == out["stamp"][-1] and had.isascii() and had.isdigit() and len(had) < 12
+        ours = gen == mine and kind == out["stamp"][-1] and had.isascii() and had.isdigit() and len(had) < 12
         base = int(had) if ours else -1
         if not gone_from <= base <= rev:
             base = -1   # nothing usable held by the page: everything
-        rows = [(t, u) for t, u, r in zip(tracks, uids, revs) if r > base and (every or t["type"] == "meteor")]
-        out.update(detected=[t for t, _ in rows], uids=[u for _, u in rows])
+        if base < log_from or scan:
+            rows = [i for i, r in enumerate(revs) if r > base]
+        else:   # the last lines of the log: what changed since, the tracks that are still there found by their key
+            rows = set()
+            for k in range(len(log) - 1, bisect.bisect_right(log, (base, float("inf"))) - 1, -1):
+                i = bisect.bisect_left(keys, (log[k][2], log[k][1]))
+                if i < len(keys) and uids[i] == log[k][1]:
+                    rows.add(i)
+            rows = sorted(rows)
+        if not every:
+            rows = [i for i in rows if tracks[i]["type"] == "meteor"]
+        out.update(detected=[tracks[i] for i in rows], uids=[uids[i] for i in rows])
         if base >= 0:
-            out.update(delta=True, gone=[u for r, u in gone if r > base])
+            out.update(delta=True, gone=[u for _, u in gone[bisect.bisect_right(gone, (base, float("inf"))):]])
         return out
 
 
@@ -200,7 +302,7 @@ def replay_info(q):
                     c = (sig, n.tracks(), None)
                 else:
                     fol = c[2] if c and c[2] else Followed()
-                    c = (sig, fol.update(replay.detections(n, ext_margin(folder))), fol)
+                    c = (sig, fol.update(replay.detections(n, ext_margin(folder), shared=True)), fol)
                 DET_CACHE.pop(folder, None)
                 while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
                     DET_CACHE.pop(next(iter(DET_CACHE)))
