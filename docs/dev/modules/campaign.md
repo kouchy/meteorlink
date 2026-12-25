@@ -245,7 +245,8 @@ more.
   to `meteorlink-power`.
 - **Over which time.** What it shows of the processor is the mean over `SysMonitor.WINDOW` (10 s: `sys.cpu_pct`,
   `iowait_pct`, the busiest core `cpu_max_pct` and `cpu_max_core`, the window really covered `cpu_window_s`); the
-  curves and the alerts stay on means over 5 s.
+  curves and the alerts stay on means over 5 s. The curve of the power is kept apart (`sys.power_hour`): the other
+  curves cover 6 h in 360 points, this one the last hour, one mean every 15 s (`POWER_S`, `POWER_STEP`).
 - **Slow values** (the GPS) are read in the background (`Cached.recent`): the status never waits for them.
 - **Who else reads it.** `roles` counts who is connected from it, and `machine/sounds.py` reads it to play the sound
   of a new alert.

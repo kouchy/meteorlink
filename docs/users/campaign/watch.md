@@ -70,7 +70,8 @@ processor and its [mode](prepare.md#the-processor). *iowait* is the time spent w
 
 The **Power** tile says how many watts are measured and what they cover: the board of a Raspberry Pi 5 without its USB
 ports, the processor of an Intel or AMD machine, or a whole laptop on its battery. Except on a battery, it needs the
-optional install step `power`; without a sensor the tile says *Not detected*.
+optional install step `power`; without a sensor the tile says *Not detected*. When the power is measured, the
+curve **Power W (last hour)** under the tiles shows how it moved.
 
 !!! warning "A Raspberry Pi, a disk and a camera on its USB ports"
     On a Raspberry Pi 4 or 5 the tile also adds up what the USB devices may ask, which is not a measure: click the value

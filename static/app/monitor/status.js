@@ -58,12 +58,12 @@ const CHARTS = [
   ['disk_fps', 'Disk write fps', '--ch-2', {minSpan: 2}],
   ['dropped', 'FMDT dropped / 10 s', '--ch-3', {min: 0, minSpan: 1, d: 0}],
   ['pool_used', 'RAM pool used %', '--ch-4', {min: 0, minSpan: 5}],
-  ['free_gb', 'External disk free GB', '--ch-5', {minSpan: 1}],
   ['gaps', 'Camera gaps / 10 s', '--ch-6', {min: 0, minSpan: 1, d: 0}],
   ['black', 'Sky background (FMDT black, raw)', '--ch-7', {min: 0, minSpan: 4, d: 0}],
   ['noise', 'Background noise (robust std, raw)', '--ch-8', {min: 0, minSpan: 1, d: 1}],
   ['cpu', 'CPU used % (all cores)', '--ch-9', {min: 0, max: 100, d: 0}, 'sys'],
   ['ram', 'RAM used GB', '--ch-10', {min: 0, minSpan: 1, d: 1}, 'sys'],
+  ['power', 'Power W (last hour)', '--ch-5', {minSpan: 1, d: 1, ifAny: true}, 'power'],   // ifAny: no chart without a sensor
 ];
 
 // The charts of the Monitor tab, from a status. Drawn only while the tab is shown: a canvas of a hidden tab has no
@@ -74,11 +74,12 @@ export function drawCharts(s) {
   const n = s.night || {}, a = s.acq || {};
   const H = a.history || [];
   const SH = (s.sys && s.sys.history) || [];
+  const PH = s.sys && s.sys.power_hour, PW = PH ? PH.watts.map((v, i) => ({t: PH.t0 + i * PH.step, power: v})) : [];   // the means of 15 s of the last hour
   CHARTS.forEach(c => {
-    const data = c[4] === 'sys' ? SH : H;
+    const data = c[4] === 'sys' ? SH : c[4] === 'power' ? PW : H;
     const o = c[4] === 'sys' && c[0] === 'ram' && s.sys ? Object.assign({}, c[3], {max: s.sys.ram_total_gb}) : c[3];
     const box = $('#cc_' + c[0]).closest('.chart'), has = data.filter(p => p[c[0]] != null).length > 1;
-    box.style.display = has || n.running ? '' : 'none';   // idle: only the charts that have something to show
+    box.style.display = has || (n.running && !c[3].ifAny) ? '' : 'none';   // idle: only the charts that have something to show
     if (box.style.display === 'none') return;
     if (spark($('#cc_' + c[0]), data, c[0], tok(c[2]), o) !== false) box.classList.remove('loading'); const last = data[data.length - 1];
     $('#cv_' + c[0]).textContent = last ? num(last[c[0]], c[3].d ?? 1) : '';

@@ -94,7 +94,7 @@ asks (0.5 s at least) for as long as it goes on asking (`SysMonitor`, see
 | `cameras` | a block per camera Monitor shows: `runner`, `name`, `night`, `acq`, `fmdt`, `meteors`, `disk`... The keys of the first one (the one that records, else the newest) are also at the top |
 | `recording` | how many cameras record |
 | `alerts` | `[{"level", "msg", "key"}]`; `key` stays the same while the numbers of the message change |
-| `sys` | the machine: `cpu_pct`, `cpu_max_pct`, `cpu_max_core`, `cpu_window_s`, `iowait_pct` (means of the last 10 s), `load`, `temp_c`, `speed`, `power`, the memory; `history`, its curves |
+| `sys` | the machine: `cpu_pct`, `cpu_max_pct`, `cpu_max_core`, `cpu_window_s`, `iowait_pct` (means of the last 10 s), `load`, `temp_c`, `speed`, `power`, the memory; `history`, its curves; `power_hour`, the power of the last hour (`t0`, `step` in seconds, `watts`: one mean per step up to now, `null` for a step without a measure), `null` when nothing measured it in that hour |
 | `clock`, `gps` | chrony and the GPS; `gps.here` is false on a machine without a GPS |
 | `preview`, `procs` | the camera previews; the processes of the nights |
 | `paths_machine` | the first table of **Files & folders** |

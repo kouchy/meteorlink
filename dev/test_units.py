@@ -410,6 +410,46 @@ class Load(unittest.TestCase):
             self.second(10 * (i % 2), lasts=0.5)
         self.assertEqual([h["cpu"] for h in self.mon.history], [5.0, 5.0])  # still a point every 5 s
 
+    def test_power_curve(self):
+        """The curve of the power: the mean of what was measured since the point before, by steps of 15 s, the last hour."""
+        watts = [None]
+        p = mock.patch.object(self.st.power, "state", lambda: {"watts": watts[0], "source": None})
+        p.start()
+        self.addCleanup(p.stop)
+        self.mon.sample()
+        for _ in range(5):
+            self.second(10)
+        self.assertIsNone(self.mon.status()["power_hour"])   # nothing measures the power: no curve
+        for w in (4, 6, 4, 6, 5,  8, 8, 8, 8, 8,  10, 10, 10, 10, 10,  2, 2, 2, 2, 2):   # the seconds 1006 to 1025
+            watts[0] = w
+            self.second(10)
+        # points at 1010 (5 W, the mean of five measures), 1015, 1020 and 1025; the steps start at 1005 and 1020
+        self.assertEqual(self.mon.status()["power_hour"], {"t0": 1005.0, "step": 15, "watts": [6.5, 6.0]})
+        watts[0] = None
+        for _ in range(30):   # no measure for 30 s: a step without a value
+            self.second(10)
+        watts[0] = 3
+        for _ in range(5):
+            self.second(10)
+        self.assertEqual(self.mon.status()["power_hour"], {"t0": 1005.0, "step": 15, "watts": [6.5, 6.0, None, 3.0]})
+        watts[0] = None
+        for _ in range(30):   # the measure stops (a laptop plugged in again): the curve goes on without a value, up to now
+            self.second(10)
+        self.assertEqual(self.mon.status()["power_hour"], {"t0": 1005.0, "step": 15, "watts": [6.5, 6.0, None, 3.0, None, None]})
+        watts[0] = 3
+        self.second(10, lasts=3601)   # an hour later: what is older than an hour is gone
+        self.assertEqual(self.mon.status()["power_hour"], {"t0": 4680.0, "step": 15, "watts": [3.0]})
+        self.assertEqual(len(self.mon._power), 1)
+        for t, w in ((4700.0, 5), (4760.0, 5), (4820.0, 5)):
+            self.mon._watts = [w]
+            self.mon._power_point(t)
+        self.mon._watts = [50]
+        self.mon._power_point(4750.0)   # the clock stepped back by 70 s: the points left after now are not kept
+        self.assertEqual(self.mon.power_hour, {"t0": 4680.0, "step": 15, "watts": [3.0, 5.0, None, None, 50.0]})
+        self.mon._power_point(4750.0 + 3601)   # nothing measured for an hour: no curve again
+        self.assertIsNone(self.mon.power_hour)
+        self.assertEqual((len(self.mon._power), self.mon._watts), (0, []))
+
     def test_pressure(self):
         """Swapped in one second out of two: still a pressure after 30 s, as with one measure every 5 s."""
         self.mon.sample()

@@ -83,6 +83,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- Monitor: a curve **Power W (last hour)** replaces the curve *External disk free GB*, which said no more than the
+  tile *Disk free*. One point every 15 s, the mean of what was measured meanwhile; no curve on a machine whose power
+  is not measured.
 - Start: a **custom output folder** is always a name inside the folder of the nights of the camera. A path that
   begins with `/` or `~/` is refused (it was taken as it is): Campaign writes only in the folders chosen in Machine,
   Disks and folders, and only in those open for writing. A name that leaves the folder through a link is refused too.

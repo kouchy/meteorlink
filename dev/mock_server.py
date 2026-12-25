@@ -1208,19 +1208,22 @@ def sys_state(w, now):
         _, c, r, f, io = at(t)
         hist.append({"t": float(t), "cpu": round(c, 1), "ram": round(r, 2), "fmdt_cpu": round(f, 1), "iowait": round(io, 1)})
     night_on = bool(w.run)
+    watts = (lambda c: 4.6 + c * 0.05) if w.problems else (lambda c: 12 + c * 0.6)   # a Raspberry Pi 5, or the processor (RAPL)
+    t15 = math.floor(now / 15) * 15
+    power_hour = {"t0": float(t15 - 15 * 239), "step": 15, "watts": [round(watts(at(t15 - 15 * i)[1]), 2) for i in range(239, -1, -1)]}
     return {"t": now, "cores": 16, "load": round(cpu * 16 / 100 * 0.9, 2), "temp_c": round(temp, 1), "temp_avg30_c": round(temp - 0.8, 2),
             "temp_max30_c": round(temp + 6.0, 1),
             "speed": {k: v for k, v in cpu_state(w, now).items() if k in ("mode", "governors", "cur_khz", "max_khz", "limit_khz")},
-            "power": {"watts": round(12 + cpu * 0.6, 1), "source": "RAPL", "covers": "the processor only", "supply_v": None, "low_supply": False,
+            "power": {"watts": round(watts(cpu), 1), "source": "RAPL", "covers": "the processor only", "supply_v": None, "low_supply": False,
                       "note": "", "usb": None} if not w.problems else
-                     {"watts": 6.4, "source": "Raspberry Pi 5 (power chip)", "covers": "the board, without the USB ports", "supply_v": 5.02,
+                     {"watts": round(watts(cpu), 1), "source": "Raspberry Pi 5 (power chip)", "covers": "the board, without the USB ports", "supply_v": 5.02,
                       "low_supply": False, "note": "", "usb": {"asked_ma": 1892, "given_ma": 1600, "devices": [["camera", 896], ["disk", 896], ["GPS", 100]]}},
             "ram_total_gb": 62.5, "ram_avail_gb": 62.5 - ram, "swap_used_gb": 0.21, "shm_gb": 0.35,
             "ram_used_gb": ram, "mem_psi_some10": 0.0, "cpu_pct": cpu, "iowait_pct": iow, "cpu_max_pct": min(100.0, cpu * 3.1 + 8), "cpu_max_core": 2, "cpu_window_s": 10.0,
             "acq": {"cpu_pct_core": 46.0 + 5 * hrand(int(now / 5), 8) if on else None, "rss_gb": 2.31 if on else None},
             "fmdt": {"cpu_pct_core": fm if night_on and fm else None, "rss_gb": 1.74 if night_on and fm else None},
             "dashboard": {"cpu_pct_core": 1.5 + 2 * hrand(int(now / 5), 10), "rss_gb": 0.21},
-            "swap_pages_s": 0.0, "swap_in_s": 0.0, "swap_in_sustained_s": 0, "mem_pressure": False, "history": hist}
+            "swap_pages_s": 0.0, "swap_in_s": 0.0, "swap_in_sustained_s": 0, "mem_pressure": False, "history": hist, "power_hour": power_hour}
 
 
 def fmdt_cmd_opts(w):

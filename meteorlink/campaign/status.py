@@ -203,10 +203,14 @@ class SysMonitor:
     difference between now and WINDOW ago is exactly the mean of every measure in between, however many there were."""
     PERIOD = 5.0
     WINDOW = 10.0
+    POWER_S, POWER_STEP = 3600, 15   # the curve of the power: the last hour, one point (a mean) every 15 s
 
     def __init__(self):
         self.lock = threading.Lock()
         self.last, self.history = {}, []
+        self._watts = []                      # the watts measured since the last point of the curves
+        self._power = collections.deque()     # (t, W) at each point of the curves, over the last POWER_S seconds
+        self.power_hour = None                # what the curve of the power is drawn from, None while nothing is measured
         self.cores = cores.Follower(STATE_DIR)   # Campaign stays off the cores of the cameras
         self._asked = {}                      # period asked by a page -> when it was last asked
         self._mean = None                     # the counters at the last point of the curves
@@ -331,6 +335,8 @@ class SysMonitor:
                 "swap_used_gb": (mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)) / 1e9,
                 "shm_gb": mem.get("Shmem", 0) / 1e9}
         snap["ram_used_gb"] = snap["ram_total_gb"] - snap["ram_avail_gb"]
+        if snap["power"].get("watts") is not None:
+            self._watts.append(snap["power"]["watts"])
         try:  # swap activity (pages/s): a big swap *usage* with no activity is just old pages, not memory pressure
             with open("/proc/vmstat") as f:
                 vm = dict(l.split() for l in f if l.startswith(("pswpin ", "pswpout ")))
@@ -373,6 +379,25 @@ class SysMonitor:
                                      "fmdt_cpu": round((mean.get("fmdt") or {}).get("cpu_pct_core") or 0, 1),
                                      "iowait": round(mean.get("iowait_pct", 0), 1)})
                 del self.history[:-4320]  # 6 h
+            if point:
+                self._power_point(now)
+
+    def _power_point(self, now):
+        """One more point of the curve of the power: the mean of the watts measured since the point before. Kept apart
+        from the other curves, which cover 6 h with as many points: the last hour here, by steps of POWER_STEP seconds
+        ({t0, step, watts: one mean per step up to now, None for a step without a measure}; None: no measure in the hour)."""
+        watts, self._watts = self._watts, []
+        # (not older than an hour, and not after now: the points of before a clock stepped back)
+        self._power = collections.deque(p for p in self._power if 0 <= now - p[0] <= self.POWER_S)
+        if watts:
+            self._power.append((now, sum(watts) / len(watts)))
+        steps = {}
+        for t, w in self._power:
+            steps.setdefault(int(t // self.POWER_STEP), []).append(w)
+        self.power_hour = steps and {
+            "t0": float(min(steps) * self.POWER_STEP), "step": self.POWER_STEP,
+            "watts": [round(sum(v) / len(v), 2) if v else None
+                      for v in (steps.get(k) for k in range(min(steps), int(now // self.POWER_STEP) + 1))]} or None
 
     def _temp_tick(self):
         tc, now = self._temp(), time.time()
@@ -408,7 +433,7 @@ class SysMonitor:
             if len(h) > max_points:
                 step = len(h) / max_points
                 h = [h[int(i * step)] for i in range(max_points)]
-            return dict(self.last, history=list(h))
+            return dict(self.last, history=list(h), power_hour=self.power_hour)
 
 
 SYSMON = SysMonitor()
