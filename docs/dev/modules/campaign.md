@@ -26,6 +26,7 @@ status, the logs.
 | [`meteorlink.campaign.procs`](#meteorlink.campaign.procs) | The processes of the night, from what the night runner says, and those of the preview. |
 | [`meteorlink.campaign.recordinghost`](#meteorlink.campaign.recordinghost) | What MeteorLink Campaign answers to recording/ (see recording/host.py): the nights are on the disks, one may be running. |
 | [`meteorlink.campaign.status`](#meteorlink.campaign.status) | Status of the night for the Monitor tab: machine load, paths, alerts, everything /api/status returns. |
+| [`meteorlink.campaign.twilight`](#meteorlink.campaign.twilight) | When is it night: the dusk and the dawn of an evening, from the date, the position and how dark it must be. |
 | [`meteorlink.campaign.units`](#meteorlink.campaign.units) | The systemd units the campaign relies on, as systemd tells them now (Logs tab). |
 
 The package also holds `clipenc/ffmpeg`, a small program FMDT is given under the name `ffmpeg` to write its meteor
@@ -414,6 +415,11 @@ the real dashboard before and after a change.
       heading_level: 3
 
 ::: meteorlink.campaign.status
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.campaign.twilight
     options:
       show_root_heading: true
       heading_level: 3
