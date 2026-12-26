@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Logs**, systemd services: a box per state shows or hides the services in it (running, exited, inactive,
+  failed...), and the head of a column sorts by it (**Sort by** on a phone). The browser remembers both.
 - **Start**: a **Campaign name**, optional, written in `night.json` of the night and shown in Monitor; every night
   of a schedule carries it.
 - **FMDT preset**: *Restart FMDT every (h)* starts a new run of FMDT by itself during the night (FMDT slows down as

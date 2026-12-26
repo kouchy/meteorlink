@@ -496,7 +496,9 @@
 <section class="tab" id="tab-logs">
   <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the preview log, and the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers of the nights): click a service of the table.</p>
   <details class="adv" id="logUnitsBox" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
-    <table id="logUnits"></table></details>
+    <div class="row" id="logUnitsShow" role="group" aria-label="States of the services shown"></div>
+    <label id="logUnitsSortL">Sort by<select id="logUnitsSort"></select></label>
+    <table id="logUnits"><thead></thead><tbody></tbody></table></details>
   <div class="row">
     <label>Log<select id="logWhich"><option value="fmdt">FMDT console (command + stdout + stderr, live, as in a terminal)</option>
       <option value="acq">acquisition.log</option><option value="console">night runner (night_runner.log)</option>

@@ -71,6 +71,7 @@
   table.stack td[data-th]::before { content: attr(data-th); display: block; color: var(--text-muted); font: 600 var(--fs-xs) var(--font);
     letter-spacing: .06em; text-transform: uppercase; }
   table.stack td[data-th=""]::before { content: none; }
+  #logUnitsSortL { display: flex; margin-bottom: var(--sp-2); }   /* the services as cards: sorted from a list */
   table.stack tr.warn, table.stack tr.error { padding-inline: var(--sp-2); border-radius: var(--r-sm); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .two { grid-template-columns: 1fr; }

@@ -197,7 +197,15 @@ processor, port 80, country of the Wi-Fi), and the services of the clock, the GP
 process it started included: the line of a night counts its driver, FMDT and the encoders of the clips. The CPU is in
 percent of one core since the refresh before (100 %: a core kept busy), the memory is that of the processes, without
 the files the system keeps in memory. A memory that grows night after night is worth
-[reporting](https://github.com/kouchy/meteorlink/issues). **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
+[reporting](https://github.com/kouchy/meteorlink/issues).
+
+Above the table, a box per state (*active (running)*, *active (exited)*, *inactive (dead)*, *failed*...) shows or
+hides the services in it, with their number; the title of the section says how many are not shown, and still counts
+the failed ones. **Click the head of a column** to sort by it: once one way, once more the other way, a third time
+the order of the list again (on a phone, the **Sort by** list). Sorted by CPU or memory, the lines stay where they are
+while the pointer is on them. The browser remembers both choices.
+
+**Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
 around); *scheduler
 of the nights of this camera*, in the **Log** list, opens the journal of the scheduler of the camera shown in Monitor. Attach the logs when
 you [report a problem](https://github.com/kouchy/meteorlink/issues).

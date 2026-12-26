@@ -83,5 +83,17 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 .stoprow input { margin-top: .2rem; }
 /* the numbers that change at each refresh (since, CPU, memory) have a width of their own: the columns after them do not move */
 #logUnits .n { width: 6.5rem; min-width: 6.5rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: var(--sp-5, 1.5rem); }
+/* the head of a column is a button that sorts by it: it looks like the head it is in; the arrow has its place, on the side
+   where the head is not aligned, so nothing moves when a column is sorted */
+#logUnits th button { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; white-space: nowrap; }
+#logUnits th.n button { flex-direction: row-reverse; }
+#logUnits th button:hover, #logUnits th[aria-sort] button { color: var(--text); }
+#logUnits th button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
+#logUnits th .dir { width: 1.2em; text-align: center; font-size: .8em; }
+#logUnits th[aria-sort=ascending] .dir::after { content: '▲'; }   /* (drawn here: the name of the column stays its text alone) */
+#logUnits th[aria-sort=descending] .dir::after { content: '▼'; }
+#logUnitsShow { align-items: center; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-2); }
+#logUnitsShow label.cb { font-size: var(--fs-sm); }
+#logUnitsSortL { display: none; }   /* (the heads sort; on a phone there is none: phone.css) */
 #logUnits tr.unitrow { cursor: pointer; }
 #logUnits tr.unitrow.sel td { background: var(--accent-bg); }
