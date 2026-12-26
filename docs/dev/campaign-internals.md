@@ -467,7 +467,7 @@ the warnings. Once started, the page goes to Monitor.
 
 Alerts (gaps, FMDT off or dropping frames, disk full before the planned end, clock not locked on the GPS, GPS without
 fix, camera missing, memory short, ...) go to the notification center: the bell flashes and the alert shows a few
-seconds. The load of the machine raises one when less than 2 GB of memory is available (an error under 1 GB), when
+seconds (in the center itself when it is open). The load of the machine raises one when less than 2 GB of memory is available (an error under 1 GB), when
 memory is under pressure (pages read back from the swap, more than 100 a second for 30 s, or programs stalled
 by the kernel for memory), when the CPU stays above 90 % for a minute, or above 90 °C.
 

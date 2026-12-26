@@ -122,7 +122,9 @@ The bell flashes, and an alert says what and for which camera. When a night stop
 someone opens the bell. Turn the sounds on in ⚙ → Sounds; a browser plays them only once you clicked in the page.
 
 Click the bell to open it. At the top, *Active now*: the alerts of this moment. Under it, the history, with the time of
-each message in UTC. The button at the right of a message copies its text.
+each message in UTC: the history alone scrolls, the alerts of now stay in view (many alerts scroll in a frame of
+their own). The button at the right of a message copies its text. While the bell is open, a new message does not
+show at the top right of the page: it comes at the top of the history, lit for a few seconds (a new alert, framed).
 
 ![The notification centre open over Monitor: one alert under Active now, then the history with its times, and a copy button beside each message](../../assets/screens/campaign-notifications.webp){ width="100%" }
 

@@ -402,7 +402,7 @@ pictogram characters still written by older code (`▶`, `🗑`, `⚠`…) with 
 |---|---|
 | `$(sel)`, `esc(s)` | `querySelector`; HTML-escape a value before putting it in a template |
 | `api(path, body?)` | `GET`, or `POST` of JSON when `body` is given; **never throws**: `{error}` when the server cannot be reached or refuses; adds `up.headers()` |
-| `notify(level, msg, ms?)` | a toast at the top right (`info`, `ok`, `warn`, `error`), also kept in the notification center of Campaign |
+| `notify(level, msg, ms?)` | a toast at the top right (`info`, `ok`, `warn`, `error`), also kept in the notification center of Campaign; while the center is open, no toast: the message is lit in its history |
 | `ask({title, html, yes, no, danger})` | the confirmation dialog, a `Promise<boolean>` |
 | `setDis(sel, reason)` | disable a control and say why in its tooltip; `''` enables it again |
 | `busy(btn, fn)` | one request at a time per button |

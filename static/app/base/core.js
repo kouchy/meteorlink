@@ -15,14 +15,29 @@ export const NET = {down: false, server: 'the dashboard'};   // server: what the
 //    here): listed in "Active now" while they last; the bell shows how many, red if one is an error, orange if
 //    warnings only; a NEW one flashes the bell and shows a few seconds at the top right (+ optional alarm sound);
 //  - messages = results of actions: a few seconds at the top right.
-// Everything goes in the history (alerts when they appear and when they are resolved).
-const NTF = {hist: [], unread: 0, seen: null, cur: [], flashT: 0, copied: null};
+// Everything goes in the history (alerts when they appear and when they are resolved). While the center is open
+// nothing shows at the top right: what comes is read in the center, lit for a moment (base.css, ntfFresh). The lists
+// are written again at every status: a line that is still lit is given its age, so that the light goes on fading
+// instead of starting again.
+const ntfIsOpen = () => !!$('#ntfPop') && !$('#ntfPop').hidden;
+const NTF_FRESH_MS = 6000;   // (the time of the animation in base.css)
+const ntfLit = t => {   // ends a class="…": lit, with its age (a clock set back in between: not lit, rather than lit again and again)
+  const age = t ? Date.now() - t : -1;
+  return age >= 0 && age < NTF_FRESH_MS ? ` fresh" style="animation-delay:-${age}ms` : '';
+};
+const NTF = {hist: [], unread: 0, seen: null, cur: [], flashT: 0, copied: null, lit: new Map(), litT: 0};   // lit: alert -> when it came, the center open
 const NTF_IC = {info: 'ℹ', ok: '✔', warn: '⚠', error: '⛔'};
 function ntfTime(t) { return new Date(t + (CLK.ok ? CLK.off : 0)).toISOString().slice(11, 19); }
 function ntfLog(level, msg) {
-  NTF.hist.unshift({t: Date.now(), level, msg}); if (NTF.hist.length > 150) NTF.hist.length = 150;
-  if (!$('#ntfPop') || $('#ntfPop').hidden) NTF.unread++;
+  const x = {t: Date.now(), level, msg};
+  NTF.hist.unshift(x); if (NTF.hist.length > 150) NTF.hist.length = 150;
+  if (!ntfIsOpen()) NTF.unread++;
+  else {   // read in the center: lit while it is new, and brought in view (the history may be read further down)
+    x.lit = x.t;
+    clearTimeout(NTF.litT); NTF.litT = setTimeout(ntfRender, NTF_FRESH_MS + 100);   // (written again once the light is over)
+  }
   ntfRender();
+  if (x.lit) $('#ntfList').scrollTop = 0;
 }
 function ntfRender() {
   const A = NTF.cur, ne = A.filter(x => x.level === 'error').length, b = $('#ntfBtn'), n = $('#ntfN');
@@ -34,9 +49,9 @@ function ntfRender() {
   b.title = (A.length ? `${ne ? ne + ' error(s)' : ''}${ne && A.length > ne ? ', ' : ''}${A.length > ne ? (A.length - ne) + ' warning(s)' : ''} now` : 'No alert')
     + (NTF.unread ? ` · ${NTF.unread} unread message(s)` : '') + ' — click: notification center';
   if ($('#ntfPop').hidden) return;
-  $('#ntfActive').innerHTML = A.length ? A.map((x, i) => `<div class="alert ${x.level} ntfa"><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span>${ntfCopyBtn('a' + i, x.msg)}</div>`).join('')
+  $('#ntfActive').innerHTML = A.length ? A.map((x, i) => `<div class="alert ${x.level} ntfa${ntfLit(NTF.lit.get(x.key || x.msg))}"><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span>${ntfCopyBtn('a' + i, x.msg)}</div>`).join('')
     : '<div class="muted">✔ nothing to report</div>';
-  $('#ntfList').innerHTML = NTF.hist.length ? NTF.hist.map((x, i) => `<div class="ni ${x.level}"><span class="tm">${ntfTime(x.t)}</span><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span>${ntfCopyBtn('h' + i, x.msg)}</div>`).join('')
+  $('#ntfList').innerHTML = NTF.hist.length ? NTF.hist.map((x, i) => `<div class="ni ${x.level}${ntfLit(x.lit)}"><span class="tm">${ntfTime(x.t)}</span><span>${NTF_IC[x.level] || ''} ${esc(x.msg)}</span>${ntfCopyBtn('h' + i, x.msg)}</div>`).join('')
     : '<div class="muted">nothing yet</div>';
 }
 // One message copied to the clipboard (its text alone, to paste in a report or a search). The lists are written again
@@ -84,7 +99,7 @@ async function ntfCopy(id) {
 }
 export function ntfOpen(open) {
   $('#ntfPop').hidden = !open; $('#ntfBtn').classList.toggle('primary', open);
-  if (open) { NTF.unread = 0; $('#toasts').replaceChildren(); }   // they are all in the center
+  if (open) { NTF.unread = 0; $('#toasts').replaceChildren(); $('#ntfList').scrollTop = 0; }   // they are all in the center, the newest first
   if (open) up.mixAckErrors();   // the error sounds of the server stop
   ntfRender();
   if (open) placePop($('#ntfPop'), $('#ntfBtn'));
@@ -96,7 +111,8 @@ export function renderAlerts() {
     .concat(((ST && ST.alerts) || []).map(x => NET.down ? {...x, msg: x.msg + ' (before the connection was lost)'} : x));
   const cur = new Map(A.map(x => [x.key || x.msg, x])), fresh = new Set();
   if (NTF.seen) {
-    for (const [k, x] of cur) if (!NTF.seen.has(k)) { fresh.add(k); ntfLog(x.level, x.msg); toast(x.level, x.msg); }
+    for (const [k, x] of cur) if (!NTF.seen.has(k)) { fresh.add(k); if (ntfIsOpen()) NTF.lit.set(k, Date.now()); ntfLog(x.level, x.msg); toast(x.level, x.msg); }
+    for (const [k, t] of NTF.lit) if (Date.now() - t >= NTF_FRESH_MS) NTF.lit.delete(k);
     const groups = new Set([...cur.keys()].map(ntfGroup));
     if (!NET.down) for (const [k, x] of NTF.seen) if (!cur.has(k) && !groups.has(ntfGroup(k))) ntfLog('ok', 'Resolved: ' + x.msg.replace(/ \(before the connection was lost\)$/, ''));
   }
@@ -104,6 +120,7 @@ export function renderAlerts() {
   else { for (const [k, x] of cur) NTF.seen.set(k, x); }   // keep the old ones: no "resolved" while we cannot know
   NTF.cur = A;
   ntfRender();
+  if (fresh.size && ntfIsOpen()) $('#ntfActive .fresh')?.scrollIntoView({block: 'nearest'});
   if (fresh.size) {
     const b = $('#ntfBtn');
     if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); clearTimeout(NTF.flashT); NTF.flashT = setTimeout(() => b.classList.remove('flash'), 4000); }
@@ -113,6 +130,7 @@ export function renderAlerts() {
   }
 }
 function toast(level, msg, ms) {   // a few seconds at the top right, under the header
+  if (ntfIsOpen()) return document.createElement('div');   // the center is open: the message is read there, not over it
   const box = $('#toasts'), key = level + '|' + msg;
   box.style.top = Math.max(8, Math.round($('header').getBoundingClientRect().bottom + 8)) + 'px';
   const old = [...box.children].find(t => t.dataset.key === key);
@@ -230,8 +248,10 @@ export function init() {
     $('#ntfClear').onclick = e => { e.stopPropagation(); NTF.hist = []; ntfRender(); };
     $('#ntfPop').addEventListener('click', e => { const b = e.target.closest('[data-ntf]'); if (b) ntfCopy(b.dataset.ntf); });
     // (the path of the click, not where its target is now: a click on a copy button writes the lists again before
-    // this is asked, over plain http, and the button clicked is then no longer in the page)
-    document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.composedPath().includes($('#ntfW'))) ntfOpen(false); });
+    // this is asked, over plain http, and the button clicked is then no longer in the page). On the way down, before
+    // the handler of what was clicked: the message a button outside the center says at once is then shown at the top
+    // right, the center already closed; else it would be read nowhere
+    document.addEventListener('click', e => { if (!$('#ntfPop').hidden && !e.composedPath().includes($('#ntfW'))) ntfOpen(false); }, true);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ntfPop').hidden) ntfOpen(false); });
   }
   window.addEventListener('keydown', e => {   // while the dialog is open no other key handler of the page runs

@@ -98,6 +98,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Notification center**: while it is open, a new message no longer shows over it at the top right: it comes in
+  the history, lit for a few seconds, then it fades (a new alert is framed). The history alone scrolls; the title
+  and the alerts of now stay in place.
 - **FMDT restarted during a night** (new values, periodic restart): the night runner tells the camera driver which
   run of FMDT starts (`<fifo>.run`), and the two drivers of MeteorLink wait for it instead of a fixed 1.5 s, and
   number their session after it. An FMDT slow to end, or a run that ended before it read anything, no longer shifts
