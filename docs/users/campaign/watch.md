@@ -191,8 +191,13 @@ Choose the log in the **Log** list: the console of FMDT, the log of the acquisit
 *live* ticked, it follows what is written.
 
 Under **systemd services** are the dashboard, the night runner of each camera, the scheduler of each camera that
-has a [schedule](#scheduled-nights), and the services of the clock, the GPS and the network. A night that is over is
-*inactive*, which is normal; *failed* is not. **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
+has a [schedule](#scheduled-nights), the services MeteorLink installs for the machine (power meter, speed of the
+processor, port 80, country of the Wi-Fi), and the services of the clock, the GPS and the network. A night that is over is
+*inactive*, which is normal; *failed* is not. **CPU** and **memory** say what each running service takes, every
+process it started included: the line of a night counts its driver, FMDT and the encoders of the clips. The CPU is in
+percent of one core since the refresh before (100 %: a core kept busy), the memory is that of the processes, without
+the files the system keeps in memory. A memory that grows night after night is worth
+[reporting](https://github.com/kouchy/meteorlink/issues). **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
 around); *scheduler
 of the nights of this camera*, in the **Log** list, opens the journal of the scheduler of the camera shown in Monitor. Attach the logs when
 you [report a problem](https://github.com/kouchy/meteorlink/issues).

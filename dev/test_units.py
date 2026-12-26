@@ -130,6 +130,48 @@ class Units(unittest.TestCase):
         with mock.patch.object(units.shutil, "which", return_value=None):
             self.assertEqual(units._read(), {"systemd": False, "units": []})
 
+    def test_usage(self):
+        """Processor and memory of a service: read in its control group, else what systemd says, else nothing."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(units, "CGROUP", tmp):
+            os.makedirs(os.path.join(tmp, "user.slice", "a.service"))
+            with open(os.path.join(tmp, "user.slice", "a.service", "cpu.stat"), "w") as f:
+                f.write("usage_usec 2500000\nuser_usec 2000000\n")
+            with open(os.path.join(tmp, "user.slice", "a.service", "memory.stat"), "w") as f:
+                f.write("anon 1048576\nfile 99999999\n")
+            self.assertEqual(units.usage({"ControlGroup": "/user.slice/a.service"}), (2.5, 1048576))
+            both = {"CPUUsageNSec": "4000000000", "MemoryCurrent": "2097152"}
+            self.assertEqual(units.usage(dict(both, ControlGroup="/user.slice/gone.service")), (4.0, 2097152))
+            self.assertEqual(units.usage(dict(both, ControlGroup="/../etc")), (4.0, 2097152))   # never out of the tree
+            self.assertEqual(units.usage(dict(both, ControlGroup="/")), (4.0, 2097152))
+            self.assertEqual(units.usage({"CPUUsageNSec": "[not set]", "MemoryCurrent": str(2 ** 64 - 1)}), (None, None))
+
+    def test_rate(self):
+        """Percent of one core between two readings; nothing for the first one, nor when the counter went back."""
+        units.SAMPLES.clear()
+        self.assertIsNone(units.rate("u", 10.0, 100.0))
+        self.assertEqual(units.rate("u", 11.0, 102.0), 50.0)
+        self.assertEqual(units.rate("u", 11.3, 102.1), 50.0)      # too close to the reading before: the rate told before
+        self.assertEqual(units.rate("u", 17.0, 104.0), 300.0)     # three cores busy, counted from the reading kept
+        self.assertIsNone(units.rate("u", 0.2, 106.0))            # started again: its counter is back to zero
+        self.assertEqual(units.rate("u", 0.4, 108.0), 10.0)
+        self.assertIsNone(units.rate("u", None, 110.0))
+        self.assertNotIn("u", units.SAMPLES)
+
+    def test_read_usage(self):
+        """Only a unit that runs has a use; the readings of the units that are no longer listed are forgotten."""
+        units.SAMPLES.clear()
+        units.SAMPLES["meteorlink-night@old.service"] = (0.0, 1.0, None)
+        show = SHOW.replace("NRestarts=2", "NRestarts=2\nCPUUsageNSec=3000000000\nMemoryCurrent=5242880") \
+                   .replace("NRestarts=0", "NRestarts=0\nCPUUsageNSec=9000000000\nMemoryCurrent=7")
+        with mock.patch.object(units, "run", side_effect=[(0, show), (0, "")]), \
+                mock.patch.object(units.shutil, "which", return_value="/usr/bin/systemctl"), \
+                mock.patch.object(units.nightctl, "runner_ids", return_value=["a"]), \
+                mock.patch.object(units.nightctl, "plan", return_value={"camera_name": "south"}):
+            a, b = units._read()["units"]
+        self.assertEqual((a["cpu"], a["mem"]), (None, 5242880))   # a first reading: no rate yet
+        self.assertEqual((b["cpu"], b["mem"]), (None, None))      # failed: it takes nothing
+        self.assertEqual(set(units.SAMPLES), {"meteorlink-campaign.service"})
+
 
 class DiskMissing(unittest.TestCase):
     def missing(self, path, at, mount=None, fstab="/"):

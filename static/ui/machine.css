@@ -13,6 +13,7 @@
 .subnav .btn { flex: none; white-space: nowrap; height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); background: transparent; border-color: transparent;
   border-radius: var(--r-pill); color: var(--text-muted); }
 .subnav .btn:hover { background: var(--surface-3); color: var(--text-strong); }
+.subnav .btn[aria-current=true] { background: var(--accent-bg); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent-border); }   /* the section the page shows */
 .msec { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); background: var(--surface-2); border: 1px solid var(--border);
   border-radius: var(--r-lg); box-shadow: var(--glass-hi); scroll-margin-top: 7rem; }
 .msec table + .row { margin-top: var(--sp-3); }   /* the buttons under a table (Add a folder, Mount...) do not touch it */

@@ -63,6 +63,33 @@ export function init() {
       const before = el.scrollLeft; el.scrollLeft += e.deltaY;
       if (el.scrollLeft !== before) e.preventDefault();
     }, {passive: false});
+    // the section the page shows now has its button marked: the last one whose top went under the bar. At the end of
+    // the page the last sections cannot reach the bar: the one that was clicked is marked, else the last one. The bar
+    // scrolls sideways to keep the marked button in view
+    let asked = false, picked = null;
+    el.addEventListener('click', e => { picked = e.target.closest('[data-goto]'); });
+    for (const ev of ['wheel', 'touchmove', 'keydown']) window.addEventListener(ev, e => { if (!el.contains(e.target)) picked = null; }, {passive: true});   // the page scrolled by hand: the click is forgotten
+    const mark = () => {
+      asked = false;
+      if (!el.clientWidth) return;   // its tab is hidden
+      const btns = [...el.querySelectorAll('[data-goto]')].filter(b => b.offsetParent), line = el.getBoundingClientRect().bottom + 24;
+      const root = document.scrollingElement, end = root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
+      let cur = btns[0];
+      for (const b of btns) { const t = document.getElementById(b.dataset.goto); if (t && t.offsetParent && (end || t.getBoundingClientRect().top <= line)) cur = b; }
+      if (end && picked && btns.includes(picked)) cur = picked;
+      for (const b of btns) {
+        if ((b.getAttribute('aria-current') === 'true') === (b === cur)) continue;
+        if (b !== cur) { b.removeAttribute('aria-current'); continue; }
+        b.setAttribute('aria-current', 'true');
+        const left = b.offsetLeft - el.offsetLeft, pad = 48;
+        if (left < el.scrollLeft + pad) el.scrollLeft = left - pad;
+        else if (left + b.offsetWidth > el.scrollLeft + el.clientWidth - pad) el.scrollLeft = left + b.offsetWidth - el.clientWidth + pad;
+      }
+    };
+    const ask = () => { if (!asked) { asked = true; requestAnimationFrame(mark); } };
+    document.addEventListener('scroll', ask, {passive: true, capture: true});
+    window.addEventListener('resize', ask);
+    new ResizeObserver(ask).observe(el);
   });
   palLoad();
   palTheme = document.documentElement.dataset.theme; palScale = US(1);

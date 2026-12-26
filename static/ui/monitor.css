@@ -81,5 +81,7 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 .stoprow { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2); margin: var(--sp-1) 0; border: 1px solid var(--border); border-radius: var(--r-md, 6px); }
 .stoprow:has(input:checked) { border-color: var(--err); }
 .stoprow input { margin-top: .2rem; }
+/* the numbers that change at each refresh (since, CPU, memory) have a width of their own: the columns after them do not move */
+#logUnits .n { width: 6.5rem; min-width: 6.5rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: var(--sp-5, 1.5rem); }
 #logUnits tr.unitrow { cursor: pointer; }
 #logUnits tr.unitrow.sel td { background: var(--accent-bg); }

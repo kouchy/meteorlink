@@ -36,15 +36,17 @@ const live = () => $('#logAuto').checked && $('#tab-logs').classList.contains('a
 const fmdtShown = () => $('#logWhich').value.startsWith('fmdt');
 
 // The units of systemd the campaign relies on: the dashboard, the night runner of each camera, the clock, the network
+const fmtMem = b => b == null ? '—' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : Math.round(b / 1048576) + ' MB';
+const fmtCpu = p => p == null ? '—' : (p < 10 ? p.toFixed(1) : Math.round(p)) + ' %';
 export async function loadUnits() {
   const r = await api('/api/units', undefined, {quiet: true}), box = $('#logUnitsBox');
   if (r.error) return;
   box.style.display = r.systemd ? '' : 'none';
   const bad = r.units.filter(u => u.level === 'error').length, on = r.units.filter(u => u.active === 'active').length;
   $('#logUnitsNote').innerHTML = `· ${on} running` + (bad ? ` · <span class="lvl error">${bad} failed</span>` : '');
-  $('#logUnits').innerHTML = '<tr><th>service</th><th>state</th><th>since</th><th>started at boot</th><th>unit</th></tr>' + r.units.map(u =>
+  $('#logUnits').innerHTML = '<tr><th>service</th><th>state</th><th class="n">since</th><th class="n" title="Of one core, since the refresh before: 100 % is a core kept busy. Every process of the service counts: for a night, its driver, FMDT and the encoders">CPU</th><th class="n" title="The memory of the processes of the service, every one of them; the files the system keeps in memory are not counted">memory</th><th>started at boot</th><th>unit</th></tr>' + r.units.map(u =>
     `<tr class="${u.journal ? 'unitrow' : ''}${$('#logWhich').value === 'unit' && LOG.unit === u.unit ? ' sel' : ''}" ${u.journal ? `data-unit="${esc(u.unit)}" title="Click: the journal of this service"` : 'title="Its journal is not shown here: read it on the machine (journalctl)"'}><td>${esc(u.what || '')}</td><td class="lvl ${u.level}">${esc(u.active)} (${esc(u.sub)})${u.result && u.result !== 'success' ? ' · ' + esc(u.result) : ''}${u.restarts ? ` · restarted ${u.restarts}×` : ''}</td>` +
-    `<td>${u.since ? fmtDur(Date.now() / 1000 - u.since) : '—'}</td><td>${esc(u.enabled || '—')}</td>` +
+    `<td class="n">${u.since ? fmtDur(Date.now() / 1000 - u.since) : '—'}</td><td class="n">${fmtCpu(u.cpu)}</td><td class="n">${fmtMem(u.mem)}</td><td>${esc(u.enabled || '—')}</td>` +
     `<td class="mono" title="journalctl ${u.user ? '--user ' : ''}-u '${esc(u.unit)}'">${esc(u.unit)}</td></tr>`).join('');
 }
 
