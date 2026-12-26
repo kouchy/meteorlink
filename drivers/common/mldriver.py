@@ -49,6 +49,7 @@ CONTRACT = 1
 EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2
 
 CSV_HEADER = "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n"
+FMDT_HOLD_S = 300   # after a restart of FMDT, the run announced by the runner (<fifo>.run) is waited for: said once after this long
 FMDT_INDEX_HEADER = "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n"
 # bytes per pixel of the pixel formats (PFNC names) a frame driver may write; the readers of MeteorLink read Mono8,
 # Mono12p, Mono12 and Mono16
@@ -711,9 +712,20 @@ class FmdtFeed(threading.Thread):
         self.stats.fmdt_black = self.black
         return smooth
 
+    def announced(self):
+        """The run of FMDT the night runner announces in <fifo>.run just before it starts it (a whole number, from
+        1), None when nothing announces one: a driver started by hand, a runner of before."""
+        try:
+            with open(self.fifo + ".run") as f:
+                v = int(f.read(32).strip() or 0)
+            return v if v > 0 else None
+        except (OSError, ValueError):
+            return None
+
     def run(self):
         fd, session, n = -1, 0, 0
         next_try, last_black, smooth = 0.0, -1e9, -1.0
+        held, hold_said = 0, 0.0   # after a restart: the session that was closed, and when to say its successor is late
         os.makedirs(os.path.dirname(self.idx_path), exist_ok=True)
         idx = open(self.idx_path, "a", buffering=1)
         idx.write(FMDT_INDEX_HEADER)   # at every start: the header separates the starts (their sessions count from 1)
@@ -731,15 +743,37 @@ class FmdtFeed(threading.Thread):
                     fd = -1
                     self.stats.fmdt_connected = False
                     log("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader")
-                    # the old FMDT still holds the FIFO until it exits: reopening now would give it the new stream
-                    next_try = time.monotonic() + 1.5
+                    # the old FMDT still holds the FIFO until it exits: reopening now would give it the new stream.
+                    # The runner announces the next run once the old one has ended: waited for, whatever the time
+                    # FMDT takes to end. Without a runner that announces, a fixed wait as before
+                    if self.announced() is None:
+                        next_try = time.monotonic() + 1.5
+                    else:
+                        held, hold_said, next_try = session, time.monotonic() + FMDT_HOLD_S, 0.0
             if fd < 0 and time.monotonic() >= next_try:
-                next_try = time.monotonic() + 0.5
+                run = self.announced()
+                # never the FIFO again while the run that ends is the one announced, however long: its reader may still
+                # hold it, and a session given to it would shift every session after it. The runner ends an FMDT that
+                # does not end; without the file any more (the runner could not write it), as before
+                wait = bool(held) and run is not None and run <= held
+                if wait and hold_said and time.monotonic() >= hold_said:
+                    hold_said = 0.0
+                    log("(II) no new FMDT run announced %d s after the restart (FMDT stopped, or slow to end): still waited for" % FMDT_HOLD_S)
+                if wait:
+                    next_try = time.monotonic() + 0.1   # the run that ends is still the one announced
+                else:
+                    held, next_try = 0, time.monotonic() + 0.5
                 try:
+                    if wait:
+                        raise OSError(errno.ENXIO, "the next run of FMDT is not announced yet")
                     fd = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)   # ENXIO while no reader is there
                     os.set_blocking(fd, True)
                     os.write(fd, struct.pack("<8sII", b"FMDTRAW1", self.w, self.h))
-                    session, n = session + 1, 0
+                    # the session is the run of FMDT when the runner tells it: the Viewer places the tracks of run N
+                    # with the frames of session N, also after a run that ended before it read anything. Read again
+                    # now: the reader that just took the FIFO was announced before it started
+                    run = self.announced()
+                    session, n = run if run is not None and run > session else session + 1, 0
                     self.stats.fmdt_connected = True
                     log("(II) FMDT connected on %s (session %d)" % (self.fifo, session))
                 except OSError as e:

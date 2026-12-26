@@ -275,6 +275,48 @@ def test_fmdt_periodic_restart(tmp):
         assert rn.fmdt_period() == want, (preset, rn.fmdt_period())
 
 
+def test_fmdt_that_does_not_end(tmp):
+    """An FMDT asked to end that stays there and does nothing (a driver that waits for the next run gives it nothing
+    more): the runner ends it after a while, a new run starts, and it is not a failure of FMDT. The run is announced
+    to the driver before each start, the announce removed at the end."""
+    assert nightrun.cpu_ticks(os.getpid()) is not None or not os.path.exists("/proc/self/stat")
+    assert nightrun.cpu_ticks(2 ** 22 + 12345) is None
+    fifo = os.path.join(tmp, "x.fifo")
+    nightrun.announce_run(fifo, 7)
+    assert open(fifo + ".run").read() == "7\n" and not os.path.exists(fifo + ".run.tmp")
+    nightrun.announce_run(os.path.join(tmp, "no", "such", "x.fifo"), 1)   # cannot be written: no error, no file
+    if nightrun.cpu_ticks(os.getpid()) is None:
+        return "no /proc on this machine: the end by the runner is not tried"
+    state, out, _ = setup(tmp, fmdt={"end_max_s": 12})
+    pr = start(state, {"FAKE_FMDT_SLEEP": "600"})
+    try:
+        wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 1, what="FMDT run 1")
+        ann = run_of(state)["fifo"] + ".run"
+        assert open(ann).read() == "1\n"
+        time.sleep(6)   # (the driver takes SIGUSR1 once it has lived 5 s)
+        pr.send_signal(signal.SIGUSR1)
+        r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 2 and run_of(state), timeout=60,
+                     what="FMDT run 2, the first one ended by the runner")
+        assert r["fmdt"]["quick_failures"] == 0 and r["status"] == "running", r
+        assert open(ann).read() == "2\n"
+        log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+        assert "ended by the night runner" in log and "FMDT run 1 ended" in log, log
+        ask_stop(state, pr)
+        time.sleep(3)
+        os.kill(r["pids"]["fmdt"], signal.SIGKILL)   # (run 2 hangs too: the runner would wait three minutes for it)
+        assert pr.wait(40) == 0 and run_of(state)["status"] == "finished"
+        assert not os.path.exists(ann) and not os.path.exists(ann[:-4])
+    finally:
+        if pr.poll() is None:   # an assertion failed: nothing of this night is left running
+            pids = (run_of(state) or {}).get("pids") or {}
+            pr.kill()
+            for k in ("driver", "fmdt"):
+                try:
+                    os.kill(pids.get(k) or -1, signal.SIGKILL) if pids.get(k) else None
+                except OSError:
+                    pass
+
+
 def test_fmdt_live_and_pause(tmp):
     state, out, _ = setup(tmp)
     f = nightrun.files(state)
@@ -835,7 +877,7 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts, test_new_start_packs_the_runs_left,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
-         test_early_usr1, test_fmdt_periodic_restart, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
+         test_early_usr1, test_fmdt_periodic_restart, test_fmdt_that_does_not_end, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
          test_time_log, test_time_log_without_gps, test_time_log_off]
 
 

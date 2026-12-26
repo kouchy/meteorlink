@@ -658,7 +658,7 @@ that gives the whole command; Campaign does for a preview). Campaign parses two 
 | Signal | The driver |
 |---|---|
 | SIGTERM, SIGINT | stops reading frames, writes what waits in RAM, closes the segment and its `.csv`, closes the FIFO (FMDT sees the end of its input and writes its tracks), writes the summary, exits 0, within a few seconds |
-| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits 1.5 s, then for a new reader. The recording goes on. Not needed when `fmdt = false` |
+| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits for the next run to be announced (**The run announced**, under [FMDT](#fmdt)); 1.5 s when nothing announces one, then for a new reader. The recording goes on. Not needed when `fmdt = false` |
 
 The night runner sends SIGTERM once and waits. A driver still there 240 s later, or **Force the stop** in Campaign,
 gets SIGKILL with everything it started (its process group). SIGUSR1 comes only once the driver has lived 5 s.
@@ -693,9 +693,21 @@ costs nothing more than the frames already in memory and never slows the recordi
   frames count as offline). When FMDT is slower than the camera, the oldest waiting frames are dropped beyond
   `--fmdt-backlog` (`dropped`). When FMDT dies, the driver waits for a new reader and writes a new header.
 - **The mapping.** Each frame sent is a row of `fmdt/live/fmdt_index.csv`:
-  `FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black`. `FMDT_Session` counts the
-  readers (a restart is a new session, its frames start at 0 again); the Viewer places the tracks of FMDT on the frames
-  of the night with it.
+  `FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black`. `FMDT_Session` is the
+  run of FMDT that reads (the run announced, below; else the readers are counted). A restart is a new session, its
+  frames start at 0 again; the Viewer places the tracks of FMDT on the frames of the night with it.
+- **The run announced.** Just before it starts a run of FMDT, the night runner writes its number (a whole number,
+  from 1, one line) in `<fifo>.run`, the path of the FIFO with `.run` added. The run before has ended by then. The
+  file is not there before the first run, and it is removed if it cannot be written. A driver should use it twice.
+  After SIGUSR1, when the file holds a number, it leaves the FIFO closed until that number is greater than the
+  session it closed, however long that takes: an FMDT that is slow to end still holds the FIFO, and a driver that
+  opens it again too early gives the new stream to a reader that will never read it. And it takes the number as
+  `FMDT_Session` of the reader that connects, when it is greater than its last session (else the last session plus
+  one): the Viewer places the tracks of run *N* with the frames of session *N*, so the two must stay equal, also
+  when a run ended before it ever read. The two drivers of MeteorLink do both. An FMDT that is still there ten
+  minutes after its end was asked, and takes no processor time, is ended by the runner. Without the file (a driver
+  started by hand), or in a driver that does not read it, the sessions count the readers and the wait is a fixed
+  time, as before.
 - **Restart with new settings**: SIGUSR1 (above). Campaign writes the new values for the night runner
   (`fmdt_live.json`), then signals it; the runner signals the driver.
 

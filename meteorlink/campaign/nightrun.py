@@ -55,6 +55,7 @@ SPOOL_STALE_S = 900        # frames of a clip that waited that long belong to an
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
 FMDT_PERIOD_MIN_S = 900    # the shortest period of the restart of FMDT a preset can ask for (restart_h)
 FMDT_PERIOD_LEFT_S = 300   # no periodic restart of FMDT this close to the end of the night
+FMDT_END_MAX_S = 600       # an FMDT still there this long after its end was asked, and idle: the runner ends it
 FMDT_PERIOD_DEAF_S = 120   # a run still there this long after its periodic restart was asked: said, and asked again later
 GPS_RETRY_S = 30
 CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s": another period, for the tests; no field of Start sets it)
@@ -110,6 +111,36 @@ def write_json(path, obj):
         json.dump(obj, f, indent=2)
         f.write("\n")
     os.replace(tmp, path)
+
+
+def announce_run(fifo, n):
+    """Tells the camera driver which run of FMDT is about to read the FIFO: <fifo>.run holds its number, written just
+    before FMDT starts, so after the run before has ended. A driver that reads it (camera-drivers.md, "The run
+    announced") waits for it after a restart instead of a fixed time, and numbers its session after it: the Viewer
+    places the tracks of run N with the frames of session N. A driver that does not read it works as before."""
+    if not fifo:
+        return
+    tmp = "%s.run.tmp" % fifo
+    try:
+        with open(tmp, "w") as f:
+            f.write("%d\n" % n)
+        os.replace(tmp, fifo + ".run")
+    except OSError:
+        for f in (tmp, fifo + ".run"):   # no announce rather than the number of the run before, which a driver
+            try:                         # would wait to see change: without the file it waits a fixed time, as before
+                os.remove(f)
+            except OSError:
+                pass
+
+
+def cpu_ticks(pid):
+    """Processor time a process took so far, in clock ticks (/proc/<pid>/stat); None where it cannot be read."""
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            rest = f.read().rsplit(")", 1)[1].split()
+        return int(rest[11]) + int(rest[12])
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def toml_text(values, comment=None):
@@ -279,6 +310,7 @@ class Runner:
         self.restart_asked = -1e9
         self.periodic_t = 0.0
         self.periodic_run = 0      # the run of FMDT the periodic restart ended last (asked once per run)
+        self.end_run, self.end_t, self.end_cpu, self.end_sent = 0, 0.0, None, False   # the run whose end was asked, when
         self.gps_next = 0.0
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
@@ -646,6 +678,7 @@ class Runner:
         with open(os.path.join(d, "command.txt"), "w") as fo:
             fo.write(" ".join(cmd) + "\n")
         self.say("(II) starting FMDT run %d (%s)" % (self.fmdt_n, params))
+        announce_run(fifo, self.fmdt_n)
         env = None   # FMDT waits for the ffmpeg that encodes a clip, and reads no frame meanwhile: ours takes the frames
         if self.spool is None and os.access(os.path.join(CLIPENC_DIR, "ffmpeg"), os.X_OK) and os.access("/usr/bin/python3", os.X_OK):
             self.spool, self.spool_tag = spool_dir(), "%s%s" % (self.rid + "_" if self.rid else "", launch)   # (clipenc/ffmpeg)
@@ -670,10 +703,18 @@ class Runner:
             return 0.0
         return max(FMDT_PERIOD_MIN_S, h * 3600) if h > 0 else 0.0
 
+    def fmdt_end_max(self):
+        """Seconds left to an FMDT to end once asked, before the runner ends it when it does nothing (plan "end_max_s"
+        of fmdt: another time, for the tests)."""
+        try:
+            return max(12.0, float((self.plan.get("fmdt") or {}).get("end_max_s") or FMDT_END_MAX_S))
+        except (TypeError, ValueError):
+            return float(FMDT_END_MAX_S)
+
     def fmdt_ended(self, rc=None):
         rc = self.fmdt.returncode if self.fmdt is not None else rc
         took = time.monotonic() - self.fmdt_started
-        asked = time.monotonic() - self.restart_asked < 15 or self.periodic_run == self.fmdt_n
+        asked = time.monotonic() - self.restart_asked < 15 or self.periodic_run == self.fmdt_n or self.end_run == self.fmdt_n
         self.fmdt = None
         self.pack_queue.append("%s_run_%d" % (self.run.get("launch"), self.fmdt_n))
         self.say("(II) FMDT run %d ended (exit code %s, %.0f s)" % (self.fmdt_n, rc, took))
@@ -889,8 +930,9 @@ class Runner:
         if p["fmdt"].get("enabled"):
             fifo = os.path.join(runtime_dir(self.f["dir"]), "meteorlink_fmdt_%s%s.fifo" % (self.rid + "_" if self.rid else "", launch))
             try:
-                if os.path.exists(fifo):
-                    os.remove(fifo)
+                for f in (fifo, fifo + ".run"):
+                    if os.path.exists(f):
+                        os.remove(f)
                 os.mkfifo(fifo)
             except OSError as e:
                 self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()),
@@ -942,6 +984,7 @@ class Runner:
             if self.usr1 and now - self.driver_t0 >= SIGNAL_AFTER_S:
                 self.usr1 = False
                 self.restart_asked = now
+                self.end_run, self.end_t, self.end_cpu, self.end_sent = self.fmdt_n if self.fmdt is not None else 0, now, None, False
                 self.driver.send_signal(signal.SIGUSR1)   # the driver closes the FIFO: FMDT ends cleanly
                 self.fmdt_next = now + 1.5
                 self.say("(II) FMDT restart asked (new values, pause or start)")
@@ -950,6 +993,7 @@ class Runner:
                     and now - self.fmdt_started >= period and now - self.driver_t0 >= SIGNAL_AFTER_S
                     and (end is None or end - time.time() > FMDT_PERIOD_LEFT_S)):
                 self.periodic_t = now
+                self.end_run, self.end_t, self.end_cpu, self.end_sent = self.fmdt_n, now, None, False
                 self.periodic_run = self.fmdt_n   # FMDT keeps every track of its run and goes through them at each
                 self.driver.send_signal(signal.SIGUSR1)   # frame: a new run starts light (a few frames go unseen)
                 self.fmdt_next = now + 1.5
@@ -957,9 +1001,31 @@ class Runner:
                          % (self.fmdt_n, (now - self.fmdt_started) / 3600))
             if (self.fmdt is not None and self.periodic_run == self.fmdt_n and stop_sent is None
                     and now - self.periodic_t >= FMDT_PERIOD_DEAF_S):
-                self.say("(WW) FMDT run %d did not end %d s after its periodic restart was asked: it goes on, asked again "
-                         "after another period" % (self.fmdt_n, FMDT_PERIOD_DEAF_S))
+                self.say("(WW) FMDT run %d did not end %d s after its periodic restart was asked: asked again after "
+                         "another period if it goes on" % (self.fmdt_n, FMDT_PERIOD_DEAF_S))
                 self.periodic_run, self.fmdt_started = 0, now
+            if self.fmdt is not None and self.end_run == self.fmdt_n and stop_sent is None:
+                # A driver that waits for the next run (camera-drivers.md, "The run announced") gives nothing more to an
+                # FMDT that does not end: no detection until it is gone. Still there after ten minutes, and idle (no
+                # processor time in ten seconds: it reads nothing), it is ended here. One that works is left alone: a
+                # driver that does not wait gave it the stream again, as before
+                late, end_max = now - self.end_t, self.fmdt_end_max()
+                if late >= end_max - 10 and self.end_cpu is None and not self.end_sent:
+                    self.end_cpu = cpu_ticks(self.fmdt.pid)
+                    if self.end_cpu is None:
+                        self.end_run = 0   # (no /proc: nothing says whether it works)
+                elif late >= end_max and not self.end_sent:
+                    ticks = cpu_ticks(self.fmdt.pid)
+                    if ticks is not None and ticks - self.end_cpu <= 2:
+                        self.end_sent = True
+                        self.say("(EE) FMDT run %d is still there %d s after its end was asked, and does nothing: ended by the "
+                                 "night runner (the tracks of this run it had not written are lost)" % (self.fmdt_n, end_max))
+                        self.fmdt.terminate()
+                    else:
+                        self.end_run = 0
+                elif late >= end_max + 20 and self.end_sent:
+                    self.fmdt.kill()
+                    self.end_run = 0
             if self.usr2:
                 self.usr2 = False
                 if (self.run.get("fmdt") or {}).get("state") == "given_up":
@@ -1052,9 +1118,9 @@ class Runner:
                 self.gps.wait(5)
             except subprocess.TimeoutExpired:
                 self.gps.kill()
-        if fifo:
+        for f in (fifo, fifo + ".run", fifo + ".run.tmp") if fifo else ():
             try:
-                os.remove(fifo)
+                os.remove(f)
             except OSError:
                 pass
         if self.time_log():

@@ -96,6 +96,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **FMDT restarted during a night** (new values, periodic restart): the night runner tells the camera driver which
+  run of FMDT starts (`<fifo>.run`), and the two drivers of MeteorLink wait for it instead of a fixed 1.5 s, and
+  number their session after it. An FMDT slow to end, or a run that ended before it read anything, no longer shifts
+  the detections of the runs after it in the Viewer. An FMDT still there ten minutes after its end was asked, and
+  idle, is ended by the night runner. The Basler program must be built again (`make -C drivers/basler`).
 - **Start**: **Duration** is the first section and **Destination** the second: what Destination offers depends on
   the schedule chosen.
 - **Stop** (header): with several cameras or a schedule, one window lists the nights that record and the schedules;

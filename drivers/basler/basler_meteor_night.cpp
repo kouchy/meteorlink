@@ -724,10 +724,24 @@ static bool measure_background(const Slot& s, int& median, double& sigma) {
 static atomic<int> g_fmdt_black(0);         // black level currently used for FMDT (status line)
 static atomic<double> g_fmdt_bg_sigma(0.0); // measured background noise (status line)
 
+// The run of FMDT the night runner announces in <fifo>.run just before it starts it (a whole number, from 1); 0 when
+// nothing announces one: a driver started by hand, a runner of before
+static int announced_run(const string& fifo) {
+    ifstream f(fifo + ".run");
+    long v = 0;
+    if (!(f >> v) || v < 1 || v > 1000000000L) return 0;
+    return (int)v;
+}
+
+static const int FMDT_HOLD_S = 300;   // after a restart of FMDT, the run announced by the runner is waited for: said once after this long
+
 static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     leave_dedicated_core();
     int fd = -1;
     int session = 0;
+    int held = 0;                     // after a restart: the session that was closed, while its successor is waited for
+    auto hold_said = steady::now();
+    bool hold_tell = false;
     long long fmdt_frame = 0;
     uint32_t hdr_w = 0, hdr_h = 0;
     vector<uint8_t> gray;
@@ -764,13 +778,35 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
             g_stats.fmdt_connected = false;
             if (idx) fflush(idx);
             logmsg("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader");
-            last_try = steady::now() + chrono::milliseconds(1500);
+            // The runner announces the next run once the old one has ended: waited for, whatever the time FMDT takes
+            // to end. Without a runner that announces, a fixed wait as before
+            if (announced_run(o.fifo) > 0) {
+                held = session;
+                hold_said = steady::now() + chrono::seconds(FMDT_HOLD_S);
+                hold_tell = true;
+                last_try = steady::now() - chrono::seconds(10);
+            } else {
+                last_try = steady::now() + chrono::milliseconds(1500);
+            }
         }
 
         // (re)connect to the FIFO without blocking: open() fails with ENXIO while no reader is there
-        if (fd < 0 && steady::now() - last_try > chrono::milliseconds(500)) {
+        if (fd < 0 && steady::now() - last_try > chrono::milliseconds(held ? 100 : 500)) {
             last_try = steady::now();
-            fd = ::open(o.fifo.c_str(), O_WRONLY | O_NONBLOCK);
+            int run = announced_run(o.fifo);
+            // never the FIFO again while the run that ends is the one announced, however long: its reader may still
+            // hold it, and a session given to it would shift every session after it. The runner ends an FMDT that
+            // does not end; without the file any more (the runner could not write it), as before
+            const bool wait = held > 0 && run > 0 && run <= held;
+            if (wait && hold_tell && steady::now() >= hold_said) {
+                hold_tell = false;
+                logmsg("(II) no new FMDT run announced " + to_string(FMDT_HOLD_S) +
+                       " s after the restart (FMDT stopped, or slow to end): still waited for");
+            }
+            if (!wait) {
+                held = 0;
+                fd = ::open(o.fifo.c_str(), O_WRONLY | O_NONBLOCK);
+            }
             if (fd >= 0) {
                 fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
 #ifdef F_SETPIPE_SZ
@@ -784,7 +820,11 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
                     hdr[12 + b] = (uint8_t)(hdr_h >> (8 * b));
                 }
                 if (write_all(fd, hdr, sizeof(hdr))) {
-                    session++;
+                    // the session is the run of FMDT when the runner tells it: the Viewer places the tracks of run N
+                    // with the frames of session N, also after a run that ended before it read anything. Read again
+                    // now: the reader that just took the FIFO was announced before it started
+                    run = announced_run(o.fifo);
+                    session = run > session ? run : session + 1;
                     fmdt_frame = 0;
                     g_stats.fmdt_connected = true;
                     logmsg("(II) FMDT connected on " + o.fifo + " (session " + to_string(session) + ")");

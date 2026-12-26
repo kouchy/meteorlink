@@ -491,9 +491,9 @@ def test_demo_duration_and_preview(tmp):
 class FifoReader(threading.Thread):
     """What FMDT does with --vid-in-dec RAW-STREAM: the header, then width * height bytes per frame, until EOF."""
 
-    def __init__(self, fifo, stop_after=None):
+    def __init__(self, fifo, stop_after=None, linger=0.0):
         super().__init__(daemon=True)
-        self.fifo, self.stop_after = fifo, stop_after
+        self.fifo, self.stop_after, self.linger = fifo, stop_after, linger   # linger: seconds it takes to exit after EOF
         self.header, self.frames = None, []
 
     def run(self):
@@ -517,6 +517,7 @@ class FifoReader(threading.Thread):
                     buf = buf[fb:]
                 if self.stop_after and len(self.frames) >= self.stop_after:
                     break
+        time.sleep(self.linger)   # an FMDT that is slow to end still holds the FIFO
         os.close(fd)
 
 
@@ -571,6 +572,55 @@ def test_demo_fmdt_restart(tmp):
     assert sessions == {"1", "2"} and r2.header and r2.frames, sessions
     assert "FMDT restart requested (SIGUSR1)" in open(log_path(out)).read()
     return "%d then %d frames" % (len(r1.frames), len(r2.frames))
+
+
+def test_demo_fmdt_run_announced(tmp):
+    """With a runner that announces the runs (<fifo>.run): after SIGUSR1 the driver does not take the FIFO again while
+    the reader that ends still holds it, however long it takes; the session is the run announced, also when a run was
+    counted without ever reading (run 2 here)."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    from meteorlink.campaign import nightrun
+    pl = playlist(tmp, loop=True, realtime=True)
+    out, fifo = os.path.join(tmp, "night"), os.path.join(tmp, "fmdt.fifo")
+    os.mkfifo(fifo)
+    nightrun.announce_run(fifo, 1)
+    assert open(fifo + ".run").read() == "1\n" and not os.path.exists(fifo + ".run.tmp")
+    r1 = FifoReader(fifo, linger=3.5)   # longer than the 1.5 s a driver waits without the announce
+    r1.start()
+    p = start([DEMO, "acquire", "--camera", pl, "--out", out, "--fmdt-fifo", fifo], out)
+    try:
+        return _run_announced(p, out, fifo, r1)
+    finally:
+        if p.poll() is None:   # an assertion failed: the driver plays its list in a loop, it is not left behind
+            p.kill()
+            p.wait(10)
+
+
+def _run_announced(p, out, fifo, r1):
+    from meteorlink.campaign import nightrun
+    t0 = time.monotonic()
+    while "FMDT connected" not in (open(log_path(out)).read() if os.path.exists(log_path(out)) else "") and time.monotonic() - t0 < 15:
+        time.sleep(0.1)
+    time.sleep(0.5)
+    p.send_signal(signal.SIGUSR1)
+    r1.join(timeout=10)
+    assert not r1.is_alive() and r1.frames, "the first reader did not see the end of its stream"
+    log = open(log_path(out)).read()
+    assert log.count("FMDT connected") == 1 and "FMDT restart requested (SIGUSR1)" in log, log[-800:]
+    nightrun.announce_run(fifo, 3)      # run 2 ended before it opened the FIFO: counted by the runner, never a session
+    r2 = FifoReader(fifo)
+    r2.start()
+    time.sleep(2.5)
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(timeout=10) == 0
+    r2.join(timeout=5)
+    with open(os.path.join(out, "fmdt", "live", "fmdt_index.csv")) as f:
+        rows = [line.split(",") for line in f.read().splitlines() if not line.startswith("FMDT_Session")]
+    assert {r[0] for r in rows} == {"1", "3"} and r2.header and r2.frames, {r[0] for r in rows}
+    assert [r[1] for r in rows if r[0] == "3"][:2] == ["0", "1"], "the frames of a session count from 0"
+    assert "(session 3)" in open(log_path(out)).read()
+    return "%d then %d frames, sessions 1 and 3" % (len(r1.frames), len(r2.frames))
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
