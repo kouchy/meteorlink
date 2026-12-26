@@ -10,7 +10,7 @@ export async function loadLog() {
   const run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
   if (which === 'schedule') {   // the scheduler of the nights of the camera of Monitor: the journal of its service
     const v = MON.rid ? schedules().find(x => x.runner === MON.rid) : schedules()[0];
-    if (!v) { $('#logPath').textContent = 'the camera shown in Monitor has no schedule (Start, Every night)'; $('#logOut').textContent = '—'; $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
+    if (!v) { $('#logPath').textContent = 'the camera shown in Monitor has no schedule (Start, Multiple nights)'; $('#logOut').textContent = '—'; $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
     if (v.systemd) { which = 'unit'; unit = v.unit; }
     LOG.rid = v.runner;
   }

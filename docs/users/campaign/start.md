@@ -167,9 +167,9 @@ To add a camera while others already record:
 | **Restart acquisition automatically after reboot** | a night cut by a restart of the machine starts again by itself ([below](#if-the-machine-restarts)) |
 | **Start even if the clock is not synchronized** (*Advanced settings*) | a real camera starts with a clock that is not synchronized. The times of the frames may be wrong |
 
-## Every night
+## Multiple nights
 
-In **Duration**, **Schedule** chooses between **Single night**, started now, and **Every night**: the camera of each
+In **Duration**, **Schedule** chooses between **Single night**, started now, and **Multiple nights**: the camera of each
 tab then records every evening by itself, from dusk to dawn, until the schedule is cancelled.
 
 - **First evening**, **Last evening**: dates of evenings, in the time of the site. Empty: from this evening, without

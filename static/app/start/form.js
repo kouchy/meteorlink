@@ -259,7 +259,7 @@ export function init() {
       `The checks below are those of this first night; each evening they are made again.<br>The nights go on when this page is closed, when the dashboard stops and after a restart of the machine. ` +
       `To end them: <b>Stop</b> in the header, or Monitor, Scheduled nights.</p>` +
       (again.length ? `<p class="lvl warn">${esc(again.join(', '))}: ${again.length > 1 ? 'these cameras have' : 'this camera has'} a schedule already. The new one replaces it: a night that records now goes on, the new choices are for the next night.</p>` : '');
-    if (!await ask({title: nBad ? 'Schedule anyway?' : many ? `Schedule ${tabs.length} cameras?` : 'Schedule every night?', html: top + html.replace(/<tr><td>Stops<\/td>.*?<\/tr>/, '').replace(/<tr><td>After a reboot<\/td>.*?<\/tr>/, ''),
+    if (!await ask({title: nBad ? 'Schedule anyway?' : many ? `Schedule ${tabs.length} cameras?` : 'Schedule the nights?', html: top + html.replace(/<tr><td>Stops<\/td>.*?<\/tr>/, '').replace(/<tr><td>After a reboot<\/td>.*?<\/tr>/, ''),
                     danger: nBad > 0, yes: nBad ? 'Schedule despite the failed checks' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     $('#startMsg').textContent = 'making the schedule…';
     const res = await scheduleAll(tabs, fd);

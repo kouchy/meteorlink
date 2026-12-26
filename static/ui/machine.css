@@ -24,6 +24,7 @@
 .msec .row .btn { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
 .msec .row.fields { align-items: flex-end; }   /* fields with their label above: the button and the note on the line of the fields */
 .msec .row.fields .btn { height: var(--ctl-h); }
+.msec .row.fields label.cb { min-height: var(--ctl-h); }   /* a box on that line: centred on the fields, like the buttons */
 #stTzList { max-height: 22rem; min-width: 24rem; }
 .msec table td { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); vertical-align: middle; }
 .msec table .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }

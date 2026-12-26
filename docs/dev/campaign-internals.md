@@ -171,7 +171,7 @@ Each step in detail: [launch and nightctl](modules/campaign.md#launch-and-nightc
 ## Scheduled nights
 
 A schedule records a night every evening for one camera, from dusk to dawn, between two dates or without end. Start
-makes it (**Schedule**, *Every night*: one `POST /api/schedule` per tab), Monitor lists them and cancels them, the
+makes it (**Schedule**, *Multiple nights*: one `POST /api/schedule` per tab), Monitor lists them and cancels them, the
 Stop button of the header stops nights and cancels schedules in one window (`static/app/schedule.js`). The status
 carries them (`schedules` in `/api/status`), and what is wrong with them as alerts (`schedule.problems`).
 

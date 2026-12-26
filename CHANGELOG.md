@@ -12,7 +12,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   its run gets long); off by default.
 - **Logs**: the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers):
   click a service of the table.
-- **Scheduled nights** (Start, *Schedule: Every night*): a night every evening for a camera, started at dusk and
+- **Scheduled nights** (Start, *Schedule: Multiple nights*): a night every evening for a camera, started at dusk and
   ended at dawn by a scheduler in its own systemd unit, between two dates or without end. Monitor lists the schedules
   with their next night and their last evenings, and cancels them; **Machine, Site** holds the position typed. The night is computed from
   the position of the site (the GPS, or a position typed: `POST /api/machine/site`) for the civil, the nautical or the

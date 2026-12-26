@@ -97,7 +97,7 @@ More, such as the offset of a GPS receiver to measure once: [Time in MeteorLink]
 
 ## The site
 
-**Machine**, **Site** says where the machine is. Only the [scheduled nights](start.md#every-night) use it: dusk and
+**Machine**, **Site** says where the machine is. Only the [scheduled nights](start.md#multiple-nights) use it: dusk and
 dawn are computed from it.
 
 - The **GPS** says it when it has a fix: nothing to do.

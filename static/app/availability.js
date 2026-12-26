@@ -29,7 +29,7 @@ export function updActions() {
   const sch = schedEvery(), mine = sch && fb && fb.scheduled;   // every night: a night started by a schedule does not prevent a new schedule
   const has = !sch && scheduleOf($('#f_cam').value);
   if (sch) loadSchedPreview();   // (asked again only when the camera or the fields of the schedule changed)
-  const why = off || (has ? 'this camera has a schedule (a night every evening): cancel it first (Monitor, Scheduled nights), or choose Every night to change it' : '')
+  const why = off || (has ? 'this camera has a schedule (a night every evening): cancel it first (Monitor, Scheduled nights), or choose Multiple nights to change it' : '')
     || (fb && !mine ? `${fb.camera_name ? 'camera ' + fb.camera_name : 'the camera'} records a ${fb.simulated ? 'simulated ' : ''}night already: stop it first (header), or choose another camera` : '')
     || (!cam ? ($('#f_cam').querySelector('option[data-missing]') ? 'the camera of this tab is not seen by the drivers now: Look again once it is plugged in, or remove its tab'
       : 'no camera: the drivers see none (Camera: Look again once it is plugged in)') : '')

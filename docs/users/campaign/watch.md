@@ -153,7 +153,7 @@ home, to change before a night in the field. These ask you to act:
 
 ## Scheduled nights
 
-A camera that records every night by itself ([Every night](start.md#every-night)) is listed at the top of Monitor,
+A camera that records every night by itself ([Multiple nights](start.md#multiple-nights)) is listed at the top of Monitor,
 under **Scheduled nights**: its period, what it does now (the night to come and when it starts, the night it
 records, what it waits for), and its last evenings: ● recorded, – not recorded (no night for the twilight chosen, no
 camera, no disk), ✕ not recorded to its end. Point at a mark to read why.

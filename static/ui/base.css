@@ -166,6 +166,7 @@ form .row, .row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); 
    row with its labels. As tall as a field when on one line, taller when it wraps. */
 .row > .note.onfield, .fsec .row > .note, .row.fields > .note { align-self: flex-end; padding-block: max(0px, calc((var(--ctl-h) - 1lh) / 2)); }
 .row > .note:empty { padding-block: 0; }
+.row:has(> .seg) { align-items: center; }   /* a name beside a group of buttons (Schedule): on the middle of the buttons */
 
 /* ---- cards ------------------------------------------------------------------------------------------------------- */
 .tile, .chart, .sumbox, .fmdtbox, details.adv, #r_pvBox, #gt_bar, #ol_bar, #r_right {

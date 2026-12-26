@@ -157,7 +157,7 @@ async function cancelOne(rid) {   // Monitor, the button of a schedule
   poll();
 }
 
-// ---------------- Start: Schedule = Single night / Every night ----------------
+// ---------------- Start: Schedule = Single night / Multiple nights ----------------
 export const SCHED = {every: false, preview: null, sig: '', busy: false};
 export const schedEvery = () => SCHED.every;
 export function schedBody() {   // the part of the request that is the schedule
