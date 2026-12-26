@@ -75,7 +75,7 @@ servers; `dev/test_bare.py` runs Campaign, and a night, on a machine that has Py
 | `video-group` | rec / -, root | Adds the user to group `video`: the service of the dashboard opens USB webcams (V4L2 driver) even when nobody is logged in to the desktop. Needs a reboot. |
 | `gps` | opt / -, root | `gpsd gpsd-clients`, `/etc/default/gpsd` with the device of the receiver, gpsd enabled. The receiver and its speed are found by listening to the serial devices (`gps_detect.py`, run as root, gpsd stopped meanwhile; nothing is sent to them) and proposed as the answers. |
 | `chrony-gps` | opt / -, root | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. The offset of the receiver is `0.0` until it is measured ([how](https://kouchy.github.io/meteorlink/users/install-campaign/#measure-the-offset-of-the-gps)). |
-| `timesource` | rec / -, root | The time source (GPS or NTP servers) chosen from the Machine tab: a program owned by root that this user alone may run, and nothing else. Installing it changes no time source ([detail](#four-steps-in-detail)). |
+| `timesource` | rec / -, root | The time source (GPS, NTP servers, or none: the clock is then set by hand) chosen from the Machine tab: a program owned by root that this user alone may run, and nothing else. Installing it changes no time source ([detail](#four-steps-in-detail)). |
 | `cpu` | rec / -, root | `/usr/local/sbin/meteorlink-cpu` (from `system/`, owned by root), `/etc/polkit-1/rules.d/50-meteorlink-cpu.rules` (this user, and nobody else, may run it through `pkexec`) and `meteorlink-cpu.service`, which sets the choice again at boot. It is how the Machine tab chooses the mode of the processor and its highest frequency. Installing it changes nothing. |
 | `power` | opt / -, root | `/usr/local/sbin/meteorlink-power` (from `system/`, owned by root) and `meteorlink-power.service`: measures the power of a Raspberry Pi 5 (its board) or of an Intel or AMD processor (RAPL) every 5 s, or as often as an open page asks (0.5 s at least), for the tile *Power* of Monitor. Linux keeps these measures for root. It changes nothing; the group of the user may only tell it how often to measure. |
 | `linger` | req / req | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
@@ -109,11 +109,12 @@ servers; `dev/test_bare.py` runs Campaign, and a night, on a machine that has Py
 - `/usr/local/sbin/meteorlink-timesource`, owned by root, and the package `pkexec`;
 - `/etc/polkit-1/rules.d/50-meteorlink-timesource.rules`: this user, and nobody else, may run that program through
   `pkexec` without a password, as root and as nobody else (the rule checks the target user too). The program accepts
-  nothing but the choice of the time source;
+  nothing but the choice of the time source and, when that choice is *manual* (no source is followed), a number of
+  seconds to move the clock by: whoever may use the Machine tab may then set the clock of the machine;
 - `/etc/NetworkManager/dispatcher.d/20-chrony-dhcp`: the NTP servers a network gives through DHCP are written
   `noselect`, only watched.
 
-Installing it changes no time source. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. Removing it offers to
+Installing it changes no time source and no clock. Test: `pkexec /usr/local/sbin/meteorlink-timesource check`. Removing it offers to
 put chrony back on the GPS with the servers of Ubuntu.
 
 **`power-key`**: in the field the button is pressed by mistake, and GNOME switches the machine off 60 s later. The step

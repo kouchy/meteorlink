@@ -818,14 +818,16 @@ remove_chrony_gps() {
 }
 
 # ================================================================================================================ #
-# timesource: the Machine tab chooses the time source (GPS or NTP servers). Only this program, installed as root,
-# writes in /etc/chrony; a polkit rule lets this user, and nobody else, run it through pkexec without a password.
-# Installing it changes no time source: it only makes the choice possible from the page.
+# timesource: the Machine tab chooses the time source (GPS, NTP servers, or none: the clock is then set by hand).
+# Only this program, installed as root, writes in /etc/chrony and sets the clock; a polkit rule lets this user, and
+# nobody else, run it through pkexec without a password. Installing it changes no time source and no clock: it only
+# makes the choice possible from the page.
 # ================================================================================================================ #
 gen_ts_rule() {
     cat << EOF
 // Allow user $ME to run $TS_PROG as root through pkexec, without a password: the Machine tab of MeteorLink chooses
-// the time source of chrony with it (GPS or NTP servers). That program accepts nothing else (see its header).
+// the time source of chrony with it (GPS, NTP servers, or none: the clock is then set by hand, with this program
+// too). That program accepts nothing else (see its header).
 // Written by the install.sh of MeteorLink; polkit reloads its rules by itself.
 polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.policykit.exec" &&

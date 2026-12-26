@@ -280,8 +280,10 @@ milliseconds each step took on the machine (`read`, `disk`, `image`, `pack`).
 | `POST /api/machine/cores` | `mode`, `cores` | `mode`: `off`, `automatic` or `manual`; `cores`: ids, for `manual`. For the nights started after it |
 | `GET /api/machine/site` | | the position of the site: `typed` (`lat`, `lon`, `alt`, `force`), `gps` (its fix, or null), `used` (the one a schedule would use now, with its `source`: `gps`, `typed`, `typed (forced)`, `last gps fix`), `why_none` |
 | `POST /api/machine/site` | `lat`, `lon`, `alt`, `force`; or `clear: true` | the position typed, in degrees (north and east positive) and metres. Used when the GPS has no fix, or always with `force` |
-| `GET /api/machine/timesource` | | the time source chosen and what chrony sees |
-| `POST /api/machine/timesource` | `mode`, `servers` | `mode`: `gps` or `internet`; `servers`: `null` (those of Ubuntu) or 1 to 8 addresses. Refused during a night (409) |
+| `GET /api/machine/timesource` | | the time source chosen and what chrony sees; `clock`: what a clock set by hand is worth (`manual`, `valid`, `why`, `set`: the last setting), `can_set`, `why_not_set` |
+| `POST /api/machine/timesource` | `mode`, `servers` | `mode`: `gps`, `internet` or `manual` (no source is followed, the clock is set by hand); `servers`: `null` (those of Ubuntu) or 1 to 8 addresses. Refused during a night (409) |
+| `GET /api/machine/clock` | | `utc`: the clock of the machine now, in seconds; `token`: to send back with the setting. A page asks it a few times to measure how far the clock of its device is |
+| `POST /api/machine/clock` | `offset_s`, `uncertainty_s`, `by`, `token` | moves the clock by `offset_s` seconds (what the device, or a watch, says minus what the machine says), in manual mode only. `uncertainty_s`: how sure the measure is (0 to 60); `by`: `device` or `typed`; `token`: the one of the measure. Refused (409) when the measure is older than 5 min, was made before the last setting of the clock or change of the source, or by another run of the dashboard; and during a night |
 | `POST /api/machine/indexer` | `enable`, `force` | the file indexer of GNOME, on or off |
 | `POST /api/machine/indexer/flush` | `force` | empty its cache |
 

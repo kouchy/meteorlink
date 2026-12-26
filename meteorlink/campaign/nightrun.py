@@ -62,7 +62,7 @@ FMDT_END_MAX_S = 600       # an FMDT still there this long after its end was ask
 FMDT_PERIOD_DEAF_S = 120   # a run still there this long after its periodic restart was asked: said, and asked again later
 GPS_RETRY_S = 30
 CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s": another period, for the tests; no field of Start sets it)
-# time/chrony_<launch>.csv: when (UTC of the machine), the source chosen in Campaign (gps | internet | both | none),
+# time/chrony_<launch>.csv: when (UTC of the machine), the source chosen in Campaign (gps | internet | manual | both | none),
 # then the 14 values of `chronyc -c tracking` (system_offset_s > 0: the clock of the machine is slow of the source)
 CLOCK_COLS = ("utc,source_chosen,ref_id,ref_name,stratum,ref_time,system_offset_s,last_offset_s,rms_offset_s,freq_ppm,"
               "residual_freq_ppm,skew_ppm,root_delay_s,root_dispersion_s,update_interval_s,leap_status")

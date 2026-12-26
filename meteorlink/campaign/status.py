@@ -483,6 +483,17 @@ def clock_rtc_alert(clock):
              "a line 'rtcsync' to that file, then restart chrony (not during a night)" % clock.get("chrony_conf"), "clock|rtc")]
 
 
+def clock_manual_alert(clock):
+    """[(level, message, key)]: Manual is chosen, yet chrony says the clock is synchronized: it goes by a source (one
+    MeteorLink does not manage, or the last one it had before Manual) and would undo a clock set by hand."""
+    if not clock.get("available") or clock.get("leap") != "Normal" or clock.get("chosen") != "manual" \
+            or str(clock.get("reference")).startswith("7F7F0101"):   # ('local' in chrony.conf: its own clock, no source)
+        return []
+    return [("warn", "manual time source chosen, yet chrony says the clock is synchronized (selected: %s): it has a source "
+             "MeteorLink does not manage, or was not restarted. Choose Manual again (Machine tab, Chrony)" % clock.get("selected_source"),
+             "clock|manual-sync")]
+
+
 def build_status():
     """What Monitor, Start and the header show: the machine (clock, GPS, system, disks) and, in cameras, a block per
     camera Monitor shows (the night of its runner: night, acq, fmdt, meteors, disk...). The keys of the first block
@@ -596,6 +607,9 @@ def build_status():
     if clock.get("available"):
         if clock["leap"] != "Normal":
             alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")
+        elif clock.get("chosen") == "manual":   # (chrony says the clock is synchronized: it should follow nothing)
+            for a in clock_manual_alert(clock):
+                alert(*a[:2], key=a[2])
         elif clock.get("chosen") in ("both", "none"):
             alert("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", key="clock|choice")
         elif clock.get("follows_choice") is False:

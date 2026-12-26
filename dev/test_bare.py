@@ -134,7 +134,7 @@ def main(tmp):
         check("nothing wrong is said of a machine that only lacks what is optional", said == [], said)
         check("the GPS is shown only where one is set up", st.get("gps", {}).get("here") is GPS_SET_UP, st.get("gps"))
         for path in ("/api/defaults", "/api/cameras", "/api/preflight", "/api/clock", "/api/machine", "/api/storage", "/api/machine/checks",
-                     "/api/machine/net", "/api/machine/cpu", "/api/machine/cores", "/api/machine/timesource", "/api/sounds", "/api/units",
+                     "/api/machine/net", "/api/machine/cpu", "/api/machine/cores", "/api/machine/timesource", "/api/machine/clock", "/api/sounds", "/api/units",
                      "/api/fmdt/presets", "/api/camera/presets", "/api/replay/sources", "/api/log", "/", "/app/main.js"):
             try:
                 with urllib.request.urlopen("http://127.0.0.1:%d%s" % (port, path), timeout=60) as r:
@@ -151,6 +151,13 @@ def main(tmp):
         check("no numpy: no sound, and the page says why", snd["catalog"] == [] and "numpy" in snd["why_none"], snd.get("why_none"))
         ts = call("/api/machine/timesource")[1]
         check("time source: says whether a GPS is set up", ts["gps"]["configured"] is GPS_SET_UP and ts["chrony"] is False, ts)
+        check("time source: says what a clock set by hand is worth, and whether it can be set",
+              set(ts["clock"]) >= {"manual", "valid", "why", "set"} and isinstance(ts["can_set"], bool), ts)
+        ck = call("/api/machine/clock")[1]
+        check("the clock of the machine and a token are given to the page", abs(ck["utc"] - time.time()) < 5 and isinstance(ck["token"], str) and ":" in ck["token"], ck)
+        code, r = call("/api/machine/clock", {"offset_s": "1", "uncertainty_s": 0.01, "by": "device", "token": ck["token"]})   # (never a
+        # setting that could be applied: this test runs on real machines)
+        check("a setting of the clock that is not a number is refused", code == 400 and "offset_s" in r.get("error", ""), (code, r))
         pf = call("/api/preflight?camera=bare%3Acam0")[1]["checks"]
         levels = {c["name"]: c["level"] for c in pf if not c["name"].startswith("Folder ")}
         bad = [c for c in pf if c["level"] == "error" and c["name"] in levels and not (GPS_SET_UP and c["name"] == "GPS")]

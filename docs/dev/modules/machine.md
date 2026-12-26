@@ -492,22 +492,97 @@ This module only **reads** the files of chrony (`config()`) and what `chronyc` s
 by `system/meteorlink-timesource`, a small program installed as root (install step `timesource`) and run through
 `pkexec`, as [for the processor](#a-change-that-needs-root):
 
-- `meteorlink-timesource set gps|internet ubuntu|<address>,...`: `ubuntu` is the servers that came with the system;
-  1 to 8 addresses take their place.
+- `meteorlink-timesource set gps|internet|manual ubuntu|<address>,...`: `ubuntu` is the servers that came with the
+  system; 1 to 8 addresses take their place.
 - The source that is not chosen stays watched (`noselect`): chrony shows its offset but never follows it. The
-  servers a network gives through DHCP are only watched, whatever the choice.
-- It refuses during a night (chrony is restarted, which may step the clock), with the same test as
-  `night_running()` here, so that the page and the program agree. It puts the files back when chrony does not
-  restart.
-- Two changes are at least 10 s apart (429).
+  servers a network gives through DHCP are only watched, whatever the choice. `manual`: every source is watched.
+- `meteorlink-timesource settime <seconds>` moves the clock by that much, then sets the hardware clock from it
+  (`hwclock --systohc`) and has chrony forget what it measured before. `meteorlink-timesource keeprtc` only sets
+  the hardware clock. Both in manual mode only: chrony would undo the first, and has the kernel do the second
+  when it follows a source. Manual is read in the files this program manages; a source written in another file
+  of chrony is seen only once chrony follows it (`chronyc sources`), and the clock is then not set either, nor
+  when chrony runs and does not answer. The clock is not set either while chrony still says it is synchronized
+  to a source (`chronyc tracking`, which goes on saying so long after the source is gone): `set manual` restarts
+  chrony whenever it goes by a source, also when no file changes, and chrony then says nothing of the clock.
+  A refusal says whether something was done all the same (`touched`: files written, chrony asked to restart);
+  the answer to `set manual` says what chrony went by until then (`went_by`).
+- It refuses during a night (chrony is restarted, which may step the clock; the clock is moved), with the same
+  test as `night_running()` here, so that the page and the program agree. `keeprtc` alone runs during a night. It
+  puts the files back when chrony does not restart.
+- Two changes of the source are at least 10 s apart (429).
 
 ```python
 from meteorlink.machine import timesource
 
-timesource.config()["mode"]          # "gps", "internet", "both" or "none": what the files of chrony say
-st = timesource.state()              # and what chronyc sees; st["can_change"], st["why_not"]
+timesource.config()["mode"]          # "gps", "internet", "manual", "both" or "none": what the files of chrony say
+st = timesource.state()              # and what chronyc sees; st["can_change"], st["why_not"], st["clock"]
 code, answer = timesource.change({"mode": "gps", "servers": None})   # POST /api/machine/timesource
 ```
+
+### A clock set by hand
+
+In manual mode chrony follows nothing and says nothing of the clock (`Not synchronised`): MeteorLink keeps its own
+note of it, `manual_time.json` in the state folder.
+
+- **Setting.** The page asks `GET /api/machine/clock` a few times and compares with the clock of its device: the
+  answer with the shortest round trip gives the difference, and half that round trip how sure it is. It sends the
+  difference (`POST /api/machine/clock`), not a time: a difference stays true while the request travels and while
+  the root program starts. The `token` of the measure names the run of Campaign that gave it and dates it by the
+  monotonic clock of the machine. A measure of another run, older than 5 min, or made before the last time the
+  clock may have been moved (a setting or a change of the source, tried or done) is refused: no difference is
+  applied twice, nor to a clock that is not the one that was measured.
+- **The note.** `set`: when, by what (`device`, `typed`, or `chrony` when manual is chosen while chrony is
+  synchronized: the clock is then as chrony left it), by how much, how sure. `history`: the last 20 settings.
+  `seen`: the last time the clock was seen good, noted every 10 min, and the run of the machine it was seen in.
+  `off_s`, `restarts`: since the setting, the time between the last time seen before a restart and the start of
+  the machine (its clock was then kept by the hardware clock alone, which drifts much more). `rtc_ok`: the
+  hardware clock was set from the clock the last time it was tried. `lost`: why the clock cannot be trusted any
+  more.
+- **What it is worth.** `manual_clock(mode, note)` says `valid` when the mode is manual, the clock was set, and:
+    - in the same run of the machine, it does not say a time before the last one seen;
+    - after a restart, the machine has a hardware clock, that clock had been set from the clock, and the machine
+      **started** after the last time seen. A clock that started before and ran past that time since is late by as
+      long as the machine was off.
+
+  A machine without a clock battery that loses its power starts again from an old date: the clock is then to be
+  set again. What is found wrong is written in the note (`lost`) and stays wrong until a new setting. Choosing a
+  source again ends what was set by hand: back in manual, the clock is to be set, unless chrony is synchronized
+  at that moment (the clock is then noted as set by chrony). The same whenever Manual is chosen while chrony
+  went by a source all the same (one of its own, a server given by a network): noted as set by chrony when it
+  says the clock is synchronized, over when it says nothing. In manual mode, while chrony follows a source or
+  still says the clock is synchronized to one, the clock is neither valid nor set (`can_set`), and that is the
+  reason told: no setting by hand can then be more recent than what chrony says. A note damaged by a power cut
+  is no note.
+- **When it fails.** Before the root program is asked to set the clock, or to change the source while a clock set
+  by hand is at stake (Manual is left, or asked), the note is marked `lost`. It is taken back only when it is
+  sure that the setting still stands: the program refused without doing anything (it says so: `touched`), or
+  Manual was asked again and the program found chrony going by no source (`went_by`). A dashboard stopped
+  meanwhile, an answer that does not come, a restart of chrony that fails half way, a note that cannot be written
+  afterwards: all leave a clock that is to be set again, never a setting that passes for good. When the note
+  cannot be written beforehand, nothing is done.
+- **The watch.** `tick()`, every minute in Campaign (`start()`), notes the time seen, writes `lost` (also when it
+  finds a source chosen without the page, unless a change is in progress), and has the hardware clock set again
+  from the clock every hour (`keeprtc`; every 5 min while it fails): in manual mode nothing else does, and the
+  machine starts from that clock after a restart. A clock that cannot be trusted is neither noted as seen nor
+  copied.
+- **The program installed.** It carries a `LEVEL`; `helper_level()` reads it in the file installed. A program of
+  before the manual mode (no level) still changes the source; Manual and the setting are refused with it, and the
+  page says to run the install step again.
+- **The rest of the dashboard.** The roles count on the monotonic clock: a clock set by months logs nobody out,
+  and the date of a login is worked out from the clock when it is shown.
+
+```python
+st = timesource.state()["clock"]     # {"manual", "valid", "why", "set", "age_s", "off_s", "restarts", "rtc", "rtc_set"}
+now = timesource.clock_now()         # GET /api/machine/clock: {"utc", "token"}
+code, answer = timesource.set_clock({"offset_s": 3.25, "uncertainty_s": 0.012, "by": "device", "token": now["token"]})
+```
+
+Limits. Whether the hardware clock kept running while the machine was off cannot be told: a machine that restores
+a saved time at boot (fake-hwclock, systemd-timesyncd) may start after the last time seen and be late all the
+same. A source chosen without the page and undone before the watch looks (a minute), or while Campaign is
+stopped, is not seen: the setting of before stands. The night runner, the scheduler and Monitor do not use
+`manual_clock()` yet: for them a manual clock is still a clock that is not synchronized. Other times the dashboard
+keeps in memory are not moved with the clock.
 
 `campaign/checks.py` uses `config()` too: on a machine that has a GPS, the clock check of the pre-flight warns when the
 GPS is not the source chosen.

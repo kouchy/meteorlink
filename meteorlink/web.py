@@ -278,8 +278,13 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, schedule.preview(q))
 
     def get_timesource(self, q):
-        """/api/machine/timesource: the time source chosen (GPS or Internet) and what chrony uses (timesource.state)."""
+        """/api/machine/timesource: the time source chosen (GPS, Internet or manual) and what chrony uses (timesource.state)."""
         return self.send_json(200, timesource.state())
+
+    def get_machine_clock(self, q):
+        """/api/machine/clock: the clock of the machine now, for a page to measure how far it is from the clock of
+        its device before the clock is set by hand (timesource.clock_now)."""
+        return self.send_json(200, timesource.clock_now())
 
     def get_sounds(self, q):
         """/api/sounds: the settings of the sound mixer, the bank of sounds, the player and the recent events
@@ -454,7 +459,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/status": get_status, "/api/defaults": get_defaults, "/api/cameras": get_cameras, "/api/preflight": get_preflight,
         "/api/clock": get_clock,
         "/api/machine": get_machine, "/api/storage": get_storage, "/api/machine/checks": get_machine_checks, "/api/machine/net": get_machine_net, "/api/machine/net/scan": get_machine_net_scan,
-        "/api/machine/cpu": get_cpu, "/api/machine/cores": get_cores, "/api/machine/timesource": get_timesource,
+        "/api/machine/cpu": get_cpu, "/api/machine/cores": get_cores, "/api/machine/timesource": get_timesource, "/api/machine/clock": get_machine_clock,
         "/api/machine/site": get_site, "/api/schedule": get_schedule, "/api/schedule/preview": get_schedule_preview,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
@@ -547,7 +552,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(camera=p.get("camera") or None),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
-                  "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/cpu": cpu.change,
+                  "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/clock": timesource.set_clock, "/api/machine/cpu": cpu.change,
                   "/api/machine/cores": lambda p: cores.change(p, STATE_DIR),
                   "/api/machine/site": lambda p: site.change(p, checks.GPS.get()), "/api/schedule": schedule.create, "/api/schedule/stop": schedule.stop, "/api/schedule/remove": schedule.remove,
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),

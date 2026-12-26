@@ -80,6 +80,13 @@ def test_hardware_clock():
     check("no rtcsync: a warning that names the file and the line to add",
           len(a) == 1 and a[0][0] == "warn" and a[0][2] == "clock|rtc" and "'rtcsync' in /etc/chrony/chrony.conf" in a[0][1]
           and "not during a night" in a[0][1], a)
+    a = status.clock_manual_alert(dict(CLOCK, chosen="manual", selected_source="192.0.2.7"))
+    check("Manual chosen and chrony says the clock is synchronized: a warning that names what it follows and the way out",
+          len(a) == 1 and a[0][0] == "warn" and a[0][2] == "clock|manual-sync" and "192.0.2.7" in a[0][1] and "Choose Manual again" in a[0][1], a)
+    check("... nothing said when chrony says nothing of the clock, does not answer, or a source is chosen",
+          status.clock_manual_alert(dict(CLOCK, chosen="manual", leap="Not synchronised")) == []
+          and status.clock_manual_alert(dict(CLOCK, chosen="manual", available=False)) == [] and status.clock_manual_alert(CLOCK) == []
+          and status.clock_manual_alert(dict(CLOCK, chosen="manual", reference="7F7F0101 ()")) == [])   # ('local': its own clock)
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(os.path.join(tmp, "rtc", "rtc0"))
         with open(os.path.join(tmp, "chrony.conf"), "w") as f:
@@ -92,8 +99,8 @@ def test_hardware_clock():
 
 
 def test_timesource():
-    st = {"can_change": True, "why_not": None, "gps": {"configured": False}}
-    with mock.patch.object(timesource, "state", lambda: st), mock.patch.object(timesource, "_change", lambda m, s: (200, {"mode": m})), \
+    st = {"can_change": True, "why_not": None, "gps": {"configured": False}, "mode": "internet", "helper_old": False, "followed": None}
+    with mock.patch.object(timesource, "state", lambda *a, **k: st), mock.patch.object(timesource, "_change", lambda m, s, *a, **k: (200, {"mode": m})), \
             mock.patch.dict(timesource.CHANGE, last=-1e9):
         code, r = timesource.change({"mode": "gps"})
         check("no GPS set up: the GPS cannot be chosen, and why", code == 409 and "no GPS is set up" in r["error"], (code, r))

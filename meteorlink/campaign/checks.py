@@ -18,6 +18,7 @@ from meteorlink.campaign.nightname import default_night
 
 CHOSEN_NOTE = {"internet": "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
                "both": "no single time source chosen (GPS and Internet both possible): choose one (Machine tab, Chrony); ",
+               "manual": "manual time source: chrony follows nothing, the clock is set by hand (Machine tab, Chrony); ",
                "none": "no time source can be followed: choose one (Machine tab, Chrony); "}
 
 
@@ -39,7 +40,7 @@ def check_clock():
         offset = float(m.group(1)) * (1 if m.group(2) == "fast" else -1)
     leap = tr.get("Leap status", "?")
     conf = timesource.config()
-    chosen = conf["mode"]   # gps | internet | both | none (Machine tab, section Chrony)
+    chosen = conf["mode"]   # gps | internet | manual | both | none (Machine tab, section Chrony)
     follows = None
     if rc2 == 0 and chosen in ("gps", "internet"):
         follows = (selected == "GPS") if chosen == "gps" else (selected not in (None, "GPS"))

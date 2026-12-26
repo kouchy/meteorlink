@@ -47,6 +47,7 @@ function tsRender() {
   let warn = '';
   if (!s.chrony) warn = 'chronyc does not answer: is chrony running?';
   else if (s.mode === 'both') warn = 'The GPS and the Internet servers can both be followed: chrony chooses by itself. Choose one.';
+  else if (s.mode === 'manual') warn = 'Manual: no source is followed, the clock is set by hand. Choose a source to have it corrected.';
   else if (s.mode === 'none') warn = 'No source can be followed: the clock is not corrected. Choose one.';
   else if (s.dhcp_selectable) warn = `Servers given by the network (DHCP) could be followed: ${esc(s.dhcp.filter(d => d.selectable).map(d => d.name).join(', '))}. Click ${s.mode === 'internet' ? 'Internet' : 'GPS'} again to keep them watched only (install step timesource up to date).`;
   else if (s.mode === 'gps' && !g.reachable) warn = 'The GPS gives no time: the clock is not corrected until it does (the Internet servers are only watched).';

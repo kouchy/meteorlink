@@ -28,6 +28,7 @@ from meteorlink.machine import cpu
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
 from meteorlink.machine import sounds
+from meteorlink.machine import timesource
 from meteorlink import roles
 
 from meteorlink.core import CFG, HERE, STATE_DIR, Server, hold_lock
@@ -85,6 +86,7 @@ def main(argv=None):
     machine.keep_awake_state = lambda: dict(sounds.KEEP_AWAKE)
     sounds.start()
     cpu.start()   # the choice "performance during the nights" follows the nights
+    timesource.start()   # a clock set by hand: the time seen is noted, the hardware clock is set from it
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     srv = Server((a.bind, a.port), Handler)
     _, err = config_error()

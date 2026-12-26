@@ -1,11 +1,20 @@
 #!/usr/bin/python3 -I
-"""Choose the time source of chrony: the GPS, or NTP servers. Run as root by MeteorLink through pkexec.
+"""Choose the time source of chrony: the GPS, NTP servers, or none (the clock is then set by hand). Run as root by
+MeteorLink through pkexec.
 
     meteorlink-timesource set gps      ubuntu|ADDRESS[,ADDRESS...]
     meteorlink-timesource set internet ubuntu|ADDRESS[,ADDRESS...]
+    meteorlink-timesource set manual   ubuntu|ADDRESS[,ADDRESS...]   no source is followed: the clock is set by hand
+    meteorlink-timesource settime SECONDS   manual only: the clock is moved by that much (+ forward, - back), then
+                                            the clock the machine keeps while it is off is set from it
+    meteorlink-timesource keeprtc           manual only: that clock is set again from the clock of the system
     meteorlink-timesource check        changes nothing: proves that it runs, and as root (install test)
 
 The source that is not chosen stays watched (noselect): chrony shows its offset but never follows it.
+Manual: every source is watched, so chrony never undoes the time set by hand; it keeps correcting the rate of the
+clock by what it learnt while it followed a source. The clock is moved by a difference, not set to a time: a time
+would be late by as long as it took to get here. Once the clock is set by hand nothing sets the clock the machine
+keeps while it is off (the kernel does it only while chrony follows a source), hence keeprtc.
 "ubuntu": the NTP servers that came with the system. Addresses: these servers take their place.
 The servers that a network gives through DHCP (/run/chrony-dhcp, a phone sharing its connection...) are only
 watched, whatever the choice: the network plugged in never chooses the time source. The install step timesource
@@ -14,11 +23,15 @@ also replaces the script of NetworkManager that writes them, so that the next on
 This program is the only thing MeteorLink runs as root, so it takes nothing on trust:
 - it runs as root only (euid 0) and has no option that changes where it writes (the tests call main() with a
   folder of their own, from Python);
-- two words and a list of addresses checked letter by letter; three files it knows by name, in root's folders;
+- two words and a list of addresses checked letter by letter, or one word and a number of seconds checked digit by
+  digit; three files it knows by name, in root's folders; the programs it runs are named in full, without a shell;
 - no shell, no environment (python3 -I, pkexec), umask 022, files created with O_EXCL | O_NOFOLLOW, one run at a
   time (lock in /run);
-- it refuses to act while a night runs (chrony is restarted, which may step the clock), and puts the files back
-  when chrony does not restart.
+- it refuses to act while a night runs (chrony is restarted, which may step the clock; the clock is moved), and
+  puts the files back when chrony does not restart. keeprtc alone runs during a night: it moves no clock a night reads;
+- the clock is never set outside the years 2025 to 2099, nor while chrony follows a source, nor while it may
+  follow one of the sources this program manages (the three files, those of DHCP). A source written in another
+  file of chrony is not seen until chrony follows it.
 
 Installed by `install/install.sh --only timesource` as /usr/local/sbin/meteorlink-timesource, with the polkit rule
 that lets one user run it, as root only. Standard library only; it imports nothing of MeteorLink.
@@ -31,6 +44,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 GPS_CONF = "etc/chrony/conf.d/gps.conf"                           # written by the install step chrony-gps
 UBUNTU = "etc/chrony/sources.d/ubuntu-ntp-pools.sources"          # comes with the chrony package
@@ -44,10 +58,40 @@ MAX_SERVERS = 8
 LOCK = "/run/meteorlink-timesource.lock"
 NIGHT_PROGRAMS = ("basler_meteor_night", "nightrun.py", "run_night.sh")   # a night is running while one of them runs
 SYSTEMCTL_TIMEOUT = 30
+LEVEL = 2                                                         # what MeteorLink may ask of the program installed
+                                                                  # (timesource.helper_level): 2 = manual, settime, keeprtc
+RTC_DIR = "sys/class/rtc"                                         # the clocks the machine keeps while it is off
+SECONDS = re.compile(r"([+-]?)([0-9]{1,10})(?:\.([0-9]{1,6}))?")
+EARLIEST, LATEST = 1735689600, 4102444800                         # 2025-01-01 and 2100-01-01 UTC: never set outside
+HWCLOCK = ("usr/sbin/hwclock", "sbin/hwclock")
+CHRONYC = "/usr/bin/chronyc"
+NOT_INSTALLED = "%s is not installed"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+USAGE = ("usage: meteorlink-timesource set gps|internet|manual ubuntu|ADDRESS[,ADDRESS...]  or  settime SECONDS  or  "
+         "keeprtc  or  check")
 
 
 class Refused(Exception):
-    pass
+    touched = False   # nothing was changed
+
+
+class Touched(Refused):
+    """Refused after files were written or chrony was asked to restart: the clock may have been moved by chrony."""
+    touched = True
+
+
+def answer(argv, **test):
+    """(exit code, what is printed): the answer of main(), or why it refused; touched: something may have changed
+    all the same."""
+    try:
+        return 0, main(argv, **test)
+    except Refused as e:
+        return 1, {"ok": False, "error": str(e), "touched": e.touched}
+    except OSError as e:
+        return 1, {"ok": False, "error": "%s: %s" % (type(e).__name__, e), "touched": bool(ACTED)}
+
+
+ACTED = []   # what main() started changing (files, clock): an error after that is not a plain refusal
 
 
 def address(a):
@@ -102,8 +146,10 @@ def rewrite(text, kinds, on):
 
 
 def read(path):
+    """The text of a file, None when it is not there. Bytes that are not UTF-8 (a comment typed in another encoding)
+    come back as they were when the file is written again."""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
             return f.read()
     except FileNotFoundError:
         return None
@@ -116,7 +162,7 @@ def create(path, text):
     except FileNotFoundError:
         pass
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
@@ -151,6 +197,8 @@ def plan(root, mode, servers):
         out[ubuntu_path] = ubuntu_text
     if mode == "internet" and servers is None and not ubuntu_n:
         raise Refused("the NTP servers of Ubuntu are not there (%s): give the address of a server" % ("/" + UBUNTU))
+    if mode == "manual" and not (gps_n or ubuntu_n or servers):
+        raise Refused(NO_SOURCE)
     custom = read(custom_path)
     if custom is not None and not custom.startswith(MARK):
         raise Refused("%s was not written by this program: it is left alone, nothing done" % ("/" + CUSTOM))
@@ -159,7 +207,7 @@ def plan(root, mode, servers):
             out[custom_path] = None
     else:   # built here, never through select(): an address is the second word and nothing else
         out[custom_path] = MARK + "".join("server %s iburst%s\n" % (a, "" if mode == "internet" else " noselect") for a in servers)
-    for path in dhcp_files(root):   # only watched, in both modes
+    for path in dhcp_files(root):   # only watched, in every mode
         text, n = rewrite(read(path) or "", ("server", "pool", "peer"), False)
         if n:
             out[path] = text
@@ -175,6 +223,100 @@ def dhcp_files(root):
         return []
     return [os.path.join(d, n) for n in names if n.endswith(".sources") and not n.startswith(".")
             and os.path.isfile(os.path.join(d, n)) and not os.path.islink(os.path.join(d, n))]
+
+
+NO_SOURCE = ("this program knows no source of chrony on this machine (/%s, /%s, /%s): it cannot tell that chrony "
+             "follows none, the clock is not set by hand here" % (GPS_CONF, UBUNTU, CUSTOM))
+
+
+def not_manual(root):
+    """None when no source can be followed (what 'set manual' wrote), else why the clock is not set by hand: chrony
+    would undo it. The same files as plan(), and the same reading of their lines as rewrite()."""
+    def lines(path, kinds):
+        return [(path, "noselect" not in w) for w in (line.split() for line in (read(path) or "").splitlines())
+                if w and w[0].lower() in kinds]
+    own = [x for rel, kinds in ((GPS_CONF, ("refclock",)), (UBUNTU, ("pool", "server")), (CUSTOM, ("pool", "server")))
+           for x in lines(os.path.join(root, rel), kinds)]
+    dhcp = [x for path in dhcp_files(root) for x in lines(path, ("server", "pool", "peer"))]
+    free = sorted({os.path.relpath(path, root) for path, selectable in own + dhcp if selectable})
+    if free:
+        return "chrony may follow a source (/%s): the clock is set by hand in manual mode only, choose Manual first" % ", /".join(free)
+    return None if own else NO_SOURCE
+
+
+def nanoseconds(text):
+    """'-3.25' -> -3250000000: a number of seconds, sign, digits and at most 6 decimals, read without a float."""
+    m = SECONDS.fullmatch(text)
+    if not m:
+        raise Refused("not a number of seconds: %r (digits, 6 decimals at most)" % text[:40])
+    ns = int(m.group(2)) * 10 ** 9 + int((m.group(3) or "").ljust(9, "0"))
+    return -ns if m.group(1) == "-" else ns
+
+
+def command(argv, timeout):
+    """(it ended well, what it said) of a program of the system named in full, without a shell."""
+    try:
+        r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                           errors="replace", timeout=timeout, env=ENV)
+        return r.returncode == 0, r.stdout.strip()[-20000:]
+    except FileNotFoundError:
+        return False, NOT_INSTALLED % argv[0]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+
+
+def following(run):
+    """The source chrony follows now ('*' in `chronyc sources`), wherever it is written; None when it follows none,
+    is not running or is not installed any more (nothing would undo a clock set by hand). A chrony that runs and
+    does not say is not taken for one that follows nothing."""
+    ok, out = run([CHRONYC, "-n", "-c", "sources"], 5)
+    if not ok:
+        if "Cannot talk to daemon" in out or out == NOT_INSTALLED % CHRONYC:
+            return None
+        raise Refused("chrony does not say what it follows (%s): nothing done, try again" % (out[-200:] or "no answer"))
+    for line in out.splitlines():
+        f = line.strip().split(",")
+        if len(f) > 2 and f[0] in ("^", "=", "#") and f[1] == "*":
+            return f[2][:80]
+    return None
+
+
+def synchronized(run):
+    """chrony says the clock is synchronized to a source (`chronyc tracking`), as it goes on doing with the last one
+    it followed, long after it stopped following it. Its own clock ('local' in chrony.conf, 7F7F0101) is no source.
+    False when chrony is not running; a chrony that runs and does not say is not taken for one that says no."""
+    ok, out = run([CHRONYC, "-n", "-c", "tracking"], 5)
+    f = (out.strip().splitlines() or [""])[-1].split(",")
+    if not ok or len(f) < 3:
+        if not ok and ("Cannot talk to daemon" in out or out == NOT_INSTALLED % CHRONYC):
+            return False
+        raise Refused("chrony does not say whether the clock is synchronized (%s): nothing done, try again" % (out[-200:] or "no answer"))
+    return f[-1] != "Not synchronised" and f[0] not in ("00000000", "7F7F0101")   # (Normal, or a leap second announced)
+
+
+def keep_rtc(root, run):
+    """The clock the machine keeps while it is off is set from the clock of the system: (True, ""), (False, why), or
+    (None, "") on a machine that has none. --noadjfile: /etc/adjtime is neither read nor written."""
+    try:
+        if not os.listdir(os.path.join(root, RTC_DIR)):
+            return None, ""
+    except OSError:
+        return None, ""
+    prog = next((p for p in HWCLOCK if os.access(os.path.join(root, p), os.X_OK)), None)
+    if prog is None:
+        return False, "hwclock is not installed (package util-linux-extra, or util-linux)"
+    ok, out = run(["/" + prog, "--systohc", "--utc", "--noadjfile"], 20)
+    return (True, "") if ok else (False, out[-300:] or "hwclock failed")
+
+
+def forget(run):
+    """chrony drops what it measured of its sources before the clock was moved, and asks each of them once now:
+    what it shows of them is then about the clock as it is. They are only watched: nothing follows. False when
+    chrony does not answer (not running: nothing to forget)."""
+    ok, _ = run([CHRONYC, "reset", "sources"], 5)
+    if ok:
+        run([CHRONYC, "burst", "1/2"], 5)
+    return bool(ok)
 
 
 def night_running(proc="/proc"):
@@ -234,42 +376,89 @@ def apply(files, restart):
         except OSError:
             left.append(path)
     if left:
-        raise Refused("chrony did not restart with the new source (%s), and these files could not be put back: %s"
+        raise Touched("chrony did not restart with the new source (%s), and these files could not be put back: %s"
                       % (out, ", ".join(left)))
     again, _ = restart_chrony()
-    raise Refused("chrony did not restart with the new source (%s): the files were put back as they were%s"
+    raise Touched("chrony did not restart with the new source (%s): the files were put back as they were%s"
                   % (out, "" if again else ", and chrony did not restart either: look at 'systemctl status chrony'"))
 
 
-def main(argv, root=None):
-    """root: a folder standing for / (the tests, which call this function from Python); chrony is then not touched
-    and no night is looked for. From the command line it is always / and the program must run as root."""
+def main(argv, root=None, clock=None, run=None, night=False):
+    """root: a folder standing for / (the tests, which call this function from Python); chrony is then not touched,
+    a night runs when night says so, the clock is clock[0] (nanoseconds, moved in place of the clock of the
+    machine) and the programs go to run(argv, timeout) in place of being run. From the command line it is always
+    /, the nights and the clock of the machine, the programs of the system, and the program must run as root."""
     os.umask(0o022)
+    del ACTED[:]
     test = root is not None
     if not test and os.geteuid() != 0:
         raise Refused("must run as root (MeteorLink runs it through pkexec)")
     if argv == ["check"]:
         return {"ok": True, "root": os.geteuid() == 0}
-    if len(argv) != 3 or argv[0] != "set" or argv[1] not in ("gps", "internet"):
-        raise Refused("usage: meteorlink-timesource set gps|internet ubuntu|ADDRESS[,ADDRESS...]  or  check")
-    mode, servers = argv[1], addresses(argv[2])
+    job = argv[0] if argv else None
+    if not (job == "set" and len(argv) == 3 and argv[1] in ("gps", "internet", "manual")
+            or job == "settime" and len(argv) == 2 or argv == ["keeprtc"]):
+        raise Refused(USAGE)
+    servers = addresses(argv[2]) if job == "set" else None
+    by = nanoseconds(argv[1]) if job == "settime" else 0
+    if test:
+        run = run or (lambda argv, timeout: (False, "not run, a test: as if 506 Cannot talk to daemon"))
+    else:
+        clock, run = None, command   # (never the ones of a test)
     lock = None
     if not test:
         lock = open(LOCK, "a")
         fcntl.flock(lock, fcntl.LOCK_EX)   # one change at a time; released when the program ends
-        if night_running():
-            raise Refused("a night is running: the time source is not changed during a night")
-    changed, restarted = apply(plan(root or "/", mode, servers), restart=not test)
-    return {"ok": True, "mode": mode, "servers": servers, "changed": [os.path.relpath(p, root or "/") for p in changed],
-            "restarted": restarted}
+        night = night_running()
+    if job != "keeprtc" and night:
+        raise Refused("a night is running: the %s during a night" % ("time source is not changed" if job == "set" else "clock is not set"))
+    if job == "set":
+        files, went = plan(root or "/", argv[1], servers), None
+        if argv[1] == "manual":   # what chrony goes by now, before anything is changed: a clock set by hand before is
+            try:                  # then over, and the caller is told
+                went = following(run) or ("the last source it had" if synchronized(run) else None)
+            except Refused:
+                went = "what it does not say (it does not answer)"
+        ACTED.append("files")
+        changed, restarted = apply(files, restart=not test)
+        if went and not restarted:   # the files said manual already: chrony was not restarted since they were written, or
+            # has a source of its own
+            ok, out = run(["/usr/bin/systemctl", "restart", "chrony.service"], SYSTEMCTL_TIMEOUT)
+            if not ok:
+                raise Touched("chrony follows %s although its files let it follow no source, and it did not restart: %s" % (went, out[-300:]))
+            restarted = True
+        return {"ok": True, "mode": argv[1], "servers": servers, "changed": [os.path.relpath(p, root or "/") for p in changed],
+                "restarted": restarted, "went_by": went}
+    why = not_manual(root or "/")
+    if why:
+        raise Refused(why)
+    name = following(run)
+    if name:
+        raise Refused("chrony follows a source (%s) although the files this program manages let it follow none: it would undo a "
+                      "clock set by hand. Choose Manual again; if it goes on, that source is written in another file of chrony" % name)
+    if job == "settime" and synchronized(run):   # (a setting made now would later pass for the time chrony left)
+        raise Refused("chrony still says the clock is synchronized to a source, the last one it followed: it was not restarted "
+                      "since Manual was chosen. Choose Manual again, then set the clock")
+    if job == "keeprtc":
+        rtc, error = keep_rtc(root or "/", run)
+        if rtc is False:
+            raise Refused("the clock the machine keeps while it is off was not set: %s" % error)
+        return {"ok": True, "rtc": rtc}
+    now = clock[0] if test else time.clock_gettime_ns(time.CLOCK_REALTIME)
+    if not EARLIEST * 10 ** 9 <= now + by < LATEST * 10 ** 9:
+        raise Refused("the clock would say %s: outside the years 2025 to 2099, nothing done"
+                      % time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime((now + by) // 10 ** 9)))
+    ACTED.append("clock")
+    if test:
+        clock[0] = now + by
+    else:   # (read again: as little time as can be between the reading and the setting)
+        time.clock_settime_ns(time.CLOCK_REALTIME, time.clock_gettime_ns(time.CLOCK_REALTIME) + by)
+    after = clock[0] if test else time.clock_gettime_ns(time.CLOCK_REALTIME)
+    rtc, error = keep_rtc(root or "/", run)
+    return {"ok": True, "moved_s": by / 1e9, "utc": after / 1e9, "rtc": rtc, "rtc_error": error, "chrony": forget(run)}
 
 
 if __name__ == "__main__":
-    try:
-        print(json.dumps(main(sys.argv[1:])))
-    except Refused as e:
-        print(json.dumps({"ok": False, "error": str(e)}))
-        sys.exit(1)
-    except OSError as e:
-        print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))
-        sys.exit(1)
+    code, said = answer(sys.argv[1:])
+    print(json.dumps(said))
+    sys.exit(code)
