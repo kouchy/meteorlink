@@ -70,6 +70,27 @@ def test_preflight(tmp):
     check("no chrony, no FMDT: two warnings, the night can be recorded", (L["Clock (chrony)"], L["FMDT"]) == ("warn", "warn") and "GPS" not in L, L)
 
 
+def test_hardware_clock():
+    """Monitor says it when chrony does not set the clock the machine keeps while it is off."""
+    from meteorlink.campaign import status
+    check("chrony sets the hardware clock, or it is not known: nothing said",
+          status.clock_rtc_alert(dict(CLOCK, rtc_kept=True)) == [] and status.clock_rtc_alert(dict(CLOCK, rtc_kept=None)) == []
+          and status.clock_rtc_alert(CLOCK) == [])
+    a = status.clock_rtc_alert(dict(CLOCK, rtc_kept=False, chrony_conf="/etc/chrony/chrony.conf"))
+    check("no rtcsync: a warning that names the file and the line to add",
+          len(a) == 1 and a[0][0] == "warn" and a[0][2] == "clock|rtc" and "'rtcsync' in /etc/chrony/chrony.conf" in a[0][1]
+          and "not during a night" in a[0][1], a)
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "rtc", "rtc0"))
+        with open(os.path.join(tmp, "chrony.conf"), "w") as f:
+            f.write("makestep 1 3\n")
+        real = timesource.config
+        with mock.patch.object(timesource, "config", lambda: real(tmp, rtc_dir=os.path.join(tmp, "rtc"))):
+            c = checks.check_clock()
+        check("what Monitor reads of the clock carries it, with the file chrony reads",
+              c["rtc_kept"] is False and c["chrony_conf"] == os.path.join(tmp, "chrony.conf") and len(status.clock_rtc_alert(c)) == 1, c)
+
+
 def test_timesource():
     st = {"can_change": True, "why_not": None, "gps": {"configured": False}}
     with mock.patch.object(timesource, "state", lambda: st), mock.patch.object(timesource, "_change", lambda m, s: (200, {"mode": m})), \
@@ -99,5 +120,6 @@ with tempfile.TemporaryDirectory() as d:
     test_preflight(d)
     test_appends(d)
 test_timesource()
+test_hardware_clock()
 print("%d checks, %d failed" % tuple(CHECKS))
 sys.exit(1 if CHECKS[1] else 0)

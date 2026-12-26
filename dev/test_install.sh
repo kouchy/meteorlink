@@ -440,6 +440,29 @@ sed -i.x 's/delay 0.2$/delay 0.2 noselect/' "$S/root/etc/chrony/conf.d/gps.conf"
 go "" -- install/install.sh --check --profile campaign --only chrony-gps
 has "chrony-gps: Internet chosen from the Machine tab is not seen as a broken installation" '^chrony-gps +optional +installed +.*has chosen Internet'
 sed -i.x 's/ noselect$//' "$S/root/etc/chrony/conf.d/gps.conf"; rm -f "$S/root/etc/chrony/conf.d/gps.conf.x"
+hasnt "chrony-gps: nothing said of the hardware clock when chrony.conf is not there to read" 'rtcsync'
+printf 'driftfile /var/lib/chrony/chrony.drift\n#rtcsync\nmakestep 1 3\n' > "$S/root/etc/chrony/chrony.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+has "chrony-gps: a chrony.conf without rtcsync is said with what to do (the hardware clock is not set), the step still installed" "^chrony-gps +optional +installed +.*WARNING: no 'rtcsync' in .*/etc/chrony/chrony.conf.*add that line.*not during a night"
+printf 'driftfile /var/lib/chrony/chrony.drift\n  RTCsync\nmakestep 1 3\n' > "$S/root/etc/chrony/chrony.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+hasnt "chrony-gps: with rtcsync in chrony.conf nothing more is said" 'WARNING'
+printf 'makestep 1 3\n' > "$S/root/etc/chrony/chrony.conf"; printf 'rtcsync\n' > "$S/root/etc/chrony/conf.d/rtc.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+has "chrony-gps: rtcsync in a file of conf.d that chrony.conf does not name does not count (chrony does not read it)" "WARNING: no 'rtcsync'"
+printf 'makestep 1 3\nConfDir /etc/chrony/conf.d\n' > "$S/root/etc/chrony/chrony.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+hasnt "chrony-gps: rtcsync in a file of conf.d, named by confdir, counts" 'WARNING'
+rm -f "$S/root/etc/chrony/conf.d/rtc.conf"; printf 'include /etc/chrony/more.conf\n' > "$S/root/etc/chrony/chrony.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+hasnt "chrony-gps: a chrony.conf that includes other files: nothing is said" 'WARNING'
+printf 'makestep 1 3\nconfdir /etc/chrony/conf.d\n' > "$S/root/etc/chrony/chrony.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+has "chrony-gps: the confdir of the package changes nothing: no rtcsync is said" "WARNING: no 'rtcsync'"
+printf 'makestep 1 3\nconfdir /etc/chrony/conf.d /srv/chrony\n' > "$S/root/etc/chrony/chrony.conf"
+go "" -- install/install.sh --check --profile campaign --only chrony-gps
+hasnt "chrony-gps: another confdir (more files than the ones read): nothing is said" 'WARNING'
+rm -f "$S/root/etc/chrony/chrony.conf" "$S/root/etc/chrony/conf.d/rtc.conf"
 PSK='s3cret Pass*phrase'
 go "$(printf 'yes\n\n\n\n\n%s\n%s\nno\n' "$PSK" "$PSK")" -- install/install.sh --profile campaign --only wifi-ap
 is "wifi-ap: exit code 0" "$RC" 0

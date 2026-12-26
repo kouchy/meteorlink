@@ -140,6 +140,7 @@ home, to change before a night in the field. These ask you to act:
 | *DISK LOST*, *DISK READ-ONLY* | the disk is no longer mounted, or no longer written: nothing is recorded | check its cable and its power supply |
 | *clock NOT synchronized* | the clock lost its source: the frames are recorded, their time is less sure | clock on the GPS: give the receiver a clear view of the sky. On Internet: check the connection of the machine |
 | *GPS LOST* | no fix any more: the clock goes on alone and drifts slowly | give the receiver a clear view of the sky |
+| *chrony does not set the clock the machine keeps while it is off* | the line `rtcsync` is missing from the configuration of chrony: after a restart the machine may start from a wrong time, and a night that resumes may wait for the clock | add a line `rtcsync` to `/etc/chrony/chrony.conf`, then restart chrony (`sudo systemctl restart chrony`), not during a night |
 | *camera frame gaps*, *RAM pool overflow* | frames are lost: the machine, the USB link or the disk does not follow | close what runs beside; check the port is USB 3 |
 | *FMDT too slow: … frames dropped* | the detection misses frames; they are all recorded | a faster [processor mode](prepare.md#the-processor), or leave it |
 

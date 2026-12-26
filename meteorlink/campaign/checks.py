@@ -38,7 +38,8 @@ def check_clock():
     if m:
         offset = float(m.group(1)) * (1 if m.group(2) == "fast" else -1)
     leap = tr.get("Leap status", "?")
-    chosen = timesource.config()["mode"]   # gps | internet | both | none (Machine tab, section Chrony)
+    conf = timesource.config()
+    chosen = conf["mode"]   # gps | internet | both | none (Machine tab, section Chrony)
     follows = None
     if rc2 == 0 and chosen in ("gps", "internet"):
         follows = (selected == "GPS") if chosen == "gps" else (selected not in (None, "GPS"))
@@ -55,6 +56,8 @@ def check_clock():
         "gps_selected": selected == "GPS",
         "chosen": chosen,                 # the source chosen on the Machine tab
         "follows_choice": follows,        # chrony follows it now (None: no single source chosen, or chronyc failed)
+        "rtc_kept": conf["rtc_kept"],     # chrony sets the clock the machine keeps while it is off (None: not known, none)
+        "chrony_conf": conf["chrony_conf"],
         "tracking": out.strip(),
         "sources": src.strip(),
     }

@@ -473,6 +473,16 @@ def acq_parser(path):
     return p
 
 
+def clock_rtc_alert(clock):
+    """[(level, message, key)]: chrony does not set the clock the machine keeps while it is off (timesource.rtc_kept).
+    The night runner counts on it after a restart of the machine (nightrun.Runner.keep_floor)."""
+    if clock.get("rtc_kept") is not False:
+        return []
+    return [("warn", "chrony does not set the clock the machine keeps while it is off (no 'rtcsync' in %s): after a restart "
+             "the machine may start from a wrong time, and a night may then not resume until the clock is synchronized. Add "
+             "a line 'rtcsync' to that file, then restart chrony (not during a night)" % clock.get("chrony_conf"), "clock|rtc")]
+
+
 def build_status():
     """What Monitor, Start and the header show: the machine (clock, GPS, system, disks) and, in cameras, a block per
     camera Monitor shows (the night of its runner: night, acq, fmdt, meteors, disk...). The keys of the first block
@@ -599,6 +609,8 @@ def build_status():
         alert("warn", "chronyc does not answer: the clock of the machine is not checked (is the service chrony running?)", key="clock|down")
     elif running:   # said during a night only: a machine without chrony is not a problem to repeat all day
         alert("warn", "chrony is not installed: the clock of the machine is not checked during this night", key="clock|none")
+    for a in clock_rtc_alert(clock):
+        alert(*a[:2], key=a[2])
     if gps.get("ok"):
         GPS_TRACK.update(last_ok=now, lost_since=None)
     elif GPS_TRACK["lost_since"] is None:
@@ -795,8 +807,8 @@ def camera_alerts(now, b, many, alert0):
         if last is None:
             if night.get("elapsed_s") and night["elapsed_s"] > 40 and night.get("status") == "running":
                 alert("error", "no status line in acquisition.log yet")
-        else:
-            if acq.get("age_s") is not None and acq["age_s"] > 3 * STATUS_PERIOD_S + 5:
+        elif not night.get("waiting"):   # (a resume that waits before it records: no driver runs, the last line and
+            if acq.get("age_s") is not None and acq["age_s"] > 3 * STATUS_PERIOD_S + 5:   # its counts are of a launch before)
                 alert("error", "no status line for %d s (camera lost? acquisition stuck?)" % acq["age_s"], key="nostatus")
             if acq["gaps_5min"] > 0:
                 alert("error", "camera frame gaps: +%d in the last 5 min (total %d)" % (acq["gaps_5min"], last["gaps"]), key="gaps|5")

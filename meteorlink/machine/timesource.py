@@ -20,6 +20,7 @@ GPS_CONF = "conf.d/gps.conf"
 UBUNTU = "sources.d/ubuntu-ntp-pools.sources"
 CUSTOM = "sources.d/meteorlink.sources"
 DHCP_DIR = "/run/chrony-dhcp"   # servers given by a network through DHCP: only watched (install step timesource)
+RTC_DIR = "/sys/class/rtc"      # the clocks a machine keeps while it is off (Linux)
 HELPER = "/usr/local/sbin/meteorlink-timesource"
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
 MIN_INTERVAL_S = 10                     # two changes (two restarts of chrony) at least this far apart
@@ -43,7 +44,7 @@ def _run(cmd, timeout=10):
 def _lines(etc, rel, kinds):
     """(file is there, [(name, selectable)]) for the source lines of a file of chrony."""
     try:
-        with open(os.path.join(etc, rel)) as f:
+        with open(os.path.join(etc, rel), errors="replace") as f:   # (a comment typed in another encoding)
             text = f.read()
     except OSError:
         return False, []
@@ -53,6 +54,37 @@ def _lines(etc, rel, kinds):
         if w and w[0].lower() in kinds and len(w) > 1:   # chrony reads Server as server
             out.append((w[1], "noselect" not in w))
     return True, out
+
+
+def rtc_kept(etc=ETC, rtc_dir=RTC_DIR):
+    """chrony sets the clock the machine keeps while it is off: 'rtcsync' in chrony.conf, or in a file of its conf.d
+    when chrony.conf names that folder ('confdir'). After a restart the machine starts from that clock: the night
+    runner counts on it to tell a clock that went back in time (nightrun.Runner.keep_floor). True, False (no such
+    line), or None: not known, or nothing to keep (no such clock on this machine, a file that cannot be read,
+    'rtcfile': chrony follows that clock another way, 'include' or another 'confdir': more files than the ones read)."""
+    def lines(path):
+        with open(path, errors="replace") as f:   # (a comment typed in another encoding)
+            return [w for w in (line.split() for line in f) if w]
+    try:
+        if not os.listdir(rtc_dir):
+            return None
+        conf, more = lines(os.path.join(etc, "chrony.conf")), False
+        own = os.path.join(etc, "conf.d")
+        for d in [d for w in conf if w[0].lower() == "confdir" for d in w[1:]]:
+            if os.path.normpath(d) not in (own, os.path.join(ETC, "conf.d")):   # (etc: another root, for the tests)
+                more = True
+                continue
+            try:
+                names = sorted(n for n in os.listdir(own) if n.endswith(".conf"))
+            except FileNotFoundError:
+                names = []
+            for n in names:
+                more = more or any(w[0].lower() == "confdir" for w in lines(os.path.join(own, n)))   # (not followed)
+                conf += lines(os.path.join(own, n))
+    except OSError:
+        return None
+    first = {w[0].lower() for w in conf}
+    return True if "rtcsync" in first else None if more or first & {"rtcfile", "include"} else False
 
 
 def dhcp(folder=DHCP_DIR):
@@ -65,7 +97,7 @@ def dhcp(folder=DHCP_DIR):
     return [x for n in names for x in _lines(folder, n, ("pool", "server", "peer"))[1]]
 
 
-def config(etc=ETC, dhcp_dir=DHCP_DIR):
+def config(etc=ETC, dhcp_dir=DHCP_DIR, rtc_dir=RTC_DIR):
     """What the files of chrony say: which source may be followed, and the servers given by the operator. The
     servers given by DHCP do not count in the mode: they are listed apart, and dhcp_selectable says that one of them
     could be followed (written before the install step timesource, or by a DHCP client other than NetworkManager)."""
@@ -77,6 +109,7 @@ def config(etc=ETC, dhcp_dir=DHCP_DIR):
     mode = "gps" if gps_on and not ntp_on else "internet" if ntp_on and not gps_on else "both" if gps_on else "none"
     net = dhcp(dhcp_dir)
     return {"mode": mode, "gps_configured": bool(gps), "ubuntu": not custom_there, "ubuntu_there": bool(ubuntu),
+            "rtc_kept": rtc_kept(etc, rtc_dir), "chrony_conf": os.path.join(etc, "chrony.conf"),
             "servers": [n for n, _ in custom], "ubuntu_servers": [n for n, _ in ubuntu],
             "dhcp": [{"name": n, "selectable": sel} for n, sel in net], "dhcp_selectable": any(sel for _, sel in net)}
 

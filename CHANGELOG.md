@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- Monitor, and `install/install.sh --check` for the step `chrony-gps`, say it when chrony does not set the hardware
+  clock of the machine (no `rtcsync` in its configuration): after a restart the machine may start from a wrong time.
 - **Logs**, systemd services: a box per state shows or hides the services in it (running, exited, inactive,
   failed...), and the head of a column sorts by it (**Sort by** on a phone). The browser remembers both.
 - **Start**: a **Campaign name**, optional, written in `night.json` of the night and shown in Monitor; every night
@@ -208,6 +210,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
       wait of a resumed night for its disk is no longer cut short when chrony steps the clock;
     - linger off was said by the checks of a start only: an alert says it as long as a schedule goes on (its
       scheduler would stop with the last session and not start with the machine).
+- A night resumed on a machine that started from an old date (no clock battery, a power cut) kept that date as the
+  name of its launch, though its frames were dated once the clock was set: its files were named by the old date,
+  and Monitor showed the runs of FMDT of a launch before. The launch is named again when the clock is set while
+  the night waits to resume, before anything is recorded. What the runner says while it waits for the disk of the
+  night is now in `night_runner.log` too.
 - A night runner that ended without cleaning up (a crash, a kill) left the FIFO of its launch in the runtime folder
   until the machine restarted: the runner that resumes the night removes it.
 - **Start**: a folder of the nights with a long path no longer makes its list wider than the page; the same for

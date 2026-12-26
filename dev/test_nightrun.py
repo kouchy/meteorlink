@@ -7,6 +7,7 @@ not, as the plan says), a night without FMDT. No systemd, no camera, no chrony n
     python3 -B dev/test_nightrun.py [-v] [name...]
 """
 
+import calendar
 import json
 import os
 import shutil
@@ -116,10 +117,14 @@ def setup(tmp, **plan):
     return state, out, p
 
 
-def start(state, env=None, runner=None):
+def start(state, env=None, runner=None, clock=None):
+    """clock: the runner goes by a clock of its own, away from the real one by the seconds written in this file."""
     e = dict(os.environ, **(env or {}))
     e["PYTHONPATH"] = ROOT
-    return subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "nightrun.py"), "run", "--state-dir", state]
+    if clock:
+        e["FAKE_CLOCK_OFFSET"] = clock
+    return subprocess.Popen([sys.executable, "-B"] + (["-c", FAKE_CLOCK] if clock else [])
+                            + [os.path.join(ROOT, "nightrun.py"), "run", "--state-dir", state]
                             + (["--runner", runner] if runner else []),
                             env=e, stdout=None if VERBOSE else subprocess.DEVNULL, stderr=None if VERBOSE else subprocess.DEVNULL)
 
@@ -403,6 +408,147 @@ def test_resume_with_a_clock_back_in_time(tmp):
     finally:
         if pr.poll() is None:
             pr.kill()
+
+
+FAKE_CLOCK = r"""# python -c THIS nightrun.py ARGS: the runner, by a clock away from the real one by the seconds
+# written in the file FAKE_CLOCK_OFFSET (time.monotonic() is left alone, as when the clock of a machine is set)
+import os, runpy, sys, time
+_real, _file = time.time, os.environ["FAKE_CLOCK_OFFSET"]
+def _clock():
+    try:
+        with open(_file) as f:
+            return _real() + float(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return _real()
+time.time = _clock
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def tag_time(tag):
+    return calendar.timegm(time.strptime(tag, "%Y%m%d_%H%M%S"))
+
+
+def test_launch_named_again_once_the_clock_is_set(tmp):
+    """A night resumed on a machine that starts from an old date (no clock of its own, a power cut): its launch is
+    named by that date while it waits, and named again once the clock is set, before anything is recorded. Its name is
+    read as its time (Monitor, the runs of FMDT): left at the old date, it would hide behind the launches before."""
+    runners, states = [], []
+
+    def begin(sub, chrony_says_unsync=False, **plan):
+        """A night to resume after a restart, its runner by a clock 40 days back: (state, out, offset file, flag)."""
+        os.makedirs(sub, exist_ok=True)
+        offset, flag = os.path.join(sub, "offset"), os.path.join(sub, "unsync")
+        with open(offset, "w") as f:
+            f.write("-3456000")
+        if chrony_says_unsync:
+            open(flag, "w").close()
+        state, out, _ = setup(sub, restart_after_reboot=True, simulated=False, **plan)
+        rebooted(state)   # (the night wrote last a moment ago, whatever the day this test runs: the clock is behind it)
+        nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time())))
+        states.append(state)
+        return state, out, offset, flag
+
+    def set_clock(offset):
+        with open(offset + ".part", "w") as f:
+            f.write("0")
+        os.replace(offset + ".part", offset)
+
+    def go(state, sub, offset=None, flag=None):
+        runners.append(start(state, dict({"PATH": fake_bin(sub, chronyc=FAKE_CHRONYC)}, **({"FAKE_CHRONY_UNSYNC": flag} if flag else {})),
+                             clock=offset))
+        return runners[-1]
+
+    try:
+        # the clock is set while the night waits for its disk: named again at once, and nothing is made where the
+        # disk is to come (the folder of the night made there would end the wait)
+        state, out, offset, _ = begin(tmp)
+        pr = go(state, tmp, offset)
+        r = wait_for(lambda: "disk" in (run_of(state).get("waiting") or "") and run_of(state), what="waiting for the disk")
+        old = r["launch"]
+        assert abs(tag_time(old) - (time.time() - 3456000)) < 120 and r["launches"] == ["20261220_200000", old], r
+        set_clock(offset)
+        r = wait_for(lambda: run_of(state).get("launch") != old and run_of(state), timeout=20, what="named again while it waits")
+        new = r["launch"]
+        assert abs(tag_time(new) - time.time()) < 120 and r["launches"] == ["20261220_200000", new] and "disk" in r["waiting"], r
+        time.sleep(1)
+        assert not os.path.exists(out), "the folder of the night was made while its disk was waited for"
+        os.makedirs(out)   # the disk of the night is mounted
+        r = wait_for(lambda: run_of(state).get("status") == "running" and (run_of(state).get("fmdt") or {}).get("run") == 1 and run_of(state),
+                     timeout=30, what="recording")
+        assert r["launch"] == new and r["launches"] == ["20261220_200000", new], r
+        log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+        assert "launch %s is named %s" % (old, new) in log and "waiting for the disk of the night" in log, log
+        assert "night resumed (launch %s," % new in log, log
+        assert json.load(open(os.path.join(out, "config", "camera.json")))["launch"] == new
+        names = sorted(os.listdir(os.path.join(out, "time")))
+        assert "chrony_start_%s.txt" % new in names and not [n for n in names if old in n], names
+        runs = sorted(os.listdir(os.path.join(out, "fmdt", "live")))
+        assert runs == ["%s_run_1" % new], runs
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+        # a resume that did not see the clock move keeps its name
+        sub = os.path.join(tmp, "same")
+        state, out, _ = setup(sub, restart_after_reboot=True)
+        rebooted(state)
+        states.append(state)
+        pr = go(state, sub)
+        r = wait_for(lambda: "disk" in (run_of(state).get("waiting") or "") and run_of(state), what="waiting for the disk")
+        old = r["launch"]
+        os.makedirs(out)
+        r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), timeout=30, what="recording")
+        assert r["launch"] == old and "is named" not in open(os.path.join(out, "acquisition", "night_runner.log")).read(), r
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0
+        # the clock is set while the night waits for it, chrony gets its time a little later (a GPS fix): the case of
+        # the field. Named again as soon as the clock moves; the event of the resume follows.
+        sub = os.path.join(tmp, "clock")
+        state, out, offset, flag = begin(sub, chrony_says_unsync=True, fmdt={"enabled": False})
+        os.makedirs(out)
+        pr = go(state, sub, offset, flag)
+        r = wait_for(lambda: "clock" in (run_of(state).get("waiting") or "") and run_of(state), what="waiting for the clock")
+        old = r["launch"]
+        assert abs(tag_time(old) - (time.time() - 3456000)) < 120 and r["clock_behind"] is True, r
+        assert [e for e in r["events"] if "(launch %s," % old in e["msg"]], r
+        set_clock(offset)
+        r = wait_for(lambda: run_of(state).get("launch") != old and run_of(state), timeout=20, what="named again while it waits")
+        new = r["launch"]
+        assert "clock" in r["waiting"] and r["status"] == "starting" and r["launches"] == ["20261220_200000", new], r
+        os.remove(flag)
+        r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), timeout=30, what="recording")
+        assert r["launch"] == new and abs(tag_time(new) - time.time()) < 120 and not r.get("waiting"), r
+        ev = [e for e in r["events"] if "night resumed" in e["msg"]]
+        assert len(ev) == 1 and "(launch %s," % new in ev[0]["msg"] and abs(nightrun.when(ev[0]["t"]) - time.time()) < 120, ev
+        names = sorted(os.listdir(os.path.join(out, "time")))
+        assert "chrony_start_%s.txt" % new in names and not [n for n in names if old in n], names
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+        # ... and the night stopped while it still waits for chrony: what its end writes carries the new name
+        sub = os.path.join(tmp, "stop")
+        state, out, offset, flag = begin(sub, chrony_says_unsync=True, fmdt={"enabled": False})
+        os.makedirs(out)
+        pr = go(state, sub, offset, flag)
+        r = wait_for(lambda: "clock" in (run_of(state).get("waiting") or "") and run_of(state), what="waiting for the clock")
+        old = r["launch"]
+        set_clock(offset)
+        new = wait_for(lambda: run_of(state).get("launch") != old and run_of(state), timeout=20, what="named again while it waits")["launch"]
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished" and run_of(state)["launch"] == new, run_of(state)
+        names = sorted(os.listdir(os.path.join(out, "time")))
+        assert "chrony_end_%s.txt" % new in names and not [n for n in names if old in n], names
+    finally:
+        for pr in runners:   # (a runner that waits for the clock has no end of its own)
+            if pr.poll() is None:
+                pr.kill()
+                pr.wait()
+        for state in states:   # ... nor has the driver of a night left recording (a session of its own)
+            for k, pid in (run_of(state).get("pids") or {}).items():
+                if k != "runner" and pid:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
 
 
 def test_end_comes_while_waiting_for_the_clock(tmp):
@@ -1130,7 +1276,7 @@ def test_time_log_off(tmp):
 
 TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_ends_by_itself,
          test_stop_while_the_night_ends_by_itself, test_clock_not_synchronized, test_resume_with_a_clock_back_in_time,
-         test_end_comes_while_waiting_for_the_clock, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
+         test_end_comes_while_waiting_for_the_clock, test_launch_named_again_once_the_clock_is_set, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts, test_new_start_packs_the_runs_left,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,

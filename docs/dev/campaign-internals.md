@@ -218,7 +218,8 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
 - **The runner has the same rule for a night it resumes** (where chrony is installed). At its start it compares the
   clock with the last time the night wrote (`updated` in `run.json`): more than 2 minutes before it when that night
   ran by a synchronized clock (`clock_synced`: chrony then keeps the clock of the machine in step, `rtcsync` in the
-  chrony.conf of Debian and Ubuntu), more than 6 hours when it did not. A clock that was never synchronized and the
+  chrony.conf of Debian and Ubuntu; Monitor and the install check of the step `chrony-gps` say it when that line is
+  missing, `timesource.rtc_kept`), more than 6 hours when it did not. A clock that was never synchronized and the
   one the machine keeps while it is off drift apart, by minutes in a month: that is not a clock that was lost,
   which starts again from an old date, months back as a rule. The time is kept as `clock_floor`, and a clock seen before it as
   `clock_behind`, from the first write of the resume until the clock is found good: through a crash of the runner,
@@ -228,6 +229,13 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
   synchronized, the night is stopped, or its end comes by that clock (it is late: the night is over, `finished`
   without a start of the driver). The scheduler takes the word of the runner of its own night (`clock_behind`) as
   it takes its own: a machine that never had a synchronized clock has no `at` to compare with.
+- **The name of a launch** is the time the runner started, by the clock of the machine. It names the files of the
+  launch (`time/chrony_<launch>.csv`, `fmdt/live/<launch>_run_<n>/`) and Monitor reads it as a time (the log since
+  then, the runs of FMDT of this launch). A resume that waited (the disk, the camera, the clock) takes its name
+  again when the clock was set by more than 5 seconds meanwhile (`Runner.name_again`, looked at every 5 seconds
+  of a wait): a machine that started from an old date would else hide the launch behind the ones before. Nothing is
+  recorded under the first name. A clock set once the night records leaves the name as it is: on a machine without
+  chrony, or after a night was recorded all the same with a clock that was only not synchronized.
 - **How often.** The clock is asked every 10 minutes while it is synchronized; while it is not, at each look
   during the first 10 minutes of the machine or while it is said wrong, every 2 minutes after that. A look during which
   the clock moved by more than a minute (chrony stepped it) decides nothing about the next night. *Not

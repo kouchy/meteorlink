@@ -71,6 +71,8 @@ CLOCK_BACK_S = 120         # ... never when the clock says a time this long befo
 CLOCK_BACK_FREE_S = 21600  # ... or this long, when the night ran by a clock that was not synchronized: such a clock and
                            # the one the machine keeps while it is off drift apart (minutes in a month); a clock that
                            # was lost starts again from an old date, months back as a rule
+LAUNCH_STEP_S = 5          # a launch that waited is named again when the clock was set by more than this meanwhile
+EARLY_LINES = 40           # messages of the runner kept for night_runner.log while the folder of the night is not there
 DISK_WAIT_S = 900          # on a resume: time left to the disk of the night to be mounted (Campaign mounts it at its start)
 CAMERA_WAIT_S = 300        # on a resume: time left to the camera to be seen by its driver (USB after a restart)
 WAIT_STEP_S = 5
@@ -345,6 +347,8 @@ class Runner:
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
         self.ended = False         # the end of the night came: the driver was asked to stop by this runner
+        self.born = None           # the clock and time.monotonic() when the name of this launch was taken (name_again)
+        self.early = []            # what was said before night_runner.log was open (say)
         self.end_passed = False    # ... while a resume waited for the clock: nothing is started (clock(), main())
         self.usr1 = self.usr2 = False
         self.force = False         # a second SIGTERM while stopping: the driver is killed at once
@@ -358,12 +362,15 @@ class Runner:
         """A message of the runner: in acquisition/night_runner.log of the night, and on stdout (the journal)."""
         line = "[%s] %s" % (dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), msg)
         print(line, flush=True)
-        if self.log_f:
-            try:
-                self.log_f.write(line + "\n")
-                self.log_f.flush()
-            except OSError:
-                pass
+        if not self.log_f:   # the folder of the night is not there yet (a resume that waits for its disk): kept for its log
+            self.early = (self.early + [line])[-EARLY_LINES:]
+            return
+        early, self.early = self.early, []
+        try:
+            self.log_f.write("".join(l + "\n" for l in early + [line]))
+            self.log_f.flush()
+        except OSError:
+            pass
 
     def save(self, **kw):
         self.run.update(kw)
@@ -436,6 +443,7 @@ class Runner:
                 said = True
                 self.say("(WW) waiting for %s (at most %d min): %s" % (what, limit_s // 60, why))
                 self.save(waiting="%s: %s" % (what, why))
+            self.name_again()
             if time.monotonic() - t0 >= limit_s:
                 return "%s, still after %d min: %s" % (what, limit_s // 60, why)
             if end is not None and time.time() >= end - 60:
@@ -522,7 +530,6 @@ class Runner:
             self.say("(WW) chronyc not found: the clock of the machine is not checked")
             self.clock_good(False)
             return None
-        path = os.path.join(out, "time", "chrony_start_%s.txt" % launch)
         t0, said = time.monotonic(), False
         while True:
             try:
@@ -531,6 +538,8 @@ class Runner:
             except (OSError, subprocess.SubprocessError) as e:
                 txt = "chronyc tracking: %s\n" % e
             synced = "Leap status     : Normal" in txt or ("Leap status" in txt and ": Normal" in txt.split("Leap status", 1)[1].split("\n", 1)[0])
+            if resume:
+                launch = self.name_again()   # (chrony has just set the clock, as a rule)
             if synced:
                 self.clock_good(True)
                 break
@@ -542,7 +551,7 @@ class Runner:
                              % ("forced" if self.plan.get("force") else "simulated camera"))
                     self.clock_good(False)
                     break
-                with open(path, "w") as fo:
+                with open(os.path.join(out, "time", "chrony_start_%s.txt" % launch), "w") as fo:
                     fo.write(txt)
                 return "the clock is not synchronized (no GPS fix?): check chronyc sources, or start with the clock not checked"
             end = self.end()
@@ -564,9 +573,54 @@ class Runner:
             time.sleep(5 if self.clock_wait() >= 60 else 0.5)
         self.run.pop("waiting", None)
         self.run.pop("clock_wrong", None)
-        with open(path, "w") as fo:
+        with open(os.path.join(out, "time", "chrony_start_%s.txt" % launch), "w") as fo:
             fo.write(txt)
         return None
+
+    def name_again(self):
+        """The name of this launch; taken again when the clock was set since it was taken (self.born), while a resume
+        waits (the disk, the camera, the clock: after a restart, a machine without a clock of its own starts from an
+        old date until chrony sets it). The name is read as the time of the launch (Monitor: its log since then, its
+        runs of FMDT) and names its files: an old date would hide this launch behind the ones before. Nothing of the
+        launch is recorded under its name before the waits are over; a clock set later (no chrony to wait for, a night
+        recorded all the same after CLOCK_WAIT_S) leaves the name as it is."""
+        launch, born = self.run.get("launch"), self.born
+        if not launch or not born or abs((time.time() - born[0]) - (time.monotonic() - born[1])) <= LAUNCH_STEP_S:
+            return launch
+        new = utc_tag()
+        while new in (self.run.get("launches") or []):
+            time.sleep(0.2)
+            new = utc_tag()
+        self.born = (time.time(), time.monotonic())
+        self.run["launches"] = [new if x == launch else x for x in self.run.get("launches") or []]
+        self.run["launch"] = new
+        for e in self.run.get("events") or []:   # "night resumed (launch ...": said by the name and the clock of before
+            if isinstance(e, dict) and "(launch %s," % launch in str(e.get("msg")):
+                e.update(t=iso(time.time()), msg=e["msg"].replace("(launch %s," % launch, "(launch %s," % new))
+        self.say("(II) the clock was set while this launch waited: launch %s is named %s from now on" % (launch, new))
+        self.save()
+        out = self.plan["out"]
+        try:
+            os.replace(os.path.join(out, "time", "chrony_start_%s.txt" % launch), os.path.join(out, "time", "chrony_start_%s.txt" % new))
+        except OSError:
+            pass
+        # Only where the folders of the night are there (never before main() made them, nor once its disk is gone):
+        # write_json makes the folders it needs, and the folder of the night made here would end the wait for its disk.
+        if self.log_f and os.path.isdir(layout.Paths(out, layout.LAYOUT).config):
+            try:
+                self.write_camera(out, new)
+            except OSError:
+                pass
+        return new
+
+    def write_camera(self, out, launch):
+        """config/camera.json: which camera recorded the night, by its name."""
+        p = self.plan
+        write_json(os.path.join(layout.Paths(out, layout.LAYOUT).config, "camera.json"), {
+            "driver": (p.get("driver") or {}).get("name"), "camera_id": public_id(p.get("camera")), "name": p.get("camera_name"),
+            "model": p.get("camera_model"), "serial": p.get("camera_serial"), "label": p.get("camera_label"),
+            "simulated": bool(p.get("simulated")), "launch": launch,
+            "camera_key": "%s:%s" % ((p.get("driver") or {}).get("name"), public_id(p.get("camera")))})
 
     # --- the time log (option): the clock every minute, and the GPS ------------------------------------------------
     def time_log(self):
@@ -678,7 +732,7 @@ class Runner:
             if not self.run.get("gps_missing"):
                 try:
                     set_up = bool(timesource.config()["gps_configured"])
-                except (OSError, KeyError):
+                except (OSError, KeyError, ValueError):
                     set_up = True
                 self.say("(WW) gpspipe not found (package gpsd-clients): no GPS log for this night" if set_up else
                          "(II) no GPS on this machine (gpspipe is not installed): the time log is the clock alone")
@@ -898,10 +952,10 @@ class Runner:
             return 0
         p = self.plan
         out = p["out"]
-        launch = utc_tag()
+        launch, self.born = utc_tag(), (time.time(), time.monotonic())
         while how == "resume" and launch in (self.run.get("launches") or []):   # a crash in its first second: names stay unique
             time.sleep(0.2)
-            launch = utc_tag()
+            launch, self.born = utc_tag(), (time.time(), time.monotonic())
         resumed = self.run.get("resumes", 0) + (1 if how == "resume" else 0)
         prev_launch, prev_boot = self.run.get("launch"), self.run.get("boot_id")
         prev_run = dict(self.run)
@@ -921,6 +975,7 @@ class Runner:
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         if how == "resume":   # after a restart of the machine the disk may not be mounted yet
             why = self.wait_for("the disk of the night", self.disk_ready, DISK_WAIT_S, launch)
+            launch = self.name_again()
             if why and self.term:   # stopped while waiting: from Campaign (finished), or a shutdown (interrupted)
                 asked = (read_json(self.f["stop"], {}) or {}).get("plan_id") == p["plan_id"]
                 self.say("(II) %s" % why)
@@ -986,17 +1041,14 @@ class Runner:
             self.say("(II) night %s: %s" % (launch, out))
         if p["fmdt"].get("enabled") and p["fmdt"].get("preset"):
             write_json(os.path.join(P.config, "fmdt_preset.json"), p["fmdt"]["preset"])   # the preset of the night
-        write_json(os.path.join(P.config, "camera.json"), {   # which camera recorded the night, by its name
-            "driver": (p.get("driver") or {}).get("name"), "camera_id": public_id(p.get("camera")), "name": p.get("camera_name"),
-            "model": p.get("camera_model"), "serial": p.get("camera_serial"), "label": p.get("camera_label"),
-            "simulated": bool(p.get("simulated")), "launch": launch,
-            "camera_key": "%s:%s" % ((p.get("driver") or {}).get("name"), public_id(p.get("camera")))})
+        self.write_camera(out, launch)
         if p.get("schedule"):   # a night of a schedule: its evening, the twilight, and the position it was computed from
             write_json(os.path.join(P.config, "schedule.json"), dict(p["schedule"], site=p.get("site")))
         with open(self.f["settings"], "w") as fo:
             fo.write(toml_text(p.get("settings") or {}, "settings of the camera, written by the night runner of MeteorLink"))
         if how == "resume" and p.get("camera"):   # after a restart of the machine the camera may not be seen yet
             why = self.wait_for("the camera", self.camera_ready, CAMERA_WAIT_S, launch)
+            launch = self.name_again()
             if why:
                 if self.term:
                     return self.finish(out, launch, None)
@@ -1005,6 +1057,8 @@ class Runner:
                           error_id="resume-%s" % launch, waiting=None)
                 return 0
         why = self.clock(out, launch, how == "resume", floor)
+        if how == "resume":
+            launch = self.name_again()   # (clock() named it again, or does it here: no chrony to wait for)
         if why:
             self.say("(EE) " + why)
             self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()), error=why,

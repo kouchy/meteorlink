@@ -738,8 +738,29 @@ danger_chrony_gps() {
     info "DANGER: the system clock then follows the GPS only. The NTP servers stay polled as a check but are never"
     info "selected: without a GPS fix the clock is no longer corrected. chrony is restarted (not during a night)."
 }
+# What a check says more when chrony does not set the clock the machine keeps while it is off: the chrony.conf of the
+# package has 'rtcsync', and the night runner counts on it after a restart. Nothing is said when a file cannot be
+# read, when chrony reads more files than these (include, another confdir), or on a machine without such a clock.
+CHRONY_MAIN="$ETC/chrony/chrony.conf"
+chrony_rtc_note() {
+    [ -r "$CHRONY_MAIN" ] || return 0
+    if [ -z "$R" ] && ! ls /sys/class/rtc/rtc* > /dev/null 2>&1; then return 0; fi
+    local f d=""
+    # chrony reads the files of conf.d only when chrony.conf names that folder; any other confdir: not known
+    if grep -siE '^[[:space:]]*confdir[[:space:]]' "$CHRONY_MAIN" | grep -qviE '^[[:space:]]*confdir[[:space:]]+/etc/chrony/conf\.d/?[[:space:]]*$'; then return 0; fi
+    if grep -qsiE '^[[:space:]]*confdir[[:space:]]' "$CHRONY_MAIN"; then
+        d="$ETC/chrony/conf.d"
+        for f in "$d"/*.conf; do [ ! -e "$f" ] || [ -r "$f" ] || return 0; done
+        if grep -qsiE '^[[:space:]]*confdir[[:space:]]' "$d"/*.conf; then return 0; fi
+    fi
+    if grep -qsiE '^[[:space:]]*(rtcsync|rtcfile|include)([[:space:]]|$)' "$CHRONY_MAIN" ${d:+"$d"/*.conf}; then return 0; fi
+    printf "; WARNING: no 'rtcsync' in %s: chrony does not set the hardware clock, after a restart the machine may start from a wrong time (add that line, then restart chrony, not during a night)" "$CHRONY_MAIN"
+}
+chrony_rtc_next() {   # $1: the note
+    [ -z "$1" ] || next "Add a line 'rtcsync' to $CHRONY_MAIN, then restart chrony (sudo systemctl restart chrony, not during a night): the hardware clock then follows the synchronized clock."
+}
 check_chrony_gps() {
-    local cur rc=0 off want ref pools sel=""
+    local cur rc=0 off want ref pools sel="" note
     pkg_installed chrony || { st missing "package chrony missing"; return; }
     cur="$(read_file "$CHRONY_GPS")" || rc=$?
     case "$rc" in 1) st missing "no $CHRONY_GPS"; return ;; 2) st unknown "$CHRONY_GPS cannot be read without root"; return ;; esac
@@ -750,10 +771,11 @@ check_chrony_gps() {
     want="$(answer_get GPS_OFFSET || true)"
     if printf '%s\n' "$cur" | grep -qE '^refclock .* noselect( |$)'; then
         # the Machine tab chose the Internet servers (install step timesource): the GPS is set up, only watched now
-        st installed "GPS offset $off set up; the Machine tab has chosen Internet as the time source (section Chrony); chrony reference now: ${ref:-unknown}"
+        note="$(chrony_rtc_note)"; chrony_rtc_next "$note"
+        st installed "GPS offset $off set up; the Machine tab has chosen Internet as the time source (section Chrony); chrony reference now: ${ref:-unknown}$note"
     elif [ "${sel:-0}" != 0 ]; then st differs "$sel NTP source(s) of $CHRONY_POOLS can still be selected instead of the GPS"
     elif [ -n "$want" ] && [ "$want" != "$off" ]; then st differs "GPS offset $off, the saved answer is $want"
-    else st installed "GPS offset $off, NTP sources noselect; chrony reference now: ${ref:-unknown}"; fi
+    else note="$(chrony_rtc_note)"; chrony_rtc_next "$note"; st installed "GPS offset $off, NTP sources noselect; chrony reference now: ${ref:-unknown}$note"; fi
 }
 apply_chrony_gps() {
     local def src rc=0 changed=0

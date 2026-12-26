@@ -237,6 +237,48 @@ def test_reader():
         check("GPS and servers both selectable: mode 'both' (chrony would choose)", timesource.config(etc)["mode"] == "both")
         etc = tree(tmp, gps=GPS.replace("delay 0.2", "delay 0.2 noselect"), ubuntu=UBUNTU)
         check("nothing selectable: mode 'none'", timesource.config(etc)["mode"] == "none")
+    with tempfile.TemporaryDirectory() as tmp:
+        etc, rtc, none = tree(tmp), os.path.join(tmp, "rtc"), os.path.join(tmp, "no_rtc")
+        os.makedirs(os.path.join(rtc, "rtc0"))
+        os.makedirs(none)
+        kept = lambda d=rtc: timesource.config(etc, rtc_dir=d)["rtc_kept"]   # noqa: E731
+        check("no chrony.conf to read: whether chrony sets the hardware clock is not known", kept() is None)
+        with open(os.path.join(etc, "chrony.conf"), "w") as f:
+            f.write("driftfile /var/lib/chrony/chrony.drift\n#rtcsync\nmakestep 1 3\n")
+        check("chrony.conf without rtcsync (a comment does not count): the hardware clock is not set", kept() is False)
+        check("... nothing to say on a machine without such a clock", kept(none) is None and kept(os.path.join(tmp, "absent")) is None)
+        with open(os.path.join(etc, "conf.d", "rtc.conf"), "w") as f:
+            f.write("  RTCSync\n")
+        check("rtcsync in a file of conf.d that chrony.conf does not name: chrony does not read it", kept() is False)
+        with open(os.path.join(etc, "chrony.conf"), "a") as f:
+            f.write("confdir /etc/chrony/conf.d\n")
+        check("rtcsync in a file of conf.d, named by confdir: set", kept() is True)
+        with open(os.path.join(etc, "conf.d", "rtc.conf"), "w") as f:
+            f.write("confdir /srv/chrony\n")
+        check("a confdir in a file of conf.d: more files than the ones read, not known", kept() is None)
+        os.remove(os.path.join(etc, "conf.d", "rtc.conf"))
+        with open(os.path.join(etc, "conf.d", "rtc.txt"), "w") as f:
+            f.write("rtcsync\n")
+        check("a file of conf.d that chrony does not read (not .conf) does not count", kept() is False)
+        with open(os.path.join(etc, "chrony.conf"), "w") as f:
+            f.write("rtcfile /var/lib/chrony/rtc\n")
+        check("rtcfile: chrony follows that clock another way, not known, nothing said", kept() is None)
+        with open(os.path.join(etc, "chrony.conf"), "w") as f:
+            f.write("include /etc/chrony/more/*.conf\n")
+        check("include: more files than the ones read, not known", kept() is None)
+        with open(os.path.join(etc, "chrony.conf"), "w") as f:
+            f.write("confdir /etc/chrony/conf.d /srv/chrony\n")
+        check("another confdir: more files than the ones read, not known", kept() is None)
+        with open(os.path.join(etc, "chrony.conf"), "wb") as f:
+            f.write(b"# r\xe9gl\xe9 \xe0 la main\nmakestep 1 3\nconfdir /etc/chrony/conf.d\n")
+        with open(os.path.join(etc, "conf.d", "gps.conf"), "ab") as f:
+            f.write(b"# d\xe9lai mesur\xe9\n")
+        check("a comment typed in another encoding breaks nothing: the files are read all the same",
+              kept() is False and timesource.config(etc)["mode"] == "gps", timesource.config(etc, rtc_dir=rtc))
+        os.chmod(os.path.join(etc, "conf.d", "gps.conf"), 0)
+        if os.geteuid():   # (root reads everything)
+            check("a file of conf.d that cannot be read: not known", kept() is None)
+        os.chmod(os.path.join(etc, "conf.d", "gps.conf"), 0o644)
     for good in (None, ["ntp.example.org"], ["10.0.0.1", "a-b.example.org"]):
         check("accepted by the server: %r" % (good,), timesource.check_servers(good) == good)
     for bad in ([], "ntp.example.org", ["a b"], ["a", "A"], [5], ["-x"], ["a"] * 9, ["a,b"], ["fe80::1%x\nserver 9.9.9.9 prefer"], ["::"], ["noselect"]):
