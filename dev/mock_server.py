@@ -10,6 +10,8 @@ Python 3 standard library only. Deterministic (seeded): the demo looks the same 
     python3 dev/mock_server.py [--port 8765] [--bind 127.0.0.1] [--scenario finished|idle|running|problems]
 
 Scenarios can be switched while it runs:  GET or POST /api/_demo/scenario?name=running   (list: /api/_demo/scenarios)
+A power cut of the demo machine, which has no battery for its clock:  GET /api/_demo/powercut   (its clock goes back:
+in manual mode, Machine > Chrony, it is to be set again)
 """
 
 import argparse
@@ -1128,43 +1130,128 @@ def cores_change(w, now, p):
     return 200, cores_state(w, now)
 
 
+def manual_demo(w):
+    """The clock of the demo machine when it is set by hand: off, what it says minus the real time (everything else in
+    the demo runs on the real time); note, as meteorlink.machine.timesource.read_note() gives it; boot and started name
+    this run of the machine (/api/_demo/powercut starts another one, with a clock that went back)."""
+    return w.machine.setdefault("clock", {"off": 0.0, "note": {}, "boot": "demo-1", "started": time.time() - 9 * 86400, "stale": -1.0})
+
+
 def timesource_state(w, now):
     """Same answer as meteorlink.machine.timesource.state(); in the problem scenario the GPS is lost."""
-    ts, bad = w.machine["timesource"], w.problems
+    ts, bad, mk = w.machine["timesource"], w.problems, manual_demo(w)
+    manual = ts["mode"] == "manual"
     names = ts["servers"] or UBUNTU_NTP_IP
-    if ts["mode"] == "internet":
+    if manual:
+        followed = None   # every source is only watched: what they measure is how far the clock set by hand is
+    elif ts["mode"] == "internet":
         followed = {"kind": "ntp", "name": names[0]}
     else:
         followed = {"kind": "ntp", "name": "10.42.0.1"} if bad else {"kind": "gps", "name": "GPS"}
     ntp = []
     for i, n in enumerate(names):
-        st = "*" if followed["name"] == n else "+" if ts["mode"] == "internet" else "?"
+        st = "*" if followed and followed["name"] == n else "+" if ts["mode"] == "internet" else "?"
         ntp.append({"kind": "ntp", "name": n, "state": st, "state_text": timesource.STATES[st], "stratum": 2, "reach": 255,
-                    "reachable": True, "last_rx_s": 40 + 7 * i, "offset_s": -0.00191 - 0.0003 * i, "error_s": 0.0054 + 0.002 * i})
+                    "reachable": True, "last_rx_s": 40 + 7 * i, "offset_s": (mk["off"] if manual else 0.0) - 0.00191 - 0.0003 * i, "error_s": 0.0054 + 0.002 * i})
     running = bool(w.run)
+    clock = timesource.manual_clock(ts["mode"], mk["note"], now=now + mk["off"], boot=mk["boot"], uptime=now - mk["started"], rtc=True)
+    if clock.pop("lose"):   # (what the watch of the real dashboard writes: wrong until the clock is set again)
+        mk["note"]["lost"] = clock["why"]
+    why_set = None if manual else timesource.NOT_MANUAL
+    if running:
+        why_set = "a night is running: the clock is not set during a night"
     return {"mode": ts["mode"], "ubuntu": ts["servers"] is None, "ubuntu_there": True, "servers": ts["servers"] or [],
             "ubuntu_servers": UBUNTU_NTP, "dhcp": [{"name": "172.20.10.1", "selectable": not ts.get("dhcp_watched")}], "dhcp_selectable": not ts.get("dhcp_watched"), "chrony": True, "helper": True, "can_change": not running,
             "why_not": "a night is running: the time source is not changed during a night" if running else None,
-            "gps": {"configured": True, "reachable": not bad, "offset_s": None if bad else 0.000012, "error_s": None if bad else 0.1,
-                    "state": "?" if bad or ts["mode"] == "internet" else "*"},
+            "helper_level": timesource.NEEDS, "helper_old": False, "can_set": why_set is None, "why_not_set": why_set,
+            "rtc_kept": True, "chrony_conf": "/etc/chrony/chrony.conf",
+            "clock": dict(clock, rtc=True, rtc_set={"ok": True if mk["note"] else None, "error": None}, history=mk["note"].get("history", [])),
+            "gps": {"configured": True, "reachable": not bad, "offset_s": None if bad else (mk["off"] if manual else 0.0) + 0.000012, "error_s": None if bad else 0.1,
+                    "state": "?" if bad or ts["mode"] != "gps" else "*"},
             "internet": {"reachable": len(ntp), "sources": ntp, "best_error_s": min(s["error_s"] for s in ntp)},
             "followed": followed}
 
 
 def timesource_change(w, now, p):
-    if p.get("mode") not in ("gps", "internet"):
-        return 400, {"error": "mode: gps or internet"}
+    if p.get("mode") not in ("gps", "internet", "manual"):
+        return 400, {"error": "mode: gps, internet or manual"}
     try:
         servers = timesource.check_servers(p.get("servers"))
     except ValueError as e:
         return 400, {"error": str(e)}
     if w.run:
         return 409, {"error": "a night is running: the time source is not changed during a night"}
+    before, mk = timesource_state(w, now), manual_demo(w)
+    if p["mode"] == "manual" and before["mode"] != "manual":   # chrony was synchronized: the clock is noted as set by it, now
+        entry = {"at": now + mk["off"], "by": "chrony", "source": before["followed"]["name"], "moved_s": None, "uncertainty_s": 0.0061, "boot": mk["boot"]}
+        mk["note"] = timesource.new_setting(mk["note"], entry, True)
+    elif p["mode"] != "manual" and before["mode"] == "manual":   # a source is followed again: what was set by hand is over
+        if mk["note"]:
+            mk["note"]["lost"] = timesource.LEFT_MANUAL
+        mk["off"] = 0.0
+    mk["stale"] = time.monotonic()
     w.machine["timesource"] = {"mode": p["mode"], "servers": servers, "dhcp_watched": True}   # (written before the install step: selectable)
     return 200, dict(timesource_state(w, now), changed=["etc/chrony/conf.d/gps.conf"], restarted=True)
 
 
+def machine_clock(w, now):
+    """GET /api/machine/clock, as meteorlink.machine.timesource.clock_now()."""
+    return {"utc": now + manual_demo(w)["off"], "token": "demo:%r" % time.monotonic()}
+
+
+def machine_clock_set(w, now, p):
+    """POST /api/machine/clock, with the refusals of meteorlink.machine.timesource.set_clock() that a page can meet."""
+    off, unc, mk = p.get("offset_s"), p.get("uncertainty_s"), manual_demo(w)
+    if not timesource._num(off) or abs(off) >= 5e9:
+        return 400, {"error": "offset_s: a number of seconds"}
+    if not timesource._num(unc) or not 0 <= unc <= timesource.MAX_UNCERTAINTY_S:
+        return 400, {"error": "uncertainty_s: 0 to %d s (the machine answers this page too slowly to measure its clock: measure again)" % timesource.MAX_UNCERTAINTY_S}
+    nonce, _, mono = p["token"].partition(":") if isinstance(p.get("token"), str) else ("", "", "")
+    try:
+        mono = float(mono)
+    except ValueError:
+        mono = None
+    if p.get("by") not in ("device", "typed") or not nonce or mono is None:
+        return 400, {"error": "by: device or typed; token: the one of /api/machine/clock"}
+    if nonce != "demo" or not 0 <= time.monotonic() - mono <= timesource.MEASURE_MAX_S:
+        return 409, {"error": "this measure of the clock is too old, or from before a restart of the dashboard: measure again"}
+    if mono <= mk["stale"]:
+        return 409, {"error": "the clock was set, or its source changed, after this measure: measure again"}
+    st = timesource_state(w, now)
+    if not st["can_set"]:
+        return 409, {"error": st["why_not_set"]}
+    mk["off"] += off
+    mk["stale"] = time.monotonic()
+    entry = {"at": now + mk["off"], "by": p["by"], "moved_s": off, "uncertainty_s": unc, "boot": mk["boot"]}
+    mk["note"] = timesource.new_setting(mk["note"], entry, True)
+    return 200, dict(timesource_state(w, now), moved_s=off, rtc=True, rtc_error=None)
+
+
+def demo_powercut(w, now):
+    """/api/_demo/powercut: the demo machine lost its power and has no battery for its clock: it starts again with a
+    clock that is behind (2 h 17 min 05 s), as a Raspberry Pi does. A source that is followed corrects it at once; set
+    by hand (manual mode), the clock is to be set again."""
+    mk, manual = manual_demo(w), w.machine["timesource"]["mode"] == "manual"
+    if manual and mk["note"] and not mk["note"].get("lost"):   # what the watch of the real dashboard noted before the cut
+        mk["note"]["seen"] = {"at": now + mk["off"], "boot": mk["boot"]}
+    mk.update(off=mk["off"] - 8225.0 if manual else 0.0, boot="demo-%d" % (int(mk["boot"].split("-")[1]) + 1), started=now - 95,
+              stale=time.monotonic())
+    return {"ok": True, "clock_behind_s": -mk["off"], "mode": w.machine["timesource"]["mode"]}
+
+
 def clock_state(w):
+    if w.machine["timesource"]["mode"] == "manual":   # chrony follows nothing and says so (what the real one answers)
+        tracking = ("Reference ID    : 00000000 ()\nStratum         : 0\nRef time (UTC)  : Thu Jan 01 00:00:00 1970\n"
+                    "System time     : 0.000000000 seconds fast of NTP time\nLast offset     : +0.000000000 seconds\n"
+                    "RMS offset      : 0.000000000 seconds\nFrequency       : 4.217 ppm slow\nResidual freq   : +0.000 ppm\n"
+                    "Skew            : 0.000 ppm\nRoot delay      : 1.000000000 seconds\nRoot dispersion : 1.000000000 seconds\n"
+                    "Update interval : 0.0 seconds\nLeap status     : Not synchronised")
+        sources = ("MS Name/IP address         Stratum Poll Reach LastRx Last sample\n"
+                   "===============================================================================\n"
+                   "#? GPS                           0   4   377    13    +12us[  +15us] +/-   18us\n"
+                   "^? 10.42.0.1                     2   6   377    41   +310us[ +322us] +/-   14ms")
+        return {"ok": False, "available": True, "leap": "Not synchronised", "reference": "00000000 ()", "stratum": "0", "offset_s": 0.0,
+                "selected_source": None, "gps_selected": False, "tracking": tracking, "sources": sources, "chosen": "manual", "follows_choice": None}
     bad = w.problems or w.machine["timesource"]["mode"] == "internet"
     tracking = ("Reference ID    : %s\nStratum         : %d\nRef time (UTC)  : %s\nSystem time     : 0.000012431 seconds fast of NTP time\n"
                 "Last offset     : +0.000003112 seconds\nRMS offset      : 0.000021874 seconds\nFrequency       : 4.217 ppm slow\n"
@@ -3121,7 +3208,7 @@ POST_ROUTES = {
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,
-    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change, "/api/machine/cpu": cpu_change, "/api/machine/cores": cores_change,
+    "/api/machine/bt": bt_action, "/api/machine/audio": audio_set, "/api/machine/timesource": timesource_change, "/api/machine/clock": machine_clock_set, "/api/machine/cpu": cpu_change, "/api/machine/cores": cores_change,
     "/api/machine/net/apply": net_apply, "/api/machine/net/confirm": lambda w, now, p: net_end(w, now, True, p),
     "/api/machine/net/undo": lambda w, now, p: net_end(w, now, False, p), "/api/machine/net/known": net_known, "/api/machine/net/order": net_order,
     "/api/sounds": sounds_set, "/api/sounds/test": sounds_test, "/api/sounds/ack": sounds_ack,
@@ -3220,6 +3307,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.static(path)
             if path == "/api/_demo/scenario":
                 return self.scenario(q)
+            if path == "/api/_demo/powercut":
+                if not self.identify()["operator"]:   # (it changes something: for operators, as the switch of scenario)
+                    return self.send_json(403, roles.DENIED)
+                with w.lock:
+                    return self.send_json(200, demo_powercut(w, now))
             if path == "/api/_demo/scenarios":
                 return self.send_json(200, {"current": w.scenario, "scenarios": [{"name": k, "description": v} for k, v in SCENARIOS.items()]})
             if path in ("/api/replay/frame.png", "/api/frame.png"):   # no lock: frames are drawn in parallel
@@ -3285,6 +3377,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, cores_state(w, now))
                 if path == "/api/machine/timesource":
                     return self.send_json(200, timesource_state(w, now))
+                if path == "/api/machine/clock":
+                    return self.send_json(200, machine_clock(w, now))
                 if path == "/api/clock":
                     return self.send_json(200, clock_state(w))
                 if path == "/api/units":

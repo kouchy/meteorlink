@@ -8,6 +8,17 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Machine, Chrony**: a third time source, **Manual**, for a machine with neither GPS nor network. chrony follows
+  no source (the GPS and the servers are only watched) and the clock is set by hand in the section: to the time of
+  the device that shows the page (the page measures how far the two clocks are and moves the clock of the machine by
+  that much), or to a time typed from a watch, with a click when the watch shows it. The section shows the two
+  clocks, what the clock is worth (set when, how, to within how much) and the last settings. MeteorLink keeps its
+  own note of the setting and says when the clock is to be set again: after a restart of a machine that has no
+  hardware clock, after a power cut without a battery for that clock (the clock went back in time), when a source
+  was chosen since. The hardware clock is set from the clock at every setting, then every hour. Run
+  `install/install.sh --only timesource` again after the update: the root program of the step changed. **The nights
+  do not use it yet**: for the night runner, the scheduler and Monitor a clock set by hand is still a clock that is
+  not synchronized (*Start even if the clock is not synchronized*).
 - Monitor, and `install/install.sh --check` for the step `chrony-gps`, say it when chrony does not set the hardware
   clock of the machine (no `rtcsync` in its configuration): after a restart the machine may start from a wrong time.
 - **Logs**, systemd services: a box per state shows or hides the services in it (running, exited, inactive,

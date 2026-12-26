@@ -116,7 +116,7 @@ html.observer [data-op] { opacity: .45; cursor: not-allowed; }
    in Machine the settings of the machine (its state stays: checks, disks, clock, processor, network, configuration) */
 html.observer nav button[data-tab=start], html.observer #tab-pre [data-op], html.observer #stTzPick,
 html.observer #tab-pre label.cb:has([data-op]), html.observer #cpuSet, html.observer #coSet,
-html.observer #tab-pre .row:has(#tsMode), html.observer #tab-pre .row:has(#tsAdd),
+html.observer #tab-pre .row:has(#tsMode), html.observer #tab-pre .row:has(#tsAdd), html.observer #tab-pre .row:has(#tsSetDev), html.observer #tab-pre .row:has(#tsTyped),
 html.observer #mc-audio, html.observer #mc-bt, html.observer #mc-indexer,
 html.observer .subnav [data-goto=mc-audio], html.observer .subnav [data-goto=mc-bt], html.observer .subnav [data-goto=mc-indexer] { display: none !important; }
 .obsnote { display: none; }

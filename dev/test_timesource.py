@@ -766,7 +766,8 @@ def test_set_clock():
             before_change = token()
             c, o = timesource.change({"mode": "manual", "servers": None}, note=f.note, etc=f.etc)
             check("manual chosen while chrony says nothing of the clock: no setting is noted", c == 200 and o["mode"] == "manual" and not os.path.exists(f.note)
-                  and o["clock"]["manual"] and o["clock"]["valid"] is False and o["clock"]["why"] == timesource.NEVER_SET and o["can_set"] is True, (c, o))
+                  and o["clock"]["manual"] and o["clock"]["valid"] is False and o["clock"]["why"] == timesource.NEVER_SET and o["can_set"] is True
+                  and o["clock"]["history"] == [], (c, o))
             check("... asked to the root program as 'set manual ubuntu'", f.asked == [["set", "manual", "ubuntu"]], f.asked)
             c, o = sc(ok(token=before_change))
             check("refused: a measure made before the source was changed (chrony may have moved the clock)", c == 409 and "its source changed" in o["error"]
@@ -805,7 +806,8 @@ def test_set_clock():
             check("the note: the clock just after it was moved, by what, by how much, how sure", n["set"]["at"] == f.clock[0] / 1e9 and n["set"]["by"] == "device"
                   and n["set"]["moved_s"] == 3.25 and n["set"]["uncertainty_s"] == 0.012 and n["set"]["boot"] == "boot-1" and n["history"] == [n["set"]]
                   and n["seen"] == {"at": n["set"]["at"], "boot": "boot-1"} and n["off_s"] == 0 and n["restarts"] == 0 and n["rtc_ok"] is True and n["lost"] is None, n)
-            check("the clock is now a valid manual one", o["clock"]["valid"] is True and o["clock"]["set"]["by"] == "device" and o["clock"]["why"] is None, o["clock"])
+            check("the clock is now a valid manual one, and the page is given the last settings", o["clock"]["valid"] is True and o["clock"]["set"]["by"] == "device"
+                  and o["clock"]["why"] is None and o["clock"]["history"] == n["history"], o["clock"])
             c, o = sc(ok(token=tok))
             check("the same measure is not applied twice", c == 409 and "after this measure" in o["error"] and f.clock == [T0 + 3250000000], (c, o))
             c, o = sc(ok(offset_s=-3600.5, by="typed"))
@@ -1224,12 +1226,86 @@ def test_tick():
             f.close()
 
 
+def shape(v):
+    """The keys of an answer, and of what it holds: what a page counts on."""
+    return {k: shape(x) for k, x in v.items()} if isinstance(v, dict) else None
+
+
+def test_demo():
+    print("the demo server (dev/mock_server.py) answers as the dashboard does")
+    spec = importlib.util.spec_from_file_location("mock_server", os.path.join(ROOT, "dev", "mock_server.py"))
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+
+    class World:   # (what the functions of the demo look at; its own World builds whole nights)
+        machine, problems, run = {"timesource": {"mode": "gps", "servers": None}}, False, None
+    w, now = World(), 1750000000.0
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Fake(tmp)
+        try:
+            f.sources = FOLLOWED
+            real = timesource.state(f.etc, note=f.note)
+            said = demo.timesource_state(w, now)
+            check("the same keys as the dashboard, a source followed", shape(said) == shape(real) and said["mode"] == "gps"
+                  and said["can_set"] is False and said["why_not_set"] == timesource.NOT_MANUAL,
+                  sorted(set(said) ^ set(real)) or (shape(said), shape(real)))
+            c, said = demo.timesource_change(w, now, {"mode": "manual", "servers": None})
+            f.sources, f.track = WATCHED, track("C0000207", "192.0.2.7", "Normal")   # (chrony still goes by the last source it had)
+            c2, real = timesource.change({"mode": "manual", "servers": None}, note=f.note, etc=f.etc)
+            check("... and in manual mode, the clock noted as chrony left it", c == 200 and c2 == 200 and shape(said) == shape(real) and said["clock"]["valid"] is True
+                  and real["clock"]["valid"] is True and said["followed"] is None and shape(said["clock"]["set"]) == shape(real["clock"]["set"])
+                  and said["clock"]["set"]["by"] == "chrony" and said["clock"]["history"] == [said["clock"]["set"]] and said["can_set"] is True,
+                  (c, c2, sorted(set(said) ^ set(real)), shape(said["clock"]), shape(real["clock"])))
+            said, real = demo.machine_clock(w, now), timesource.clock_now()
+            check("the clock of the machine: the same keys, a token", shape(said) == shape(real) and said["utc"] == now and isinstance(said["token"], str), said)
+            cut = demo.demo_powercut(w, now)
+            st = demo.timesource_state(w, now)
+            check("a power cut of the demo machine: its clock is behind and, set by hand, to be set again", cut["clock_behind_s"] == 8225.0
+                  and demo.machine_clock(w, now)["utc"] == now - 8225.0 and st["clock"]["valid"] is False and "went back in time" in st["clock"]["why"]
+                  and st["can_set"] is True, (cut, st["clock"]))
+            tok, asked = demo.machine_clock(w, now)["token"], {"offset_s": 8225.0, "uncertainty_s": 0.004, "by": "device"}
+            for what, patch in (("no token", lambda run: {"token": None}), ("a token without a time", lambda run: {"token": run}),
+                                ("the token of another run", lambda run: {"token": "x%s:%r" % (run, time.monotonic())}),
+                                ("a text as an offset", lambda run: {"offset_s": "8225"}), ("too unsure", lambda run: {"uncertainty_s": 61}),
+                                ("another origin", lambda run: {"by": "chrony"}),
+                                ("an old measure", lambda run: {"token": "%s:%r" % (run, time.monotonic() - 400)})):
+                c, r = demo.machine_clock_set(w, now, dict(dict(asked, token=tok), **patch("demo")))
+                c2, r2 = timesource.set_clock(dict(dict(asked, token=token()), **patch(timesource.NONCE)), note=f.note, etc=f.etc)
+                check("the demo refuses as the dashboard does, in the same words: %s" % what, c == c2 and c in (400, 409) and r["error"] == r2["error"]
+                      and demo.machine_clock(w, now)["utc"] == now - 8225.0 and f.clock == [T0], (c, r, c2, r2))
+            c, r = demo.machine_clock_set(w, now, {"offset_s": 8225.0, "uncertainty_s": 0.004, "by": "device", "token": tok})
+            check("the clock of the demo is set: it says the real time again, and can be trusted", c == 200 and r["moved_s"] == 8225.0 and r["rtc"] is True
+                  and r["clock"]["valid"] is True and r["clock"]["set"]["by"] == "device" and len(r["clock"]["history"]) == 2
+                  and demo.machine_clock(w, now)["utc"] == now, (c, r.get("error"), r.get("clock")))
+            c, r = demo.machine_clock_set(w, now, {"offset_s": 8225.0, "uncertainty_s": 0.004, "by": "device", "token": tok})
+            check("... and the same measure is not applied twice", c == 409 and "measure again" in r["error"] and demo.machine_clock(w, now)["utc"] == now, (c, r))
+            c, r = demo.timesource_change(w, now, {"mode": "internet", "servers": None})
+            check("a source chosen again: what was set by hand is over", c == 200 and r["mode"] == "internet" and r["can_set"] is False
+                  and r["clock"]["valid"] is None and w.machine["clock"]["note"]["lost"] == timesource.LEFT_MANUAL, (c, r.get("clock")))
+            cut = demo.demo_powercut(w, now)
+            check("a power cut while a source is followed: the clock is corrected at once", cut["clock_behind_s"] == 0 and demo.machine_clock(w, now)["utc"] == now, cut)
+            c, r = demo.timesource_change(w, now, {"mode": "manual", "servers": None})
+            later = now + 5 * 3600
+            check("... manual again, and trusted hours later", demo.timesource_state(w, later)["clock"]["valid"] is True)
+            demo.demo_powercut(w, later)
+            st = demo.timesource_state(w, later)
+            check("a power cut long after the setting: the clock went back all the same (the time seen just before the cut)", st["clock"]["valid"] is False
+                  and "went back in time" in st["clock"]["why"], st["clock"])
+            w.run = object()
+            st = demo.timesource_state(w, now)
+            check("during a night of the demo neither the source nor the clock is changed", st["can_change"] is False and st["can_set"] is False
+                  and "night is running" in st["why_not_set"], st["why_not_set"])
+        finally:
+            f.close()
+
+
 def main():
     test_helper()
     test_manual()
     test_note()
     test_set_clock()
     test_tick()
+    test_demo()
     test_dhcp()
     test_host()
     test_night()

@@ -24,7 +24,7 @@ everything, as the real server with no password); with it, the page starts as ob
 one. The password lives in memory only. Other people are faked per scenario so that the people counter of the
 header has something to show: `running` / `problems`: operators Alice and Bob + 2 observers, `finished`: Alice +
 1 observer, `idle`: nobody else ("Alice" and "Bob" are then names already taken at the login). With a password,
-switching the scenario is for operators too (the only `GET` that changes something).
+switching the scenario and the power cut below are for operators too (the only `GET` routes that change something).
 
 ## Scenarios
 
@@ -42,6 +42,12 @@ Switch while it runs (then reload the page, or wait for its next refresh):
 
 A scenario switch resets the simulated night and the preview; the labels, the sound settings, the FMDT presets made in
 Start and the Machine tab settings are kept until the server stops.
+
+The clock set by hand (Machine > Chrony, **Manual**): the demo machine has a clock of its own for that section only,
+which the page measures and sets; everything else in the demo runs on the real time. A power cut of a machine without
+a battery for its clock, to see the clock found wrong and set it again:
+
+    curl http://127.0.0.1:8765/api/_demo/powercut      # the clock of the demo machine goes back by 2 h 17 min 05 s
 
 ## What is simulated
 

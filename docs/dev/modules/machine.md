@@ -524,10 +524,19 @@ code, answer = timesource.change({"mode": "gps", "servers": None})   # POST /api
 In manual mode chrony follows nothing and says nothing of the clock (`Not synchronised`): MeteorLink keeps its own
 note of it, `manual_time.json` in the state folder.
 
-- **Setting.** The page asks `GET /api/machine/clock` a few times and compares with the clock of its device: the
-  answer with the shortest round trip gives the difference, and half that round trip how sure it is. It sends the
-  difference (`POST /api/machine/clock`), not a time: a difference stays true while the request travels and while
-  the root program starts. The `token` of the measure names the run of Campaign that gave it and dates it by the
+- **Setting.** The page (`static/app/timesource.js`) asks `GET /api/machine/clock` a few times and compares with
+  the clock of its device: the answer with the shortest round trip gives the difference, and half that round trip
+  how sure it is. It sends the difference (`POST /api/machine/clock`), not a time: a difference stays true while
+  the request travels and while the root program starts. Two ways to set, the same route:
+    - *Set to the time of this device*: the difference just measured, at once under an hour, after a question
+      from an hour up. The difference is then measured again after the answer, and nothing is sent when it is not
+      the one the question showed (the clock of the device may have been set while the question was open);
+    - *Set when the watch shows it*: a time typed in UTC, and a click at the moment a watch shows it. The device is
+      then only the stopwatch between the click and the measure (`performance.now()`, not its clock, which has
+      no part in this setting): the difference sent is the time typed minus what the machine said at the click,
+      always after a question that shows it, and noted half a second less sure (the hand on the button).
+
+  The page measures again at every click, every 10 s while the section is shown, and after every setting. The `token` of the measure names the run of Campaign that gave it and dates it by the
   monotonic clock of the machine. A measure of another run, older than 5 min, or made before the last time the
   clock may have been moved (a setting or a change of the source, tried or done) is refused: no difference is
   applied twice, nor to a clock that is not the one that was measured.

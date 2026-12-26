@@ -74,7 +74,7 @@ async function roleForm(title, intro, fields, yes, err) {
   ins.forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#askYes').click(); } });
   (ins.find(i => !i.value) || ins[0]).focus();
   const ok = await pr, v = Object.fromEntries(fields.map((f, n) => [f.k, ins[n].value]));
-  $('#askBody').innerHTML = '';   // the password does not stay in the page
+  if (ins[0] && ins[0].isConnected) $('#askBody').innerHTML = '';   // the password does not stay in the page (unless another question took the place of this one: its text is not ours to remove)
   return ok ? v : null;
 }
 async function roleLogin() {

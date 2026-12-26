@@ -152,6 +152,7 @@ export function notify(level, msg, ms) {   // level: info | ok | warn | error
 }
 export function ask({title, html, yes = 'OK', no = 'Cancel', danger = false}) {   // -> Promise<boolean>
   return new Promise(res => {
+    if (ASK) ASK(false);   // a question that another one replaces is answered no: its caller must not wait for ever
     $('#askTitle').textContent = title; $('#askBody').innerHTML = html || '';
     const y = $('#askYes'), n = $('#askNo');
     y.textContent = yes; y.disabled = false; n.textContent = no || ''; n.hidden = !no;   // a box may have disabled it   // no: '' -> a box to read, one button
@@ -189,9 +190,10 @@ export async function api(path, body, opt) {   // never throws: {error} when the
   const req = body === undefined ? {headers: up.headers()} : {method: 'POST', headers: {'Content-Type': 'application/json', ...up.headers()}, body: JSON.stringify(body)};
   let r, timer = null;
   if (opt && opt.timeout) { const ac = new AbortController(); req.signal = ac.signal; timer = setTimeout(() => ac.abort(), opt.timeout); }   // a link that drops everything never answers nor fails
-  try { r = await fetch(path, req); } catch (e) { setNet(true); return {error: 'no answer from ' + NET.server, offline: true}; } finally { clearTimeout(timer); }
+  try { r = await fetch(path, req); } catch (e) { clearTimeout(timer); setNet(true); return {error: 'no answer from ' + NET.server, offline: true}; }
   setNet(false);
-  let j = null; try { j = await r.json(); } catch (e) { j = {error: 'bad response ' + r.status}; }
+  let j = null;   // (the time allowed covers the body too: a link that drops after the headers must not hold the caller for ever)
+  try { j = await r.json(); } catch (e) { j = {error: e && e.name === 'AbortError' ? 'the answer of ' + NET.server + ' did not come whole' : 'bad response ' + r.status}; } finally { clearTimeout(timer); }
   if (j === null || typeof j !== 'object') j = {error: 'bad response ' + r.status};
   if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
   if (r.status === 403 && j.need === 'operator') { j.error = DENIED_MSG; j.denied = true; up.roleDenied(opt && opt.quiet); }   // one message for the whole page

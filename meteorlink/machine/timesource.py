@@ -363,7 +363,8 @@ def state(etc=ETC, running=None, note=None):
     # in manual mode chrony must say nothing of the clock: what it follows, or still goes by, would pass for the time set
     t = tracking() if c["mode"] == "manual" and rc == 0 else None
     by = (followed and followed["name"]) or goes_by(t)
-    clock = manual_clock(c["mode"], read_note(note), followed=by)
+    kept = read_note(note)
+    clock = manual_clock(c["mode"], kept, followed=by)
     clock.pop("lose")
     # (chrony that runs and does not say what it follows, or whether the clock is synchronized: the root program would
     # refuse. Not running, or not installed any more: nothing would undo a clock set by hand)
@@ -374,7 +375,7 @@ def state(etc=ETC, running=None, note=None):
         why, why_set = "a night is running: the time source is not changed during a night", "a night is running: the clock is not set during a night"
     c.update(chrony=rc == 0, helper=helper, can_change=helper and not running, why_not=why,
              helper_level=level, helper_old=old, can_set=why_set is None, why_not_set=why_set,
-             clock=dict(clock, rtc=rtc_there(), rtc_set={"ok": KEEP["ok"], "error": KEEP["error"]}),
+             clock=dict(clock, rtc=rtc_there(), rtc_set={"ok": KEEP["ok"], "error": KEEP["error"]}, history=kept.get("history", [])),
              gps={"configured": c.pop("gps_configured"), "reachable": any(s["reachable"] for s in gps),
                   "offset_s": gps[0]["offset_s"] if gps else None, "error_s": gps[0]["error_s"] if gps else None,
                   "state": gps[0]["state"] if gps else None},

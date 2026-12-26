@@ -86,10 +86,19 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 #logOut { max-height: none; height: calc(100vh - 22.5rem); min-height: 16rem; }
 .msec > h2 ui-icon { color: var(--accent-strong); --icon: 1.286rem; }
 /* Chrony: the time source and the Internet servers */
-#mc-clock > h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); text-transform: none; letter-spacing: .02em; }
+#mc-clock h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); text-transform: none; letter-spacing: .02em; }
 #tsServers { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
 #tsServers li { display: inline-flex; align-items: center; gap: var(--sp-1); }
 #tsServers .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-1); }
+/* the clock set by hand: the two clocks one above the other, their digits in the same column */
+#tsClocks { width: auto; margin: 0 0 var(--sp-2); }
+#tsClocks td { padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; vertical-align: baseline; }
+#tsClocks .nm { white-space: nowrap; color: var(--text-muted); }
+#tsClocks .mono { white-space: nowrap; color: var(--text-strong); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+#tsSet { margin: 0 0 var(--sp-2); }
+#tsHistT { width: auto; margin-top: var(--sp-1); }
+#tsHistT td, #tsHistT th { padding: 2px var(--sp-4) 2px 0; text-align: left; font-weight: 400; white-space: nowrap; }
+#tsHistT th { color: var(--text-faint); }
 #tsWarn { margin: var(--sp-2) 0 0; }
 
 /* the buttons of a disk: on one line, with or without an icon */

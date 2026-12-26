@@ -389,13 +389,31 @@
   <h2><ui-icon name="clock"></ui-icon>Chrony</h2>
   <p class="note">The clock of the machine follows <b>one</b> time source, chosen here before the night: the <b>GPS</b> (in the field)
     or <b>Internet</b> time servers. The other one stays watched (its offset is shown) but is never followed, and nothing switches
-    by itself: plugging a phone in does not take the clock off the GPS. A change restarts chrony; it is refused during a night.</p>
+    by itself: plugging a phone in does not take the clock off the GPS. With neither of them, <b>Manual</b>: no source is followed
+    and the clock is set by hand, below. A change restarts chrony; it is refused during a night.</p>
   <h3>Available sources</h3>
   <table class="chk" id="tsSources"><tr><td class="muted">—</td></tr></table>
-  <div class="row"><span>Follow</span>
-    <span class="seg" role="group" aria-label="Time source" id="tsMode"><button type="button" data-ts="gps" data-op><ui-icon name="satellite" size="sm"></ui-icon>GPS</button><button type="button" data-ts="internet" data-op><ui-icon name="server" size="sm"></ui-icon>Internet</button></span>
+  <div class="row"><span>Time source</span>
+    <span class="seg" role="group" aria-label="Time source" id="tsMode"><button type="button" data-ts="gps" data-op><ui-icon name="satellite" size="sm"></ui-icon>GPS</button><button type="button" data-ts="internet" data-op><ui-icon name="server" size="sm"></ui-icon>Internet</button><button type="button" data-ts="manual" data-op title="No source is followed: the clock is set by hand, from this device or from a watch"><ui-icon name="hand" size="sm"></ui-icon>Manual</button></span>
     <span class="note" id="tsWhy"></span></div>
   <p class="note warnc" id="tsWarn" hidden></p>
+  <div id="tsManual" hidden>
+  <h3>Clock set by hand</h3>
+  <p id="tsSet"></p>
+  <table id="tsClocks">
+    <tr><td class="nm">Clock of the machine</td><td class="mono" id="tsNowM">—</td><td class="note" id="tsDiff"></td></tr>
+    <tr><td class="nm">This device</td><td class="mono" id="tsNowD">—</td><td class="note" id="tsDevNote"></td></tr>
+  </table>
+  <div class="row"><button type="button" class="btn primary" id="tsSetDev" data-op title="Moves the clock of the machine by the difference measured with the clock of this device (phone, laptop)"><ui-icon name="clock" size="sm"></ui-icon>Set to the time of this device</button>
+    <button type="button" class="btn" id="tsMeasure" title="Asks the machine its time a few times and keeps the fastest answer"><ui-icon name="refresh-cw" size="sm"></ui-icon>Measure again</button></div>
+  <div class="row"><span>or to the time of a watch (UTC)</span>
+    <input id="tsTyped" class="mono" type="text" size="19" placeholder="2026-12-13 21:45:00" autocomplete="off" spellcheck="false" data-op
+      aria-label="Time a watch is about to show, in UTC" title="The time a watch is about to show, in UTC: year-month-day hour:minute:second. Click the button at the moment the watch shows it">
+    <button type="button" class="btn" id="tsSetTyped" data-op title="Click at the moment the watch shows the time typed">Set when the watch shows it</button>
+    <span class="note" id="tsTypedNote"></span></div>
+  <p class="note" id="tsRtc"></p>
+  <details class="note" id="tsHist" hidden><summary>Last settings</summary><table id="tsHistT"></table></details>
+  </div>
   <h3>Internet servers</h3>
   <p class="note" id="tsSrvNow"></p>
   <ul id="tsServers"></ul>
