@@ -95,26 +95,28 @@ From Python, `session.time_of(i)` gives the time of frame `i` in seconds since 1
 ## The clock of the machine
 
 The clock of the machine is kept right by *chrony*, which follows one source. Choose it in **Machine → Chrony**, with
-the buttons **GPS** and **Internet**:
+the buttons **GPS**, **Internet** and **Manual**:
 
 | Source | When |
 |---|---|
 | **GPS** | in the field, without Internet; the receiver needs a clear view of the sky, and its [offset](#the-offset-of-the-gps) must be measured |
 | **Internet** | at home, at the laboratory: the servers of Ubuntu, or yours (**Internet servers**) |
+| **Manual** | a machine with neither GPS nor network: chrony follows nothing, and you set the clock yourself ([The clock set by hand](#the-clock-set-by-hand)) |
 
 - The choice is yours: Campaign never changes the source by itself. A change restarts chrony, and is refused during a
   night.
 - A machine without GPS follows Internet servers: the **GPS** button cannot be used there.
-- After the machine starts, wait until the tile **Clock** of Monitor says `sync` before you start a night. Start checks
-  it too. A night with a real camera is refused when chrony does not say the clock is synchronized, unless you tick
-  **Start even if the clock is not synchronized** (the times of the frames may then be wrong).
+- After the machine starts, wait until the tile **Clock** of Monitor says `sync` (`set by hand` with the manual
+  source) before you start a night. Start checks it too. A night with a real camera is refused when chrony does not
+  say the clock is synchronized, unless you tick **Start even if the clock is not synchronized** (the times of the
+  frames may then be wrong).
 - A night that starts again by itself after a restart of the machine waits for the clock, 10 minutes at most, then
   records anyway and says so in its log. It never does when the clock said a time well before the last one the
   night wrote (more than 2 minutes; 6 hours when that night ran by a clock that was not synchronized), as a machine
   without a clock battery does after a power cut: the clock is then wrong for sure, and the night
   waits until it is synchronized, or stopped. Monitor says it as an error after these 10 minutes. With no source of
-  time, set the clock by hand, stop the night, and start it again with **Start even if the clock is not
-  synchronized** ticked (a night of a schedule: make the schedule again so).
+  time, stop the night, choose **Manual** and set the time ([The clock set by hand](#the-clock-set-by-hand)), then
+  start the night again (a night of a schedule is started again by its schedule).
 - The nights of a schedule (*Multiple nights*) follow the same rule each evening:
   [Scheduled nights](campaign/watch.md#scheduled-nights).
 - On a machine without chrony, the tile says `not checked`: Campaign records, and nothing tells how right the clock
@@ -132,6 +134,44 @@ A USB receiver gives its time a little late, by an amount that depends on the re
 comparing it with Internet:
 [Measure the offset of the GPS](install-campaign.md#measure-the-offset-of-the-gps).
 
+### The clock set by hand
+
+With neither a GPS nor a network, choose **Manual** in **Machine → Chrony** and confirm. chrony then follows nothing: a
+GPS or servers that still answer are only watched. Under **Clock set by hand**, the section shows the clock of the
+machine beside the clock of the device that shows the page, and how far apart they are. Set the clock in one of two
+ways:
+
+- **Set to the time of this device**: the page measures the difference between the two clocks and moves the clock of
+  the machine by that much. A phone or a laptop that was on a network a moment ago is right to well under a second.
+- **or to the time of a watch (UTC)**: type a time the watch is about to show, and click **Set when the watch shows
+  it** at that moment.
+
+The section then says what the clock is worth: when it was set, how, and to within how much. **Last settings** lists
+the settings made before. Chosen while chrony is synchronized, **Manual** keeps the clock as chrony left it: nothing
+is to be set.
+
+What to know:
+
+- The clock is not set, and the source is not changed, during a night: stop the night first.
+- A clock set by hand is good to about a second, and it drifts, since nothing corrects it. Set it again before each
+  campaign: Monitor asks for it after 7 days. To compare the times of meteors with another station, use a GPS.
+- When a GPS or a server answers, the tile **Clock** of Monitor says how far the clock is from it, and warns beyond
+  1 second. That source is only watched: it does not move the clock.
+- Campaign sets the hardware clock of the machine from its clock at each setting, then every hour, so that the time
+  comes through a restart. It does not come through a **power cut** when that clock has no battery (a Raspberry Pi 5
+  without its clock battery), nor through any restart on a machine without a hardware clock. The section says which
+  machine yours is.
+- When the time was lost, Campaign sees it (the clock says a time before the last one it noted, or before the last
+  one the night wrote) and says so as an error. **No night starts until the clock is set again**: Start refuses the
+  night, and a schedule waits. A night that was recording when the power was cut is not resumed: it ends in error.
+  Once the clock is set, the schedule starts the night of the evening again by itself.
+- A night of a schedule that you stop to set the clock is started again by its schedule once the clock is set, as
+  long as that night is not over. The schedule waits for it, also when it was its last evening: it then ends at the
+  end of that night. A clock set to a time after the last night of a schedule ends the schedule: once the clock
+  is right, start the night of this evening from Start, and make the schedule again for the evenings to come. A
+  night that you started yourself is started again from Start.
+- **Start even if the clock is not synchronized** still starts a night by a clock that cannot be trusted.
+
 ## Can the time of a night be trusted?
 
 Keep **Time log** ticked in Start (section 5, Options). The night then keeps, minute by minute, how far the clock was
@@ -145,5 +185,10 @@ To check a night:
 2. Open `time/chrony_<launch>.csv` in a spreadsheet and look at the column `system_offset_s`: how far the clock was
    from its source, in seconds, minute by minute. `ref_name` says which source was followed at each minute.
 3. A night resumed after a power cut has one such pair of files per launch: look at each.
+
+A night recorded by a clock set by hand reads differently. `chrony_start_<launch>.txt` says `Not synchronised`, since
+chrony followed nothing, and ends with a line of MeteorLink that says when and how the clock was set. In the CSV,
+`source_chosen` is `manual`, and `watched_offset_s` says how far the clock was from a source that chrony only watched,
+when one answered: it is the only measure of that clock, and it is empty on a machine with neither GPS nor network.
 
 Every file of `time/` is described in [The time log](night-layout.md#the-time-log).

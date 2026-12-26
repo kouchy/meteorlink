@@ -33,7 +33,7 @@ The sections of the tab, in the order of the bar at its top:
 | Pre-flight checks | see whether a night can start |
 | Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
 | Processor | choose the speed of the processor, and keep cores for the cameras ([below](#the-processor)) |
-| Chrony | choose what the clock follows: **GPS** in the field, or **Internet** ([below](#the-clock)) |
+| Chrony | choose what the clock follows: **GPS** in the field, or **Internet**; with neither, **Manual**, and set the clock yourself ([below](#the-clock)) |
 | Audio output, Bluetooth | choose the speaker of the machine; pair a speaker, a keyboard or a mouse |
 | Sounds | choose a sound for each meteor, error or warning, played by the machine or by your browser |
 | File indexer | keep it off during a night: it is costly |
@@ -92,6 +92,10 @@ Every frame is dated by the clock of the machine. The program *chrony* keeps it 
 2. Read **Available sources**: the source marked *chosen* must also be *followed now*. In the picture, Internet is; the
    GPS has no reception, which does not matter there.
 3. In Monitor, the tile *Clock* must say *sync* before you start a night.
+
+A machine with neither GPS nor network: click **Manual**, then set the clock in the same section, to the time of your
+phone or of a watch ([The clock set by hand](../time.md#the-clock-set-by-hand)). The tile *Clock* then says *set by
+hand*. The picture was taken before this third button was added.
 
 More, such as the offset of a GPS receiver to measure once: [Time in MeteorLink](../time.md#the-clock-of-the-machine).
 

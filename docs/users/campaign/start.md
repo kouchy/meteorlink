@@ -171,7 +171,7 @@ To add a camera while others already record:
 |---|---|
 | **Time log** | the clock of the machine, and the GPS when there is one, are noted through the night next to the frames. Keep it ticked |
 | **Restart acquisition automatically after reboot** | a night cut by a restart of the machine starts again by itself ([below](#if-the-machine-restarts)) |
-| **Start even if the clock is not synchronized** (*Advanced settings*) | a real camera starts with a clock that is not synchronized. The times of the frames may be wrong |
+| **Start even if the clock is not synchronized** (*Advanced settings*) | a real camera starts with a clock that is not synchronized, or, with the manual time source, with a clock set by hand that cannot be trusted. The times of the frames may be wrong |
 
 ## Multiple nights
 
@@ -196,7 +196,9 @@ way.
 The nights of a schedule start by the same rule as a night started by hand: a real camera does not start while the
 clock is not synchronized, unless the schedule was made with **Start even if the clock is not synchronized** ticked.
 The schedule waits for the clock, and Monitor says so ([Scheduled nights](watch.md#scheduled-nights)). On a machine
-that has no GPS fix and no Internet on the field, tick it, or no night will be recorded.
+that has no GPS fix and no Internet on the field, choose **Manual** as the time source and set the clock before you
+leave ([The clock set by hand](../time.md#the-clock-set-by-hand)), or tick the box: otherwise no night will be
+recorded.
 
 Starting a night by hand is refused for a camera that has a schedule. Making a schedule again for the same camera
 replaces the first one, from the next night.

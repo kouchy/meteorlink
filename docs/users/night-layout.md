@@ -149,23 +149,34 @@ does; without it they are left in place.
 
 ### The time log
 
-`time/chrony_<launch>.csv` holds one line a minute, and a last one when the night ends. Its 16 columns:
+`time/chrony_<launch>.csv` holds one line a minute, and a last one when the night ends. Its 19 columns:
 
 | Columns | What |
 |---|---|
 | `utc` | the UTC time of the machine, `2026-12-20T17:49:50.123Z` |
-| `source_chosen` | the time source chosen in Campaign: `gps`, `internet`, `both` or `none` |
+| `source_chosen` | the time source chosen in Campaign: `gps`, `internet`, `manual`, `both` or `none` |
 | `ref_id`, `ref_name`, `stratum`, `ref_time` | the source chrony follows at that minute |
 | `system_offset_s`, `last_offset_s`, `rms_offset_s` | how far the clock is from its source, in seconds |
 | `freq_ppm`, `residual_freq_ppm`, `skew_ppm` | the drift of the clock chrony corrects |
 | `root_delay_s`, `root_dispersion_s`, `update_interval_s`, `leap_status` | the quality of the path to the source |
+| `watched_source`, `watched_offset_s`, `watched_error_s` | the best source chrony only watches at that minute, how far it sees the clock, and how sure that is, in seconds |
 
-The last 14 are the values of `chronyc -c tracking`, in its order. `system_offset_s` above 0: the clock of the
-machine is slow of its source. A line with only the first two values is a minute when chrony did not answer.
+The 14 columns from `ref_id` to `leap_status` are the values of `chronyc -c tracking`, in its order.
+`system_offset_s` above 0: the clock of the machine is slow of its source. A line with only the first two values is
+a minute when chrony did not answer.
+
+The last three come from `chronyc -c sources`: among the sources that are only watched (the ones that are not
+chosen as the time source), the one that answers with the smallest error. `watched_offset_s` above 0: the clock of
+the machine is **ahead** of that source, the other way round from `system_offset_s`. They are empty when no watched
+source answers. With the **manual** time source chrony follows nothing: `leap_status` reads `Not synchronised`, the
+columns of the source followed are empty or zero, and `watched_offset_s` is what tells how far the clock set by
+hand is from a real source, when a GPS or a network is there to be watched.
 
 The file is written when **Time log** is ticked in Start (it is by default), whatever the source of the clock: a GPS,
-Internet servers. The GPS files are written with it on a machine that has `gpspipe` (a machine set up with a GPS).
-`chrony_start_*.txt` and `chrony_end_*.txt` are written at every launch, ticked or not, when the machine has chrony.
+Internet servers, or a clock set by hand. The GPS files are written with it on a machine that has `gpspipe` (a
+machine set up with a GPS). `chrony_start_*.txt` and `chrony_end_*.txt` are written at every launch, ticked or not,
+when the machine has chrony. With the manual time source the first one is written without chrony too, and says
+when and how the clock was set.
 
 The diagram shows where each file of `time/` comes from: follow the arrows from the sources (left) to the files
 (right).
