@@ -495,21 +495,21 @@
 <!-- ============================== LOGS ============================== -->
 <section class="tab" id="tab-logs">
   <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the preview log, and the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers of the nights): click a service of the table.</p>
+  <details class="adv" id="logUnitsBox" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
+    <table id="logUnits"></table></details>
   <div class="row">
     <label>Log<select id="logWhich"><option value="fmdt">FMDT console (command + stdout + stderr, live, as in a terminal)</option>
       <option value="acq">acquisition.log</option><option value="console">night runner (night_runner.log)</option>
       <option value="fmdt_err">FMDT stderr (progress)</option>
       <option value="fmdt_out">FMDT stdout (tracks.txt)</option><option value="preview">preview acquisition.log</option>
       <option value="schedule">scheduler of the nights of this camera (journal of its service)</option>
-      <option value="unit">journal of a systemd service (click one below)</option></select></label>
+      <option value="unit">journal of a systemd service (click one in the table above)</option></select></label>
     <label id="logRunL" style="display:none">FMDT run<select id="logRun"></select></label>
     <label>Lines<input id="logN" type="number" value="2000" size="5"></label>
     <button class="btn" id="logBtn">Refresh</button>
     <label class="cb" title="The FMDT views are refreshed every second, the others at the period chosen in ⚙ > Refresh"><input type="checkbox" id="logAuto" checked> live</label>
     <span class="note" id="logState"></span>
   </div>
-  <details class="adv" id="logUnitsBox" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
-    <table id="logUnits"></table></details>
   <p class="note mono" id="logPath"></p>
   <pre id="logOut">—</pre>
 </section>

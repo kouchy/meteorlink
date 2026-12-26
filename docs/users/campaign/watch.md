@@ -185,12 +185,12 @@ writes its results, and the summary appears in Monitor.
 
 The **Logs** tab shows what each program writes, and the state of the services the night relies on.
 
-![The Logs tab: the choice of the log, the state of the systemd services, then the text of the log](../../assets/screens/campaign-logs.webp){ width="100%" }
+![The Logs tab: the state of the systemd services, the choice of the log, then the text of the log](../../assets/screens/campaign-logs.webp){ width="100%" }
 
 Choose the log in the **Log** list: the console of FMDT, the log of the acquisition, the log of the night runner. With
 *live* ticked, it follows what is written.
 
-Under **systemd services** are the dashboard, the night runner of each camera, the scheduler of each camera that
+At the top, **systemd services** (a section that folds, and stays as you left it) lists the dashboard, the night runner of each camera, the scheduler of each camera that
 has a [schedule](#scheduled-nights), the services MeteorLink installs for the machine (power meter, speed of the
 processor, port 80, country of the Wi-Fi), and the services of the clock, the GPS and the network. A night that is over is
 *inactive*, which is normal; *failed* is not. **CPU** and **memory** say what each running service takes, every

@@ -14,7 +14,7 @@ export async function loadLog() {
     if (v.systemd) { which = 'unit'; unit = v.unit; }
     LOG.rid = v.runner;
   }
-  if (which === 'unit' && !unit) { $('#logPath').textContent = 'click a service of the table below'; $('#logOut').textContent = '—'; $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
+  if (which === 'unit' && !unit) { $('#logPath').textContent = 'click a service of the table above'; $('#logOut').textContent = '—'; $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
   const r = await api(`/api/log?which=${which}&n=${$('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(unit)}` : '') +
     (which === 'schedule' ? `&runner=${encodeURIComponent(LOG.rid || '')}` : MON.rid && which !== 'preview' ? `&runner=${encodeURIComponent(MON.rid)}` : '') +   // the camera shown in Monitor
     (which === 'preview' && pvOf($('#c_cam').value) ? `&camera=${encodeURIComponent($('#c_cam').value)}` : ''));   // that of the Viewer
@@ -53,6 +53,9 @@ export async function loadUnits() {
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   $('#logBtn').onclick = () => { loadLog(); loadUnits(); };
+  const ub = $('#logUnitsBox');   // the table of the services, above the log: folded or not as it was left
+  ub.open = localStorage.getItem('logUnitsOpen') !== '0';
+  ub.addEventListener('toggle', () => localStorage.setItem('logUnitsOpen', ub.open ? '1' : '0'));
   $('#logWhich').onchange = loadLog;
   $('#logUnits').addEventListener('click', e => {   // a service of the table: its journal
     const tr = e.target.closest('tr[data-unit]'); if (!tr) return;
