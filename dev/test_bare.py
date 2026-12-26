@@ -24,6 +24,11 @@ CHECKS = [0, 0]
 # The programs are hidden (PATH), the files of /etc are not: on a machine where a GPS is set up for chrony, Campaign
 # rightly expects it. The free space of the temporary folder is not what is tested either.
 GPS_SET_UP = bool(timesource.config()["gps_configured"])
+if timesource.config()["mode"] == "manual":   # ... and a manual time source is not a machine without anything: the clock was
+    # never set for the home of this test, and the night it records would be refused
+    print("NOT RUN, 0 checks: the time source of this machine is manual, and its files of chrony cannot be hidden from the server "
+          "of this test. Run it on a machine that follows a source, or that has no chrony")
+    sys.exit(0)   # (nothing was checked and nothing failed: the line above is the last one, the one a test run shows)
 
 MANIFEST = '''contract = 1
 name = "bare"

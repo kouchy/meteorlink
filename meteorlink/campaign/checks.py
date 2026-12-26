@@ -44,11 +44,32 @@ def check_clock():
     follows = None
     if rc2 == 0 and chosen in ("gps", "internet"):
         follows = (selected == "GPS") if chosen == "gps" else (selected not in (None, "GPS"))
+    ok, installed = rc == 0 and leap == "Normal", rc == 0 or shutil.which("chronyc") is not None
+    sys_sync = None if rc == 0 else system_sync()
+    # the one answer to "can the clock be trusted" (the night runner asks the same, nightrun.Runner.look): by chrony, by
+    # hand, or not. Manual mode without chrony: nothing sets the clock but the hand, whatever systemd says
+    t = timesource.trust(ok if installed else None if chosen == "manual" else sys_sync, followed=selected, mode=chosen,
+                         local=timesource.LOCAL_REF in tr.get("Reference ID", ""))
+    why = t["why"]
+    if t["good"] is not True and not t["manual"]:   # (said as it is here: trust() knows only whether chrony says so)
+        why = "chronyc does not answer (is the service chrony running?)" if installed and rc != 0 else why if installed else \
+            {False: "the system says the clock is not synchronized (chrony is not installed)"}.get(sys_sync, "%s (chrony is not installed)" % timesource.SILENT)
+    hand, far = t["manual"], None
+    if hand and rc2 == 0:   # manual mode: what the best source that is only watched says of the clock set by hand
+        rc3, csv = run(["chronyc", "-n", "-c", "sources"], timeout=5)
+        far = timesource.watched(csv) if rc3 == 0 else None
     return {
-        "ok": rc == 0 and leap == "Normal",
+        "ok": ok,
+        "good": t["good"],                # the clock can be trusted: True, False, None (nothing tells)
+        "by": "system" if t["by"] == "chrony" and not ok else t["by"],   # chrony | manual | system (no chrony) | None
+        "why": why,                       # what is wrong, when it is not good
+        # the clock set by hand (manual mode): what it is worth, whether it was set long ago, the best source that is only
+        # watched and whether it sees the clock far from its time, the hardware clock that keeps it and its battery
+        "manual": hand and dict(hand, old=bool(hand["valid"] and hand["age_s"] is not None and hand["age_s"] > timesource.OLD_S),
+                                watched=far, far=timesource.far_off(far), rtc=timesource.rtc_there(), battery=timesource.rtc_battery()),
         "available": rc == 0,
-        "installed": rc == 0 or shutil.which("chronyc") is not None,   # not installed: nothing to check; installed and silent: a fault
-        "system_sync": None if rc == 0 else system_sync(),             # what systemd says of the clock, where chrony does not
+        "installed": installed,           # not installed: nothing to check; installed and silent: a fault
+        "system_sync": sys_sync,          # what systemd says of the clock, where chrony does not
         "leap": leap,
         "reference": tr.get("Reference ID", "?"),
         "stratum": tr.get("Stratum"),
@@ -200,7 +221,11 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     sim = " (a simulated camera: not needed)" if simulated else ""
     g = check_gps()
     gps_here = gps_set_up() or g.get("available")   # no GPS on this machine: Internet is the time source, and enough
-    if not c["available"] and c["installed"]:   # chrony is there and does not answer: a fault of this machine
+    if c.get("manual") and c.get("by") != "chrony":   # manual mode: chrony follows nothing (it may even be stopped, or go by
+        # its own clock), the clock is the one set by hand
+        add("Clock (set by hand)", *timesource.hand_check(c["manual"], bool(gps_here), simulated))   # (invalid: the night runner
+        # refuses the night, as with a clock that is not synchronized)
+    elif not c["available"] and c["installed"]:   # chrony is there and does not answer: a fault of this machine
         add("Clock (chrony)", "warn" if simulated else "error", "chronyc does not answer (is the service chrony running?)" + sim)
     elif not c["available"]:   # the night runner records without it too
         add("Clock (chrony)", "warn", "chrony is not installed: the clock of the machine is not checked, and its offset is "

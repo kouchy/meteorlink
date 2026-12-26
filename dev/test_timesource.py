@@ -1114,6 +1114,171 @@ def test_set_clock():
         check("its level is read again when the file changes", timesource.helper_level(a) == 37)
 
 
+def test_trust():
+    print("can the clock be trusted: the one answer of the night runner, the scheduler, the checks before a night and Monitor")
+    with tempfile.TemporaryDirectory() as tmp:
+        manual, gps = tree(os.path.join(tmp, "m"), gps=GPS.replace("delay 0.2", "delay 0.2 noselect")), tree(os.path.join(tmp, "g"))
+        none, note, boot = os.path.join(tmp, "no chrony here"), os.path.join(tmp, "note.json"), timesource.boot_id()
+        T = lambda synced, etc, **kw: timesource.trust(synced, etc, note, **kw)   # noqa: E731
+        check("the three machines of this test: manual, the GPS followed, no file of chrony",
+              [timesource.config(e)["mode"] for e in (manual, gps, none)] == ["manual", "gps", "none"])
+        for etc, mode in ((gps, "gps"), (none, "none")):
+            check("a source is followed (%s): good when chrony says the clock is synchronized, and by it" % mode,
+                  T(True, etc) == {"good": True, "by": "chrony", "why": None, "mode": mode, "manual": None}, T(True, etc))
+            check("... not good when it says it is not; not known when nothing says", T(False, etc) == {"good": False, "by": None, "why": timesource.NOT_SYNCED,
+                  "mode": mode, "manual": None} and T(None, etc) == {"good": None, "by": None, "why": timesource.SILENT, "mode": mode, "manual": None}, T(None, etc))
+            check("... a chrony that goes by its own clock is taken at its word there, as before", T(True, etc, local=True)["by"] == "chrony")
+        t = T(False, manual)
+        check("manual, never set: not good, and why; nothing of the watch of the note leaks", t["good"] is False and t["by"] is None
+              and t["why"] == timesource.NEVER_SET and t["mode"] == "manual" and t["manual"]["valid"] is False and "lose" not in t["manual"], t)
+        e = {"at": time.time() - 3600, "by": "typed", "moved_s": -2.0, "uncertainty_s": 0.5, "boot": boot}
+        timesource.write_note(timesource.new_setting({}, e, True), note)
+        t = T(False, manual)
+        check("manual, set an hour ago: good, by hand, with the setting and its age", t["good"] is True and t["by"] == "manual" and t["why"] is None
+              and t["manual"]["valid"] is True and t["manual"]["set"] == e and 3590 < t["manual"]["age_s"] < 3700, t)
+        check("... the same when chrony does not answer or is not there (nothing undoes a clock set by hand)", T(None, manual)["by"] == "manual")
+        check("... and when chrony goes by its own clock ('local' in chrony.conf): that is no source", T(True, manual, local=True)["by"] == "manual"
+              and T(True, manual, local=True)["manual"]["valid"] is True)
+        t = T(True, manual)
+        check("manual, yet chrony says the clock is synchronized: good, by chrony; the setting by hand does not stand",
+              t["good"] is True and t["by"] == "chrony" and t["manual"]["valid"] is False and "still goes by a source" in t["manual"]["why"], t)
+        t = T(False, manual, followed="192.0.2.7")
+        check("manual, chrony has selected a source and does not say synchronized yet: not good, the source is named",
+              t["good"] is False and t["by"] is None and "192.0.2.7" in t["why"], t)
+        n = timesource.read_note(note)
+        timesource.write_note(dict(n, lost="gone: set the time"), note)
+        check("a clock noted as lost: not good, with the reason noted", T(False, manual)["good"] is False and T(False, manual)["why"] == "gone: set the time"
+              and T(None, manual)["good"] is False)
+        check("... which a chrony that synchronizes it does not need", T(True, manual)["good"] is True)
+        timesource.write_note(dict(n, seen={"at": time.time() + 3600, "boot": boot}), note)
+        check("a clock before the last time it was seen: not good, it went back in time", T(False, manual)["good"] is False
+              and "went back in time" in T(False, manual)["why"], T(False, manual))
+        with open(note, "w") as f:
+            f.write("{")
+        check("a damaged note is no setting", T(False, manual)["why"] == timesource.NEVER_SET)
+        check("the mode the caller has read is taken, the files are not read again", T(False, gps, mode="manual")["mode"] == "manual"
+              and T(False, manual, mode="gps")["manual"] is None)
+    text = ("^,?,192.0.2.9,2,6,377,12,0.300000000,0.300000000,0.050000000\n^,?,192.0.2.7,2,6,377,12,-1.250000000,-1.250000000,0.004000000\n"
+            "#,?,GPS,0,4,0,4294967295,0.000000000,0.000000000,0.000000000\n^,*,192.0.2.1,2,6,377,5,0.001000000,0.001000000,0.000100000\n"
+            "^,+,192.0.2.2,2,6,377,5,0.001000000,0.001000000,0.000200000\n^,x,192.0.2.3,2,6,377,5,9.000000000,9.000000000,0.000010000\n"
+            "^,-,192.0.2.4,2,6,377,5,0.002000000,0.002000000,0.000020000\nrubbish\n")
+    w = timesource.watched(text)
+    check("the best source that is only watched: the one that answers with the smallest error; never one chrony follows, combines or rejects",
+          w == {"name": "192.0.2.7", "kind": "ntp", "offset_s": -1.25, "error_s": 0.004}, w)
+    check("... none when none answers", timesource.watched("") is None and timesource.watched("#,?,GPS,0,4,0,-,0.0,0.0,0.0\n") is None
+          and timesource.watched("^,*,192.0.2.1,2,6,377,5,0.001,0.001,0.0001\n") is None)
+    check("a watched source sees the clock too far: its own error is taken off", timesource.far_off(w) is True
+          and timesource.far_off(dict(w, offset_s=1.2, error_s=0.5)) is False and timesource.far_off(dict(w, offset_s=0.9)) is False
+          and timesource.far_off(None) is False)
+    check("a duration in a few words", [timesource.span(x) for x in (45, 600, -600, 7200, 3 * 86400)] == ["45 s", "10 min", "10 min", "2 h", "3 days"])
+    h = [timesource.how_set(dict(at=1798311501.0, by=by, **kw)) for by, kw in (("device", {"uncertainty_s": 0.0123}), ("typed", {"uncertainty_s": 0.502}),
+                                                                           ("chrony", {"source": "GPS", "uncertainty_s": 0.1}), ("chrony", {}))]
+    check("a setting in a few words: when, how, how sure", h == ["2026-12-26 18:58:21 UTC, from the clock of a device, to within 0.0123 s",
+          "2026-12-26 18:58:21 UTC, typed from a watch, to within 0.502 s", "2026-12-26 18:58:21 UTC, as chrony left it (it followed GPS), to within 0.1 s",
+          "2026-12-26 18:58:21 UTC, as chrony left it"], h)
+    e = {"at": 1798311501.0, "by": "typed", "uncertainty_s": 0.5}
+    m = {"valid": True, "why": None, "set": e, "age_s": 7300.0, "old": False, "watched": None, "rtc_ok": True}
+    check("Monitor, a clock set by hand that can be trusted: nothing said", timesource.hand_alerts(m) == [] and timesource.hand_alerts(m, True) == []
+          and timesource.hand_alerts(dict(m, watched=dict(w, offset_s=0.4), rtc_ok=None)) == [])
+    a = timesource.hand_alerts(dict(m, valid=False, why=timesource.NEVER_SET, old=True, rtc_ok=False, watched=w))
+    check("... one that cannot: one error with the reason, and nothing else", len(a) == 1 and a[0][0] == "error" and a[0][2] == "clock|manual"
+          and timesource.NEVER_SET in a[0][1] and "A night is running" not in a[0][1], a)
+    a = timesource.hand_alerts(dict(m, valid=False, why=timesource.NEVER_SET), True)
+    check("... during a night: its times cannot be trusted", a[0][0] == "error" and "A night is running: its times cannot be trusted" in a[0][1], a)
+    a = timesource.hand_alerts(dict(m, old=True, age_s=9 * 86400.0, watched=w, rtc_ok=False))
+    check("... set long ago, seen far by a watched source, a hardware clock that could not be set: three warnings",
+          [(x[0], x[2]) for x in a] == [("warn", "clock|manual-old"), ("warn", "clock|manual-off"), ("warn", "clock|manual-rtc")]
+          and "9 days ago" in a[0][1] and "is 1.2 s behind 192.0.2.7" in a[1][1] and "not during a night" not in a[1][1], a)
+    a = timesource.hand_alerts(dict(m, watched=dict(w, offset_s=4.0)), True)
+    check("... ahead, during a night: said so", "is 4.0 s ahead of 192.0.2.7" in a[0][1] and "not during a night" in a[0][1], a)
+    check("before a night, a clock set by hand that can be trusted: ok, when and how it was set", timesource.hand_check(m) == (
+        "ok", "manual time source: set 2 h ago (2026-12-26 18:58:21 UTC, typed from a watch, to within 0.5 s)"), timesource.hand_check(m))
+    c = [timesource.hand_check(dict(m, old=True)), timesource.hand_check(dict(m, watched=w)), timesource.hand_check(m, gps_here=True),
+         timesource.hand_check(dict(m, old=True, watched=w), gps_here=True)]
+    check("... a warning when it is old, seen far, or a GPS could be followed (said only when nothing else is)", [x[0] for x in c] == ["warn"] * 4
+          and "a clock set by hand drifts" in c[0][1] and "192.0.2.7, only watched, sees it 1.2 s away" in c[1][1] and "a GPS is set up" in c[2][1]
+          and "a GPS is set up" not in c[3][1] and "drifts" in c[3][1] and "1.2 s away" in c[3][1], c)
+    check("... an error when it cannot be trusted, a warning with a simulated camera",
+          timesource.hand_check(dict(m, valid=False, why=timesource.NEVER_SET)) == ("error", "manual time source: " + timesource.NEVER_SET)
+          and timesource.hand_check(dict(m, valid=False, why=timesource.NEVER_SET), simulated=True) == (
+              "warn", "manual time source: %s (a simulated camera: not needed)" % timesource.NEVER_SET))
+    with tempfile.TemporaryDirectory() as tmp:
+        rtc = os.path.join(tmp, "rtc")
+        check("no hardware clock: nothing says whether it has a battery", timesource.rtc_battery(rtc) is None)
+        os.makedirs(os.path.join(rtc, "rtc0"))
+        check("a hardware clock that does not tell the voltage of its battery, as most: not known", timesource.rtc_battery(rtc) is None)
+        for text, want in (("10256\n", False), ("3012345\n", True), ("junk", None), ("", None)):
+            with open(os.path.join(rtc, "rtc0", "battery_voltage"), "w") as f:
+                f.write(text)
+            check("the battery of the hardware clock reads %r: %s" % (text, {True: "a battery", False: "no battery", None: "not known"}[want]),
+                  timesource.rtc_battery(rtc) is want)
+        with open(os.path.join(rtc, "rtc0", "battery_voltage"), "w") as f:
+            f.write("9401\n")
+        os.makedirs(os.path.join(rtc, "rtc1"))
+        with open(os.path.join(rtc, "rtc1", "battery_voltage"), "w") as f:
+            f.write("2950000\n")
+        check("two hardware clocks, one with a battery: a battery", timesource.rtc_battery(rtc) is True)
+
+
+def test_lost():
+    print("a clock set by hand found wrong by a night runner: said beside the note, lost for everybody until it is set again")
+    with tempfile.TemporaryDirectory() as tmp:
+        path, boot = os.path.join(tmp, "state", "manual_time.json"), timesource.boot_id()
+        check("no note: nothing to say", timesource.say_lost("behind", path) is False and not os.path.exists(path + timesource.LOST))
+        e = {"at": time.time() - 3600, "by": "device", "moved_s": 3.5, "uncertainty_s": 0.01, "boot": boot}
+        timesource.write_note(timesource.new_setting({}, e, True), path)
+        before = open(path).read()
+        check("a clock that can be trusted", timesource.manual_clock("manual", timesource.read_note(path))["valid"] is True)
+        check("a night runner says it lost: written beside the note, which is not touched", timesource.say_lost("behind the night: set the time", path) is True
+              and open(path).read() == before and sorted(os.listdir(os.path.dirname(path))) == ["manual_time.json", "manual_time.json" + timesource.LOST])
+        n = timesource.read_note(path)
+        c = timesource.manual_clock("manual", n)
+        check("... read as lost, with the reason: the clock cannot be trusted any more", n["lost"] == "behind the night: set the time"
+              and c["valid"] is False and c["why"] == "behind the night: set the time" and c["lose"] is False, (n, c))
+        check("... said once: the first reason stays", timesource.say_lost("another reason", path) is True
+              and timesource.read_note(path)["lost"] == "behind the night: set the time")
+        timesource.write_note(dict(n, lost=None, seen={"at": time.time(), "boot": boot}), path)   # (the dashboard writes the note it read)
+        check("... what the dashboard writes of the note does not undo it", timesource.read_note(path)["lost"] == "behind the night: set the time")
+        timesource.write_note(dict(timesource.read_note(path), lost="the reason of the dashboard"), path)
+        check("... the reason the note holds comes first", timesource.read_note(path)["lost"] == "the reason of the dashboard")
+        old = open(path + timesource.LOST).read()
+        with open(path + timesource.LOST, "w") as f:   # (what was said of another setting)
+            f.write(old.replace(repr(e["at"]), repr(e["at"] + 1.0)))
+        check("... what was said of another setting says nothing of this one", old != open(path + timesource.LOST).read()
+              and timesource.read_note(path)["lost"] == "the reason of the dashboard" and timesource._said_lost(path, e) is None)
+        with open(path + timesource.LOST, "w") as f:
+            f.write(old)
+        timesource.write_note(timesource.new_setting(timesource.read_note(path), dict(e, at=time.time())), path)
+        n = timesource.read_note(path)
+        check("the clock is set again: what was said of the setting of before does not hold, and is removed", n["lost"] is None
+              and timesource.manual_clock("manual", n)["valid"] is True and os.listdir(os.path.dirname(path)) == ["manual_time.json"], n)
+        for bad in ("", "{", "[]", '{"set_at": "x", "why": "w"}', '{"set_at": %r, "why": 5}' % n["set"]["at"], '{"set_at": %r}' % n["set"]["at"],
+                    '{"set_at": true, "why": "w"}', "[" * 100000):
+            with open(path + timesource.LOST, "w") as f:
+                f.write(bad)
+            check("a damaged word beside the note says nothing: %r" % bad[:30], timesource.read_note(path)["lost"] is None)
+        os.remove(path + timesource.LOST)
+        with open(path, "w") as f:
+            f.write('{"set": {"at": 17')
+        check("a damaged note is no note, also for who asks whether it can be read", timesource.read_note(path) == {} and timesource.read_note(path, strict=True) == {})
+        os.remove(path)
+        check("no note is no note", timesource.read_note(path, strict=True) == {})
+        os.mkdir(path)   # (a file that is there and cannot be read)
+        try:
+            timesource.read_note(path, strict=True)
+            raised = False
+        except OSError:
+            raised = True
+        check("a note that is there and cannot be read: {} as a rule, said to who asks", raised and timesource.read_note(path) == {})
+        os.rmdir(path)
+        timesource.write_note(timesource.new_setting({}, e, True), path)
+        os.chmod(os.path.dirname(path), 0o500)
+        try:
+            check("it cannot be written: said so", timesource.say_lost("behind", path) is (os.geteuid() == 0))
+        finally:
+            os.chmod(os.path.dirname(path), 0o700)
+
+
 def test_tick():
     print("the watch of a clock set by hand: the time seen, the hardware clock, a clock found wrong")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1305,6 +1470,8 @@ def main():
     test_note()
     test_set_clock()
     test_tick()
+    test_lost()
+    test_trust()
     test_demo()
     test_dhcp()
     test_host()

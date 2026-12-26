@@ -1137,6 +1137,15 @@ def manual_demo(w):
     return w.machine.setdefault("clock", {"off": 0.0, "note": {}, "boot": "demo-1", "started": time.time() - 9 * 86400, "stale": -1.0})
 
 
+def manual_clock_demo(w, now):
+    """meteorlink.machine.timesource.manual_clock() of the demo machine, without "lose"."""
+    mk = manual_demo(w)
+    clock = timesource.manual_clock(w.machine["timesource"]["mode"], mk["note"], now=now + mk["off"], boot=mk["boot"], uptime=now - mk["started"], rtc=True)
+    if clock.pop("lose"):   # (what the watch of the real dashboard writes: wrong until the clock is set again)
+        mk["note"]["lost"] = clock["why"]
+    return clock
+
+
 def timesource_state(w, now):
     """Same answer as meteorlink.machine.timesource.state(); in the problem scenario the GPS is lost."""
     ts, bad, mk = w.machine["timesource"], w.problems, manual_demo(w)
@@ -1154,9 +1163,7 @@ def timesource_state(w, now):
         ntp.append({"kind": "ntp", "name": n, "state": st, "state_text": timesource.STATES[st], "stratum": 2, "reach": 255,
                     "reachable": True, "last_rx_s": 40 + 7 * i, "offset_s": (mk["off"] if manual else 0.0) - 0.00191 - 0.0003 * i, "error_s": 0.0054 + 0.002 * i})
     running = bool(w.run)
-    clock = timesource.manual_clock(ts["mode"], mk["note"], now=now + mk["off"], boot=mk["boot"], uptime=now - mk["started"], rtc=True)
-    if clock.pop("lose"):   # (what the watch of the real dashboard writes: wrong until the clock is set again)
-        mk["note"]["lost"] = clock["why"]
+    clock = manual_clock_demo(w, now)
     why_set = None if manual else timesource.NOT_MANUAL
     if running:
         why_set = "a night is running: the clock is not set during a night"
@@ -1165,7 +1172,8 @@ def timesource_state(w, now):
             "why_not": "a night is running: the time source is not changed during a night" if running else None,
             "helper_level": timesource.NEEDS, "helper_old": False, "can_set": why_set is None, "why_not_set": why_set,
             "rtc_kept": True, "chrony_conf": "/etc/chrony/chrony.conf",
-            "clock": dict(clock, rtc=True, rtc_set={"ok": True if mk["note"] else None, "error": None}, history=mk["note"].get("history", [])),
+            "clock": dict(clock, rtc=True, battery=False, rtc_set={"ok": True if mk["note"] else None, "error": None},
+                          history=mk["note"].get("history", [])),
             "gps": {"configured": True, "reachable": not bad, "offset_s": None if bad else (mk["off"] if manual else 0.0) + 0.000012, "error_s": None if bad else 0.1,
                     "state": "?" if bad or ts["mode"] != "gps" else "*"},
             "internet": {"reachable": len(ntp), "sources": ntp, "best_error_s": min(s["error_s"] for s in ntp)},
@@ -1239,8 +1247,13 @@ def demo_powercut(w, now):
     return {"ok": True, "clock_behind_s": -mk["off"], "mode": w.machine["timesource"]["mode"]}
 
 
-def clock_state(w):
+def clock_state(w, now=None):
+    """Same answer as meteorlink.campaign.checks.check_clock()."""
     if w.machine["timesource"]["mode"] == "manual":   # chrony follows nothing and says so (what the real one answers)
+        now = time.time() if now is None else now
+        hand, off = manual_clock_demo(w, now), manual_demo(w)["off"]
+        seen = {"name": (w.machine["timesource"]["servers"] or UBUNTU_NTP_IP)[0], "kind": "ntp", "offset_s": off - 0.00191, "error_s": 0.0054}
+        hand.update(old=bool(hand["valid"] and hand["age_s"] > timesource.OLD_S), watched=seen, far=timesource.far_off(seen), rtc=True, battery=False)
         tracking = ("Reference ID    : 00000000 ()\nStratum         : 0\nRef time (UTC)  : Thu Jan 01 00:00:00 1970\n"
                     "System time     : 0.000000000 seconds fast of NTP time\nLast offset     : +0.000000000 seconds\n"
                     "RMS offset      : 0.000000000 seconds\nFrequency       : 4.217 ppm slow\nResidual freq   : +0.000 ppm\n"
@@ -1250,8 +1263,10 @@ def clock_state(w):
                    "===============================================================================\n"
                    "#? GPS                           0   4   377    13    +12us[  +15us] +/-   18us\n"
                    "^? 10.42.0.1                     2   6   377    41   +310us[ +322us] +/-   14ms")
-        return {"ok": False, "available": True, "leap": "Not synchronised", "reference": "00000000 ()", "stratum": "0", "offset_s": 0.0,
-                "selected_source": None, "gps_selected": False, "tracking": tracking, "sources": sources, "chosen": "manual", "follows_choice": None}
+        return {"ok": False, "good": hand["valid"], "by": "manual" if hand["valid"] else None, "why": hand["why"], "manual": hand,
+                "available": True, "installed": True, "system_sync": None, "leap": "Not synchronised", "reference": "00000000 ()", "stratum": "0", "offset_s": 0.0,
+                "selected_source": None, "gps_selected": False, "tracking": tracking, "sources": sources, "chosen": "manual", "follows_choice": None,
+                "rtc_kept": True, "chrony_conf": "/etc/chrony/chrony.conf"}
     bad = w.problems or w.machine["timesource"]["mode"] == "internet"
     tracking = ("Reference ID    : %s\nStratum         : %d\nRef time (UTC)  : %s\nSystem time     : 0.000012431 seconds fast of NTP time\n"
                 "Last offset     : +0.000003112 seconds\nRMS offset      : 0.000021874 seconds\nFrequency       : 4.217 ppm slow\n"
@@ -1263,10 +1278,11 @@ def clock_state(w):
                "#%s GPS                           0   4   %s    %s    +12us[  +15us] +/-   18us\n"
                "^%s 10.42.0.1                     2   6   377    41   +310us[ +322us] +/-   14ms"
                % ("?" if bad else "*", "0" if bad else "377", "-" if bad else "13", "*" if bad else "-"))
-    return {"ok": True, "available": True, "leap": "Normal", "reference": "0A2A0001 (10.42.0.1)" if bad else "47505300 (GPS)",
+    return {"ok": True, "good": True, "by": "chrony", "why": None, "manual": None, "available": True, "installed": True, "system_sync": None,
+            "leap": "Normal", "reference": "0A2A0001 (10.42.0.1)" if bad else "47505300 (GPS)",
             "stratum": "3" if bad else "1", "offset_s": 0.000012431, "selected_source": "10.42.0.1" if bad else "GPS",
             "gps_selected": not bad, "tracking": tracking, "sources": sources,
-            "chosen": w.machine["timesource"]["mode"], "follows_choice": not w.problems}
+            "chosen": w.machine["timesource"]["mode"], "follows_choice": not w.problems, "rtc_kept": True, "chrony_conf": "/etc/chrony/chrony.conf"}
 
 
 def gps_state(w, now):
@@ -1468,7 +1484,7 @@ def build_status(w, now):
         if night.get("end"):
             disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
     r["disk"] = disk
-    clock = clock_state(w)
+    clock = clock_state(w, now)
     r["clock"] = {k: v for k, v in clock.items() if k not in ("tracking", "sources")}
     sysm = sys_state(w, now)
     r["sys"] = sysm
@@ -1523,12 +1539,15 @@ def build_status(w, now):
                       % (fmt_left(rem / 3600) if rem >= 60 else "%d s" % rem, ut(night["end"], "%H:%M"),
                          "moved %s from the dashboard" % night["end_override"] if night.get("end_override") else "end set at the start"),
                       key="end-soon|%d" % step)
-    if clock["follows_choice"] is False:
+    if clock["manual"]:   # as status.py: the clock set by hand, with the words of the real server
+        for a in timesource.hand_alerts(clock["manual"], bool(w.run)):
+            alert(*a[:2], key=a[2])
+    elif clock["follows_choice"] is False:
         alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
               % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
     elif w.run and clock["chosen"] == "internet":
         alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
-    if not gps["ok"] and clock["chosen"] != "internet":   # as status.py: Internet chosen, the clock does not need the GPS
+    if not gps["ok"] and clock["chosen"] not in ("internet", "manual"):   # as status.py: Internet chosen or the clock set by hand, the clock does not need the GPS
         ls = (w.psince or now) - 180
         alert("warn", "GPS LOST since %s UTC (%s): %s; chrony keeps the clock on its last fix (it drifts slowly)"
               % (ut(ls, "%H:%M"), fmt_left((now - ls) / 3600), gps["fix"]), key="gps-lost")
@@ -1963,11 +1982,14 @@ def preflight(w, now, q):
     if nf:
         checks.append({"name": "Night folder %s" % night, "level": "warn", "appends": nf.folder, "detail":
                        "%s already contains %d raw segments: a new launch adds its files to this recording" % (nf.folder, nf.nseg(nf.total(now)))})
-    c, g = clock_state(w), gps_state(w, now)
+    c, g = clock_state(w, now), gps_state(w, now)
     ok_clock = c["follows_choice"] and c["chosen"] == "gps"
-    add("Clock (chrony)", "ok" if ok_clock else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"
-        % ("" if c["chosen"] == "gps" or c["follows_choice"] is False else "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
-           c["leap"], c["selected_source"], c["reference"], c["offset_s"] * 1000))
+    if c["manual"]:   # as checks.py: the clock set by hand, with the words of the real server
+        add("Clock (set by hand)", *timesource.hand_check(c["manual"], True, sim))
+    else:
+        add("Clock (chrony)", "ok" if ok_clock else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"
+            % ("" if c["chosen"] == "gps" or c["follows_choice"] is False else "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
+               c["leap"], c["selected_source"], c["reference"], c["offset_s"] * 1000))
     add("GPS", "ok" if g["mode"] == 3 else ("warn" if sim else "error"), g["fix"] + (", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g["alt"]) if g["lat"] else "")
         + ", %s/%s satellites used/seen" % (g["sats_used"], g["sats_seen"]) + (" (a simulated camera: not needed)" if sim and g["mode"] != 3 else ""))
     if not cam:
@@ -2020,6 +2042,10 @@ def start_night(w, now, p):
     cam = camera_of(p.get("camera"))
     if not cam:
         return 400, {"error": "camera %s: no driver sees it now" % p.get("camera")}
+    hand = clock_state(w, now)["manual"]
+    if hand and not hand["valid"] and not p.get("force") and not cam["simulated"]:   # as the night runner: a clock set by hand that
+        # cannot be trusted, the night is refused unless it is made to start
+        return 400, {"error": "%s, or start with the clock not checked" % hand["why"], "refused": True}
     demo = cam["driver"] == "demo"
     until, dur = str(p.get("until") or "").strip(), p.get("duration_min")
     night = str(p.get("night") or default_day(now).strftime("%Y-%m-%d")).strip()

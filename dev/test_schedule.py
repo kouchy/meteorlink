@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 TMP = tempfile.TemporaryDirectory(prefix="schedule_test_")
 os.environ.update(HOME=TMP.name, XDG_CONFIG_HOME=os.path.join(TMP.name, "config"), XDG_STATE_HOME=os.path.join(TMP.name, "state"))
@@ -93,12 +94,17 @@ class Machine:
         self.pl, self.sync, self.dies, self.mounts, self.asks = {}, True, False, 0, 0   # sync: None when nothing can tell
         self.stops, self.step_to = set(), None   # the plans Stop night was asked for; a time chrony steps the clock to
         self.checked = True                      # the night runner checks the clock (chronyc is there)
+        self.hand, self.set_at = None, None      # manual time source: why the clock set by hand cannot be trusted; its last setting
+        self.manual = False                      # the time source is manual
 
     def now(self): return self.t
     def position(self): return (self.pos, None) if self.pos else (None, self.why or "no position")
     def up_long(self): return self.clock   # (up for long enough for chrony to have synchronized the clock)
     def stop_asked(self, plan_id): return plan_id in self.stops
     def clock_checked(self): return self.checked
+    def clock_why(self): return self.hand
+    def clock_set(self): return self.set_at
+    def by_hand(self): return self.manual
 
     def clock_sync(self):
         self.asks += 1
@@ -483,8 +489,9 @@ def test_clock():
         sc.step()
     pr = said("clk-a", m.t)
     check("... still not, long after: no night starts, said as an error, once", not m.starts and len(pr) == 1 and pr[0][0] == "error"
-          and "Start even if the clock is not synchronized" in pr[0][1] and pr[0][2] == "sched-clock|@clk-a"
-          and schedule.notes("clk-a")["clock"] == {"synchronized": False, "at": None, "wrong": False, "long": True, "sid": "id-clk-a"}, pr)
+          and "Start even if the clock is not synchronized" in pr[0][1] and "choose Manual as the time source" in pr[0][1]
+          and pr[0][2] == "sched-clock|@clk-a"
+          and schedule.notes("clk-a")["clock"] == {"synchronized": False, "at": None, "wrong": False, "long": True, "sid": "id-clk-a", "why": None}, pr)
     m.sync = True   # the GPS gets its fix in the middle of the night
     m.t += schedule.CLOCK_ASK_S + 1
     sc.step()
@@ -542,7 +549,7 @@ def test_clock():
         sc.step()
         good = m.t
         check("a synchronized clock: the time it was is noted", schedule.notes(rid)["clock"] == {"synchronized": True, "at": good, "wrong": False,
-              "long": False, "sid": "id-" + rid})
+              "long": False, "sid": "id-" + rid, "why": None})
         m.t, m.sync = utc("2026-03-01 00:30:00"), False   # in the middle of a night of March
         sc = schedule.Scheduler(rid, m, m.now)
         d = sc.step()
@@ -570,7 +577,7 @@ def test_clock():
     m.t, m.sync = n13["start"] + 10, True   # the GPS has its fix: the clock steps to the right time
     sc.step()
     check("the clock is synchronized again: the night of the evening starts", len(m.starts) == 1 and m.starts[0][1]["night"] == "2026-12-13"
-          and schedule.notes("clk-g")["clock"] == {"synchronized": True, "at": m.t, "wrong": False, "long": False, "sid": "id-clk-g"}
+          and schedule.notes("clk-g")["clock"] == {"synchronized": True, "at": m.t, "wrong": False, "long": False, "sid": "id-clk-g", "why": None}
           and said("clk-g", m.t) == [])
     # a time noted in the future (a GPS that gave a wrong date), then no source at all: the way out is a new schedule
     m = Machine()
@@ -653,7 +660,7 @@ def test_clock():
         nightrun.write_json(schedule.paths("clk-e")[1], dict(n, clock=junk))
         sc = schedule.Scheduler("clk-e", m, m.now)
         ok = sc.step() and schedule.notes("clk-e")["clock"] == {   # (a time that means nothing is read as none; "wrong" stays, as noted)
-            "synchronized": False, "at": None, "wrong": isinstance(junk, dict) and junk.get("wrong") is True, "long": True, "sid": "id-clk-e"}
+            "synchronized": False, "at": None, "wrong": isinstance(junk, dict) and junk.get("wrong") is True, "long": True, "sid": "id-clk-e", "why": None}
         v = {"runner": "x", "active": True, "scheduler_alive": True, "status": "waiting", "waiting": None, "clock": junk, "history": []}
         check("notes of the clock that say anything (%r): read as none, and no alert fails on them" % (junk,),
               ok and all(x[0] in ("warn", "error") for x in schedule.problems(v, m.t)))
@@ -671,7 +678,7 @@ def test_clock():
     sc.step()
     nt, pr = schedule.notes("clk-k"), said("clk-k", m.t)
     check("its runner says the clock went back in time: noted wrong, without a last synchronized time", nt["status"] == "recording"
-          and nt["clock"] == {"synchronized": False, "at": None, "wrong": True, "long": True, "sid": "id-clk-k"}, nt["clock"])
+          and nt["clock"] == {"synchronized": False, "at": None, "wrong": True, "long": True, "sid": "id-clk-k", "why": None}, nt["clock"])
     check("... said as an error (not as nights recorded all the same)", len(pr) == 1 and pr[0][0] == "error" and "its night wrote" in pr[0][1]
           and "resumes" in pr[0][1] and pr[0][2] == "sched-clock|@clk-k", pr)
     m.stops.add("plan1")   # Stop night, while it waits
@@ -792,7 +799,7 @@ def test_clock():
     pr = schedule.problems(dict(v, status="recording", waiting=None, clock={"synchronized": False, "at": None, "wrong": True, "long": True}), 0)
     check("a night that waits for a clock back in time, at the start of the schedule: one error, that says what to do",
           [(x[0], x[2]) for x in pr] == [("error", "sched-clock|@x")] and "recorded all the same" not in pr[0][1]
-          and "Start even if the clock is not synchronized" in pr[0][1], pr)
+          and "stop the night that waits, then choose Manual as the time source and set the time" in pr[0][1], pr)
     pr = schedule.problems(dict(v, status="recording", waiting=None, night_waits=True, night_clock_wrong=True,
                                 clock={"synchronized": False, "at": None, "wrong": True, "long": True}), 0)
     check("... once the night says it itself (an error of the night), the schedule does not say it twice", pr == [], pr)
@@ -815,7 +822,9 @@ def test_clock():
                              lambda level, msg, key=None: got.append((level, key, msg)))
         mine = [g for g in got if g[1].startswith("night-")]
         check("a night that waits for the clock (said wrong: %s, of a schedule: %s): %s" % (wrong, scheduled, want[1]),
-              [g[:2] for g in mine] == [want] and (not wrong or ("make its schedule again" in mine[0][2]) is scheduled), got)
+              [g[:2] for g in mine] == [want] and (not wrong or ("choose Manual as the time source and set the time" in mine[0][2]
+                                                                and ("its schedule starts the night of this evening again" in mine[0][2]) is scheduled
+                                                                and ("and start the night again" in mine[0][2]) is not scheduled)), got)
     wrong = {"synchronized": False, "at": 1.8e9, "wrong": True, "long": True}
     pr = schedule.problems(dict(v, waiting="no position: the GPS has no fix and none is typed (Machine > Site)", clock=wrong), 0)
     check("a clock that is wrong and no position: both are said", sorted(x[2] for x in pr) == ["sched-clock|@x", "sched-wait|@x"], pr)
@@ -842,6 +851,346 @@ def test_clock():
     check("how long the machine has been up is read (or taken for long where nothing says)", schedule.Deps("x").up_long() in (True, False))
     import shutil
     check("the runner checks the clock where chronyc is", schedule.Deps("x").clock_checked() is (shutil.which("chronyc") is not None))
+
+
+def test_manual_clock():
+    """Manual time source: a clock set by hand that can be trusted is a clock that is synchronized; one that cannot
+    (never set, lost after a power cut) keeps the nights from starting, at once and with what to do. A setting of
+    the clock (it needs the night stopped, and may move the clock by days) opens again the evenings the clock of
+    before gave for done."""
+    n13, n14 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35), twilight.night(dt.date(2026, 12, 14), 48.85, 2.35)
+    never = "the clock is in manual mode and was never set: set the time (Machine tab, Chrony)"
+    back = "the clock went back in time: it says 2025-03-01 and the clock said 2026-12-13 before: set the time (Machine tab, Chrony)"
+
+    def said(rid, t):
+        nt = schedule.notes(rid)
+        return schedule.problems({"runner": rid, "camera_name": "cam", "active": True, "scheduler_alive": True, "status": nt.get("status"),
+                                  "waiting": nt.get("waiting"), "error": nt.get("error"), "clock": nt.get("clock"), "history": []}, t)
+    # never set, the machine just started: nothing is waited for (no source will set this clock), said at once
+    m = Machine()
+    m.sync, m.hand, m.clock = False, never, False
+    sc = program("man-a", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    nt, pr = schedule.notes("man-a"), said("man-a", m.t)
+    check("manual, never set: no night starts, the schedule waits for the clock to be set and says why", not m.starts
+          and nt["waiting"] == "the clock of the machine to be set by hand: " + never and nt["clock"] == {
+              "synchronized": False, "at": None, "wrong": False, "long": True, "sid": "id-man-a", "why": never}, nt)
+    check("... an error at once, with what to do, and that the nights come back by themselves", [(x[0], x[2]) for x in pr] == [("error", "sched-clock|@man-a")]
+          and "no night starts until the clock of the machine is set" in pr[0][1] and "Machine tab, Chrony" in pr[0][1]
+          and "start again by themselves" in pr[0][1] and "Start even if" not in pr[0][1], pr)
+    asks = m.asks
+    m.t += 30
+    m.sync, m.hand, m.set_at = True, None, m.t   # the operator sets the clock
+    sc.step()
+    check("the clock is set: asked at once (not minutes later), the night of the evening starts, nothing is said any more", m.asks == asks + 1
+          and len(m.starts) == 1 and m.starts[0][1]["night"] == "2026-12-13" and m.starts[0][2]["schedule"]["clock_synchronized"] is True
+          and said("man-a", m.t) == [] and schedule.notes("man-a")["clock"]["why"] is None, (m.asks, asks, m.starts))
+    # made to start all the same: at once too, and said as a night by a clock that cannot be trusted
+    m = Machine()
+    m.sync, m.hand, m.clock = False, never, False
+    sc = program("man-f", m, force=True, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    pr = said("man-f", m.t)
+    check("made to start all the same: the night starts at once (chrony is not given ten minutes it has no use for), and it is said",
+          len(m.starts) == 1 and m.starts[0][1]["force"] is True and m.starts[0][2]["schedule"]["clock_synchronized"] is False
+          and [(x[0], x[2]) for x in pr] == [("warn", "sched-clock|@man-f")] and "set by hand and cannot be trusted" in pr[0][1]
+          and "recorded all the same" in pr[0][1], pr)
+    # the night is stopped to set the clock (it cannot be set during a night): started again once the clock is set
+    m = Machine()
+    m.set_at = 1000.0   # (a setting of before: the first look notes it, and does nothing of it)
+    sc = program("man-s", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 3600
+    m.stops.add(m.state["plan_id"])
+    m.ends("finished", "stopped from Campaign")
+    for _ in range(4):
+        sc.step()
+        m.t += 30
+    e = schedule.notes("man-s")["history"]["2026-12-13"]
+    check("a night stopped from Campaign: done for this evening, not started again (as before)", len(m.starts) == 1 and e["done"] is True
+          and schedule.notes("man-s")["clock_set"] == 1000.0, e)
+    m.set_at = m.t   # the clock is set by hand
+    sc.step()
+    e = schedule.notes("man-s")["history"]["2026-12-13"]
+    check("... the clock is set by hand: the night of this evening is started again", len(m.starts) == 2 and m.starts[1][1]["night"] == "2026-12-13"
+          and e["done"] is False and e.get("reopened") and schedule.notes("man-s")["clock_set"] == m.set_at, e)
+    m.t = n13["end"] + 1
+    m.ends()
+    sc.step()
+    m.t += 30
+    sc.step()
+    check("... and is done once it ends at its end: a setting opens an evening once", len(m.starts) == 2 and schedule.notes("man-s")["history"]["2026-12-13"]["done"] is True)
+    m.set_at = m.t   # set again in the morning: the night is over
+    sc.step()
+    check("a setting when the night of the evening is over opens nothing", len(m.starts) == 2 and schedule.notes("man-s")["history"]["2026-12-13"]["done"] is True
+          and schedule.notes("man-s")["clock_set"] == m.set_at)
+    # the notes do not say which setting was seen (they could not be written): what the scheduler saw stands
+    m = Machine()
+    m.set_at = 1000.0
+    sc = program("man-w", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 3600
+    m.stops.add(m.state["plan_id"])
+    m.ends("finished", "stopped from Campaign")
+    sc.step()
+    m.t += 30
+    nt = schedule.notes("man-w")
+    del nt["clock_set"]
+    nightrun.write_json(sc.nfile, nt)
+    m.set_at = m.t
+    sc.step()
+    check("a setting is seen although the notes do not hold the one of before", len(m.starts) == 2 and m.starts[1][1]["night"] == "2026-12-13", m.starts)
+    # the last evening of a schedule, the manual time source: its night is stopped to set the clock. The schedule does
+    # not end before that night is over, so that the setting starts it again
+    for manual in (True, False):
+        m = Machine()
+        m.set_at, m.manual = 1000.0, manual
+        sc = program("man-l%d" % manual, m, first="2026-12-13", last="2026-12-13")
+        m.t = n13["start"] + 1
+        sc.step()
+        m.t += 3600
+        m.stops.add(m.state["plan_id"])
+        m.ends("finished", "stopped from Campaign")
+        for _ in range(3):
+            d = sc.step()
+            m.t += 30
+        nt = schedule.notes("man-l%d" % manual)
+        if not manual:
+            check("the night of the last evening is stopped, a source is followed: the schedule ends, as before", d is None and nt["status"] == "ended"
+                  and m.disabled >= 1 and len(m.starts) == 1, (d, nt["status"], m.disabled))   # (asked again at each look after its end)
+            continue
+        check("the night of the last evening is stopped, manual time source: the schedule stays until that night is over, and says why",
+              d is not None and nt["status"] == "waiting" and nt["waiting"] == schedule.STOPPED_WAIT and m.disabled == 0 and len(m.starts) == 1
+              and nt["history"]["2026-12-13"]["ended_by"] == "stop" and nt["history"]["2026-12-13"]["ended_at"] is not None, (d, nt))
+        check("... which is no alert", said("man-l1", m.t) == [], said("man-l1", m.t))
+        m.set_at = m.t
+        sc.step()
+        e = schedule.notes("man-l1")["history"]["2026-12-13"]
+        check("... the clock is set by hand: the night of the last evening starts again", len(m.starts) == 2 and m.starts[1][1]["night"] == "2026-12-13", m.starts)
+        check("... how the night of before ended says nothing of this one", e["ended_by"] is None and e["ended_at"] is None and e["plan_id"] == "plan2", e)
+        m.t += 600
+        m.stops.add(m.state["plan_id"])
+        m.ends("finished", "stopped from Campaign")
+        for _ in range(3):
+            sc.step()
+            m.t += 30
+        m.t = n13["end"] - 60
+        d = sc.step()
+        check("... stopped again, and never set: the schedule ends once that night is over", d is None and schedule.notes("man-l1")["status"] == "ended"
+              and len(m.starts) == 2 and m.disabled == 1, (d, schedule.notes("man-l1")["status"]))
+    # the end of a night was moved from Monitor and the night ended at it: recorded as long as asked, a setting of the
+    # clock does not start it again
+    m = Machine()
+    m.set_at, m.manual = 1000.0, True
+    sc = program("man-e", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 7200
+    m.ends()   # (its end time: the one moved from Monitor)
+    sc.step()
+    m.t += 1800
+    m.set_at = m.t
+    sc.step()
+    e = schedule.notes("man-e")["history"]["2026-12-13"]
+    check("a night that ended at its end, moved earlier from Monitor: a setting of the clock does not start it again", len(m.starts) == 1
+          and e["done"] is True and e["ended_by"] == "time" and not e.get("reopened"), e)
+    # ... a night of that evening the notes do not know runs (started by a scheduler that was killed): adopted, and how
+    # the night of before ended says nothing of it
+    m.rec, m.state, m.pl = True, {"plan_id": "planX", "status": "running"}, dict(m.pl, plan_id="planX")
+    sc.step()
+    e = schedule.notes("man-e")["history"]["2026-12-13"]
+    check("a night adopted for an evening that had ended: how the night of before ended is forgotten", e["plan_id"] == "planX" and e["done"] is False
+          and e["ended_by"] is None and e["ended_at"] is None, e)
+    # a note of the clock that cannot be read for a moment: the night that was stopped is not started again for it
+    m = Machine()
+    m.set_at, m.manual = 1000.0, True
+    sc = program("man-u", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 3600
+    m.stops.add(m.state["plan_id"])
+    m.ends("finished", "stopped from Campaign")
+    for at in (1000.0, False, False, 1000.0, 1000.0):   # (False: the note cannot be read now)
+        m.set_at = at
+        sc.step()
+        m.t += 30
+    nt = schedule.notes("man-u")
+    check("a note of the clock that cannot be read for a moment is no setting: the night that was stopped stays so", len(m.starts) == 1
+          and nt["clock_set"] == 1000.0 and nt["history"]["2026-12-13"]["done"] is True and not nt["history"]["2026-12-13"].get("reopened"), (m.starts, nt))
+    m.set_at = None   # the note is damaged: no note, the clock is to be set
+    sc.step()
+    m.t += 30
+    m.set_at = m.t
+    sc.step()
+    check("... a note that is damaged is no note, and the setting that follows is a new one", len(m.starts) == 2, m.starts)
+    # an evening that is not one of the schedule (recorded by a schedule of before) is not opened again
+    m = Machine()
+    m.set_at, m.manual = 1000.0, True
+    sc = program("man-o", m, first="2026-12-14")
+    nt = schedule.notes("man-o")
+    nt["history"]["2026-12-13"] = {"done": True, "outcome": "finished", "end": n13["end"], "sid": "id-before", "started": n13["start"]}
+    nightrun.write_json(sc.nfile, nt)
+    m.t = n13["start"] + 3600
+    sc.step()
+    m.t += 30
+    m.set_at = m.t
+    sc.step()
+    e = schedule.notes("man-o")["history"]["2026-12-13"]
+    check("an evening that is not one of the schedule is left as it is by a setting of the clock", e["done"] is True and e["outcome"] == "finished"
+          and not e.get("reopened") and not m.starts and schedule.notes("man-o")["clock_set"] == m.set_at, e)
+    # a night of this evening was stopped under a schedule of before; the schedule of now opens the evening again after
+    # a setting, and its first try fails: the night of before, accounted for already, is not taken for this one
+    m = Machine()
+    m.set_at, m.manual = 1000.0, True
+    sc = program("man-c", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 3600
+    m.stops.add(m.state["plan_id"])
+    m.ends("finished", "stopped from Campaign")
+    sc.step()
+    sc.step()
+    sfile = schedule.paths("man-c")[0]
+    nightrun.write_json(sfile, dict(nightrun.read_json(sfile), schedule_id="id-again"))   # the schedule is made again
+    m.t += 30
+    m.set_at, m.answer = m.t, (500, {"error": "the disk is not there"})
+    sc.step()
+    e = schedule.notes("man-c")["history"]["2026-12-13"]
+    check("the evening is open again for the schedule of now, its first try fails", len(m.starts) == 2 and e["sid"] == "id-again" and e["done"] is False
+          and e.get("closed") == "plan1" and e["error"] == "the disk is not there", e)
+    m.answer = None
+    for _ in range(12):
+        sc.step()
+        m.t += 30
+    e = schedule.notes("man-c")["history"]["2026-12-13"]
+    check("... the night of before, accounted for already, is not taken for the night of this evening: tried again, and started", len(m.starts) == 3
+          and e["plan_id"] == "plan2" and e["done"] is False and not e.get("outcome") and e.get("ended_by") is None, (m.starts, e))
+    # the clock was set a day ahead: the night of "tomorrow" is recorded and done. Set right, that evening is not taken
+    # for done when it comes, and the night of the real evening starts
+    m = Machine()
+    sc = program("man-d", m, first="2026-12-13")
+    m.t = n14["start"] + 1   # (it is the evening of the 13th)
+    sc.step()
+    check("a clock a day ahead: the night of the day after starts", len(m.starts) == 1 and m.starts[0][1]["night"] == "2026-12-14", m.starts)
+    m.t += 1800
+    m.stops.add(m.state["plan_id"])
+    m.ends("finished", "stopped from Campaign")
+    sc.step()
+    m.t = n13["start"] + 1900   # the operator stopped it and sets the clock right
+    m.set_at = m.t
+    sc.step()
+    h = schedule.notes("man-d")["history"]
+    check("the clock is set right: the night of the real evening starts, the evening noted a day ahead is open again", len(m.starts) == 2
+          and m.starts[1][1]["night"] == "2026-12-13" and h["2026-12-14"]["done"] is False and h["2026-12-14"].get("reopened"), h)
+    m.t = n13["end"] + 1
+    m.ends()
+    sc.step()
+    m.t = n14["start"] + 1
+    for _ in range(3):
+        sc.step()
+        m.t += 1
+    check("... and its night starts when its evening comes", len(m.starts) == 3 and m.starts[2][1]["night"] == "2026-12-14", [x[1]["night"] for x in m.starts])
+    # a power cut during a night, no battery for the clock: its runner ends it in error (the clock was lost), the clock
+    # starts again from an old date. Nothing starts, said as an error; the night starts again once the clock is set
+    m = Machine()
+    sc = program("man-p", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    for _ in range(3):
+        m.t += 30
+        sc.step()
+    m.ends("failed", "the night could not resume: " + back)
+    m.state["clock_behind"] = True
+    m.t, m.sync, m.hand, m.clock = utc("2025-03-01 00:00:10"), False, back, False
+    for _ in range(4):
+        sc.step()
+        m.t += 30
+    nt, pr = schedule.notes("man-p"), said("man-p", m.t)
+    check("the clock was lost: no night starts, by a clock noted wrong; one error that says to set the time", len(m.starts) == 1
+          and nt["clock"]["wrong"] is True and nt["clock"]["why"] == back and nt["waiting"] == "the clock of the machine to be set by hand: " + back
+          and [(x[0], x[2]) for x in pr] == [("error", "sched-clock|@man-p")] and "went back in time" in pr[0][1], (nt.get("waiting"), nt.get("clock"), pr))
+    m.t, m.sync, m.hand = n13["start"] + 7200, True, None
+    m.set_at = m.t
+    sc.step()
+    nt = schedule.notes("man-p")
+    check("the clock is set: the night of the evening starts again at once, the clock is not noted wrong any more", len(m.starts) == 2
+          and m.starts[1][1]["night"] == "2026-12-13" and nt["clock"]["wrong"] is False and nt["clock"]["why"] is None and said("man-p", m.t) == [],
+          (m.starts, nt.get("clock")))
+    # the clock is behind the last time the night wrote although its note took it for good (a time restored at the
+    # start of the machine): the runner ends the night and says the clock lost, for everybody (test_nightrun: the
+    # machine of this test is told what everybody then reads). No night starts
+    m = Machine()
+    m.manual = True
+    sc = program("man-b", m, first="2026-12-13")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 600
+    late = "the clock, set by hand, says a time before the last one this night wrote: it went back in time. Set the time (Machine tab, Chrony)"
+    m.ends("failed", "the night could not resume: " + late)
+    m.state["clock_behind"] = True
+    m.sync, m.hand = False, late   # (what the runner said is what everybody reads of the clock from then on)
+    for _ in range(25):
+        sc.step()
+        m.t += 30
+    nt, pr = schedule.notes("man-b"), said("man-b", m.t)
+    check("a clock the runner found behind and said lost: no new night is started by it, one error says to set the time", len(m.starts) == 1
+          and nt["waiting"] == "the clock of the machine to be set by hand: " + late and [(x[0], x[2]) for x in pr] == [("error", "sched-clock|@man-b")],
+          (m.starts, nt.get("waiting"), pr))
+    # what the real machine answers
+    from meteorlink.campaign import checks
+    from meteorlink.machine import timesource
+    real = checks.check_clock
+    try:
+        d, got = schedule.Deps("x"), []
+        for c in ({"ok": False, "good": True, "by": "manual", "why": None, "chosen": "manual", "installed": True},
+                  {"ok": False, "good": False, "by": None, "why": never, "chosen": "manual", "installed": True},
+                  {"ok": False, "good": False, "by": None, "why": "not synchronized", "chosen": "gps", "installed": True},
+                  {"ok": True, "good": True, "by": "chrony", "why": None, "chosen": "manual", "installed": True},
+                  # chrony says synchronized of its own clock ('local' in chrony.conf) and the clock was never set: not good
+                  {"ok": True, "good": False, "by": None, "why": never, "chosen": "manual", "installed": True},
+                  {"ok": False, "good": None, "by": None, "why": "nothing says", "chosen": "none", "installed": False, "system_sync": None},
+                  {"ok": False, "installed": False, "system_sync": True}, {"ok": True}, {"ok": False, "installed": True}):   # (a clock of before)
+            checks.check_clock = lambda c=c: c
+            got.append((d.clock_sync(), d.clock_why()))
+        check("a clock set by hand that can be trusted is a clock that can be; one that cannot says why, in manual mode only",
+              got == [(True, None), (False, never), (False, None), (True, None), (False, never), (None, None), (True, None), (True, None),
+                      (False, None)], got)
+        with mock.patch.object(schedule.shutil, "which", lambda name: None):
+            got = []
+            for mode in ("manual", "gps", OSError("no file")):
+                def conf(mode=mode):
+                    if isinstance(mode, Exception):
+                        raise mode
+                    return {"mode": mode}
+                with mock.patch.object(timesource, "config", conf):
+                    got.append(d.clock_checked())
+        with mock.patch.object(schedule.shutil, "which", lambda name: "/usr/bin/" + name):
+            got.append(d.clock_checked())
+        check("the night runner checks the clock where chronyc is, and with the manual time source even without it", got == [True, False, False, True], got)
+    finally:
+        checks.check_clock = real
+    with tempfile.TemporaryDirectory() as tmp:
+        note, e = os.path.join(tmp, "manual_time.json"), {"at": 5000.0, "by": "typed", "moved_s": 1.0, "uncertainty_s": 0.5, "boot": "b"}
+        with mock.patch.object(timesource, "NOTE", note):
+            none = schedule.Deps("x").clock_set()
+            timesource.write_note(timesource.new_setting({}, dict(e, by="chrony", at=4000.0)), note)
+            chrony = schedule.Deps("x").clock_set()
+            timesource.write_note(timesource.new_setting(timesource.read_note(note), e), note)
+            hand = schedule.Deps("x").clock_set()
+            timesource.write_note(timesource.new_setting(timesource.read_note(note), dict(e, by="chrony", at=6000.0)), note)
+            check("the last setting by hand is read in the note of the clock: none, none (as chrony left it), the one by hand, still that one",
+                  (none, chrony, hand, schedule.Deps("x").clock_set()) == (None, None, 5000.0, 5000.0), (none, chrony, hand))
+            with open(note, "w") as f:
+                f.write("{")
+            check("... a note that is damaged is no note: never set", schedule.Deps("x").clock_set() is None)
+            os.remove(note)
+            os.mkdir(note)
+            check("... a note that is there and cannot be read: not known", schedule.Deps("x").clock_set() is False)
+            os.rmdir(note)
 
 
 def test_linger():
@@ -1393,7 +1742,7 @@ def test_real():
 
 
 def main():
-    for t in (test_site, test_evenings, test_failures, test_waiting, test_early_end, test_clock, test_linger, test_view_of_a_night_that_waits, test_stop_while_it_ends, test_no_night, test_audit,
+    for t in (test_site, test_evenings, test_failures, test_waiting, test_early_end, test_clock, test_manual_clock, test_linger, test_view_of_a_night_that_waits, test_stop_while_it_ends, test_no_night, test_audit,
               test_page, test_check, test_real):
         print(t.__name__)
         t()

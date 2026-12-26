@@ -16,9 +16,31 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   own note of the setting and says when the clock is to be set again: after a restart of a machine that has no
   hardware clock, after a power cut without a battery for that clock (the clock went back in time), when a source
   was chosen since. The hardware clock is set from the clock at every setting, then every hour. Run
-  `install/install.sh --only timesource` again after the update: the root program of the step changed. **The nights
-  do not use it yet**: for the night runner, the scheduler and Monitor a clock set by hand is still a clock that is
-  not synchronized (*Start even if the clock is not synchronized*).
+  `install/install.sh --only timesource` again after the update: the root program of the step changed.
+- **The nights go by a clock set by hand.** With the manual time source, a clock set by hand that can be trusted is
+  a good clock for Start, the night runner and the schedules, as a synchronized one is. One that cannot (never set,
+  lost in a power cut) is refused as a clock that is not synchronized, with what to do, and nothing is waited for:
+  no source will ever set it. *Start even if the clock is not synchronized* still starts the night.
+    - After a power cut on a machine without a clock battery, a night that would resume ends in error at once, and
+      the clock is free to be set (it is not set while a night runs). Once it is, a schedule starts the night of
+      the evening again by itself: a setting of the clock opens again the evenings the clock of before gave for
+      done, when their night is not over. A schedule whose last night was stopped waits for the end of that night
+      before it ends, so that the setting finds it.
+    - A night that resumes and finds the clock before the last time it wrote, although the clock passed for good,
+      ends in error and says the clock lost: no other night is recorded by it until it is set again. A clock that
+      was set by hand since is the right one, and the night goes on.
+    - The checks before a night have a line **Clock (set by hand)**: when and how the clock was set; a warning when
+      it was set more than 7 days ago, when a source chrony only watches sees it more than 1 s away, or when the
+      machine has a GPS.
+    - Monitor: the tile **Clock** says *set by hand*, since when, how far a watched source sees the clock, and
+      whether the hardware clock has no battery; *NOT SET*, in red, when the clock cannot be trusted. The same
+      three cases are alerts, and so is a hardware clock that could not be set from the clock. The section Chrony
+      says when the hardware clock has no battery.
+    - `run.json` of a night says what made its clock good (`clock_by`: `chrony` or `manual`, and `clock_set`), and
+      `time/chrony_start_<launch>.txt` says when and how the clock was set.
+    - The time log (`time/chrony_<launch>.csv`) has three more columns, 19 in all: the best source that chrony only
+      watches, how far it sees the clock and how sure it is (`watched_source`, `watched_offset_s`,
+      `watched_error_s`). `source_chosen` may be `manual`.
 - Monitor, and `install/install.sh --check` for the step `chrony-gps`, say it when chrony does not set the hardware
   clock of the machine (no `rtcsync` in its configuration): after a restart the machine may start from a wrong time.
 - **Logs**, systemd services: a box per state shows or hides the services in it (running, exited, inactive,
@@ -111,6 +133,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **A clock that is wrong and no source of time**: the alerts of Monitor and of the schedules now say to stop the
+  night that waits, choose **Manual** as the time source and set the time, instead of making the night or the
+  schedule again with *Start even if the clock is not synchronized*. With the manual time source Monitor no longer
+  says that the clock is not synchronized, that chrony does not answer, or that the GPS has no fix: none of them
+  sets that clock.
 - **Notification center**: while it is open, a new message no longer shows over it at the top right: it comes in
   the history, lit for a few seconds, then it fades (a new alert is framed). The history alone scrolls; the title
   and the alerts of now stay in place.

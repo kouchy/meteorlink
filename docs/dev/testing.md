@@ -61,7 +61,7 @@ needs beyond Python; an empty one means nothing.
 | `dev/test_disks.py` | the disks and folders of the nights (`lsblk` and `udisksctl` simulated) | |
 | `dev/test_units.py` | the state of the systemd units (Logs), the disk of a night that is not mounted, a last night deleted since, the folders being recorded as the Viewer asks them (`night.recording_outs`: what `current_nights()` says, no process looked at), the GPS receiver found by the installer (on pseudo terminals), the curve of the power (means, steps of 15 s, the last hour) | |
 | `dev/test_optional.py` | the pre-flight checks and the time source on machines with and without a GPS, chrony, FMDT | |
-| `dev/test_bare.py` | Campaign on a machine that has Python alone (empty `PATH`, `python3 -S`): every route answers, nothing is an error, a camera made for the test records a night without detection | |
+| `dev/test_bare.py` | Campaign on a machine that has Python alone (empty `PATH`, `python3 -S`): every route answers, nothing is an error, a camera made for the test records a night without detection. On a machine whose time source is manual it checks nothing and says so (`NOT RUN`): the files of chrony cannot be hidden from its server | |
 | `dev/test_soak.py` | the endurance bench (`dev/soak.py`, [below](#the-endurance-bench)): its verdict on series made by hand (a leak, a level with noise, a step, a memory that settles), its table read back, and two real nights of a few seconds through the real server | |
 
 ### Campaign: the server and the page (`meteorlink/web.py`, `roles.py`, `static`)

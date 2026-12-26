@@ -143,8 +143,9 @@ other two refuse.
    large, a folder of the nights that cannot be written.
 3. **The runner** (`nightrun.py`). It checks that the programs of the driver and of FMDT are there and that the disk
    of the night is mounted, makes the folders, and reads the clock: not synchronized, the night is *refused* unless
-   **Start even if the clock is not synchronized** was ticked or the camera is simulated. The page waits up to 25 s
-   for its answer.
+   **Start even if the clock is not synchronized** was ticked or the camera is simulated. With the manual time
+   source the clock is the one set by hand: the night is refused when that clock cannot be trusted (never set,
+   lost in a power cut), with the same two exceptions. The page waits up to 25 s for its answer.
 
 The next picture is the first step in detail. At the top, how the checks choose the question the page asks. At the
 bottom, why **Start despite the failed checks** exists: some failed checks stop nothing, the others are refused by the
@@ -188,7 +189,8 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
 - **Nothing is kept in memory** from one look to the next (every 30 s at most): the schedule, the clock and its notes
   (`schedule_state.json`: the evenings recorded, skipped or being tried) are read again, and the decision made again.
   Killed or restarted at any moment, the scheduler comes back to the same decision. An evening that was recorded is
-  never recorded twice, even when the clock steps back.
+  never recorded twice, even when the clock steps back: only a clock set by hand opens it again (the manual time
+  source, below).
 - **The position** (`campaign/site.py`): the fix of the GPS; without a fix, the position typed
   (`/api/machine/site`); without one either, the last fix the GPS gave. A position typed can be forced. Without any,
   the scheduler waits and says so. The night keeps it in `config/schedule.json`, with the evening and the twilight.
@@ -213,8 +215,36 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
   again from an old date): no night starts, whatever the schedule. It stays wrong once it has gone past that time
   (it is late by as long as the machine was off), until it is synchronized. The alert is an error once the machine
   has been up for 10 minutes: before that chrony may just not have had its time. What a schedule noted is not for
-  the next one (`sid`): setting the clock by hand, stopping the night that waits and making the schedule again is
-  the way out. Without chrony the runner does not check the clock, and the schedule never says it wrong.
+  the next one (`sid`). With no source of time, the way out is to stop the night that waits, choose **Manual** as
+  the time source and set the time: the schedule then starts the night of the evening again. Without chrony the
+  runner does not check the clock, and the schedule never says it wrong: unless the time source is manual, where
+  the clock set by hand is checked by its note, chrony or not.
+- **The manual time source.** The scheduler asks the same question as the runner (`timesource.trust`, through
+  `checks.check_clock`): a clock set by hand that can be trusted is a clock that is synchronized. One that cannot
+  (never set, lost in a power cut) keeps the nights from starting, and nothing is waited for: no source will ever
+  set it, so the alert is an error at once, with what to do (`clock.why` in the notes), and a schedule made to
+  start all the same starts at once. The clock is asked again as soon as it was set (`Deps.clock_set`: the last
+  setting by hand in the note of the clock), not minutes later. A setting may move the clock by days and needs
+  the night stopped: the evenings the clock of before gave for done, whose night is not over by the new clock,
+  are open again (`reopened` in the history, `Scheduler.reopens`). The night stopped to set the clock starts
+  again, and an evening recorded under a wrong date is not taken for done when it comes. Only the evenings of the
+  schedule are (`first` to `last`), and not a night that ended at its end, also when that end was moved earlier
+  from Monitor (`ended_by`, `ended_at` in the history). A schedule whose last night was stopped does not end
+  before that night is over (`waiting`: `STOPPED_WAIT`, which is no alert), or the setting would find no schedule
+  to start it again. A clock set past the last evening ends the schedule all the same: once the clock is right
+  the night of the evening is started by hand, and the schedule made again for the evenings to come (`create()`
+  does not open again an evening given for done). A note of the clock that cannot be read for a moment is not a setting (`Deps.clock_set`: `False`); one
+  that is damaged is no note (`None`: the clock is to be set, and that setting is a new one).
+- **A clock its note takes for good and a night knows wrong.** A time restored at the start of the machine can be
+  after the last time the dashboard noted (`seen`, every 10 min) and before the last time the night wrote. The
+  runner that resumes sees it (`clock_behind`), ends its night in error, and says the clock lost beside the note
+  (`timesource.say_lost`: `manual_time.json.lost`, for the setting the note holds; the dashboard alone writes the
+  note). `read_note()` gives it as `lost`: the scheduler, Start and Monitor all read a clock to be set, and no
+  other night is recorded by it. A night that is not resumed (stopped or over while its runner was down, no
+  restart after a reboot asked) says it too, when its runner is started. A clock set **after** the night last
+  wrote is behind because it was set so: the night goes on by it. `Runner.set_since_floor` tells it by the
+  setting itself: the clock is never set while a runner lives, so a setting that is not the one the note held
+  when the night last took its clock (`clock_note_at` in `run.json`, the `at` of that setting) was made since.
 - **The runner has the same rule for a night it resumes** (where chrony is installed). At its start it compares the
   clock with the last time the night wrote (`updated` in `run.json`): more than 2 minutes before it when that night
   ran by a synchronized clock (`clock_synced`: chrony then keeps the clock of the machine in step, `rtcsync` in the
@@ -223,7 +253,12 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
   one the machine keeps while it is off drift apart, by minutes in a month: that is not a clock that was lost,
   which starts again from an old date, months back as a rule. The time is kept as `clock_floor`, and a clock seen before it as
   `clock_behind`, from the first write of the resume until the clock is found good: through a crash of the runner,
-  a shutdown, a wait for the disk. A clock that is only not synchronized is waited for 10 minutes, then the night is
+  a shutdown, a wait for the disk. With the manual time source nothing is waited for (`Runner.by_hand`): a night
+  that resumes with a clock that cannot be trusted any more, or that is before the last time the night wrote, ends
+  in error before it waits for its disk, and the clock is then free to be set (it cannot be while a night runner
+  lives). A night that ran with the clock not checked goes on so. `run.json` says what makes the clock good
+  (`clock_by`: `chrony` or `manual`) and, by hand, the setting (`clock_set`); `time/chrony_start_<launch>.txt`
+  says it too. A clock that is only not synchronized is waited for 10 minutes, then the night is
   recorded all the same. One that was seen behind is waited for without a limit (`clock_wrong` after 10 minutes:
   the alert of the night is then an error, and its schedule does not say it a second time), until it is
   synchronized, the night is stopped, or its end comes by that clock (it is late: the night is over, `finished`

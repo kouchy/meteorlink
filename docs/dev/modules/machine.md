@@ -546,7 +546,10 @@ note of it, `manual_time.json` in the state folder.
   `off_s`, `restarts`: since the setting, the time between the last time seen before a restart and the start of
   the machine (its clock was then kept by the hardware clock alone, which drifts much more). `rtc_ok`: the
   hardware clock was set from the clock the last time it was tried. `lost`: why the clock cannot be trusted any
-  more.
+  more. A night runner that finds the clock wrong cannot write the note (the dashboard alone does, read then
+  written under a lock of its own): `say_lost(why)` writes `manual_time.json.lost` beside it, `{set_at, why}`,
+  and `read_note()` gives its reason as `lost` while `set_at` is the setting the note holds. A new setting makes
+  it void.
 - **What it is worth.** `manual_clock(mode, note)` says `valid` when the mode is manual, the clock was set, and:
     - in the same run of the machine, it does not say a time before the last one seen;
     - after a restart, the machine has a hardware clock, that clock had been set from the clock, and the machine
@@ -574,6 +577,23 @@ note of it, `manual_time.json` in the state folder.
   from the clock every hour (`keeprtc`; every 5 min while it fails): in manual mode nothing else does, and the
   machine starts from that clock after a restart. A clock that cannot be trusted is neither noted as seen nor
   copied.
+- **One answer for everybody.** `trust(synced, etc, note, followed=, mode=, local=)` says whether the clock can
+  be trusted: `{"good", "by", "why", "mode", "manual"}`. The night runner, the scheduler, the checks before a
+  night and Monitor all ask it (`checks.check_clock()` carries it as `good`, `by`, `why`, `manual`), so that a
+  night is never started to be refused. A clock chrony says synchronized is good, whatever the mode (`by`:
+  `chrony`). In manual mode the clock is good while `manual_clock()` says it valid (`by`: `manual`): also when
+  chrony does not answer or is not installed any more (nothing undoes a clock set by hand), and when chrony says
+  the clock is synchronized to its own clock (`local` in chrony.conf, the reference `7F7F0101`), which is no
+  source. In the other modes a clock that is not synchronized is not good; `good` is `None` when nothing can
+  tell (no chrony, and systemd does not say).
+- **What is told with it.** `watched(text)` reads `chronyc -n -c sources` and gives the best source that is only
+  watched (state `?`, it answers, the smallest error): `{name, kind, offset_s, error_s}`, where `offset_s` above 0
+  is a clock **ahead** of that source (the other way round from the `System time` of `chronyc tracking`).
+  `far_off()` says it further than `WATCH_OFF_S` (1 s), its own error taken off. A clock set more than `OLD_S`
+  (7 days) ago is `old`. `rtc_battery()` reads `battery_voltage` of the hardware clocks: `False` under 1 V (a
+  Raspberry Pi 5 without its battery reads some millivolts), `None` where the clock does not tell.
+  `hand_alerts(m, running)` and `hand_check(m, gps_here, simulated)` are the words of Monitor and of the line
+  **Clock (set by hand)** of the checks before a night; the demo server uses the same.
 - **The program installed.** It carries a `LEVEL`; `helper_level()` reads it in the file installed. A program of
   before the manual mode (no level) still changes the source; Manual and the setting are refused with it, and the
   page says to run the install step again.
@@ -581,20 +601,26 @@ note of it, `manual_time.json` in the state folder.
   and the date of a login is worked out from the clock when it is shown.
 
 ```python
-st = timesource.state()["clock"]     # {"manual", "valid", "why", "set", "age_s", "off_s", "restarts", "rtc", "rtc_set"}
+st = timesource.state()["clock"]     # {"manual", "valid", "why", "set", "age_s", "off_s", "restarts", "rtc_ok", "rtc", "battery", "rtc_set", "history"}
+t = timesource.trust(synced)         # {"good": True, "by": "manual", "why": None, "mode": "manual", "manual": {...}}
 now = timesource.clock_now()         # GET /api/machine/clock: {"utc", "token"}
 code, answer = timesource.set_clock({"offset_s": 3.25, "uncertainty_s": 0.012, "by": "device", "token": now["token"]})
 ```
 
 Limits. Whether the hardware clock kept running while the machine was off cannot be told: a machine that restores
 a saved time at boot (fake-hwclock, systemd-timesyncd) may start after the last time seen and be late all the
-same. A source chosen without the page and undone before the watch looks (a minute), or while Campaign is
-stopped, is not seen: the setting of before stands. The night runner, the scheduler and Monitor do not use
-`manual_clock()` yet: for them a manual clock is still a clock that is not synchronized. Other times the dashboard
-keeps in memory are not moved with the clock.
+same, by as much as the 10 minutes between two notes of the time seen plus the time it was off. The runner of a
+night that was recording then still sees a clock before the last time that night wrote, by more than 2 minutes
+(6 hours for a night recorded with the clock not checked), when it is started again (a resume, or a night that is
+not resumed): it says the clock lost (`say_lost`). A time saved at a clean shutdown and restored at the start is
+within those 2 minutes: it is not seen, however long the machine was off. A machine that recorded no night, or
+whose runner is not started again, has nothing to tell it either. A source chosen without the page and
+undone before the watch looks (a minute), or while Campaign is stopped, is not seen: the setting of before
+stands. Other times the dashboard keeps in memory are not moved with the clock, and the durations of a night are
+still counted on the clock (it is not set during a night).
 
 `campaign/checks.py` uses `config()` too: on a machine that has a GPS, the clock check of the pre-flight warns when the
-GPS is not the source chosen.
+GPS is not the source chosen, also when the clock is set by hand.
 
 ### sounds: one bank, played by the machine and by the browsers
 

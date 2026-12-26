@@ -39,6 +39,7 @@ OLD_HELPER = ("the program that changes the time source is older than this Meteo
               "mode): run install/install.sh --only timesource again")
 NOTE = os.path.join(os.path.expanduser("~/.local/state/meteorlink"), "manual_time.json")   # (core.STATE_DIR, not imported here)
 NOTE_LOCK = threading.Lock()            # the note is read then written by one thread at a time (one Campaign per user)
+LOST = ".lost"                          # beside the note: a clock found wrong by a night runner (say_lost)
 HISTORY = 20                            # settings kept in the note
 FLOOR_S = 600                           # the time seen is noted this often
 RTC_S = 3600                            # the hardware clock is set again from the clock this often (manual mode)
@@ -46,6 +47,10 @@ RTC_RETRY_S = 300                       # ... and this often while it fails
 NONCE = secrets.token_hex(8)            # names this run of Campaign in the token of a measure of the clock
 MEASURE_MAX_S = 300                     # a measure of the clock made by a page is good for this long
 MAX_UNCERTAINTY_S = 60                  # a measure less sure than this is not applied
+OLD_S = 7 * 86400                       # a clock set by hand longer ago than this is to be set again: said, the nights go on
+WATCH_OFF_S = 1.0                       # ... and so is one that a watched source sees further than this from its time
+BATTERY_MIN_UV = 1000000                # a clock battery read under this (microvolts) is no battery
+LOCAL_REF = "7F7F0101"                  # the reference chrony gives when it goes by its own clock ('local' in chrony.conf): no source
 BOOT_ID = "/proc/sys/kernel/random/boot_id"
 TRACKING = ("ref_id", "ref_name", "stratum", "ref_time", "system_offset_s", "last_offset_s", "rms_offset_s", "freq_ppm",
             "residual_freq_ppm", "skew_ppm", "root_delay_s", "root_dispersion_s", "update_interval_s", "leap_status")
@@ -165,6 +170,39 @@ def sources(text):
     return out
 
 
+def watched(text):
+    """The best of the sources chrony only watches (`chronyc -n -c sources`): the one that answers with the smallest
+    error, None when none does. A source that is only watched (noselect) is never followed, and chrony goes on
+    measuring it: in manual mode, how far it sees the clock is the error of the clock set by hand.
+    {"name", "kind", "offset_s", "error_s"}: offset_s as chronyc gives it for the last measure, positive when the
+    clock of the machine is ahead of the source (the opposite of the offset of `chronyc tracking`)."""
+    best = None
+    for s in sources(text):
+        if s["state"] == "?" and s["reachable"] and s["offset_s"] is not None and s["error_s"] is not None \
+                and (best is None or s["error_s"] < best["error_s"]):
+            best = s
+    return best and {k: best[k] for k in ("name", "kind", "offset_s", "error_s")}
+
+
+def rtc_battery(rtc_dir=RTC_DIR):
+    """The hardware clock has a battery: True, False (it reads the voltage of its battery and finds none: the time
+    is lost when the power is cut), None when the machine does not say, as most do not."""
+    try:
+        names = sorted(os.listdir(rtc_dir))
+    except OSError:
+        return None
+    there = None
+    for n in names:
+        try:
+            with open(os.path.join(rtc_dir, n, "battery_voltage")) as f:
+                if float(f.read().split()[0]) >= BATTERY_MIN_UV:
+                    return True
+            there = False
+        except (OSError, ValueError, IndexError):
+            continue
+    return there
+
+
 def helper_level(path=None):
     """What the root program installed knows: its LEVEL (1 for the ones of before it had one: they know neither
     'manual', 'settime' nor 'keeprtc'), None when it cannot be read. Read again only when the file changes."""
@@ -209,7 +247,7 @@ def goes_by(t):
     """The source chrony says the clock is synchronized to (t: tracking()), None when it says nothing of the clock.
     It goes on saying so long after it stopped following that source. Its own clock ('local' in chrony.conf,
     7F7F0101) is no source."""
-    if not t or t["leap_status"] == "Not synchronised" or t["ref_id"] in ("00000000", "7F7F0101"):
+    if not t or t["leap_status"] == "Not synchronised" or t["ref_id"] in ("00000000", LOCAL_REF):
         return None   # (synchronized: Normal, or a leap second announced)
     return t["ref_name"] or t["ref_id"]
 
@@ -232,19 +270,27 @@ def uptime_s(path="/proc/uptime"):
         return 0.0
 
 
-def read_note(path=None):
+def read_note(path=None, strict=False):
     """The note of the clock set by hand, {} when there is none or when it cannot be read. Only what has the right
-    shape is kept: a note damaged by a power cut is no note, and the clock is then to be set again.
+    shape is kept: a note damaged by a power cut is no note, and the clock is then to be set again. strict: a file
+    that is there and cannot be read now raises its OSError (a caller that must tell it from no note).
     {"set": {"at": UTC seconds after the setting, "by": device | typed | chrony, "moved_s", "uncertainty_s",
     "source" (by chrony: what it followed), "boot"}, "history": the last settings, "seen": {"at", "boot"}: the last
     time the clock was seen good, "off_s", "restarts": since the setting, how long went by between the last time
     seen before a restart of the machine and its start (off, its clock kept by the hardware clock alone) and how
     many times it started, "rtc_ok": the hardware clock was set from the clock the last time it was tried (None:
-    not tried, or no such clock), "lost": why the clock cannot be trusted any more, until it is set again}"""
+    not tried, or no such clock), "lost": why the clock cannot be trusted any more, until it is set again (what
+    the note says, else what a night runner said of this setting: say_lost)}"""
     try:
         with open(path or NOTE) as f:
             raw = json.load(f)
-    except (OSError, ValueError, RecursionError):
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        if strict:
+            raise
+        return {}
+    except (ValueError, RecursionError):
         return {}
     entry = lambda e: isinstance(e, dict) and _num(e.get("at")) and e.get("by") in ("device", "typed", "chrony")   # noqa: E731
     if not isinstance(raw, dict) or not entry(raw.get("set")):
@@ -256,17 +302,50 @@ def read_note(path=None):
             "off_s": float(raw["off_s"]) if _num(raw.get("off_s")) and raw["off_s"] >= 0 else 0.0,
             "restarts": raw["restarts"] if _num(raw.get("restarts")) and isinstance(raw["restarts"], int) and raw["restarts"] >= 0 else 0,
             "rtc_ok": raw.get("rtc_ok") if isinstance(raw.get("rtc_ok"), bool) else None,
-            "lost": raw["lost"][:400] if isinstance(raw.get("lost"), str) and raw["lost"] else None}
+            "lost": raw["lost"][:400] if isinstance(raw.get("lost"), str) and raw["lost"] else _said_lost(path or NOTE, raw["set"])}
 
 
-def write_note(note, path=None):
-    """Written through a temporary file and flushed to the disk, the folder too: the note is what tells, after a
-    power cut, that the clock went back in time."""
+def _said_lost(path, last):
+    """What say_lost() wrote of the setting `last`, None when it wrote nothing of it."""
+    try:
+        with open(path + LOST) as f:
+            said = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if isinstance(said, dict) and _num(said.get("set_at")) and said["set_at"] == last["at"] and isinstance(said.get("why"), str) and said["why"]:
+        return said["why"][:400]
+    return None
+
+
+def say_lost(why, path=None):
+    """The clock set by hand was found wrong by another program than the dashboard: a night runner, whose night wrote
+    a time the clock is now before. Written beside the note (the dashboard alone writes the note, and two programs
+    would undo each other), for the setting the note holds: read_note() gives it as "lost", for everybody, until
+    the clock is set again. True when it is said (or was already), False when there is no setting or it could not
+    be written."""
     path = path or NOTE
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
+    n = read_note(path)
+    if not n:
+        return False
+    if n["lost"]:
+        return True
+    tmp = "%s%s.%d.tmp" % (path, LOST, os.getpid())   # (the runners of two cameras may say it at the same time)
+    try:   # (flushed to the disk as the note is: the night that says it ends, and the next one must read it)
+        _write({"set_at": n["set"]["at"], "why": str(why)[:400]}, path + LOST, tmp)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return bool(read_note(path).get("lost"))   # (said by another one meanwhile: said)
+    return True
+
+
+def _write(obj, path, tmp=None):
+    """Written through a temporary file (tmp) and flushed to the disk, the folder too."""
+    tmp = tmp or path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(note, f)
+        json.dump(obj, f)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
@@ -277,6 +356,20 @@ def write_note(note, path=None):
         pass
     finally:
         os.close(fd)
+
+
+def write_note(note, path=None):
+    """Written through a temporary file and flushed to the disk, the folder too: the note is what tells, after a
+    power cut, that the clock went back in time. What a night runner said of a setting of before (say_lost) is of
+    no use any more, and removed."""
+    path = path or NOTE
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    _write(note, path)
+    if os.path.exists(path + LOST) and isinstance(note.get("set"), dict) and _said_lost(path, note["set"]) is None:
+        try:
+            os.remove(path + LOST)
+        except OSError:
+            pass
 
 
 def new_setting(note, entry, rtc_ok=None):
@@ -304,7 +397,8 @@ def manual_clock(mode, note, now=None, boot=None, uptime=None, rtc=None, followe
     run of the machine, how long it has lasted, whether it has a hardware clock (asked to the system when None);
     followed: the source chrony follows, or still says the clock is synchronized to, when the caller knows of one.
     manual: the mode is manual; valid: the clock can be trusted to its last setting (None outside the manual
-    mode); why: what is wrong; set: the last setting; age_s: how long ago; off_s, restarts: see read_note();
+    mode); why: what is wrong; set: the last setting; age_s: how long ago; off_s, restarts, rtc_ok: see
+    read_note();
     lose: True when what is wrong stays wrong until the clock is set again (tick() writes it in the note).
     Within one run of the machine the clock must not say a time before the last one seen. After a restart, the
     clock must have started after that time (it is not enough that it has run past it since), from a hardware
@@ -312,7 +406,7 @@ def manual_clock(mode, note, now=None, boot=None, uptime=None, rtc=None, followe
     now = time.time() if now is None else now
     last = note.get("set")
     out = {"manual": mode == "manual", "valid": None, "why": None, "set": last, "age_s": now - last["at"] if last else None,
-           "off_s": note.get("off_s", 0.0), "restarts": note.get("restarts", 0), "lose": False}
+           "off_s": note.get("off_s", 0.0), "restarts": note.get("restarts", 0), "rtc_ok": note.get("rtc_ok"), "lose": False}
     if mode != "manual":
         return out
     if followed:   # (said first: nothing else can be done about the clock until chrony follows nothing)
@@ -335,6 +429,97 @@ def manual_clock(mode, note, now=None, boot=None, uptime=None, rtc=None, followe
         return dict(out, valid=False, lose=True, why="the clock went back in time: %s %s and the clock said %s before (a power "
                     "cut, and no battery for the clock of the machine?): %s" % (what, stamp(start), stamp(floor), SET_IT))
     return dict(out, valid=True)
+
+
+NOT_SYNCED = "the clock is not synchronized (no GPS fix, no server that answers?): see Machine tab, Chrony"
+SILENT = "nothing says whether the clock is synchronized"
+
+
+def trust(synced, etc=ETC, note=None, now=None, followed=None, mode=None, local=False):
+    """Can the clock of the machine be trusted: the one answer of the night runner, the scheduler, the checks before
+    a night and Monitor. synced: chrony (or the system, without chrony) says the clock is synchronized; None when
+    nothing says. A clock that is synchronized is good, whatever the mode. In manual mode chrony follows nothing and
+    says nothing: the clock is good while the one set by hand can be trusted (manual_clock); so it is when nothing
+    says (chrony stopped or removed: nothing undoes a clock set by hand), and when chrony says it is synchronized to
+    its own clock (local: 'local' in chrony.conf, the reference LOCAL_REF), which is no source. In the other modes a
+    clock that is not synchronized is not good. followed: see manual_clock(). mode: the time source chosen, when the
+    caller has read it already (config()).
+    {"good": True, False, or None (nothing tells), "by": "chrony" | "manual" | None, "why": what is wrong, "mode":
+    the time source chosen, "manual": manual_clock() without "lose" in manual mode, else None}"""
+    if mode is None:
+        try:
+            mode = config(etc)["mode"]
+        except (OSError, KeyError, ValueError):
+            mode = ""
+    hand = None
+    if mode == "manual":
+        synced = bool(synced) and not local
+        hand = manual_clock(mode, read_note(note), now, followed=followed or ("a source" if synced else None))
+        hand.pop("lose")
+    if synced:
+        return {"good": True, "by": "chrony", "why": None, "mode": mode, "manual": hand}
+    if hand:
+        return {"good": hand["valid"], "by": "manual" if hand["valid"] else None, "why": hand["why"], "mode": mode, "manual": hand}
+    return {"good": None if synced is None else False, "by": None, "why": SILENT if synced is None else NOT_SYNCED, "mode": mode,
+            "manual": None}
+
+
+def span(s):
+    """A duration in a few words: 45 s, 12 min, 5 h, 3 days."""
+    s = abs(s)
+    return "%d s" % s if s < 90 else "%d min" % (s / 60) if s < 5400 else "%d h" % (s / 3600) if s < 172800 else "%d days" % (s / 86400)
+
+
+def far_off(w):
+    """A watched source (watched()) sees the clock further than WATCH_OFF_S from its time, its own error taken off."""
+    return bool(w) and abs(w["offset_s"]) - abs(w["error_s"]) > WATCH_OFF_S
+
+
+def how_set(e):
+    """A setting of the clock in a few words (e: an entry of the note): for a log, a check, a message."""
+    by = {"device": "from the clock of a device", "typed": "typed from a watch"}.get(e.get("by")) \
+        or "as chrony left it%s" % (" (it followed %s)" % e["source"] if e.get("source") else "")
+    return "%s, %s%s" % (stamp(e["at"]), by, ", to within %.3g s" % e["uncertainty_s"] if _num(e.get("uncertainty_s")) else "")
+
+
+def hand_alerts(m, running=False):
+    """[(level, message, key)]: what Monitor says of a clock set by hand. m: what Campaign reads of it (checks.
+    check_clock()["manual"]: manual_clock() and old, watched, far), in manual mode while chrony does not synchronize
+    the clock. It cannot be trusted: an error, no night starts by it. It can: a warning when it was set long ago
+    (OLD_S), when a source chrony only watches sees it far from its time (WATCH_OFF_S), or when its hardware clock
+    could not be set from it (it would not come through a restart of the machine). running: a night is running."""
+    if not m.get("valid"):
+        return [("error", "the clock of the machine, set by hand, cannot be trusted: %s%s" % (m.get("why"), (
+            ". A night is running: its times cannot be trusted, and the clock is not set before it ends or is stopped") if running else ""),
+            "clock|manual")]
+    out, w = [], m.get("watched")
+    if m.get("old"):
+        out.append(("warn", "the clock of the machine was set by hand %s ago: set it again (Machine tab, Chrony), a clock that "
+                    "follows no source drifts" % span(m.get("age_s") or 0), "clock|manual-old"))
+    if far_off(w):
+        out.append(("warn", "the clock of the machine, set by hand, is %.1f s %s %s, a source chrony only watches: set it again "
+                    "(Machine tab, Chrony)%s" % (abs(w["offset_s"]), "ahead of" if w["offset_s"] > 0 else "behind", w["name"],
+                                                 ", not during a night" if running else ""), "clock|manual-off"))
+    if m.get("rtc_ok") is False:
+        out.append(("warn", "the hardware clock of the machine could not be set from its clock, set by hand: after a restart of the "
+                    "machine the time is to be set again (Machine tab, Chrony, says why)", "clock|manual-rtc"))
+    return out
+
+
+def hand_check(m, gps_here=False, simulated=False):
+    """(level, what it says) of the line "Clock (set by hand)" of the checks before a night. m: as in hand_alerts().
+    A clock that cannot be trusted is an error (the night runner refuses the night), a warning with a simulated
+    camera; one that can is a warning when it was set long ago, when a watched source sees it far from its time, or
+    when the machine has a GPS that could be followed instead (gps_here)."""
+    if not m.get("valid"):
+        return "warn" if simulated else "error", "manual time source: %s%s" % (m.get("why"), " (a simulated camera: not needed)" if simulated else "")
+    w = m.get("watched")
+    far, old = far_off(w), bool(m.get("old"))
+    return "warn" if old or far or gps_here else "ok", "manual time source: set %s ago (%s)%s%s%s" % (
+        span(m.get("age_s") or 0), how_set(m["set"]),
+        "; set it again (Machine tab, Chrony): a clock set by hand drifts" if old else "",
+        "; %s, only watched, sees it %.1f s away: set it again" % (w["name"], abs(w["offset_s"])) if far else "",
+        "; a GPS is set up on this machine: in the field choose it as the time source" if gps_here and not (old or far) else "")
 
 
 def rtc_there(rtc_dir=RTC_DIR):
@@ -375,7 +560,8 @@ def state(etc=ETC, running=None, note=None):
         why, why_set = "a night is running: the time source is not changed during a night", "a night is running: the clock is not set during a night"
     c.update(chrony=rc == 0, helper=helper, can_change=helper and not running, why_not=why,
              helper_level=level, helper_old=old, can_set=why_set is None, why_not_set=why_set,
-             clock=dict(clock, rtc=rtc_there(), rtc_set={"ok": KEEP["ok"], "error": KEEP["error"]}, history=kept.get("history", [])),
+             clock=dict(clock, rtc=rtc_there(), battery=rtc_battery(), rtc_set={"ok": KEEP["ok"], "error": KEEP["error"]},
+                        history=kept.get("history", [])),
              gps={"configured": c.pop("gps_configured"), "reachable": any(s["reachable"] for s in gps),
                   "offset_s": gps[0]["offset_s"] if gps else None, "error_s": gps[0]["error_s"] if gps else None,
                   "state": gps[0]["state"] if gps else None},

@@ -13,7 +13,7 @@ export function tickClock() {
   const loc = `${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
   const tz = tzLabel(t.getTime());
   $('#utc').textContent = `${utc} UTC · ${loc} ${tz}`;
-  $('#utc').title = `The machine's clock (synchronized on the time source chosen in Machine, GPS or Internet, when Clock says sync); ${tz} = time zone of this computer` +
+  $('#utc').title = `The machine's clock (synchronized on the time source chosen in Machine, GPS or Internet, when Clock says sync; set by hand with the manual time source); ${tz} = time zone of this computer` +
     (Math.abs(CLK.off) > 1000 ? ` · this computer's own clock is ${(CLK.off / 1000).toFixed(1)} s off` : '');
 }
 

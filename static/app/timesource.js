@@ -123,7 +123,10 @@ function tsManual() {
   const c = s.clock;
   $('#tsRtc').innerHTML = !c.rtc ? 'This machine has no hardware clock: when it is switched off its time is lost, and the clock is to be set again after every start.'
     : c.rtc_set.ok === false ? `<span class="lvl warn">The hardware clock of the machine could not be set from its clock</span> (${esc(c.rtc_set.error || 'no reason given')}): after a restart the clock is to be set again.`
-    : 'The hardware clock of the machine is set from its clock at every setting, then every hour: it keeps the time while the machine is off, as long as it has a battery. After a power cut without one, the clock is to be set again.';
+    : 'The hardware clock of the machine is set from its clock at every setting, then every hour: '
+      + (c.battery === false ? 'it keeps the time through a restart. <span class="lvl warn">It has no battery</span>: when the power is cut the time is lost, the clock is to be set again, and no night starts until it is.'
+        : c.battery ? 'it keeps the time while the machine is off, on its battery.'
+        : 'it keeps the time while the machine is off, as long as it has a battery. After a power cut without one, the clock is to be set again.');
   const h = c.history || [];
   $('#tsHist').hidden = !h.length;
   $('#tsHistT').innerHTML = '<tr><th>When (UTC)</th><th>How</th><th>Moved by</th><th>To within</th></tr>' + h.slice().reverse().map(e =>

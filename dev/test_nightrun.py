@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 from meteorlink.campaign import nightrun  # noqa: E402
+from meteorlink.machine import timesource  # noqa: E402
 from meteorlink.recording import logz  # noqa: E402
 
 FAKE_FMDT = os.path.join(HERE, "fake_fmdt.py")
@@ -104,6 +105,8 @@ def setup(tmp, **plan):
          "driver": {"name": "fake", "binary": drv}, "camera": "cam0", "settings": {"pixel_format": "Mono8", "fps": 10.0},
          "segment_s": 2, "compress": "none", "gps_log": False, "simulated": True,
          "restart_after_reboot": False,
+         # (never the files of chrony of this machine, nor its note of the clock set by hand: here, no source at all)
+         "chrony_etc": os.path.join(tmp, "no_chrony_etc"), "clock_note": os.path.join(tmp, "no_clock_note.json"),
          "fmdt": {"enabled": True, "bin": FAKE_FMDT, "logs_dir": os.path.join(tmp, "fmdt_logs"),
                   "preset": {"name": "test", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"},
                              "more": {"trk_angle": "10"}, "options": "--mtn-no-reg", "ext_margin": 15,
@@ -1189,8 +1192,12 @@ def test_two_cameras(tmp):
 
 
 FAKE_CHRONYC = r'''#!/bin/sh
-if [ "$1" = "-c" ]; then
+if [ "$3" = "sources" ]; then   # chronyc -n -c sources: the sources of the file FAKE_CHRONY_SOURCES, none without it
+  [ -f "$FAKE_CHRONY_SOURCES" ] && cat "$FAKE_CHRONY_SOURCES"
+  exit 0
+elif [ "$1" = "-c" ]; then
   [ -f "$FAKE_CHRONY_DOWN" ] && { echo "506 Cannot talk to daemon" >&2; exit 1; }
+  [ -f "$FAKE_CHRONY_UNSYNC" ] && { echo "00000000,,0,0.000000000,0.000000000,0.000000000,0.000000000,-3.420,0.000,0.000,1.000000000,1.000000000,0.0,Not synchronised"; exit 0; }
   echo "B97DBE7B,185.125.190.123,3,1797850813.032844034,-0.000000002,-0.001296958,0.000597925,-3.420,-0.483,0.506,0.009672063,0.002112533,1037.8,Normal"
 elif [ -f "$FAKE_CHRONY_UNSYNC" ]; then
   printf 'Reference ID    : 00000000 ()\nStratum         : 0\nLeap status     : Not synchronised\n'
@@ -1231,8 +1238,9 @@ def test_time_log(tmp):
     os.remove(down)
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
     rows = clock_rows(out, launch)
-    assert rows[0] == nightrun.CLOCK_COLS.split(",") and len(rows[0]) == 16, rows[0]
-    assert all(len(r) == 16 for r in rows), [r for r in rows if len(r) != 16]
+    assert rows[0] == nightrun.CLOCK_COLS.split(",") and len(rows[0]) == 19, rows[0]
+    assert all(len(r) == 19 for r in rows), [r for r in rows if len(r) != 19]
+    assert all(r[16:] == ["", "", ""] for r in rows[1:]), "no source is only watched here: %s" % rows[1]
     full, holes = [r for r in rows[1:] if r[2]], [r for r in rows[1:] if not r[2]]
     assert len(full) >= 3 and holes, (len(full), len(holes))
     assert full[0][2:5] == ["B97DBE7B", "185.125.190.123", "3"] and full[0][6] == "-0.000000002" and full[0][15] == "Normal", full[0]
@@ -1245,6 +1253,272 @@ def test_time_log(tmp):
     assert "VERSION" in open(os.path.join(out, "time", "gps_%s.json" % launch)).read()
     log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
     assert "time log: the clock every 1 s" in log and "GPS log: gpspipe" in log, log
+
+
+FAKE_CHRONYC_SILENT = "#!/bin/sh\necho '506 Cannot talk to daemon' >&2\nexit 1\n"
+# a chrony that goes by its own clock ('local' in chrony.conf): it says the clock is synchronized, and follows nothing
+FAKE_CHRONYC_LOCAL = r'''#!/bin/sh
+if [ "$3" = "sources" ]; then exit 0
+elif [ "$1" = "-c" ]; then echo "7F7F0101,,10,1797850813.032844034,0.000000000,0.000000000,0.000000000,-3.420,0.000,0.000,0.000000000,0.000000000,0.0,Normal"
+else printf 'Reference ID    : 7F7F0101 ()\nStratum         : 10\nLeap status     : Normal\n'
+fi
+'''
+
+
+def manual_mode(tmp, note="good", **plan):
+    """A machine whose time source is manual (the files of chrony: every source only watched), and its note of the
+    clock set by hand: good (set an hour ago, seen a minute ago), lost (the last time seen is ahead of the clock:
+    it went back in time), restarted (last seen by another run of the machine, a minute ago: no machine keeps its
+    clock so), damaged, or none (never set). The plan of a night on it."""
+    etc, path = os.path.join(tmp, "chrony"), os.path.join(tmp, "manual_time.json")
+    os.makedirs(os.path.join(etc, "sources.d"), exist_ok=True)
+    with open(os.path.join(etc, timesource.UBUNTU), "w") as f:
+        f.write("pool ntp.example.org iburst noselect\n")
+    assert timesource.config(etc)["mode"] == "manual"
+    if note == "damaged":
+        with open(path, "w") as f:
+            f.write('{"set": {"at": 17')
+    elif note:
+        now, boot = time.time(), timesource.boot_id()
+        e = {"at": now - 3600, "by": "device", "moved_s": 12.5, "uncertainty_s": 0.002, "boot": boot}
+        timesource.write_note({"set": e, "history": [e], "off_s": 0.0, "restarts": 0, "rtc_ok": True, "lost": None,
+                               "seen": {"at": now + (3600 if note == "lost" else -60), "boot": "another run of the machine" if note == "restarted" else boot}}, path)
+    assert timesource.trust(False, etc, path)["good"] is (note == "good")
+    return setup(tmp, **dict(dict(fmdt={"enabled": False}, simulated=False, chrony_etc=etc, clock_note=path), **plan))
+
+
+def test_manual_clock(tmp):
+    """Manual time source: chrony follows nothing and says the clock is not synchronized; the clock is the one set by
+    hand. A night starts by it while it can be trusted, and says so in its files; it is refused when the clock was
+    never set or was lost, unless it is started with the clock not checked. Nothing is waited for on a resume: the
+    night goes on at once by a clock that can be trusted, and ends in error, before any wait, when the clock was
+    lost (a power cut, no battery for the clock of the machine): it is then free to be set."""
+    flag, src = os.path.join(tmp, "unsync"), os.path.join(tmp, "sources.csv")
+    open(flag, "w").close()
+    with open(src, "w") as f:   # two sources only watched (the one that answers best is kept), one that does not answer
+        f.write("^,?,192.0.2.9,2,6,377,12,0.300000000,0.300000000,0.050000000\n^,?,192.0.2.7,2,6,377,12,0.250000000,0.250000000,0.004000000\n"
+                "#,?,GPS,0,4,0,-,0.000000000,0.000000000,0.000000000\n")
+    env = {"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC), "FAKE_CHRONY_UNSYNC": flag, "FAKE_CHRONY_SOURCES": src}
+    log = lambda out: open(os.path.join(out, "acquisition", "night_runner.log")).read()   # noqa: E731
+    recording = lambda state: run_of(state).get("status") == "running" and run_of(state).get("launch") != "20261220_200000" and run_of(state)   # noqa: E731
+    # a clock set by hand that can be trusted: the night starts, not forced, and its files say by what clock
+    state, out, _ = manual_mode(os.path.join(tmp, "good"), time_log=True, clock_log_s=1)
+    pr = start(state, env)
+    r = wait_for(lambda: recording(state), what="recording by a clock set by hand")
+    assert r["clock_by"] == "manual" and r["clock_synced"] is True and r["clock_set"]["by"] == "device" and r["clock_set"]["uncertainty_s"] == 0.002, r
+    assert nightrun.when(r["clock_set"]["at"]) is not None and abs(nightrun.when(r["clock_set"]["at"]) - (time.time() - 3600)) < 120, r
+    wait_for(lambda: os.path.exists(os.path.join(out, "time", "chrony_%s.csv" % r["launch"])) and len(clock_rows(out, r["launch"])) >= 3, what="the time log")
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    rows = clock_rows(out, r["launch"])
+    assert rows[0][16:] == ["watched_source", "watched_offset_s", "watched_error_s"] and all(len(x) == 19 for x in rows), rows[:2]
+    assert all(x[1] == "manual" and x[15] == "Not synchronised" and x[16:] == ["192.0.2.7", "0.250000000", "0.004000000"] for x in rows[1:]), rows[1]
+    assert run_of(state)["clock_by"] == "manual", "a time log that says Not synchronised leaves the clock by hand: %s" % run_of(state)
+    assert "manual time source: the clock was set by hand" in log(out) and "from the clock of a device" in log(out), log(out)
+    txt = open(os.path.join(out, "time", "chrony_start_%s.txt" % r["launch"])).read()
+    assert "Not synchronised" in txt and "MeteorLink: manual time source" in txt and "The clock was set by hand" in txt, txt
+    # never set, lost, a note that cannot be read, or one of before a restart the clock did not come through: refused,
+    # with what to do; nothing is recorded
+    for sub, note, word in (("never", None, "never set"), ("lost", "lost", "went back in time"), ("damaged", "damaged", "never set"),
+                            ("restarted", "restarted", "")):
+        state, out, _ = manual_mode(os.path.join(tmp, sub), note)
+        assert start(state, env).wait(30) == 0
+        r = run_of(state)
+        assert r["status"] == "refused" and word in r["error"] and "et the time (Machine tab, Chrony), or start with the clock not checked" in r["error"], r
+        assert not os.path.exists(os.path.join(out, "args.txt")) and r.get("clock_by") is None and "clock_synced" not in r, r
+        assert "The clock cannot be trusted" in open(os.path.join(out, "time", "chrony_start_%s.txt" % r["launch"])).read()
+    # ... unless it is started with the clock not checked: recorded, and said
+    state, out, _ = manual_mode(os.path.join(tmp, "forced"), "lost", force=True)
+    pr = start(state, env)
+    r = wait_for(lambda: recording(state), what="recording, forced")
+    assert r["clock_synced"] is False and r["clock_by"] is None and "clock_set" not in r, r
+    assert "the clock is set by hand and cannot be trusted" in log(out) and "(forced)" in log(out), log(out)
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    # chrony says synchronized although Manual is chosen (a source MeteorLink does not manage): the clock is good, by chrony
+    state, out, _ = manual_mode(os.path.join(tmp, "chrony"), None)
+    pr = start(state, dict(env, FAKE_CHRONY_UNSYNC=os.path.join(tmp, "no_such_flag")))
+    r = wait_for(lambda: recording(state), what="recording, synchronized by chrony")
+    assert r["clock_by"] == "chrony" and r["clock_synced"] is True and "clock_set" not in r, r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    # ... and it has selected a source without saying the clock synchronized yet: it will set the clock, which is not
+    # the one set by hand any more. Refused as a clock that is not synchronized, whatever the note says
+    sel = os.path.join(tmp, "selected.csv")
+    with open(sel, "w") as f:
+        f.write("^,*,192.0.2.7,2,6,377,12,0.250000000,0.250000000,0.004000000\n")
+    state, out, _ = manual_mode(os.path.join(tmp, "selected"))
+    assert start(state, dict(env, FAKE_CHRONY_SOURCES=sel)).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "refused" and "the clock is not synchronized" in r["error"] and r.get("clock_by") is None, r
+    # a night by a clock set by hand, and chrony synchronizes it during the night (it should not: said by what the files
+    # of the night tell): noted, the clock is by chrony from then on
+    late = os.path.join(tmp, "unsync_for_a_while")
+    open(late, "w").close()
+    state, out, _ = manual_mode(os.path.join(tmp, "synced_later"), time_log=True, clock_log_s=1)
+    pr = start(state, dict(env, FAKE_CHRONY_UNSYNC=late))
+    r = wait_for(lambda: recording(state), what="recording by hand, before chrony synchronizes")
+    assert r["clock_by"] == "manual" and "clock_set" in r, r
+    os.remove(late)
+    r = wait_for(lambda: run_of(state).get("clock_by") == "chrony" and run_of(state), what="the clock noted as synchronized by chrony")
+    assert r["clock_synced"] is True and "clock_set" not in r, r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    # chrony goes by its own clock ('local' in chrony.conf): it says synchronized and follows nothing. The clock is the
+    # one set by hand: good by the note, through the time log too; refused when it was never set
+    local = {"PATH": fake_bin(os.path.join(tmp, "local_bin"), chronyc=FAKE_CHRONYC_LOCAL)}
+    state, out, _ = manual_mode(os.path.join(tmp, "local"), time_log=True, clock_log_s=1)
+    pr = start(state, local)
+    r = wait_for(lambda: recording(state), what="recording by hand, chrony on its own clock")
+    wait_for(lambda: os.path.exists(os.path.join(out, "time", "chrony_%s.csv" % r["launch"])) and len(clock_rows(out, r["launch"])) >= 3, what="its time log")
+    r = run_of(state)
+    assert r["clock_by"] == "manual" and r["clock_set"]["by"] == "device" and clock_rows(out, r["launch"])[1][2] == "7F7F0101", r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    state, out, _ = manual_mode(os.path.join(tmp, "local_never"), None)
+    assert start(state, local).wait(30) == 0
+    assert run_of(state)["status"] == "refused" and "never set" in run_of(state)["error"], run_of(state)
+    # chrony does not answer, or is not there any more: nothing undoes a clock set by hand, the note is all there is
+    silent = {"PATH": fake_bin(os.path.join(tmp, "silent_bin"), chronyc=FAKE_CHRONYC_SILENT)}
+    for sub, e, there in (("silent", silent, True), ("no_chronyc", None, False)):
+        if not there and shutil.which("chronyc"):   # (this machine has a chrony: it cannot be hidden from the runner here)
+            continue
+        state, out, _ = manual_mode(os.path.join(tmp, sub))
+        pr = start(state, e)
+        r = wait_for(lambda: recording(state), what="recording by hand, chrony %s" % sub)
+        assert r["clock_by"] == "manual" and r["clock_synced"] is True, r
+        txt = open(os.path.join(out, "time", "chrony_start_%s.txt" % r["launch"])).read()
+        assert ("Cannot talk to daemon" if there else "chronyc: not found") in txt and "The clock was set by hand" in txt, txt
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0
+        state, out, _ = manual_mode(os.path.join(tmp, sub + "_lost"), "lost")
+        assert start(state, e).wait(30) == 0
+        assert run_of(state)["status"] == "refused" and "went back in time" in run_of(state)["error"], run_of(state)
+    # a resume after a restart of the machine, the clock still good: at once (chrony is not waited for: 10 minutes here)
+    state, out, _ = manual_mode(os.path.join(tmp, "resume"), restart_after_reboot=True)
+    rebooted(state)
+    os.makedirs(out)
+    t0 = time.time()
+    pr = start(state, env)
+    r = wait_for(lambda: recording(state), what="resumed by a clock set by hand")
+    assert time.time() - t0 < 60 and r["clock_by"] == "manual" and r["resumes"] == 1 and not any(k in r for k in ("clock_floor", "clock_behind", "waiting")), r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    # ... the clock lost meanwhile: the night ends in error before any wait (its disk is not even there), and no
+    # night runner is left alive: the clock can be set
+    state, out, _ = manual_mode(os.path.join(tmp, "cut"), "lost", restart_after_reboot=True)
+    rebooted(state)
+    assert start(state, env).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and r["error"].startswith("the night could not resume: the clock went back in time") and r["error_id"].startswith("resume-p1-"), r
+    assert "then start the night again" in r["error"] and not r.get("waiting") and not os.path.exists(out), r
+    # ... lost while the night waited for its disk (the early look found it good): it ends when it comes to the clock
+    state, out, pl = manual_mode(os.path.join(tmp, "cut_late"), restart_after_reboot=True)
+    rebooted(state)
+    pr = start(state, env)
+    wait_for(lambda: "the disk of the night" in (run_of(state).get("waiting") or ""), what="waiting for the disk")
+    manual_mode(os.path.join(tmp, "cut_late"), "lost", restart_after_reboot=True)   # (the same plan, the note lost)
+    os.makedirs(out)
+    assert pr.wait(60) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and "the night could not resume: the clock went back in time" in r["error"] and r["error_id"].startswith("resume-p1-") \
+        and not r.get("waiting") and not os.path.exists(os.path.join(out, "args.txt")), r
+    assert "The clock cannot be trusted" in open(os.path.join(out, "time", "chrony_start_%s.txt" % r["launch"])).read()
+    # ... a clock the note still trusts, yet before the last time this night wrote: it went back in time all the same
+    # (a time restored at the start of the machine). The night ends, and the clock is said lost for everybody: the
+    # scheduler, Start and Monitor read it so, and no other night is recorded by it. noted: the night noted the
+    # setting it took its clock from, the same one (set a day back, before the night: the clock of before that
+    # setting says nothing of this night); legacy: a night of a runner of before, that noted none; not resumed: the
+    # restart after a reboot was not asked, the night ends for that and says the clock lost all the same; read only:
+    # it cannot be said, and the night says that too
+    for case in ("noted", "legacy", "not resumed", "stopped", "stopped then set", "read only"):
+        state, out, pl = manual_mode(os.path.join(tmp, "behind_" + case.replace(" ", "_")), restart_after_reboot=case != "not resumed")
+        rebooted(state)
+        n = timesource.read_note(pl["clock_note"])
+        if case != "legacy":
+            e = dict(n["set"], moved_s=-86400.0)
+            timesource.write_note(dict(n, set=e, history=[e]), pl["clock_note"])
+        nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 3600), clock_synced=True, clock_by="manual",
+                                                               **({} if case == "legacy" else {"clock_note_at": n["set"]["at"]})))
+        if case.startswith("stopped"):   # Stop night was asked while the runner was down: the night is over, not resumed
+            nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time()})
+        if case == "stopped then set":   # ... and the clock was set since: it is behind because it was set so
+            e = {"at": time.time() - 60, "by": "device", "moved_s": -3.0, "uncertainty_s": 0.01, "boot": timesource.boot_id()}
+            timesource.write_note(timesource.new_setting(timesource.read_note(pl["clock_note"]), e, True), pl["clock_note"])
+        assert timesource.trust(False, pl["chrony_etc"], pl["clock_note"])["good"] is True
+        if case == "read only":
+            os.chmod(os.path.dirname(pl["clock_note"]), 0o500)
+        try:
+            assert start(state, env).wait(30) == 0
+        finally:
+            os.chmod(os.path.dirname(pl["clock_note"]), 0o700)
+        r, t = run_of(state), timesource.trust(False, pl["chrony_etc"], pl["clock_note"])
+        told = [x["msg"] for x in r.get("events") or [] if x["msg"].startswith("clock: ")]
+        assert r["clock_behind"] is True and not os.path.exists(out), (case, r)
+        assert sorted(os.listdir(os.path.dirname(pl["clock_note"]))) == sorted(
+            ["chrony", "drivers", "manual_time.json", "state"]
+            + ([] if case == "stopped then set" or (case == "read only" and os.geteuid() != 0) else ["manual_time.json" + timesource.LOST])), case
+        if case.startswith("stopped"):
+            assert r["status"] == "finished" and r["outcome"] == "stopped from Campaign while its runner was down", (case, r)
+        else:
+            assert r["status"] == "failed", (case, r)
+        if case == "stopped then set":
+            assert t["good"] is True and not told, (r, t)
+            continue
+        if case in ("not resumed", "stopped"):   # the night is over for another reason, and tells of the clock too
+            assert len(told) == 1 and told[0].startswith("clock: the clock, set by hand, says a time before the last one this night wrote"), (case, r)
+            assert case == "stopped" or "was not chosen" in r["error"], r
+        else:
+            assert "says a time before the last one this night wrote" in r["error"], (case, r)
+        if case == "read only" and os.geteuid() != 0:
+            assert "could not be noted for the nights to come" in r["error"] and t["good"] is True, (r, t)
+            continue
+        assert "could not be noted" not in (r.get("error") or "") + "".join(told), r
+        assert t["good"] is False and "a night that resumed found it before the last time that night wrote" in t["why"], (case, t)
+        if case == "noted":
+            state2 = os.path.join(os.path.dirname(state), "state2")   # a new night, by the same clock: refused
+            shutil.copytree(state, state2)
+            os.remove(nightrun.files(state2)["run"])
+            assert start(state2, env).wait(30) == 0
+            r = run_of(state2)
+            assert r["status"] == "refused" and "the clock went back in time: a night that resumed found it before" in r["error"] \
+                and r["error"].endswith("Set the time (Machine tab, Chrony), or start with the clock not checked"), r
+    # ... but a clock that was set after the night last wrote is behind because it was set so (the clock of before
+    # was ahead): it is the right one, the night goes on by it. The clock is never set while a runner lives: a setting
+    # that is not the one the night noted was made since (also a small one, after a first one that stepped back); a
+    # night that noted none goes by when the setting was made, told by the clock of before it
+    for case, moved in (("noted", -2.0), ("legacy", -7200.0)):
+        state, out, pl = manual_mode(os.path.join(tmp, "set_back_" + case), restart_after_reboot=True)
+        rebooted(state)
+        before = timesource.read_note(pl["clock_note"])["set"]["at"]
+        nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 3600), clock_synced=True, clock_by="manual",
+                                                               **({} if case == "legacy" else {"clock_note_at": before})))
+        now = time.time()
+        e = {"at": now - 60, "by": "typed", "moved_s": moved, "uncertainty_s": 0.5, "boot": timesource.boot_id()}
+        timesource.write_note(timesource.new_setting(timesource.read_note(pl["clock_note"]), e, True), pl["clock_note"])
+        os.makedirs(out)
+        pr = start(state, env)
+        r = wait_for(lambda: recording(state), what="going on by the clock set by hand after the night last wrote (%s)" % case)
+        assert r["clock_by"] == "manual" and r["clock_set"]["by"] == "typed" and r["clock_note_at"] == e["at"] \
+            and not any(k in r for k in ("clock_floor", "clock_behind")) and not os.path.exists(pl["clock_note"] + timesource.LOST), (case, r)
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0
+    # ... a night that was recorded with the clock not checked goes on so, at once; never when the clock went back
+    state, out, _ = manual_mode(os.path.join(tmp, "free"), "lost", restart_after_reboot=True)
+    rebooted(state)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), clock_synced=False))
+    os.makedirs(out)
+    pr = start(state, env)
+    r = wait_for(lambda: recording(state), what="going on with the clock not checked")
+    assert r["clock_synced"] is False and r["clock_by"] is None and "this night was recorded so before" in log(out), (r, log(out))
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    state, out, _ = manual_mode(os.path.join(tmp, "free_back"), "lost", restart_after_reboot=True, force=True)
+    rebooted(state)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 86400), clock_synced=False))
+    assert start(state, env).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and r["clock_behind"] is True and "the night could not resume" in r["error"], r
 
 
 def test_time_log_without_gps(tmp):
@@ -1282,7 +1556,7 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
          test_early_usr1, test_fmdt_periodic_restart, test_fmdt_that_does_not_end, test_usr1_before_fmdt_is_connected, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
-         test_time_log, test_time_log_without_gps, test_time_log_off]
+         test_time_log, test_time_log_without_gps, test_time_log_off, test_manual_clock]
 
 
 def main():

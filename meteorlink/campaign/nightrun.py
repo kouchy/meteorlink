@@ -15,9 +15,12 @@ What it runs, all in the folder of the night (docs/users/night-layout.md):
     the camera driver      <driver> acquire --out NIGHT ... >> acquisition/acquisition.log   (docs/dev/camera-drivers.md)
     FMDT                   fmdt/live/<launch>_run_<n>/, started again when it ends while the driver runs; given up
                            after FMDT_GIVE_UP quick failures in a row (a crash loop), the recording going on
-    the clock              chronyc tracking > time/chrony_start_<launch>.txt, chrony_end_<launch>.txt (always)
-    the time log (option)  the clock every minute, whatever the time source (GPS, Internet): one line of
-                           chronyc -c tracking in time/chrony_<launch>.csv, with the source chosen in Campaign;
+    the clock              chronyc tracking > time/chrony_start_<launch>.txt, chrony_end_<launch>.txt (always). A night
+                           records by a clock that can be trusted (timesource.trust): one chrony synchronizes, or,
+                           in manual mode, one set by hand that was not lost since (run.json: clock_by, clock_set)
+    the time log (option)  the clock every minute, whatever the time source (GPS, Internet, manual): one line of
+                           chronyc -c tracking in time/chrony_<launch>.csv, with the source chosen in Campaign and
+                           what the best source that is only watched says of the clock;
                            and the GPS: gpspipe -w > time/gps_<launch>.json (gpsd), started again if it ends
 
 Outcome of a night (run.json "status"): finished (its end, the end of the input, or stopped), refused (the driver or a
@@ -63,9 +66,13 @@ FMDT_PERIOD_DEAF_S = 120   # a run still there this long after its periodic rest
 GPS_RETRY_S = 30
 CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this often (plan "clock_log_s": another period, for the tests; no field of Start sets it)
 # time/chrony_<launch>.csv: when (UTC of the machine), the source chosen in Campaign (gps | internet | manual | both | none),
-# then the 14 values of `chronyc -c tracking` (system_offset_s > 0: the clock of the machine is slow of the source)
+# the 14 values of `chronyc -c tracking` (system_offset_s > 0: the clock of the machine is slow of the source), then the
+# best source chrony only watches (timesource.watched), its offset and its error as `chronyc -c sources` gives them
+# (watched_offset_s > 0: the clock of the machine is AHEAD of that source, the other way round): in manual mode chrony
+# follows nothing, and this offset is what tells how far the clock set by hand is from a real source
 CLOCK_COLS = ("utc,source_chosen,ref_id,ref_name,stratum,ref_time,system_offset_s,last_offset_s,rms_offset_s,freq_ppm,"
-              "residual_freq_ppm,skew_ppm,root_delay_s,root_dispersion_s,update_interval_s,leap_status")
+              "residual_freq_ppm,skew_ppm,root_delay_s,root_dispersion_s,update_interval_s,leap_status,"
+              "watched_source,watched_offset_s,watched_error_s")
 CLOCK_WAIT_S = 600         # after a restart of the machine: time left to chrony to synchronize before recording anyway
 CLOCK_BACK_S = 120         # ... never when the clock says a time this long before the last one the night wrote
 CLOCK_BACK_FREE_S = 21600  # ... or this long, when the night ran by a clock that was not synchronized: such a clock and
@@ -414,6 +421,7 @@ class Runner:
         elif end is not None and time.time() >= end - 60:
             why, by = "its end came while its runner was down", "time"
         if why:
+            self.tell_behind()
             self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": "night over: " + why})
             self.save(status="finished", ended=iso(time.time()), outcome=why, ended_by=by)
             return None
@@ -421,6 +429,7 @@ class Runner:
             return "resume"   # this program ended in the middle of the night (a crash): systemd started it again
         if plan.get("restart_after_reboot"):
             return "resume"
+        self.tell_behind()
         self.save(status="failed", ended=iso(time.time()),
                   error="the machine restarted during the night (at %s or before) and \"Restart acquisition "
                         "automatically after reboot\" was not chosen: the night was not restarted" % prev.get("updated"),
@@ -510,12 +519,144 @@ class Runner:
         if floor is not None and time.time() < floor - (CLOCK_BACK_S if r.get("clock_synced") is True else CLOCK_BACK_FREE_S):
             r["clock_behind"] = True
 
-    def clock_good(self, synced):
+    def clock_good(self, synced, t=None):
         """The clock is taken for good: what a resume kept of it in run.json is of no use any more. clock_synced: the
-        night is recorded by a clock chrony says synchronized (the clock the machine keeps while it is off follows it)."""
-        for k in ("clock_floor", "clock_behind", "clock_wrong"):
+        night is recorded by a clock that can be trusted (the clock the machine keeps while it is off follows it).
+        t: what timesource.trust() said. clock_by: what makes it so, "chrony" or "manual" (set by hand: clock_set says
+        when and how); None for a night recorded by a clock that was not checked. clock_note_at: the setting the note
+        of the clock set by hand holds now, whatever the clock goes by (None: none): what tells a resume whether the
+        clock was set since (set_since_floor)."""
+        for k in ("clock_floor", "clock_behind", "clock_wrong", "clock_set"):
             self.run.pop(k, None)
         self.run["clock_synced"] = bool(synced)
+        self.run["clock_by"] = ((t or {}).get("by") or "chrony") if synced else None
+        e = ((t or {}).get("manual") or {}).get("set")
+        self.run["clock_note_at"] = self.note_at(t)
+        if self.run["clock_by"] == "manual" and e:
+            try:
+                self.run["clock_set"] = {"at": iso(e["at"]), "by": e.get("by"), "uncertainty_s": e.get("uncertainty_s"), "source": e.get("source")}
+            except (OverflowError, OSError, ValueError, TypeError):
+                pass
+
+    def chrony_etc(self):
+        """The folder of the files of chrony (plan "chrony_etc": another one, for the tests, as "clock_note" is another
+        note of the clock set by hand; no field of Start sets them)."""
+        return self.plan.get("chrony_etc") or timesource.ETC
+
+    def ask_chrony(self):
+        """(What `chronyc tracking` prints, whether it says the clock is synchronized)."""
+        try:
+            r = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=10)
+            txt = r.stdout + r.stderr
+        except (OSError, subprocess.SubprocessError) as e:
+            txt = "chronyc tracking: %s\n" % e
+        return txt, "Leap status     : Normal" in txt or ("Leap status" in txt and ": Normal" in txt.split("Leap status", 1)[1].split("\n", 1)[0])
+
+    def by_hand(self, t, resume, act=True):
+        """Manual mode, chrony synchronizes nothing: the clock is the one set by hand (Machine tab, Chrony; t: what
+        timesource.trust() said of it). None when the night may record, else why not. Nothing is waited for: no source
+        will ever set this clock, and it cannot be set while a night runner lives (the root program refuses). A night
+        that resumes after the clock was lost (a power cut, and no battery for the clock of the machine) ends in
+        error, and the clock is then free to be set. On a resume the clock must not be before the last time this
+        night wrote either (clock_behind: keep_floor), unless it was set by hand since (set_since_floor): a clock
+        its note takes for good is then said lost, for everybody (timesource.say_lost). A night started with the
+        clock not checked goes on so, unless
+        the clock is behind in that way (by more than CLOCK_BACK_FREE_S for such a night). act=False: the answer
+        only (asked before the waits of a resume)."""
+        p, r = self.plan, self.run
+        # (a clock set by hand after this night last wrote is behind because it was set so: it is the right one)
+        behind = bool(resume) and r.get("clock_behind") is True and not (t["good"] and self.set_since_floor(t))
+        if t["good"] and not behind:
+            if act:
+                self.clock_good(True, t)
+            return None
+        why = t["why"] if not t["good"] else self.say_behind()
+        free = "forced" if p.get("force") else "simulated camera" if p.get("simulated") else \
+            "this night was recorded so before" if resume and r.get("clock_synced") is False else None
+        if free and not behind:
+            if act:
+                self.say("(WW) the clock is set by hand and cannot be trusted (%s): recorded all the same, its timestamps may be "
+                         "wrong (%s)" % (why, free))
+                self.clock_good(False, t)
+            return None
+        if resume:
+            return "the night could not resume: %s, then start the night again (a night of a schedule is started again by its schedule)" % why
+        return "%s, or start with the clock not checked" % why
+
+    def say_behind(self):
+        """The clock set by hand is before the last time this night wrote, and its note takes it for good: this night
+        knows better. Said lost for everybody (timesource.say_lost: the scheduler, Start, Monitor), or the next night
+        would be recorded by it without a word. Returns what this night says of it."""
+        floor = self.run.get("clock_floor")
+        noted = timesource.say_lost("the clock went back in time: a night that resumed found it before the last time that night "
+                                    "wrote (%s). S%s" % (floor, timesource.SET_IT[1:]), self.plan.get("clock_note"))
+        return "the clock, set by hand, says a time before the last one this night wrote (%s): it went back in time%s. S%s" % (
+            floor, "" if noted else ", and that could not be noted for the nights to come (the state folder cannot be written?): they "
+            "would be recorded by it", timesource.SET_IT[1:])
+
+    def note_at(self, t=None):
+        """The setting the note of the clock set by hand holds (its "at"; None: none), whatever the clock goes by. t:
+        what timesource.trust() said, when it read the note."""
+        e = ((t or {}).get("manual") or {}).get("set") or timesource.read_note(self.plan.get("clock_note")).get("set") or {}
+        return e.get("at")
+
+    def set_since_floor(self, t):
+        """Manual time source: the clock was set after this night last wrote, and a clock seen before that time was
+        set so: it did not go back by itself. The clock is never set while a night runner lives (the root program
+        refuses): a setting that is not the one the note held when this night last took its clock (clock_note_at:
+        clock_good) was made since. A night of a runner of before, that did not note it: the setting, told by the
+        clock of before it (when it was made, less what it moved the clock by), is after clock_floor."""
+        e = ((t or {}).get("manual") or {}).get("set") or {}
+        if "clock_note_at" in self.run:
+            return e.get("at") is not None and e["at"] != self.run["clock_note_at"]
+        floor = when(self.run.get("clock_floor"))
+        try:
+            return floor is not None and e.get("by") in ("device", "typed") and float(e["at"]) - float(e.get("moved_s") or 0.0) > floor
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def look(self):
+        """The clock now: (what `chronyc tracking` prints, whether it says the clock is synchronized (None: no chronyc
+        here), timesource.trust() of the clock, whether the clock is the one set by hand). It is in manual mode,
+        unless chrony synchronizes the clock all the same (a source MeteorLink does not manage), or has selected a
+        source already and will. A chrony that goes by its own clock ('local' in chrony.conf) or that is not there
+        follows nothing: the clock is then the one set by hand."""
+        txt, synced = self.ask_chrony() if shutil.which("chronyc") else ("chronyc: not found\n", None)
+        etc = self.chrony_etc()
+        try:
+            mode = timesource.config(etc)["mode"]
+        except (OSError, KeyError, ValueError):
+            mode = ""
+        followed = None
+        if mode == "manual" and synced is False:   # a source chrony has selected, before it says the clock synchronized
+            try:
+                r = subprocess.run(["chronyc", "-n", "-c", "sources"], capture_output=True, text=True, timeout=5)
+                followed = next((x["name"] for x in timesource.sources(r.stdout) if x["state"] == "*"), None) if r.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                pass
+        ref = next((line for line in txt.splitlines() if line.startswith("Reference ID")), "")
+        t = timesource.trust(synced, etc, self.plan.get("clock_note"), followed=followed, mode=mode, local=timesource.LOCAL_REF in ref)
+        return txt, synced, t, mode == "manual" and t["by"] != "chrony" and not followed
+
+    def tell_behind(self):
+        """A night that is not resumed (decide): a clock set by hand that is before the last time this night wrote is
+        said lost all the same (say_behind), for the nights to come, and the night tells it. Before its outcome is
+        saved, in one write: a night given for over is one Start may start again, while this runner still lives; cut
+        here, it is decided again at the next start."""
+        if self.run.get("clock_behind") is not True:
+            return
+        _, _, t, hand = self.look()
+        if hand and t["good"] and not self.set_since_floor(t):
+            why = self.say_behind()
+            self.say("(EE) " + why)
+            self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": "clock: " + why})
+
+    def lost_by_hand(self):
+        """On a resume, before any wait: why the night cannot go on when the clock is one set by hand that was lost
+        (by_hand), else None. Waiting for the disk or the camera first would keep a night runner alive, and the clock
+        cannot be set meanwhile."""
+        _, _, t, hand = self.look()
+        return self.by_hand(t, True, act=False) if hand else None
 
     def clock(self, out, launch, resume, floor=None):
         """chronyc tracking in time/; refused when the clock is not synchronized (unless forced or simulated); after a
@@ -525,25 +666,34 @@ class Runner:
         from an old date), and the end of the night means nothing by it: it would record day and night. Waited for
         then, until it is synchronized, the night is stopped or its end comes, even once the clock has gone past
         floor (it is late by as long as the machine was off): "clock_behind" in run.json, kept with "clock_floor"
-        through a stop of the runner."""
-        if not shutil.which("chronyc"):
-            self.say("(WW) chronyc not found: the clock of the machine is not checked")
-            self.clock_good(False)
-            return None
-        t0, said = time.monotonic(), False
+        through a stop of the runner. In manual mode the clock is the one set by hand, and nothing is waited for:
+        see by_hand()."""
+        t0, said, note = time.monotonic(), False, ""
         while True:
-            try:
-                r = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=10)
-                txt = r.stdout + r.stderr
-            except (OSError, subprocess.SubprocessError) as e:
-                txt = "chronyc tracking: %s\n" % e
-            synced = "Leap status     : Normal" in txt or ("Leap status" in txt and ": Normal" in txt.split("Leap status", 1)[1].split("\n", 1)[0])
+            txt, synced, t, hand = self.look()
+            if synced is None and not hand:   # (no chronyc, and no clock set by hand to ask the note about)
+                self.say("(WW) chronyc not found: the clock of the machine is not checked")
+                self.clock_good(False)
+                return None
             if resume:
                 launch = self.name_again()   # (chrony has just set the clock, as a rule)
-            if synced:
-                self.clock_good(True)
+            if t["by"] == "chrony":
+                self.clock_good(True, t)
                 break
             if self.term:   # (what is known of the clock stays in run.json, for the next resume)
+                break
+            if hand:
+                e = (t["manual"] or {}).get("set")
+                note = "\nMeteorLink: manual time source, chrony follows nothing. %s\n" % (
+                    "The clock was set by hand: %s." % timesource.how_set(e) if t["good"] and e else "The clock cannot be trusted: %s." % t["why"])
+                why = self.by_hand(t, resume)
+                if why:
+                    self.run.pop("waiting", None)
+                    with open(os.path.join(out, "time", "chrony_start_%s.txt" % launch), "w") as fo:
+                        fo.write(txt + note)
+                    return why
+                if self.run.get("clock_by") == "manual":
+                    self.say("(II) manual time source: the clock was set by hand, %s" % timesource.how_set(e))
                 break
             if not resume:
                 if self.plan.get("force") or self.plan.get("simulated"):
@@ -574,7 +724,7 @@ class Runner:
         self.run.pop("waiting", None)
         self.run.pop("clock_wrong", None)
         with open(os.path.join(out, "time", "chrony_start_%s.txt" % launch), "w") as fo:
-            fo.write(txt)
+            fo.write(txt + note)
         return None
 
     def name_again(self):
@@ -629,7 +779,8 @@ class Runner:
 
     def log_clock(self, out, launch):
         """One more line in time/chrony_<launch>.csv: the clock of the machine now, as chrony sees it (the source it
-        follows, how far the clock is from it). A line is written even when chrony does not answer: the hole is seen."""
+        follows, how far the clock is from it; and the best source it only watches). A line is written even when
+        chrony does not answer: the hole is seen."""
         if not shutil.which("chronyc"):
             return
         try:
@@ -637,14 +788,26 @@ class Runner:
             line = (r.stdout.strip().splitlines() or [""])[-1] if r.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError):
             line = ""
-        if line.count(",") != 13:
+        answers = line.count(",") == 13
+        if not answers:
             line = "," * 13
-        if line.endswith(",Normal"):   # synchronized during a night that started without: noted, for a resume (keep_floor)
-            self.run["clock_synced"] = True
         try:
-            mode = timesource.config()["mode"]
+            mode = timesource.config(self.chrony_etc())["mode"]
         except (OSError, KeyError, ValueError):
             mode = ""
+        # synchronized during a night that started without: noted, for a resume (keep_floor). Not a chrony that goes by its
+        # own clock while the time source is manual ('local' in chrony.conf): the clock is still the one set by hand
+        if line.endswith(",Normal") and self.run.get("clock_by") != "chrony" and not (mode == "manual" and line.startswith(timesource.LOCAL_REF + ",")):
+            self.run.update(clock_synced=True, clock_by="chrony")
+            self.run.pop("clock_set", None)
+        w = None
+        if answers:   # the best source chrony only watches: in manual mode, what tells how far the clock set by hand is
+            try:      # (not asked to a chrony that has just not answered: the night is not kept waiting twice)
+                r = subprocess.run(["chronyc", "-n", "-c", "sources"], capture_output=True, text=True, timeout=3)
+                w = timesource.watched(r.stdout) if r.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                pass
+        line += ",%s,%.9f,%.9f" % (w["name"].replace(",", " "), w["offset_s"], w["error_s"]) if w else ",,,"
         path = os.path.join(out, "time", "chrony_%s.csv" % launch)
         try:
             new = not os.path.exists(path)
@@ -959,8 +1122,8 @@ class Runner:
         resumed = self.run.get("resumes", 0) + (1 if how == "resume" else 0)
         prev_launch, prev_boot = self.run.get("launch"), self.run.get("boot_id")
         prev_run = dict(self.run)
-        if how == "fresh":
-            self.run = {"plan_id": p["plan_id"], "started": iso(time.time()), "launches": [], "events": []}
+        if how == "fresh":   # (clock_note_at: noted at once, for a night cut before it takes its clock: clock_good)
+            self.run = {"plan_id": p["plan_id"], "started": iso(time.time()), "launches": [], "events": [], "clock_note_at": self.note_at()}
         floor = when(self.run.get("clock_floor"))   # (of a resume: decide(), keep_floor())
         self.run.update(launch=launch, boot_id=boot_id(), resumes=resumed, out=out)
         self.run.pop("waiting", None)   # of a launch that ended while it waited
@@ -973,6 +1136,12 @@ class Runner:
         signal.signal(signal.SIGUSR1, self._on_usr1)
         signal.signal(signal.SIGUSR2, self._on_usr2)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        if how == "resume":   # a clock set by hand that was lost: said before any wait (the clock is not set while this lives)
+            why = self.lost_by_hand()
+            if why:   # (named by the plan too: a machine without a clock battery starts again from the same old date)
+                self.say("(EE) " + why)
+                self.save(status="failed", ended=iso(time.time()), error=why, error_id="resume-%s-%s" % (p["plan_id"], launch), waiting=None)
+                return 0
         if how == "resume":   # after a restart of the machine the disk may not be mounted yet
             why = self.wait_for("the disk of the night", self.disk_ready, DISK_WAIT_S, launch)
             launch = self.name_again()
@@ -1062,7 +1231,7 @@ class Runner:
         if why:
             self.say("(EE) " + why)
             self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()), error=why,
-                      error_id="refused-%s" % launch)
+                      error_id="refused-%s" % launch if how == "fresh" else "resume-%s-%s" % (p["plan_id"], launch), waiting=None)
             return 0
         if self.term:
             return self.finish(out, launch, None)

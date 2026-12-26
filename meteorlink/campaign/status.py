@@ -21,7 +21,7 @@ from meteorlink.campaign.live import black_clip
 from meteorlink.recording.frames import recent_ratio, session_info
 from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
-from meteorlink.machine import cores, cpu, netconf, power
+from meteorlink.machine import cores, cpu, netconf, power, timesource
 from meteorlink.recording.review import gt_count
 from meteorlink.campaign.nightname import default_night
 
@@ -494,6 +494,43 @@ def clock_manual_alert(clock):
              "clock|manual-sync")]
 
 
+def clock_hand_alerts(clock, running=False):
+    """[(level, message, key)]: the manual time source, while the clock is the one set by hand (chrony follows nothing,
+    and is not asked whether the clock is synchronized): timesource.hand_alerts(). None when a source is followed,
+    and when chrony synchronizes the clock although Manual is chosen (clock_manual_alert says that)."""
+    m = clock.get("manual")
+    return timesource.hand_alerts(m, running) if m and clock.get("by") != "chrony" else None
+
+
+def clock_alerts(clock, running=False, gps_here=False):
+    """[(level, message, key)]: everything Monitor says of the clock of the machine (clock: checks.check_clock()).
+    running: a night is running; gps_here: this machine has a GPS. With the manual time source the clock is the one
+    set by hand: chrony says nothing of it, and need not even run."""
+    by_hand = clock_hand_alerts(clock, running)
+    if by_hand is not None:
+        return by_hand   # (Campaign sets the hardware clock itself then: nothing said of 'rtcsync')
+    out = []
+    if clock.get("available"):
+        if clock["leap"] != "Normal":
+            out.append(("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], "clock|leap"))
+        elif clock.get("chosen") == "manual":   # (chrony says the clock is synchronized: it should follow nothing)
+            out += clock_manual_alert(clock)
+        elif clock.get("chosen") in ("both", "none"):
+            out.append(("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", "clock|choice"))
+        elif clock.get("follows_choice") is False:
+            out.append(("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
+                        % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), "clock|src"))
+        elif running and clock.get("chosen") == "internet" and gps_here:
+            out.append(("warn", "the clock follows Internet time servers during this night, not the GPS", "clock|internet"))
+        elif clock.get("offset_s") is not None and abs(clock["offset_s"]) > 0.1:
+            out.append(("warn", "clock offset %.0f ms" % (clock["offset_s"] * 1000), "clock|off"))
+    elif clock.get("installed"):
+        out.append(("warn", "chronyc does not answer: the clock of the machine is not checked (is the service chrony running?)", "clock|down"))
+    elif running:   # said during a night only: a machine without chrony is not a problem to repeat all day
+        out.append(("warn", "chrony is not installed: the clock of the machine is not checked during this night", "clock|none"))
+    return out + clock_rtc_alert(clock)
+
+
 def build_status():
     """What Monitor, Start and the header show: the machine (clock, GPS, system, disks) and, in cameras, a block per
     camera Monitor shows (the night of its runner: night, acq, fmdt, meteors, disk...). The keys of the first block
@@ -604,32 +641,14 @@ def build_status():
     for d in unclean_disks():
         alert("error", "disk %s was not properly unmounted: its files may be damaged; it is mounted %s (Machine, Disks and folders)"
               % (d["label"] or d["uuid"], "READ-ONLY" if d["ro"] else "FOR WRITING: unmount it, then mount it again to protect it"), key="disk-unclean|%s" % d["uuid"])
-    if clock.get("available"):
-        if clock["leap"] != "Normal":
-            alert("error" if running else "warn", "clock NOT synchronized (chrony leap status: %s)" % clock["leap"], key="clock|leap")
-        elif clock.get("chosen") == "manual":   # (chrony says the clock is synchronized: it should follow nothing)
-            for a in clock_manual_alert(clock):
-                alert(*a[:2], key=a[2])
-        elif clock.get("chosen") in ("both", "none"):
-            alert("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", key="clock|choice")
-        elif clock.get("follows_choice") is False:
-            alert("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
-                  % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), key="clock|src")
-        elif running and clock.get("chosen") == "internet" and gps_here:
-            alert("warn", "the clock follows Internet time servers during this night, not the GPS", key="clock|internet")
-        elif clock.get("offset_s") is not None and abs(clock["offset_s"]) > 0.1:
-            alert("warn", "clock offset %.0f ms" % (clock["offset_s"] * 1000), key="clock|off")
-    elif clock.get("installed"):
-        alert("warn", "chronyc does not answer: the clock of the machine is not checked (is the service chrony running?)", key="clock|down")
-    elif running:   # said during a night only: a machine without chrony is not a problem to repeat all day
-        alert("warn", "chrony is not installed: the clock of the machine is not checked during this night", key="clock|none")
-    for a in clock_rtc_alert(clock):
+    for a in clock_alerts(clock, running, gps_here):
         alert(*a[:2], key=a[2])
     if gps.get("ok"):
         GPS_TRACK.update(last_ok=now, lost_since=None)
     elif GPS_TRACK["lost_since"] is None:
         GPS_TRACK["lost_since"] = now
-    if not gps.get("ok") and gps_here and clock.get("chosen") != "internet":   # Internet chosen: the clock does not need the GPS
+    if not gps.get("ok") and gps_here and clock.get("chosen") not in ("internet", "manual"):   # Internet chosen, or the clock
+        # set by hand: the clock does not need the GPS
         why = "gpsd not answering" if not gps.get("available") else gps.get("fix")
         if GPS_TRACK["last_ok"]:
             ls = GPS_TRACK["lost_since"]
@@ -806,10 +825,10 @@ def camera_alerts(now, b, many, alert0):
         if night.get("waiting") and night.get("clock_wrong"):   # (said here whatever became of its schedule)
             alert("error", "the night does not resume: the clock of the machine is not synchronized and said a time before the "
                   "last one this night wrote (a machine without a clock battery, after a power cut?). It waits until the clock "
-                  "is synchronized (a GPS fix, Internet: Machine > Chrony). With no source of time: set the clock by hand, stop "
-                  "the night%s, and %s with 'Start even if the clock is not synchronized' ticked"
-                  % ((" (the rest of this night is not recorded)", "make its schedule again") if night.get("scheduled") else
-                     ("", "start it again")), key="night-clock")
+                  "is synchronized (a GPS fix, Internet: Machine > Chrony). With no source of time: stop the night, then choose "
+                  "Manual as the time source and set the time (Machine tab, Chrony)%s"
+                  % (": its schedule starts the night of this evening again" if night.get("scheduled") else ", and start the night again"),
+                  key="night-clock")
         elif night.get("waiting"):
             alert("warn", "the night waits for %s before recording" % night["waiting"], key="night-waiting")
         for ev in night.get("events") or []:

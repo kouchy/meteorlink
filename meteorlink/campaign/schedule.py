@@ -51,6 +51,8 @@ CLOCK_S = 600          # a clock found synchronized is asked again this long aft
 CLOCK_ASK_S = 120      # ... and one that is not, once the machine has been up for CLOCK_WAIT_S, this long after
 CLOCK_NOTE_S = 600     # the last time the clock was synchronized is noted again this often (the disk)
 CLOCK_BACK_S = 120     # not synchronized, and this long before the last time it was: wrong for sure, no night starts
+# (manual time source) what the schedule waits for once its last night was stopped before its end: said, not an alert
+STOPPED_WAIT = "the end of the night that was stopped: the night starts again if the clock is set by hand before"
 STEP_S = 60            # a look during which the clock moved by more than this is made again (chrony stepped it)
 HISTORY_MAX = 400      # evenings kept in the notes
 ADOPT_DAYS = 2         # a night that ended is looked for in the plan of the runner this long after its evening
@@ -223,6 +225,7 @@ class Deps:
 
     def __init__(self, rid):
         self.rid = rid
+        self.hand = None
 
     def position(self):
         from meteorlink.campaign import checks
@@ -230,18 +233,45 @@ class Deps:
         return site.position(None if c["force"] and c["lat"] is not None else checks.check_gps(), remember=True)
 
     def clock_sync(self):
-        """The clock is synchronized: True, False, None when nothing here can tell (no chrony, and systemd does not
-        say). With chrony installed it is what chrony says, as for the night runner: a chrony that does not answer
-        does not say the clock is synchronized."""
+        """The clock can be trusted: True, False, None when nothing here can tell (no chrony, and systemd does not
+        say). The answer the night runner gives too (timesource.trust): synchronized by chrony, or, when the time
+        source is manual, set by hand and not lost since. With chrony installed and another source, it is what chrony
+        says: a chrony that does not answer does not say the clock is synchronized."""
         from meteorlink.campaign import checks
         c = checks.check_clock()
-        if c.get("ok"):
-            return True
-        return False if c.get("installed") else c.get("system_sync")
+        self.hand = c.get("why") if c.get("chosen") == "manual" and c.get("good") is False and isinstance(c.get("why"), str) else None
+        if "good" in c:   # (never chrony alone: in manual mode it may say synchronized of its own clock, 'local' in chrony.conf)
+            return c["good"]
+        return True if c.get("ok") else False if c.get("installed") else c.get("system_sync")
+
+    def clock_why(self):
+        """Manual time source: why the clock set by hand cannot be trusted, as the last clock_sync() found it (it ends
+        with what to do); None with another source, or when it can."""
+        return self.hand
+
+    def clock_set(self):
+        """When the clock was last set by hand (Machine tab, Chrony: the note timesource keeps), None when it never
+        was (no note, or one that is damaged: no note), False when the note is there and cannot be read now (not
+        known)."""
+        from meteorlink.machine import timesource
+        try:
+            note = timesource.read_note(strict=True)
+        except OSError:
+            return False
+        return next((e["at"] for e in reversed(note.get("history") or []) if e.get("by") in ("device", "typed")), None)
+
+    def by_hand(self):
+        """The time source is manual: the clock is the one set by hand (Machine tab, Chrony)."""
+        from meteorlink.machine import timesource
+        try:
+            return timesource.config()["mode"] == "manual"
+        except (OSError, KeyError, ValueError):
+            return False
 
     def clock_checked(self):
-        """The night runner checks the clock before a night (it does where chronyc is)."""
-        return shutil.which("chronyc") is not None
+        """The night runner checks the clock before a night: it does where chronyc is, and with the manual time source
+        (the clock set by hand, by its note: nightrun.Runner.look), chronyc there or not."""
+        return shutil.which("chronyc") is not None or self.by_hand()
 
     def stop_asked(self, plan_id):
         """Stop night was asked for the night of this plan (stop.json of its runner)."""
@@ -291,7 +321,9 @@ class Scheduler:
         self.sfile, self.nfile = paths(rid)
         self.born = now()
         self.pos = self.pos_t = None   # the position got last and when: the GPS is not asked at every look
-        self.sync = self.sync_t = None   # the clock is synchronized (None: nothing can tell), and when it was asked
+        self.sync = self.sync_t = None   # the clock can be trusted (None: nothing can tell), and when it was asked
+        self.hand = None                 # manual time source: why the clock set by hand cannot be, when it cannot
+        self.set_seen = ...              # the last setting by hand this scheduler saw (...: none looked at yet)
         self.written = self.written_t = None
         self.mounted = None
         self.starting = self.asked_to_end = False
@@ -324,28 +356,69 @@ class Scheduler:
         return True
 
     def look_at_clock(self, n, now, sid, behind=False):
-        """Is the clock synchronized: asked now and then, and noted (n["clock"]) with the last time it was, "at"
-        (to CLOCK_NOTE_S). "wrong": not synchronized, and seen before that time, or before the last time the night
-        of the schedule wrote (behind: its runner says so, nightrun.Runner.clock). It is then wrong for sure (a
-        machine without a clock of its own that lost its power starts again from an old date) and stays so until it
-        is synchronized, even once it has gone past that time: late by as long as the machine was off. "long": still
-        not synchronized although the machine has been up for CLOCK_WAIT_S. What a schedule noted is not for the next
-        one (sid): making the schedule again, once the clock is set by hand, is the way out of a time noted wrong."""
+        """Can the clock be trusted (synchronized by chrony; or, manual time source, set by hand and not lost): asked
+        now and then, and noted (n["clock"]) with the last time it could, "at" (to CLOCK_NOTE_S). "wrong": it cannot,
+        and it was seen before that time, or before the last time the night of the schedule wrote (behind: its
+        runner says so, nightrun.Runner.clock). It is then wrong for sure (a machine without a clock of its own that
+        lost its power starts again from an old date) and stays so until it is synchronized, or set by hand, even
+        once it has gone past that time: late by as long as the machine was off. "long": still not good although
+        the machine has been up for CLOCK_WAIT_S, or at once with a manual time source (nothing will come and set
+        that clock). "why": manual time source, why the clock set by hand cannot be trusted. What a schedule noted
+        is not for the next one (sid)."""
         c = n.get("clock") if isinstance(n.get("clock"), dict) and n["clock"].get("sid") == sid else {}
         at = sane(c.get("at"))
         suspect = bool(behind or c.get("wrong") is True or (at is not None and now < at - CLOCK_BACK_S))
-        long = self.sync is False and bool(self.d.up_long())
+        long = self.sync is False and bool(self.hand or self.d.up_long())
         every = CLOCK_S if self.sync is not False and not suspect else CLOCK_ASK_S if long and not suspect else 0
         if self.sync_t is None or not 0 <= now - self.sync_t < every:   # (waited for, or suspect: at each look)
             sync = self.d.clock_sync()
             self.sync, self.sync_t = (sync if isinstance(sync, bool) else None), now
+            self.hand = (self.d.clock_why() or None) if self.sync is False else None
             now = self.now()   # (chrony may have stepped the clock while it was asked: the time noted is the one after)
-        if self.sync and (at is None or not 0 <= now - at < CLOCK_NOTE_S):   # (a synchronized clock that stepped back
-            at = now                                                         # is right)
+        if self.sync and (at is None or not 0 <= now - at < CLOCK_NOTE_S):   # (a clock that can be trusted and stepped
+            at = now                                                         # back is right)
         # (wrong only where the night runner checks the clock: without chrony it records whatever the clock)
         n["clock"] = {"synchronized": self.sync, "at": at, "wrong": bool(suspect and not self.sync and self.d.clock_checked()),
-                      "long": self.sync is not True and bool(self.d.up_long()), "sid": sid}
+                      "long": self.sync is not True and bool(self.hand or self.d.up_long()), "sid": sid, "why": self.hand}
         return n["clock"]
+
+    def reopens(self, s, k, e, now):
+        """The evening k (e: what the history says of it) is one a setting of the clock by hand opens again: given
+        for done, an evening of the schedule s (nothing would record another one again), and its night is not over
+        by the clock of now. A night that ended at its end ("time") was recorded as long as asked, also when that end
+        was moved from Monitor: its end is when it ended. An evening without night has no end."""
+        if not isinstance(e, dict) or not e.get("done") or (s.get("first") and k < s["first"]) or (s.get("last") and k > s["last"]):
+            return False
+        end, at = sane(e.get("end")), sane(e.get("ended_at"))
+        if end is not None and at is not None and e.get("ended_by") == "time":
+            end = min(end, at)
+        return end is not None and end > now + MIN_LEFT_S
+
+    def clock_was_set(self, n, s, h, now):
+        """The clock was set by hand since the last look (manual time source; n["clock_set"]: the setting the notes
+        know of). A setting needs the night stopped, and may move the clock by hours or days: what the clock of
+        before noted is looked at again. The clock is asked at once, and the evenings given for done whose night is
+        not over by the clock of now are open again (reopens): the night that was stopped to set the clock is started
+        again, and an evening recorded under a wrong date is not taken for done when it comes. Looked at once the
+        night that ended is accounted for (step()), never while one runs. True when the clock was set."""
+        at = self.d.clock_set()
+        if at is False:   # the note cannot be read now: nothing is known, and what was known stands
+            return False
+        # (the first look that knows of settings has nothing to look at again; what this scheduler saw stands for notes
+        # that could not be written)
+        known = n["clock_set"] if "clock_set" in n else at if self.set_seen is ... else self.set_seen
+        n["clock_set"] = self.set_seen = at
+        if at is None or at == known:
+            return False
+        self.sync_t = None
+        for k in sorted(h):
+            e = h[k]
+            if self.reopens(s, k, e, now):
+                print("the clock was set by hand: the evening of %s, noted %s by the clock of before, is open again"
+                      % (k, e.get("outcome") or "done"), flush=True)
+                e.update(done=False, started=None, last_outcome=e.get("outcome"), outcome=None, stopped=None, retry_at=None,
+                         tries=0, reopened=now)
+        return True
 
     def end(self, n, status, **kw):
         """Nothing more to do: said, and the unit no longer starts at boot."""
@@ -374,7 +447,7 @@ class Scheduler:
             return
         e = h.setdefault(date, e)
         e.update(started=e.get("started") or now, outcome=None, done=False, plan_id=pid, out=pl.get("out"), retry_at=None,
-                 gone_since=None, starting=None, sid=e.get("sid") or ps.get("id"))
+                 gone_since=None, starting=None, sid=e.get("sid") or ps.get("id"), ended_by=None, ended_at=None)
         if not e.get("end"):
             try:
                 e["end"] = dt.datetime.strptime(pl.get("until"), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp()
@@ -423,6 +496,7 @@ class Scheduler:
                     self.look_at_clock(n, now, sid, True)                    # went back in time
                 t = nightrun.when(r.get("driver_ended")) or nightrun.when(r.get("ended"))   # (not the time of this look:
                 t = now if t is None or t > now else t                                    # the scheduler may come late)
+                e.update(ended_by=r.get("ended_by"), ended_at=t)
                 by_itself = r["status"] != "finished" or r.get("ended_by") == "driver"
                 if by_itself and self.d.stop_asked(e.get("plan_id")):
                     # Stop night came while the night ended by itself: not started again against the Stop
@@ -452,26 +526,29 @@ class Scheduler:
             # (not noted: looked at again, without starting itself again in a loop)
             return "again" if self.save(n, status="waiting", waiting=None, date=None) else TICK_S
         # --- the next night ---
+        self.clock_was_set(n, s, h, now)
         ck = self.look_at_clock(n, now, sid)
+        by_hand = "the clock of the machine to be set by hand: %s" % ck["why"] if ck.get("why") else None   # (manual time source)
         pos, why = self.position(now)
         if not 0 <= self.now() - now < STEP_S:   # the clock was set while it was asked (chrony stepped it): nothing is
             return 1.0                           # decided with the time read before, the look is made again
         # (error=None in these waits: no night is tried, the failure of an earlier try is not said as one that goes on)
         if ck["wrong"]:
-            self.save(n, status="waiting", next=None, error=None, waiting="the clock of the machine to be synchronized: it said a "
-                      "time before the last one %s" % ("it was synchronized at (%s)" % iso(ck["at"]) if ck["at"] is not None
-                                                       else "its night wrote"))
+            self.save(n, status="waiting", next=None, error=None, waiting=by_hand or "the clock of the machine to be synchronized: it "
+                      "said a time before the last one %s" % ("it was synchronized at (%s)" % iso(ck["at"]) if ck["at"] is not None
+                                                              else "its night wrote"))
             return TICK_S
         if not pos:
             self.save(n, status="waiting", waiting=why, next=None, error=None)
             return TICK_S
-        # Not synchronized: the night runner refuses the night, unless the schedule was made with "Start even if the
-        # clock is not synchronized", the camera is simulated, or there is no chrony to ask. Then the clock is used as
-        # it is, once chrony (or systemd) has had the time to synchronize it
+        # Not synchronized, nor set by hand (manual time source): the night runner refuses the night, unless the
+        # schedule was made with "Start even if the clock is not synchronized", the camera is simulated, or there is
+        # no chrony to ask. Then the clock is used as it is, once chrony (or systemd) has had the time to synchronize
+        # it; at once with a manual time source
         if ck["synchronized"] is False:
             sim = s["simulated"] if "simulated" in s else (self.d.plan() or {}).get("simulated")   # (a schedule of before)
             if not (ck["long"] and ((s.get("request") or {}).get("force") or sim or not self.d.clock_checked())):
-                self.save(n, status="waiting", waiting="the clock of the machine to be synchronized", next=None, error=None)
+                self.save(n, status="waiting", waiting=by_hand or "the clock of the machine to be synchronized", next=None, error=None)
                 return TICK_S
         for k, e in h.items():   # the evenings whose night is over and was not recorded to its end: said
             if not e.get("done") and isinstance(e.get("end"), (int, float)) and now > e["end"] - MIN_LEFT_S:
@@ -484,8 +561,13 @@ class Scheduler:
                         "degrees under the horizon (%s twilight)" % (twilight.TWILIGHTS[tw], tw)}
         if night is None:
             if ck["synchronized"] is False:   # (a clock that is wrong must not end a schedule for good)
-                self.save(n, status="waiting", waiting="the clock of the machine to be synchronized, before the schedule ends", next=None,
-                          error=None)
+                self.save(n, status="waiting", waiting="the clock of the machine to be %s, before the schedule ends"
+                          % ("set by hand" if by_hand else "synchronized"), next=None, error=None)
+                return TICK_S
+            if self.d.by_hand() and any(self.reopens(s, k, e, now) for k, e in h.items()):
+                # manual time source: a night is stopped to set the clock, and the setting opens its evening again
+                # (clock_was_set). The schedule stays for it until that night is over
+                self.save(n, status="waiting", waiting=STOPPED_WAIT, next=None, error=None)
                 return TICK_S
             n["ended"] = sid
             return self.end(n, "ended")
@@ -495,14 +577,16 @@ class Scheduler:
             self.save(n, status="waiting", waiting=None, next=nxt, error=None)
             return max(1.0, min(TICK_S, night["start"] - now))
         e = h.setdefault(date, {})
-        if e.get("sid") != sid:   # an evening another schedule tried: this one starts afresh
+        if e.get("sid") != sid:   # an evening another schedule tried: this one starts afresh (the night that was
+            closed = e.get("closed")   # accounted for stays so: adopt())
             e.clear()
-            e["sid"] = sid
+            e.update({"sid": sid}, **({"closed": closed} if closed else {}))
         retry_at = e.get("retry_at") or 0
         if now < retry_at <= now + RETRY_LONG_S:   # (further away: noted by a clock that stepped back since)
             self.save(n, status="waiting", waiting="the next try of this night", next=nxt, error=e.get("error"))
             return max(1.0, min(TICK_S, retry_at - now))
-        e.update(start=night["start"], end=night["end"], tries=e.get("tries", 0) + 1, site=pos, starting=now, done=False, outcome=None)
+        e.update(start=night["start"], end=night["end"], tries=e.get("tries", 0) + 1, site=pos, starting=now, done=False, outcome=None,
+                 ended_by=None, ended_at=None)   # (how a try of before ended says nothing of this one: reopens())
         extra = {"site": pos, "schedule": {"id": sid, "date": date, "twilight": tw, "margin_s": s.get("margin_s") or 0,
                                            "dusk": night["dusk"], "dawn": night["dawn"],
                                            "clock_synchronized": ck["synchronized"]}}   # (when its start was decided)
@@ -843,26 +927,32 @@ def problems(v, now=None):
                         "schedule and make it again from Start)" % who, "sched-dead|@%s" % v["runner"]))
         return out
     ck = v.get("clock") if isinstance(v.get("clock"), dict) else {}
-    waits = bool(v.get("status") == "waiting" and v.get("waiting") and "next try" not in v["waiting"] and "start of the night" not in v["waiting"])
+    waits = bool(v.get("status") == "waiting" and v.get("waiting") and "next try" not in v["waiting"] and "start of the night" not in v["waiting"]
+                 and v["waiting"] != STOPPED_WAIT)
     # (waited for before the schedule ends: nothing left to record, said as a schedule that waits)
     on_clock = waits and "clock of the machine" in v["waiting"] and "before the schedule ends" not in v["waiting"]
     wrong, long = ck.get("wrong") is True, ck.get("long") is True   # (long: not at the start of the machine, when
-    if wrong and long and not v.get("night_clock_wrong"):           # chrony has not had its time yet; a night that
-        # waits for that clock says it itself, an error too: status.camera_alerts)
-        at = sane(ck.get("at"))
+    hand = ck["why"] if isinstance(ck.get("why"), str) and ck["why"] else None   # chrony has not had its time yet)
+    if hand and (wrong or on_clock) and long:   # manual time source: the clock set by hand was lost, or never set
+        out.append(("error", "%s: no night starts until the clock of the machine is set: %s. Its nights start again by "
+                    "themselves once it is" % (who, hand), "sched-clock|@%s" % v["runner"]))
+    elif wrong and long and not v.get("night_clock_wrong"):   # (a night that waits for that clock says it itself, an
+        at = sane(ck.get("at"))                                 # error too: status.camera_alerts)
         out.append(("error", "%s: the clock of the machine is wrong: it is not synchronized, and said a time before %s (a machine "
                     "without a clock battery, after a power cut?). No night starts or resumes until it is synchronized (a GPS "
-                    "fix, Internet: Machine > Chrony). With no source of time: set the clock by hand, stop the night that waits "
-                    "(the rest of this night is not recorded), and make the schedule again with 'Start even if the clock is not "
-                    "synchronized' ticked" % (who, "%s, when it last was" % iso(at) if at is not None else "the last one its night wrote"),
+                    "fix, Internet: Machine > Chrony). With no source of time: stop the night that waits, then choose Manual as "
+                    "the time source and set the time (Machine tab, Chrony): the night of this evening is started again"
+                    % (who, "%s, when it last was" % iso(at) if at is not None else "the last one its night wrote"),
                     "sched-clock|@%s" % v["runner"]))
     elif on_clock and long:
         out.append(("error", "%s: the clock of the machine is still not synchronized, long after the machine started (no GPS fix, no "
-                    "Internet): no night starts until it is. To record all the same, make the schedule again with 'Start even if "
-                    "the clock is not synchronized' ticked" % who, "sched-clock|@%s" % v["runner"]))
+                    "Internet): no night starts until it is. With no source of time: choose Manual as the time source and set the "
+                    "time (Machine tab, Chrony). To record by a clock that is not checked, make the schedule again with 'Start "
+                    "even if the clock is not synchronized' ticked" % who, "sched-clock|@%s" % v["runner"]))
     elif ck.get("synchronized") is False and long and not waits and not wrong and not v.get("night_waits"):
-        out.append(("warn", "%s: the clock of the machine is not synchronized (no GPS fix, no Internet): its nights are recorded "
-                    "all the same, by a clock that may be wrong, and so are the times they write" % who, "sched-clock|@%s" % v["runner"]))
+        out.append(("warn", "%s: the clock of the machine %s: its nights are recorded all the same, by a clock that may be wrong, "
+                    "and so are the times they write" % (who, "is set by hand and cannot be trusted (%s)" % hand if hand else
+                                                         "is not synchronized (no GPS fix, no Internet)"), "sched-clock|@%s" % v["runner"]))
     if waits and not (on_clock and long):
         out.append(("warn", "%s is waiting: %s" % (who, v["waiting"]), "sched-wait|@%s" % v["runner"]))
     if v.get("error") and v.get("status") == "waiting":

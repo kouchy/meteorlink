@@ -16,6 +16,8 @@ import {updPix} from '../start/kind.js';
 // the level of a tile is also a pictogram: under the red light the colours of ok / warning / error look the same
 const lvlIcon = lvl => ({ok: '<ui-icon name="check" size="sm"></ui-icon>', warn: '<ui-icon name="triangle-alert" size="sm"></ui-icon>',
   error: '<ui-icon name="octagon-alert" size="sm"></ui-icon>'})[lvl] || '';
+// how long ago, in a few words, as the server says it (timesource.span): 45 s, 12 min, 5 h, 3 days
+const agoTxt = s => (s = Math.abs(s || 0), s < 90 ? `${Math.floor(s)} s` : s < 5400 ? `${Math.floor(s / 60)} min` : s < 172800 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} days`);
 function tile(k, v, s, lvl) {
   return `<div class="tile ${lvl || ''}"><div class="k">${esc(k)}${lvlIcon(lvl)}</div><div class="v">${v}</div><div class="s">${s || ''}</div></div>`;
 }
@@ -188,11 +190,20 @@ export function render(s) {
   tD.push(tile('Meteors', m.total != null ? m.this_launch + '' : '—',
     m.total != null ? `this launch · ${m.total} in folder · ${m.last_hour} last hour · ${m.last_10min} last 10 min` : ''));
   // the clock: green when synchronized on the source chosen in Machine (GPS or Internet), yellow on another one or with
-  // no single source chosen; the GPS is red without a fix only when the clock is to follow it
-  const viaGps = ck.chosen ? ck.chosen === 'gps' : true, chosenTxt = {gps: 'GPS', internet: 'Internet'}[ck.chosen];
+  // no single source chosen; the GPS is red without a fix only when the clock is to follow it. Manual time source: the
+  // clock is the one set by hand (ck.manual, unless chrony synchronizes it all the same): green while it can be
+  // trusted, yellow when it is to be set again, red when it cannot be trusted
+  const viaGps = ck.chosen ? ck.chosen === 'gps' : true, chosenTxt = {gps: 'GPS', internet: 'Internet', manual: 'Manual chosen, a source followed'}[ck.chosen];
   const refName = ((ck.reference || '').match(/\(([^)]+)\)/) || [])[1];
   const noChrony = !ck.available && ck.installed === false;   // no chrony on this machine: nothing to check, not a fault
-  tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : noChrony ? 'not checked' : '?',
+  const hand = ck.manual && ck.by !== 'chrony' ? ck.manual : null, hw = hand && hand.watched;
+  if (hand) tM.push(tile('Clock', hand.valid ? 'set by hand' : 'NOT SET',
+    hand.valid ? [`manual · set ${agoTxt(hand.age_s)} ago`,
+                  hw ? `${num(Math.abs(hw.offset_s), Math.abs(hw.offset_s) < 9.9995 ? 3 : 1)} s ${hw.offset_s > 0 ? 'ahead of' : 'behind'} ${esc(hw.name)}` : '',
+                  hand.rtc === false ? 'no hardware clock' : hand.battery === false ? 'no clock battery' : ''].filter(Boolean).join(' · ')
+      : `<span title="${esc(hand.why || '')}">manual · set the time (Machine tab, Chrony)</span>`,
+    !hand.valid ? 'error' : hand.old || hand.far || hand.rtc_ok === false ? 'warn' : 'ok'));
+  else tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : noChrony ? 'not checked' : '?',
     ck.available ? [chosenTxt ? `${chosenTxt}${ck.follows_choice === false ? ' chosen, not followed' : ''}` : 'no single source chosen',
                     `src ${ck.selected_source === 'GPS' ? 'GPS' : refName || ck.selected_source || '—'}`,
                     ck.offset_s != null ? num(ck.offset_s * 1000, 1) + ' ms' : ''].filter(Boolean).join(' · ')

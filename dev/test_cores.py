@@ -191,7 +191,9 @@ def night(tmp, name, obey=True, knows=True):
     nightrun.write_json(nightrun.files(state, name)["plan"], {
         "plan_id": name, "created": time.time(), "out": os.path.join(tmp, "nights", name), "until": None, "duration_min": None,
         "driver": {"name": "fake", "binary": drv, "dedicated_core": knows}, "camera": "c", "camera_name": name, "settings": {},
-        "cores": AUTO, "time_log": False, "simulated": True, "fmdt": {"enabled": False, "why_off": "test"}})
+        "cores": AUTO, "time_log": False, "simulated": True, "fmdt": {"enabled": False, "why_off": "test"},
+        # (never the files of chrony of this machine, nor its note of the clock set by hand)
+        "chrony_etc": os.path.join(tmp, "no_chrony_etc"), "clock_note": os.path.join(tmp, "no_clock_note.json")})
     p = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "nightrun.py"), "run", "--state-dir", state, "--runner", name],
                          env=dict(os.environ, PYTHONPATH=ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return state, p

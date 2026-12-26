@@ -203,6 +203,7 @@ for 10 of them.
 | `Folder <name>`, `Folder of the nights`, or `Output folder` | the folders of the nights, or the custom output folder: can it be written, and the hours of recording it holds at the rate of the camera (from the manifest), `keep_gb` left free |
 | `Night folder <night>` | the night can take this camera (not a night of layout 2). When the folder of the camera already has segments: a warning with `appends`, its path, since a new launch adds its files to that recording. The page then asks **Add to a folder that exists already?** (the same for an `Output folder`) |
 | `Clock (chrony)`, `GPS` | chrony synchronized, and on the time source chosen on the Machine tab; the GPS fix (only when the machine has a GPS). Both only warn for a simulated camera |
+| `Clock (set by hand)` | instead of `Clock (chrony)` with the manual time source, unless chrony synchronizes the clock all the same: the clock set by hand can be trusted (`timesource.trust`), when and how it was set. A warning when it was set more than 7 days ago, when a source chrony only watches sees it more than 1 s away, or when the machine has a GPS |
 | `Camera`, `Camera settings`, `Camera: <name>` | the camera is seen by its driver, its settings fit the manifest, and each check of the driver |
 | `Detection (FMDT)`, `FMDT` | a driver that does not feed FMDT; the FMDT program built |
 | `Pylon Viewer`, `Camera free` | nothing else holds the camera |
