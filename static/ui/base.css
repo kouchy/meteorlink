@@ -141,6 +141,10 @@ html.observer .obsnote { display: block; margin: 0 0 var(--sp-3); }
 /* ---- fields ------------------------------------------------------------------------------------------------------ */
 label { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
 label.cb { flex-direction: row; align-items: center; gap: var(--sp-2); font-size: var(--fs-md); color: var(--text); cursor: pointer; }
+/* a list whose longest choice is wider than its row (a long path) stays in it: the text of the choice made is cut, the
+   list once open shows it whole */
+.row > label { max-width: 100%; }
+select { max-width: 100%; text-overflow: ellipsis; }
 input, select, textarea { min-width: 0; height: var(--ctl-h); padding: 0 var(--sp-2); background: var(--surface-2);
   color: var(--text-strong); border: 1px solid var(--border-strong); border-radius: var(--r-md); font: var(--fs-md) var(--mono);
   transition: border-color var(--t-fast), box-shadow var(--t-fast); }

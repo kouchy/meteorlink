@@ -191,6 +191,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Start**: a folder of the nights with a long path no longer makes its list wider than the page; the same for
+  any list (its text is cut, the open list shows it whole).
 - **New FMDT values, or FMDT stopped, just after a run started**: the request reached the driver before FMDT was
   connected and was lost, so FMDT went on with the old values, or in spite of the stop. The night runner asks again
   as long as the same run is there, and says so when a run still works ten minutes after its end was asked.
