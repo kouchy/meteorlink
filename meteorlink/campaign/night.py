@@ -108,7 +108,7 @@ def night_of(rid, plan, run):
     procs = scan_procs(dict(run, runner=rid))
     running = nightctl.running(run)
     night = {"running": running, "from_dashboard": bool(plan), "out": plan.get("out"), "runner": rid,
-             "night": plan.get("night"), "camera_key": plan.get("camera_key"),
+             "night": plan.get("night"), "camera_key": plan.get("camera_key"), "campaign": plan.get("campaign"),
              "scheduled": bool(plan.get("schedule"))}   # started by the schedule of its camera (schedule.py)
     if plan:
         stop = read_json(nightctl.files(rid)["stop"], {}) or {}

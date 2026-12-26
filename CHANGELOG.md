@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Start**: a **Campaign name**, optional, written in `night.json` of the night and shown in Monitor; every night
+  of a schedule carries it.
 - **FMDT preset**: *Restart FMDT every (h)* starts a new run of FMDT by itself during the night (FMDT slows down as
   its run gets long); off by default.
 - **Logs**: the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers):
@@ -94,6 +96,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Start**: **Duration** is the first section and **Destination** the second: what Destination offers depends on
+  the schedule chosen.
 - **Stop** (header): with several cameras or a schedule, one window lists the nights that record and the schedules;
   tick what to stop, its button says what it will do. One night and no schedule: this night is ticked already.
 - The per-frame logs of FMDT are removed from the internal disk once the night runner has packed them into

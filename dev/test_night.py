@@ -330,6 +330,29 @@ def test_layout3(tmp):
     assert layout.layout_of(new) == 3 and layout.label(os.path.join(new, "East")) == "2026-12-20/East"
     assert not layout.is_night3(os.path.join(new, "East")) and layout.label(n) == os.path.basename(n)
     assert layout.layout_of(tmp) is None or layout.layout_of(tmp) != 3
+    # the name of the campaign in night.json: written with the night, added to a night that has none, the last one
+    # given stays, no name changes nothing, the other keys are kept
+    assert "campaign" not in layout.manifest(new)
+    layout.write_manifest(new, "  Geminids   2026 ")
+    assert layout.manifest(new) == {"layout": 3, "night": "2026-12-20", "about": layout.manifest(new)["about"],
+                                    "campaign": "Geminids 2026"}, layout.manifest(new)
+    stamp = os.stat(os.path.join(new, "night.json")).st_mtime_ns
+    layout.write_manifest(new); layout.write_manifest(new, ""); layout.write_manifest(new, "Geminids 2026")
+    assert os.stat(os.path.join(new, "night.json")).st_mtime_ns == stamp, "written again for nothing"
+    layout.write_manifest(new, "Géminides 2026")
+    assert layout.manifest(new)["campaign"] == "Géminides 2026" and layout.manifest(new)["layout"] == 3
+    assert [f for f in os.listdir(new) if f.endswith(".tmp")] == []
+    fresh = os.path.join(tmp, "2026-12-21")
+    layout.write_manifest(fresh, "Tests")
+    assert layout.manifest(fresh)["campaign"] == "Tests" and layout.is_night3(fresh)
+    with open(os.path.join(fresh, "night.json"), "w") as f:   # a file that cannot be read is left as it is
+        f.write("{")
+    layout.write_manifest(fresh, "Other")
+    assert open(os.path.join(fresh, "night.json")).read() == "{" and layout.manifest(fresh) == {}
+    assert layout.campaign_name(None) == (None, "") and layout.campaign_name(" \t ") == (None, "")
+    assert layout.campaign_name("a" * 80) == ("a" * 80, "")
+    for bad in ("a" * 81, 3, ["x"], "bell\x07"):
+        assert layout.campaign_name(bad)[0] is None and layout.campaign_name(bad)[1], bad
     assert layout.camera_name_error("Night.JSON") and not layout.camera_name_error("Geminids east")
 
 

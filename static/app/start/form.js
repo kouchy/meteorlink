@@ -26,6 +26,7 @@ export async function loadDefaults() {
     if (DEF.last.time_log != null) $('#f_timelog').checked = DEF.last.time_log !== false;
     for (const [sel, k] of [['#f_seg', 'segment_s'], ['#f_minfree', 'min_free_gb'], ['#f_ram', 'ram_mb']])   // those of the last night
       if (localStorage.getItem('rec:' + k) == null && DEF.last[k] != null) $(sel).value = DEF.last[k];
+    if (localStorage.getItem('campaign') == null && DEF.last.campaign) $('#f_campaign').value = DEF.last.campaign;
   }
   camsChanged(!$('#f_cam').dataset.init && DEF.last && !store('camera') ? DEF.last.camera : null);
   $('#f_cam').dataset.init = '1';
@@ -176,6 +177,8 @@ export function init() {
     $(sel).value = localStorage.getItem('rec:' + k) || '';
     $(sel).addEventListener('input', () => { localStorage.setItem('rec:' + k, $(sel).value.trim()); updPix(); updActions(); });
   }
+  $('#f_campaign').value = localStorage.getItem('campaign') || '';   // kept from one start to the next, like the options above
+  $('#f_campaign').addEventListener('input', () => localStorage.setItem('campaign', $('#f_campaign').value.trim()));
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
   $('#c_cam').addEventListener('change', () => { cCamChanged(); updActions(); });
   $('#camName').onclick = () => busy($('#camName'), () => cSaveName());
@@ -224,6 +227,7 @@ export function init() {
       (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
       '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
       row('Stops', fd.until ? fd.until + ' UTC · ' + hm(Date.parse(fd.until + 'Z')) + ' ' + tzLabel(Date.parse(fd.until + 'Z')) + ' (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
+      (fd.campaign ? row('Campaign', fd.campaign + (fd.out && !schedEvery() ? ' (kept in the plan only: a custom output folder has no night.json)' : '')) : '') +
       row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
       blocks.map(b => b.html).join('');

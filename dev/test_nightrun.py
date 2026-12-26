@@ -679,7 +679,7 @@ def test_two_cameras(tmp):
     procs = {}
     for rid, name in (("east", "East"), ("west", "West")):
         _, _, p = setup(os.path.join(tmp, rid), until=until_in(5), out=os.path.join(root, name), layout=3,
-                        camera_name=name, camera_key="fake:" + rid)
+                        camera_name=name, camera_key="fake:" + rid, campaign="Geminids 2026")
         nightrun.write_json(nightrun.files(state, rid)["plan"], dict(p, plan_id="p-" + rid, runner=rid))
         procs[rid] = start(state, runner=rid)
     for rid, pr in procs.items():
@@ -687,6 +687,7 @@ def test_two_cameras(tmp):
     runs = {rid: nightrun.read_json(nightrun.files(state, rid)["run"], {}) for rid in procs}
     assert all(r["status"] == "finished" for r in runs.values()), runs
     assert json.load(open(os.path.join(root, "night.json")))["layout"] == 3
+    assert json.load(open(os.path.join(root, "night.json")))["campaign"] == "Geminids 2026"   # the one of the plan
     assert layout.cameras_of(root) == [os.path.join(root, "East"), os.path.join(root, "West")]
     assert layout.label(os.path.join(root, "West")) == "2026-12-20/West"
     fifos = {r.get("fifo") for r in runs.values()}

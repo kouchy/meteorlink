@@ -814,7 +814,7 @@ class Runner:
             return 0
         try:
             if p.get("layout") == layout.NIGHT_LAYOUT:   # <night>/<camera>: the night is a night of layout 3
-                layout.write_manifest(os.path.dirname(out))
+                layout.write_manifest(os.path.dirname(out), p.get("campaign"))
             P = layout.Paths(out, layout.LAYOUT)
             for d in (P.recording, P.acquisition, P.config, P.time, P.runs, P.clips):
                 os.makedirs(d, exist_ok=True)

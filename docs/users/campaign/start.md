@@ -6,7 +6,7 @@ the button, and start.
 No **Start** tab? Only operators see it: click *observer* in the header and log in
 ([Several people at once](../multi-user.md)).
 
-![The Start tab: the sections Destination (1), Duration (2) and Camera (3), numbered by the form itself](../../assets/screens/campaign-start.webp){ width="100%" }
+![The Start tab: the sections Duration, Destination and Camera, numbered by the form itself](../../assets/screens/campaign-start.webp){ width="100%" }
 
 ## The five sections
 
@@ -14,8 +14,8 @@ The form numbers its sections itself.
 
 | Section | What you choose |
 |---|---|
-| **1 Destination** | the night (named after the date of its evening) and how much space to **keep free on the disk** |
-| **2 Duration** | **Stop at**, in UTC or in local time, or a duration in minutes. Both empty: until you stop it |
+| **1 Duration** | **Single night** (**Stop at**, in UTC or in local time, or a duration in minutes; both empty: until you stop it) or [**Multiple nights**](#multiple-nights) |
+| **2 Destination** | the night (named after the date of its evening), the name of its **campaign** and how much space to **keep free on the disk** |
 | **3 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression |
 | **4 Detection** | the FMDT preset made for your camera and lens, or **No detection** |
 | **5 Options** | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
@@ -58,11 +58,17 @@ camera does not start (see [Options](#options)). A notification says why.
 still the night of the evening before. The list proposes tonight and the nights that exist already. Each camera
 records in `<folder of the nights>/<night>/<name of the camera>`.
 
+**Campaign name.** Optional: a name of your own for what the nights are part of (*Geminids 2026*, *tests of the new
+lens*), 80 characters at most. It is written in [`night.json`](../night-layout.md#nightjson), the file at the root of
+each night, and Monitor shows it while the night runs. The field keeps it from one start to the next, and every night
+of a schedule carries the one typed when the schedule was made.
+
 **Keep free on the disk (GB).** Under this free space (20 GB when the field is empty), the cameras stop writing their
 frames; the detection goes on.
 
 **Custom output folder.** For a try, or a recording that is not a night. It replaces the night: while it holds
-something, the **Night** list is grey. It is for one camera only: with several camera tabs, Start asks you to clear it.
+something, the **Night** list is grey. With **Multiple nights** it is grey itself: a schedule records each night in the
+folder of its evening. It is for one camera only: with several camera tabs, Start asks you to clear it.
 
 | You type | The camera records in |
 |---|---|

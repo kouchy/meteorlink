@@ -52,6 +52,7 @@ LAYOUT = 2                 # the folder of a camera (and a night of layout 2: th
 NIGHT_LAYOUT = 3           # a night: night.json and a folder per camera
 JOURNAL = "layout_migration.json"
 MANIFEST = "night.json"
+CAMPAIGN_MAX = 80        # characters of the name of a campaign (night.json)
 JOURNAL3 = "layout3_migration.json"
 CAMERA_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}")   # as meteorlink/campaign/camnames.py
 RESERVED = {MANIFEST, JOURNAL, JOURNAL3, "readme.md"}               # names that are not a camera (case ignored)
@@ -223,16 +224,50 @@ def camera_name_error(name):
     return ""
 
 
-def write_manifest(night):
-    """Writes night.json in the folder of a night of layout 3 when it is not there (the folder is made)."""
+def campaign_name(v):
+    """(the name of a campaign as it is kept, why not): a line of 80 characters at most, None for none."""
+    if v is None:
+        return None, ""
+    if not isinstance(v, str):
+        return None, "the name of the campaign is a text"
+    v = " ".join(v.split())
+    if len(v) > CAMPAIGN_MAX:
+        return None, "the name of the campaign is %d characters at most" % CAMPAIGN_MAX
+    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+        return None, "the name of the campaign holds a character that cannot be shown"
+    return v or None, ""
+
+
+def manifest(night):
+    """night.json of a night as a dict, {} when it is not there or cannot be read."""
+    try:
+        with open(os.path.join(night, MANIFEST)) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_manifest(night, campaign=None):
+    """Writes night.json in the folder of a night of layout 3 when it is not there (the folder is made). campaign: the
+    name of the campaign the night is part of, given at the start; the file that is there is written again only to
+    hold a name it does not hold (the last one given stays: a name typed wrong is put right by the next start), its
+    other keys kept. No name given changes nothing."""
     p = os.path.join(night, MANIFEST)
+    campaign = campaign_name(campaign)[0]
+    doc = {"layout": NIGHT_LAYOUT, "night": os.path.basename(os.path.normpath(night)),
+           "about": "a night of MeteorLink: a folder per camera (docs/users/night-layout.md)"}
     if os.path.isfile(p):
-        return
+        old = manifest(night)
+        if not campaign or not old or old.get("campaign") == campaign:
+            return   # (a file that cannot be read is left as it is)
+        doc = old
     os.makedirs(night, exist_ok=True)
-    text = json.dumps({"layout": NIGHT_LAYOUT, "night": os.path.basename(os.path.normpath(night)),
-                       "about": "a night of MeteorLink: a folder per camera (docs/users/night-layout.md)"}, indent=1) + "\n"
+    if campaign:
+        doc["campaign"] = campaign
+    text = json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
     tmp = "%s.%d.tmp" % (p, os.getpid())   # the runners of two cameras may write it at the same moment: a file each
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())

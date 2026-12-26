@@ -134,6 +134,7 @@ asks (0.5 s at least) for as long as it goes on asking (`SysMonitor`, see
 | `camera` | the key of the camera, `driver:id` |
 | `settings`, `compress` | the settings of its driver; the codec (`none`, `zstd`, `lz4`: one the driver writes) |
 | `folder` | its folder of the nights (the path as `/api/defaults` lists it); absent: the default one |
+| `campaign` | the name of the campaign the night is part of (a line of 80 characters at most; optional): kept in the plan, written in `night.json` of a night of layout 3, told by `night.campaign` of `/api/status` |
 | `segment_s`, `ram_mb`, `min_free_gb` | the length of a segment (10 to 3600 s), the RAM frame pool (64 MB to 80 % of the memory, 1.5 GB left), the free space to keep on the disk; absent: the driver's |
 | `fmdt_preset` or `fmdt_off` | its FMDT preset, or no detection |
 | `compress_level` | optional, 1 to 19: the level of zstd or the acceleration of lz4, given to the driver (`--compress-level`); 1 when absent. No field of Start sets it |

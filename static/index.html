@@ -163,17 +163,7 @@
 <section class="tab" id="tab-start">
   <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time, the camera and the FMDT preset; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed, and if the dashboard itself stops.</p>
   <form id="startForm" onsubmit="return false">
-    <div class="fsec"><div class="fsk"><span class="n">1</span>Destination<span class="sub">the night; each camera chooses its folder of the nights in its tab</span></div>
-    <div class="row">
-      <label title="The date of its evening, local time of the site (Machine &gt; Disks and folders): a night stays the one of the evening before until 08:00">Night (folder)
-        <select name="night" id="f_night"></select></label>
-      <label title="The folder of the camera itself, in place of &lt;folder of the nights&gt;/&lt;night&gt;/&lt;camera&gt;: a try, a folder of its own. A name inside the folder of the nights of the camera (section Camera), never a path: Campaign writes only in the folders chosen in Machine &gt; Disks and folders. One camera only">Custom output folder (optional, replaces the night; a name inside the folder of the nights; one camera)
-        <input name="out" id="f_out" class="wide" placeholder="(default: folder/night/camera)"></label>
-      <label title="Every camera stops writing its raw segments when the disk of the night has less free space than this (FMDT goes on): the cameras that write on one disk share its free space. Empty: 20 GB">Keep free on the disk (GB)
-        <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
-    </div>
-    </div>
-    <div class="fsec"><div class="fsk"><span class="n">2</span>Duration<span class="sub">when the night stops by itself, or a night every evening</span></div>
+    <div class="fsec"><div class="fsk"><span class="n">1</span>Duration<span class="sub">when the night stops by itself, or a night every evening</span></div>
     <div class="row">
       <span title="Single night: one night, started now, that stops at the time below. Multiple nights: the camera of each tab records every evening by itself, from dusk to dawn, until the schedule is cancelled (Monitor, or Stop in the header)">Schedule</span>
       <span class="seg" id="f_sched" role="group" aria-label="Schedule"><button type="button" data-sched="single" aria-pressed="true">Single night</button><button type="button" data-sched="every" aria-pressed="false">Multiple nights</button></span>
@@ -196,6 +186,18 @@
       <label title="Minutes after the start. Typed, it takes the place of the stop time (greyed): empty it to stop at a time.">or duration (min, in place of the stop time)
         <input name="duration_min" size="8" inputmode="decimal" autocomplete="off"></label>
       <span class="note" id="untilInfo"></span>
+    </div>
+    </div>
+    <div class="fsec"><div class="fsk"><span class="n">2</span>Destination<span class="sub">the night and its campaign; each camera chooses its folder of the nights in its tab</span></div>
+    <div class="row">
+      <label title="The date of its evening, local time of the site (Machine &gt; Disks and folders): a night stays the one of the evening before until 08:00">Night (folder)
+        <select name="night" id="f_night"></select></label>
+      <label title="The folder of the camera itself, in place of &lt;folder of the nights&gt;/&lt;night&gt;/&lt;camera&gt;: a try, a folder of its own. A name inside the folder of the nights of the camera (section Camera), never a path: Campaign writes only in the folders chosen in Machine &gt; Disks and folders. One camera only">Custom output folder (optional, replaces the night; a name inside the folder of the nights; one camera)
+        <input name="out" id="f_out" class="wide" placeholder="(default: folder/night/camera)"></label>
+      <label title="A name of your own for what these nights are part of (Geminids 2026, tests of the new lens...). Optional. Written in night.json, the file at the root of each night, and kept from one start to the next: every night of a schedule carries it">Campaign name (optional)
+        <input name="campaign" id="f_campaign" size="24" maxlength="80" autocomplete="off" placeholder="(none)"></label>
+      <label title="Every camera stops writing its raw segments when the disk of the night has less free space than this (FMDT goes on): the cameras that write on one disk share its free space. Empty: 20 GB">Keep free on the disk (GB)
+        <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
     </div>
     </div>
     <div class="camtabs" id="f_tabsBox">

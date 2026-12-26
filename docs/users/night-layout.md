@@ -343,13 +343,16 @@ the note of the label, is shown unless another setting hides it (`names.publish_
 {
  "layout": 3,
  "night": "2026-12-20",
- "about": "a night of MeteorLink: a folder per camera (docs/users/night-layout.md)"
+ "about": "a night of MeteorLink: a folder per camera (docs/users/night-layout.md)",
+ "campaign": "Geminids 2026"
 }
 ```
 
-Written by the night runner of the first camera that starts in a night (and by `tools/night.py migrate`), never
-rewritten after that: `layout` (`3`), `night` (the name of the folder) and `about` (one sentence that says what the
-folder is). A camera started with a [custom output folder](#a-custom-output-folder) records the folder of a camera
+Written by the night runner of the first camera that starts in a night (and by `tools/night.py migrate`): `layout`
+(`3`), `night` (the name of the folder) and `about` (one sentence that says what the folder is). `campaign` is there
+only when a **Campaign name** was typed in Start: the name of what the night is part of. It is the one key written
+after the night was made: a start that gives a name the file does not hold writes the file again with it, the other
+keys kept (the last name given stays; a start without a name changes nothing). A camera started with a [custom output folder](#a-custom-output-folder) records the folder of a camera
 alone, without `night.json`.
 
 !!! todo "Planned, not written yet"

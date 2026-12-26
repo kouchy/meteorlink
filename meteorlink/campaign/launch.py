@@ -166,6 +166,9 @@ def plan_of(p):
     rec, err = recording_options(p, m.get("ram_mb"))
     if err:
         return None, err
+    campaign, err = layout.campaign_name(p.get("campaign"))
+    if err:
+        return None, err
     fm = {"enabled": False, "bin": CFG.get("fmdt_bin"),
           "logs_dir": os.path.join(SHARE_DIR, "fmdt_logs", *([nightn, cam_name] if night_root else [os.path.basename(out)]))}
     if not m["fmdt"]:
@@ -198,6 +201,8 @@ def plan_of(p):
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
     plan.update(rec)
+    if campaign:
+        plan["campaign"] = campaign   # written in night.json (layout 3): what the night is part of
     return plan, None
 
 
@@ -412,7 +417,7 @@ def defaults():
             "cameras": cams, "drivers": ds, "presets": presets.listing(),
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
             "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot",
-                                                   "segment_s", "min_free_gb", "ram_mb")},
+                                                   "segment_s", "min_free_gb", "ram_mb", "campaign")},
                          time_log=plan.get("time_log", plan.get("gps_log")),
                          camera="%s:%s" % ((plan.get("driver") or {}).get("name"), plan.get("camera")))   # its key
             if plan else None,
