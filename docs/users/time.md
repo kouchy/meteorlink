@@ -109,7 +109,14 @@ the buttons **GPS** and **Internet**:
   it too. A night with a real camera is refused when chrony does not say the clock is synchronized, unless you tick
   **Start even if the clock is not synchronized** (the times of the frames may then be wrong).
 - A night that starts again by itself after a restart of the machine waits for the clock, 10 minutes at most, then
-  records anyway and says so in its log.
+  records anyway and says so in its log. It never does when the clock said a time well before the last one the
+  night wrote (more than 2 minutes; 6 hours when that night ran by a clock that was not synchronized), as a machine
+  without a clock battery does after a power cut: the clock is then wrong for sure, and the night
+  waits until it is synchronized, or stopped. Monitor says it as an error after these 10 minutes. With no source of
+  time, set the clock by hand, stop the night, and start it again with **Start even if the clock is not
+  synchronized** ticked (a night of a schedule: make the schedule again so).
+- The nights of a schedule (*Multiple nights*) follow the same rule each evening:
+  [Scheduled nights](campaign/watch.md#scheduled-nights).
 - On a machine without chrony, the tile says `not checked`: Campaign records, and nothing tells how right the clock
   was.
 

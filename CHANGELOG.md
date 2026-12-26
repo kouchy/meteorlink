@@ -191,6 +191,23 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Multiple nights**, four cases of a schedule left alone for long:
+    - a camera driver that ended by itself with status 0 in the middle of the night (the end of its input) closed the
+      evening: the night is now started again until dawn, as one that failed. `run.json` says how a night finished
+      (`ended_by`: `stop`, `time`, `driver`). **Stop night** asked while a night ends by itself is kept: the evening
+      is not started again;
+    - a clock that is not synchronized: ten minutes after a start of the machine the schedule started nights that
+      their runner refused, again and again until dawn. It now waits for the clock, and Monitor says what to do, as
+      an error once the machine has been up for ten minutes. A schedule made with **Start even if the clock is not
+      synchronized** records then, a warning says so as long as it lasts, and each night keeps it
+      (`clock_synchronized` in `config/schedule.json`);
+    - a clock that is not synchronized and says a time before the last one it was synchronized at (no clock battery,
+      a power cut) is wrong for sure, and the end of a night means nothing by it. No night starts then, whatever the
+      schedule, and a night that was interrupted is not resumed (it waited ten minutes, then recorded day and night),
+      until a GPS fix or Internet sets the clock. The alert is an error, ten minutes after the machine started. The
+      wait of a resumed night for its disk is no longer cut short when chrony steps the clock;
+    - linger off was said by the checks of a start only: an alert says it as long as a schedule goes on (its
+      scheduler would stop with the last session and not start with the machine).
 - A night runner that ended without cleaning up (a crash, a kill) left the FIFO of its launch in the runtime folder
   until the machine restarted: the runner that resumes the night removes it.
 - **Start**: a folder of the nights with a long path no longer makes its list wider than the page; the same for

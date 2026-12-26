@@ -166,8 +166,23 @@ camera, no disk), ✕ not recorded to its end. Point at a mark to read why.
   records too.
 - A schedule cancelled, or past its last evening, stays in the list until **Remove from the list**. Its nights stay
   where they are.
-- The notification center says when a night did not start (it is tried again every few minutes until dawn), when the
-  last evening was not recorded, and when a schedule waits for a position or for the clock.
+- The notification center says when a night did not start or ended before dawn (it is tried again every few minutes
+  until dawn), when the last evening was not recorded, and when a schedule waits for a position or for the clock.
+  Between two tries there is no night to stop: **Cancel the schedule** is what ends them.
+- It also says what would make the nights wrong or missing, as long as it lasts:
+    - **the clock is not synchronized** (no GPS fix, no Internet). The schedule waits for it, and ten minutes after
+      the machine started this is an error: no night starts until the clock is synchronized. To record all the same,
+      make the schedule again with **Start even if the clock is not synchronized** ticked. A schedule made so
+      records after these ten minutes, by a clock that may be wrong, and so are the times it writes: a warning says
+      it;
+    - **the clock is wrong** (an error, ten minutes after the machine started): it is not synchronized and said a
+      time before the last one it was synchronized at, or before the last one the night wrote, as a machine without
+      a clock battery does after a power cut. No night starts, whatever the schedule, and a night that was
+      interrupted is not resumed, until a GPS fix or Internet sets the clock. With no source of time, set the clock
+      by hand, stop the night that waits (the rest of this night is not recorded) and make the schedule again, with
+      **Start even if the clock is not synchronized** ticked;
+    - **linger is off**: the scheduler would stop with your last session and not start with the machine
+      (`loginctl enable-linger`, the `linger` step of `install.sh`).
 
 ## Stop
 

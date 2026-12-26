@@ -27,6 +27,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -46,6 +47,11 @@ MIN_LEFT_S = 120       # a night with less than this left is not started
 FIRST_MAX_DAYS = 400       # a first evening further than this is a typing mistake
 RESUME_WAIT_S = 300    # a night whose runner is gone without an outcome may be resumed by its unit: waited this long
 CLOCK_WAIT_S = 600     # after a boot, the clock is waited for this long before a night is planned with it
+CLOCK_S = 600          # a clock found synchronized is asked again this long after
+CLOCK_ASK_S = 120      # ... and one that is not, once the machine has been up for CLOCK_WAIT_S, this long after
+CLOCK_NOTE_S = 600     # the last time the clock was synchronized is noted again this often (the disk)
+CLOCK_BACK_S = 120     # not synchronized, and this long before the last time it was: wrong for sure, no night starts
+STEP_S = 60            # a look during which the clock moved by more than this is made again (chrony stepped it)
 HISTORY_MAX = 400      # evenings kept in the notes
 ADOPT_DAYS = 2         # a night that ended is looked for in the plan of the runner this long after its evening
 AHEAD_DAYS = 370       # how far the next night is looked for
@@ -59,6 +65,11 @@ MARGIN_MAX_MIN = twilight.MARGIN_MAX_S // 60
 CFG_KEYS = ("config", "base", "drivers_dir", "fmdt_bin", "demo_playlists", "preview_root")
 NOT_KEPT = ("schedule", "night", "until", "duration_min", "cameras", "out", "restart_after_reboot", "runner")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def sane(t):
+    """A time read from a file: a number a date can be made of, else None."""
+    return t if isinstance(t, (int, float)) and not isinstance(t, bool) and 0 < t < 1e11 else None
 
 
 def unit_of(rid):
@@ -154,7 +165,7 @@ def done_of(h):
     """The evenings of the history h that are never recorded again: those recorded to their end, or stopped from
     Campaign. An evening that was skipped (no camera, no night for a twilight) is over when its night is: before
     that (a clock that jumped, a new schedule) it is looked at again."""
-    return [k for k, e in h.items() if e.get("done") and e.get("outcome") == "finished"]
+    return [k for k, e in h.items() if e.get("done") and (e.get("outcome") == "finished" or e.get("stopped") is True)]
 
 
 def next_night(s, pos, now, done=()):
@@ -218,15 +229,26 @@ class Deps:
         c = site.config()
         return site.position(None if c["force"] and c["lat"] is not None else checks.check_gps(), remember=True)
 
-    def clock_ok(self, strict=False):
-        """The clock may be used: synchronized, or nothing here can tell, or (not strict) the machine has been up for
-        long. strict: before what cannot be undone (ending the schedule for good)."""
+    def clock_sync(self):
+        """The clock is synchronized: True, False, None when nothing here can tell (no chrony, and systemd does not
+        say). With chrony installed it is what chrony says, as for the night runner: a chrony that does not answer
+        does not say the clock is synchronized."""
         from meteorlink.campaign import checks
         c = checks.check_clock()
-        if c.get("ok") or (not c.get("available") and c.get("system_sync") is not False):   # (no chrony, and systemd
-            return True                                                                    # does not say it is not)
-        if strict:
-            return False
+        if c.get("ok"):
+            return True
+        return False if c.get("installed") else c.get("system_sync")
+
+    def clock_checked(self):
+        """The night runner checks the clock before a night (it does where chronyc is)."""
+        return shutil.which("chronyc") is not None
+
+    def stop_asked(self, plan_id):
+        """Stop night was asked for the night of this plan (stop.json of its runner)."""
+        return bool(plan_id) and (nightrun.read_json(nightctl.files(self.rid)["stop"], {}) or {}).get("plan_id") == plan_id
+
+    def up_long(self):
+        """The machine has been up for long enough for chrony to have synchronized the clock, had it a source."""
         try:
             with open("/proc/uptime") as f:
                 return float(f.read().split()[0]) > CLOCK_WAIT_S
@@ -269,7 +291,7 @@ class Scheduler:
         self.sfile, self.nfile = paths(rid)
         self.born = now()
         self.pos = self.pos_t = None   # the position got last and when: the GPS is not asked at every look
-        self.clock = False             # the clock was found good once: not asked again by this process
+        self.sync = self.sync_t = None   # the clock is synchronized (None: nothing can tell), and when it was asked
         self.written = self.written_t = None
         self.mounted = None
         self.starting = self.asked_to_end = False
@@ -300,6 +322,30 @@ class Scheduler:
             return False
         self.written, self.written_t = what, now
         return True
+
+    def look_at_clock(self, n, now, sid, behind=False):
+        """Is the clock synchronized: asked now and then, and noted (n["clock"]) with the last time it was, "at"
+        (to CLOCK_NOTE_S). "wrong": not synchronized, and seen before that time, or before the last time the night
+        of the schedule wrote (behind: its runner says so, nightrun.Runner.clock). It is then wrong for sure (a
+        machine without a clock of its own that lost its power starts again from an old date) and stays so until it
+        is synchronized, even once it has gone past that time: late by as long as the machine was off. "long": still
+        not synchronized although the machine has been up for CLOCK_WAIT_S. What a schedule noted is not for the next
+        one (sid): making the schedule again, once the clock is set by hand, is the way out of a time noted wrong."""
+        c = n.get("clock") if isinstance(n.get("clock"), dict) and n["clock"].get("sid") == sid else {}
+        at = sane(c.get("at"))
+        suspect = bool(behind or c.get("wrong") is True or (at is not None and now < at - CLOCK_BACK_S))
+        long = self.sync is False and bool(self.d.up_long())
+        every = CLOCK_S if self.sync is not False and not suspect else CLOCK_ASK_S if long and not suspect else 0
+        if self.sync_t is None or not 0 <= now - self.sync_t < every:   # (waited for, or suspect: at each look)
+            sync = self.d.clock_sync()
+            self.sync, self.sync_t = (sync if isinstance(sync, bool) else None), now
+            now = self.now()   # (chrony may have stepped the clock while it was asked: the time noted is the one after)
+        if self.sync and (at is None or not 0 <= now - at < CLOCK_NOTE_S):   # (a synchronized clock that stepped back
+            at = now                                                         # is right)
+        # (wrong only where the night runner checks the clock: without chrony it records whatever the clock)
+        n["clock"] = {"synchronized": self.sync, "at": at, "wrong": bool(suspect and not self.sync and self.d.clock_checked()),
+                      "long": self.sync is not True and bool(self.d.up_long()), "sid": sid}
+        return n["clock"]
 
     def end(self, n, status, **kw):
         """Nothing more to do: said, and the unit no longer starts at boot."""
@@ -364,12 +410,28 @@ class Scheduler:
         if running:
             if cur:
                 h[cur]["gone_since"] = None
+            # (a clock that gets synchronized during the night: said; a night of this schedule, resumed, that waits
+            # for a clock that went back in time: said too, and kept, for the nights after it)
+            self.look_at_clock(n, now, sid, bool(cur and h[cur].get("sid") == sid and r.get("clock_behind") is True))
             self.save(n, status="recording", waiting=None, date=cur, next=None)
             return TICK_S
         if cur:
             e = h[cur]
             if r.get("plan_id") == e.get("plan_id") and r.get("status") in nightrun.STATUS_FINAL:
                 e.update(outcome=r["status"], detail=r.get("outcome") or r.get("error"), ended=now, closed=e.get("plan_id"))
+                if r.get("clock_behind") is True and e.get("sid") == sid:   # it ended while it waited for a clock that
+                    self.look_at_clock(n, now, sid, True)                    # went back in time
+                t = nightrun.when(r.get("driver_ended")) or nightrun.when(r.get("ended"))   # (not the time of this look:
+                t = now if t is None or t > now else t                                    # the scheduler may come late)
+                by_itself = r["status"] != "finished" or r.get("ended_by") == "driver"
+                if by_itself and self.d.stop_asked(e.get("plan_id")):
+                    # Stop night came while the night ended by itself: not started again against the Stop
+                    e.update(stopped=True, detail="%s (Stop night was asked while it ended)" % (e.get("detail") or r["status"]))
+                elif r["status"] == "finished" and r.get("ended_by") == "driver" and t < (e.get("end") or 0) - MIN_LEFT_S:
+                    # the camera driver ended by itself with the code of a clean end (the end of its input) long before
+                    # the end of the night: not the night that was asked for. Tried again, as a night that failed
+                    e.update(outcome="ended early", detail="the camera driver ended by itself (exit code 0) at %s, before "
+                             "the end of the night (%s)" % (iso(t), iso(e["end"])))
             else:   # its runner is gone without an outcome: its unit may resume it (a restart of the machine)
                 since = e.get("gone_since")
                 if not since or not self.born <= since <= now:   # (noted before this start of the scheduler, or by
@@ -379,21 +441,38 @@ class Scheduler:
                     self.save(n, status="recording", waiting="the night runner to resume the night", date=cur)
                     return TICK_S
                 e.update(outcome="interrupted", detail="its night runner ended without saying how", ended=now)
+                if r.get("plan_id") == e.get("plan_id") and r.get("clock_behind") is True and e.get("sid") == sid:
+                    self.look_at_clock(n, now, sid, True)
+                if self.d.stop_asked(e.get("plan_id")):   # (nothing started it again to say so: no systemd, or its limit)
+                    e.update(stopped=True, detail="its night runner ended without saying how (Stop night was asked)")
             # ended as planned or stopped from Campaign: done. Else tried again while the night lasts
-            e["done"] = e["outcome"] == "finished"
+            e["done"] = e["outcome"] == "finished" or e.get("stopped") is True
             if not e["done"]:
                 e.update(started=None, last_outcome=e["outcome"], outcome=None, error=e.get("detail"), retry_at=now + self.retry_s(e))
             # (not noted: looked at again, without starting itself again in a loop)
             return "again" if self.save(n, status="waiting", waiting=None, date=None) else TICK_S
         # --- the next night ---
+        ck = self.look_at_clock(n, now, sid)
         pos, why = self.position(now)
+        if not 0 <= self.now() - now < STEP_S:   # the clock was set while it was asked (chrony stepped it): nothing is
+            return 1.0                           # decided with the time read before, the look is made again
+        # (error=None in these waits: no night is tried, the failure of an earlier try is not said as one that goes on)
+        if ck["wrong"]:
+            self.save(n, status="waiting", next=None, error=None, waiting="the clock of the machine to be synchronized: it said a "
+                      "time before the last one %s" % ("it was synchronized at (%s)" % iso(ck["at"]) if ck["at"] is not None
+                                                       else "its night wrote"))
+            return TICK_S
         if not pos:
-            self.save(n, status="waiting", waiting=why, next=None)
+            self.save(n, status="waiting", waiting=why, next=None, error=None)
             return TICK_S
-        self.clock = self.clock or self.d.clock_ok()
-        if not self.clock:
-            self.save(n, status="waiting", waiting="the clock of the machine to be synchronized", next=None)
-            return TICK_S
+        # Not synchronized: the night runner refuses the night, unless the schedule was made with "Start even if the
+        # clock is not synchronized", the camera is simulated, or there is no chrony to ask. Then the clock is used as
+        # it is, once chrony (or systemd) has had the time to synchronize it
+        if ck["synchronized"] is False:
+            sim = s["simulated"] if "simulated" in s else (self.d.plan() or {}).get("simulated")   # (a schedule of before)
+            if not (ck["long"] and ((s.get("request") or {}).get("force") or sim or not self.d.clock_checked())):
+                self.save(n, status="waiting", waiting="the clock of the machine to be synchronized", next=None, error=None)
+                return TICK_S
         for k, e in h.items():   # the evenings whose night is over and was not recorded to its end: said
             if not e.get("done") and isinstance(e.get("end"), (int, float)) and now > e["end"] - MIN_LEFT_S:
                 e.update(done=True, outcome="failed" if e.get("out") else "skipped", detail=e.get("error"), ended=now, retry_at=None)
@@ -404,8 +483,9 @@ class Scheduler:
                 h[k] = {"done": True, "outcome": "skipped", "ended": now, "sid": sid, "detail": "no night: the Sun does not go %g "
                         "degrees under the horizon (%s twilight)" % (twilight.TWILIGHTS[tw], tw)}
         if night is None:
-            if not self.d.clock_ok(strict=True):   # (a clock that is wrong must not end a schedule for good)
-                self.save(n, status="waiting", waiting="the clock of the machine to be synchronized, before the schedule ends", next=None)
+            if ck["synchronized"] is False:   # (a clock that is wrong must not end a schedule for good)
+                self.save(n, status="waiting", waiting="the clock of the machine to be synchronized, before the schedule ends", next=None,
+                          error=None)
                 return TICK_S
             n["ended"] = sid
             return self.end(n, "ended")
@@ -424,7 +504,8 @@ class Scheduler:
             return max(1.0, min(TICK_S, retry_at - now))
         e.update(start=night["start"], end=night["end"], tries=e.get("tries", 0) + 1, site=pos, starting=now, done=False, outcome=None)
         extra = {"site": pos, "schedule": {"id": sid, "date": date, "twilight": tw, "margin_s": s.get("margin_s") or 0,
-                                           "dusk": night["dusk"], "dawn": night["dawn"]}}
+                                           "dusk": night["dusk"], "dawn": night["dawn"],
+                                           "clock_synchronized": ck["synchronized"]}}   # (when its start was decided)
         self.save(n, status="waiting", waiting="the start of the night", next=nxt)   # noted before the start
         self.starting = True
         try:
@@ -619,7 +700,8 @@ def create(p):
     if night is None:
         return 400, {"error": "no night left in this schedule: the night of its last evening was recorded already, or stopped"}
     s = dict(sch, schedule_id=uuid.uuid4().hex[:12], created=now, created_iso=iso(now), runner=rid, request=request,
-             camera_key=plan.get("camera_key"), camera_name=plan.get("camera_name"), cfg={k: CFG.get(k) for k in CFG_KEYS})
+             camera_key=plan.get("camera_key"), camera_name=plan.get("camera_name"), cfg={k: CFG.get(k) for k in CFG_KEYS},
+             simulated=bool(plan.get("simulated")))   # (a simulated camera starts whatever the clock: nightrun.Runner.clock)
     nightrun.write_json(paths(rid)[0], s)
     err = launch_scheduler(rid)
     if err:
@@ -663,6 +745,19 @@ def stop(p):
 
 
 SYSTEMD = Cached(300, nightctl.has_systemd)   # asked by every status
+
+
+def linger():
+    """The services of this user start with the machine and outlive its sessions (loginctl enable-linger): without
+    it a scheduler stops when the last session is closed, and is not there after a restart. The test of the Machine
+    tab and of install.sh. None: nothing says (no systemd)."""
+    if not SYSTEMD.get():
+        return None
+    try:
+        import pwd
+        return os.path.exists("/var/lib/systemd/linger/" + pwd.getpwuid(os.getuid()).pw_name)
+    except (ImportError, KeyError, OSError):
+        return None
 
 
 def remove(p):
@@ -737,13 +832,38 @@ def problems(v, now=None):
     if v.get("unreadable"):
         return [("error", "%s: its file cannot be read (%s), no night will start: cancel it (Monitor) and make it again "
                  "from Start" % (who, v["unreadable"]), "sched-unreadable|@%s" % v["runner"])]
+    if v.get("linger") is False:
+        out.append(("warn", "%s: linger is off for this user, so its scheduler stops when the last session is closed (SSH, "
+                    "desktop) and is not started with the machine: no night would start. 'loginctl enable-linger', or "
+                    "install.sh (step linger)" % who, "sched-linger|@%s" % v["runner"]))
     if not v.get("scheduler_alive"):
         # not seen for DEAD_S in a row: it starts itself again after each night, and systemd takes 30 s to start it again
         if v.get("dead_s", DEAD_S + 1) > DEAD_S and now - (v.get("created_t") or 0) > DEAD_S:
             out.append(("error", "%s: its scheduler does not run, no night will start (Logs, systemd services; cancel the "
                         "schedule and make it again from Start)" % who, "sched-dead|@%s" % v["runner"]))
         return out
-    if v.get("status") == "waiting" and v.get("waiting") and "next try" not in v["waiting"] and "start of the night" not in v["waiting"]:
+    ck = v.get("clock") if isinstance(v.get("clock"), dict) else {}
+    waits = bool(v.get("status") == "waiting" and v.get("waiting") and "next try" not in v["waiting"] and "start of the night" not in v["waiting"])
+    # (waited for before the schedule ends: nothing left to record, said as a schedule that waits)
+    on_clock = waits and "clock of the machine" in v["waiting"] and "before the schedule ends" not in v["waiting"]
+    wrong, long = ck.get("wrong") is True, ck.get("long") is True   # (long: not at the start of the machine, when
+    if wrong and long and not v.get("night_clock_wrong"):           # chrony has not had its time yet; a night that
+        # waits for that clock says it itself, an error too: status.camera_alerts)
+        at = sane(ck.get("at"))
+        out.append(("error", "%s: the clock of the machine is wrong: it is not synchronized, and said a time before %s (a machine "
+                    "without a clock battery, after a power cut?). No night starts or resumes until it is synchronized (a GPS "
+                    "fix, Internet: Machine > Chrony). With no source of time: set the clock by hand, stop the night that waits "
+                    "(the rest of this night is not recorded), and make the schedule again with 'Start even if the clock is not "
+                    "synchronized' ticked" % (who, "%s, when it last was" % iso(at) if at is not None else "the last one its night wrote"),
+                    "sched-clock|@%s" % v["runner"]))
+    elif on_clock and long:
+        out.append(("error", "%s: the clock of the machine is still not synchronized, long after the machine started (no GPS fix, no "
+                    "Internet): no night starts until it is. To record all the same, make the schedule again with 'Start even if "
+                    "the clock is not synchronized' ticked" % who, "sched-clock|@%s" % v["runner"]))
+    elif ck.get("synchronized") is False and long and not waits and not wrong and not v.get("night_waits"):
+        out.append(("warn", "%s: the clock of the machine is not synchronized (no GPS fix, no Internet): its nights are recorded "
+                    "all the same, by a clock that may be wrong, and so are the times they write" % who, "sched-clock|@%s" % v["runner"]))
+    if waits and not (on_clock and long):
         out.append(("warn", "%s is waiting: %s" % (who, v["waiting"]), "sched-wait|@%s" % v["runner"]))
     if v.get("error") and v.get("status") == "waiting":
         out.append(("error", "%s: tonight's night does not start, tried again every few minutes: %s" % (who, v["error"]),
@@ -762,7 +882,7 @@ def view(rid):
     if s is None:   # there is one, that cannot be read: shown, so that it can be cancelled
         return {"runner": rid, "camera_name": nightctl.plan(rid).get("camera_name") or rid, "camera_key": None, "unreadable": why,
                 "active": True, "scheduler_alive": scheduler_alive(rid), "night_running": nightctl.running(rid=rid),
-                "systemd": SYSTEMD.get(), "unit": unit_of(rid), "history": [], "status": None, "next": None}
+                "systemd": SYSTEMD.get(), "linger": linger(), "unit": unit_of(rid), "history": [], "status": None, "next": None}
     if not s:
         DEAD.pop(rid, None)
         return None
@@ -775,7 +895,11 @@ def view(rid):
     return {"runner": rid, "camera_key": s.get("camera_key"), "camera_name": s.get("camera_name"), "schedule_id": s.get("schedule_id"),
             "first": s.get("first"), "last": s.get("last"), "twilight": s.get("twilight"), "margin_s": s.get("margin_s"),
             "created": s.get("created_iso"), "created_t": s.get("created"), "stopped": s.get("stopped"), "active": act,
-            "night_running": nightctl.running(rid=rid), "systemd": SYSTEMD.get(), "unit": unit_of(rid),
+            "night_running": nightctl.running(rid=rid), "systemd": SYSTEMD.get(), "linger": linger(), "unit": unit_of(rid),
+            "clock": n.get("clock") if isinstance(n.get("clock"), dict) else None,
+            # its night, going on, waits before it records (a resume); for a clock that went back in time (nightrun.Runner.clock)
+            "night_waits": bool(nightctl.running(rid=rid) and (nightctl.state(rid) or {}).get("waiting")),
+            "night_clock_wrong": bool(nightctl.running(rid=rid) and (nightctl.state(rid) or {}).get("clock_wrong") is True),
             "scheduler_alive": alive, "dead_s": round(dead_s), "status": n.get("status"), "waiting": n.get("waiting"), "error": n.get("error"),
             "next": n.get("next"), "date": n.get("date"), "updated": n.get("updated_iso"),
             "history": [dict(h[k], date=k) for k in sorted(h)[-60:]]}

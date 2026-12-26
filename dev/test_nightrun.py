@@ -9,6 +9,7 @@ not, as the plan says), a night without FMDT. No systemd, no camera, no chrony n
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -58,6 +59,8 @@ log("(II) camera fake opened")
 while not st["stop"] and (end is None or time.time() < end):
     if mode == "fail" and time.time() - t0 > 1.0:
         log("(EE) camera lost for good"); sys.exit(2)
+    if mode == "input-ends" and time.time() - t0 > 1.5:   # a file that was played to its end: a clean end, by itself
+        log("(II) end of the input"); break
     if st["usr1"]:
         st["usr1"] = False
         if fd >= 0:
@@ -154,7 +157,7 @@ def test_to_its_end(tmp):
     pr = start(state, {"PATH": slow, "FAKE_FMDT_CLIP": "5000"})
     assert pr.wait(30) == 0
     r = run_of(state)
-    assert r["status"] == "finished" and r["outcome"] == "its end time", r
+    assert r["status"] == "finished" and r["outcome"] == "its end time" and r["ended_by"] == "time", r
     cj = json.load(open(os.path.join(out, "config", "camera.json")))   # the camera by its name; no path of the machine
     assert cj["name"] == "East" and cj["camera_id"] == "demo.toml#East" and cj["driver"] == "fake", cj
     assert os.path.isdir(os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")), os.listdir(os.path.join(out, "fmdt", "live"))
@@ -196,7 +199,7 @@ def test_stopped(tmp):
     ask_stop(state, pr)
     assert pr.wait(30) == 0
     r = run_of(state)
-    assert r["status"] == "finished" and r["outcome"] == "stopped from Campaign", r
+    assert r["status"] == "finished" and r["outcome"] == "stopped from Campaign" and r["ended_by"] == "stop", r
     # a second start of the same plan does nothing
     assert start(state).wait(10) == 0 and run_of(state)["launch"] == r["launch"]
 
@@ -209,6 +212,221 @@ def test_driver_fails(tmp):
     assert r["status"] == "failed" and "camera lost for good" in r["error"] and r["error_id"].startswith("driver-"), r
     # never started again by itself
     assert start(state, {"FAKE_DRIVER": "ok"}).wait(10) == 0 and run_of(state)["status"] == "failed"
+
+
+def test_driver_ends_by_itself(tmp):
+    """A driver that ends by itself with the code of a clean end, long before the end of the night: the night is
+    finished, and its runner says it was not it that ended it (the scheduler of the nights starts it again)."""
+    state, out, _ = setup(tmp, until=until_in(3600))
+    pr = start(state, {"FAKE_DRIVER": "input-ends"})
+    assert pr.wait(40) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and r["outcome"] == "the end of the input of the camera" and r["ended_by"] == "driver" and r["rc"] == 0, r
+
+
+def test_stop_while_the_night_ends_by_itself(tmp):
+    """Stop night asked while the runner ends a night its driver left (Campaign notes it, without a signal): the night
+    was stopped, its runner says so. Asked while the night ends at its end time: it ended at its end time."""
+    for sub, until, want in (("driver", 3600, ("stopped from Campaign", "stop")), ("time", 4, ("its end time", "time"))):
+        state, out, _ = setup(os.path.join(tmp, sub), until=until_in(until))
+        pr = start(state, {"FAKE_DRIVER": "input-ends" if sub == "driver" else "ok", "FAKE_FMDT_SLEEP": "600"})   # an FMDT slow to end
+        try:
+            r = wait_for(lambda: run_of(state).get("status") == "stopping" and run_of(state), timeout=30, what="stopping")
+            nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time(), "force": False})
+            time.sleep(0.5)
+            assert pr.poll() is None
+            os.kill(r["pids"]["fmdt"], signal.SIGKILL)
+            assert pr.wait(40) == 0
+            r = run_of(state)
+            assert r["status"] == "finished" and (r["outcome"].split(" (")[0], r["ended_by"]) == want and nightrun.when(r["driver_ended"]), r
+        finally:
+            if pr.poll() is None:
+                pr.kill()
+            for k, pid in (run_of(state).get("pids") or {}).items():
+                if k != "runner" and pid:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+
+
+def test_clock_not_synchronized(tmp):
+    """A night that starts with a clock chrony does not say synchronized: refused, a night of a schedule too, unless
+    it was asked to start all the same."""
+    env = {"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC), "FAKE_CHRONY_UNSYNC": os.path.join(tmp, "unsync")}
+    open(env["FAKE_CHRONY_UNSYNC"], "w").close()
+    for sub, plan in (("hand", {}), ("schedule", {"schedule": {"id": "s1", "date": "2026-12-13"}, "restart_after_reboot": True})):
+        state, out, _ = setup(os.path.join(tmp, sub), fmdt={"enabled": False}, simulated=False, **plan)
+        assert start(state, env).wait(30) == 0
+        r = run_of(state)
+        assert r["status"] == "refused" and "clock is not synchronized" in r["error"], r
+    state, out, _ = setup(os.path.join(tmp, "forced"), fmdt={"enabled": False}, simulated=False, force=True,
+                          schedule={"id": "s1", "date": "2026-12-13"})
+    pr = start(state, env)
+    wait_for(lambda: run_of(state).get("status") == "running", what="running, forced")
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and "clock not synchronized" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+
+
+def test_resume_with_a_clock_back_in_time(tmp):
+    """A night resumed after a restart of the machine, the clock not synchronized: recorded all the same after a
+    while; never when the clock was seen before the last time the night wrote (wrong for sure: the end of the night
+    means nothing by it). Waited for then, until chrony synchronizes it: through a crash of the runner, a shutdown, a
+    runner that died before it looked at the clock, and once the clock has gone past that time."""
+    flag = os.path.join(tmp, "unsync")
+    env = {"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC), "FAKE_CHRONY_UNSYNC": flag}
+    open(flag, "w").close()
+    kw = dict(restart_after_reboot=True, clock_wait_s=2, simulated=False, fmdt={"enabled": False})
+
+    def waits(state, out, pr, what):
+        """The runner pr waits for the clock, said wrong, and goes on waiting: nothing is recorded."""
+        wait_for(lambda: (run_of(state).get("pids") or {}).get("runner") == pr.pid and run_of(state).get("clock_wrong") is True, what=what)
+        time.sleep(4)   # (twice clock_wait_s)
+        r = run_of(state)
+        assert pr.poll() is None and r["status"] == "starting" and not r["pids"]["driver"] and r["clock_behind"] is True, (what, r)
+        assert "before the last one" in r["waiting"] and not os.path.exists(os.path.join(out, "args.txt")), (what, r)
+        return r
+    # the clock goes on from where it was: waited for clock_wait_s, then recorded anyway
+    state, out, _ = setup(os.path.join(tmp, "on"), **kw)
+    rebooted(state)
+    os.makedirs(out)
+    pr = start(state, env)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != "20261220_200000" and run_of(state),
+                 what="recording anyway")
+    assert "recording anyway" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    assert not any(k in r for k in ("clock_floor", "clock_behind", "clock_wrong")) and r["clock_synced"] is False, r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    # an hour before the last time the night wrote. That night ran by a clock that was not synchronized: it and the
+    # clock the machine keeps while it is off drift apart, this is not a clock that was lost. Recorded all the same
+    state, out, _ = setup(os.path.join(tmp, "drift"), **kw)
+    rebooted(state)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 3600), clock_synced=False))
+    os.makedirs(out)
+    pr = start(state, env)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != "20261220_200000" and run_of(state),
+                 what="recording anyway, an hour of drift")
+    assert "clock_behind" not in r and "recording anyway" in open(os.path.join(out, "acquisition", "night_runner.log")).read(), r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    # ... the same hour, when that night ran by a synchronized clock (the clock of the machine followed it): wrong
+    state, out, _ = setup(os.path.join(tmp, "synced"), **kw)
+    rebooted(state)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 3600), clock_synced=True))
+    os.makedirs(out)
+    pr = start(state, env)
+    try:
+        waits(state, out, pr, "waiting, an hour before a time written by a synchronized clock")
+    finally:
+        pr.kill()
+        pr.wait()
+    # the clock is found good at once (synchronized; or no chrony to ask): nothing is kept of the resume
+    state, out, _ = setup(os.path.join(tmp, "good"), **dict(kw, simulated=True))
+    rebooted(state)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 86400)))
+    os.makedirs(out)
+    pr = start(state, {"PATH": fake_bin(os.path.join(tmp, "good"), chronyc=FAKE_CHRONYC)})   # (this chrony says synchronized)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != "20261220_200000" and run_of(state),
+                 what="recording, the clock synchronized")
+    assert not any(k in r for k in ("clock_floor", "clock_behind", "clock_wrong")) and r["clock_synced"] is True, r
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0
+    if not shutil.which("chronyc"):   # ... no chrony to ask on this machine: the clock is not checked, the night records
+        state, out, _ = setup(os.path.join(tmp, "none"), **kw)
+        rebooted(state)
+        nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 86400), clock_synced=True))
+        os.makedirs(out)
+        pr = start(state)
+        r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != "20261220_200000" and run_of(state),
+                     what="recording, the clock not checked")
+        assert not any(k in r for k in ("clock_floor", "clock_behind", "clock_wrong")) and r["clock_synced"] is False, r
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0
+    # the clock is a day before the last time the night wrote
+    state, out, _ = setup(os.path.join(tmp, "back"), **kw)
+    rebooted(state)
+    ahead = nightrun.iso(time.time() + 86400)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=ahead))
+    os.makedirs(out)
+    pr = start(state, env)
+    try:
+        r = wait_for(lambda: run_of(state).get("waiting") and run_of(state), what="waiting for the clock")
+        assert r["clock_floor"] == ahead and r["clock_behind"] is True and "before" not in r["waiting"], r   # (chrony is given its time)
+        r = waits(state, out, pr, "waiting for a clock that is wrong")
+        log = open(os.path.join(out, "acquisition", "night_runner.log")).read()
+        assert r["clock_floor"] == ahead and "recording anyway" not in log, r
+        assert "(EE) the clock is not synchronized and said a time before" in log, log
+        pr.kill()   # the runner dies while it waits: what it wrote since (by the wrong clock) must not free the next one
+        pr.wait()
+        pr = start(state, env)
+        waits(state, out, pr, "waiting again after a crash")
+        pr.send_signal(signal.SIGTERM)   # the machine is shut down while it waits
+        assert pr.wait(30) == 0
+        r = run_of(state)
+        assert r["status"] == "interrupted" and r["clock_floor"] == ahead and r["clock_behind"] is True, r
+        pr = start(state, env)
+        waits(state, out, pr, "waiting again after a shutdown")
+        pr.kill()   # the clock goes past the last time the night wrote (it is late by as long as the machine was off)
+        pr.wait()
+        nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() - 10),
+                                                              clock_floor=nightrun.iso(time.time() - 3600)))
+        pr = start(state, env)
+        waits(state, out, pr, "waiting once the clock has gone past that time")
+        os.remove(flag)   # the GPS has its fix: chrony synchronizes the clock
+        r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="recording once synchronized")
+        assert not any(k in r for k in ("clock_floor", "clock_behind", "clock_wrong", "waiting")), r
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    finally:
+        if pr.poll() is None:
+            pr.kill()
+    # the runner dies before it looks at the clock (it waits for the disk): the time the night last wrote is kept
+    open(flag, "w").close()
+    state, out, _ = setup(os.path.join(tmp, "disk"), **kw)
+    rebooted(state)
+    ahead = nightrun.iso(time.time() + 86400)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=ahead))
+    pr = start(state, env)
+    try:
+        wait_for(lambda: "disk" in (run_of(state).get("waiting") or ""), what="waiting for the disk")
+        pr.kill()
+        pr.wait()
+        r = run_of(state)
+        assert r["clock_floor"] == ahead and r["clock_behind"] is True and nightrun.when(r["updated"]) < nightrun.when(ahead) - 80000, r
+        os.makedirs(out)   # the disk is there at the next start
+        pr = start(state, env)
+        waits(state, out, pr, "waiting for the clock after a death before it was looked at")
+        ask_stop(state, pr)   # Stop night ends the wait
+        assert pr.wait(30) == 0
+        r = run_of(state)
+        assert r["status"] == "finished" and r["ended_by"] == "stop", r
+    finally:
+        if pr.poll() is None:
+            pr.kill()
+
+
+def test_end_comes_while_waiting_for_the_clock(tmp):
+    """A night resumed that waits for a clock back in time, until its end by that clock (late: the night is over for
+    sure): finished by its end time, its driver never started, and what it knew of the clock is left for its
+    schedule to read."""
+    flag = os.path.join(tmp, "unsync")
+    open(flag, "w").close()
+    # (its end: more than 60 s away, or the runner would say at its start that the night ended while it was down)
+    state, out, _ = setup(tmp, restart_after_reboot=True, clock_wait_s=2, simulated=False, fmdt={"enabled": False}, until=until_in(75))
+    rebooted(state)
+    nightrun.write_json(nightrun.files(state)["run"], dict(run_of(state), updated=nightrun.iso(time.time() + 86400)))
+    os.makedirs(out)
+    pr = start(state, {"PATH": fake_bin(tmp, chronyc=FAKE_CHRONYC), "FAKE_CHRONY_UNSYNC": flag})
+    try:
+        wait_for(lambda: run_of(state).get("clock_wrong") is True, what="waiting for the clock")
+        assert pr.wait(90) == 0
+        r = run_of(state)
+        assert r["status"] == "finished" and r["ended_by"] == "time" and "waited to resume" in r["outcome"], r
+        assert "waiting" not in r or r["waiting"] is None, r
+        assert r["clock_behind"] is True and not os.path.exists(os.path.join(out, "args.txt")), r
+    finally:
+        if pr.poll() is None:
+            pr.kill()
 
 
 def test_driver_refuses(tmp):
@@ -570,7 +788,7 @@ def test_stop_while_waiting(tmp):
     wait_for(lambda: run_of(state).get("waiting"), what="waiting")
     ask_stop(state, pr)
     assert pr.wait(15) == 0
-    assert run_of(state)["status"] == "finished", run_of(state)
+    assert run_of(state)["status"] == "finished" and run_of(state)["ended_by"] == "stop", run_of(state)
 
 
 def test_shutdown_interrupts(tmp):
@@ -615,7 +833,7 @@ def test_end_passed_while_down(tmp):
     nightrun.write_json(nightrun.files(state)["run"], {"plan_id": "p1", "status": "running", "boot_id": "x", "launch": "a"})
     assert start(state).wait(10) == 0
     r = run_of(state)
-    assert r["status"] == "finished" and "end came" in r["outcome"], r
+    assert r["status"] == "finished" and "end came" in r["outcome"] and r["ended_by"] == "time", r
 
 
 def move_end(state, t):
@@ -650,7 +868,7 @@ def test_stop_during_the_end(tmp):
     nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time(), "force": True})
     pr.send_signal(signal.SIGTERM)
     assert pr.wait(30) == 0 and "stopped by force" in open(log).read()
-    assert run_of(state)["status"] == "finished", run_of(state)
+    assert run_of(state)["status"] == "finished" and run_of(state)["ended_by"] == "stop", run_of(state)   # (forced: a stop)
 
 
 def test_end_moved_while_down(tmp):
@@ -828,6 +1046,8 @@ FAKE_CHRONYC = r'''#!/bin/sh
 if [ "$1" = "-c" ]; then
   [ -f "$FAKE_CHRONY_DOWN" ] && { echo "506 Cannot talk to daemon" >&2; exit 1; }
   echo "B97DBE7B,185.125.190.123,3,1797850813.032844034,-0.000000002,-0.001296958,0.000597925,-3.420,-0.483,0.506,0.009672063,0.002112533,1037.8,Normal"
+elif [ -f "$FAKE_CHRONY_UNSYNC" ]; then
+  printf 'Reference ID    : 00000000 ()\nStratum         : 0\nLeap status     : Not synchronised\n'
 else
   printf 'Reference ID    : B97DBE7B (ntp)\nStratum         : 3\nLeap status     : Normal\n'
 fi
@@ -908,7 +1128,9 @@ def test_time_log_off(tmp):
     assert os.path.exists(os.path.join(out, "time", "chrony_%s.csv" % run_of(state)["launch"]))
 
 
-TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
+TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_ends_by_itself,
+         test_stop_while_the_night_ends_by_itself, test_clock_not_synchronized, test_resume_with_a_clock_back_in_time,
+         test_end_comes_while_waiting_for_the_clock, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts, test_new_start_packs_the_runs_left,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,

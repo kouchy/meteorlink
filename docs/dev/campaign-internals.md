@@ -195,7 +195,47 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
 - **An evening is skipped**, and said in the history, when the Sun does not go far enough under the horizon (summer at
   high latitudes), or when the night could not be started (camera or disk not there): tried again while the night
   lasts, every 5 minutes for the first six tries, then every 15 minutes. A night that fails while recording is tried
-  again the same way.
+  again the same way. So is a night whose driver ended by itself with status 0 (the end of its input) more than two
+  minutes before the end of the night: the runner says how a night finished (`ended_by` in `run.json`: `stop`,
+  `time` or `driver`, and `driver_ended`, when the driver did), and only the first two close the evening. **Stop
+  night** asked while a night ends by itself (the dashboard then writes `stop.json` without a signal) closes the
+  evening too. Between two tries there is no night to stop: cancelling the schedule is what ends the tries.
+- **The clock** is looked at before each start, by the rule of the runner, so that no night is started to be
+  refused. Synchronized, or nothing can tell (no chrony, and systemd does not say), it is used. Not synchronized,
+  the schedule waits for it, and the alert is an error once the machine has been up for 10 minutes. Three schedules
+  start all the same after these 10 minutes, as their runner would: one made with **Start even if the clock is not
+  synchronized** (`force` in its request), one of a simulated camera (`simulated` in `schedule.json`), and any
+  schedule on a machine without chrony. A warning then says the times may be wrong, and each night keeps
+  `clock_synchronized` in its `config/schedule.json` (`null` where nothing can tell).
+- **A clock back in time.** The notes keep the last time the clock was synchronized (`clock`: `synchronized`, `at`,
+  `wrong`, `long`, `sid`; `at` is noted again every 10 minutes). Not synchronized and seen more than 2 minutes
+  before that time, the clock is wrong for sure (a machine without a clock of its own that lost its power starts
+  again from an old date): no night starts, whatever the schedule. It stays wrong once it has gone past that time
+  (it is late by as long as the machine was off), until it is synchronized. The alert is an error once the machine
+  has been up for 10 minutes: before that chrony may just not have had its time. What a schedule noted is not for
+  the next one (`sid`): setting the clock by hand, stopping the night that waits and making the schedule again is
+  the way out. Without chrony the runner does not check the clock, and the schedule never says it wrong.
+- **The runner has the same rule for a night it resumes** (where chrony is installed). At its start it compares the
+  clock with the last time the night wrote (`updated` in `run.json`): more than 2 minutes before it when that night
+  ran by a synchronized clock (`clock_synced`: chrony then keeps the clock of the machine in step, `rtcsync` in the
+  chrony.conf of Debian and Ubuntu), more than 6 hours when it did not. A clock that was never synchronized and the
+  one the machine keeps while it is off drift apart, by minutes in a month: that is not a clock that was lost,
+  which starts again from an old date, months back as a rule. The time is kept as `clock_floor`, and a clock seen before it as
+  `clock_behind`, from the first write of the resume until the clock is found good: through a crash of the runner,
+  a shutdown, a wait for the disk. A clock that is only not synchronized is waited for 10 minutes, then the night is
+  recorded all the same. One that was seen behind is waited for without a limit (`clock_wrong` after 10 minutes:
+  the alert of the night is then an error, and its schedule does not say it a second time), until it is
+  synchronized, the night is stopped, or its end comes by that clock (it is late: the night is over, `finished`
+  without a start of the driver). The scheduler takes the word of the runner of its own night (`clock_behind`) as
+  it takes its own: a machine that never had a synchronized clock has no `at` to compare with.
+- **How often.** The clock is asked every 10 minutes while it is synchronized; while it is not, at each look
+  during the first 10 minutes of the machine or while it is said wrong, every 2 minutes after that. A look during which
+  the clock moved by more than a minute (chrony stepped it) decides nothing about the next night. *Not
+  synchronized* is what chrony says from its start to its first synchronization: a GPS lost while the machine runs
+  leaves the clock synchronized, on its last fix (the alert **GPS LOST** says it).
+- **Linger** (`loginctl enable-linger`, a required step of `install.sh`): without it the unit of the scheduler stops
+  with the last session of the user and does not start with the machine. An alert says so as long as a schedule goes
+  on (`linger` in `GET /api/schedule`; the test of the Machine tab).
 - **A night is known by its plan**: `plan.json` of the runner says the evening it is the night of. A scheduler killed
   while it started a night, or whose notes were lost, finds the night again and does not start the evening twice.
 - **Nothing ends the scheduler but its schedule**: a fault of a look is written in its journal and the next look comes

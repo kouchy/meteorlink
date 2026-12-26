@@ -67,6 +67,10 @@ CLOCK_LOG_S = 60           # time log: the clock of the machine is noted this of
 CLOCK_COLS = ("utc,source_chosen,ref_id,ref_name,stratum,ref_time,system_offset_s,last_offset_s,rms_offset_s,freq_ppm,"
               "residual_freq_ppm,skew_ppm,root_delay_s,root_dispersion_s,update_interval_s,leap_status")
 CLOCK_WAIT_S = 600         # after a restart of the machine: time left to chrony to synchronize before recording anyway
+CLOCK_BACK_S = 120         # ... never when the clock says a time this long before the last one the night wrote
+CLOCK_BACK_FREE_S = 21600  # ... or this long, when the night ran by a clock that was not synchronized: such a clock and
+                           # the one the machine keeps while it is off drift apart (minutes in a month); a clock that
+                           # was lost starts again from an old date, months back as a rule
 DISK_WAIT_S = 900          # on a resume: time left to the disk of the night to be mounted (Campaign mounts it at its start)
 CAMERA_WAIT_S = 300        # on a resume: time left to the camera to be seen by its driver (USB after a restart)
 WAIT_STEP_S = 5
@@ -179,6 +183,14 @@ def utc_tag(t=None):
 
 def iso(t):
     return None if t is None else dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def when(text):
+    """The time a text of iso() tells, None when it is not one."""
+    try:
+        return dt.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
 
 
 def command_of(pid):
@@ -333,6 +345,7 @@ class Runner:
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
         self.ended = False         # the end of the night came: the driver was asked to stop by this runner
+        self.end_passed = False    # ... while a resume waited for the clock: nothing is started (clock(), main())
         self.usr1 = self.usr2 = False
         self.force = False         # a second SIGTERM while stopping: the driver is killed at once
         self.log_f = None
@@ -384,16 +397,18 @@ class Runner:
         self.run = prev
         if prev.get("status") in STATUS_FINAL:
             return None
+        self.keep_floor()
         end = self.end()
         stop = read_json(self.f["stop"], {}) or {}
         why = None
+        by = None
         if stop.get("plan_id") == plan["plan_id"]:
-            why = "stopped from Campaign while its runner was down"
+            why, by = "stopped from Campaign while its runner was down", "stop"
         elif end is not None and time.time() >= end - 60:
-            why = "its end came while its runner was down"
+            why, by = "its end came while its runner was down", "time"
         if why:
             self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": "night over: " + why})
-            self.save(status="finished", ended=iso(time.time()), outcome=why)
+            self.save(status="finished", ended=iso(time.time()), outcome=why, ended_by=by)
             return None
         if prev.get("boot_id") == boot_id():
             return "resume"   # this program ended in the middle of the night (a crash): systemd started it again
@@ -408,20 +423,20 @@ class Runner:
     # --- waiting, on a resume --------------------------------------------------------------------------------------
     def wait_for(self, what, ready, limit_s, launch):
         """Waits until ready() gives None (ready) or limit_s, the end of the night or a stop: None, or why not."""
-        t0, said = time.time(), False
+        t0, said = time.monotonic(), False   # (not the clock: chrony may step it by hours while this waits)
         while not self.term:
             end = self.end()
             why = ready()
             if why is None:
                 if said:
-                    self.say("(II) %s: ready after %d s" % (what, time.time() - t0))
+                    self.say("(II) %s: ready after %d s" % (what, time.monotonic() - t0))
                     self.save(waiting=None)
                 return None
             if not said:
                 said = True
                 self.say("(WW) waiting for %s (at most %d min): %s" % (what, limit_s // 60, why))
                 self.save(waiting="%s: %s" % (what, why))
-            if time.time() - t0 >= limit_s:
+            if time.monotonic() - t0 >= limit_s:
                 return "%s, still after %d min: %s" % (what, limit_s // 60, why)
             if end is not None and time.time() >= end - 60:
                 return "%s until the end of the night: %s" % (what, why)
@@ -470,14 +485,45 @@ class Runner:
                 return "the FMDT program %s is missing or not executable (build FMDT, or start without detection)" % p["fmdt"].get("bin")
         return disk_missing(p["out"], p.get("mount"))
 
-    def clock(self, out, launch, resume):
+    def clock_wait(self):
+        """Seconds left to chrony on a resume (plan "clock_wait_s": another time, for the tests)."""
+        try:
+            return max(1.0, float(self.plan.get("clock_wait_s") or CLOCK_WAIT_S))
+        except (TypeError, ValueError):
+            return float(CLOCK_WAIT_S)
+
+    def keep_floor(self):
+        """A night that goes on after its runner ended: keeps in run.json the last time the night wrote, by the runner
+        of before (clock_floor: "updated" is written by the clock of now from here on), and whether the clock is seen
+        before it (clock_behind), until the clock is found good: see clock()."""
+        r = self.run
+        floor = max([t for t in (when(r.get("updated")), when(r.get("clock_floor"))) if t is not None], default=None)
+        r["clock_floor"] = iso(floor)
+        if floor is not None and time.time() < floor - (CLOCK_BACK_S if r.get("clock_synced") is True else CLOCK_BACK_FREE_S):
+            r["clock_behind"] = True
+
+    def clock_good(self, synced):
+        """The clock is taken for good: what a resume kept of it in run.json is of no use any more. clock_synced: the
+        night is recorded by a clock chrony says synchronized (the clock the machine keeps while it is off follows it)."""
+        for k in ("clock_floor", "clock_behind", "clock_wrong"):
+            self.run.pop(k, None)
+        self.run["clock_synced"] = bool(synced)
+
+    def clock(self, out, launch, resume, floor=None):
         """chronyc tracking in time/; refused when the clock is not synchronized (unless forced or simulated); after a
-        restart of the machine, waits for it CLOCK_WAIT_S at most, then records anyway."""
+        restart of the machine, waits for it CLOCK_WAIT_S at most, then records anyway. Never when the clock was seen
+        before floor, the last time this night wrote before it was interrupted (keep_floor): not synchronized and
+        back in time, it is wrong for sure (a machine without a clock of its own that lost its power starts again
+        from an old date), and the end of the night means nothing by it: it would record day and night. Waited for
+        then, until it is synchronized, the night is stopped or its end comes, even once the clock has gone past
+        floor (it is late by as long as the machine was off): "clock_behind" in run.json, kept with "clock_floor"
+        through a stop of the runner."""
         if not shutil.which("chronyc"):
             self.say("(WW) chronyc not found: the clock of the machine is not checked")
+            self.clock_good(False)
             return None
         path = os.path.join(out, "time", "chrony_start_%s.txt" % launch)
-        t0 = time.time()
+        t0, said = time.monotonic(), False
         while True:
             try:
                 r = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=10)
@@ -485,22 +531,39 @@ class Runner:
             except (OSError, subprocess.SubprocessError) as e:
                 txt = "chronyc tracking: %s\n" % e
             synced = "Leap status     : Normal" in txt or ("Leap status" in txt and ": Normal" in txt.split("Leap status", 1)[1].split("\n", 1)[0])
-            if synced or self.term:
+            if synced:
+                self.clock_good(True)
+                break
+            if self.term:   # (what is known of the clock stays in run.json, for the next resume)
                 break
             if not resume:
                 if self.plan.get("force") or self.plan.get("simulated"):
                     self.say("(WW) clock not synchronized: timestamps may jump if chrony steps the clock (%s)"
                              % ("forced" if self.plan.get("force") else "simulated camera"))
+                    self.clock_good(False)
                     break
                 with open(path, "w") as fo:
                     fo.write(txt)
                 return "the clock is not synchronized (no GPS fix?): check chronyc sources, or start with the clock not checked"
-            if time.time() - t0 > CLOCK_WAIT_S:
-                self.say("(WW) clock still not synchronized after %d min: recording anyway" % (CLOCK_WAIT_S // 60))
+            end = self.end()
+            if end is not None and time.time() >= end:   # (a clock that is late says so: the night is over, see main())
+                self.end_passed = True
                 break
-            self.save(status="starting", waiting="the clock to be synchronized (chrony)")
-            time.sleep(5)
+            behind = self.run.get("clock_behind") is True
+            late = time.monotonic() - t0 > self.clock_wait()   # (before that chrony may just not be there yet)
+            if late and not behind:
+                self.say("(WW) clock still not synchronized after %d min: recording anyway" % (self.clock_wait() // 60))
+                self.clock_good(False)
+                break
+            if late and not said:
+                said = True
+                self.say("(EE) the clock is not synchronized and said a time before the last one this night wrote (%s): it is "
+                         "wrong, the night waits for it to be synchronized" % iso(floor))
+            self.save(status="starting", clock_wrong=True if late else None,
+                      waiting="the clock to be synchronized (chrony)" + (": it said a time before the last one this night wrote" if late else ""))
+            time.sleep(5 if self.clock_wait() >= 60 else 0.5)
         self.run.pop("waiting", None)
+        self.run.pop("clock_wrong", None)
         with open(path, "w") as fo:
             fo.write(txt)
         return None
@@ -522,6 +585,8 @@ class Runner:
             line = ""
         if line.count(",") != 13:
             line = "," * 13
+        if line.endswith(",Normal"):   # synchronized during a night that started without: noted, for a resume (keep_floor)
+            self.run["clock_synced"] = True
         try:
             mode = timesource.config()["mode"]
         except (OSError, KeyError, ValueError):
@@ -842,8 +907,10 @@ class Runner:
         prev_run = dict(self.run)
         if how == "fresh":
             self.run = {"plan_id": p["plan_id"], "started": iso(time.time()), "launches": [], "events": []}
+        floor = when(self.run.get("clock_floor"))   # (of a resume: decide(), keep_floor())
         self.run.update(launch=launch, boot_id=boot_id(), resumes=resumed, out=out)
         self.run.pop("waiting", None)   # of a launch that ended while it waited
+        self.run.pop("clock_wrong", None)
         self.run["launches"] = self.run.get("launches", []) + [launch]
         self.run.pop("fmdt", None)
         self.save(status="starting", runner_ends=True)   # the end is applied here, not by the driver: it may be moved
@@ -858,7 +925,7 @@ class Runner:
                 asked = (read_json(self.f["stop"], {}) or {}).get("plan_id") == p["plan_id"]
                 self.say("(II) %s" % why)
                 self.save(status="finished" if asked else "interrupted", waiting=None,
-                          **({"ended": iso(time.time()), "outcome": "stopped from Campaign"} if asked else {}))
+                          **({"ended": iso(time.time()), "outcome": "stopped from Campaign", "ended_by": "stop"} if asked else {}))
                 return 0
             if why:
                 self.say("(EE) " + why)
@@ -937,7 +1004,7 @@ class Runner:
                 self.save(status="failed", ended=iso(time.time()), error="the night could not resume: " + why,
                           error_id="resume-%s" % launch, waiting=None)
                 return 0
-        why = self.clock(out, launch, how == "resume")
+        why = self.clock(out, launch, how == "resume", floor)
         if why:
             self.say("(EE) " + why)
             self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()), error=why,
@@ -945,6 +1012,17 @@ class Runner:
             return 0
         if self.term:
             return self.finish(out, launch, None)
+        end = self.end()
+        if how == "resume" and (self.end_passed or (end is not None and time.time() >= end)):   # (decide() looked at it
+            msg = "its end came while it waited to resume"                                      # before the waits)
+            self.say("(II) night over: " + msg)
+            self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": "night over: " + msg})
+            try:   # the runs of FMDT of the launches before, not packed yet
+                self.hand_over_packing(out)
+            except Exception as e:   # noqa: BLE001 (never in the way of the status of the night)
+                self.say("(WW) per-frame logs of FMDT not handed over (%s): python3 tools/logz.py pack-night '%s'" % (e, out))
+            self.save(status="finished", ended=iso(time.time()), outcome=msg, ended_by="time", waiting=None)
+            return 0
         fifo = None
         if p["fmdt"].get("enabled"):
             fifo = os.path.join(runtime_dir(self.f["dir"]), "meteorlink_fmdt_%s%s.fifo" % (self.rid + "_" if self.rid else "", launch))
@@ -1106,7 +1184,10 @@ class Runner:
 
     def finish(self, out, launch, fifo):
         rc = self.driver.returncode if self.driver else None
+        t_driver = iso(time.time()) if self.driver else None   # when the driver ended (FMDT and the clips end after it)
         self.stopping = True   # from now on a SIGTERM forces (nothing left to stop cleanly)
+        for k in ("waiting", "clock_wrong"):   # of a resume stopped while it waited: the night waits for nothing any more
+            self.run.pop(k, None)
         by_us = getattr(self, "stopped_by_us", self.term)   # decided when the driver ended: a signal later changes nothing
         try:
             self.save(status="stopping")   # FMDT ends, chrony: the driver has ended, this is not a failure yet
@@ -1167,6 +1248,8 @@ class Runner:
         stop = read_json(self.f["stop"], {}) or {}
         stop_asked = stop.get("plan_id") == self.plan["plan_id"]
         asked = stop_asked and (by_us or rc == EXIT_OK)   # a stop after a failure of the driver hides nothing
+        if asked and self.ended and not stop.get("force"):   # asked while the night ended at its end time (noted by
+            asked = False                                    # Campaign without a signal): it ended by its end time
         try:   # never in the way of the status of the night
             if not (self.term and not stop_asked):   # not during a shutdown: the runs left are packed at the resume, or by hand
                 self.hand_over_packing(out)
@@ -1195,7 +1278,11 @@ class Runner:
             why = ("stopped from Campaign" if asked else "its end time" + ("" if rc == EXIT_OK else
                    " (the camera driver did not end cleanly: exit code %s)" % rc) if ended else "the end of the input of the camera")
             self.say("(II) night finished: %s" % why)
-            self.save(status="finished", ended=iso(time.time()), outcome=why, rc=rc, fmdt=fm)
+            # ended_by: "stop" (Campaign), "time" (its end time), "driver" (the driver ended by itself, exit code 0: the
+            # end of its input). The scheduler of the nights reads it: the last one, before the end of the night, is not
+            # the night that was asked for
+            self.save(status="finished", ended=iso(time.time()), outcome=why, rc=rc, fmdt=fm,
+                      ended_by="stop" if asked else "time" if ended else "driver", driver_ended=t_driver)
             return 0
         tail = last_errors(os.path.join(out, "acquisition", "acquisition.log"))
         what = ("refused to start" if rc == EXIT_REFUSED else "failed while recording" if rc == EXIT_FAILED else

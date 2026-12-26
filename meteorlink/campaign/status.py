@@ -777,7 +777,14 @@ def camera_alerts(now, b, many, alert0):
               (": it resumes when the machine starts again" if night.get("restart_after_reboot") else
                ": it is not restarted (start it again from Start)"), key="night-interrupted|%s" % night.get("launch"))
     if running:
-        if night.get("waiting"):
+        if night.get("waiting") and night.get("clock_wrong"):   # (said here whatever became of its schedule)
+            alert("error", "the night does not resume: the clock of the machine is not synchronized and said a time before the "
+                  "last one this night wrote (a machine without a clock battery, after a power cut?). It waits until the clock "
+                  "is synchronized (a GPS fix, Internet: Machine > Chrony). With no source of time: set the clock by hand, stop "
+                  "the night%s, and %s with 'Start even if the clock is not synchronized' ticked"
+                  % ((" (the rest of this night is not recorded)", "make its schedule again") if night.get("scheduled") else
+                     ("", "start it again")), key="night-clock")
+        elif night.get("waiting"):
             alert("warn", "the night waits for %s before recording" % night["waiting"], key="night-waiting")
         for ev in night.get("events") or []:
             if "resumed" in ev.get("msg", "") and ev.get("t", "") >= iso(now - 3600):

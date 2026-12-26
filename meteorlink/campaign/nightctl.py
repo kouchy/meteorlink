@@ -225,6 +225,12 @@ def stop(rid, force=False):
     if not force and ((nightrun.read_json(files(rid)["stop"], {}) or {}).get("plan_id") == p.get("plan_id")):
         return (r.get("pids") or {}).get("runner")   # asked already (another page): nothing more
     if not force and r.get("status") == "stopping":   # at its end, by the runner itself: a SIGTERM now would kill the driver
+        # Noted all the same, without a signal: the runner reads it when it says how the night ended. A night of a
+        # schedule whose driver ended by itself, or failed, is then not started again against the Stop
+        try:
+            nightrun.write_json(files(rid)["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time()), "force": False})
+        except OSError:
+            pass
         return (r.get("pids") or {}).get("runner")
     try:
         nightrun.write_json(files(rid)["stop"], {"plan_id": p.get("plan_id"), "t": time.time(), "t_iso": iso(time.time()),

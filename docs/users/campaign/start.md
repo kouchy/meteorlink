@@ -190,6 +190,14 @@ tab then records every evening by itself, from dusk to dawn, until the schedule 
 Each night is an ordinary night, in the folder of its evening. The nights go on when the page is closed, when the
 dashboard stops, after an update of MeteorLink and after a restart of the machine. An evening whose night cannot
 start (no camera, no disk) is tried again until dawn, then said in Monitor; the next evening starts all the same.
+A night that ends before dawn without being stopped (a camera that plays a file to its end) is started again the same
+way.
+
+The nights of a schedule start by the same rule as a night started by hand: a real camera does not start while the
+clock is not synchronized, unless the schedule was made with **Start even if the clock is not synchronized** ticked.
+The schedule waits for the clock, and Monitor says so ([Scheduled nights](watch.md#scheduled-nights)). On a machine
+that has no GPS fix and no Internet on the field, tick it, or no night will be recorded.
+
 Starting a night by hand is refused for a camera that has a schedule. Making a schedule again for the same camera
 replaces the first one, from the next night.
 

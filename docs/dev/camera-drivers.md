@@ -1050,7 +1050,9 @@ driver has lived 8 s, then `running`: a driver that refuses at once makes the st
 - **The driver** ends with status 0 at its end time: the night is `finished`. Status 1 within its first 8 s of the first
   launch: `refused`. Any other end that nobody asked for (status 1 or 2 later, a crash, a signal): `failed`, with the last `(EE)` lines of
   its log as the error. After a Stop or at the end time the night is `finished` whatever the status; at the end time
-  the outcome gives the exit code. The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
+  the outcome gives the exit code. A driver that ends by itself with status 0 before the end time (the end of its
+  input: a file played to its end) gives a night `finished` too, `ended_by: driver` in `run.json`; under a schedule
+  (*Multiple nights*) that night is started again while the night lasts, as one that failed (`driver_ended` in `run.json` is when the driver ended: FMDT and the clips end after it). The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
   error (`refused` too), repeated by sound until acknowledged. What decides is how the driver ended: a stop or a
   shutdown that comes while FMDT finishes changes nothing.
 - **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
