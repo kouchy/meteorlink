@@ -103,7 +103,8 @@ can do everything. How a browser goes from one role to the other is drawn in
   (`campaign.py set-operator-password`), never from the page: someone on the Wi-Fi could otherwise lock everybody out.
 - **Sessions** live in memory, keyed by a random token in an `HttpOnly`, `SameSite=Strict` cookie; a restart of the
   dashboard means the operators log in again. A session not seen for 24 hours ends (`SESSION_IDLE_S`); somebody is
-  counted as connected when the page asked the status in the last 25 s (`PRESENCE_S`).
+  counted as connected when the page asked the status in the last 25 s (`PRESENCE_S`). These durations are counted
+  on the monotonic clock: the clock of the machine may be set by hand, by months, while people are connected.
 - **Who signs a label**: `Roles.author(who, claimed)` gives the operator's name; the name a page sends is used only
   in open mode.
 

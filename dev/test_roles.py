@@ -10,6 +10,8 @@ import os
 import stat
 import sys
 import tempfile
+import time
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meteorlink import roles  # noqa: E402
@@ -124,6 +126,26 @@ with tempfile.TemporaryDirectory() as d:
 
 mem = roles.Roles(None, "demo password")
 check("a password kept in memory only (the local demo): the roles are enforced, nothing is written", mem.enabled() and not mem.identify("")["operator"])
+
+# The clock of the machine may be set by hand, by months, while people are connected (Machine, manual time source).
+T = 5000.0   # (a time of the monotonic clock, as the roles read it)
+month = 30 * 86400.0
+wall = time.time()
+code, ans, sid = mem.login(mem.identify("", now=T), "10.0.0.30", {"password": "demo password", "name": "Jane"}, now=T)
+ck = "%s=%s" % (roles.COOKIE, sid)
+ops = mem.presence(mem.identify(ck, now=T + 90), now=T + 90)["operators"]
+check("the date of a login shown: the clock of the machine, less the time passed since", [o["name"] for o in ops] == ["Jane"]
+      and wall - 91 <= ops[0]["since"] <= time.time() - 89, ops)
+for jump in (month, -month, 3600.0):
+    with mock.patch.object(roles.time, "time", lambda: wall + jump):   # the clock jumps; the monotonic one goes on
+        jane = mem.identify(ck, now=T + 120)
+        ops = mem.presence(jane, now=T + 120)["operators"]
+    check("the clock jumps by %+d h: the operator stays logged in, and the date of the login follows the clock" % (jump / 3600), jane["name"] == "Jane"
+          and ops == [{"name": "Jane", "since": int(wall + jump - 120)}] and mem.clients[sid]["seen"] == T + 120, (jane, ops))
+check("... and the sessions still end by the time that really passed", mem.identify(ck, now=T + 120 + roles.SESSION_IDLE_S)["name"] == "Jane"
+      and not mem.identify(ck, now=T + 121 + 2 * roles.SESSION_IDLE_S)["operator"])
+src = open(roles.__file__).read()
+check("the roles keep and compare no time read on the clock of the machine", src.count("time.time()") == 1 and "wall = time.time()" in src)
 
 print("%d checks, %d failed" % (N, FAIL))
 sys.exit(1 if FAIL else 0)

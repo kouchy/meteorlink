@@ -119,6 +119,9 @@ class Roles:
         self.lock = threading.RLock()
         self.check_lock = threading.Lock()
         self.rec, self.sig = None, ()
+        # Every time kept here (seen, since, fails; the "now" of the methods) is read on the monotonic clock: the clock of
+        # the machine may be set by hand, by months, while people are connected. The date of a login is worked out when
+        # it is shown (presence).
         self.clients = {}   # token -> {"seen": t, "name": operator name or None, "since": t of the login}
         self.fails = {}     # client address -> times of its wrong passwords
         self.fake = {"operators": [], "observers": 0}   # other people shown by the local demo (never on the real server)
@@ -183,7 +186,7 @@ class Roles:
         """The client of a request, from its Cookie header. -> {"sid", "new", "operator", "name"}.
         new: no (valid) cookie came with the request, the answer must set one (cookie()). Such a client is not counted
         as connected until it comes back with its cookie: a script that polls the status without cookies is nobody."""
-        now = now or time.time()
+        now = now or time.monotonic()
         m = COOKIE_RE.search(cookie_header or "")
         with self.lock:
             enabled = self.enabled()
@@ -222,12 +225,13 @@ class Roles:
 
     # --- presence --------------------------------------------------------------------------------------------------- #
     def presence(self, who, now=None):
-        now = now or time.time()
+        now = now or time.monotonic()
         with self.lock:
             enabled = self.enabled()
             live = {s: c for s, c in self.clients.items() if now - c["seen"] <= PRESENCE_S}
             live.setdefault(who["sid"], {"seen": now, "name": None, "since": None})   # the one who asks is there
-            ops = [{"name": c["name"], "since": c["since"]} for c in live.values() if c["name"]] if enabled else []
+            wall = time.time()   # (the date of a login: the clock as it is now, less the time passed since)
+            ops = [{"name": c["name"], "since": int(wall - (now - c["since"]))} for c in live.values() if c["name"]] if enabled else []
             fake = self.fake
             if enabled:
                 ops += [dict(o) for o in fake["operators"]]
@@ -254,12 +258,12 @@ class Roles:
         """A new token at each login (the one of before the login is never promoted). -> the new token."""
         self.clients.pop(who["sid"], None)
         sid = secrets.token_urlsafe(24)
-        self.clients[sid] = {"seen": now, "name": name, "since": int(now)}
+        self.clients[sid] = {"seen": now, "name": name, "since": now}
         return sid
 
     def login(self, who, addr, p, now=None):
         """-> (code, answer, token to set in the cookie or None)."""
-        now = now or time.time()
+        now = now or time.monotonic()
         if not self.enabled():
             return 400, {"error": "no operator password is defined: everybody can already do everything"}, None
         with self.lock:
@@ -303,14 +307,14 @@ class Roles:
         with self.lock:
             self.clients.pop(who["sid"], None)
             sid = secrets.token_urlsafe(24)   # the old token is forgotten, the browser goes on as an observer
-            self.clients[sid] = {"seen": now or time.time(), "name": None, "since": None}
+            self.clients[sid] = {"seen": now or time.monotonic(), "name": None, "since": None}
             me = {"sid": sid, "operator": not self.enabled(), "name": None}
         return 200, {"ok": True, "presence": self.presence(me, now)}, sid
 
     def set_password(self, who, p, now=None):
         """Define, change (password) or remove (password '') the operator password. The caller is an operator, or the
         mode is open (checked by may()). From open mode the caller gives a name and becomes the first operator."""
-        now = now or time.time()
+        now = now or time.monotonic()
         password = p.get("password")
         if not isinstance(password, str):
             return 400, {"error": "password is required ('' removes it)"}, None
