@@ -113,6 +113,9 @@ class Paths:
 
 
 class Index:
+    def blocks_of(self, utcs):
+        return list(range(len(utcs)))
+
     def fi(self, block, session, frame):
         return 1000 + frame   # the frame of FMDT -> the Frame_Index of the acquisition
 
@@ -323,6 +326,9 @@ def the_runs(base):
 
         def update(self):
             pass
+
+        def blocks_of(self, utcs):
+            return list(range(len(utcs)))
 
         def fi(self, block, session, frame):
             return 1000 + frame
@@ -714,6 +720,50 @@ def the_folders(base):
         review.NIGHTS.pop(cam, None)
 
 
+def the_blocks(base):
+    """fmdt_index.csv: the block of each launch, found by the time of its first row. A launch whose camera never opened
+    wrote no block, a driver started while FMDT was stopped wrote one and has no run folder. By rank when the times
+    cannot tell."""
+    head = "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n"
+    row = lambda s, f, fi, t: "%d,%d,%d,%d,%s,0,3\n" % (s, f, fi, fi, t)
+    p = os.path.join(base, "fmdt_index.csv")
+    with open(p, "w") as f:
+        f.write(head + row(1, 0, 10, "20261220_200010.500000") + row(1, 1, 11, "20261220_200010.600000")
+                + row(2, 0, 40, "20261220_203000.000000"))
+    t = lambda hms: replay.ts("20261220", hms)
+    idx = replay.FmdtIndex(p)
+    check("one launch, one block", idx.blocks_of([t("200000")]) == [0] and idx.fi(0, 1, 1) == 11 and idx.fi(0, 2, 0) == 40)
+    check("the time of the first row of a block is read", abs(idx.t0[0] - (t("200010") + 0.5)) < 1e-6, idx.t0)
+    # a second launch whose camera never opened (run folders, no block), then a third one
+    with open(p, "a") as f:
+        f.write(head + row(1, 0, 900, "20261220_220005.000000"))
+    idx.checked = 0.0
+    three = [t("200000"), t("210000"), t("220000")]
+    check("a launch without block: the launches after it keep their own block", idx.blocks_of(three) == [0, None, 1], idx.blocks_of(three))
+    check("... and the frames of the third launch are those of its block", idx.fi(idx.blocks_of(three)[2], 1, 0) == 900)
+    check("a launch named up to a second after the first row of its block (two clocks read): still this launch",
+          idx.blocks_of([t("200011"), t("210000"), t("220006")]) == [0, None, 1])
+    with open(p, "a") as f:   # the camera opened while FMDT was stopped: a header, no row, no run folder
+        f.write(head)
+    idx.checked = 0.0
+    check("a block without row and without launch: as many blocks as launches, and still by the times",
+          idx.blocks_of(three) == [0, None, 1], idx.blocks_of(three))
+    check("a launch that wrote no row yet has no block", idx.blocks_of(three + [t("230000")]) == [0, None, 1, None])
+    check("blocks from before every launch (another clock): by rank", idx.blocks_of([t("230000"), t("235000")]) == [0, 1])
+    check("two blocks for one launch (the times cannot tell): by rank", idx.blocks_of([t("200000"), t("230000")]) == [0, 1])
+    bad = os.path.join(base, "fmdt_index_bad.csv")
+    with open(bad, "w") as f:
+        f.write(head + row(1, 0, 10, "not a time") + head + row(1, 0, 20, "20261220_220005.000000"))
+    check("a time that cannot be read: by rank, as before", replay.FmdtIndex(bad).blocks_of(three) == [0, 1, 2])
+    check("no index: by rank", replay.FmdtIndex(os.path.join(base, "none.csv")).blocks_of(three) == [0, 1, 2])
+    cut = os.path.join(base, "fmdt_index_cut.csv")   # the power was cut in the middle of a row: the next header follows it
+    with open(cut, "w") as f:
+        f.write(head + row(1, 0, 10, "20261220_200010.500000") + "1,1,11,11,2026" + head + row(1, 0, 900, "20261220_220005.000000"))
+    idx = replay.FmdtIndex(cut)
+    check("a header after half a row is seen: the rows after it are another block",
+          idx.blocks_of(three) == [0, None, 1] and idx.fi(1, 1, 0) == 900 and idx.fi(0, 1, 1) is None, (idx.blocks_of(three), idx.data))
+
+
 def main():
     base = tempfile.mkdtemp(prefix="mllist_")
     replay.set_follow(True)
@@ -723,6 +773,7 @@ def main():
         the_runs(base)
         the_segments(base)
         the_folders(base)
+        the_blocks(base)
     finally:
         replay.set_follow(False)
         shutil.rmtree(base, ignore_errors=True)

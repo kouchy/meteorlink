@@ -658,7 +658,7 @@ that gives the whole command; Campaign does for a preview). Campaign parses two 
 | Signal | The driver |
 |---|---|
 | SIGTERM, SIGINT | stops reading frames, writes what waits in RAM, closes the segment and its `.csv`, closes the FIFO (FMDT sees the end of its input and writes its tracks), writes the summary, exits 0, within a few seconds |
-| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits for the next run to be announced (**The run announced**, under [FMDT](#fmdt)); 1.5 s when nothing announces one, then for a new reader. The recording goes on. Not needed when `fmdt = false` |
+| SIGUSR1 | closes the FIFO only: FMDT ends cleanly; the driver waits for the next run to be announced (**The run announced**, under [FMDT](#fmdt)); 1.5 s when nothing announces one, then for a new reader. The recording goes on. Nothing to do when no reader is connected. The runner sends it again while the run it wants ended is still there (every 3 s for half a minute, then every 10 s): a repeat that finds the FIFO closed must change nothing, neither the wait nor the session; a driver that opened the FIFO again for an FMDT slow to end closes it once more, and counts one more session. Not needed when `fmdt = false` |
 
 The night runner sends SIGTERM once and waits. A driver still there 240 s later, or **Force the stop** in Campaign,
 gets SIGKILL with everything it started (its process group). SIGUSR1 comes only once the driver has lived 5 s.
@@ -695,7 +695,10 @@ costs nothing more than the frames already in memory and never slows the recordi
 - **The mapping.** Each frame sent is a row of `fmdt/live/fmdt_index.csv`:
   `FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black`. `FMDT_Session` is the
   run of FMDT that reads (the run announced, below; else the readers are counted). A restart is a new session, its
-  frames start at 0 again; the Viewer places the tracks of FMDT on the frames of the night with it.
+  frames start at 0 again; the Viewer places the tracks of FMDT on the frames of the night with it. The header line
+  is written at every start of `acquire` once the camera is open, also when FMDT never connects: what follows it is
+  the block of this launch. The Viewer gives each block to the launch that began last before `Local_UT` of its
+  first row.
 - **The run announced.** Just before it starts a run of FMDT, the night runner writes its number (a whole number,
   from 1, one line) in `<fifo>.run`, the path of the FIFO with `.run` added. The run before has ended by then. The
   file is not there before the first run, and it is removed if it cannot be written. A driver should use it twice.

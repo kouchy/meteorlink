@@ -449,12 +449,14 @@ class Night:
 
 
 class FmdtIndex:
-    """fmdt_index.csv, parsed incrementally: (block, session) -> Frame_Index of each FMDT frame."""
+    """fmdt_index.csv, parsed incrementally: (block, session) -> Frame_Index of each FMDT frame. A block is what one
+    start of the driver wrote (a header line each); t0: the time of its first row."""
 
     def __init__(self, path):
         self.path = path
         self.offset, self.block, self.partial = 0, -1, b""
         self.data = {}
+        self.t0 = {}
         self.lock = threading.Lock()
         self.checked = 0.0
 
@@ -468,7 +470,7 @@ class FmdtIndex:
             except OSError:
                 return
             if size < self.offset:
-                self.offset, self.block, self.partial, self.data = 0, -1, b"", {}
+                self.offset, self.block, self.partial, self.data, self.t0 = 0, -1, b"", {}, {}
             if size == self.offset:
                 return
             with open(self.path, "rb") as f:
@@ -478,7 +480,7 @@ class FmdtIndex:
             lines = buf.split(b"\n")
             self.partial = lines.pop()
             for line in lines:
-                if line.startswith(b"FMDT_Session"):
+                if b"FMDT_Session" in line:   # (not only at the start: after a power cut, a header follows half a row)
                     self.block += 1
                     continue
                 parts = line.split(b",", 3)
@@ -488,9 +490,35 @@ class FmdtIndex:
                     sess, fr, fi = int(parts[0]), int(parts[1]), int(parts[2])
                 except ValueError:
                     continue
-                a = self.data.setdefault((max(0, self.block), sess), array.array("q"))
+                b = max(0, self.block)
+                a = self.data.setdefault((b, sess), array.array("q"))
                 if fr == len(a):
                     a.append(fi)
+                if b not in self.t0:   # once per block: Local_UT of its first row
+                    try:
+                        day, _, hms = parts[3].split(b",")[1].decode().partition("_")
+                        self.t0[b] = ts(day, hms[:6], hms[7:] or "0")
+                    except (IndexError, ValueError):
+                        self.t0[b] = None
+
+    def blocks_of(self, utcs):
+        """The block of each launch of the night (utcs: their times, sorted), None for a launch that has none. A launch
+        is a start of the driver and so is a block, but one can be there without the other: a launch whose camera
+        never opened has run folders and no block, a driver started while FMDT was stopped wrote a block and no run
+        folder. So each block that has rows goes to the last launch that began before its first row (a second of
+        margin, as for the segments). By rank, as it was always done before, when the times cannot tell: a first row
+        whose time cannot be read (an index from before it was logged), a block from before every launch, two blocks
+        for one launch (a clock set during the night, a driver that gives times of its own)."""
+        self.update(max_age=1.0)
+        with self.lock:
+            t0 = dict(self.t0)
+        rank, out = list(range(len(utcs))), [None] * len(utcs)
+        for b in sorted(t0):
+            i = bisect.bisect_right(utcs, t0[b] + 1) - 1 if t0[b] is not None else -1
+            if i < 0 or out[i] is not None:
+                return rank
+            out[i] = b
+        return out if t0 else rank
 
     def fi(self, block, session, frame):
         self.update(max_age=1.0)
@@ -1091,7 +1119,7 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
     rd = run_trajectories(d)  # trajectories from the per-frame logs once ALL are known (else: begin -> end only)
     night.fidx.update()
     fa = night.fidx.data.get((li, run))
-    key = (size, lutc, nxt, len(fa) if fa is not None else -1, rd.next if rd else -1, id(rd))
+    key = (size, lutc, nxt, li, len(fa) if fa is not None else -1, rd.next if rd else -1, id(rd))
     with EXACT_LOCK:
         c = EXACT_CACHE.get(d)
         if c and c[0] == key:
@@ -1324,8 +1352,10 @@ def _detections(night, keep, paths=None):
     kruns = 0
     out, seen, approx = [], set(), {}
     fresh = keep.see_clips(paths.clip_files())   # one listing of the clips, the new ones looked at
-    for li, (launch, lutc) in enumerate(launches):
-        nxt = launches[li + 1][1] if li + 1 < len(launches) else None
+    blocks = night.fidx.blocks_of([u for _, u in launches])
+    for i, (launch, lutc) in enumerate(launches):
+        nxt = launches[i + 1][1] if i + 1 < len(launches) else None
+        li = blocks[i]   # (the block of fmdt_index.csv of this launch)
         runs = sorted(paths.run_dirs(launch),
                       key=lambda d: int(d.rsplit("_", 1)[1]))
         seen.update(runs)
@@ -1358,7 +1388,7 @@ def _detections(night, keep, paths=None):
                 # A track that has ended is placed on the timeline once: placing every point of every track at each
                 # request took longer and longer (and kept the images of the live view waiting). Kept as long as
                 # the track read from the logs and its clip stay the same.
-                made = t and (t["f0"], t["f1"], t["type"], len(t["pts"]), clip)
+                made = t and (t["f0"], t["f1"], t["type"], len(t["pts"]), clip, li)
                 if t and st.made.get(tid) == made:
                     continue
                 st.made.pop(tid, None)

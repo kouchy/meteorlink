@@ -131,6 +131,9 @@ def placed_once():
             return []
 
     class Index:
+        def blocks_of(self, utcs):
+            return list(range(len(utcs)))
+
         def fi(self, block, session, frame):
             return 1000 + frame          # the frame of FMDT -> the Frame_Index of the acquisition
 

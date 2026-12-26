@@ -55,6 +55,9 @@ SPOOL_STALE_S = 900        # frames of a clip that waited that long belong to an
 FMDT_END_WAIT_S = 180      # after the driver: time left to FMDT to finish its frames and write its tracks
 FMDT_PERIOD_MIN_S = 900    # the shortest period of the restart of FMDT a preset can ask for (restart_h)
 FMDT_PERIOD_LEFT_S = 300   # no periodic restart of FMDT this close to the end of the night
+FMDT_END_AGAIN_S = 3       # the end of a run is asked again to the driver while its FMDT is there (a driver not connected
+FMDT_END_AGAIN_N = 10      # to FMDT when it was asked did nothing of it): every FMDT_END_AGAIN_S seconds, FMDT_END_AGAIN_N
+FMDT_END_AGAIN_SLOW_S = 10   # times, then every FMDT_END_AGAIN_SLOW_S
 FMDT_END_MAX_S = 600       # an FMDT still there this long after its end was asked, and idle: the runner ends it
 FMDT_PERIOD_DEAF_S = 120   # a run still there this long after its periodic restart was asked: said, and asked again later
 GPS_RETRY_S = 30
@@ -311,6 +314,7 @@ class Runner:
         self.periodic_t = 0.0
         self.periodic_run = 0      # the run of FMDT the periodic restart ended last (asked once per run)
         self.end_run, self.end_t, self.end_cpu, self.end_sent = 0, 0.0, None, False   # the run whose end was asked, when
+        self.end_again, self.end_next = 0, 0.0   # how many times its end was asked again to the driver, when it is next
         self.gps_next = 0.0
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
@@ -985,6 +989,7 @@ class Runner:
                 self.usr1 = False
                 self.restart_asked = now
                 self.end_run, self.end_t, self.end_cpu, self.end_sent = self.fmdt_n if self.fmdt is not None else 0, now, None, False
+                self.end_again, self.end_next = 0, now + FMDT_END_AGAIN_S
                 self.driver.send_signal(signal.SIGUSR1)   # the driver closes the FIFO: FMDT ends cleanly
                 self.fmdt_next = now + 1.5
                 self.say("(II) FMDT restart asked (new values, pause or start)")
@@ -994,6 +999,7 @@ class Runner:
                     and (end is None or end - time.time() > FMDT_PERIOD_LEFT_S)):
                 self.periodic_t = now
                 self.end_run, self.end_t, self.end_cpu, self.end_sent = self.fmdt_n, now, None, False
+                self.end_again, self.end_next = 0, now + FMDT_END_AGAIN_S
                 self.periodic_run = self.fmdt_n   # FMDT keeps every track of its run and goes through them at each
                 self.driver.send_signal(signal.SIGUSR1)   # frame: a new run starts light (a few frames go unseen)
                 self.fmdt_next = now + 1.5
@@ -1010,6 +1016,15 @@ class Runner:
                 # processor time in ten seconds: it reads nothing), it is ended here. One that works is left alone: a
                 # driver that does not wait gave it the stream again, as before
                 late, end_max = now - self.end_t, self.fmdt_end_max()
+                # A driver closes the FIFO on SIGUSR1 only when FMDT reads it: asked before they were connected (a run
+                # that just started, a camera that gives no frame for a while), it did nothing, and FMDT would go on
+                # with the old values, or in spite of the stop. So it is asked again as long as the same run is there.
+                # Nothing for a driver that waits for the next run, its FIFO closed. One that does not (camera-drivers.md)
+                # may have opened it again for an FMDT slow to end: closed again, one more session it counts
+                if now >= self.end_next and not self.end_sent and self.driver.poll() is None:
+                    self.end_again += 1
+                    self.end_next = now + (FMDT_END_AGAIN_S if self.end_again < FMDT_END_AGAIN_N else FMDT_END_AGAIN_SLOW_S)
+                    self.driver.send_signal(signal.SIGUSR1)
                 if late >= end_max - 10 and self.end_cpu is None and not self.end_sent:
                     self.end_cpu = cpu_ticks(self.fmdt.pid)
                     if self.end_cpu is None:
@@ -1022,6 +1037,8 @@ class Runner:
                                  "night runner (the tracks of this run it had not written are lost)" % (self.fmdt_n, end_max))
                         self.fmdt.terminate()
                     else:
+                        self.say("(WW) FMDT run %d still works %d s after its end was asked: left running, with the values "
+                                 "it started with" % (self.fmdt_n, end_max))
                         self.end_run = 0
                 elif late >= end_max + 20 and self.end_sent:
                     self.fmdt.kill()

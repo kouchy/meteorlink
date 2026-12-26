@@ -53,6 +53,7 @@ signal.signal(signal.SIGUSR1, lambda *x: st.__setitem__("usr1", True))
 if mode == "ignore-term":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 fifo, fd, n, t0 = opt("--fmdt-fifo"), -1, 0, time.time()
+late = float(os.environ.get("FAKE_DRIVER_LATE") or 0)   # seconds before the FIFO is opened for the first time
 log("(II) camera fake opened")
 while not st["stop"] and (end is None or time.time() < end):
     if mode == "fail" and time.time() - t0 > 1.0:
@@ -63,7 +64,9 @@ while not st["stop"] and (end is None or time.time() < end):
             os.close(fd); fd = -1
             log("(II) FMDT restart requested (SIGUSR1)")
             time.sleep(1.5)
-    if fifo and fd < 0:
+        else:
+            log("(II) SIGUSR1 while FMDT is not connected: nothing to do")
+    if fifo and fd < 0 and time.time() - t0 >= late:
         try:
             fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK); os.set_blocking(fd, True)
             os.write(fd, struct.pack("<8sII", b"FMDTRAW1", 8, 8))
@@ -443,6 +446,35 @@ def test_early_usr1(tmp):
     assert nightrun.alive(r["pids"]["driver"]) and run_of(state)["status"] == "running", run_of(state)
     ask_stop(state, pr)
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+
+
+def test_usr1_before_fmdt_is_connected(tmp):
+    """New FMDT values asked while the driver is not connected to FMDT yet: a driver does nothing of a SIGUSR1 then.
+    The runner asks again while the same run is there, so the run ends once connected, and the next one starts."""
+    state, out, _ = setup(tmp)
+    pr = start(state, {"FAKE_DRIVER_LATE": "9"})
+    try:
+        wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 1, what="FMDT run 1")
+        time.sleep(6)   # (the driver takes SIGUSR1 once it has lived 5 s; it opens the FIFO after 9 s)
+        acq = os.path.join(out, "acquisition", "acquisition.log")
+        pr.send_signal(signal.SIGUSR1)
+        r = wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 2 and run_of(state), timeout=40, what="FMDT run 2")
+        assert r["fmdt"]["quick_failures"] == 0 and r["status"] == "running", r
+        time.sleep(8)   # asked again a few times: nothing more once the run has ended
+        a = open(acq).read()   # asked first while not connected (else this test shows nothing), then once connected
+        assert run_of(state)["fmdt"]["run"] == 2 and a.count("FMDT restart requested (SIGUSR1)") == 1, a
+        assert 0 <= a.find("SIGUSR1 while FMDT is not connected") < a.find("FMDT restart requested (SIGUSR1)"), a
+        ask_stop(state, pr)
+        assert pr.wait(40) == 0 and run_of(state)["status"] == "finished"
+    finally:
+        if pr.poll() is None:
+            pids = (run_of(state) or {}).get("pids") or {}
+            pr.kill()
+            for k in ("driver", "fmdt"):
+                try:
+                    os.kill(pids.get(k) or -1, signal.SIGKILL) if pids.get(k) else None
+                except OSError:
+                    pass
 
 
 def test_fmdt_cannot_start(tmp):
@@ -877,7 +909,7 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_reboot_disk_never_comes, test_stop_while_waiting, test_shutdown_interrupts, test_new_start_packs_the_runs_left,
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
-         test_early_usr1, test_fmdt_periodic_restart, test_fmdt_that_does_not_end, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
+         test_early_usr1, test_fmdt_periodic_restart, test_fmdt_that_does_not_end, test_usr1_before_fmdt_is_connected, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
          test_time_log, test_time_log_without_gps, test_time_log_off]
 
 

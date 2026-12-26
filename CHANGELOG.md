@@ -186,6 +186,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **New FMDT values, or FMDT stopped, just after a run started**: the request reached the driver before FMDT was
+  connected and was lost, so FMDT went on with the old values, or in spite of the stop. The night runner asks again
+  as long as the same run is there, and says so when a run still works ten minutes after its end was asked.
+- **Viewer**: after a launch whose camera never opened, the detections of the launches after it in the same night
+  were placed with the frames of another launch, or not at all. The rows of `fmdt_index.csv` of a launch are now
+  found by their time, and a header that follows half a row (a power cut) is seen.
 - Notification center: copying a message no longer closes it, over plain http (the dashboard on the local network).
   The same for the list of the Viewer (*Columns*: all, default; *Show*: meteors only) and for the copy of the
   `wget` command in the download panel of the Catalog.
