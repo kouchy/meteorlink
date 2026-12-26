@@ -353,14 +353,18 @@ def test_runner_crash_resumes(tmp):
     pr.kill()   # the runner dies; its driver and FMDT go on (without systemd nothing stops them)
     pr.wait()
     assert nightrun.alive(driver_pid) and nightrun.alive(fmdt_pid)
+    assert os.path.exists(first["fifo"]) and os.path.exists(first["fifo"] + ".run"), first["fifo"]
     pr = start(state)   # what systemd does (Restart=on-failure)
     r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != first["launch"]
                  and run_of(state), what="resumed")
     assert r["resumes"] == 1 and len(r["launches"]) == 2 and "crash" in r["events"][-1]["msg"], r
     time.sleep(0.5)
     assert not nightrun.alive(driver_pid) and not nightrun.alive(fmdt_pid), "the programs of the crashed launch were left running"
+    assert not os.path.exists(first["fifo"]) and not os.path.exists(first["fifo"] + ".run"), "the FIFO of the crashed launch was left"
+    assert r["fifo"] != first["fifo"] and os.path.exists(r["fifo"])
     ask_stop(state, pr)
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    assert not os.path.exists(r["fifo"]) and not os.path.exists(r["fifo"] + ".run")
 
 
 def test_reboot(tmp):

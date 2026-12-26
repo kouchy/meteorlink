@@ -227,6 +227,20 @@ def reap(prev, plan, say):
             pass
 
 
+def drop_fifo(prev):
+    """The FIFO of a launch whose runner ended without removing it (a crash, a kill): nobody opens it any more, and each
+    launch makes its own, so those of a night that resumes again and again would add up in the runtime folder."""
+    fifo = prev.get("fifo")
+    if not fifo or not os.path.basename(fifo).startswith("meteorlink_fmdt_"):
+        return
+    for f in (fifo, fifo + ".run", fifo + ".run.tmp"):
+        try:
+            if f != fifo or stat.S_ISFIFO(os.lstat(f).st_mode):
+                os.remove(f)
+        except OSError:
+            pass
+
+
 def alive(pid):
     if not pid:
         return False
@@ -896,6 +910,7 @@ class Runner:
         if how == "resume" and prev_boot == boot_id():
             reap(prev_run, p, self.say)
         if how == "resume":
+            drop_fifo(prev_run)
             msg = "night resumed (launch %s, the previous one %s): %s" % (
                 launch, prev_launch, "the night runner had ended (crash)" if prev_boot == boot_id() else "the machine restarted")
             self.say("(WW) " + msg)

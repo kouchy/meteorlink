@@ -191,6 +191,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- A night runner that ended without cleaning up (a crash, a kill) left the FIFO of its launch in the runtime folder
+  until the machine restarted: the runner that resumes the night removes it.
 - **Start**: a folder of the nights with a long path no longer makes its list wider than the page; the same for
   any list (its text is cut, the open list shows it whole).
 - **New FMDT values, or FMDT stopped, just after a run started**: the request reached the driver before FMDT was
