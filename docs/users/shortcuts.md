@@ -144,6 +144,7 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 | one finger on the timeline of the Viewer | go to this frame, travel along the night |
 | two fingers on the timeline, spread or pinched | zoom in / out, unless **Wheel zoom** is off |
 | two quick taps on the timeline | the whole timeline |
+| a tap on the line above the Start button | the whole line (what the start will do, cut to two lines); another tap cuts it again |
 
 ## Other parts of MeteorLink Campaign
 

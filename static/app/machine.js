@@ -482,7 +482,7 @@ export function mixRender() {
     `<tr><td><b>All sounds</b> <span class="note">master volume</span></td><td></td>` +
     `<td class="mixs"><input type="checkbox" data-mon="m|*" ${S.master.on ? 'checked' : ''} title="Every sound of the machine on / off" style="vertical-align:middle"> ${vol('m', '*', S.master.volume)}</td>` +
     `<td class="mixs"><input type="checkbox" data-mon="b|*" ${MIXB.on ? 'checked' : ''} title="Every sound of this browser on / off" style="vertical-align:middle"> ${vol('b', '*', MIXB.volume)}</td></tr>` +
-    MIX_ROWS.map(k => `<tr><td>${MIX_LBL[k][0]}<div class="note">${esc(MIX_LBL[k][1])}</div></td>` +
+    MIX_ROWS.map(k => `<tr><td title="${esc(MIX_LBL[k][1])}">${MIX_LBL[k][0]}<div class="note">${esc(MIX_LBL[k][1])}</div></td>` +
       `<td><select data-ms="${k}" style="width:100%">${opts(S.rows[k].sound)}</select></td>${side('m', k, S.rows[k])}${side('b', k, MIXB.rows[k])}</tr>`).join('');
   $('#mixNight').checked = S.master.night_only;
   if (document.activeElement !== $('#mixRep')) $('#mixRep').value = S.master.repeat_min;

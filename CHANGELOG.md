@@ -254,6 +254,20 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Machine, Machine configuration and Remote desktop**: their tables no longer go past the right edge of their
   section in a window of medium width. When room is short, the name of a check goes to several lines and the
   command to copy is written on several lines instead of one.
+- **On a phone**:
+  - **Machine, Sounds**: an event is a card, its sound beside its name, then a line for the machine and one for
+    this browser (box, volume, button to hear it); the table was twice as wide as the screen. What an event is
+    stays in the title of its name.
+  - **Notification center**: it may take the height of the screen, between the header and the tabs. The alerts under
+    *Active now* are shown whole, without a frame that scrolls for them; the history scrolls in what is left, and
+    the whole center scrolls when the alerts alone fill the screen. It was see-through and kept to 60 % of the
+    screen.
+  - **Monitor, Meteor clips**: a clip is one line (time, end of its name, size) instead of six; the start of the
+    name, which the clips of a night share, is a *…*.
+  - **Start**: in the bubble of the Start button, the line that says what the start will do is cut to two lines
+    instead of scrolling in a frame (a tap shows it whole, another one cuts it again).
+  - **Date fields** (Start, *Stop at*; Monitor, *New end time*): the calendar is a sheet above the tabs, the width of the
+    screen, the time under the month; it was wider than the screen.
 - **Machine, Network**: the table of the interfaces no longer goes past the right edge of its section in a window
   of medium width. When room is short, the marks *Internet* and *you* go under the name of the interface and the
   buttons one under the other; an address is no longer cut in the middle (`10.42.` above `0.1/24`). With a large

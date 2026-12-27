@@ -36,7 +36,7 @@
   <span class="setw" id="ntfW">
     <button class="btn hicon" id="ntfBtn" type="button" title="Notifications: the last messages and the alerts that appeared / were resolved" aria-haspopup="true"><ui-icon name="bell"></ui-icon><span id="ntfN" hidden></span></button>
     <div id="ntfPop" class="pop" hidden>
-      <div style="display:flex;gap:8px;align-items:center"><b>Notifications</b><span class="muted" style="font-size:0.857rem">history times in UTC (clock of the machine), kept until the page is reloaded</span><span class="spacer" style="flex:1"></span><button class="btn" id="ntfClear" type="button">clear</button></div>
+      <div class="ntfhead" style="display:flex;gap:8px;align-items:center"><b>Notifications</b><span class="muted ntfsub" style="font-size:0.857rem">history times in UTC (clock of the machine), kept until the page is reloaded</span><span class="spacer" style="flex:1"></span><button class="btn" id="ntfClear" type="button">clear</button></div>
       <div class="ntfh">Active now</div>
       <div id="ntfActive" class="ntfact"></div>
       <div class="ntfh">History</div>
@@ -468,7 +468,7 @@
   <h2><ui-icon name="volume-2"></ui-icon>Sounds (mixer)</h2>
   <p class="note">For each event, one sound (the same on the machine and in every browser), and where it is played: by <b>the machine</b> (its audio output above: the setting is on the machine, shared by every browser) and/or by <b>this browser</b> (stored in this browser only). Meteor opens its audio stream only to play (450 ms of silence first to wake the speaker up) and closes it 25 s later: the speaker battery lasts. A meteor is heard a few tenths of a second after FMDT classifies it; an error opened in the notification center 🔔 is acknowledged (no more repeats).</p>
   <p class="note warnc" id="mixNone" hidden></p>
-  <table id="mixT" style="table-layout:fixed; width:auto"></table>
+  <table id="mixT"></table>
   <div class="row" style="margin-top:6px; align-items:center">
     <label class="cb" title="Outside a night, the machine stays silent (the ▶ tests always play)"><input type="checkbox" id="mixNight"> the machine plays only while a night runs</label>
     <label class="cb" title="An error still active and not acknowledged is played again on the machine (0: never)">repeat an active error every <input type="number" id="mixRep" min="0" max="120" style="width:3.5em"> min</label>

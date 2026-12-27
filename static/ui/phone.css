@@ -89,6 +89,17 @@
   .tile { min-width: 0; padding: var(--sp-2); }
   .tile .v { font-size: var(--fs-lg); overflow-wrap: anywhere; }
   a.cliplink { display: inline-block; padding: var(--sp-2) 0; }
+  /* Meteor clips: a clip is one line, its time, its name and its size, without the titles of the columns. Of its name,
+     the end: the start, which the clips of a night share, is a "…" (app/monitor/status.js writes the name in two
+     parts; the whole name is in the title of the link and in the player). A grid: the name takes what is left */
+  #clips.stack tr:not(.stackhead) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); padding: 0; }
+  #clips.stack td[data-th]::before { content: none; }
+  #clips.stack td { padding: 0; font-size: var(--fs-xs); }   /* (small: the end of a name, with the number of its track, fits) */
+  #clips.stack td:only-child { grid-column: 1 / -1; padding: var(--sp-2) 0; }
+  #clips.stack td:nth-child(3) { color: var(--text-muted); }
+  #clips.stack a.cliplink { display: block; padding: var(--sp-2) 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #clips.stack .cn0 { font-size: 0; }
+  #clips.stack .cn0:not(:empty)::before { content: "…"; font-size: var(--fs-xs); }
 
   /* the title of a section of a form: its number stays round (it was squeezed by a long subtitle), the subtitle goes
      under the title */
@@ -99,7 +110,11 @@
 
   /* ---- Start: the button stays above the tabs ------------------------------------------------------------------ */
   .launch { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-1)); padding: var(--sp-2); }
-  .launch .srcbar { font-size: var(--fs-xs); max-height: 4.2em; overflow: auto; }
+  /* what the start will do, cut to two lines (no frame that scrolls inside the bubble): a tap shows it whole. The
+     text is cut, not its frame, whose margin would show the top of the third line */
+  .launch .srcbar { font-size: var(--fs-xs); }
+  .launch #modeBar .srcbar > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .launch #modeBar.open .srcbar > span { display: block; -webkit-line-clamp: none; line-clamp: none; }
   .launch .btn { width: 100%; justify-content: center; }
 
   /* ---- Viewer: the keys of a keyboard are of no use here; the list scrolls in its frame ------------------------ */
@@ -123,4 +138,41 @@
 
   /* ---- Machine: its sections bar under the header ------------------------------------------------------------- */
   .subnav { top: calc(var(--ctl-h-sm) + var(--sp-2) + 1px); }
+  /* Sounds: an event is a card. Its name and its sound on a line (what the event is: a tap on its name says it),
+     then where it is played, the machine and this browser, a line each: the box, the volume, which takes the room,
+     and the button that plays it */
+  #mixT.stack > colgroup { display: none; }
+  #mixT.stack tr { align-items: center; gap: var(--sp-1) var(--sp-2); }
+  #mixT.stack td:first-child { flex: 1 1 40%; padding-block: 0; }
+  #mixT.stack td:first-child div.note { display: none; }
+  #mixT.stack td:nth-child(2) { flex: 1 1 50%; padding-block: 0; }
+  #mixT.stack td:first-child::before, #mixT.stack td:nth-child(2)::before { content: none; }
+  #mixT.stack td.mixs { flex: 1 1 100%; display: flex; align-items: center; gap: var(--sp-1); padding-block: 0; border-left: none; }
+  #mixT.stack td.mixs .note, #mixT.stack td.mixs input[type=checkbox] { flex: none; white-space: nowrap; }   /* (the box keeps its size) */
+  #mixT.stack td.mixs::before { flex: 0 0 3.7rem; letter-spacing: 0; text-transform: none; }   /* (short: the room is for the volume) */
+  #mixT.stack td.mixs:nth-child(3)::before { content: "machine"; }
+  #mixT.stack td.mixs:nth-child(4)::before { content: "browser"; }
+  #mixT.stack td.mixs input[type=range] { flex: 1 1 auto; width: auto !important; min-width: 3rem; }
+  #mixT.stack td.mixs .btn { flex: none; min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); }
+
+  /* ---- the notification center: as high as the screen allows, between the header and the tabs. The alerts of now
+     are shown whole (no frame that scrolls for them), the history scrolls in what is left; with more alerts than
+     the screen holds, the whole center scrolls. Never see-through */
+  header #ntfPop { max-height: calc(100dvh - var(--ctl-h-sm) - var(--nav-h) - var(--sp-6)); overflow-y: auto !important;
+    background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }
+  #ntfPop > #ntfActive { flex: none; max-height: none; overflow: visible; }
+  #ntfPop > #ntfList { min-height: 4.5rem; }
+  #ntfPop .ntfhead { flex-wrap: wrap; row-gap: 0 !important; }
+  #ntfPop .ntfhead .ntfsub { order: 3; flex: 1 1 100%; }
+
+  /* ---- the calendar of a date field: a sheet above the tabs, the width of the screen, as the bubbles of the page
+     (app/base/datetime.js places it under its field: not here). The month, then the time and the buttons under it */
+  #dtPop { left: var(--sp-2) !important; right: var(--sp-2); top: auto !important; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-2));
+    flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); box-sizing: border-box;
+    max-height: calc(100dvh - var(--nav-h) - env(safe-area-inset-bottom) - 2 * var(--sp-2)); overflow-y: auto;
+    background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }
+  #dtPop .dtgrid { grid-template-columns: repeat(7, minmax(2.3rem, 1fr)); }
+  #dtPop .dtside { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
+  #dtPop .dttime { margin-top: 0; }
+  #dtPop .dtfoot { flex-direction: column; align-items: stretch; }
 }

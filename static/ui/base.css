@@ -250,7 +250,8 @@ tr.selrow td, tr.selrow:hover td { background: var(--sel-bg); box-shadow: inset 
 .toast.warn { border-color: var(--warn-border); border-left-color: var(--warn); color: var(--warn); background: var(--glass-bg); }
 .toast.error { border-color: var(--err-border); border-left-color: var(--err); color: var(--err); background: var(--glass-bg); }
 /* the center: its head and the alerts of now stay in place, the history alone scrolls under them (a long list of
-   alerts scrolls in a frame of its own). The bubble itself never scrolls, whatever the room it is given (placePop) */
+   alerts scrolls in a frame of its own). The bubble itself never scrolls, whatever the room it is given (placePop),
+   but on a low screen, below, and on a phone, whose alerts are shown whole (ui/phone.css) */
 #ntfPop { overflow: hidden !important; }
 #ntfPop > * { flex: none; }
 #ntfPop > #ntfActive { flex: 0 1 auto; min-height: 2.5rem; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; }

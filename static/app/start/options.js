@@ -44,7 +44,7 @@ export function updMode() {
     return cam.simulated ? {cls: 'demo', sim: true, text: `Mode: SIMULATED ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}`}
       : {cls: 'camera', real: true, text: `Mode: REAL ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${t.pix} raw data into ${folder} ${when}`};
   });
-  const html = lines.map(l => `<div class="srcbar ${l.cls}">${esc(l.text)}</div>`).join('');
+  const html = lines.map(l => `<div class="srcbar ${l.cls}"><span>${esc(l.text)}</span></div>`).join('');   // (the span: what a phone cuts)
   if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   const real = lines.filter(l => l.real).length, sim = lines.filter(l => l.sim).length;
   b.textContent = (ev ? (real ? '◷ Schedule the REAL nights' : sim ? '◷ Schedule the SIMULATED nights' : '◷ Schedule the nights')
@@ -60,4 +60,6 @@ export function init() {
   $('#adv').addEventListener('change', updAdv);
   $('#f_fmdtOff').addEventListener('change', updDetection);
   ['#f_out', '#f_until'].forEach(k => $(k).addEventListener('input', updMode));
+  // on a phone the bar of the mode is cut to two lines (ui/phone.css): a tap shows it whole, another one cuts it again
+  $('#modeBar').addEventListener('click', () => $('#modeBar').classList.toggle('open'));
 }
